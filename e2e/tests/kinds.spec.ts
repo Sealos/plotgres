@@ -7,6 +7,7 @@ import { chart, type Library, unique } from "../library.ts";
 const card = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 const orders = { alias: "orders", schema: "public", table: "orders" };
 const customers = { type: "inner", left_alias: "orders", alias: "customers", schema: "public", table: "customers", left_columns: ["customer_id"], right_columns: ["id"] };
+const lines = { type: "inner", left_alias: "orders", alias: "lines", schema: "public", table: "order_lines", left_columns: ["id"], right_columns: ["order_id"] };
 const country = { alias: "customers", column: "country" };
 const ofCountry = { ...country, operator: "equals", parameter: "land" };
 const land = { name: "land", label: "Country", type: "text", default_value: null };
@@ -14,7 +15,7 @@ const land = { name: "land", label: "Country", type: "text", default_value: null
 const steps = "select * from (values (1, 'Visited', 2000), (2, 'Basket', 500), (3, 'Paid', 400)) as t (n, step, people) order by n";
 const gauge = { visualization: { type: "gauge", series: [{ column: "score", label: "Score" }], y_min: 0, y_max: 100, goals: [{ label: "Goal", value: 90, column: null, right_axis: false }],
   ranges: [{ from: 0, label: "Low", color: "red" }, { from: 50, label: "Good", color: "green" }] } };
-const spread = { source: orders, joins: [customers], columns: [country], filters: [ofCountry], box: { alias: "orders", column: "total" } };
+const spread = { source: orders, joins: [customers, lines], columns: [country], filters: [ofCountry], box: { alias: "lines", column: "unit_price" } };
 const byCountry = { source: orders, joins: [customers], columns: [country, { aggregate: "count" }], filters: [ofCountry] };
 
 /** A dashboard with a card of each of the kinds, of which the last two are built without SQL and follow a filter. */
@@ -34,7 +35,7 @@ async function fourKinds(library: Library, changes: object = {}) {
 async function expectAll(page: Page) {
   await expect(card(page, "Steps").getByText("20% of the first step, 80% of the step before")).toBeVisible();
   await expect(card(page, "Score").getByText("Good: 50 to 100").first()).toBeVisible();
-  await expect(card(page, "Totals").getByRole("group", { name: "Box plot, Median of total by country" })).toBeVisible();
+  await expect(card(page, "Totals").getByRole("group", { name: "Box plot, Median of unit price by country" })).toBeVisible();
   await expect(card(page, "Where").getByRole("application", { name: /places/ })).toBeVisible();
 }
 
@@ -44,18 +45,18 @@ test.describe("as an editor", () => {
   test("asks how values spread, without SQL, and saves it", async ({ page, library }) => {
     const connection = await library.connection({ default_access: "sql" });
     await page.goto(`/questions/build?connection=${connection.id}`);
-    await page.getByRole("combobox", { name: "Search tables" }).fill("orders");
-    await page.getByRole("option", { name: /^orders/ }).click();
+    await page.getByRole("combobox", { name: "Search tables" }).fill("products");
+    await page.getByRole("option", { name: /^products/ }).click();
     await page.getByRole("button", { name: "Show boxes" }).click();
     await expect(page.getByRole("combobox", { name: "Values of" })).toBeFocused();
-    await page.getByRole("combobox", { name: "Values of" }).selectOption("total");
-    await page.getByRole("combobox", { name: "A box for each" }).selectOption("status");
-    const boxes = page.getByRole("group", { name: "Box plot, Median of total by status" });
-    const answer = await library.export(connection, "select status, count(*) from orders where total is not null group by 1 order by 1");
+    await page.getByRole("combobox", { name: "Values of" }).selectOption("price");
+    await page.getByRole("combobox", { name: "A box for each" }).selectOption("category");
+    const boxes = page.getByRole("group", { name: "Box plot, Median of price by category" });
+    const answer = await library.export(connection, "select category, count(*) from products group by 1 order by 1");
     const counts = answer.trim().split("\r\n").slice(1).map((line) => line.split(","));
     await expect(boxes.getByRole("listitem")).toHaveCount(counts.length);
-    for (const [index, [status = "", count = ""]] of counts.entries()) {
-      await expect(boxes.getByRole("listitem").nth(index)).toContainText(new RegExp(`^${status}Median .* ${Number(count).toLocaleString("en")} values$`));
+    for (const [index, [category = "", count = ""]] of counts.entries()) {
+      await expect(boxes.getByRole("listitem").nth(index)).toContainText(new RegExp(`^${category}Median .* ${Number(count).toLocaleString("en")} values?$`));
     }
     await screenshot(page, "boxes-builder");
     await expectAccessible(page, async () => { await expect(page.getByRole("combobox", { name: "Values of" }).or(page.getByRole("button", { name: "Change the question" })).or(boxes).first()).toBeVisible(); });
@@ -63,7 +64,7 @@ test.describe("as an editor", () => {
     await page.getByRole("tab", { name: "SQL" }).click();
     await expect(page.getByText("percentile_cont").first()).toBeVisible();
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    await page.getByRole("textbox", { name: "Name" }).fill(unique("How totals spread"));
+    await page.getByRole("textbox", { name: "Name" }).fill(unique("How prices spread"));
     await page.getByRole("button", { name: "Save question" }).click();
     await expect(page).toHaveURL(/\/questions\/[\da-f-]{36}$/);
     await page.reload();
@@ -87,7 +88,7 @@ test.describe("as an editor", () => {
     await expect(page.getByText("Busy: 25 to 60").first()).toBeVisible();
     await screenshot(page, "gauge-settings");
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+    await expect(page.getByText("Not saved")).toBeHidden();
     await page.reload();
     await expect(page.getByText("Busy: 25 to 60").first()).toBeVisible();
     await expect(settings.getByLabel("Start of range 2")).toHaveValue("25");
@@ -97,10 +98,10 @@ test.describe("as an editor", () => {
     const { connection, dashboard } = await fourKinds(library);
     await page.goto(`/dashboards/${dashboard.id}`);
     await expectAll(page);
-    await card(page, "Totals").getByRole("button", { name: /^Germany: median .* Go deeper$/ }).press("Enter");
-    const menu = page.getByRole("menu", { name: "Next steps for Germany" });
+    await card(page, "Totals").getByRole("button", { name: /^DE: median .* Go deeper$/ }).press("Enter");
+    const menu = page.getByRole("menu", { name: "Next steps for DE" });
     await screenshot(page, "boxes-next-steps");
-    const [, count = ""] = (await library.export(connection, "select count(*) from orders join customers on customers.id = customer_id where country = 'Germany'")).trim().split("\n");
+    const [, count = ""] = (await library.export(connection, "select count(*) from orders join customers on customers.id = customer_id join order_lines on order_id = orders.id where country = 'DE'")).trim().split("\n");
     await menu.getByRole("menuitem", { name: "Show the rows behind it" }).click();
     await expect(page.getByRole("dialog", { name: /^The rows behind / }).getByText(new RegExp(`^${Number(count) > 1000 ? "1,000" : count.trim()} rows`))).toBeVisible();
     await page.getByRole("dialog").getByRole("button", { name: "Close" }).last().click();

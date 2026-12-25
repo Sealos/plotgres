@@ -92,13 +92,12 @@
 }
 
 .outlier {
-  top: calc(50% - 3px);
-  box-sizing: border-box;
-  width: 6px;
-  height: 6px;
-  margin-left: -3px;
-  border: 1.5px solid var(--chart-1);
+  top: calc(50% - 2.5px);
+  width: 5px;
+  height: 5px;
+  margin-left: -2.5px;
   border-radius: 50%;
+  background: var(--chart-1);
 }
 
 /* Stays in view below the boxes. */
