@@ -56,7 +56,8 @@ export function prepareCohorts(result: ResultSet, shown: string, spec: FormatSpe
     columnLabel: heading(later).toLowerCase(),
     rows: table.rows,
     columns,
-    values: [heading(isPercent ? percent : people)],
+    // Short, because it stands beside the name of the rows.
+    values: [isPercent ? "Percent" : "People"],
     cell: (row, column) => {
       const found = rowAt(row, column);
       return found === undefined ? undefined : result.value(found, isPercent ? percent : people);

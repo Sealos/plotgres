@@ -373,7 +373,11 @@ export function guessCohort(definition: Definition, tables: Tables, optionsFor: 
 export const startCohort = (definition: Definition, cohort: Cohort): Definition => ({ ...definition, columns: [], sorts: [], row_limit: 0, fill_periods: false, cohort });
 
 /** Lists the rows again. */
-export const stopCohort = ({ cohort: _, ...definition }: Definition, tables: Tables): Definition => listRows(definition, tables);
+export function stopCohort(definition: Definition, tables: Tables): Definition {
+  const next = listRows(definition, tables);
+  delete next.cohort;
+  return next;
+}
 
 /** Puts columns in place of the present ones. `from` has the earlier position of each, or -1, which moves the sorts. */
 function withColumns(definition: Definition, columns: readonly Column[], from: readonly number[]): Definition {

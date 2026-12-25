@@ -129,6 +129,48 @@ A formula makes a number of others in the same row, such as price × quantity. C
 - **To calculate with sums**, such as revenue by the number of orders, save the question that has them, and start another one from it.
 - A question has at most 20 formulas, with at most 10 values in each.
 
+### See who comes back
+
+Do new customers come back? **Show cohorts**, at the end of the panel, answers that for a table with a date. A cohort is everybody who came for the first time in the same month or week. You choose:
+
+- **Who** tells people apart, such as the customer of an order.
+- **When they came** is the date or the time, such as that of the order.
+- **Each** month or week, and **How many**. With 12 months, you see the newest 12 cohorts, and the first 12 months of each.
+
+Beside the chart, **Show** changes between percent and the number of people. An example:
+
+| First month | People | 0 | 1 | 2 | 3 |
+|---|---|---|---|---|---|
+| Sep 2026 | 200 | 100% | 40% | 30% | *12%* |
+| Oct 2026 | 100 | 100% | 52% | *20%* | |
+| Nov 2026 | 300 | 100% | *25%* | | |
+| Dec 2026 | *80* | *100%* | | | |
+| **Average** | **200** | **100%** | **44%** | **30%** | |
+
+- **A row is a cohort.** 200 customers bought something for the first time in September.
+- **Read it to the right** to see what became of them. 40% of these 200 came again one month later, in October, and 30% in November. Somebody who leaves out a month counts again when they come back, so a number can rise.
+- **Read a column from top to bottom** to see whether it gets better. After one month, 40% of the cohort of September came back, and 52% of that of October.
+- **The first column is always 100%**, because everybody came in their first month.
+- **Pale numbers** are of a month that is not over yet. Today is in December, so more of them can still come. Do not compare them with the others.
+- **An empty cell** is a month that has not begun. 0% means that the month has begun, and nobody came.
+- **The average** counts every person once: of the 300 people of September and October, 132 came back after one month, which is 44%. Pale numbers are not in it.
+
+What counts as the first time:
+
+- **It is the first one in the whole table**, also if you look only at the last months. A filter on the date only chooses which cohorts are shown: those in which somebody came for the first time within it. Each of them stays whole.
+- **Every other filter counts for the first time too.** With a filter for Italy, it is the first time in Italy. This is also so for the filters of a dashboard.
+- Rows without a person or without a date do not count, and nor do those with a date after today.
+
+Months and weeks are those of the calendar in the time zone of the connection, and weeks begin on Monday. The result can be saved, exported and shown on a dashboard like every other one, and **Continue in SQL** keeps the drawing. As a line chart, it has a line for each cohort. That one does not tell months apart that are not over yet. A click on a cell does nothing yet.
+
+**If it is slow:** the query reads the whole table each time. An administrator of the database can add an index that has both columns, and those of your filters after them:
+
+```sql
+CREATE INDEX CONCURRENTLY ON orders (customer_id, ordered_at);
+```
+
+Or give the question a [schedule](#schedules), so that people see the stored result at once. On a very large table, a materialized view with one row for each person and month is quicker still. Use it as the table here.
+
 ### Start from another question
 
 Where you choose a table, **Questions** at the end of the list has those that were built on the same connection. The new question uses the answer of the other one like a table.
@@ -356,6 +398,7 @@ Open **Chart** above the result. Plotgres suggests one from the result: lines ov
 | KPI card | One number, from the first row. **Compare with** shows the change since another column |
 | Map | [Places](#maps) as points, lines or areas |
 | Pivot table | The values of one column as rows, and those of another one as columns. **Shade by value** colours the cells, as in a heat map |
+| Cohorts | [Who comes back](#see-who-comes-back). Only for a result that has its columns |
 
 The table button above a chart shows the rows behind it, with the [settings of the table](#tables). A column that is hidden there stays hidden, also if the chart draws it.
 
@@ -510,6 +553,7 @@ While you edit a dashboard, choose **What a click does** in the menu of a card.
 | Bars, slices, dots | The bar, the slice or the dot. Above a single bar or a stack is fine too |
 | Lines over bars, a second axis | The bar or the line. Each belongs to its own column |
 | Pivot table | A cell. Totals and headings do nothing |
+| Cohorts | Nothing yet |
 | KPI card and large numbers | The number |
 | Table | A cell. With one of the actions above, one press is enough. A link in a cell comes first |
 | Map | The button in the details of a place |

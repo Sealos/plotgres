@@ -42,7 +42,7 @@ export const Pivot = memo(function Pivot({ chart, label }: { chart: PivotTable; 
   const totalOfRow = totals?.ofRow !== undefined && columnLabel !== undefined;
 
   return (
-    <div className={styles.frame} role="region" aria-label={label} tabIndex={0}>
+    <div className={styles.frame} role="region" aria-label={`Table of ${label}`} tabIndex={0}>
       <table className={styles.table}>
         <thead>
           {columnLabel !== undefined && (

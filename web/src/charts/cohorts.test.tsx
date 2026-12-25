@@ -36,7 +36,7 @@ it("shows percent beside the size of each cohort, with empty cells for what nobo
   expect(march).toEqual(["4", "100%, this month is not over yet", "", ""]);
   // Without the months that are not over, and with nothing where there are only such.
   expect(average).toEqual(["501.5", "100%", "0%", ""]);
-  expect(screen.getAllByRole("columnheader").map(({ textContent }) => textContent)).toEqual(["First monthPercent of the cohort by months later", "People", "0", "1", "2"]);
+  expect(screen.getAllByRole("columnheader").map(({ textContent }) => textContent)).toEqual(["First monthPercent by months later", "People", "0", "1", "2"]);
   expect(screen.getByRole("rowheader", { name: "Average" })).toBeTruthy();
   expect(screen.getByText("Pale numbers are of a month that is not over yet. The averages leave them out.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Go deeper/ })).toBeNull();

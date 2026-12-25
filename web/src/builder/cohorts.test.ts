@@ -47,7 +47,7 @@ describe("cohorts in the builder", () => {
     const joined: Definition = { ...asked, joins: [{ alias: "countries", schema: "shop", table: "countries", type: "left", left_alias: "orders", left_columns: ["country"], right_columns: ["name"] }] };
     expect(removeJoin(joined, 0, tables(joined)).cohort).toEqual(cohort);
     const byCountry = { ...joined, cohort: { ...cohort, who: { alias: "countries", column: "name" } } };
-    expect(removeJoin(byCountry, 0, tables(byCountry))).toMatchObject({ cohort: undefined, row_limit: list.row_limit });
+    expect(removeJoin(byCountry, 0, tables(byCountry))).toEqual(list);
   });
 
   it("change the chart with them", () => {
