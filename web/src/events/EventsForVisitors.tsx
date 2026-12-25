@@ -16,25 +16,42 @@ const none: readonly ChosenEvent[] = [];
 
 /**
  * Which events people without an account see, for a form in which somebody decides it. `chosen` are those that they see
- * already. These stay with every other change of the form, and what was written since is only added on request.
+ * already. These stay with every other change of the form, and what was written since is only added on request. The data can
+ * change while the form is open, so only what somebody pressed says what they want, and only for what they saw then.
  */
 export function useEventsForVisitors({ folder_id: folderId, hide_events: hidden = false }: Dashboard, chosen = none) {
   const list = useResource<EventList>(hidden ? undefined : drawnEventsPath(folderId));
-  const [isOn, setIsOn] = useState(chosen.length > 0);
-  const [adds, setAdds] = useState(false);
+  /** What somebody pressed: to show none, or to show what was listed as new. Nothing of it means that all stays as it is. */
+  const [pressed, setPressed] = useState<{ wants: "none" } | { wants: "listed"; list: string }>();
+  /** What visitors saw when the form was opened. */
+  const [before] = useState(chosen);
   // What is private, or comes from a question, never gets to visitors.
   const all = (list.data?.events ?? []).filter((event) => event.folder_id !== personalFolder && !chosen.some(({ id }) => id === event.id));
   // One that is chosen never makes room for a new one.
   const fresh = all.slice(0, Math.max(mostOutside - chosen.length, 0));
-  const wasOn = chosen.length > 0;
+  const hasChosen = chosen.length > 0;
+  const listed = JSON.stringify([chosen.map(({ id }) => id), fresh.map(({ id, updated_at }) => [id, updated_at])]);
+  /** Whether what is on the screen is still what they said yes to. Otherwise they have to look at it again. */
+  const adds = pressed?.wants === "listed" && pressed.list === listed;
+  const isOutdated = pressed?.wants === "listed" && !adds;
+  const isOn = pressed?.wants === "none" ? false : hasChosen || adds;
+  const setAdds = (on: boolean) => { setPressed(on ? { wants: "listed", list: listed } : undefined); };
+  const setIsOn = (on: boolean) => {
+    if (hasChosen) {
+      setPressed(on ? undefined : { wants: "none" });
+    } else {
+      setAdds(on);
+    }
+  };
+  const ended = before.filter(({ id }) => !chosen.some((event) => event.id === id));
   /**
    * The part of the request about events: of each new one also which text was on the screen, so that no other one is
-   * published. If nobody changed anything here, it is empty, and the server keeps what it has.
+   * published. If nobody pressed anything here, it is empty, and the server keeps what it has.
    */
-  const sent = (): { events?: readonly ReadEvent[] } => (isOn === wasOn && !(isOn && adds) ? {} : {
-    events: !isOn ? [] : [...chosen.map(({ id }) => ({ id })), ...(!wasOn || adds ? fresh.map(({ id, updated_at }) => ({ id, updated_at })) : [])],
-  });
-  return { chosen, fresh, isCut: all.length > fresh.length, hasQuestions: (list.data?.questions.length ?? 0) > 0, isOn, setIsOn, adds, setAdds, sent, reload: list.reload };
+  const sent = (): { events?: readonly ReadEvent[] } => (pressed?.wants === "none" ? { events: [] } : adds ? {
+    events: [...chosen.map(({ id }) => ({ id })), ...fresh.map(({ id, updated_at }) => ({ id, updated_at }))],
+  } : {});
+  return { ended, isOutdated, chosen, fresh, isCut: all.length > fresh.length, hasQuestions: (list.data?.questions.length ?? 0) > 0, isOn, setIsOn, adds, setAdds, sent, reload: list.reload };
 }
 
 const Names = ({ label, events }: { label: string; events: readonly (Pick<ChartEvent, "name" | "description" | "day" | "at"> & { id: string })[] }) => (
@@ -46,14 +63,26 @@ const Names = ({ label, events }: { label: string; events: readonly (Pick<ChartE
 const count = (events: readonly unknown[]) => (events.length === 1 ? "1 event" : `${String(events.length)} events`);
 
 /** Asks whether visitors see events, and names exactly those. */
-export function EventsForVisitors({ choice: { chosen, fresh, isCut, hasQuestions, isOn, setIsOn, adds, setAdds } }: { choice: ReturnType<typeof useEventsForVisitors> }) {
+export function EventsForVisitors({ choice: { ended, isOutdated, chosen, fresh, isCut, hasQuestions, isOn, setIsOn, adds, setAdds } }: { choice: ReturnType<typeof useEventsForVisitors> }) {
+  const changed = (
+    <div role="status">
+      {ended.length > 0 && (
+        <p>
+          <strong>Visitors do not see {ended.length === 1 ? "this event" : "these events"} any more: {ended.map(({ name }) => name).join(", ")}.</strong>{" "}
+          Somebody moved, deleted or removed {ended.length === 1 ? "it" : "them"} since you opened this.
+        </p>
+      )}
+      {isOutdated && <p><strong>The events changed since you chose them.</strong> Read them again, and choose them once more.</p>}
+    </div>
+  );
   if (chosen.length + fresh.length === 0) {
-    return null;
+    return changed;
   }
   const isNew = chosen.length === 0;
   const cut = isCut ? ` Visitors can see at most ${String(mostOutside)} events, so only the latest are here.` : "";
   return (
     <>
+      {changed}
       <Checkbox
         name="showEvents"
         checked={isOn}

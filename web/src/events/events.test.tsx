@@ -225,6 +225,77 @@ it("keeps the events of an embed while it is not known which others there are", 
   expect(await save()).toBeUndefined();
 });
 
+/** Opens the form of an embed. What visitors see changes while it is open, which the page learns when the first save is refused. */
+async function embedThatChanges(before: readonly WrittenEvent[], after: readonly WrittenEvent[], writtenAfter: readonly WrittenEvent[]) {
+  let isRefused = true;
+  const answer = (events: readonly WrittenEvent[]) => ({
+    enabled: true, embed_origins: ["https://portal.example"], private: false, filters: [{ id: "f1", name: "customer", title: "Customer" }],
+    embed: { id: "m1", saved_by: ada, saved_at: "2026-03-13T08:00:00Z", works: true, left_out: [], removable: true, filters: [{ filter_id: "f1", signed: true, name: "customer" }], events },
+  });
+  const { sent } = open("/dashboards/d1", {
+    "GET /api/dashboards/d1/embed": () => Response.json(answer(isRefused ? before : after)),
+    "PUT /api/dashboards/d1/embed": () => {
+      if (isRefused) {
+        isRefused = false;
+        return Response.json({ error: { code: "events_changed", message: "One of these events was changed, moved or deleted meanwhile. Look at the list again." } }, { status: 409 });
+      }
+      return Response.json(answer(after));
+    },
+    [drawn]: () => Response.json({ ...list, events: isRefused ? [release, fresh] : writtenAfter }),
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Share" }));
+  const section = within(await screen.findByRole("region", { name: "People who sign in at another site" }));
+  fireEvent.click(await section.findByRole("button", { name: "Change" }));
+  const save = async (times: number) => {
+    fireEvent.click(section.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(sent("PUT /api/dashboards/d1/embed")).toHaveLength(times); });
+    return (sent("PUT /api/dashboards/d1/embed").at(-1) as { events?: unknown }).events;
+  };
+  return { section, save };
+}
+const fresh: WrittenEvent = { ...release, id: "e3", name: "Acme leaves" };
+
+it("publishes nothing that nobody chose when all chosen events end while the form is open", async () => {
+  const { section, save } = await embedThatChanges([release], [], [fresh]);
+  await section.findByRole("list", { name: "Events that visitors do not see" });
+  expect(await save(1)).toBeUndefined();
+  expect(await section.findByText("Visitors do not see this event any more: Release.")).toBeDefined();
+  expect(section.getByLabelText<HTMLInputElement>("Visitors may see events").checked).toBe(false);
+  expect(await save(2)).toBeUndefined();
+});
+
+it("asks again for a choice if the new events are others by then", async () => {
+  const { section, save } = await embedThatChanges([release], [release], [release, fresh, { ...fresh, id: "e4", name: "Not read" }]);
+  fireEvent.click(await section.findByLabelText("Show 1 event more"));
+  expect(await save(1)).toEqual([{ id: "e1" }, { id: "e3", updated_at: fresh.updated_at }]);
+  expect(await section.findByText("The events changed since you chose them.")).toBeDefined();
+  expect(section.getByLabelText<HTMLInputElement>("Show 2 events more").checked).toBe(false);
+  expect(await save(2)).toBeUndefined();
+});
+
+it("does not add what was written since somebody chose the events of a link", async () => {
+  let written: readonly WrittenEvent[] = [release];
+  const { sent } = open("/dashboards/d1", {
+    [drawn]: () => Response.json({ ...list, events: written }),
+    "POST /api/dashboards/d1/share-links": () => {
+      written = [release, fresh];
+      return Response.json({ error: { code: "events_changed", message: "Look at the list again." } }, { status: 409 });
+    },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Share" }));
+  fireEvent.click(await screen.findByLabelText("Visitors may see events"));
+  const make = async (times: number) => {
+    const button = screen.getByRole("button", { name: "Make public link" });
+    await waitFor(() => { expect(button.getAttribute("aria-disabled")).not.toBe("true"); });
+    fireEvent.click(button);
+    await waitFor(() => { expect(sent("POST /api/dashboards/d1/share-links")).toHaveLength(times); });
+    return (sent("POST /api/dashboards/d1/share-links").at(-1) as { events?: unknown }).events;
+  };
+  expect(await make(1)).toEqual([{ id: "e1", updated_at: release.updated_at }]);
+  expect(await screen.findByText("The events changed since you chose them.")).toBeDefined();
+  expect(await make(2)).toBeUndefined();
+});
+
 it("shows no events any more once somebody turns them off", async () => {
   const { section, save } = await changeEmbed([{ id: "e1", name: "Release" }], [release]);
   fireEvent.click(section.getByLabelText("Visitors may see events"));

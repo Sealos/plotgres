@@ -32,7 +32,9 @@ let requests: { method: string; path: string; body: unknown }[];
 let refuse: Record<string, { status: number; code: string; message: string }>;
 let preview: { moved: { id: string; name: string }[]; copied: { id: string; name: string }[]; reports?: object[]; alerts?: object[]; public_links?: number };
 let archive: object[];
-let visitorEvents: { id: string; name: string; folder_id: string }[];
+let visitorEvents: { id: string; name: string; folder_id: string }[] | undefined;
+/** What was asked before something moved. */
+let asked: unknown[];
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
@@ -41,9 +43,14 @@ beforeEach(() => {
   refuse = {};
   preview = { moved: [], copied: [] };
   visitorEvents = [];
+  asked = [];
   archive = [{ kind: "question", id: id(9), name: "Old numbers", owner: author, connection: { id: "c1", name: "Shop" }, updated_at: shared.updated_at, archived_at: shared.updated_at, archived_by: { id: "u2", name: "Bo" } }];
   vi.stubGlobal("fetch", vi.fn((path: string, options: RequestInit = {}) => {
     const { method = "GET" } = options;
+    if (path === "/api/library/move/preview") {
+      asked.push(JSON.parse(options.body as string));
+      return Promise.resolve(visitorEvents === undefined ? Response.json({ error: { code: "internal_error", message: "It broke." } }, { status: 500 }) : Response.json({ visitor_events: visitorEvents }));
+    }
     if (method !== "GET") {
       requests.push({ method, path, body: typeof options.body === "string" ? JSON.parse(options.body) : undefined });
       const refusal = refuse[path];
@@ -66,7 +73,7 @@ beforeEach(() => {
       [`/api/dashboards/${id(4)}`]: { ...dashboard(4, "Overview", topFolder), cards: [], filters: [] },
       [`/api/dashboards/${id(4)}/usage`]: { reports: [{ id: "r1", name: "Weekly" }], clicks: [], public_links: 2 },
       [`/api/dashboards/${id(5)}/usage`]: { reports: [], clicks: [], public_links: 1, visitor_events: visitorEvents },
-      [`/api/folders/${italy}/usage`]: { visitor_events: visitorEvents },
+      ...(visitorEvents === undefined ? {} : { [`/api/folders/${italy}/usage`]: { visitor_events: visitorEvents } }),
       "/api/library/search?q=pallet_count": { items: [{ kind: "question", id: id(8) }] },
       "/api/library/private": { items: [{ kind: "dashboard", id: id(9), name: "Plans", owner: { id: "u3", name: "Cleo" }, connection: null, updated_at: shared.updated_at }] },
       "/api/dashboards": { dashboards: [dashboard(4, "Overview", topFolder, ["daily"]), dashboard(5, "Rome", italy, ["money"]), dashboard(9, "Draft", "personal")] },
@@ -148,6 +155,36 @@ describe("folders", () => {
     expect(dialog.queryByText(/do not see/)).toBeNull();
     fireEvent.change(dialog.getByLabelText("Inside of"), { target: { value: topFolder } });
     expect(await dialog.findByText("Visitors of public links and other sites do not see this event any more: Release.")).toBeDefined();
+  });
+
+  it("say that visitors may stop to see events if nobody could find that out", async () => {
+    visitorEvents = undefined;
+    open(`/library?folder=${italy}`);
+    await table("Italy");
+    press("Actions for Rome");
+    press("Move to a folder", "menuitem");
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(await dialog.findByLabelText("Folder"), { target: { value: id(3) } });
+    expect(await dialog.findByText(/^Plotgres could not find out which events visitors see there/)).toBeDefined();
+    fireEvent.click(dialog.getByRole("button", { name: "Move" }));
+    expect(await screen.findByText(/^It is in Stock now\. Plotgres could not find out which events visitors see there\. .* may stop to see some of them for good\.$/)).toBeDefined();
+    press("More for this folder");
+    press("Move folder", "menuitem");
+    const folder = within(await screen.findByRole("dialog"));
+    fireEvent.change(folder.getByLabelText("Inside of"), { target: { value: topFolder } });
+    expect(await folder.findByText(/^Plotgres could not find out which events visitors see there/)).toBeDefined();
+  });
+
+  it("ask once for all dashboards that are dropped on them, however many", async () => {
+    visitorEvents = [{ id: "e1", name: "Release", folder_id: italy }];
+    open("/library");
+    await table("Library");
+    const ids = Array.from({ length: 30 }, (_, index) => `${String(index).padStart(8, "0")}-0000-4000-8000-000000000000`);
+    const data = new Map([["application/x-plotgres-items", [...ids.map((each) => `dashboard/${each}`), `question/${id(8)}`].join(" ")]]);
+    const dataTransfer = { types: [...data.keys()], getData: (type: string) => data.get(type) ?? "" };
+    fireEvent.drop(within(screen.getByRole("navigation", { name: "Filters" })).getByRole("link", { name: /^Sales/ }), { dataTransfer });
+    expect(await screen.findByText("31 items are in Sales now. Visitors of public links and other sites do not see this event any more: Release.")).toBeDefined();
+    expect(asked).toEqual([{ items: ids.map((each) => ({ kind: "dashboard", id: each })) }]);
   });
 
   it("take what is dropped on them, also a link to one item", async () => {
