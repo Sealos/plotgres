@@ -1,6 +1,5 @@
 import type { Parameter, Question, QuestionInput, QuestionKind, TableColumn, Visualization } from "../api/types";
-import { type Definition, fromSent, isDefinition, nameOfBoxes, parametersOf } from "../builder/definition";
-import { boxColumns } from "../charts/kinds";
+import { type Definition, fromSent, isDefinition, nameOfBoxes, namesBesides, parametersOf } from "../builder/definition";
 import { newQuestionNames } from "../connections/access";
 import { declarationsFor, type ParameterDeclaration } from "../sql/parameters";
 import { fromSeveral, toSeveral } from "../sql/several";
@@ -68,15 +67,13 @@ export function redefine(draft: BuilderDraft, definition: Definition): Pick<Buil
   if ((draft.definition?.box === undefined) !== (definition.box === undefined)) {
     return definition.box === undefined ? { definition, chart: undefined, columns: [], showAs: "table" } : { definition, chart: boxesOf(nameOfBoxes(definition)), columns: [], showAs: "chart" };
   }
-  const chart = followColumns(draft.chart, draft.definition?.columns ?? [], definition.columns);
-  if (definition.box !== undefined && chart?.type === "boxplot") {
-    // The only group can come, go or change, and with it what the boxes are of.
-    return { definition, chart: { ...chart, x: nameOfBoxes(definition) ?? "" }, columns: followTable(draft.columns, draft.definition?.columns ?? [], definition.columns, boxColumns), showAs: draft.showAs };
-  }
+  const before = draft.definition?.columns ?? [];
+  const chart = followColumns(draft.chart, before, definition.columns, namesBesides(definition));
   return {
     definition,
-    chart: followColumns(draft.chart, draft.definition?.columns ?? [], definition.columns),
-    columns: followTable(draft.columns, draft.definition?.columns ?? [], definition.columns),
+    // The only group can come, go or change, and with it what the boxes are of.
+    chart: definition.box !== undefined && chart?.type === "boxplot" ? { ...chart, x: nameOfBoxes(definition) ?? "" } : chart,
+    columns: followTable(draft.columns, before, definition.columns, namesBesides(definition)),
     showAs: draft.showAs,
   };
 }

@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { draftOf, isSummarized } from "../deeper/steps";
 import { emptyBuilderDraft, redefine } from "../questions/draft";
 import { plainColumn } from "../questions/tableColumns";
-import { boxesOf } from "../questions/visualization";
+import { boxesOf, type NamedChartSpec } from "../questions/visualization";
 import type { Catalog } from "../sql/catalog";
 import { compareQuestions } from "../versions/question";
 import { addFormula, changeSource, type Definition, emptyField, fromSent, guessBox, newColumn, removeFormula, resultNames, startBox, startWith, stopBox, type Tables, tablesOf } from "./definition";
@@ -50,6 +50,18 @@ it("gives a column that is called as one of a box another name, in the chart too
   const started = redefine({ ...emptyBuilderDraft, definition: list }, median);
   expect(started.chart).toEqual(boxesOf("median_2"));
   expect(redefine({ ...emptyBuilderDraft, ...started }, { ...median, columns: [by] }).chart).toEqual(boxesOf("country"));
+});
+
+it("keeps the settings of the columns of a box when its group has the name of one, in a table and in another chart", () => {
+  const { definition: base } = addFormula(list, tables(list));
+  const median: Definition = startBox({ ...base, formulas: [{ name: "median", operands: [] }] }, box, newColumn({ formula: "median" }));
+  const bars: NamedChartSpec = { type: "bar", x: "median_2", series: [{ column: "median" }] };
+  const columns = [{ ...plainColumn("median_2"), label: "Group" }, { ...plainColumn("median"), label: "Middle" }];
+  for (const chart of [undefined, bars]) {
+    const next = redefine({ ...emptyBuilderDraft, definition: median, chart, columns }, { ...median, columns: [{ ...newColumn({ formula: "median" }), label: "City" }] });
+    expect(next.columns.map(({ column, label }) => [column, label])).toEqual([["City", "Group"], ["median", "Middle"]]);
+    expect(next.chart).toEqual(chart && { ...bars, x: "City" });
+  }
 });
 
 it("changes the chart together with the definition", () => {

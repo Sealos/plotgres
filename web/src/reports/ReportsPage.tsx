@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import type { Named } from "../api/types";
 import { useResource } from "../api/useResource";
-import { ChooseItem } from "../app/ChooseItem";
+import { ChooseItem } from "../builder/ChooseItem";
 import { ResourceView } from "../app/ResourceView";
 import { matches } from "../app/search";
 import { SearchField } from "../app/SearchField";

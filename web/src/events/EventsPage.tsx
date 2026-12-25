@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { describeError } from "../api/failures";
 import type { Named } from "../api/types";
 import { useResource } from "../api/useResource";
-import { ChooseItem } from "../app/ChooseItem";
+import { ChooseItem } from "../builder/ChooseItem";
 import { nameOfFolder } from "../app/folders";
 import { useFolders } from "../app/library";
 import { LinkButton } from "../app/LinkButton";

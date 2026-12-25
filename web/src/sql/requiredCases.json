@@ -1,0 +1,13 @@
+[
+  {"sql": "select {{a}}", "required": ["a"]},
+  {"sql": "select 1 where true [[ and a = {{a}} ]]", "required": []},
+  {"sql": "select {{a}} where true [[ and a = {{a}} ]]", "required": ["a"]},
+  {"sql": "where true [[ and x = {{a}} ]] [[ and y = {{a}} ]]", "required": []},
+  {"sql": "where x = {{b}} [[ and y = {{a}} and z = {{b}} ]]", "required": ["b"]},
+  {"sql": "where at >= {{a.start}} [[ and at < {{a.end}} ]]", "required": ["a"]},
+  {"sql": "where true [[ and at >= {{a.start}} and at < {{a.end}} ]]", "required": []},
+  {"sql": "select '[[', {{a}}, ']]'", "required": ["a"]},
+  {"sql": "select 1 -- {{a}}\n [[ and x = {{a}} ]]", "required": []},
+  {"sql": "select '{{a}}' [[ , {{a}} ]]", "required": []},
+  {"sql": "select 1 from {{list:a}} [[ where x = {{a}} ]]", "required": []}
+]

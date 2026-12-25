@@ -19,8 +19,6 @@ const layers = [
 
 /** Files that still import from a layer above, and from which parts. Add none: move down what both need. */
 const exceptions = {
-  "api/types.ts": ["builder"],
-  "app/ChooseItem.tsx": ["builder"],
   "charts/Chart.tsx": ["print"],
   "print/Sheet.tsx": ["dashboards"],
   "print/layout.ts": ["dashboards"],
@@ -42,15 +40,20 @@ if (unknown.length > 0) {
  */
 function rules(files, layer, allowed = [], src = "(\\.\\./)+") {
   const above = layers.slice(layer + 1).flat().filter((part) => !allowed.includes(part));
-  const regex = `^${src}(${above.join("|")})([/.]|$)`;
-  const message = "This part is in a layer above, see web/layers.js. Move down what both need.";
+  // A path that goes in and out of a folder again could lead anywhere.
+  const regex = `^${src}(${above.join("|")})([/.]|$)|^\\./\\.|/\\.?/|[^.]/\\.\\./`;
+  const message = "This part is in a layer above, or its path has a detour, see web/layers.js. Move down what both need.";
   return {
     files,
     ignores: ["**/*.test.{ts,tsx}"],
     rules: {
       "no-restricted-imports": /** @type {["error", object]} */ (["error", { patterns: [{ regex, message }] }]),
       // The one above does not look at import(), also not in a type.
-      "no-restricted-syntax": /** @type {["error", object]} */ (["error", { selector: `:matches(ImportExpression, TSImportType)[source.value=/${regex.replaceAll("/", "\\/")}/]`, message }]),
+      "no-restricted-syntax": /** @type {["error", ...object[]]} */ ([
+        "error",
+        { selector: `:matches(ImportExpression, TSImportType)[source.value=/${regex.replaceAll("/", "\\/")}/]`, message },
+        { selector: "ImportExpression[source.type!='Literal']", message: "Write the path as a text in quotes, so that web/layers.js can check it." },
+      ]),
     },
   };
 }

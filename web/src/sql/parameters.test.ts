@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { growth, linear } from "../test/growth";
 import cases from "./parameter-cases.json";
+import required from "./requiredCases.json";
 import {
   declarationsFor,
   findParameters,
@@ -113,10 +114,11 @@ describe("declarationsFor", () => {
   });
 });
 
-it("requires no parameter that is only in optional parts", () => {
-  const state = declaration("state", { required: true });
-  expect(declarationsFor("select 1 where true [[ and a = {{state}} ]]", [state])).toEqual([declaration("state")]);
-  expect(declarationsFor("select {{state}} where true [[ and a = {{state}} ]]", [state])).toEqual([state]);
+// TestRelax in internal/parameters reads the same cases.
+it.each(required)("requires no parameter that is only in optional parts: $sql", ({ sql, required: names }) => {
+  const declared = declarationsFor(sql, ["a", "b"].map((name) => declaration(name, { required: true })));
+  expect(declared.filter((each) => each.required).map(({ name }) => name)).toEqual(names);
+  expect(declared).toEqual(declared.map(({ name }) => declaration(name, { required: names.includes(name) })));
 });
 
 it("takes a parameter with two sides for a period", () => {

@@ -246,7 +246,7 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
         </Suspense>
       </div>
       <figcaption className={styles.caption}>
-        {!asTable && result.truncated && spec.type !== "kpi" && spec.type !== "gauge" && (
+        {!asTable && result.truncated && kindOf(spec.type).rows !== 1 && (
           <Badge tone="warning">Drawn from the first {result.rowCount.toLocaleString("en")} rows, more exist</Badge>
         )}
         {!asTable && result.hasGaps === true && <Badge tone="warning">{gapsText}</Badge>}

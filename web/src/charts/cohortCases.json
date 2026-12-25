@@ -1,0 +1,22 @@
+[
+  {"type": "cohort", "x_column": "", "group_column": "", "stacked": false, "show_totals": true, "fits": true},
+  {"type": "line", "x_column": "periods_later", "group_column": "cohort", "stacked": false, "show_totals": true, "fits": true},
+  {"type": "area", "x_column": "periods_later", "group_column": "cohort", "stacked": false, "show_totals": true, "fits": true},
+  {"type": "area", "x_column": "periods_later", "group_column": "cohort", "stacked": true, "show_totals": true, "fits": false},
+  {"type": "bar", "x_column": "periods_later", "group_column": "cohort", "stacked": true, "show_totals": true, "fits": false},
+  {"type": "scatter", "x_column": "periods_later", "group_column": "cohort", "stacked": false, "show_totals": true, "fits": true},
+  {"type": "line", "x_column": "cohort", "group_column": "periods_later", "stacked": false, "show_totals": true, "fits": false},
+  {"type": "line", "x_column": "periods_later", "group_column": "", "stacked": false, "show_totals": true, "fits": false},
+  {"type": "line", "x_column": "periods_later", "group_column": "people", "stacked": false, "show_totals": true, "fits": false},
+  {"type": "pivot", "x_column": "cohort", "group_column": "periods_later", "stacked": false, "show_totals": false, "fits": true},
+  {"type": "pivot", "x_column": "cohort", "group_column": "periods_later", "stacked": false, "show_totals": true, "fits": false},
+  {"type": "pivot", "x_column": "periods_later", "group_column": "cohort", "stacked": false, "show_totals": false, "fits": true},
+  {"type": "pivot", "x_column": "cohort", "group_column": "", "stacked": false, "show_totals": false, "fits": false},
+  {"type": "pie", "x_column": "cohort", "group_column": "", "stacked": false, "show_totals": true, "fits": false},
+  {"type": "kpi", "x_column": "", "group_column": "", "stacked": false, "show_totals": true, "fits": false},
+  {"type": "map", "x_column": "periods_later", "group_column": "cohort", "stacked": false, "show_totals": true, "fits": false},
+  {"type": "funnel", "x_column": "cohort", "group_column": "", "stacked": false, "show_totals": true, "fits": false},
+  {"type": "gauge", "x_column": "", "group_column": "", "stacked": false, "show_totals": true, "fits": false},
+  {"type": "boxplot", "x_column": "cohort", "group_column": "", "stacked": false, "show_totals": true, "fits": false},
+  {"type": "regions", "x_column": "cohort", "group_column": "", "stacked": false, "show_totals": true, "fits": false}
+]

@@ -2,11 +2,11 @@
 import type { Combine } from "../charts/decimal";
 import type { DateStyle, NumberStyle } from "../charts/format";
 import type { VisualizationType } from "../charts/kinds";
-import type { SentDefinition } from "../builder/definition";
 import type { Choices } from "../sql/choices";
 import type { ParameterType } from "../sql/parameters";
 import type { Role } from "../shell/navigation";
 import type { Theme } from "../theme/themes";
+import type { SentDefinition } from "./definition";
 
 export type AccessLevel = "none" | "view" | "explore" | "sql";
 export type TlsMode = "verify-full" | "verify-ca" | "require" | "disable";
