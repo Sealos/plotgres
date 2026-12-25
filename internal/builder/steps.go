@@ -42,6 +42,9 @@ const maxSplits = 3
 // are true for exactly the rows of the part: where there are none, there is no such step. The error is of type Errors if the
 // definition or the part is at fault.
 func Steps(c *catalog.Catalog, d Definition, part Part) ([]Step, error) {
+	if d.Cohort != nil {
+		return []Step{}, nil // Its cells do not lead further yet.
+	}
 	if _, err := Compile(c, d); err != nil {
 		return nil, err
 	}

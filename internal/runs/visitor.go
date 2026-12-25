@@ -311,6 +311,11 @@ func drawnColumns(v questions.Visualization, columns []query.Column) (positions 
 			return nil, false
 		}
 	}
+	for _, name := range kind.Reads {
+		if !add(name, false) {
+			return nil, false
+		}
+	}
 	for _, series := range v.Series {
 		if !add(series.Column, !kind.Located) { // Of a place, people read texts too.
 			return nil, false

@@ -414,6 +414,51 @@
         ],
         "type": "object"
       },
+      "cohort": {
+        "properties": {
+          "period": {
+            "enum": [
+              "week",
+              "month"
+            ],
+            "type": "string"
+          },
+          "periods": {
+            "description": "How many cohorts are shown, the newest ones, and how many periods of each. From 2 to 60.",
+            "type": "integer"
+          },
+          "time": {
+            "$ref": "#/components/schemas/cohortColumn",
+            "description": "When they came. Filters on this column only choose which cohorts are shown. All others also decide what counts as the first time of somebody."
+          },
+          "who": {
+            "$ref": "#/components/schemas/cohortColumn",
+            "description": "Tells people apart, such as the customer of an order."
+          }
+        },
+        "required": [
+          "period",
+          "periods",
+          "time",
+          "who"
+        ],
+        "type": "object"
+      },
+      "cohortColumn": {
+        "properties": {
+          "alias": {
+            "description": "The alias of the source or of a join. Without one, it is the source.",
+            "type": "string"
+          },
+          "column": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "column"
+        ],
+        "type": "object"
+      },
       "column": {
         "properties": {
           "name": {
@@ -847,8 +892,12 @@
       },
       "definition": {
         "properties": {
+          "cohort": {
+            "$ref": "#/components/schemas/cohort",
+            "description": "Asks who comes back, in place of columns, sorts and a limit. The result has a row for each cohort and each period after it, with the columns cohort, people_in_cohort, periods_later, people, percent and is_over. Draw it with the visualization type cohort."
+          },
           "columns": {
-            "description": "The columns of the result.",
+            "description": "The columns of the result. Empty with a cohort.",
             "items": {
               "$ref": "#/components/schemas/definedColumn"
             },
@@ -2488,7 +2537,7 @@
             "type": "boolean"
           },
           "type": {
-            "description": "kpi is one large number, from the first row.",
+            "description": "kpi is one large number, from the first row. cohort is for a definition with a cohort: its only series is percent or people.",
             "enum": [
               "table",
               "line",
@@ -2498,12 +2547,13 @@
               "scatter",
               "kpi",
               "pivot",
-              "map"
+              "map",
+              "cohort"
             ],
             "type": "string"
           },
           "x_column": {
-            "description": "The column of the horizontal axis, of the names of a pie, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table and kpi needs one, and a map can have a latitude and a longitude instead.",
+            "description": "The column of the horizontal axis, of the names of a pie, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table, kpi and cohort needs one, and a map can have a latitude and a longitude instead.",
             "type": "string"
           },
           "x_title": {

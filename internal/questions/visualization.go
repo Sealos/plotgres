@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Sealos/plotgres/internal/builder"
 	"github.com/Sealos/plotgres/internal/server"
 )
 
@@ -131,6 +132,7 @@ func (v Visualization) UsedColumns() []string {
 			names = append(names, *name)
 		}
 	}
+	names = append(names, v.Type.Kind().Reads...)
 	for _, s := range v.Series {
 		names = append(names, s.Column)
 	}
@@ -185,6 +187,11 @@ func (v *Visualization) checkColumns() error {
 	case v.Type == Table:
 		if v.XColumn != nil || v.GroupColumn != nil || len(v.Series) > 0 {
 			return invalidVisualization("A table shows every column, so it has no axis and no series.")
+		}
+	case v.Type == Cohort:
+		shown := []string{builder.CohortPercent, builder.CohortPeople}
+		if v.XColumn != nil || v.GroupColumn != nil || len(v.Series) != 1 || !slices.Contains(shown, v.Series[0].Column) {
+			return invalidVisualization("Cohorts show one value, percent or people, and have no axis and no groups.")
 		}
 	case !kind.Places:
 		if v.XColumn != nil || v.GroupColumn != nil || len(v.Series) == 0 {
