@@ -14,11 +14,14 @@ interface CellDetailProps {
   column: number;
   /** Where the cell leads. */
   address?: string | undefined;
+  /** What else can be done with it, if there is something. */
+  action?: string | undefined;
+  onAction?: () => void;
   onClose: () => void;
 }
 
 /** Shows one value in full. JSON is indented; the copy is the original. */
-export function CellDetail({ result, row, column, address, onClose }: CellDetailProps) {
+export function CellDetail({ result, row, column, address, action, onAction, onClose }: CellDetailProps) {
   const [copied, setCopied] = useState<"copied" | "failed">();
   const { name, type, title, period } = result.columns[column] ?? { name: "", type: "" };
   const heading = (title ?? name);
@@ -31,29 +34,32 @@ export function CellDetail({ result, row, column, address, onClose }: CellDetail
       onClose={onClose}
       title={heading === "" ? `Column ${String(column + 1)}` : heading}
       actions={
-        value === null ? undefined : (
-          <>
-            <span role="status" className={styles.outcome}>
-              {copied === "copied" && "Copied"}
-              {copied === "failed" && "The browser did not allow copying"}
-            </span>
-            <Button
-              icon="copy"
-              onClick={() => {
-                copyText(text).then(
-                  () => {
-                    setCopied("copied");
-                  },
-                  () => {
-                    setCopied("failed");
-                  },
-                );
-              }}
-            >
-              Copy value
-            </Button>
-          </>
-        )
+        <>
+          {action !== undefined && <Button onClick={onAction}>{action}</Button>}
+          {value !== null && (
+            <>
+              <span role="status" className={styles.outcome}>
+                {copied === "copied" && "Copied"}
+                {copied === "failed" && "The browser did not allow copying"}
+              </span>
+              <Button
+                icon="copy"
+                onClick={() => {
+                  copyText(text).then(
+                    () => {
+                      setCopied("copied");
+                    },
+                    () => {
+                      setCopied("failed");
+                    },
+                  );
+                }}
+              >
+                Copy value
+              </Button>
+            </>
+          )}
+        </>
       }
     >
       <ErrorBoundary title="This value cannot be shown">

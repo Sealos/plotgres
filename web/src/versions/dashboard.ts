@@ -1,4 +1,4 @@
-import type { DashboardFilter, FilterMapping, Named } from "../api/types";
+import type { CardClick, DashboardFilter, FilterMapping, Named } from "../api/types";
 import { inputWords } from "./question";
 import type { DashboardContent, VersionCard } from "./types";
 import { about, compare, compareItems, isSame, longText, quote, setting, tagWords, type Words } from "./words";
@@ -26,6 +26,26 @@ interface Names {
   tabOf: (tabId: string) => string;
 }
 
+function clickWords(click: CardClick | undefined, nameOf: Names["nameOf"]): string {
+  const { kind = "steps", target_name: target, hidden, values = [] } = click ?? {};
+  const where = target === undefined ? (hidden === true ? " that you cannot see" : " that is not there") : ` ${quote(target)}`;
+  const sets = values.map(({ column, filter_id: filter, name, parameter, period }) =>
+    `${kind === "filter" && filter !== undefined ? nameOf(filter) : (name ?? parameter ?? "something that is gone")} from ${column}${period === undefined ? "" : ` as a ${period}`}`).join(", ");
+  switch (kind) {
+    case "steps":
+      return "does what every click does to begin with";
+    case "none":
+      return "does nothing";
+    case "rows":
+      return "does this: it shows the rows behind the value";
+    case "filter":
+      return `does this: it sets ${sets}`;
+    case "dashboard":
+    case "question":
+      return `does this: it opens the ${kind}${where}${sets === "" ? "" : `, with ${sets}`}`;
+  }
+}
+
 /** The mappings name filters by their identifiers here, because a filter that got another name is still the same. */
 const cardWords = ({ nameOf, tabOf }: Names): Words<VersionCard> => ({
   id: silent,
@@ -41,6 +61,7 @@ const cardWords = ({ nameOf, tabOf }: Names): Words<VersionCard> => ({
     nameOf: ({ parameter, filter }) => `Filter ${nameOf(filter)} for ${parameter}`,
     differences: silent,
   }),
+  click: (before, after) => [`A click ${clickWords(after, nameOf)}, and before it ${clickWords(before, nameOf).replace(/^does/, "did")}`],
   x: silent,
   y: silent,
   width: silent,

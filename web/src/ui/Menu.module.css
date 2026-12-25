@@ -23,6 +23,30 @@
   }
 }
 
+/* Where somebody pressed. A phone has it at the lower edge, where a thumb reaches it. */
+.at {
+  position-area: none;
+  inset: var(--menu-y, 0) auto auto var(--menu-x, 0);
+  max-width: min(22rem, calc(100vw - 1rem));
+  max-height: calc(100dvh - 1rem);
+  margin: 0;
+  overflow-y: auto;
+}
+
+.at:focus {
+  outline: none;
+}
+
+@media (width < 48rem) {
+  .at {
+    inset: auto 0 0;
+    width: 100%;
+    max-width: none;
+    padding: var(--space-2) var(--space-2) calc(var(--space-3) + env(safe-area-inset-bottom));
+    border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+  }
+}
+
 .item {
   display: flex;
   align-items: center;

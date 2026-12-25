@@ -49,7 +49,7 @@ export function UnsavedDashboard({ id }: { id: string }) {
       const kept = all.filter(({ kind, question }) => kind === "text" || (question !== undefined && known.has(question.id)));
       // The questions can have changed since, and a filter that does not fit is refused.
       const filters = rebaseFilters(details, { filters: [] });
-      const fitting = await fitAll(api, kept, filters);
+      const fitting = await fitAll(api, kept, filters, user.id);
       const created = await api.request<Dashboard>("/api/dashboards", { method: "POST", // It could have been private, so it is until somebody shares it.
         body: toDashboardInput({ ...details, filters, known: [], folder_id: personalFolder }, fitting.cards, 0) });
       dropDraft(user.id, name, draft);

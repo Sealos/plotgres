@@ -68,13 +68,36 @@ func findListUses(ctx context.Context, tx pgx.Tx, user server.User, questionIDs 
 	return uses, nil
 }
 
+// findClickUses returns the other dashboards with a card whose click opens a question or a dashboard, of those where the user
+// may know that. column has the target, and leadsTo is whether a click as the user sees it does.
+func findClickUses(ctx context.Context, tx pgx.Tx, user server.User, column, id string, leadsTo func(click) bool) ([]questions.Named, error) {
+	uses := []questions.Named{}
+	found, err := selectSummaries(ctx, tx, library.Listed("d", "$1")+`
+		AND d.id <> $2 AND EXISTS (SELECT FROM plotgres.cards c WHERE c.dashboard_id = d.id AND c.`+column+` = $2)`, user.ID, id)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range found {
+		dashboard, err := open(ctx, tx, user, d.ID)
+		if err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(dashboard.Cards, func(c cardBody) bool { return c.Click != nil && leadsTo(*c.Click) }) {
+			uses = append(uses, questions.Named{ID: d.ID, Name: d.Name})
+		}
+	}
+	return uses, nil
+}
+
 // usageOfQuestion answers with the dashboards that show a question, of those that the user may know about, with
 // the filters that have it, or a question that reads it, as their list, with its alerts and with these questions.
 func (s *Service) usageOfQuestion(w http.ResponseWriter, r *http.Request) {
 	answer := struct {
 		Dashboards []questions.Named `json:"dashboards"`
 		Filters    []listUse         `json:"filters"`
-		Alerts     []questions.Named `json:"alerts"`
+		// Clicks are the dashboards where a click opens it.
+		Clicks []questions.Named `json:"clicks"`
+		Alerts []questions.Named `json:"alerts"`
 		// Questions are those that read it, also through others.
 		Questions []questions.Named `json:"questions"`
 	}{Dashboards: []questions.Named{}, Questions: []questions.Named{}}
@@ -95,6 +118,9 @@ func (s *Service) usageOfQuestion(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if answer.Filters, err = findListUses(ctx, tx, user, append(slices.Clone(readers), id)); err != nil {
+			return err
+		}
+		if answer.Clicks, err = findClickUses(ctx, tx, user, "click_question_id", id, func(c click) bool { return textOf(c.QuestionID) == id }); err != nil {
 			return err
 		}
 		if answer.Alerts, err = findScheduled(ctx, tx, user, "plotgres.alerts", "question_id", id); err != nil {
@@ -125,7 +151,9 @@ func (s *Service) usageOfQuestion(w http.ResponseWriter, r *http.Request) {
 // also their number while public links are turned off for all, because they count again afterwards.
 func (s *Service) usageOfDashboard(w http.ResponseWriter, r *http.Request) {
 	var answer struct {
-		Reports     []questions.Named `json:"reports"`
+		Reports []questions.Named `json:"reports"`
+		// Clicks are the other dashboards where a click opens it.
+		Clicks      []questions.Named `json:"clicks"`
 		PublicLinks int               `json:"public_links"`
 		// Embedded is whether other sites show it with signed tokens.
 		Embedded bool `json:"embedded"`
@@ -135,6 +163,9 @@ func (s *Service) usageOfDashboard(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		var err error
+		if answer.Clicks, err = findClickUses(ctx, tx, user, "click_dashboard_id", id, func(c click) bool { return textOf(c.DashboardID) == id }); err != nil {
+			return err
+		}
 		answer.Reports, err = findScheduled(ctx, tx, user, "plotgres.reports", "dashboard_id", id)
 		if err != nil || user.Role == server.RoleViewer {
 			return err

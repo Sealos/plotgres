@@ -1,12 +1,11 @@
 # Roadmap
 
-You can connect databases, ask questions with or without SQL, draw charts, make dashboards with filters, texts and tabs, keep all of it in folders, run questions on a schedule, send alerts and reports by email, to Slack, to Microsoft Teams or to a webhook, show a dashboard to people without an account, let programs and AI applications use [an API](public-api.md), and decide who may use what. [Getting started](getting-started.md) and [Daily use](daily-use.md) show it. People sign in with a password, or with a provider that uses OpenID Connect or SAML, whose groups can decide about roles and access.
+You can connect databases, ask questions with or without SQL, draw charts, make dashboards with filters, texts and tabs, go on from a number with a click, keep all of it in folders, run questions on a schedule, send alerts and reports by email, to Slack, to Microsoft Teams or to a webhook, show a dashboard to people without an account, let programs and AI applications use [an API](public-api.md), and decide who may use what. [Getting started](getting-started.md) and [Daily use](daily-use.md) show it. People sign in with a password, or with a provider that uses OpenID Connect or SAML, whose groups can decide about roles and access.
 
 ## What is missing
 
 These are the limits that you will notice first.
 
-- **A click on a chart** does not lead further ([#109](https://github.com/Sealos/plotgres/issues/109)).
 - **Without SQL**, you can calculate only with numbers, not with dates, and a question can only start from another one that was built too.
 
 ## Planned

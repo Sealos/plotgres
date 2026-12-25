@@ -42,7 +42,7 @@ function seen(prepared: PreparedChart): unknown {
     case "kpi":
       return [chart.label, chart.value, chart.compare];
     case "pie":
-      return chart.slices;
+      return chart.slices.map(({ label, value, text, color }) => [label, value, text, color]);
     case "pivot":
       return chart.rows.map((row) => chart.columns.map((column) => chart.values.map((name, value) => [row.label, column.label, name, chart.cell(row, column, value)])));
     case "map":
