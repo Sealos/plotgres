@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { cx } from "./cx";
 import { Kbd } from "./Kbd";
+import { isFocusMoved } from "./openDialogs";
 import styles from "./Tooltip.module.css";
 
 const delay = 400;
@@ -20,7 +21,7 @@ interface TooltipProps {
   children: (props: { "aria-describedby"?: string }) => ReactNode;
 }
 
-/** A short explanation, shown on hover and on keyboard focus. Escape hides it. */
+/** A short explanation, shown on hover and once the keyboard gets to the control. Escape hides it. */
 export function Tooltip({ text, keys, side = "bottom", repeatsLabel = false, onPress = false, children }: TooltipProps) {
   const id = useId();
   const popover = useRef<HTMLSpanElement>(null);
@@ -79,7 +80,7 @@ export function Tooltip({ text, keys, side = "bottom", repeatsLabel = false, onP
       onPointerDown={hide}
       onClick={onPress ? () => { show(0); } : undefined}
       onFocus={(event) => {
-        if (event.target.matches(":focus-visible")) {
+        if (event.target.matches(":focus-visible") && !isFocusMoved()) {
           show(0);
         }
       }}

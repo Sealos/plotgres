@@ -39,6 +39,7 @@
 
 .body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* A wide table scrolls by itself, and the text beside it stays in view. */
   gap: var(--space-4);
   padding: 0.25rem var(--space-5) var(--space-5);
   overflow: auto;

@@ -9,7 +9,7 @@ export const visitor = { email: "visitor@example.com", password: "also only in t
 
 /* The server checks what is sent, so these types only help to write it. docs/api.md has all of it. */
 interface Visualization {
-  type: "table" | "line" | "area" | "bar" | "pie" | "map";
+  type: "table" | "line" | "area" | "bar" | "pie" | "map" | "cohort";
   x_column: string | null;
   group_column: string | null;
   latitude_column?: string;
@@ -147,6 +147,20 @@ ORDER BY customers DESC`,
       series: [{ column: "country", label: "Country", color: null }],
     },
     place: [0, 17, 12, 7],
+  },
+  {
+    name: "Who orders again",
+    description: "Of the customers with their first order in a month, how many came back later",
+    definition: {
+      source: orders,
+      joins: [joinCustomers],
+      columns: [],
+      filters: [notCancelled, ofCountry],
+      cohort: { who: { alias: "orders", column: "customer_id" }, time: { alias: "orders", column: "ordered_at" }, period: "month", periods: 9 },
+    },
+    parameters: [country],
+    visualization: { ...table, type: "cohort", series: [{ column: "percent", label: "", color: null }] },
+    place: [0, 24, 12, 6],
   },
   {
     name: "Best sellers",
@@ -288,6 +302,15 @@ ORDER BY month`,
   },
 ];
 
+/** The folder that everybody sees. It is there from the beginning. */
+const teamFolder = "00000000-0000-4000-8000-000000000001";
+
+/** What happened to the invented shop, this many days ago. The charts over time show it. */
+const events = [
+  { daysAgo: 47, name: "New packaging", description: "Fewer broken teapots, we hope" },
+  { daysAgo: 130, name: "Opened the phone app to everyone", description: "" },
+];
+
 interface Dashboard { name: string; description: string; text: string; textHeight: number; questions: readonly Question[] }
 
 const combinedName = "Shop and support";
@@ -295,7 +318,7 @@ const combinedName = "Shop and support";
 const home: Dashboard = {
   name: "Coffee and tea",
   description: "How the shop is doing",
-  text: `An invented shop, with orders until today. Try Italy as the country, or edit this dashboard. The dashboard "${combinedName}" joins two databases.`,
+  text: `An invented shop, with orders until today. Try Italy as the country, press a bar, or edit this dashboard. The dashboard "${combinedName}" joins two databases.`,
   textHeight: 1,
   questions,
 };
@@ -336,6 +359,10 @@ async function fill(call: Call, timeZone: string) {
   await addPeople(request, connection(shop, zone));
 
   await request("POST", "/api/session", visitor);
+  for (const { daysAgo, ...event } of events) {
+    const day = new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10);
+    await request("POST", "/api/events", { ...event, day, folder_id: teamFolder });
+  }
   for (const { name, description, text, textHeight, questions } of [home, combined]) {
     const cards: object[] = [{ kind: "text", title: "", body: text, x: 0, y: 0, width: 12, height: textHeight }];
     for (const { place, ...question } of questions) {

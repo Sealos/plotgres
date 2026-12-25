@@ -8,8 +8,8 @@ const slugs = (pattern: string) =>
     .sort();
 
 const pages = {
-  use: ["installation", "getting-started", "daily-use", "import", "combine-databases", "sharing", "embedding", "public-api", "webhooks", "kubernetes", "terraform", "configuration", "sign-in", "reverse-proxy", "security"],
-  contribute: ["roadmap", "development", "benchmarks", "domain-model", "api"],
+  use: ["who-it-is-for", "installation", "getting-started", "daily-use", "import", "combine-databases", "sharing", "embedding", "public-api", "webhooks", "kubernetes", "terraform", "configuration", "sign-in", "reverse-proxy", "security"],
+  contribute: ["development", "benchmarks", "domain-model", "api"],
 };
 
 const listed = new Set(Object.values(pages).flat());

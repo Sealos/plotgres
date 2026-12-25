@@ -341,6 +341,7 @@ The chart and Plotgres have the same version. Read the [release notes](https://g
 - **The version that adds folders, personal items and the archive is such a version.** Pods of the version before do not know them. While both run, the old ones show private items to everyone who may use the connection, show what is in the archive, and delete for good. Set `strategy.type` to `Recreate` for this upgrade.
 - The version that adds [access tokens](public-api.md) also requires that you stop the old version first, so use `Recreate` for it too.
 - **Version 0.4.0**: use `Recreate` for this upgrade too. While both versions run, a pod of 0.3.0 fails to save a new text on a dashboard, with an error, and does not ask for a [second factor](security.md#a-second-factor) that somebody has just set up. Reading, running and saving questions works in both. It is over when the last old pod has stopped.
+- **Version 0.5.0**: use `Recreate` once more. A pod of 0.4.1 does not know cohorts and pasted lists. Questions with them are wrong there or fail, and one with cohorts loses them when somebody saves it there.
 - If it takes longer than `progressDeadlineSeconds` or the `--timeout` of Helm, the upgrade is reported as failed but continues. Follow it with `kubectl logs`. Do not use `--atomic` or `--rollback-on-failure`, which would go back to the old version halfway.
 - **You cannot go back** to an older version with `helm rollback` once the database has changed. Restore the backup, then install the old version.
 

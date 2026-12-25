@@ -275,8 +275,8 @@
     background: var(--color-rail);
   }
 
-  /* A phone on its side does not have room for all of it. Elsewhere, hints about keys reach out of it. */
-  @media (height < 31rem) {
+  /* Not even a few of the pages fit then. Elsewhere, only their list scrolls: hints about keys reach out of the rail. */
+  @media (height < 21rem) {
     .rail {
       overflow: hidden auto;
       scrollbar-width: none;
@@ -331,14 +331,41 @@
     outline-color: var(--color-rail-accent);
   }
 
+  /* As wide as the rail, so that the mark at its edge is not cut off. What is above and below always stays. */
   .navigation {
-    flex: 1 0 auto;
-    padding-top: var(--space-2);
+    flex: 1 1 auto;
+    align-self: stretch;
+    min-height: 4.5rem;
+    padding: var(--space-2) 0 0 0.375rem;
+    overflow: hidden auto;
+  }
+
+  /* It fits beside the items, and is there whenever something is out of sight. Others hide theirs until somebody scrolls. */
+  .navigation {
+    scrollbar-color: auto;
+    scrollbar-width: auto;
+  }
+
+  .navigation::-webkit-scrollbar {
+    width: 0.3125rem;
+  }
+
+  .navigation::-webkit-scrollbar-thumb {
+    border-radius: 0.1875rem;
+    background: var(--color-rail-text);
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    .navigation {
+      scrollbar-color: var(--color-rail-text) transparent;
+      scrollbar-width: thin;
+    }
   }
 
   .navigation ul {
     display: grid;
     gap: 2px;
+    width: calc(var(--rail) - 0.75rem);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -438,6 +465,31 @@
     color: var(--color-on-rail);
     font-size: var(--text-small);
     font-weight: 650;
+  }
+
+  /* Closer together, so that all pages of an administrator fit most windows. */
+  @media (height < 42.5rem) {
+    .rail {
+      gap: 2px;
+      padding-bottom: var(--space-1);
+    }
+
+    .tool.tool,
+    .account {
+      height: 2rem;
+    }
+
+    .navigation {
+      padding-top: var(--space-1);
+    }
+
+    .navigation ul {
+      gap: 1px;
+    }
+
+    .item {
+      height: 1.75rem;
+    }
   }
 
   .bar {
@@ -569,8 +621,12 @@
       width: 100%;
     }
 
+    .navigation {
+      margin-inline: -0.375rem;
+    }
+
     .letter {
-      top: 0.5625rem;
+      top: calc(50% - 0.5625rem);
       right: 0.375rem;
     }
   }

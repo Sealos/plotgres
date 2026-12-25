@@ -1,5 +1,6 @@
 import { browserLanguage } from "../charts/format";
 import type { ChartEvent } from "../charts/events";
+import type { EventList } from "./types";
 
 /** "12 Mar 2026", or with the time where the reader is. */
 export function whenOf({ day, at = "" }: Pick<ChartEvent, "day" | "at">): string {
@@ -35,3 +36,18 @@ export function fromFields(day: string, time: string, before: Pick<ChartEvent, "
 /** Names the events that visitors see, for the list of what is shared. */
 export const describeEvents = (events: readonly ChartEvent[] = []) =>
   (events.length === 0 ? "" : ` With ${events.length === 1 ? "the event" : `${String(events.length)} events:`} ${events.map(({ name }) => name).join(", ")}.`);
+
+/** More names than this are only counted. */
+const mostNamed = 3;
+const listed = new Intl.ListFormat("en", { type: "conjunction" });
+
+/** Says whose events are missing because the questions are in the archive, in one line or none. */
+export function describeArchived(questions: EventList["archived_questions"]): readonly string[] {
+  if (questions.length === 0) {
+    return [];
+  }
+  const isOne = questions.length === 1;
+  const names = questions.flatMap(({ name }) => name ?? []);
+  const what = names.length === questions.length && names.length <= mostNamed ? listed.format(names) : isOne ? "a question" : `${questions.length.toLocaleString("en")} questions`;
+  return [`The events of ${what} are missing, because ${isOne ? "it is" : "they are"} in the archive. An editor can restore ${isOne ? "it" : "them"} in the library.`];
+}

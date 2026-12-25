@@ -332,7 +332,7 @@ function OpenDashboard({
   const view = onTab.length === 0 ? (
     <EmptyState title="There is nothing on this tab">{canEdit ? "Edit the dashboard to add something, or to move cards here." : "Nobody has added anything to it yet."}</EmptyState>
   ) : (
-    <EventsContext value={chartEvents}><DashboardView cards={onTab} runs={shownRuns} filters={dashboard.filters} values={values} ask={dashboard.ask} maps={maps} onFilter={onLeaveScreen === undefined ? filterBy : undefined} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} /></EventsContext>
+    <EventsContext value={chartEvents}><DashboardView folderId={dashboard.folder_id} cards={onTab} runs={shownRuns} filters={dashboard.filters} values={values} ask={dashboard.ask} maps={maps} onFilter={onLeaveScreen === undefined ? filterBy : undefined} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} /></EventsContext>
   );
   const content = tab === undefined ? view : (
     // Replaced, because the arrow keys open one tab after the other.

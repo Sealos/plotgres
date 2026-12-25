@@ -64,7 +64,7 @@ A value goes into the address of the page, like one that somebody typed, and is 
 For a question made without SQL, `POST /api/connections/{id}/builder/steps` answers with a few new definitions:
 
 - **By a finer period**: January by day, if the part has a period. Year goes to month, quarter to month, month and week to day, day to hour.
-- **Split by another column**: at most three, chosen by what is known without reading the table: the types with few values first, such as an enum, true or false, or a column with a check. Never a key, a name of a person or a column where every row is different.
+- **Split by another column**: at most three, chosen by what is known without reading the table: the types with few values first, such as an enum, true or false, or a column with a check. Never a key, a name of a person or a column where every row is different. Nor one that a filter keeps at a single value, because that would be one bar: the request has the values that the filters had.
 - **Only this value**: if the part has several groups, the same question with one of them fixed.
 
 These are ordinary questions that are not saved, with ordinary filters, so people can go on changing them. Where an ordinary filter cannot say exactly the same as the group, there is no such step. An example is the text of an interval, or a question where one of several groups of filters is enough. What the filters were set to becomes the default of the new question.

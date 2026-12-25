@@ -2,7 +2,7 @@
 
 Plotgres is one container, or [one program without Docker](#without-docker). It needs one PostgreSQL database, version 14 or later, where it keeps its own data: users, connections, questions, dashboards and the results of scheduled questions. Nothing else has to be installed.
 
-> **Plotgres is young.** [Make backups](#back-up). The [roadmap](roadmap.md#what-is-missing) says what is missing.
+> **Plotgres is young.** [Make backups](#back-up). [Is it for you?](who-it-is-for.md) says for whom it is, and what is missing.
 
 The image `latest` is the newest [release](https://github.com/Sealos/plotgres/releases). It does not change on your machine until you [update](#update). To stay on one version, write its number instead, for example `0.1.0`.
 
@@ -220,6 +220,8 @@ Keep the answer with the backup. It starts with `ghcr.io/sealos/plotgres@sha256:
 If several instances share one PostgreSQL, stop all of them before you start **the version that adds folders, personal items and the archive**, or update with only one instance. An instance of the version before shows private items to everyone who may use the connection, shows what is in the archive, and deletes for good. The commands below stop the only instance first, so there is nothing more to do.
 
 Do the same for **version 0.4.0**. While an instance of 0.3.0 runs beside it, that one fails to save a new text on a dashboard, with an error, and does not ask for a [second factor](security.md#a-second-factor) that somebody has just set up.
+
+Do it for **version 0.5.0** too. An instance of 0.4.1 does not know cohorts and pasted lists. Questions with them are wrong there or fail, and one with cohorts loses them when somebody saves it there.
 
 With Compose:
 

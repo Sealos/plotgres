@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 
@@ -20,7 +20,7 @@ const drawn = `GET /api/events?folder=${top}`;
 const release: WrittenEvent = { id: "e1", name: "Release", description: "The new shop", day: "2026-03-12", folder_id: top, author: ada, outside: false, updated_at: "2026-03-13T08:00:00.123456Z" };
 const secret: WrittenEvent = { ...release, id: "e2", name: "Secret", description: "", folder_id: "personal" };
 const list: EventList = {
-  events: [release, secret], more: false, more_questions: false,
+  events: [release, secret], more: false, more_questions: false, archived_questions: [],
   questions: [
     { id: "s1", question: { id: "q8", name: "Releases" }, time_column: "day", name_column: "name", folder_id: top, author: ada },
     { id: "s2", question: { id: "q9", name: "Campaigns" }, time_column: "day", name_column: "name", folder_id: top, author: ada },
@@ -60,6 +60,19 @@ const fill = (label: string | RegExp, value: string) => { fireEvent.change(scree
 beforeEach(() => {
   vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(600);
   vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(330);
+});
+
+it("says whose events are missing because of the archive, on charts and in the list", async () => {
+  const withArchived = (...archived: { name?: string }[]) => () => Response.json({ ...list, questions: [], archived_questions: archived });
+  open("/dashboards/d1", { [drawn]: withArchived({ name: "Campaigns" }) });
+  expect(await screen.findByText("The events of Campaigns are missing, because it is in the archive. An editor can restore it in the library.")).toBeDefined();
+  cleanup();
+  open("/dashboards/d1", { [drawn]: withArchived({}) }, "viewer");
+  expect(await screen.findByText(/^The events of a question are missing/)).toBeDefined();
+  cleanup();
+  open("/events", { "GET /api/events": () => Response.json({ ...list, events: [], questions: [], archived_questions: [{ name: "Campaigns" }, { name: "Releases" }] }) });
+  expect(await screen.findByText(/^The events of Campaigns and Releases are missing, because they are in the archive\./)).toBeDefined();
+  expect(screen.getByText("No events yet")).toBeDefined();
 });
 
 it("loads the events once for all charts of a dashboard, and says what is missing", async () => {

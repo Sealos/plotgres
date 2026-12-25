@@ -20,13 +20,15 @@ interface CardClicksProps {
   /** With the question of its answer. */
   card: Card;
   run: CardRun | undefined;
+  /** That of the dashboard, whose events are on the card. */
+  folderId: string;
   /** Sets filters of the dashboard, or takes them out if they have these values already. Returns what it did. */
   onFilter: (values: FilterChange) => "set" | "removed";
   children: ReactNode;
 }
 
 /** Makes the parts of a card do what an editor chose, or offers next steps. */
-export function CardClicks({ card: { question, click }, run, onFilter, children }: CardClicksProps) {
+export function CardClicks({ card: { question, click }, run, folderId, onFilter, children }: CardClicksProps) {
   const { api, user } = useSession();
   const toast = useToast();
   const navigate = usePageNavigate();
@@ -49,7 +51,7 @@ export function CardClicks({ card: { question, click }, run, onFilter, children 
         const whole = await api.request<Question>(`/api/questions/${question.id}`, { signal });
         const values = Object.fromEntries(Object.entries(run?.about.values ?? {}).map(([name, value]) =>
           [name, typeof value === "string" ? toSentValue(value, whole.parameters.find((each) => each.name === name)?.multiple) : value]));
-        return whole.version === question.version ? askedQuestion(whole, values, { periods: run?.periods, storedAt: run?.stored?.at }) : undefined;
+        return whole.version === question.version ? askedQuestion(whole, values, { periods: run?.periods, storedAt: run?.stored?.at, eventsFrom: folderId }) : undefined;
       };
       setChosen((before) => ({ part, at, load, rowsOnly: kind === "rows", key: (before?.key ?? 0) + 1 }));
       return;
@@ -68,7 +70,7 @@ export function CardClicks({ card: { question, click }, run, onFilter, children 
       return;
     }
     void navigate(addressWith(kind === "dashboard" ? `/dashboards/${click?.dashboard_id ?? ""}` : `/questions/${click?.question_id ?? ""}`, given));
-  }, [api, question, run, kind, click, toast, navigate, onFilter, follow]);
+  }, [api, question, run, folderId, kind, click, toast, navigate, onFilter, follow]);
 
   const target = click?.target_name;
   const handler = useMemo<PartHandler | undefined>(() => (isThere ? {

@@ -108,6 +108,17 @@ describe("a new list", () => {
     open({}, "view");
     expect(await screen.findByText(/Ask an administrator for access/)).toBeDefined();
     expect(screen.queryByRole("button", { name: "New list" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Connect a database" })).toBeNull();
+  });
+
+  it("leads an administrator to a first connection", async () => {
+    open({
+      "GET /api/account": () => Response.json({ ...ada, email: "ada@example.com", role: "administrator" }),
+      "GET /api/connections": () => Response.json({ connections: [] }),
+    });
+    expect((await screen.findByRole("link", { name: "Connect a database" })).getAttribute("href")).toBe("/connections/new");
+    expect(screen.getByText("Lists belong to a connection. Connect a PostgreSQL database first.")).toBeDefined();
+    expect(screen.queryByText(/Ask an administrator/)).toBeNull();
   });
 });
 
@@ -120,7 +131,7 @@ describe("a list that is there", () => {
   it("shows its rows, and copies its name for SQL", async () => {
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
-    open({ "GET /api/lists": () => Response.json({ lists: [vip] }), "GET /api/lists/l1": () => Response.json({ ...vip, rows: [["1", "2.5"]] }) });
+    open({ "GET /api/lists": () => Response.json({ lists: [vip] }), "GET /api/lists/l1": () => Response.json({ ...vip, rows: [["1", "2.5"]] }) }, "sql");
     fireEvent.click(await screen.findByRole("button", { name: "vip" }));
     expect(await screen.findByText("The first 1 of 200 rows")).toBeDefined();
     expect(within(screen.getByRole("region", { name: "Rows of vip" })).getByText("Whole number")).toBeDefined();
@@ -146,11 +157,26 @@ describe("a list that is there", () => {
   });
 
   it("can only be used by whoever may not change it", async () => {
-    open({ "GET /api/lists": () => Response.json({ lists: [{ ...vip, private: false, may_change: false, owner: { id: "u2", name: "Bo" } }] }), "GET /api/lists/l1": () => Response.json({ ...vip, rows: [] }) });
+    open({ "GET /api/lists": () => Response.json({ lists: [{ ...vip, private: false, may_change: false, owner: { id: "u2", name: "Bo" } }] }), "GET /api/lists/l1": () => Response.json({ ...vip, rows: [] }) }, "sql");
     fireEvent.click(await screen.findByRole("button", { name: "Actions for vip" }));
     expect(screen.getAllByRole("menuitem").map(({ textContent }) => textContent)).toEqual(["Copy for SQL"]);
     press("vip");
     expect(await screen.findByText(/It belongs to Bo\. Bo, administrators and people with the access SQL to Shop can change it/)).toBeDefined();
+  });
+
+  it("does not speak of SQL to whoever cannot write it", async () => {
+    const own = { ...vip, id: "l2", name: "mine" };
+    open({
+      "GET /api/lists": () => Response.json({ lists: [{ ...vip, private: false, may_change: false }, own] }),
+      "GET /api/lists/l1": () => Response.json({ ...vip, rows: [] }),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Actions for mine" }));
+    expect(screen.getAllByRole("menuitem").map(({ textContent }) => textContent)).toEqual(["Replace", "Share with the team", "Delete"]);
+    // Nothing is left for the other one.
+    expect(screen.queryByRole("button", { name: "Actions for vip" })).toBeNull();
+    press("vip");
+    expect(await screen.findByText(/^Questions without SQL can add it as a table/)).toBeDefined();
+    expect(screen.queryByText("{{list:vip}}")).toBeNull();
   });
 
   it("says who can use the name again before one of the team is deleted", async () => {
