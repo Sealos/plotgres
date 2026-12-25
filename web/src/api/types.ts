@@ -760,12 +760,16 @@ export interface QuestionUsage {
   alerts: readonly Named[];
   /** Those that read it, also through others. */
   questions: readonly Named[];
+  /** The dashboards where a click opens it. */
+  clicks: readonly Named[];
 }
 
 /** What depends on a dashboard. */
 export interface DashboardUsage {
   /** Those of the person, or all for an administrator. */
   reports: readonly Named[];
+  /** The other dashboards where a click opens it. */
+  clicks: readonly Named[];
   /** How many public links show it. Viewers are not told. */
   public_links: number;
   /** Whether other sites can show it with signed tokens. Viewers are not told. */

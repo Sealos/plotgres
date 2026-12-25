@@ -76,7 +76,9 @@ A list of rows has no groups. There, a cell offers only the rows with the same v
 ## Who may know what
 
 - **Setting a target needs access to it now.** One that is hidden and one that does not exist give the same answer. What a card has already can stay, also if whoever saves the dashboard cannot see it.
-- **A click works for somebody only if they can open the target.** Otherwise the page says nothing of it. Editors of the dashboard learn that there is a target which they cannot see, without its name. If it is in the archive and they can see it there, they read that and its name. For a question, that needs the level that changes it, as in the list of the archive.
+- **A click works for somebody only if they can open the target.** Otherwise the page says nothing of it. Editors of the dashboard learn that there is a target which they cannot see, without its name. If it is in the archive and they can see it there, they read that and its name. For a question, that needs the level that changes it, as in the list of the archive. Undo and a restore from the archive bring the click back, because the card kept its target.
+- **Deleting names what a click opens.** The dialog lists the dashboards where a click opens the question or the dashboard, except those where this person may not know the target.
+- **The click of a card that somebody cannot see stays when they save**, whatever they send, as its title does.
 - **A target has to be open to all who see the dashboard**: it is in a folder of the team, or both are private to the same person. This is the rule for links in tables.
 - **The target checks everything again.** An address with values is no permission.
 

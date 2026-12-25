@@ -35,6 +35,34 @@ const reducesMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)"
 /** Fingers scroll the page. Two of them move the map. */
 const isTouched = () => window.matchMedia("(pointer: coarse)").matches;
 
+/** What Leaflet 1.9 has and does not declare. */
+interface CanvasInternals {
+  _ctx?: CanvasRenderingContext2D;
+  _redraw: () => void;
+}
+interface MapInternals {
+  _animatingZoom?: boolean;
+  scrollWheelZoom: { _timer?: number };
+}
+
+const { _redraw: redraw } = L.Canvas.prototype as unknown as CanvasInternals;
+/** Leaflet can lose count of the frames that it asked for, and then one comes after the canvas is gone. */
+const LastingCanvas = L.Canvas.extend({
+  _redraw(this: CanvasInternals) {
+    if (this._ctx !== undefined) {
+      redraw.call(this);
+    }
+  },
+}) as unknown as new (options: L.RendererOptions) => L.Canvas;
+
+/** Removes a map with what it still wants to do later: Leaflet leaves the end of a zoom and a turn of the wheel to timers that go on. */
+function takeDown(map: L.Map) {
+  const internals = map as unknown as MapInternals;
+  window.clearTimeout(internals.scrollWheelZoom._timer);
+  internals._animatingZoom = false;
+  map.remove();
+}
+
 /** Draws places in the order in which they can be clicked: areas below lines, and large points below small ones. */
 function layersOf({ shapes, size = 0.2 }: MapPlace, renderer: L.Renderer, isSized: boolean, radius: number): L.Path[] {
   const layers: L.Path[] = [];
@@ -160,7 +188,7 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
       observer.disconnect();
       const { lat, lng } = created.getCenter();
       memory?.keep(moved.current ? { center: [lat, lng], zoom: created.getZoom() } : undefined);
-      created.remove();
+      takeDown(created);
       map.current = undefined;
     };
   }, [memory]);
@@ -194,7 +222,7 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
       if (isGone) {
         return;
       }
-      const renderer = L.canvas({ pane: "outlines", padding: 0.3 });
+      const renderer = new LastingCanvas({ pane: "outlines", padding: 0.3 });
       const common = { renderer, interactive: false, pane: "outlines" };
       layer = L.layerGroup([
         L.polygon(outlines.land.map((line) => [line]), { ...common, color: border, weight: 0.75, fillColor: land, fillOpacity: 1 }),
@@ -213,7 +241,7 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
     if (element === undefined) {
       return;
     }
-    const renderer = L.canvas({ padding: 0.3, tolerance: isTouched() ? 10 : 4 });
+    const renderer = new LastingCanvas({ padding: 0.3, tolerance: isTouched() ? 10 : 4 });
     // Many points would hide each other.
     const radius = visible.length > 5000 ? 2.5 : visible.length > 1000 ? 3.5 : 5.5;
     const order = ({ shapes, size = 0 }: MapPlace) => (shapes.areas.length > 0 ? 0 : shapes.lines.length > 0 ? 1 : 3 - size);
