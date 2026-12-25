@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { resultFromColumns } from "../results/resultSet";
 import { serve } from "../test/server";
@@ -49,7 +49,7 @@ it("shows what somebody moved it to when it is drawn again, and all places other
     if (button !== undefined) {
       fireEvent.click(screen.getByRole("button", { name: button }));
     }
-    await new Promise(requestAnimationFrame); // Leaflet still draws in the next one.
+    await new Promise(requestAnimationFrame); // The zoom begins in the next one.
     unmount();
     return memoryOf("one").read();
   };
@@ -62,6 +62,41 @@ it("shows what somebody moved it to when it is drawn again, and all places other
   expect(again?.center[1]).toBeCloseTo(moved?.center[1] ?? 0);
   expect(memoryOf("two").read()).toBeUndefined();
   expect(await kept("Show all places")).toBeUndefined();
+});
+
+describe("a map that goes away while it still moves", () => {
+  // Leaflet leaves some work to timers and frames, which its remove() does not end. Vitest fails for an error in one of them.
+  const cities: MapChart = { ...chart, places: [placeAt(52, 4), placeAt(41, 12)] };
+  const frame = () => new Promise(requestAnimationFrame);
+  const later = () => new Promise((resolve) => { setTimeout(resolve, 400); });
+  beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(new Proxy({}, { get: () => () => undefined }) as never);
+  });
+
+  it("ends the animation of a zoom", async () => {
+    const { unmount } = render(<MapCanvas chart={cities} hidden={new Set()} label="Stores" />);
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    await frame(); // It has begun, and takes a quarter of a second.
+    await frame();
+    expect(screen.getByRole("application").querySelector(".leaflet-zoom-anim")).not.toBeNull();
+    unmount();
+    await later();
+  });
+
+  it("forgets a turn of the wheel", async () => {
+    const { unmount } = render(<MapCanvas chart={cities} hidden={new Set()} label="Stores" />);
+    const map = screen.getByRole("application");
+    fireEvent.click(map); // The wheel zooms only then.
+    fireEvent.wheel(map, { deltaY: 300 });
+    unmount();
+    await later();
+  });
+
+  it("draws nothing more", async () => {
+    const { unmount } = render(<MapCanvas chart={cities} hidden={new Set()} label="Stores" />);
+    unmount();
+    await frame();
+  });
 });
 
 it("covers the seams between the pictures only where these are stretched", () => {

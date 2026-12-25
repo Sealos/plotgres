@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -74,6 +75,17 @@ func idsBehind(t *testing.T, conn *pgx.Conn, c *catalog.Catalog, d Definition, p
 	return bound
 }
 
+func parseMoment(t *testing.T, text string) time.Time {
+	t.Helper()
+	for _, layout := range []string{"2006-01-02 15:04:05-07", "2006-01-02 15:04:05-07:00"} {
+		if at, err := time.Parse(layout, text); err == nil {
+			return at
+		}
+	}
+	t.Fatalf("%q is no moment", text)
+	return time.Time{}
+}
+
 func partOf(row []string, groups ...int) (part Part) {
 	for _, i := range groups {
 		g := PartGroup{Column: i}
@@ -89,9 +101,12 @@ func partOf(row []string, groups ...int) (part Part) {
 
 // isSameValue takes 1.0 and 1.00 for one value, as a group does.
 func isSameValue(a, b string) bool {
+	if a == b {
+		return true
+	}
 	x, isNumber := new(big.Rat).SetString(a)
 	y, isOther := new(big.Rat).SetString(b)
-	return a == b || isNumber && isOther && x.Cmp(y) == 0
+	return isNumber && isOther && x.Cmp(y) == 0
 }
 
 // checkEveryPart compares the rows behind each group of a summary with the rows that have the values of the group, and does the
@@ -122,7 +137,7 @@ func checkEveryPart(t *testing.T, conn *pgx.Conn, c *catalog.Catalog, d Definiti
 		slices.Sort(ids)
 		return ids
 	}
-	steps, seen := map[StepKind]int{}, 0
+	steps := map[StepKind]int{}
 	check := func(part Part) {
 		t.Helper()
 		want := having(part)
@@ -154,16 +169,24 @@ func checkEveryPart(t *testing.T, conn *pgx.Conn, c *catalog.Catalog, d Definiti
 		}
 	}
 	rows := answer(t, conn, c, d, values)
-	// Each is a few queries, so of many groups some are enough.
-	for i := 0; i < len(rows); i += 1 + len(rows)/15 {
-		part := partOf(rows[i], groups...)
-		if len(having(part)) > 0 {
-			seen++
+	// Each is a few queries, so of many groups some are enough. Where periods without rows are filled in, those are by far the
+	// most, so both kinds are chosen on their own.
+	var filled, empty []Part
+	for _, row := range rows {
+		if part := partOf(row, groups...); len(having(part)) > 0 {
+			filled = append(filled, part)
+		} else {
+			empty = append(empty, part)
 		}
-		check(part)
 	}
-	if seen == 0 {
+	if len(filled) == 0 {
 		t.Error("no group has any rows")
+	}
+	for i := 0; i < len(filled); i += 1 + len(filled)/15 {
+		check(filled[i])
+	}
+	for i := 0; i < len(empty); i += 1 + len(empty)/3 {
+		check(empty[i])
 	}
 	// Several values of one group, as in "Other".
 	if len(rows) > 2 {
@@ -247,11 +270,72 @@ func TestRowsBehindValuesOfEveryType(t *testing.T) {
 	}
 }
 
+// Moments at the edges of days where the clocks change, with the rows that a calendar on paper has for them. Years lie between
+// some of them, so nearly all of the days that are filled in have no rows.
+func TestRowsBehindPeriodsWhereClocksChange(t *testing.T) {
+	t.Parallel()
+	conn, c := database(t, `
+		CREATE TABLE moments (id integer PRIMARY KEY, at timestamptz);
+		INSERT INTO moments VALUES
+			(1, '2018-02-18 01:30:00Z'), (2, '2018-02-18 02:30:00Z'), (3, '2018-02-18 03:00:00Z'),
+			(4, '2018-11-04 02:59:59Z'), (5, '2018-11-04 03:00:00Z'), (6, '2018-11-05 01:59:59.999999Z'), (7, '2018-11-05 02:00:00Z'),
+			(8, '2025-03-29 23:00:00Z'), (9, '2025-03-30 21:59:59Z'), (10, '2025-03-30 22:00:00Z'),
+			(11, '2025-06-14 18:29:59Z'), (12, '2025-06-14 18:30:00Z'), (13, '2025-06-15 18:29:59Z'),
+			(14, '2025-11-02 04:30:00Z'), (15, '2025-11-02 05:30:00Z'), (16, '2025-11-02 06:30:00Z'), (17, '2025-11-03 04:59:59Z'), (18, '2025-11-03 05:00:00Z'),
+			(19, NULL)`)
+	for _, test := range []struct {
+		zone   string
+		bucket TimeBucket
+		start  string
+		ids    string
+	}{
+		// 23:30 is there twice.
+		{"America/Sao_Paulo", Day, "2018-02-17 00:00:00-02", "1 2"},
+		{"America/Sao_Paulo", Hour, "2018-02-17 23:00:00-02", "1"},
+		{"America/Sao_Paulo", Hour, "2018-02-17 23:00:00-03", "2"},
+		{"America/Sao_Paulo", Day, "2018-02-18 00:00:00-03", "3"},
+		// This day begins at one o'clock.
+		{"America/Sao_Paulo", Day, "2018-11-03 00:00:00-03", "4"},
+		{"America/Sao_Paulo", Day, "2018-11-04 01:00:00-02", "5 6"},
+		{"America/Sao_Paulo", Day, "2018-11-05 00:00:00-02", "7"},
+		{"America/Sao_Paulo", Month, "2018-02-01 00:00:00-02", "1 2 3"},
+		{"America/Sao_Paulo", Year, "2018-01-01 00:00:00-02", "1 2 3 4 5 6 7"},
+		{"Europe/Rome", Day, "2025-03-30 00:00:00+01", "8 9"},
+		{"Europe/Rome", Day, "2025-03-31 00:00:00+02", "10"},
+		{"Europe/Rome", Week, "2025-03-24 00:00:00+01", "8 9"},
+		{"Asia/Kolkata", Day, "2025-06-14 00:00:00+05:30", "11"},
+		{"Asia/Kolkata", Day, "2025-06-15 00:00:00+05:30", "12 13"},
+		{"America/New_York", Hour, "2025-11-02 01:00:00-04", "15"},
+		{"America/New_York", Hour, "2025-11-02 01:00:00-05", "16"},
+		{"America/New_York", Day, "2025-11-02 00:00:00-04", "14 15 16 17"},
+		{"America/New_York", Day, "2025-11-03 00:00:00-05", "18"},
+		{"America/New_York", Quarter, "2025-10-01 00:00:00-04", "14 15 16 17 18"},
+		{"UTC", Day, "2025-11-02 00:00:00+00", "14 15 16"},
+		{"UTC", Day, "NULL", "19"},
+	} {
+		t.Run(test.zone+" "+string(test.bucket)+" "+test.start, func(t *testing.T) {
+			exec(t, conn, "SET TIME ZONE '"+test.zone+"'")
+			d := Definition{Source: Source{Alias: "moments", Schema: "public", Table: "moments"}, FillPeriods: test.bucket != Hour, Columns: []Column{bucket("moments", "at", test.bucket), countRows}}
+			rows := answer(t, conn, c, d, nil)
+			at := slices.IndexFunc(rows, func(row []string) bool { return row[0] == test.start })
+			if at < 0 {
+				t.Fatal("there is no such period")
+			}
+			want := strings.Fields(test.ids)
+			slices.Sort(want)
+			if got := idsBehind(t, conn, c, d, partOf(rows[at], 0), nil); !slices.Equal(got, want) || rows[at][1] != fmt.Sprint(len(want)) {
+				t.Errorf("the period has %s rows, and behind it are %v, want %v", rows[at][1], got, want)
+			}
+			checkEveryPart(t, conn, c, d, nil)
+		})
+	}
+}
+
 // Times around the changes of clocks, compared with a calculation in Go.
 func TestRowsBehindPeriodsInTimeZones(t *testing.T) {
 	t.Parallel()
 	r, _ := random(t, 0)
-	conn, _, _ := createSales(t, r)
+	conn, _, sales := createSales(t, r)
 	exec(t, conn, "ALTER TABLE sales ADD id serial")
 	c, err := catalog.Load(t.Context(), conn.PgConn())
 	if err != nil {
@@ -259,6 +343,10 @@ func TestRowsBehindPeriodsInTimeZones(t *testing.T) {
 	}
 	for _, zone := range []string{"UTC", "Europe/Rome", "America/New_York", "America/Sao_Paulo", "Asia/Kolkata"} {
 		exec(t, conn, "SET TIME ZONE '"+zone+"'")
+		location, err := time.LoadLocation(zone)
+		if err != nil {
+			t.Fatal(err)
+		}
 		for _, b := range []TimeBucket{Hour, Day, Week, Month, Quarter, Year} {
 			t.Run(zone+" "+string(b), func(t *testing.T) {
 				d := Definition{Source: Source{Alias: "sales", Schema: "public", Table: "sales"}, FillPeriods: b != Hour,
@@ -267,6 +355,28 @@ func TestRowsBehindPeriodsInTimeZones(t *testing.T) {
 					d.Columns[3].WindowFunction = ""
 				}
 				checkEveryPart(t, conn, c, d, nil)
+
+				// The rows of a few periods, without the help of PostgreSQL. The first sale has the id 1.
+				want := map[int64][]string{}
+				for i, s := range sales {
+					if s.at != nil {
+						start := startOf(b, *s.at, location).Unix()
+						want[start] = append(want[start], fmt.Sprint(i+1))
+					}
+				}
+				d.Columns, d.FillPeriods = []Column{d.Columns[0], countRows}, false
+				rows := answer(t, conn, c, d, nil)
+				rows = slices.DeleteFunc(rows, func(row []string) bool { return row[0] == "NULL" })
+				if len(rows) != len(want) {
+					t.Errorf("there are %d periods, want %d", len(rows), len(want))
+				}
+				for i := 0; i < len(rows); i += 1 + len(rows)/5 {
+					ids := want[parseMoment(t, rows[i][0]).Unix()]
+					slices.Sort(ids)
+					if got := idsBehind(t, conn, c, d, partOf(rows[i], 0), nil); !slices.Equal(got, ids) {
+						t.Errorf("behind %s are %v, want %v", rows[i][0], got, ids)
+					}
+				}
 			})
 		}
 	}

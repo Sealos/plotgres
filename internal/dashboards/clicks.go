@@ -474,6 +474,9 @@ func writeClicks(ctx context.Context, tx pgx.Tx, user server.User, dashboardID s
 			return 0, errUnknownCard
 		}
 		shown := state.cards[slices.IndexFunc(state.cards, func(c cardBody) bool { return c.ID == ids[i] })]
+		if sent.ID != nil && shown.Status == statusNoAccess {
+			continue // It stays, as the title does. See writeCards.
+		}
 		change := clickChange{tx: tx, user: user, dashboardID: dashboardID, board: board, state: state, card: shown, toItself: sent.clickToItself}
 		if before := cards[at].Click; before != nil {
 			change.before = *before
