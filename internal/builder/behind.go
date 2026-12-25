@@ -127,6 +127,14 @@ func (b *compiler) behind(d Definition, chosen Part, write func(value string) op
 		}
 		parts = append(parts, condition...)
 	}
+	if d.Box != nil { // Only these rows are in it, see Box.
+		if e, ok := b.field("box", d.Box.Field); ok {
+			if len(parts) > 0 {
+				parts = append(parts, "\n  AND ")
+			}
+			parts = append(parts, fmt.Sprintf("(%[1]s)::double precision > '-Infinity' AND (%[1]s)::double precision < 'Infinity'", e.sql))
+		}
+	}
 	return parts
 }
 
@@ -180,7 +188,7 @@ func (g PartGroup) sql(expression string, write func(value string) operand) []an
 }
 
 func (d Definition) isSummary() bool {
-	return slices.ContainsFunc(d.Columns, func(c Column) bool { return c.Aggregate != "" })
+	return d.Box != nil || slices.ContainsFunc(d.Columns, func(c Column) bool { return c.Aggregate != "" })
 }
 
 // checkGroup says what is wrong with a group of a part.

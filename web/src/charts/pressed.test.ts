@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { resultFromColumns } from "../results/resultSet";
-import { type ChartSpec, type Drawing, prepareChart, type SeriesChart } from "./model";
+import { type ChartSpec, type Drawing, isDrawing, prepareChart, type SeriesChart } from "./model";
 import { describePlace, nearestIndex, nearestSeries, nextPlace, type PartPlace, seriesOfId } from "./pressed";
 
 const result = resultFromColumns(
@@ -10,7 +10,7 @@ const result = resultFromColumns(
 );
 function drawn(spec: Partial<ChartSpec>): Drawing {
   const prepared = prepareChart(result, { type: "line", x: "day", group: "land", series: [{ column: "n" }], ...spec });
-  if (prepared.state !== "ready" || prepared.chart.type === "kpi" || prepared.chart.type === "pivot" || prepared.chart.type === "map") {
+  if (prepared.state !== "ready" || !isDrawing(prepared.chart)) {
     throw new Error(prepared.state);
   }
   return prepared.chart;

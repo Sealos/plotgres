@@ -323,6 +323,7 @@ func (r *rdReader) convert(q *rdQuery, used map[int]bool) []*rdQuestion {
 		}
 		one.keepUsed()
 		one.checkStatements()
+		one.workOutBoxes()
 	}
 	return converted
 }

@@ -83,6 +83,10 @@
 //
 // A definition with a Cohort has no columns. It counts who comes back, as described there.
 //
+// # Boxes
+//
+// A definition with a Box has a row for each group, with the quartiles of a number, as described there.
+//
 // # Questions as a source
 //
 // The SQL of a source that is a question stands in the place of the table, as a subquery. Its columns have the names and the
@@ -128,6 +132,8 @@ type Definition struct {
 	FillPeriods bool `json:"fill_periods,omitempty"`
 	// Cohort is there in place of columns, sorts and a limit.
 	Cohort *Cohort `json:"cohort,omitempty"`
+	// Box is there in place of calculations, sorts and a limit. The definition then has the column of the groups, or none.
+	Box *Box `json:"box,omitempty"`
 
 	Parameters []Parameter `json:"parameters,omitempty"`
 

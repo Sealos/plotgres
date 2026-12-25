@@ -382,6 +382,8 @@ export interface Visualization {
   date_style: DateStyle;
   series: readonly VisualizationSeries[];
   goals: readonly VisualizationGoal[];
+  /** The parts of a gauge, between y_min and y_max. */
+  ranges: readonly VisualizationRange[];
   right_title: string;
   right_number_style: NumberStyle;
   right_decimals: number | null;
@@ -409,6 +411,13 @@ export interface VisualizationGoal {
   value: number | null;
   column: string | null;
   right_axis: boolean;
+}
+
+/** It ends where the next one starts. */
+export interface VisualizationRange {
+  from: number;
+  label: string;
+  color: RuleColor;
 }
 
 /** How a table shows a column of the result. The order of these is that of the table. */

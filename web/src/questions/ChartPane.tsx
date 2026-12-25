@@ -1,17 +1,19 @@
 import { type ReactNode, use, useEffect, useId, useMemo, useState } from "react";
 
-import type { TableColumn } from "../api/types";
+import type { RuleColor, TableColumn } from "../api/types";
 import { Chart } from "../charts/Chart";
 import { haveSameUnits } from "../charts/axes";
 import { colorNames, type ColorSlot, colorSlots } from "../charts/colors";
 import { combineOf, type Combine } from "../charts/decimal";
+import { hasBoxes } from "../charts/boxModel";
 import { drawsCohorts, hasCohorts, whyNotCohorts } from "../charts/cohorts";
 import { EventsContext } from "../charts/events";
-import { chartTypes, kindOf } from "../charts/kinds";
+import { chartTypes, kindOf, mostGoals } from "../charts/kinds";
 import { canCombine, hasOneSeries } from "../charts/model";
 import { ShownContext } from "../charts/shown";
 import { headingOf, isNumeric, isTemporal, type ResultColumn, type ResultSet } from "../results/resultSet";
 import { Button, Checkbox, EmptyState, Icon, Select, type SelectOption, TextField } from "../ui";
+import { ruleColorNames } from "../results/ruleColors";
 import { changeType } from "./changeType";
 import styles from "./ChartPane.module.css";
 import { FormatFields, NumberField } from "./FormatFields";
@@ -141,12 +143,13 @@ function Data({ result, spec, onChange }: SettingsProps) {
       </fieldset>
       {areCohorts && <p className={styles.hint}>{whyNotCohorts}</p>}
       {kind.located && !areCohorts && <Places result={result} spec={spec} onChange={onChange} />}
+      {type === "boxplot" && !hasBoxes(result) && <p className={styles.hint}>PostgreSQL works out the quartiles. Without SQL, choose “How values spread” in the question. For SQL, the guide has an example.</p>}
       {kind.places !== undefined && !kind.located && !areCohorts && (
         <Select
           name="chart-x"
           label={kind.places}
           value={spec.x}
-          options={[...(spec.x === "" ? [{ value: "", label: "Choose a column" }] : []), ...toOptions(having(spec.x, named))]}
+          options={[...(kind.whole ? [{ value: "", label: "A single one" }] : spec.x === "" ? [{ value: "", label: "Choose a column" }] : []), ...toOptions(having(spec.x, named))]}
           onChange={(event) => {
             const x = event.target.value;
             onChange(withOptional({ ...spec, x }, "group", spec.group === x ? undefined : spec.group));
@@ -179,7 +182,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
           options={[{ value: "percent", label: "Percent of the cohort" }, { value: "people", label: "Number of people" }]}
           onChange={(event) => { change({ series: [{ column: event.target.value }] }); }}
         />
-      ) : isSingle ? (
+      ) : kind.series === 0 ? null : isSingle ? (
         <Select
           name="chart-value"
           label="Value"
@@ -332,17 +335,18 @@ function Placing({ result, spec, onChange }: SettingsProps) {
   );
 }
 
-const mostGoals = 4;
-
-/** Lines across the chart. */
+/** Lines across the chart, or the mark on a gauge. */
 function Goals({ result, spec, onChange }: SettingsProps) {
-  const { goals = [], series } = spec;
+  const most = mostGoals(spec.type);
+  const { series } = spec;
+  // Those that this kind does not show stay for one that does.
+  const [goals, others] = [(spec.goals ?? []).slice(0, most), (spec.goals ?? []).slice(most)];
   const heading = headingsOf(result.columns);
   const numeric = namedColumns(result.columns).filter((column) => isNumeric(column.type)).map(({ name }) => name);
   const hasRight = series.some(({ rightAxis }) => rightAxis === true);
-  const set = (next: readonly NamedGoalSpec[]) => { onChange(withOptional(spec, "goals", next.length === 0 ? undefined : next)); };
+  const set = (next: readonly NamedGoalSpec[]) => { onChange(withOptional(spec, "goals", next.length + others.length === 0 ? undefined : [...next, ...others])); };
   return (
-    <Fold title="Goals and limits" isOpen={goals.length > 0}>
+    <Fold title={most === 1 ? "Goal" : "Goals and limits"} isOpen={goals.length > 0}>
       {goals.map((goal, index) => {
         const change = (next: NamedGoalSpec) => { set(goals.map((other, place) => (place === index ? next : other))); };
         const { value, column, ...plain } = goal;
@@ -374,8 +378,96 @@ function Goals({ result, spec, onChange }: SettingsProps) {
           </div>
         );
       })}
-      {goals.length < mostGoals && <Button onClick={() => { set([...goals, {}]); }}>{goals.length === 0 ? "Add a goal" : "Add another goal"}</Button>}
+      {goals.length < most && <Button onClick={() => { set([...goals, {}]); }}>{goals.length === 0 ? "Add a goal" : "Add another goal"}</Button>}
     </Fold>
+  );
+}
+
+const rangeColors: readonly RuleColor[] = ["green", "orange", "red", "blue", "gray"];
+const mostRanges = 8;
+
+/** The lowest and the highest value that are drawn. */
+function Ends({ spec, onChange }: Pick<SettingsProps, "spec" | "onChange">) {
+  const { yMin, yMax } = spec;
+  return (
+    <div className={styles.pair}>
+      <NumberField name="chart-y-min" label="Lowest" value={yMin} onChange={(next) => { onChange(withOptional(spec, "yMin", next)); }} />
+      <NumberField
+        name="chart-y-max"
+        label="Highest"
+        value={yMax}
+        error={yMin !== undefined && yMax !== undefined && yMin >= yMax ? "Must be above the lowest." : undefined}
+        onChange={(next) => { onChange(withOptional(spec, "yMax", next)); }}
+      />
+    </div>
+  );
+}
+
+/** A number that is always there. While its field is empty, or has only a minus, it is on its way to another one. */
+function RangeStart({ value, onChange, ...props }: { name: string; label: string; value: number; error: string | undefined; onChange: (value: number) => void }) {
+  const [isEmpty, setIsEmpty] = useState(false);
+  return (
+    <NumberField
+      {...props}
+      value={isEmpty ? undefined : value}
+      onBlur={() => { setIsEmpty(false); }}
+      onChange={(next) => {
+        setIsEmpty(next === undefined);
+        if (next !== undefined) {
+          onChange(next);
+        }
+      }}
+    />
+  );
+}
+
+/** The ends of a gauge, and its parts between them. */
+function Ranges({ spec, onChange }: Pick<SettingsProps, "spec" | "onChange">) {
+  const { ranges = [], yMin, yMax } = spec;
+  const set = (next: NonNullable<NamedChartSpec["ranges"]>) => { onChange(withOptional(spec, "ranges", next.length === 0 ? undefined : next)); };
+  return (
+    <>
+      <Ends spec={spec} onChange={onChange} />
+      {yMax === undefined && <p className={styles.hint}>Without a highest value, the gauge ends at a round number above its own, which changes with it.</p>}
+      <Fold title="Ranges" isOpen={ranges.length > 0}>
+        {ranges.map((range, index) => {
+          const change = (next: Partial<typeof range>) => { set(ranges.map((other, place) => (place === index ? { ...range, ...next } : other))); };
+          const before = ranges[index - 1]?.from;
+          const which = `range ${String(index + 1)}`;
+          return (
+            <div key={index} className={styles.item}>
+              <RangeStart
+                name={`range-${String(index)}-from`}
+                label={`Start of ${which}`}
+                value={range.from}
+                error={before !== undefined && range.from <= before ? "Must be above the start of the range before." : yMax !== undefined && range.from >= yMax ? "Must be below the highest value." : undefined}
+                onChange={(from) => { change({ from }); }}
+              />
+              <TextField name={`range-${String(index)}-label`} label={`Name of ${which}`} autoComplete="off" maxLength={100} placeholder="Good" value={range.label ?? ""} onChange={(event) => { change({ label: event.target.value }); }} />
+              <Select
+                name={`range-${String(index)}-color`}
+                label={`Colour of ${which}`}
+                value={range.color}
+                options={rangeColors.map((color) => ({ value: color, label: ruleColorNames[color] }))}
+                onChange={(event) => { change({ color: event.target.value as RuleColor }); }}
+              />
+              <Button variant="quiet" onClick={() => { set(ranges.filter((other) => other !== range)); }}>{`Remove ${which}`}</Button>
+            </div>
+          );
+        })}
+        {ranges.length < mostRanges && (
+          <Button
+            onClick={() => {
+              const last = ranges.at(-1)?.from;
+              const start = last === undefined ? (yMin ?? 0) : yMax !== undefined && last < yMax ? (last + yMax) / 2 : last + Math.max(Math.abs(last), 1);
+              set([...ranges, { from: start, color: rangeColors[ranges.length % rangeColors.length] ?? "gray" }]);
+            }}
+          >
+            {ranges.length === 0 ? "Add a range" : "Add another range"}
+          </Button>
+        )}
+      </Fold>
+    </>
   );
 }
 
@@ -388,7 +480,7 @@ function Details({ result, spec, onChange }: SettingsProps) {
   const isDrawn = hasAxes(type) || type === "pie";
   const { located } = kindOf(type);
   // Groups are named by their values, and everything that shows one series has one name.
-  const named = hasAxes(type) && spec.group !== undefined ? [] : type === "kpi" ? series.slice(0, 1) : type === "pie" || type === "cohort" || located ? [] : series;
+  const named = hasAxes(type) && spec.group !== undefined ? [] : type === "kpi" || type === "gauge" ? series.slice(0, 1) : type === "pie" || type === "cohort" || type === "boxplot" || located ? [] : series;
   const positions = [spec.x, ...(canGroup(type) && spec.group !== undefined ? [spec.group] : []), ...(located ? series.map(({ column }) => column) : [])];
   const hasDates = kindOf(type).places !== undefined && columns.some(({ name, type: columnType }) => positions.includes(name) && isTemporal(columnType));
 
@@ -431,7 +523,14 @@ function Details({ result, spec, onChange }: SettingsProps) {
       {kindOf(type).shades && (
         <Checkbox name="chart-shading" label="Shade by value" checked={spec.shading === true} onChange={(event) => { change({ shading: event.target.checked }); }} />
       )}
-      {hasAxes(type) && <Goals result={result} spec={spec} onChange={onChange} />}
+      {type === "boxplot" && (
+        <Fold title="Ends of the scale" isOpen={spec.yMin !== undefined || spec.yMax !== undefined}>
+          <Ends spec={spec} onChange={onChange} />
+          <p className={styles.hint}>Choose them if a few outliers are so far away that the boxes get too small. The chart says what is beyond them.</p>
+        </Fold>
+      )}
+      {kindOf(type).ranges && <Ranges spec={spec} onChange={onChange} />}
+      {mostGoals(type) > 0 && <Goals result={result} spec={spec} onChange={onChange} />}
       {named.length > 0 && (
         <Fold title={type === "kpi" || type === "pivot" ? "Names" : "Names and colours"}>
           {named.map((item) => {
@@ -468,16 +567,7 @@ function Details({ result, spec, onChange }: SettingsProps) {
         <Fold title="Axes">
           <TextField name="chart-x-title" label="Horizontal title" autoComplete="off" maxLength={100} value={spec.xTitle ?? ""} onChange={(event) => { change({ xTitle: event.target.value }); }} />
           <TextField name="chart-y-title" label="Vertical title" autoComplete="off" maxLength={100} value={spec.yTitle ?? ""} onChange={(event) => { change({ yTitle: event.target.value }); }} />
-          <div className={styles.pair}>
-            <NumberField name="chart-y-min" label="Lowest" value={spec.yMin} onChange={(yMin) => { onChange(withOptional(spec, "yMin", yMin)); }} />
-            <NumberField
-              name="chart-y-max"
-              label="Highest"
-              value={spec.yMax}
-              error={spec.yMin !== undefined && spec.yMax !== undefined && spec.yMin >= spec.yMax ? "Must be above the lowest." : undefined}
-              onChange={(yMax) => { onChange(withOptional(spec, "yMax", yMax)); }}
-            />
-          </div>
+          <Ends spec={spec} onChange={onChange} />
           {kindOf(type).fromZero && <p className={styles.hint}>Zero is always on the axis, so that sizes can be compared.</p>}
         </Fold>
       )}

@@ -3,7 +3,7 @@
  * describes the parts in internal/builder/definition.go. Here every part is present and
  * empty if it is not used, so that two definitions can be compared as text.
  */
-import { cohortColumns } from "../charts/kinds";
+import { boxColumns, cohortColumns } from "../charts/kinds";
 import type { Catalog, CatalogColumn, CatalogTable, TypeCategory } from "../sql/catalog";
 
 export interface TableUse {
@@ -109,6 +109,9 @@ export interface Cohort {
   periods: number;
 }
 
+/** Asks how the numbers of a field spread, see internal/builder/box.go. */
+export type Box = Field;
+
 export interface Definition {
   source: Source;
   joins: readonly Join[];
@@ -125,6 +128,8 @@ export interface Definition {
   fill_periods: boolean;
   /** There in place of columns, sorts and a limit. */
   cohort?: Cohort | undefined;
+  /** There in place of calculations, sorts and a limit. The columns are then the one that forms the groups, or none. */
+  box?: Box | undefined;
 }
 
 /** As the API sends it: what is empty is left out. */
@@ -139,6 +144,7 @@ export interface SentDefinition {
   row_limit?: number;
   fill_periods?: boolean;
   cohort?: Cohort | undefined;
+  box?: Partial<Box> | undefined;
 }
 
 export const maxColumns = 50;
@@ -159,7 +165,7 @@ export const newOperand = (changes: Partial<FormulaOperand>): FormulaOperand => 
 
 /** The same for a whole definition, which can also be one of the API. */
 
-export function fromSent({ source, joins = [], formulas = [], columns = [], filters = [], match_any = false, sorts = [], row_limit = 0, fill_periods = false, cohort }: SentDefinition): Definition {
+export function fromSent({ source, joins = [], formulas = [], columns = [], filters = [], match_any = false, sorts = [], row_limit = 0, fill_periods = false, cohort, box }: SentDefinition): Definition {
   return {
     source: { alias: source.alias, schema: source.schema ?? "", table: source.table ?? "", question_id: source.question_id ?? "" },
     joins: joins.map(({ alias, schema, table, type, left_alias, left_columns, right_columns, list = "" }) =>
@@ -174,8 +180,11 @@ export function fromSent({ source, joins = [], formulas = [], columns = [], filt
     ...(cohort === undefined ? {} : { cohort: {
       who: { alias: cohort.who.alias, column: cohort.who.column }, time: { alias: cohort.time.alias, column: cohort.time.column }, period: cohort.period, periods: cohort.periods,
     } }),
+    ...(box === undefined ? {} : { box: plainField(box) }),
   };
 }
+
+const plainField = ({ alias = "", column = "", json_path = [], json_type = "", json_lenient = false, formula = "" }: Partial<Field>): Field => ({ alias, column, json_path, json_type, json_lenient, formula });
 
 /** Whether something has the shape of a definition, in which what is empty can be missing. It can come from the storage of the browser. */
 export function isDefinition(value: unknown): value is SentDefinition {
@@ -193,7 +202,7 @@ export function isDefinition(value: unknown): value is SentDefinition {
 }
 
 /** Whether it summarizes rows, and does not list them. */
-export const isSummary = ({ columns }: Pick<Definition, "columns">) => columns.some(({ aggregate }) => aggregate !== "");
+export const isSummary = ({ columns, box }: Pick<Definition, "columns" | "box">) => box !== undefined || columns.some(({ aggregate }) => aggregate !== "");
 
 /** Whether it has exactly one group of periods, which is what missing periods and comparisons need. */
 export const hasPeriods = (definition: Pick<Definition, "columns">) =>
@@ -400,6 +409,37 @@ export function stopCohort(definition: Definition, tables: Tables): Definition {
   return next;
 }
 
+/** What can be done with a field, as far as boxes need it. */
+type BoxOptions = (field: Field) => { aggregates: readonly { aggregate: string }[]; sortable?: boolean; time_buckets?: readonly TimeBucket[] } | undefined;
+
+const isNumberField = (field: Field, optionsFor: BoxOptions) => optionsFor(field)?.aggregates.some(({ aggregate }) => aggregate === "sum") === true;
+
+/** The number that most likely says something, and what it could be split by. Undefined if no table has an amount. */
+export function guessBox(definition: Definition, tables: Tables, optionsFor: BoxOptions): { box: Box; by: Column | undefined } | undefined {
+  const isName = ({ alias, column }: Field) => {
+    const table = tables.table(alias);
+    return table?.primary_key?.includes(column) === true || table?.foreign_keys?.some(({ columns }) => columns.includes(column)) === true || /(^|_)id$/i.test(column);
+  };
+  const fields = usesOf(definition).flatMap(({ alias }) => (tables.table(alias)?.columns ?? []).map(({ name }) => ({ ...emptyField, alias, column: name })));
+  const box = fields.find((field) => tables.category(field) === "number" && !isName(field) && isNumberField(field, optionsFor));
+  if (box === undefined) {
+    return undefined;
+  }
+  // What was grouped before is what somebody is interested in.
+  const group = isSummary(definition) ? definition.columns.find(({ aggregate }) => aggregate === "") : undefined;
+  return { box, by: group && { ...group, label: "" } };
+}
+
+/** Asks how numbers spread, of the same rows. */
+export const startBox = (definition: Definition, box: Box, by: Column | undefined): Definition =>
+  ({ ...definition, columns: by === undefined ? [] : [by], sorts: [], row_limit: 0, fill_periods: false, box });
+
+/** Lists the rows again. */
+export function stopBox(definition: Definition, tables: Tables): Definition {
+  const { box, ...rest } = definition;
+  return box === undefined ? definition : listRows(rest, tables);
+}
+
 /** Puts columns in place of the present ones. `from` has the earlier position of each, or -1, which moves the sorts. */
 function withColumns(definition: Definition, columns: readonly Column[], from: readonly number[]): Definition {
   const sorts = definition.sorts
@@ -600,7 +640,8 @@ export function guessPair(left: CatalogTable, right: CatalogTable): [left: strin
 }
 
 /** The names of the columns of the result. */
-export const resultNames = ({ cohort, columns }: Pick<Definition, "cohort" | "columns">): readonly string[] => (cohort === undefined ? columnNames(columns) : cohortColumns);
+export const resultNames = ({ cohort, box, columns }: Pick<Definition, "cohort" | "box" | "columns">): readonly string[] =>
+  (cohort !== undefined ? cohortColumns : [...columnNames(columns), ...(box === undefined ? [] : boxColumns)]);
 
 /** Adds a table. A list of rows also gets its columns, except those that repeat the other side. */
 export function addJoin(definition: Definition, join: Join, table: CatalogTable | undefined): Definition {
@@ -646,7 +687,10 @@ export function removeJoin(definition: Definition, at: number, tables: Tables): 
   const filters = tidyGroups(next.filters.filter(({ alias }) => !gone.has(alias)));
   const rest = removeColumns({ ...next, filters }, ({ alias }) => gone.has(alias), tables);
   // Without who or when, there is no question about who comes back.
-  return rest.cohort !== undefined && [rest.cohort.who, rest.cohort.time].some(({ alias }) => gone.has(alias)) ? stopCohort(rest, tables) : rest;
+  if (rest.cohort !== undefined && [rest.cohort.who, rest.cohort.time].some(({ alias }) => gone.has(alias))) {
+    return stopCohort(rest, tables);
+  }
+  return rest.box !== undefined && gone.has(rest.box.alias) ? stopBox(rest, tables) : rest;
 }
 
 export function changeJoin(definition: Definition, at: number, changes: Partial<Join>): Definition {
@@ -654,10 +698,10 @@ export function changeJoin(definition: Definition, at: number, changes: Partial<
 }
 
 /** How much of what the definition uses of an alias is also in another table, from 0 to 1. */
-export function fit({ joins, formulas, columns, filters, cohort }: Definition, alias: string, table: CatalogTable): number {
+export function fit({ joins, formulas, columns, filters, cohort, box }: Definition, alias: string, table: CatalogTable): number {
   const has = new Set(table.columns.map(({ name }) => name));
   const used = [
-    ...[...(cohort === undefined ? [] : [cohort.who, cohort.time]), ...columns, ...filters, ...formulas.flatMap(({ operands }) => operands)].filter((field) => field.alias === alias && field.column !== "").map(({ column }) => column),
+    ...[...(cohort === undefined ? [] : [cohort.who, cohort.time]), ...(box === undefined ? [] : [box]), ...columns, ...filters, ...formulas.flatMap(({ operands }) => operands)].filter((field) => field.alias === alias && field.column !== "").map(({ column }) => column),
     ...joins.flatMap((join) => [
       ...(join.left_alias === alias ? join.left_columns : []),
       ...(join.alias === alias ? join.right_columns : []),
@@ -672,7 +716,7 @@ export function fit({ joins, formulas, columns, filters, cohort }: Definition, a
  * Otherwise it starts again. The alias follows the table, because people read it.
  */
 export function changeSource(definition: Definition, schema: string, table: CatalogTable, tables: Tables, question?: string): Definition {
-  const { source: { alias: before }, joins, formulas, columns, filters, cohort } = definition;
+  const { source: { alias: before }, joins, formulas, columns, filters, cohort, box } = definition;
   if (fit(definition, before, table) < (tables.table(before) === undefined ? 0.5 : 1)) {
     return startWith(schema, table, question);
   }
@@ -689,6 +733,7 @@ export function changeSource(definition: Definition, schema: string, table: Cata
     columns: columns.map(renamed),
     filters: filters.map(renamed),
     ...(cohort === undefined ? {} : { cohort: { ...cohort, who: renamed(cohort.who), time: renamed(cohort.time) } }),
+    ...(box === undefined ? {} : { box: renamed(box) }),
   };
 }
 
@@ -793,6 +838,7 @@ export function changeFormula(definition: Definition, at: number, changes: Parti
     formulas: definition.formulas.map((each, index) => (index === at ? next : { ...each, operands: each.operands.map(renamed) })),
     columns: definition.columns.map(renamed),
     filters: definition.filters.map(renamed),
+    ...(definition.box === undefined ? {} : { box: renamed(definition.box) }),
   };
 }
 
@@ -810,7 +856,8 @@ function withoutFormulas(definition: Definition, isGone: (formula: Formula, inde
     return definition;
   }
   const filters = tidyGroups(definition.filters.filter(({ formula }) => !gone.has(formula)));
-  return removeColumns({ ...definition, formulas, filters }, ({ formula }) => gone.has(formula), tables);
+  const rest = removeColumns({ ...definition, formulas, filters }, ({ formula }) => gone.has(formula), tables);
+  return rest.box !== undefined && gone.has(rest.box.formula) ? stopBox(rest, tables) : rest;
 }
 
 export const removeFormula = (definition: Definition, at: number, tables: Tables): Definition =>

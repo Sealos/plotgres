@@ -6,9 +6,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/Sealos/plotgres/internal/store/storetest"
+	"github.com/Sealos/plotgres/internal/testdb"
 )
 
 func TestMain(m *testing.M) { storetest.Main(m) }
@@ -16,11 +15,7 @@ func TestMain(m *testing.M) { storetest.Main(m) }
 // The constraints of the tables know the kinds too, and only a migration can change them.
 func TestTheDatabaseTakesEveryKind(t *testing.T) {
 	t.Parallel()
-	db, err := pgx.Connect(t.Context(), storetest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close(t.Context()) }()
+	db := testdb.Connect(t, storetest.New(t), testdb.Schema())
 	// Without foreign keys, so that no question is needed.
 	if _, err := db.Exec(t.Context(), "SET session_replication_role = replica"); err != nil {
 		t.Fatal(err)
@@ -40,7 +35,7 @@ func TestTheDatabaseTakesEveryKind(t *testing.T) {
 		if !takes(k.Type, x, "combine", "none") {
 			t.Errorf("the database refuses the kind %s", k.Type)
 		}
-		if takes(k.Type, none, "combine", "none") {
+		if takes(k.Type, none, "combine", "none") != k.Whole {
 			t.Errorf("the database takes the kind %s with the axis %v", k.Type, none)
 		}
 		if got := takes(k.Type, x, "group_column", "g"); got != k.Groups && k.Type != Pie { // It ignores them.

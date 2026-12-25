@@ -20,7 +20,6 @@ Plotgres is for people who have their data in PostgreSQL and want to look at it 
 These things are missing too, and you may expect them:
 
 - Without SQL, you can calculate only with numbers, not with dates. A question can only start from another one that was built without SQL too.
-- There are no funnels, gauges, box plots or maps of regions.
 
 ## Everything is in one edition
 

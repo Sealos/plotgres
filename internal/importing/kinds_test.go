@@ -1,0 +1,119 @@
+package importing
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/Sealos/plotgres/internal/questions"
+)
+
+func TestFunnels(t *testing.T) {
+	plain := metabaseChart(t, "funnel", `{"funnel.dimension": "stage", "funnel.metric": "n", "funnel.rows": [{"key": "Buy", "enabled": false}]}`, "n", "stage")
+	if v := plain.Visualization; lines(v) != "funnel, n" || *v.XColumn != "stage" || len(plain.Notes) > 0 {
+		t.Errorf("the funnel is %+v, %+v", v, plain.Notes)
+	}
+	metabaseChart(t, "funnel", `{"funnel.dimension": "stage", "funnel.metric": "n", "funnel.order_dimension": "stage", "funnel.rows": [{"key": "Buy"}]}`, "stage", "n").
+		says(t, "order of its steps")
+
+	const options = `"stepCol": {"colName": "stage"}, "valueCol": {"colName": "users"}`
+	sorted := redashChart(t, "FUNNEL", `{`+options+`}`)
+	if sorted.says(t, "sorts the steps of its funnel by their numbers"); lines(sorted.Visualization) != "funnel, users" || *sorted.Visualization.XColumn != "stage" {
+		t.Errorf("the funnel is %+v", sorted.Visualization)
+	}
+	if kept := redashChart(t, "FUNNEL", `{`+options+`, "autoSort": false}`); len(kept.Notes) > 0 {
+		t.Errorf("it says %+v", kept.Notes)
+	}
+	redashChart(t, "FUNNEL", `{`+options+`, "autoSort": false, "sortKeyCol": {"colName": "at"}}`).says(t, "by a column")
+	if unknown := redashChart(t, "FUNNEL", `{}`); unknown.Visualization.Type != questions.Table {
+		t.Errorf("the funnel is %+v", unknown.Visualization)
+	}
+}
+
+func TestGauges(t *testing.T) {
+	full := metabaseChart(t, "gauge", `{"gauge.segments": [{"min": 50, "max": 100, "color": "#84BB4C", "label": "Good"}, {"min": 0, "max": 50, "color": "#ED6E6E", "label": ""}],
+		"column_settings": {"[\"name\",\"score\"]": {"suffix": " %"}}}`, "score", "other")
+	v := full.Visualization
+	if lines(v) != "gauge, score" || *v.YMin != 0 || *v.YMax != 100 || v.NumberSuffix != " %" || len(full.Notes) > 0 {
+		t.Errorf("the gauge is %+v, %+v", v, full.Notes)
+	}
+	if len(v.Ranges) != 2 || v.Ranges[0] != (questions.Range{From: 0, Color: "red"}) || v.Ranges[1] != (questions.Range{From: 50, Label: "Good", Color: "green"}) {
+		t.Errorf("the ranges are %+v", v.Ranges)
+	}
+	for _, segments := range []string{
+		`[{"min": 0, "max": 10, "color": "#ED6E6E"}, {"min": 20, "max": 30, "color": "#84BB4C"}]`,
+		`[{"min": 0, "max": "goal", "color": "#ED6E6E"}, {"min": 20, "max": 30, "color": "#84BB4C"}]`,
+		`[{"min": 0, "max": 10, "color": "#ED6E6E"}, {"min": 0, "max": 30, "color": "#84BB4C"}]`,
+	} {
+		metabaseChart(t, "gauge", `{"gauge.segments": `+segments+`}`, "score").says(t, "Some ranges of its gauge")
+	}
+	metabaseChart(t, "gauge", `{}`, "score").says(t, "Nobody chose the ranges")
+
+	fixed := metabaseChart(t, "progress", `{"progress.value": "revenue", "progress.goal": 500}`, "at", "revenue")
+	if v := fixed.Visualization; lines(v) != "gauge, revenue" || *v.YMax != 500 || *v.Goals[0].Value != 500 {
+		t.Errorf("the gauge is %+v", v)
+	}
+	column := metabaseChart(t, "progress", `{"progress.value": "revenue", "progress.goal": "target"}`, "revenue", "target")
+	if v := column.Visualization; v.YMax != nil || *v.Goals[0].Column != "target" {
+		t.Errorf("the gauge is %+v", v)
+	}
+	metabaseChart(t, "progress", `{"progress.goal": {"type": "card", "id": 5}}`, "revenue").says(t, "without a goal")
+}
+
+// What Plotgres would refuse is left out, which drawn checks.
+func TestGaugesThatDoNotFit(t *testing.T) {
+	metabaseChart(t, "gauge", `{"gauge.segments": [{"min": 5, "max": 5}, {"min": 1, "max": 2}, {"min": 1, "max": 4}]}`, "n")
+	metabaseChart(t, "progress", `{"progress.goal": -4}`, "n")
+	metabaseChart(t, "funnel", `{}`, "stage", "n")
+}
+
+func TestBoxPlots(t *testing.T) {
+	q := metabaseChart(t, "boxplot", `{"graph.dimensions": ["shop", "kind"], "graph.metrics": ["total", "costs"], "boxplot.whisker_type": "min-max"}`, "shop", "kind", "total", "costs")
+	if v := q.Visualization; lines(v) != "boxplot" || *v.XColumn != "shop" {
+		t.Errorf("the boxes are %+v", v)
+	}
+	q.says(t, "one number")
+	q.says(t, "ends of its whiskers")
+	contains(t, q.SQL, `SELECT shop AS part, (total)::double precision AS value`)
+	contains(t, q.SQL, "FROM (\nSELECT 1\n) AS result")
+	contains(t, q.SQL, `part AS shop`)
+
+	plotly := redashChart(t, "CHART", `{"globalSeriesType": "box", "columnMapping": {"shop": "x", "to\"tal": "y"}}`)
+	if v := plotly.Visualization; lines(v) != "boxplot" || *v.XColumn != "shop" {
+		t.Errorf("the boxes are %+v", v)
+	}
+	plotly.says(t, "PostgreSQL works out")
+	contains(t, plotly.SQL, `("to""tal")::double precision`)
+	if unknown := redashChart(t, "CHART", `{"globalSeriesType": "box", "columnMapping": {"shop": "x"}}`); unknown.Visualization.Type != questions.Table {
+		t.Errorf("it is %+v", unknown.Visualization)
+	}
+}
+
+// The SQL of somebody can end in many ways.
+func TestBoxesOfAnySQL(t *testing.T) {
+	x := "shop"
+	for _, sql := range []string{"SELECT 1", "SELECT 1;", "SELECT 1 -- all", "SELECT 1; -- all\n", "WITH a AS (SELECT 1) SELECT * FROM a ;"} {
+		q := &foundQuestion{SQL: sql, Visualization: questions.Visualization{Type: questions.Boxplot, XColumn: &x, Series: []questions.Series{{Column: "n"}}}}
+		if q.workOutBoxes(); strings.Contains(q.SQL, ";") || !strings.Contains(q.SQL, "\n) AS result") {
+			t.Errorf("%q becomes\n%s", sql, q.SQL)
+		}
+	}
+}
+
+func TestRegions(t *testing.T) {
+	world := metabaseChart(t, "map", `{"map.type": "region", "map.region": "world_countries", "map.dimension": "country", "map.metric": "n"}`, "country", "n")
+	if v := world.Visualization; lines(v) != "regions, n" || *v.XColumn != "country" || v.Combine != "sum" || len(world.Notes) > 0 {
+		t.Errorf("the map is %+v, %+v", v, world.Notes)
+	}
+	states := metabaseChart(t, "map", `{"map.type": "region", "map.region": "us_states", "map.dimension": "state", "map.metric": "n"}`, "state", "n")
+	if states.says(t, "Plotgres has only countries"); states.Visualization.Type != questions.Table {
+		t.Errorf("the map is %+v", states.Visualization)
+	}
+	countries := redashChart(t, "CHOROPLETH", `{"mapType": "countries", "keyColumn": "code", "targetField": "iso_a3", "valueColumn": "total"}`)
+	if v := countries.Visualization; lines(v) != "regions, total" || *v.XColumn != "code" || len(countries.Notes) > 0 {
+		t.Errorf("the map is %+v, %+v", v, countries.Notes)
+	}
+	if v := redashChart(t, "CHOROPLETH", `{"countryCodeColumn": "old", "valueColumn": "total"}`).Visualization; *v.XColumn != "old" {
+		t.Errorf("the map is %+v", v)
+	}
+	redashChart(t, "CHOROPLETH", `{"mapType": "usa", "keyColumn": "code", "valueColumn": "total"}`).says(t, "Plotgres has only countries")
+}

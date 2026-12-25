@@ -13,7 +13,7 @@ import (
 
 // chart starts a visualization of a type, with what people expect to see.
 func chart(kind questions.ChartType) questions.Visualization {
-	return questions.Visualization{Type: kind, ShowLegend: true, Series: []questions.Series{}, Goals: []questions.Goal{}, Columns: []questions.Column{}}
+	return questions.Visualization{Type: kind, ShowLegend: true, Series: []questions.Series{}, Goals: []questions.Goal{}, Ranges: []questions.Range{}, Columns: []questions.Column{}}
 }
 
 // asTable is for what cannot be drawn. The numbers are there, and somebody can choose a chart.
@@ -95,6 +95,14 @@ func (c *mbCard) draw(q *foundQuestion) {
 			}
 		}
 		q.approximate("In Metabase, it shows the latest number and how it changed. Plotgres shows the line.", "For a single number, let the SQL return one row, with the earlier number in a second column.")
+	case "funnel":
+		c.convertFunnel(q)
+	case "gauge":
+		c.convertGauge(q)
+	case "boxplot":
+		c.convertBoxes(q)
+	case "progress":
+		c.convertProgress(q)
 	case "pivot":
 		c.convertPivot(q)
 	case "map":
@@ -548,7 +556,7 @@ func (c *mbCard) shade(q *foundQuestion) {
 	}
 }
 
-// convertMap takes over a map of points. Plotgres knows no regions by their names.
+// convertMap takes over a map of points, or of countries.
 func (c *mbCard) convertMap(q *foundQuestion) {
 	s := c.Settings
 	latitude, longitude, kind := s.text("map.latitude_column"), s.text("map.longitude_column"), s.text("map.type")
@@ -560,8 +568,12 @@ func (c *mbCard) convertMap(q *foundQuestion) {
 			longitude = column.Name
 		}
 	}
-	if kind == "region" || latitude == "" || longitude == "" {
-		q.asTable("It is a map of regions, or it is not known which columns have its places. It is a table here.", "For a map, let the SQL return the places, as a latitude and a longitude or from PostGIS.")
+	if kind == "region" {
+		c.convertRegions(q)
+		return
+	}
+	if latitude == "" || longitude == "" {
+		q.asTable("It is not known which columns have the places of its map. It is a table here.", "For a map, let the SQL return the places, as a latitude and a longitude or from PostGIS, or the countries.")
 		return
 	}
 	v := chart(questions.Map)

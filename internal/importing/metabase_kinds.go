@@ -1,0 +1,203 @@
+package importing
+
+import (
+	"encoding/json"
+	"slices"
+
+	"github.com/Sealos/plotgres/internal/builder"
+	"github.com/Sealos/plotgres/internal/parameters"
+	"github.com/Sealos/plotgres/internal/questions"
+)
+
+// first returns a setting that names a column, or else what Metabase takes if nobody chose.
+func (s settings) first(key string, others []string) string {
+	if name := s.text(key); name != "" || len(others) == 0 {
+		return name
+	}
+	return others[0]
+}
+
+func (c *mbCard) convertFunnel(q *foundQuestion) {
+	s := c.Settings
+	dimensions, metrics := c.guess()
+	step, value := s.first("funnel.dimension", dimensions), s.first("funnel.metric", metrics)
+	if step == "" || value == "" {
+		q.asTable("It is not known which columns the funnel shows. It is a table here.", chooseChart)
+		return
+	}
+	v := chart(questions.Funnel)
+	v.XColumn, v.Series = &step, []questions.Series{{Column: value}}
+	q.Visualization = v
+	c.convertNumbers(q, value)
+	if s.text("funnel.type") == "bar" {
+		q.approximate("Its steps are drawn as bars that stand. Plotgres draws a funnel.", "")
+	}
+	// Metabase follows the order that somebody chose only as long as it is about the same column.
+	if s.has("funnel.rows") && s.text("funnel.order_dimension") == step {
+		q.approximate("Somebody chose the order of its steps, or left some out. Plotgres shows all of them in the order of the rows.", "Sort and filter the steps in the SQL.")
+	}
+}
+
+// number is the first column of the result, unless a setting names another one.
+func (c *mbCard) firstNumber(q *foundQuestion, name string) string {
+	if name == "" && len(c.Columns) > 0 {
+		name = c.Columns[0].Name
+	}
+	if name == "" {
+		q.asTable("It is not known which column has the number. It is a table here.", "Choose the gauge in the question, and its column.")
+	}
+	return name
+}
+
+func (c *mbCard) convertGauge(q *foundQuestion) {
+	value := c.firstNumber(q, "") // scalar.field only says whose format it has.
+	if value == "" {
+		return
+	}
+	v := chart(questions.Gauge)
+	v.Series = []questions.Series{{Column: value}}
+	var segments []struct {
+		Min   json.RawMessage `json:"min"`
+		Max   json.RawMessage `json:"max"`
+		Color string          `json:"color"`
+		Label string          `json:"label"`
+	}
+	c.Settings.into("gauge.segments", &segments)
+	type part struct {
+		from, to float64
+		shown    questions.Range
+	}
+	parts, left := []part{}, false
+	for _, one := range segments {
+		var from, to *float64
+		if json.Unmarshal(one.Min, &from) != nil || json.Unmarshal(one.Max, &to) != nil || from == nil || to == nil || *from == *to {
+			left = true
+			continue
+		}
+		low, high := min(*from, *to), max(*from, *to)
+		parts = append(parts, part{low, high, questions.Range{From: low, Label: cut(oneLine(one.Label), 100), Color: nearestColor(one.Color)}})
+	}
+	slices.SortStableFunc(parts, func(a, b part) int {
+		if a.from < b.from {
+			return -1
+		}
+		return 1
+	})
+	for i, one := range parts {
+		if v.YMin == nil {
+			v.YMin = &parts[0].from
+		}
+		if v.YMax == nil || one.to > *v.YMax {
+			v.YMax = &parts[i].to
+		}
+		if i > 0 && one.from != parts[i-1].to {
+			left = true // Here, a range ends where the next one starts.
+		}
+		if last := len(v.Ranges); last == 8 || last > 0 && v.Ranges[last-1].From == one.from {
+			left = true
+			continue
+		}
+		v.Ranges = append(v.Ranges, one.shown)
+	}
+	q.Visualization = v
+	c.convertNumbers(q, value)
+	if left {
+		q.approximate("Some ranges of its gauge have a number from elsewhere, have gaps, or lie above each other. Here each one starts at a fixed number and ends where the next one starts.", "Check the ranges in the settings of the gauge.")
+	}
+	if len(v.Ranges) == 0 {
+		q.approximate("Nobody chose the ranges of its gauge. Metabase makes some of the number itself, and Plotgres has none.", "Choose its lowest and highest value and the ranges in the question.")
+	}
+}
+
+// convertProgress makes a gauge of a bar that goes from nothing to a goal.
+func (c *mbCard) convertProgress(q *foundQuestion) {
+	s := c.Settings
+	_, metrics := c.guess()
+	value := s.text("progress.value")
+	if value == "" && len(metrics) > 0 && len(c.Columns) > 1 {
+		value = metrics[0]
+	}
+	if value = c.firstNumber(q, value); value == "" {
+		return
+	}
+	v := chart(questions.Gauge)
+	v.Series = []questions.Series{{Column: value}}
+	goal, column := 0.0, s.text("progress.goal")
+	switch {
+	case column != "":
+		v.Goals = []questions.Goal{{Column: &column}}
+	case s.into("progress.goal", &goal) && goal > 0:
+		zero := 0.0
+		v.Goals, v.YMin, v.YMax = []questions.Goal{{Value: &goal}}, &zero, &goal
+	}
+	q.Visualization = v
+	c.convertNumbers(q, value)
+	text := "It is a bar that fills up to a goal in Metabase, and a gauge with a goal here."
+	if len(v.Goals) == 0 {
+		text = "It is a bar that fills up to a goal in Metabase, whose goal is missing or comes from another question. It is a gauge without a goal here."
+	}
+	q.approximate(text, "")
+}
+
+func (c *mbCard) convertRegions(q *foundQuestion) {
+	s := c.Settings
+	dimensions, metrics := c.guess()
+	place, value := s.first("map.dimension", dimensions), s.first("map.metric", metrics)
+	if place == "" || value == "" {
+		q.asTable("It is not known which columns the map shows. It is a table here.", chooseChart)
+		return
+	}
+	if region := s.text("map.region"); region != "world_countries" {
+		q.asTable(noRegions, chooseChart)
+		return
+	}
+	q.regions(place, value)
+	c.convertNumbers(q, value)
+}
+
+const noRegions = "It is a map of states or of other regions, and Plotgres has only countries. It is a table here."
+
+// regions is a map of countries. Both products add up the rows of a country, or have one for each.
+func (q *foundQuestion) regions(place, value string) {
+	v := chart(questions.Regions)
+	v.XColumn, v.Series, v.Combine = &place, []questions.Series{{Column: value}}, "sum"
+	q.Visualization = v
+}
+
+func (c *mbCard) convertBoxes(q *foundQuestion) {
+	s := c.Settings
+	dimensions, metrics := s.texts("graph.dimensions"), s.texts("graph.metrics")
+	if len(dimensions) == 0 || len(metrics) == 0 {
+		dimensions, metrics = c.guess()
+	}
+	if len(dimensions) == 0 || len(metrics) == 0 {
+		q.asTable("It is not known which columns the box plot shows. It is a table here.", chooseChart)
+		return
+	}
+	q.boxes(dimensions[0], metrics[0])
+	c.convertNumbers(q, metrics[0])
+	if len(dimensions) > 1 || len(metrics) > 1 {
+		q.approximate("Its boxes are of several numbers, or are split twice. Plotgres shows one number, split by one column.", "")
+	}
+	if s.text("boxplot.whisker_type") == "min-max" {
+		q.approximate("The ends of its whiskers are the lowest and the highest value in Metabase. Here, what is far from the box is an outlier.", "")
+	}
+}
+
+// boxes is a box plot of the rows that the SQL returns. workOutBoxes has to follow once the SQL is there.
+func (q *foundQuestion) boxes(group, value string) {
+	v := chart(questions.Boxplot)
+	v.XColumn, v.Series = &group, []questions.Series{{Column: value}}
+	q.Visualization = v
+	q.approximate("Its browser works out the boxes from all rows there. Here PostgreSQL works out the quartiles, in SQL around that of the question. What else the chart shows, such as the average, is left out.", "Compare the boxes with those from before.")
+}
+
+// workOutBoxes puts the SQL for the quartiles around that of a box plot. Until then its only series is the number.
+func (q *foundQuestion) workOutBoxes() {
+	v := &q.Visualization
+	if v.Type != questions.Boxplot || v.XColumn == nil || len(v.Series) == 0 {
+		return
+	}
+	q.SQL = builder.BoxSQL(parameters.WithoutEnd(q.SQL), *v.XColumn, v.Series[0].Column)
+	v.Series, v.Columns = []questions.Series{}, []questions.Column{} // The table beside it has other columns now.
+}

@@ -6,19 +6,39 @@ import { gapsText, type ResultSet } from "../results/resultSet";
 import { Badge, Button, EmptyState, ErrorBoundary, IconButton, LoadingState } from "../ui";
 import { isDotted, isMixed, withGoals } from "./axes";
 import { areLying, Bars } from "./Bars";
+import { Boxes } from "./Boxes";
 import styles from "./Chart.module.css";
 import type { ColorSlot } from "./colors";
+import { type Countries, knownCountries, loadCountries } from "./countries";
 import { canShowEvents, type ChartEvent, EventsContext, missingEvents } from "./events";
+import { Funnel } from "./Funnel";
+import { Gauge } from "./Gauge";
 import { kindOf } from "./kinds";
 import { MapMemoryContext } from "./mapMemory";
 import { Kpi } from "./Kpi";
 import type { MapColor } from "./mapModel";
-import { type ChartSpec, type Drawing, goingOnNote, isBlank, averagedNote, averagedSeries, latestOf, outsideNotes, percentage, prepareChart, type SeriesChart } from "./model";
+import { type ChartSpec, type Drawing, goingOnNote, isBlank, isDrawing, averagedNote, averagedSeries, latestOf, outsideNotes, percentage, prepareChart, type SeriesChart } from "./model";
 import { leavesOutNames } from "./names";
 import { PaperContext, waitingMark } from "./paper";
 import { PaperTable } from "./PaperTable";
 import { Pivot } from "./Pivot";
 import { ShownContext, type ShownMemory } from "./shown";
+
+/** The countries of a map of regions, once they are loaded. Other charts never ask for them. */
+function useCountries(isNeeded: boolean): { countries: Countries | undefined; failed: boolean } {
+  const [countries, setCountries] = useState(knownCountries);
+  const [failed, setFailed] = useState(false);
+  const isMissing = isNeeded && countries === undefined;
+  useEffect(() => {
+    if (!isMissing) {
+      return;
+    }
+    let isGone = false;
+    loadCountries().then((found) => { if (!isGone) { setCountries(found); } }, () => { if (!isGone) { setFailed(true); } });
+    return () => { isGone = true; };
+  }, [isMissing]);
+  return { countries, failed };
+}
 
 const ChartCanvas = lazy(() => import("./ChartCanvas"));
 const MapCanvas = lazy(() => import("./MapCanvas"));
@@ -84,10 +104,11 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
       shown?.keep({ asTable, switchedOff, colors });
     }
   }, [paper, shown, asTable, switchedOff, colors]);
-  const prepared = useMemo(() => prepareChart(result, spec, colors), [result, spec, colors]);
+  const { countries, failed: countriesFailed } = useCountries(spec.type === "regions");
+  const prepared = useMemo(() => prepareChart(result, spec, colors, countries), [result, spec, colors, countries]);
   const chart = prepared.state === "ready" ? prepared.chart : undefined;
   /** What is on the canvas now. */
-  const drawing: Drawing | undefined = asTable || chart?.type === "kpi" || chart?.type === "pivot" || chart?.type === "map" ? undefined : chart;
+  const drawing: Drawing | undefined = !asTable && isDrawing(chart) ? chart : undefined;
   const pageEvents = use(EventsContext);
   const showsEvents = spec.events !== false && canShowEvents(drawing);
   const askForEvents = showsEvents ? pageEvents?.ask : undefined;
@@ -147,6 +168,9 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
     );
   } else if (prepared.state === "waiting") {
     content = <LoadingState>Waiting for all rows</LoadingState>;
+  } else if (prepared.state === "loading") {
+    content = countriesFailed ? <EmptyState title="The countries could not be loaded">Check the connection to the server, and load the page again.</EmptyState>
+      : paper === undefined ? <LoadingState>Loading the countries</LoadingState> : <p {...waitingMark} />;
   } else if (prepared.state === "incompatible") {
     content = <EmptyState title="This chart does not fit the result">{prepared.reason}</EmptyState>;
   } else if (prepared.chart.type === "kpi") {
@@ -155,10 +179,16 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
     content = <Pivot chart={prepared.chart} label={label} />;
   } else if (prepared.chart.type === "map") {
     content = <MapCanvas chart={prepared.chart} hidden={hidden} label={label} />;
+  } else if (prepared.chart.type === "funnel") {
+    content = <Funnel chart={prepared.chart} />;
+  } else if (prepared.chart.type === "gauge") {
+    content = <Gauge chart={prepared.chart} />;
+  } else if (prepared.chart.type === "boxplot") {
+    content = <Boxes chart={prepared.chart} />;
   } else if (lying !== undefined) {
     content = <Bars chart={lying} width={size?.width ?? 0} />;
-  } else if (size !== undefined) {
-    content = <ChartCanvas chart={prepared.chart} hidden={hidden} averaged={averaged} events={showsEvents ? (pageEvents?.events ?? noEvents) : noEvents} />;
+  } else if (size !== undefined && drawing !== undefined) {
+    content = <ChartCanvas chart={drawing} hidden={hidden} averaged={averaged} events={showsEvents ? (pageEvents?.events ?? noEvents) : noEvents} />;
   }
 
   const visible = entries.filter(({ key }) => !hidden.has(key)).length;
@@ -231,7 +261,7 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
         </Suspense>
       </div>
       <figcaption className={styles.caption}>
-        {!asTable && result.truncated && spec.type !== "kpi" && (
+        {!asTable && result.truncated && spec.type !== "kpi" && spec.type !== "gauge" && (
           <Badge tone="warning">Drawn from the first {result.rowCount.toLocaleString("en")} rows, more exist</Badge>
         )}
         {!asTable && result.hasGaps === true && <Badge tone="warning">{gapsText}</Badge>}

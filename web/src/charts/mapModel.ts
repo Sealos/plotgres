@@ -4,7 +4,8 @@ import { assignColors, type ColorSlot, colorSlots } from "./colors";
 import { compareNumbers } from "./decimal";
 import { type Format, nullLabel } from "./format";
 import type { ChartPart } from "./part";
-import { readPlace, readPosition, type ReadPlace, type Shapes } from "./geometry";
+import { type Position, readPlace, readPosition, type ReadPlace, type Shapes } from "./geometry";
+import type { Outlines } from "./mapParts";
 
 /** A place in the scale of colours for numbers, `--chart-step-1` to `--chart-step-5`. */
 type Step = `step-${1 | 2 | 3 | 4 | 5}`;
@@ -25,6 +26,8 @@ export interface MapPlace {
   group: MapGroup;
   /** From 0 to 1, by the area of a circle. Undefined if nothing decides the size. */
   size: number | undefined;
+  /** What a map has to show of it, if that is not all of its shapes. */
+  main?: readonly Position[];
 }
 
 export interface MapChart {
@@ -37,6 +40,10 @@ export interface MapChart {
   /** What people read of a place. The first one names it. */
   describe: (place: MapPlace) => readonly { label: string; value: string }[];
   partOf: (place: MapPlace) => ChartPart;
+  /** What is below the places, if they bring it with them. Then the map asks nobody for pictures. */
+  base?: Outlines;
+  /** What paper says besides the drawing, because nobody can point at a place there. */
+  words?: readonly string[];
 }
 
 export interface MapColumn {
@@ -105,7 +112,7 @@ export function prepareMap(result: ResultSet, columns: MapColumns): { chart: Map
   note(simplified, "shape is drawn with fewer points than it has.", "shapes are drawn with fewer points than they have.");
 
   const rows = found.map(({ row }) => row);
-  const groups = group === undefined ? undefined : isScale(group) ? stepsOf(result, rows, group, format) : namesOf(result, rows, group, columns);
+  const groups = group === undefined ? undefined : isScale(group) ? stepsOf(rows.map((row) => result.value(row, group.column)), format) : namesOf(result, rows, group, columns);
   const sizes = size === undefined ? undefined : sizesOf(result, rows, size);
   if (sizes !== undefined && sizes.without > 0) {
     notes.push(`${count(sizes.without, "place has", "places have")} no ${size?.name ?? ""} above zero, so ${sizes.without === 1 ? "it is" : "they are"} drawn smallest.`);
@@ -192,8 +199,7 @@ function namesOf(result: ResultSet, rows: readonly number[], { column, type, nam
 const steps: readonly Step[] = ["step-1", "step-2", "step-3", "step-4", "step-5"];
 
 /** Five colours for numbers, from low to high. About as many places have each of them, so a single large value does not make the others look the same. */
-function stepsOf(result: ResultSet, rows: readonly number[], { column }: MapColumn, format: Format): Groups {
-  const values = rows.map((row) => result.value(row, column));
+export function stepsOf(values: readonly (string | null)[], format: Format): Groups {
   const isNumber = (value: string | null | undefined): value is string => value !== null && value !== undefined && !Number.isNaN(Number(value));
   const sorted = values.filter(isNumber).sort(compareNumbers);
   const different = sorted.filter((value, index) => index === 0 || compareNumbers(value, sorted[index - 1] ?? "") !== 0);

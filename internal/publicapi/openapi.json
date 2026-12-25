@@ -140,6 +140,44 @@
         ],
         "type": "object"
       },
+      "box": {
+        "properties": {
+          "alias": {
+            "description": "The table that has the column. Without one, it is the source.",
+            "type": "string"
+          },
+          "column": {
+            "description": "Only the aggregate count can be without a column: then it counts rows.",
+            "type": "string"
+          },
+          "formula": {
+            "description": "The name of a formula, in place of a column.",
+            "type": "string"
+          },
+          "json_lenient": {
+            "description": "Makes a value that does not fit json_type empty, in place of an error.",
+            "type": "boolean"
+          },
+          "json_path": {
+            "description": "The keys to a value inside of a json or jsonb column. It needs json_type.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "json_type": {
+            "enum": [
+              "text",
+              "number",
+              "boolean",
+              "date",
+              "timestamp"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "card": {
         "properties": {
           "filters": {
@@ -899,12 +937,16 @@
       },
       "definition": {
         "properties": {
+          "box": {
+            "$ref": "#/components/schemas/box",
+            "description": "Asks how the numbers of a column or a formula spread, one of which it needs, in place of calculations, sorts and a limit. The result has a row for each group, with the columns low, q1, median, q3, high, outliers, outlier_count and value_count. Draw it with the visualization boxplot, with the column of the groups as x_column."
+          },
           "cohort": {
             "$ref": "#/components/schemas/cohort",
             "description": "Asks who comes back, in place of columns, sorts and a limit. The result has a row for each cohort and each period after it, with the columns cohort, people_in_cohort, periods_later, people, percent and is_over. Draw it with the visualization type cohort."
           },
           "columns": {
-            "description": "The columns of the result. Every definition needs them, except one with a cohort.",
+            "description": "The columns of the result. Every definition needs them, except one with a cohort. With a box, there is at most one, which forms the groups.",
             "items": {
               "$ref": "#/components/schemas/definedColumn"
             },
@@ -1227,6 +1269,33 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "gaugeRange": {
+        "properties": {
+          "color": {
+            "enum": [
+              "red",
+              "orange",
+              "green",
+              "blue",
+              "gray"
+            ],
+            "type": "string"
+          },
+          "from": {
+            "description": "Where it starts. It ends where the next one starts, and the last one at y_max.",
+            "type": "number"
+          },
+          "label": {
+            "description": "What it means, such as Too low.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "color",
+          "from"
+        ],
         "type": "object"
       },
       "goal": {
@@ -2430,7 +2499,7 @@
             "type": "array"
           },
           "combine": {
-            "description": "What becomes of several rows for the same place of a chart with groups or of a pivot.",
+            "description": "What becomes of several rows for the same place of a chart with groups, of a pivot or of regions.",
             "enum": [
               "none",
               "sum",
@@ -2459,7 +2528,7 @@
             "type": "integer"
           },
           "goals": {
-            "description": "Up to 4 goals or limits, as lines across a line, area, bar or scatter chart.",
+            "description": "Up to 4 goals or limits, as lines across a line, area, bar or scatter chart. A gauge has at most one.",
             "items": {
               "$ref": "#/components/schemas/goal"
             },
@@ -2496,6 +2565,13 @@
           "number_suffix": {
             "type": "string"
           },
+          "ranges": {
+            "description": "Only for gauge: up to 8 parts of it, from the lowest to the highest.",
+            "items": {
+              "$ref": "#/components/schemas/gaugeRange"
+            },
+            "type": "array"
+          },
           "right_decimals": {
             "type": "integer"
           },
@@ -2519,7 +2595,7 @@
             "type": "string"
           },
           "series": {
-            "description": "The columns with the values to draw. Every type but table and map needs at least one. With group_column, only the first one counts, except on a map: there they are what people read of a place, of any type.",
+            "description": "The columns with the values to draw. Every type but table, map and boxplot needs at least one. With group_column, only the first one counts, except on a map: there they are what people read of a place, of any type.",
             "items": {
               "$ref": "#/components/schemas/series"
             },
@@ -2549,7 +2625,7 @@
             "type": "boolean"
           },
           "type": {
-            "description": "kpi is one large number, from the first row. cohort is for a definition with a cohort: its only series is percent or people.",
+            "description": "kpi is one large number, from the first row. cohort is for a definition with a cohort: its only series is percent or people. funnel says how many are left after each step, in the order of the rows. gauge is one number between y_min and y_max, from the first row. boxplot draws a definition with a box, or SQL that returns the same columns, and has no series. regions colours countries by a number: x_column has their ISO codes or names.",
             "enum": [
               "table",
               "line",
@@ -2560,12 +2636,16 @@
               "kpi",
               "pivot",
               "map",
-              "cohort"
+              "cohort",
+              "funnel",
+              "gauge",
+              "boxplot",
+              "regions"
             ],
             "type": "string"
           },
           "x_column": {
-            "description": "The column of the horizontal axis, of the names of a pie, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table, kpi and cohort needs one, and a map can have a latitude and a longitude instead.",
+            "description": "The column of the horizontal axis, of the names of a pie, of the steps of a funnel, of the countries of regions, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table, kpi, gauge, boxplot and cohort needs one, and a map can have a latitude and a longitude instead.",
             "type": "string"
           },
           "x_title": {

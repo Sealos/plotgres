@@ -255,7 +255,7 @@ export const cohortWords = ({ who, time, period, periods }: Cohort, definition: 
 
 /** What a definition does, step by step, for places that do not show the builder. */
 export function stepsOf(definition: Definition): readonly { step: string; does: string }[] {
-  const { source, joins, formulas, columns, filters, match_any: matchAny, sorts, row_limit, fill_periods, cohort } = definition;
+  const { source, joins, formulas, columns, filters, match_any: matchAny, sorts, row_limit, fill_periods, cohort, box } = definition;
   const nameOf = (column: Column) => columnName(column, definition, "other");
   const named = (all: readonly Column[]) => all.map(nameOf).join(", ");
   const isSum = isSummary(definition);
@@ -272,6 +272,7 @@ export function stepsOf(definition: Definition): readonly { step: string; does: 
     { step: "Table", does: [source.question_id === "" ? source.table : `the question ${source.alias}`, ...joins.map(({ table, list }) => (list === undefined ? table : `the list ${list}`))].join(", ") },
     ...formulas.map((formula) => ({ step: "Formula", does: `${formula.name} = ${formulaWords(formula, definition)}` })),
     ...(cohort !== undefined ? [{ step: "Who comes back", does: cohortWords(cohort, definition) }]
+      : box !== undefined ? [{ step: "How values spread", does: fieldName(box, definition) }]
       : isSum ? [{ step: "Summarize", does: named(columns.filter(({ aggregate }) => aggregate !== "")) }] : [{ step: "Columns", does: named(columns) }]),
     ...(isSum && groups.length > 0 ? [{ step: "For each", does: `${named(groups)}${fill_periods && hasPeriods(definition) ? ", also periods without rows" : ""}` }] : []),
     ...(matchAny && units.length > 0 ? [units.join(" or ")] : units).map((does) => ({ step: "Filter", does })),

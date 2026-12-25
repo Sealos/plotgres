@@ -175,6 +175,10 @@ func (d Definition) regrouped(first Column, others []Column) Definition {
 		}
 	}
 	d.Columns, d.RowLimit = columns, 0
+	if d.Box != nil { // Its rows are in the order of the groups.
+		d.Sorts, d.FillPeriods = nil, false
+		return d
+	}
 	d.FillPeriods = d.FillPeriods && hasPeriod
 	d.Sorts = []Sort{{Column: 0}}
 	if !hasPeriod {

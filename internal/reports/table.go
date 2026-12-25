@@ -328,6 +328,16 @@ func (t *table) goals() string {
 	return strings.Join(texts, " ")
 }
 
+// goalOfFigure is that of a gauge, whose goal can be in the same row.
+func (t *table) goalOfFigure(row []*string) string {
+	for _, g := range t.question.Visualization.Goals {
+		if at := t.numbersOf(g.Column); at >= 0 && row[at] != nil {
+			return cmp.Or(g.Label, oneLine([]byte(t.columns[at].Heading()))) + ": " + styleOfAxis(t.question.Visualization, false).write(*row[at])
+		}
+	}
+	return strings.TrimSuffix(t.goals(), ".")
+}
+
 func (t *table) isDrawn(column int) bool {
 	return t.isSeries(column) || column == t.indexOf(t.question.Visualization.CompareColumn)
 }
@@ -534,6 +544,9 @@ func (t *table) figures() []delivery.Figure {
 		}
 		if before >= 0 {
 			f.Detail = delivery.Shorten(style.compare(first[column], first[before], oneLine([]byte(t.columns[before].Heading()))), 2*maxCell)
+		}
+		if v.Type.Kind().Ranges { // It has no table for the goal of a column.
+			f.Detail = delivery.Shorten(t.goalOfFigure(first), 2*maxCell)
 		}
 		return []delivery.Figure{f}
 	}
