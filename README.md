@@ -8,7 +8,7 @@ Dashboards, questions and alerts for your PostgreSQL, on your own server. Click 
 
 Press a chart to see the rows behind a value, or [what changed](docs/daily-use.md#what-changed) since last month. Questions can run on a schedule, alerts tell people by email, in Slack or Microsoft Teams, or other programs with a webhook, when a result needs attention, and reports send them a whole dashboard. If you allow it, a public link shows a dashboard to people without an account, and programs fetch results with an [API](docs/public-api.md). You decide for each person what they may do with each database.
 
-**Everything is in one edition:** sign-in with OpenID Connect and SAML, row-level security, dashboards in your own site, an audit log and earlier versions. Row-level security [has a limit](docs/security.md#tell-the-database-who-runs-a-query) for people who write SQL, until your database [checks who asks](docs/security.md#let-the-database-check-it).
+**Everything is in one edition:** sign-in with OpenID Connect and SAML, row-level security, dashboards in your own site, an audit log and earlier versions. Row-level security [has a limit](docs/security.md#tell-the-database-who-runs-a-query) for people who write SQL. It is much harder to get around once your database [checks who asks](docs/security.md#let-the-database-check-it).
 
 **Is it for you?** Plotgres reads only PostgreSQL, you run it yourself, and it is young: nobody from outside has audited it. [For whom it is, for whom not, and how it compares](docs/who-it-is-for.md). [Make backups](docs/installation.md#back-up).
 
