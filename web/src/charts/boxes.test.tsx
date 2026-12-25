@@ -67,6 +67,23 @@ it("has a scale also for numbers that are all the same, tiny or below zero", () 
     expect(high).toBeGreaterThan(low);
     expect(ticks.length).toBeGreaterThan(1);
   }
+  // Nothing can be outside of ends that nobody chose, whatever a step times a number is.
+  for (let first = -20; first <= 20; first++) {
+    for (const unit of [0.1, 0.01, 0.7, 1e-7, 3]) {
+      for (const length of [1, 4, 5, 9]) {
+        const [least, most] = [first * unit, (first + length) * unit];
+        const { low, high } = scaleOf(least, most, {});
+        expect(low <= least && high >= most, `${String(least)} to ${String(most)}`).toBe(true);
+      }
+    }
+  }
+  for (const [least, most] of [[0.3, 0.7], [0.6, 1.1], [-0.7, -0.3], [-1.1, -0.6]] as const) {
+    const texts = [least, least, least, most, most].map(String);
+    const { notes, boxes: [box], ticks } = boxes([["Rome", ...texts, `{${String(least)},${String(most)}}`, "2", "9"]]);
+    expect(notes).toEqual([]);
+    expect(box?.outliers).toHaveLength(2);
+    expect(ticks.map(({ text }) => text)).toContain(String(least === -1.1 ? -1 : least));
+  }
   expect(scaleOf(10, 100, { yMax: 5 })).toMatchObject({ low: 0, high: 5 });
 });
 

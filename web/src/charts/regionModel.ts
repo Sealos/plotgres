@@ -2,6 +2,7 @@ import type { ResultSet, Value } from "../results/resultSet";
 import type { Countries, Country } from "./countries";
 import { averageDigits, type Combine, combineValues, compareNumbers, decimalsOf } from "./decimal";
 import { createFormat, type FormatSpec, nullLabel } from "./format";
+import { cutName } from "./mapParts";
 import { type MapChart, type MapColumn, type MapPlace, stepsOf } from "./mapModel";
 
 export interface RegionColumns {
@@ -41,7 +42,7 @@ export function prepareRegions(result: ResultSet, { place, value, combine, forma
   }
   const notes: string[] = [];
   if (lost > 0) {
-    const names = [...unknown].slice(0, namesInNote).map((name) => `"${name.length > 40 ? `${name.slice(0, 40)}…` : name}"`).join(", ");
+    const names = [...unknown].slice(0, namesInNote).map((name) => `"${cutName(name)}"`).join(", ");
     const more = unknown.size > namesInNote ? ` and ${(unknown.size - namesInNote).toLocaleString("en")} more` : "";
     notes.push(`${count(lost, "row is", "rows are")} not on the map, because no country is called ${names}${more}. A country is found by its ISO code or its name.`);
   }

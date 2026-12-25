@@ -130,6 +130,7 @@ Nobody can prove that a query gives the same everywhere. So compare the numbers 
 - *A parameter that is a part of the SQL*, such as `ORDER BY {{ column }}` or the name of a table: the query is skipped. Write a question for each case, or `CASE {{column}} WHEN 'total' THEN total END`.
 - *Conditions in the SQL*, such as `{{#name}} … {{/name}}`: the query is skipped. `[[ … ]]` does this here.
 - *Cohorts, Sankey and sunburst charts, word clouds, heat maps*: a table.
+- *A box plot whose query also gives the values of a list*: a table, so that the list stays. If the query has another chart, the list comes from that one, and the box plot stays too.
 - *Maps of the states of the USA or of Japan*: a table. Plotgres has only [countries](daily-use.md#maps-of-regions).
 - *Pictures and HTML in cells, and links that show another text than the value of their column*: the value.
 - *Ranges with times, such as the last 24 hours*: a period of whole days.

@@ -1,7 +1,7 @@
 import { use } from "react";
 
 import styles from "./Chart.module.css";
-import { mostWords } from "./mapParts";
+import { cutName, mostWords } from "./mapParts";
 import { PaperContext } from "./paper";
 
 /** More would make the page slow. The table has them all. */
@@ -17,11 +17,12 @@ export function Unplaced({ names }: { names: readonly string[] }) {
   }
   const most = isPaper ? mostWords : mostListed;
   const left = names.length - most;
-  const text = `${names.slice(0, most).map((name) => `"${name}"`).join(", ")}${left > 0 ? `, and ${count(left)} more, which the table has` : ""}`;
+  const text = `${names.slice(0, most).map((name) => `"${isPaper ? cutName(name) : name}"`).join(", ")}${left > 0 ? `, and ${count(left)} more, which the table has` : ""}`;
   return isPaper ? <p>No country either: {text}.</p> : (
     <details className={styles.unplaced}>
       <summary>{names.length === 1 ? "Show the other name that is no country" : `Show the other ${count(names.length)} names that are no country`}</summary>
-      <p>{text}</p>
+      {/* It scrolls, which the keyboard has to do too. */}
+      <p tabIndex={0} role="group" aria-label="Names that are no country">{text}</p>
     </details>
   );
 }

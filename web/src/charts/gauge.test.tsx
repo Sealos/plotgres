@@ -19,6 +19,10 @@ const ranges = [{ from: 0, label: "Low", color: "red" }, { from: 50, color: "ora
 
 it("ends at numbers that people would write", () => {
   expect([0, 0.3, 1, 1.01, 72, 100, 101, 4_999_999, -3, -72].map(roundUp)).toEqual([0, 0.5, 1, 2, 100, 100, 200, 5_000_000, -2, -50]);
+  // An end is never below its number, also if they differ in the last digit.
+  for (const number of [0.3, 0.5000000000000001, 1.0000000000000002, 5e-7, 2.0000000001, 0.1 + 0.2, 99.99999999999999, 1000]) {
+    expect(roundUp(number)).toBeGreaterThanOrEqual(number);
+  }
   const ends = (...given: Parameters<typeof gauge>) => { const { low, high } = gauge(...given); return [low, high]; };
   expect(ends("1200")).toEqual([0, 2000]);
   expect(ends("-30")).toEqual([-50, 0]);

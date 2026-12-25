@@ -202,10 +202,16 @@ func (s *Service) checkConnections(ctx context.Context, f *found) error {
 }
 
 func readFrom(ctx context.Context, product Product, ask asker) (*found, error) {
+	read := readMetabase
 	if product == Redash {
-		return readRedash(ctx, ask)
+		read = readRedash
 	}
-	return readMetabase(ctx, ask)
+	f, err := read(ctx, ask)
+	if err != nil {
+		return nil, err
+	}
+	f.workOutBoxes()
+	return f, nil
 }
 
 // isTested is whether the tests of Plotgres ran with a version like this one. Others often work too.

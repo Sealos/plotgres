@@ -44,9 +44,9 @@ export function roundUp(number: number): number {
     return number === 0 ? 0 : -roundDown(-number);
   }
   const power = 10 ** Math.floor(Math.log10(number));
-  // 0.1 and 0.2 end a little above 0.3.
-  const digit = [1, 2, 5, 10].find((each) => number <= each * power * (1 + 1e-9)) ?? 10;
-  return Number((digit * power).toPrecision(1));
+  // Rounded, because 5 times a power of ten can be a little less or more than what people write. No end is below the number.
+  const ends = [1, 2, 5, 10, 20].map((digit) => Number((digit * power).toPrecision(1)));
+  return ends.find((end) => number <= end) ?? number;
 }
 function roundDown(number: number): number {
   const power = 10 ** Math.floor(Math.log10(number));

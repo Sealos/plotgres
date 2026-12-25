@@ -140,9 +140,13 @@ describe("a map of regions", () => {
     const { unmount } = render(<Chart result={resultOf(["DE", ...names], ["1", ...names.map(() => "1")])} spec={spec} label="Orders" />);
     expect(await screen.findByText(/"Nowhere 10" and 65 more/)).toBeDefined();
     screen.getByText("Show the other 65 names that are no country").click();
-    expect(screen.getByText(/^"Nowhere 11", .*"Nowhere 75"$/)).toBeDefined();
+    expect(screen.getByRole("group", { name: "Names that are no country" }).textContent).toMatch(/^"Nowhere 11", .*"Nowhere 75"$/);
+    expect(screen.getByRole("group", { name: "Names that are no country" }).tabIndex).toBe(0);
     unmount();
     const paper = { kind: "paper", height: 300, rows: 10 } as const;
+    const long = render(<PaperContext value={paper}><Chart result={resultOf([...names.slice(0, 10), "x".repeat(500)], names.slice(0, 11).map(() => "1"))} spec={spec} label="Orders" /></PaperContext>);
+    expect(await screen.findByText(`No country either: "${"x".repeat(40)}…".`)).toBeDefined();
+    long.unmount();
     // Also if there is nothing to draw.
     for (const places of [["DE", ...names], names]) {
       const drawn = render(<PaperContext value={paper}><Chart result={resultOf(places, places.map(() => "1"))} spec={spec} label="Orders" /></PaperContext>);

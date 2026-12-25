@@ -42,6 +42,15 @@ it("has the columns of its group and of the box, and the rows come back after it
   expect(stepsOf(asked)).toEqual([{ step: "Table", does: "orders" }, { step: "How values spread", does: "total" }, { step: "For each", does: "country" }]);
 });
 
+it("gives a column that is called as one of a box another name, in the chart too", () => {
+  const { definition: base } = addFormula(list, tables(list));
+  const median: Definition = startBox({ ...base, formulas: [{ name: "median", operands: [] }] }, box, newColumn({ formula: "median" }));
+  expect(resultNames(median).slice(0, 2)).toEqual(["median_2", "low"]);
+  const started = redefine({ ...emptyBuilderDraft, definition: list }, median);
+  expect(started.chart).toEqual(boxesOf("median_2"));
+  expect(redefine({ ...emptyBuilderDraft, ...started }, { ...median, columns: [by] }).chart).toEqual(boxesOf("country"));
+});
+
 it("changes the chart together with the definition", () => {
   const before = { ...emptyBuilderDraft, definition: list, showAs: "table" as const };
   const started = redefine(before, asked);
