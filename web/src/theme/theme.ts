@@ -3,6 +3,11 @@ import { useSyncExternalStore } from "react";
 import { colorsVersion, subscribeToColors } from "./colors";
 
 export type ThemeChoice = "system" | "light" | "dark";
+export const themeChoices: readonly { value: ThemeChoice; label: string }[] = [
+  { value: "system", label: "Same as system" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
 
 /** Also read by public/theme.js, which applies the choice before the first paint. */
 const storageKey = "plotgres.theme";

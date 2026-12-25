@@ -208,6 +208,7 @@ function Shell({ connections, library }: { connections: Resource<{ connections: 
         onGoTo={() => { setDialog("go-to"); }}
         onShowShortcuts={() => { setDialog("shortcuts"); }}
         onOpenAccount={() => { void navigate("/account"); }}
+        onOpenThemes={() => { void navigate("/account#appearance"); }}
         onSignOut={() => {
           if (hasUnsavedPage() || hasDrafts()) {
             setDialog("sign-out");
