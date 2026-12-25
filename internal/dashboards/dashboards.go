@@ -409,7 +409,7 @@ func shownOutside(ctx context.Context, tx pgx.Tx, id string) (actions []audit.Ac
 	var public, embedded bool
 	err = tx.QueryRow(ctx, `
 		SELECT EXISTS (SELECT FROM plotgres.share_links l WHERE l.dashboard_id = d.id), EXISTS (SELECT FROM plotgres.embeds e WHERE e.dashboard_id = d.id)
-		FROM plotgres.dashboards d WHERE d.id = $1 AND d.folder_id IS NOT NULL AND d.archived_at IS NULL`, id).Scan(&public, &embedded)
+		FROM plotgres.dashboards d WHERE d.id = $1 AND `+access.Shared("d"), id).Scan(&public, &embedded)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, fmt.Errorf("find who sees a dashboard from outside: %w", err)
 	}

@@ -67,10 +67,10 @@ func WriteTags(ctx context.Context, tx pgx.Tx, kind Kind, id string, isNew bool,
 			}
 			now = `
 				SELECT t.name FROM plotgres.question_tags t JOIN plotgres.questions i ON i.id = t.question_id
-				WHERE i.connection_id = ANY ($3) AND (i.folder_id IS NOT NULL OR i.owner_id = $1 OR $2)
+				WHERE i.connection_id = ANY ($3) AND ` + MaySeeSQL("i", "$1", "$2") + `
 				UNION
 				SELECT t.name FROM plotgres.dashboard_tags t JOIN plotgres.dashboards i ON i.id = t.dashboard_id
-				WHERE i.folder_id IS NOT NULL OR i.owner_id = $1 OR $2`
+				WHERE ` + MaySeeSQL("i", "$1", "$2")
 			args = []any{user.ID, user.Role == server.RoleAdministrator, levels.Allowing(access.View)}
 		}
 		rows, _ := tx.Query(ctx, now, args...)

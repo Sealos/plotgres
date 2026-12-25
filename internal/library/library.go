@@ -34,10 +34,17 @@ func OwnerOf(alias string) string {
 	return "coalesce(" + alias + ".owner_id, " + alias + ".created_by)"
 }
 
+// MaySeeSQL is MaySee in SQL, for everybody but visitors with a public link: for those, use access.Shared. The
+// arguments are SQL too: the alias of the table, the identifier of the user, and whether they are an administrator. What is
+// private always has an owner_id.
+func MaySeeSQL(alias, user, administrator string) string {
+	return "(" + alias + ".folder_id IS NOT NULL OR " + alias + ".owner_id = " + user + " OR " + administrator + ")"
+}
+
 // Listed is SQL for whether an item belongs into the lists of a user, whose identifier is the
 // second argument. Administrators find what is private to others with a list of its own.
 func Listed(alias, user string) string {
-	return "(" + alias + ".archived_at IS NULL AND (" + alias + ".folder_id IS NOT NULL OR " + alias + ".owner_id = " + user + "))"
+	return "(" + alias + ".archived_at IS NULL AND " + MaySeeSQL(alias, user, "false") + ")"
 }
 
 // EditorOf is the identifier of who changed an item last, in SQL. It is null if nobody knows: older versions
@@ -126,7 +133,7 @@ func CountSchedules(ctx context.Context, db access.DB, user server.User, table s
 		SELECT count(*) FROM `+table+` t
 		JOIN plotgres.schedules s ON s.id = t.schedule_id
 		JOIN plotgres.questions q ON q.id = t.question_id
-		WHERE s.owner_id = $1 AND q.connection_id = ANY ($2) AND q.archived_at IS NULL AND (q.folder_id IS NOT NULL OR q.owner_id = $1 OR $3)`,
+		WHERE s.owner_id = $1 AND q.connection_id = ANY ($2) AND q.archived_at IS NULL AND `+MaySeeSQL("q", "$1", "$3"),
 		user.ID, levels.Allowing(access.View), user.Role == server.RoleAdministrator)
 	return pgx.CollectExactlyOneRow(rows, pgx.RowTo[int])
 }

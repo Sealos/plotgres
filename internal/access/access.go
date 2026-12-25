@@ -104,13 +104,19 @@ func (l Level) forVisitor(closed bool) Level {
 	return View
 }
 
+// Shared is SQL for whether everybody may know of a question or a dashboard, also people without an account: it is in a folder
+// of the team, and not in the archive. The argument is the alias of its table. The rest of the rule is library.MaySee.
+func Shared(alias string) string {
+	return "(" + alias + ".folder_id IS NOT NULL AND " + alias + ".archived_at IS NULL)"
+}
+
 // ValidLink is the condition for a row l of plotgres.share_links, with the row u of
 // plotgres.users who made it, that works now. alwaysOn is an expression, see server.Link.
 // Whoever uses a link needs this, as ValidSession for a session. While its dashboard is private or in the
 // archive, a link does not work, whoever made it. It works again afterwards.
 func ValidLink(alwaysOn string) string {
 	return "((l.expires_at IS NULL OR l.expires_at > now()) AND l.created_by = u.id AND u.active AND u.role IN ('administrator', 'editor')" +
-		" AND EXISTS (SELECT FROM plotgres.dashboards shared WHERE shared.id = l.dashboard_id AND shared.folder_id IS NOT NULL AND shared.archived_at IS NULL)" +
+		" AND EXISTS (SELECT FROM plotgres.dashboards shared WHERE shared.id = l.dashboard_id AND " + Shared("shared") + ")" +
 		" AND (" + alwaysOn + " OR (SELECT public_links_enabled FROM plotgres.instance_settings)))"
 }
 
@@ -118,7 +124,7 @@ func ValidLink(alwaysOn string) string {
 // deleted stops it: without that value, everybody would see everything.
 func ValidEmbed(alwaysOn string) string {
 	return "(e.created_by = u.id AND u.active AND u.role IN ('administrator', 'editor')" +
-		" AND EXISTS (SELECT FROM plotgres.dashboards shared WHERE shared.id = e.dashboard_id AND shared.folder_id IS NOT NULL AND shared.archived_at IS NULL)" +
+		" AND EXISTS (SELECT FROM plotgres.dashboards shared WHERE shared.id = e.dashboard_id AND " + Shared("shared") + ")" +
 		" AND EXISTS (SELECT FROM plotgres.embed_filters f WHERE f.embed_id = e.id AND f.is_signed)" +
 		" AND NOT EXISTS (SELECT FROM plotgres.embed_filters f WHERE f.embed_id = e.id AND f.is_signed AND f.filter_id IS NULL)" +
 		" AND (" + alwaysOn + " OR (SELECT embedding_enabled FROM plotgres.instance_settings)))"

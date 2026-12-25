@@ -365,9 +365,9 @@ func (a *applying) archive(ctx context.Context, c *change) error {
 	kind := library.Dashboard
 	if c.Kind == Question {
 		kind = library.Question
-		sql = `SELECT (SELECT count(DISTINCT l.id) FROM plotgres.share_links l JOIN plotgres.cards c ON c.dashboard_id = l.dashboard_id JOIN plotgres.dashboards d ON d.id = l.dashboard_id WHERE c.question_id = $1 AND d.folder_id IS NOT NULL AND d.archived_at IS NULL AND (l.expires_at IS NULL OR l.expires_at > now())),
-			(SELECT count(DISTINCT e.id) FROM plotgres.embeds e JOIN plotgres.cards c ON c.dashboard_id = e.dashboard_id JOIN plotgres.dashboards d ON d.id = e.dashboard_id WHERE c.question_id = $1 AND d.folder_id IS NOT NULL AND d.archived_at IS NULL),
-			(SELECT count(DISTINCT d.id) FROM plotgres.cards c JOIN plotgres.dashboards d ON d.id = c.dashboard_id WHERE c.question_id = $1 AND d.folder_id IS NOT NULL AND d.archived_at IS NULL)`
+		sql = `SELECT (SELECT count(DISTINCT l.id) FROM plotgres.share_links l JOIN plotgres.cards c ON c.dashboard_id = l.dashboard_id JOIN plotgres.dashboards d ON d.id = l.dashboard_id WHERE c.question_id = $1 AND ` + access.Shared("d") + ` AND (l.expires_at IS NULL OR l.expires_at > now())),
+			(SELECT count(DISTINCT e.id) FROM plotgres.embeds e JOIN plotgres.cards c ON c.dashboard_id = e.dashboard_id JOIN plotgres.dashboards d ON d.id = e.dashboard_id WHERE c.question_id = $1 AND ` + access.Shared("d") + `),
+			(SELECT count(DISTINCT d.id) FROM plotgres.cards c JOIN plotgres.dashboards d ON d.id = c.dashboard_id WHERE c.question_id = $1 AND ` + access.Shared("d") + `)`
 	}
 	var links, embeds, boards int
 	if err := a.tx.QueryRow(ctx, sql, c.local).Scan(&links, &embeds, &boards); err != nil {

@@ -104,7 +104,7 @@ func mayFind(user server.User, levels access.Levels, words []string, args []any)
 	mayView := on(access.View)
 	mayEdit := fmt.Sprintf("CASE e.kind WHEN '%s' THEN %s WHEN '%s' THEN %s END",
 		questions.KindSQL, on(questions.KindSQL.Editing()), questions.KindBuilder, on(questions.KindBuilder.Editing()))
-	maySeeQuestion := "(q.id IS NULL OR q.folder_id IS NOT NULL OR " + library.OwnerOf("q") + " = e.user_id OR " + isAdministrator + ")" +
+	maySeeQuestion := "(q.id IS NULL OR " + library.MaySeeSQL("q", "e.user_id", isAdministrator) + ")" +
 		" AND (e.private_to IS NULL OR e.private_to = e.user_id OR " + isAdministrator + ")"
 	mayName := maySeeQuestion + " AND q.archived_at IS NULL AND " + mayView + " AND q.connection_id = ANY (" + add(levels.Allowing(access.View)) + "::uuid[])"
 	// OFFSET 0 keeps PostgreSQL from changing the case of the SQL again for each word.
