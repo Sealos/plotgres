@@ -7,6 +7,7 @@ import { exactTime } from "../app/time";
 import { TimeAgo } from "../app/TimeAgo";
 import { useSession } from "../session/session";
 import { Badge, Button, ConfirmDialog, type ListColumn, ListTable, useToast } from "../ui";
+import { describeEvents } from "../events/words";
 import styles from "./sharing.module.css";
 import { ShownTables, type ShownTablesAnswer } from "./ShownTables";
 import { type ShareLink, linksPath, linkTablesPath } from "./types";
@@ -40,7 +41,7 @@ export function LinkTable({ links, cardName, isWhole = false, enabled, onRevoked
           {" "}
           {link.stopped !== null ? <Badge tone="warning">Stopped</Badge> : !link.works ? <Badge tone="warning">Does not work</Badge> : !enabled && <Badge>Turned off</Badge>}
           <span className={styles.detail}>
-            {isWhole && `${nameOf(link)}. `}By {link.created_by.name}, <TimeAgo time={link.created_at} />. {describeEnd(link)}.{link.show_lists === true && " With the lists of the filters."}
+            {isWhole && `${nameOf(link)}. `}By {link.created_by.name}, <TimeAgo time={link.created_at} />. {describeEnd(link)}.{link.show_lists === true && " With the lists of the filters."}{describeEvents(link.events)}
           </span>
           {link.stopped !== null && <span className={styles.detail}>{whyStopped[link.stopped]}</span>}
           {isWhole && link.stopped !== "archive" && <LinkTables link={link} works={link.works && enabled} />}

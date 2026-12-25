@@ -10,6 +10,7 @@ import { ParameterInputs } from "../editor/Parameters";
 import { useSettling } from "../editor/settling";
 import { SettlingContext } from "../editor/settlingContext";
 import { AddToDashboard } from "../dashboards/AddToDashboard";
+import { WithEvents } from "../events/WithEvents";
 import { listsOfQuestion } from "../lists/load";
 import { useSession } from "../session/session";
 import { answerFor, type Asked, outdatedBy } from "../runs/answer";
@@ -154,7 +155,7 @@ export function QuestionView({
         view={view}
         onViewChange={setView}
         table={(result) => <TablePane result={result} label={`Result of ${question.name}`} settings={question.visualization.columns} open={false} onChange={() => undefined} />}
-        chart={(result) => <ChartPane result={result} label={question.name} chart={chart} onChange={setChart} columns={question.visualization.columns} />}
+        chart={(result) => <WithEvents folderId={question.folder_id}><ChartPane result={result} label={question.name} chart={chart} onChange={setChart} columns={question.visualization.columns} /></WithEvents>}
         actions={
           <>
             {user.role !== "viewer" && <Button icon="dashboards" onClick={() => { setAdding(true); }}>Add to dashboard</Button>}

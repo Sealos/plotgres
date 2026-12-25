@@ -520,6 +520,31 @@ SELECT month, revenue, target FROM revenue_with_targets ORDER BY month
 - **With groups**, all rows of a place need the same goal. Where they differ, it is left out, and a note says so.
 - **A new alert** offers the goals of the chart as its limits. It copies the number: if you change the goal later, the alert stays as it is.
 
+### Events
+
+**Events** say what happened on a day: a release, a new price, a campaign. Every chart with dates or times on its horizontal axis shows them as thin dotted lines. Point at the mark at the top of a line, press it, or reach it with the Tab key and the arrows, to read what it was. A press below the mark is one on the chart, which [leads further](#go-deeper-with-a-click). With the keyboard, the parts of a chart are one stop of the Tab key, and its events the next. Events close to each other share a line, whose mark says how many they are.
+
+Editors and administrators write them under **Events**, with a name, a day and, if it matters, a time and a description. Without a time, an event is for the whole day, in every time zone. Everybody can read the list.
+
+**The folder decides two things:**
+
+- **Who sees the event.** Everybody sees what is in a folder of the team. An event in your personal folder is only in your list and on your charts.
+- **Which charts show it:** those of questions and dashboards in the same folder, or in one inside. An event in the first folder is on every chart, and a personal one on every chart that you look at.
+
+**Events can come from a question**, for example one about a table of releases. Press **From a question**, and choose the column with the time and the one with the name:
+
+```sql
+SELECT released_at, 'Version ' || version AS name FROM releases ORDER BY released_at DESC
+```
+
+- The question runs with the access of whoever looks at a chart. Whoever may not see it does not learn that there are such events.
+- It runs once for a dashboard, however many charts it has. Its parameters have their defaults.
+- The first 500 rows are used, or fewer if the rows are very long, so begin with the newest. A note says if there are more, or if rows have no name or no date.
+
+**Where the line stands:** in a chart by month, an event is at the month that it was in, because the point or the bar stands for all of it. In a chart with single times, it is at its time, as the clocks in the time zone of the connection show it.
+
+To leave events out, turn off **Events** in the settings of a chart, or for all charts of a dashboard while you edit it, under **Name and refresh**. The latest 1,000 events are shown. Events are only on charts: tables, pivot tables, maps, exported files, reports and alerts have none. Visitors of a public link see none, [unless you choose it](sharing.md#make-a-public-link).
+
 ### Totals and incomplete results
 
 Sums, averages and totals are exact, also for numbers with more digits than a browser can calculate with. The total of averages is the average of all rows. An average has up to four digits more than the values, unless you choose **Decimals**.

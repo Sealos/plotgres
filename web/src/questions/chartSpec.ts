@@ -74,6 +74,7 @@ export function toChartSpec(saved: Visualization): NamedChartSpec | undefined {
       title: saved.right_title,
       format: { numbers: saved.right_number_style, ...(saved.right_decimals === null ? {} : { decimals: saved.right_decimals }), prefix: saved.right_number_prefix, suffix: saved.right_number_suffix },
     } } : {}),
+    ...(saved.hide_events && kindOf(type).axes ? { events: false } : {}),
     ...(kindOf(type).shades ? { shading: saved.show_shading } : {}),
   };
 }

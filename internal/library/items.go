@@ -243,7 +243,10 @@ func (s *Service) moveItems(r *http.Request, in together, chosenFolder string) (
 		if chosenFolder == Personal && server.CurrentUser(ctx).IsService() {
 			return server.ErrPersonRequired("A personal folder")
 		}
-		// First the folder, in the order of whoever deletes one.
+		// First the folders, in the order of whoever deletes one.
+		if err := KeepFolders(ctx, tx); err != nil {
+			return err
+		}
 		folderID, err = Place(ctx, tx, chosenFolder)
 		return err
 	}, func(ctx context.Context, tx pgx.Tx, items []item) error {
@@ -290,6 +293,9 @@ func (s *Service) moveItems(r *http.Request, in together, chosenFolder string) (
 					return fmt.Errorf("remember that imported items were shared: %w", err)
 				}
 			}
+		}
+		if err := EndChoices(ctx, tx, ids[Dashboard]); err != nil {
+			return err
 		}
 		// Public links begin to work again, and so do the alerts of others and lists on public dashboards.
 		for _, kind := range []Kind{Dashboard, Question} {

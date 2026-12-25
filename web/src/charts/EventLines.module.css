@@ -1,0 +1,87 @@
+/* Over the canvas. Only the marks and their lines take the pointer. */
+.events {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.event {
+  position: absolute;
+  width: 0;
+}
+
+/* The same as markSize in EventLines.tsx. */
+.mark {
+  position: absolute;
+  top: 0;
+  left: -12px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+/* No line of a goal has such a head, and no series has this colour. */
+.sign {
+  box-sizing: border-box;
+  min-width: 9px;
+  height: 9px;
+  border-radius: 1px;
+  background: var(--color-text-muted);
+  transform: rotate(45deg);
+}
+
+.sign:not(:empty) {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  color: var(--color-surface);
+  font-size: var(--text-small);
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  transform: none;
+}
+
+.mark:hover .sign,
+.mark:focus-visible .sign {
+  background: var(--color-text);
+}
+
+/* Thin and dotted from the mark to the axis. What is below it stays within reach: a line often lies on the middle of a bar.
+   Between its dots it has the colour of the ground, so that it can be seen on a bar of any colour and in any theme. */
+.line {
+  position: absolute;
+  top: 18px;
+  left: 11.5px;
+  width: 1px;
+  height: var(--line);
+  background: repeating-linear-gradient(to bottom, var(--color-text-muted) 0 2px, var(--color-surface) 2px 5px) center / 1px 100% no-repeat;
+  pointer-events: none;
+}
+
+.list {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.item {
+  display: grid;
+}
+
+.when {
+  opacity: 0.8;
+}
+
+.description {
+  white-space: pre-line;
+}

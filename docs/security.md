@@ -175,6 +175,7 @@ With a [public link](sharing.md), everybody who has it sees a dashboard without 
 - **A link can be passed on**, and Plotgres cannot know by whom. Give it an end. Whoever thinks that a link got into the wrong hands withdraws it.
 - **Everything on the dashboard counts**: the texts, the titles, the names of the tabs that show something, the names of columns, the filters with their defaults, and what editors add later. They see a mark that it is public, and their changes are in the audit log.
 - **Of a table, all columns that are not [hidden](daily-use.md#tables) can be read**, and a hidden one too if a visible link has its value in the address. A column that gets another name in the query is not hidden any more, so leave out of the question what must never be public. Of a chart, a map or a pivot table only those that it draws, but with all of their rows. A map draws the places, and what is chosen to be shown of them. Of a key figure only its number, and the one that it is compared with.
+- **[Events](daily-use.md#events) are shown only if whoever makes the link turns them on.** The dialog names each of them. Later ones are not added, and those that are private or come from a question are never there. Their names can say more than the charts, such as the name of a customer.
 - Filters are not a protection. A visitor can enter any value, unless the filter takes only those of a list. Then they have the values of that list if the link shows it, and only the default if it does not.
 
 What Plotgres does:
@@ -591,6 +592,7 @@ If something secret was written into SQL or a description, changing it is not en
 ## What everyone who signs in can see
 
 - The names, descriptions and authors of **all dashboards**, and their tabs and the texts that were written on them, except for those in [personal folders](daily-use.md#the-library). The names of all folders of the team too. Do not write anything secret there.
+- The names, descriptions and authors of **all [events](daily-use.md#events)** that are not in a personal folder. Events from a question need access to the question. Without it, nothing says that there are some.
 - For a card whose data they may not see, only that it exists. It shows "No access", without its title.
 - The filters of a dashboard with their labels and defaults, if they act on at least one card that the person may see. Do not make a secret the default of a filter. An editor can also find out that a filter which they cannot see has a certain name, because they get an error when they use the same one.
 
@@ -610,7 +612,7 @@ The values of the filters of a dashboard are in the address of the page. Plotgre
 
 The audit log, also under **Activity**, says who signed in or failed to, who set up or lost a second factor, who asked for a new password, who changed users, connections, access, groups and who is in them, schedules, alerts, reports, public links, dashboards in other sites and their keys, access tokens, the settings for Slack and the API, and the addresses for Microsoft Teams and webhooks, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access, and for whether public links, suggested values and a user that can control the server are allowed. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
 
-These are not in the audit log: a new or changed question or dashboard, unless the dashboard is public or in another site, or the question gives a card or the list of a filter on one, and a query that someone cancelled. The history shows that a query was cancelled, and the server log says by whom.
+These are not in the audit log: a new or changed question or dashboard, unless the dashboard is public or in another site, or the question gives a card or the list of a filter on one, a new event, or a changed one that no visitor can see, and a query that someone cancelled. The history shows that a query was cancelled, and the server log says by whom.
 
 Old entries of both are deleted. [How long they are kept](configuration.md#history-and-audit-log) is a setting.
 

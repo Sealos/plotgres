@@ -12,13 +12,15 @@ interface FolderFieldProps {
   /** For a form that follows the choice. An empty value is none. */
   value?: string;
   onChange?: (folder: string) => void;
+  /** What the folder decides, if it is not what it decides for questions and dashboards. */
+  hint?: string;
 }
 
 /**
  * Where to put something. There is no field until the folders are loaded, because a form must not
  * save with another folder than the person sees: until then `places.isLoaded` disables its button.
  */
-export function FolderField({ places: { folders, isLoaded, error, reload }, defaultValue, value, onChange }: FolderFieldProps) {
+export function FolderField({ places: { folders, isLoaded, error, reload }, defaultValue, value, onChange, hint = "Everybody sees what is in the folders of the team, but the data only with access to its connection." }: FolderFieldProps) {
   const { user } = useSession();
   if (!isLoaded) {
     return error === undefined ? <LoadingState>Loading the folders</LoadingState> : (
@@ -35,7 +37,7 @@ export function FolderField({ places: { folders, isLoaded, error, reload }, defa
       {...(value === undefined ? { defaultValue: defaultValue ?? lastFolder(user.id, folders) } : { value })}
       onChange={({ target }) => { onChange?.(target.value); }}
       options={[...(value === "" ? [{ value: "", label: "Choose a folder" }] : []), ...placeOptions(folders)]}
-      hint="Everybody sees what is in the folders of the team, but the data only with access to its connection."
+      hint={hint}
     />
   );
 }

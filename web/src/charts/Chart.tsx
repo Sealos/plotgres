@@ -1,4 +1,4 @@
-import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, use, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { TableColumn } from "../api/types";
 import { gapsText, type ResultSet } from "../results/resultSet";
@@ -7,6 +7,7 @@ import { isDotted, isMixed, withGoals } from "./axes";
 import { areLying, Bars } from "./Bars";
 import styles from "./Chart.module.css";
 import type { ColorSlot } from "./colors";
+import { canShowEvents, type ChartEvent, EventsContext } from "./events";
 import { kindOf } from "./kinds";
 import { Kpi } from "./Kpi";
 import type { MapColor } from "./mapModel";
@@ -27,6 +28,7 @@ interface Entry {
   detail?: string;
 }
 const noEntries: readonly Entry[] = [];
+const noEvents: readonly ChartEvent[] = [];
 
 /** Below this height, a chart needs all of it for its drawing. */
 const enoughForLatest = 170;
@@ -66,6 +68,10 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
   const chart = prepared.state === "ready" ? prepared.chart : undefined;
   /** What is on the canvas now. */
   const drawing: Drawing | undefined = asTable || chart?.type === "kpi" || chart?.type === "pivot" || chart?.type === "map" ? undefined : chart;
+  const pageEvents = use(EventsContext);
+  const showsEvents = spec.events !== false && canShowEvents(drawing);
+  const askForEvents = showsEvents ? pageEvents?.ask : undefined;
+  useEffect(() => { askForEvents?.(); }, [askForEvents]);
   const map = !asTable && chart?.type === "map" ? chart : undefined;
 
   const pie = drawing?.type === "pie" ? drawing : undefined;
@@ -127,7 +133,7 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
   } else if (lying !== undefined) {
     content = <Bars chart={lying} width={size?.width ?? 0} />;
   } else if (size !== undefined) {
-    content = <ChartCanvas chart={prepared.chart} hidden={hidden} averaged={averaged} />;
+    content = <ChartCanvas chart={prepared.chart} hidden={hidden} averaged={averaged} events={showsEvents ? (pageEvents?.events ?? noEvents) : noEvents} />;
   }
 
   const visible = entries.filter(({ key }) => !hidden.has(key)).length;

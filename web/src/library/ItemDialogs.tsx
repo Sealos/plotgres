@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { describeError, toApiError, toFormErrors } from "../api/failures";
-import type { Named } from "../api/types";
+import type { Named, VisitorEvent } from "../api/types";
 import { useResource } from "../api/useResource";
 import { ArchiveNote } from "../app/ArchiveNote";
 import { DeleteDialog } from "../app/DeleteDialog";
@@ -14,6 +14,7 @@ import { Dependents } from "../app/Dependents";
 import { useUndoDelete } from "../app/restoring";
 import { ResourceView } from "../app/ResourceView";
 import { dashboardDraftName } from "../dashboards/draft";
+import { eventsOnDashboards, LostEvents, lostIn } from "../events/lost";
 import { writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { CopyForm } from "./CopyForm";
@@ -87,6 +88,14 @@ function MoveForm({ items, onChanged, onClose }: Omit<ItemDialogsProps, "action"
   const folder = chosen ?? start ?? "";
   /** An administrator can take what belongs to others into their own personal folder. */
   const along = useTransferPreview(items, folder === personalFolder ? user.id : undefined);
+  const { api } = useSession();
+  /** What visitors see on the dashboards now. */
+  const [shown, setShown] = useState<readonly VisitorEvent[]>([]);
+  useEffect(() => {
+    let isGone = false;
+    void eventsOnDashboards(api, items).then((events) => { if (!isGone) { setShown(events); } });
+    return () => { isGone = true; };
+  }, [api, items]);
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
   /** A dashboard has questions that are still private. */
@@ -111,6 +120,7 @@ function MoveForm({ items, onChanged, onClose }: Omit<ItemDialogsProps, "action"
       {folder !== "" && folder !== personalFolder && items.some(({ kind, folder_id: from }) => kind === "dashboard" && (from ?? personalFolder) === personalFolder) && (
         <p>If someone made a public link to it or a report of it before it was private, that works again too. Share in the dashboard says whether it is public.</p>
       )}
+      {folder !== "" && folder !== start && <LostEvents events={lostIn(places.folders, shown, folder)} />}
       <GoesAlong {...along} />
       {hasPrivate && <Checkbox name="questions" label="Move its private questions too" />}
       <div>

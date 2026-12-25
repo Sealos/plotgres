@@ -401,6 +401,15 @@ function Details({ result, spec, onChange }: SettingsProps) {
           />
         </Fold>
       )}
+      {hasAxes(type) && hasDates && (
+        <Checkbox
+          name="chart-events"
+          label="Events"
+          hint="Lines that say what happened."
+          checked={spec.events !== false}
+          onChange={(event) => { onChange(withoutHidden(withOptional(spec, "events", event.target.checked ? undefined : false))); }}
+        />
+      )}
       {located && spec.group !== undefined && (
         <Checkbox name="chart-legend" label="Legend" checked={spec.legend !== false} onChange={(event) => { change({ legend: event.target.checked }); }} />
       )}

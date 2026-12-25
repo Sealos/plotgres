@@ -97,6 +97,7 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   share_link_created: (target) => `Made a public link to ${target ?? ""}`,
   share_link_revoked: (target) => `Withdrew a public link to ${target ?? ""}`,
   public_dashboard_changed: (target) => `Changed ${target ?? ""}, which has a public link`,
+  public_event_changed: (target) => `Changed or deleted the event ${target ?? ""}, which visitors can see`,
   embedding_changed: () => "Changed whether other sites can show dashboards with signed tokens",
   embed_key_created: () => "Made a key for another site",
   embed_key_deleted: () => "Deleted a key of another site",
@@ -171,6 +172,7 @@ const fieldNames: Record<string, string> = {
   share_link_maker: "Made by",
   share_card: "Only the card",
   share_lists: "Lists of the filters",
+  share_events: "Events",
   group_session_hours: "Hours until they sign in again",
   api_tokens: "Access tokens",
   token_max_days: "Longest time of a token in days",
@@ -206,7 +208,7 @@ function nameOfValue(field: string, value: string): string {
   if (field === "identity_key") {
     return value === "" ? "none" : value;
   }
-  if (["product", "address", "questions_created", "questions_updated", "dashboards_created", "dashboards_updated", "group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "expires_at", "application", "application_hosts", "embed_key", "embed_key_id", "embed", "signed_filters"].includes(field)) {
+  if (["product", "address", "questions_created", "questions_updated", "dashboards_created", "dashboards_updated", "group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "share_events", "expires_at", "application", "application_hosts", "embed_key", "embed_key_id", "embed", "signed_filters"].includes(field)) {
     return value; // A name, whatever it is.
   }
   if (field === "scopes") {

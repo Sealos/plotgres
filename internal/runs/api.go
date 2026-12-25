@@ -202,8 +202,9 @@ func writeFailure(w http.ResponseWriter, r *http.Request, failed *failure) {
 
 // Collected is the beginning of a result, in memory.
 type Collected struct {
-	// Header has the name and the type of each column, and Names only the names.
+	// Header has the name and the type of each column, and Names and Types have them apart.
 	Header, Names []string
+	Types         []string
 	Rows          [][]*string
 	// CutRows is whether there are more rows, and CutValues whether some value is only its beginning.
 	CutRows, CutValues bool
@@ -286,9 +287,9 @@ func (c *Collected) end(summary query.Summary, failed *failure) {
 
 // Columns implements query.Consumer.
 func (c *Collected) Columns(_ context.Context, columns []query.Column) error {
-	c.Header, c.Names, c.Rows, c.bytes = make([]string, len(columns)), make([]string, len(columns)), [][]*string{}, 0
+	c.Header, c.Names, c.Types, c.Rows, c.bytes = make([]string, len(columns)), make([]string, len(columns)), make([]string, len(columns)), [][]*string{}, 0
 	for i, column := range columns {
-		c.Names[i] = column.Name
+		c.Names[i], c.Types[i] = column.Name, column.Type
 		c.Header[i] = column.Name + " (" + column.Type + ")"
 	}
 	return nil

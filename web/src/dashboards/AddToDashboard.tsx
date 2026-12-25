@@ -22,12 +22,12 @@ const [width, height] = [6, 5];
 
 /** Puts a question at the end of a saved dashboard, on its first tab if it has some, and leaves everything else there as it is. */
 async function append(api: ApiClient, dashboardId: string, question: Question, isAgain = false): Promise<Dashboard> {
-  const { name, description, refresh_seconds, cards, tabs = [], version } = await api.request<Dashboard>(`/api/dashboards/${dashboardId}`);
+  const { name, description, refresh_seconds, hide_events = false, cards, tabs = [], version } = await api.request<Dashboard>(`/api/dashboards/${dashboardId}`);
   const card = newQuestionCard("new", question, freePlace(cardsOn(cards, tabs[0]?.id), width, height));
   try {
     return await api.request<Dashboard>(`/api/dashboards/${dashboardId}`, {
       method: "PUT",
-      body: toDashboardInput({ name, description, refresh_seconds }, [...cards.map(toEdited), card], version),
+      body: toDashboardInput({ name, description, refresh_seconds, hide_events }, [...cards.map(toEdited), card], version),
     });
   } catch (error) {
     // Somebody saved it in this moment. The new version has room at its end too.

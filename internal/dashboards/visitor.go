@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/events"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/server"
@@ -70,6 +71,8 @@ type visitorCard struct {
 	Visualization *questions.Visualization `json:"visualization,omitempty"`
 	// Filters are the names of those that act on it.
 	Filters []string `json:"filters"`
+	// Events are those that whoever made the link chose, if the card can show them.
+	Events []events.Shown `json:"events,omitempty"`
 	// Click is there if it sets filters that the visitor can change too.
 	Click *visitorClick `json:"click,omitempty"`
 }
@@ -181,7 +184,23 @@ func OpenForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *
 	for _, c := range shown {
 		view.Cards = append(view.Cards, forVisitor(*visitor.Link, c, view.Filters))
 	}
+	if !dashboard.HideEvents && slices.ContainsFunc(shown, showsEvents) {
+		chosen, err := events.ForVisitor(ctx, tx, *visitor.Link)
+		if err != nil {
+			return VisitorView{}, err
+		}
+		for i, c := range shown {
+			if showsEvents(c) {
+				view.Cards[i].Events = chosen(c.Question.TimeZone)
+			}
+		}
+	}
 	return view, nil
+}
+
+// showsEvents reports whether a card can have lines for events. Only its result says whether it is about times.
+func showsEvents(c cardBody) bool {
+	return c.Question != nil && !c.Question.Visualization.HideEvents && c.Question.Visualization.Type.Kind().Axes
 }
 
 // ListForVisitor is FilterWithList for the visitor of the current user, by the name of the filter. It
@@ -268,6 +287,7 @@ func forVisitor(link server.Link, c cardBody, filters []visitorFilter) visitorCa
 		return v
 	}
 	drawn := c.Question.Visualization.Drawn() // The names of other columns are nobody's business.
+	drawn.HideEvents = false                  // Nor is that there are events which it hides. It just gets none.
 	v.Visualization = &drawn
 	if v.Title == "" {
 		v.Title = c.Question.Name

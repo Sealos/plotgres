@@ -1,6 +1,7 @@
 import { describeError } from "../api/failures";
 import type { Named } from "../api/types";
 import { useSession } from "../session/session";
+import { describeLost, eventsOnDashboards, lostIn } from "../events/lost";
 import { useToast } from "../ui";
 import { nameOfFolder, personalFolder } from "./folders";
 import { useLibrary, type LibraryItem, isQuestion } from "./library";
@@ -79,10 +80,13 @@ export function useMove() {
   const reload = useReloadLibrary();
   const toast = useToast();
   return async (items: readonly ItemReference[], folderId: string, withQuestions = false) => {
+    const folders = library?.folders.data?.folders ?? [];
+    // Asked before, because the choice of the events ends with the move.
+    const lost = describeLost(lostIn(folders, await eventsOnDashboards(api, items), folderId));
     await api.request("/api/library/move", { method: "POST", body: { items: items.map(referTo), folder_id: folderId, ...(withQuestions ? { with_questions: true } : {}) } });
-    const folder = nameOfFolder(library?.folders.data?.folders ?? [], folderId);
+    const folder = nameOfFolder(folders, folderId);
     const where = folderId === personalFolder ? "your personal folder" : folder;
-    toast("success", `${items.length === 1 ? "It is" : `${countOf(items.length)} are`} in ${where} now.`);
+    toast("success", `${items.length === 1 ? "It is" : `${countOf(items.length)} are`} in ${where} now.${lost === "" ? "" : ` ${lost}`}`);
     reload();
   };
 }

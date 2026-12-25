@@ -3,6 +3,7 @@ package dashboards
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
@@ -245,7 +246,7 @@ func (s *Service) Change(r *http.Request, id string, e Edit) (View, error) {
 		if err != nil {
 			return "", err
 		}
-		*in = input{Name: before.Name, Description: before.Description, RefreshSeconds: before.RefreshSeconds, Tags: e.Tags}
+		*in = input{Name: before.Name, Description: before.Description, RefreshSeconds: before.RefreshSeconds, HideEvents: before.HideEvents, Tags: e.Tags}
 		if err := e.apply(ctx, tx, in, before); err != nil {
 			return "", err
 		}
@@ -523,7 +524,8 @@ type Saved struct {
 }
 
 // Put saves a complete dashboard within a larger change, for the person of the request. id is empty for a new one. The one
-// with an id must still have this version, and keeps its folder, its owner and its tags. A tab that has the name of an earlier
+// with an id must still have this version, and keeps its folder, its owner, its tags and whether it
+// hides events. A tab that has the name of an earlier
 // one stays the same, and so does a filter, see keepIdentity: known has those that are certain, by their names in the draft.
 // Every card needs a place.
 func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, version int, d Draft, cards []PlacedCard, known map[string]string) (saved Saved, err error) {
@@ -558,6 +560,9 @@ func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, version int, d 
 		in.Tags = nil
 		if err := lockVersion(ctx, tx, id, version); err != nil {
 			return Saved{}, err
+		}
+		if err := tx.QueryRow(ctx, "SELECT hide_events FROM plotgres.dashboards WHERE id = $1", id).Scan(&in.HideEvents); err != nil {
+			return Saved{}, fmt.Errorf("find the settings of a dashboard: %w", err)
 		}
 		before, err := findFilters(ctx, tx, id)
 		if err != nil {

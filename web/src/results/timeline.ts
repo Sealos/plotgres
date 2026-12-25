@@ -25,7 +25,7 @@ export interface Moment {
 }
 
 /** The clock time of a moment in a time zone, as parseTime has it. Undefined if the browser does not know the time zone. */
-function clockIn(timeZone: string, instant: number): number | undefined {
+export function clockIn(timeZone: string, instant: number): number | undefined {
   try {
     const parts = new Intl.DateTimeFormat("en", {
       timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",

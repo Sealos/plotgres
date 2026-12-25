@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 
-import { toFormErrors } from "../api/failures";
+import { toApiError, toFormErrors } from "../api/failures";
 import type { Dashboard } from "../api/types";
 import { type Resource, useResource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
 import { nameOf } from "../dashboards/CardFrame";
 import { inDemo } from "../demo";
+import { EventsForVisitors, useEventsForVisitors } from "../events/EventsForVisitors";
 import { useSession } from "../session/session";
 import { Button, Checkbox, ConfirmDialog, Dialog, Form, type FormErrors, FormFields, Select, textOf } from "../ui";
 import { Audience } from "./Audience";
@@ -162,6 +163,7 @@ function NewLink({ dashboard, sharing, onCreated }: { dashboard: Dashboard; shar
   const [errors, setErrors] = useState<FormErrors>();
   const [chosen, setChosen] = useState("");
   const [showsLists, setShowsLists] = useState(false);
+  const events = useEventsForVisitors(dashboard);
   const shown = { card: chosen === "" ? undefined : chosen, withLists: showsLists };
   const { tables, isKnown, isWaiting } = useTablesToShow(dashboard.id, shown);
   /** What was entered, while it is asked whether to go on without knowing the tables. */
@@ -184,9 +186,12 @@ function NewLink({ dashboard, sharing, onCreated }: { dashboard: Dashboard; shar
     try {
       onCreated(await api.request<CreatedLink>(dashboardLinksPath(dashboard.id), {
         method: "POST",
-        body: { card_id: card === "" ? null : card, expires_in_days: days === "" ? null : Number(days), ...(values.has("showLists") ? { show_lists: true } : {}) },
+        body: { card_id: card === "" ? null : card, expires_in_days: days === "" ? null : Number(days), ...(values.has("showLists") ? { show_lists: true } : {}), ...events.sent() },
       }));
     } catch (error) {
+      if (toApiError(error).code === "events_changed") {
+        events.reload();
+      }
       setErrors(toFormErrors(error, { invalid_card: "card" }));
       setPending(false);
     }
@@ -226,6 +231,7 @@ function NewLink({ dashboard, sharing, onCreated }: { dashboard: Dashboard; shar
             hint="A list shows all of its values, also those that no card shows, such as the names of all customers. Without it, visitors type a value, except where only the values of a list are accepted."
           />
         )}
+        <EventsForVisitors choice={events} />
       </FormFields>
       {fixed.length > 0 && (
         <p>
