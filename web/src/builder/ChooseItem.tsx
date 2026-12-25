@@ -1,9 +1,9 @@
 import { type ReactNode, useState } from "react";
 
-import { Picker, type PickerTriggerProps } from "../builder/Picker";
 import type { Named } from "../api/types";
-import { iconOf, isQuestion, type LibraryKind } from "./library";
-import { useSearched } from "./pages";
+import { iconOf, isQuestion, type LibraryKind } from "../app/library";
+import { useSearched } from "../app/pages";
+import { Picker, type PickerTriggerProps } from "./Picker";
 
 /** A button that opens a search for a question or a dashboard, for a page that starts something about one. */
 export function ChooseItem({ kind, trigger, onChoose }: { kind: LibraryKind; trigger: (props: PickerTriggerProps) => ReactNode; onChoose: (item: Named) => void }) {

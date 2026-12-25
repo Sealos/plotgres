@@ -480,7 +480,7 @@ function Details({ result, spec, onChange }: SettingsProps) {
   const isDrawn = hasAxes(type) || type === "pie";
   const { located } = kindOf(type);
   // Groups are named by their values, and everything that shows one series has one name.
-  const named = hasAxes(type) && spec.group !== undefined ? [] : type === "kpi" || type === "gauge" ? series.slice(0, 1) : type === "pie" || type === "cohort" || type === "boxplot" || located ? [] : series;
+  const named = hasAxes(type) && spec.group !== undefined ? [] : kindOf(type).rows === 1 ? series.slice(0, 1) : type === "pie" || type === "cohort" || type === "boxplot" || located ? [] : series;
   const positions = [spec.x, ...(canGroup(type) && spec.group !== undefined ? [spec.group] : []), ...(located ? series.map(({ column }) => column) : [])];
   const hasDates = kindOf(type).places !== undefined && columns.some(({ name, type: columnType }) => positions.includes(name) && isTemporal(columnType));
 

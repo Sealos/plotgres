@@ -47,6 +47,8 @@ export interface Kind {
   reads?: readonly string[];
   /** How many series are drawn at most. With groups, a kind with axes draws one. */
   series: number;
+  /** How many rows are drawn at most, or 0 for all of them. */
+  rows: number;
 }
 
 /** The columns of a question about who comes back, in the order of CohortColumns in internal/builder/cohort.go. SQL that returns them is drawn too. */
@@ -58,7 +60,7 @@ export const boxColumns = ["low", "q1", "median", "q3", "high", "outliers", "out
 /** Those that can be told apart by their colour. */
 const drawnSeries = 8;
 
-const chart = { drawnAs: "chart", places: "Horizontal axis", whole: false, located: false, groups: "Group by", compares: false, axes: true, fromZero: false, stacks: false, lines: false, secondAxis: false, shades: false, ranges: false, inOrder: true, combines: "grouped", totals: false, series: drawnSeries } as const;
+const chart = { drawnAs: "chart", places: "Horizontal axis", whole: false, located: false, groups: "Group by", compares: false, axes: true, fromZero: false, stacks: false, lines: false, secondAxis: false, shades: false, ranges: false, inOrder: true, combines: "grouped", totals: false, series: drawnSeries, rows: 0 } as const;
 
 /** In the order in which people choose them. */
 export const kinds = {
@@ -68,12 +70,12 @@ export const kinds = {
   bar: { ...chart, name: "Bar chart", short: "Bar", icon: "chart-bar", fromZero: true, stacks: true, lines: true, secondAxis: true },
   pie: { ...chart, name: "Pie chart", short: "Pie", icon: "chart-pie", places: "Slices", groups: undefined, axes: false, inOrder: false, combines: "never", series: 1 },
   scatter: { ...chart, name: "Scatter chart", short: "Scatter", icon: "chart-scatter", combines: "never" },
-  kpi: { ...chart, name: "KPI card", short: "KPI", icon: "figure", drawnAs: "KPI card", places: undefined, groups: undefined, compares: true, axes: false, inOrder: false, combines: "never", series: 1 },
+  kpi: { ...chart, name: "KPI card", short: "KPI", icon: "figure", drawnAs: "KPI card", places: undefined, groups: undefined, compares: true, axes: false, inOrder: false, combines: "never", series: 1, rows: 1 },
   pivot: { ...chart, name: "Pivot table", short: "Pivot", icon: "pivot", drawnAs: "pivot table", places: "Rows", groups: "Columns", axes: false, shades: true, combines: "always", totals: true, series: Infinity },
   map: { ...chart, name: "Map", short: "Map", icon: "map", drawnAs: "map", places: "Places", located: true, groups: "Colour by", axes: false, inOrder: false, combines: "never", series: Infinity },
   cohort: { ...chart, name: "Cohorts", short: "Cohorts", icon: "cohort", drawnAs: "cohorts", places: undefined, groups: undefined, axes: false, inOrder: false, combines: "never", series: 1, reads: cohortColumns },
   funnel: { ...chart, name: "Funnel", short: "Funnel", icon: "chart-funnel", drawnAs: "funnel", places: "Steps", groups: undefined, axes: false, inOrder: false, combines: "never", series: 1 },
-  gauge: { ...chart, name: "Gauge", short: "Gauge", icon: "chart-gauge", drawnAs: "gauge", places: undefined, groups: undefined, axes: false, ranges: true, inOrder: false, combines: "never", series: 1 },
+  gauge: { ...chart, name: "Gauge", short: "Gauge", icon: "chart-gauge", drawnAs: "gauge", places: undefined, groups: undefined, axes: false, ranges: true, inOrder: false, combines: "never", series: 1, rows: 1 },
   boxplot: { ...chart, name: "Box plot", short: "Boxes", icon: "chart-box", drawnAs: "box plot", places: "Boxes", whole: true, groups: undefined, axes: false, inOrder: false, combines: "never", series: 0, reads: boxColumns },
   regions: { ...chart, name: "Map of regions", short: "Regions", icon: "globe", drawnAs: "map", places: "Countries", groups: undefined, axes: false, inOrder: false, combines: "always", series: 1 },
 } as const satisfies Record<string, Kind>;

@@ -67,12 +67,14 @@ type ChartKind struct {
 	Reads []string `json:"reads,omitempty"`
 	// Report is what a report by email adds to the rows, or has in their place.
 	Report ReportForm `json:"report"`
+	// Picture is whether a report also has a picture of it, see internal/reports/picture.go.
+	Picture bool `json:"picture"`
 	// Small is whether a quarter of the width of a dashboard is enough.
 	Small bool `json:"small"`
 }
 
 // ReportForm is how a report by email shows a chart. A picture can stand beside it, see
-// internal/reports/picture.go. This is what can be read without one.
+// ChartKind.Picture. This is what can be read without one.
 type ReportForm string
 
 // Without a form, there are only the rows.
@@ -91,19 +93,19 @@ const drawnSeries = 8
 // chartKinds are in the order in which people read them.
 var chartKinds = []ChartKind{
 	{Type: Table, Report: ReportRows},
-	{Type: Line, Places: true, Groups: true, Axes: true, SecondAxis: true, InOrder: true, Series: drawnSeries, Report: ReportTrend},
-	{Type: Area, Places: true, Groups: true, Axes: true, Stacks: true, SecondAxis: true, InOrder: true, Series: drawnSeries, Report: ReportTrend},
-	{Type: Bar, Places: true, Groups: true, Axes: true, Stacks: true, Lines: true, SecondAxis: true, InOrder: true, Series: drawnSeries, Report: ReportBars},
-	{Type: Pie, Places: true, Series: 1, Report: ReportShares},
+	{Type: Line, Places: true, Groups: true, Axes: true, SecondAxis: true, InOrder: true, Series: drawnSeries, Report: ReportTrend, Picture: true},
+	{Type: Area, Places: true, Groups: true, Axes: true, Stacks: true, SecondAxis: true, InOrder: true, Series: drawnSeries, Report: ReportTrend, Picture: true},
+	{Type: Bar, Places: true, Groups: true, Axes: true, Stacks: true, Lines: true, SecondAxis: true, InOrder: true, Series: drawnSeries, Report: ReportBars, Picture: true},
+	{Type: Pie, Places: true, Series: 1, Report: ReportShares, Picture: true},
 	{Type: Scatter, Places: true, Groups: true, Axes: true, InOrder: true, Series: drawnSeries, Report: ReportRows},
 	{Type: KPI, Compares: true, Series: 1, Rows: 1, Report: ReportFigure, Small: true},
 	{Type: Pivot, Places: true, Groups: true, Shades: true, InOrder: true, Report: ReportRows},
 	{Type: Map, Places: true, Located: true, Groups: true, Report: ReportRows},
 	{Type: Cohort, Series: 1, Reads: builder.CohortColumns(), Report: ReportRows},
-	{Type: Funnel, Places: true, Series: 1, Report: ReportBars},
-	{Type: Gauge, Ranges: true, Series: 1, Rows: 1, Report: ReportFigure, Small: true},
-	{Type: Boxplot, Places: true, Whole: true, Reads: builder.BoxColumns(), Report: ReportRows},
-	{Type: Regions, Places: true, Series: 1, Report: ReportBars},
+	{Type: Funnel, Places: true, Series: 1, Report: ReportBars, Picture: true},
+	{Type: Gauge, Ranges: true, Series: 1, Rows: 1, Report: ReportFigure, Picture: true, Small: true},
+	{Type: Boxplot, Places: true, Whole: true, Reads: builder.BoxColumns(), Report: ReportRows, Picture: true},
+	{Type: Regions, Places: true, Series: 1, Report: ReportBars, Picture: true},
 }
 
 // ChartKinds returns all kinds.

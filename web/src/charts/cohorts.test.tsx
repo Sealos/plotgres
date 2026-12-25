@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 
 import { resultFromColumns, type ResultSet } from "../results/resultSet";
 import { Chart } from "./Chart";
-import { whyNotCohorts } from "./cohorts";
+import cases from "./cohortCases.json";
+import { fitsCohorts, whyNotCohorts } from "./cohorts";
+import type { ChartType } from "./kinds";
 import { type ChartSpec, prepareChart } from "./model";
 import { PartContext } from "./part";
 
@@ -100,4 +102,9 @@ describe("cohorts as another chart", () => {
   ])("shows no wrong numbers as %s", (_, changes) => {
     expect(prepareChart(twelve, { ...lines, ...changes })).toEqual({ state: "incompatible", reason: whyNotCohorts });
   });
+});
+
+// TestFitsCohorts in internal/questions reads the same cases.
+it.each(cases)("knows which charts fit cohorts: %o", ({ type, x_column: x, group_column: group, stacked, show_totals: totals, fits }) => {
+  expect(fitsCohorts({ type: type as ChartType, x, group, stacked, totals })).toBe(fits);
 });

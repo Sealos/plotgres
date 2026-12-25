@@ -398,3 +398,35 @@ func TestDrops(t *testing.T) {
 		}
 	}
 }
+
+// The web app is tested with the same cases.
+func TestRelax(t *testing.T) {
+	content, err := os.ReadFile("../../web/src/sql/requiredCases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		SQL      string
+		Required []string
+	}
+	if err := json.Unmarshal(content, &cases); err != nil || len(cases) == 0 {
+		t.Fatalf("%d cases: %v", len(cases), err)
+	}
+	for _, test := range cases {
+		template, err := Parse(test.SQL)
+		if err != nil {
+			t.Fatalf("%s: %v", test.SQL, err)
+		}
+		declared := []Parameter{{Name: "a", Type: Text, Required: true}, {Name: "b", Type: Text, Required: true}}
+		template.Relax(declared)
+		required := []string{}
+		for _, p := range template.Used(declared) {
+			if p.Required {
+				required = append(required, p.Name)
+			}
+		}
+		if !slices.Equal(required, test.Required) {
+			t.Errorf("%s: %v", test.SQL, required)
+		}
+	}
+}

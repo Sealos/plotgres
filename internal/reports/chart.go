@@ -31,9 +31,8 @@ const (
 	drawnGroups = colorSlots
 )
 
-// forms are the kinds of charts that can be a picture. The others stay as they are without one.
-var forms = map[questions.ChartType]pictures.Form{questions.Line: pictures.Line, questions.Area: pictures.Area, questions.Bar: pictures.Bar, questions.Pie: 0,
-	questions.Funnel: 0, questions.Gauge: 0, questions.Boxplot: 0, questions.Regions: 0}
+// forms are the kinds of charts with axes that can be a picture. The others are drawn by functions of their own, see picture.
+var forms = map[questions.ChartType]pictures.Form{questions.Line: pictures.Line, questions.Area: pictures.Area, questions.Bar: pictures.Bar}
 
 // plan is which columns a chart draws. It is nil if there is no picture.
 type plan struct {
@@ -71,7 +70,7 @@ type plannedGoal struct {
 func (t *table) planOf() *plan {
 	v := t.question.Visualization
 	kind := v.Type.Kind()
-	if _, known := forms[v.Type]; !known || len(v.Series) == 0 && len(kind.Reads) == 0 || hasCohorts(t.columns) && !v.FitsCohorts() {
+	if !kind.Picture || len(v.Series) == 0 && len(kind.Reads) == 0 || hasCohorts(t.columns) && !v.FitsCohorts() {
 		return nil
 	}
 	p := &plan{v: v, x: -1, group: -1, kept: make([][]*string, len(t.columns)), first: v.DrawnRows() == 1}
