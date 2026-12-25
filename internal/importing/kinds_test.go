@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/questions"
 )
 
@@ -128,4 +129,43 @@ func TestRegions(t *testing.T) {
 		t.Errorf("the map is %+v", v)
 	}
 	redashChart(t, "CHOROPLETH", `{"mapType": "usa", "keyColumn": "code", "valueColumn": "total"}`).says(t, "Plotgres has only countries")
+}
+
+// The SQL of a box plot is another one than that of its rows, on which a list depends.
+func TestBoxesThatGiveAList(t *testing.T) {
+	x := "shop"
+	box := func(id string) *foundQuestion {
+		q := &foundQuestion{SQL: "SELECT shop, n FROM sales"}
+		q.ID, q.Visualization = id, chart(questions.Boxplot)
+		q.Visualization.XColumn, q.Visualization.Series = &x, []questions.Series{{Column: "n"}}
+		q.Visualization.Columns = []questions.Column{{Column: "n", Hidden: true}}
+		return q
+	}
+	listFrom := func(id string) []parameters.Parameter {
+		return []parameters.Parameter{{Name: "shop", Choices: &parameters.Choices{From: parameters.FromQuestion, QuestionID: id}}}
+	}
+	alone, ofQuestion, ofDashboard := box("1"), box("2"), box("3")
+	reader := &foundQuestion{SQL: "SELECT {{shop}}", Parameters: listFrom("2")}
+	(&found{Questions: []*foundQuestion{alone, ofQuestion, ofDashboard, reader}, Dashboards: []*foundDashboard{{Filters: listFrom("3")}}}).workOutBoxes()
+	if alone.says(t, "PostgreSQL works out"); alone.Visualization.Type != questions.Boxplot || !strings.Contains(alone.SQL, "percentile_cont") {
+		t.Errorf("a box plot on its own: %+v\n%s", alone.Visualization, alone.SQL)
+	}
+	for _, q := range []*foundQuestion{ofQuestion, ofDashboard} {
+		if q.says(t, "also gives the values of a list"); q.Visualization.Type != questions.Table || q.SQL != "SELECT shop, n FROM sales" || len(q.Visualization.Columns) != 1 || len(q.Notes) != 1 {
+			t.Errorf("one with a list: %+v, %+v\n%s", q.Visualization, q.Notes, q.SQL)
+		}
+	}
+}
+
+func TestBoxesWarnOfNoColumnsOfTheirOwn(t *testing.T) {
+	x := "shop"
+	q := &foundQuestion{SQL: `SELECT s.name AS "shop", s.n AS "n" FROM s`}
+	q.Visualization = chart(questions.Boxplot)
+	q.Visualization.XColumn, q.Visualization.Series = &x, []questions.Series{{Column: "n"}}
+	if q.checkNames(); len(q.Notes) > 0 {
+		t.Errorf("it says %+v", q.Notes)
+	}
+	q.Visualization.Series[0].Column = "total"
+	q.checkNames()
+	q.says(t, `"total" can have another name`)
 }

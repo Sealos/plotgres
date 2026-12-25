@@ -323,7 +323,11 @@ func (r *rdReader) convert(q *rdQuery, used map[int]bool) []*rdQuestion {
 		}
 		one.keepUsed()
 		one.checkStatements()
-		one.workOutBoxes()
+		if giver := r.lists[q.ID]; one.Visualization.Type != questions.Boxplot && slices.ContainsFunc(converted[:i], func(other *rdQuestion) bool {
+			return other.ID == giver && other.Visualization.Type == questions.Boxplot
+		}) {
+			r.lists[q.ID] = one.ID // The SQL of a box plot becomes another one.
+		}
 	}
 	return converted
 }

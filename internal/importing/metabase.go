@@ -417,7 +417,6 @@ func (r *mbReader) question(ctx context.Context, c *mbCard, wanted []fieldTarget
 		q.rename(c.Columns)
 		q.checkNames()
 	}
-	q.workOutBoxes()
 	return q, nil
 }
 

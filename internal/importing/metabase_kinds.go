@@ -224,15 +224,44 @@ func (q *foundQuestion) boxes(group, value string) {
 	v := chart(questions.Boxplot)
 	v.XColumn, v.Series = &group, []questions.Series{{Column: value}}
 	q.Visualization = v
-	q.approximate("Its browser works out the boxes from all rows there. Here PostgreSQL works out the quartiles, in SQL around that of the question. What else the chart shows, such as the average, is left out.", "Compare the boxes with those from before.")
 }
+
+const boxesByPostgres = "Its browser works out the boxes from all rows there. Here PostgreSQL works out the quartiles, in SQL around that of the question. What else the chart shows, such as the average, is left out."
 
 // workOutBoxes puts the SQL for the quartiles around that of a box plot. Until then its only series is the number.
 func (q *foundQuestion) workOutBoxes() {
 	v := &q.Visualization
-	if v.Type != questions.Boxplot || v.XColumn == nil || len(v.Series) == 0 {
+	if v.Type != questions.Boxplot || v.XColumn == nil || len(v.Series) == 0 || q.SQL == "" {
 		return
 	}
+	q.approximate(boxesByPostgres, "Compare the boxes with those from before.")
 	q.SQL = builder.BoxSQL(parameters.WithoutEnd(q.SQL), *v.XColumn, v.Series[0].Column)
 	v.Series, v.Columns = []questions.Series{}, []questions.Column{} // The table beside it has other columns now.
+}
+
+// workOutBoxes does so for all questions. A list of values has to stay what it is, so a question that gives one is a table.
+func (f *found) workOutBoxes() {
+	givesList := map[string]bool{}
+	note := func(all []parameters.Parameter) {
+		for _, p := range all {
+			if p.Choices != nil && p.Choices.From == parameters.FromQuestion {
+				givesList[p.Choices.QuestionID] = true
+			}
+		}
+	}
+	for _, q := range f.Questions {
+		note(q.Parameters)
+	}
+	for _, d := range f.Dashboards {
+		note(d.Filters)
+	}
+	for _, q := range f.Questions {
+		if q.Visualization.Type == questions.Boxplot && givesList[q.ID] {
+			columns := q.Visualization.Columns
+			q.asTable("It is a box plot, and it also gives the values of a list. PostgreSQL would have to work out the boxes in the SQL, and the list would be gone. It is a table here.",
+				"For the boxes, make another question of it, as the guide says under Box plots.")
+			q.Visualization.Columns = columns
+		}
+		q.workOutBoxes()
+	}
 }
