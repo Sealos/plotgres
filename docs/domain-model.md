@@ -253,7 +253,7 @@ The effective access level of a user on a connection is the grant if there is on
 | Ask for a link for a forgotten password | nobody needs to be signed in |
 | Sign in, change own name and password, connect a provider, see and end own sessions, see own history, cancel own queries | any user |
 | List and open questions, run them, export their result | `view` on the connection. If the question is private, also its owner or an administrator, for this and everything below. To run it, the same for each question that it reads |
-| Browse the schema, preview rows, see the size and state of materialized views, run and save builder questions, see the SQL generated from them, see the rows behind a value and the next steps | editor with `explore` |
+| Browse the schema, preview rows, see the size and state of materialized views, run and save builder questions, see the SQL generated from them, see the rows behind a value, what changed between two periods and the next steps | editor with `explore` |
 | Write, run, explain and save SQL; see the SQL of a SQL question and of a materialized view; convert a builder question to SQL | editor with `sql` |
 | Delete a question, which moves it to the archive, and restore it | editor with the level needed to edit it |
 | Delete something in the archive for good | its owner or an administrator, who may also edit it |

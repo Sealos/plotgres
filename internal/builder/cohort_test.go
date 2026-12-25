@@ -76,6 +76,7 @@ func TestCohortProblems(t *testing.T) {
 		"columns":           {func(d *Definition) { d.Columns = []Column{{Aggregate: Count}} }, "cohort"},
 		"limit":             {func(d *Definition) { d.RowLimit = 5 }, "cohort"},
 		"rows behind":       {func(d *Definition) { d.Behind = &Behind{} }, "cohort"},
+		"what changed":      {func(d *Definition) { d.Comparison = &Comparison{} }, "cohort"},
 		"days":              {func(d *Definition) { d.Cohort.Period = Day }, "cohort.period"},
 		"one period":        {func(d *Definition) { d.Cohort.Periods = 1 }, "cohort.periods"},
 		"many periods":      {func(d *Definition) { d.Cohort.Periods = 61 }, "cohort.periods"},
@@ -98,5 +99,9 @@ func TestCohortProblems(t *testing.T) {
 	}
 	if steps, err := Steps(shop(), cohortOfOrders(), Part{}); err != nil || len(steps) != 0 {
 		t.Errorf("next steps: %v %v", steps, err)
+	}
+	month := Part{Groups: []PartGroup{{Column: 0, Values: []string{"2026-01-01"}}}}
+	if found, err := Compare(shop(), cohortOfOrders(), month, 3); err != nil || found != nil {
+		t.Errorf("it can be compared: %v %v", found, err)
 	}
 }

@@ -30,6 +30,7 @@ interface ChartCanvasProps {
 export default function ChartCanvas({ chart, hidden, averaged, events }: ChartCanvasProps) {
   const container = useRef<HTMLDivElement>(null);
   const instance = useRef<EChartsType>(undefined);
+  /** What is on the canvas. Until there is something, ECharts can neither find places nor show a tooltip. */
   const drawn = useRef<Drawing>(undefined);
   const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
   const theme = useColors();
@@ -97,7 +98,7 @@ export default function ChartCanvas({ chart, hidden, averaged, events }: ChartCa
     const press = (event: { offsetX: number; offsetY: number }) => {
       const { offsetX, offsetY } = event;
       const { left, top } = element.getBoundingClientRect();
-      if (chart.type !== "pie" && chart.type !== "scatter" && answered !== event) {
+      if (drawn.current !== undefined && chart.type !== "pie" && chart.type !== "scatter" && answered !== event) {
         latest.current?.(placeBeside(created, chart, hidden, offsetX, offsetY), { x: left + offsetX, y: top + offsetY });
       }
     };
@@ -116,7 +117,7 @@ export default function ChartCanvas({ chart, hidden, averaged, events }: ChartCa
     };
     /** A line is too thin to say by itself that it can be pressed. */
     const point = ({ offsetX, offsetY }: { offsetX: number; offsetY: number }) => {
-      if (chart.type !== "pie" && chart.type !== "scatter" && placeBeside(created, chart, hidden, offsetX, offsetY) !== undefined) {
+      if (drawn.current !== undefined && chart.type !== "pie" && chart.type !== "scatter" && placeBeside(created, chart, hidden, offsetX, offsetY) !== undefined) {
         canvas.setCursorStyle("pointer");
       }
     };
@@ -135,7 +136,7 @@ export default function ChartCanvas({ chart, hidden, averaged, events }: ChartCa
   /** Shows the tooltip of a part, as pointing at it does. */
   const show = (place: PartPlace | undefined) => {
     const created = instance.current;
-    if (created === undefined || created.isDisposed()) {
+    if (created === undefined || created.isDisposed() || drawn.current === undefined) {
       return;
     }
     const dataIndex = place === undefined ? -1 : chart.type === "pie" ? shownSlices(chart, hidden).indexOf(place.index) : place.index;
@@ -154,7 +155,7 @@ export default function ChartCanvas({ chart, hidden, averaged, events }: ChartCa
       event.preventDefault();
       const { left, top } = event.currentTarget.getBoundingClientRect();
       show(undefined);
-      latest.current?.(current, { x: left + placeOnScreen(instance.current, chart, current), y: top + Math.min(height / 3, 80) });
+      latest.current?.(current, { x: left + placeOnScreen(drawn.current === undefined ? undefined : instance.current, chart, current), y: top + Math.min(height / 3, 80) });
     }
   };
   // The same elements with and without parts, because the drawing lives in one of them.

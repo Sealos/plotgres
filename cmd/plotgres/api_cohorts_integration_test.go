@@ -58,9 +58,19 @@ func TestCohortsAreQuestions(t *testing.T) {
 	// Nothing leads further from a cell yet.
 	behind := object{"definition": returningMakers, "parameters": days, "values": object{}, "behind": object{"groups": []object{{"column": 0, "values": []string{"2026-01-01"}}}}}
 	a.admin.send("POST", "/api/connections/"+connection+"/builder/run", behind).want(http.StatusUnprocessableEntity)
+	compare := object{"definition": returningMakers, "parameters": days, "values": object{},
+		"compare": object{"part": behind["behind"], "with": "2026-02-01", "measure": 3, "by": column("items", "state")}}
+	for _, path := range []string{"run", "export"} {
+		refused := a.admin.send("POST", "/api/connections/"+connection+"/builder/"+path, compare)
+		refused.wantError(http.StatusUnprocessableEntity, "invalid_definition")
+		if !strings.Contains(refused.body, "cannot be compared with another period, because the same person comes in several") {
+			t.Errorf("%s says %s", path, refused.body)
+		}
+	}
 	delete(behind, "values")
-	if steps := a.admin.send("POST", "/api/connections/"+connection+"/builder/steps", behind).want(http.StatusOK).decode()["steps"]; len(steps.([]any)) != 0 {
-		t.Errorf("next steps: %v", steps)
+	behind["measure"] = 3
+	if next := a.admin.send("POST", "/api/connections/"+connection+"/builder/steps", behind).want(http.StatusOK).decode(); len(next["steps"].([]any)) != 0 || next["compare"] != nil {
+		t.Errorf("next steps: %v", next)
 	}
 
 	for name, wrong := range map[string]object{
