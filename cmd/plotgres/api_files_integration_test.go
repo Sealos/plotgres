@@ -156,6 +156,18 @@ func everything(a *api) {
 		"visualization": object{"type": "cohort", "series": []object{{"column": "percent", "label": ""}}},
 		"definition": object{"source": object{"alias": "o", "schema": "public", "table": "orders"}, "columns": []object{},
 			"cohort": object{"who": object{"alias": "o", "column": "customer"}, "time": object{"alias": "o", "column": "paid_at"}, "period": "month", "periods": 6}}})
+	a.question(connection, "SELECT 72 AS score, 90 AS target", "name", "Score", "visualization", object{"type": "gauge", "y_min": 0, "y_max": 100, "series": []object{{"column": "score", "label": ""}},
+		"ranges": []object{{"from": 0, "label": "Low", "color": "red"}, {"from": 50.5, "label": "", "color": "green"}}, "goals": []object{{"label": "", "column": "target"}}})
+	a.question(connection, "SELECT 'Visited' AS step, 5 AS people", "name", "Steps", "visualization", object{"type": "funnel", "x_column": "step", "series": []object{{"column": "people", "label": "People"}}})
+	a.question(connection, "SELECT country, total FROM orders", "name", "Where", "visualization", object{"type": "regions", "x_column": "country", "combine": "average", "series": []object{{"column": "total", "label": ""}}})
+	send("/api/questions", object{"connection_id": connection, "name": "How totals spread", "description": "", "kind": "builder", "parameters": []object{},
+		"visualization": object{"type": "boxplot", "x_column": "country", "y_max": 500, "series": []object{}},
+		"definition": object{"source": object{"alias": "o", "schema": "public", "table": "orders"}, "columns": []object{{"alias": "o", "column": "country"}},
+			"box": object{"alias": "o", "column": "total"}}})
+	send("/api/questions", object{"connection_id": connection, "name": "How taxed totals spread", "description": "", "kind": "builder", "parameters": []object{},
+		"visualization": object{"type": "boxplot", "series": []object{}},
+		"definition": object{"source": object{"alias": "o", "schema": "public", "table": "orders"}, "columns": []object{},
+			"formulas": []object{{"name": "taxed", "operands": []object{{"alias": "o", "column": "total"}, {"operator": "times", "number": "1.2"}}}}, "box": object{"formula": "taxed"}}})
 	board := send("/api/dashboards", object{"name": "Sales", "description": "All of it", "folder_id": inside, "tags": []string{"money"}, "refresh_seconds": 60, "hide_events": true,
 		"tabs": []object{{"name": "Numbers"}, {"name": "Notes"}},
 		"filters": []object{
@@ -191,10 +203,15 @@ func TestFilesKeepEverything(t *testing.T) {
 	from := first.admin.issue("Files", fileScopes...)
 	t.Log(from.must("export", directory))
 	files := contentsOf(t, directory)
-	if len(files) != 1+3+1+1+2+6+2+2 {
+	if len(files) != 1+3+1+1+2+11+2+2 {
 		t.Errorf("there are %d files: %v", len(files), files)
 	}
 	all := strings.Join(slicesOf(files), "")
+	for _, part := range []string{"  ranges:\n    - from: 0\n      label: Low\n      color: red\n    - from: 50.5\n      color: green\n", "  box:\n    alias: o\n    column: total\n", "  box:\n    formula: taxed\n", "type: regions", "type: funnel"} {
+		if !strings.Contains(all, part) {
+			t.Errorf("the files lack\n%s", part)
+		}
+	}
 	for _, secret := range []string{readerPassword, "argon2"} {
 		if strings.Contains(all, secret) {
 			t.Errorf("the files have %s", secret)

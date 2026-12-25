@@ -26,8 +26,8 @@ var usual = map[string]string{
 	"combine": "none", "number_style": "auto", "date_style": "auto", "right_number_style": "auto",
 }
 
-// always has the numbers that are written also if they are zero, because a place without one is hard to read.
-var always = map[string]bool{"x": true, "y": true, "width": true, "height": true, "column": true}
+// always has the numbers that are written also if they are zero, because a place or a range without one is hard to read.
+var always = map[string]bool{"x": true, "y": true, "width": true, "height": true, "column": true, "from": true}
 
 // write returns a file. It writes the same text for the same value each time.
 func write(value any) []byte {
@@ -89,7 +89,7 @@ func namesOf(t reflect.Type) (names []string) {
 }
 
 func isLeftOut(name string, v reflect.Value) bool {
-	if always[name] && v.Kind() == reflect.Int {
+	if always[name] && (v.Kind() == reflect.Int || v.Kind() == reflect.Float64) {
 		return false
 	}
 	if (v.Kind() == reflect.Slice || v.Kind() == reflect.Map) && v.Len() == 0 {

@@ -100,6 +100,7 @@ test.describe("as an editor", () => {
     await expectAll(page);
     await card(page, "Totals").getByRole("button", { name: /^DE: median .* Go deeper$/ }).press("Enter");
     const menu = page.getByRole("menu", { name: "Next steps for DE" });
+    await expect(menu.getByRole("menuitem").first()).toBeFocused();
     await screenshot(page, "boxes-next-steps");
     const [, count = ""] = (await library.export(connection, "select count(*) from orders join customers on customers.id = customer_id join order_lines on order_id = orders.id where country = 'DE'")).trim().split("\n");
     await menu.getByRole("menuitem", { name: "Show the rows behind it" }).click();
