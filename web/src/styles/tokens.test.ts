@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { alike } from "../charts/colors";
+import { mostShade } from "../charts/shades";
 import shell from "../shell/AppShell.module.css?raw";
 import { derive, fixed, type Mode, neutrals, variablesOf } from "../theme/derive";
 import { defaultTheme, readyThemes, type Theme } from "../theme/themes";
@@ -60,6 +61,12 @@ function distance(a: string, b: string, vision: [Vector, Vector, Vector]): numbe
   const [l1, a1, b1] = lab(a);
   const [l2, a2, b2] = lab(b);
   return Math.hypot(l1 - l2, a1 - a2, b1 - b2) * 100;
+}
+
+/** What color-mix makes of two colours in sRGB. */
+function mixed(one: string, other: string, share: number): string {
+  const part = (hex: string, start: number) => parseInt(hex.slice(start, start + 2), 16);
+  return `#${[1, 3, 5].map((start) => Math.round(part(one, start) * share + part(other, start) * (1 - share)).toString(16).padStart(2, "0")).join("")}`;
 }
 
 /** The colours on the screen with a theme. What it does not change is as in tokens.css. */
@@ -142,6 +149,13 @@ function problemsOf(theme: Theme, mode: Mode): string[] {
     }
   }
   need("color-selected-code", "color-accent-soft", 4.5);
+  // The strongest shades of a pivot table and of cohorts, with their numbers.
+  for (const color of ["chart-1", "chart-8"]) {
+    const found = contrast(token("color-text"), mixed(token(color), token("chart-ground"), mostShade / 100));
+    if (found < 4.5) {
+      problems.push(`${mode}: numbers on the strongest shade of ${color} have ${found.toFixed(2)}`);
+    }
+  }
   // A map: the land on its ground, which is the sheet, never less than in Butter.
   need("map-land", "color-surface", contrast(original("map-land", mode), original("color-surface", mode)) - 0.01);
   return problems;

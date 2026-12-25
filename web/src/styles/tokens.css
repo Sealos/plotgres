@@ -97,6 +97,8 @@
   --chart-6: light-dark(#2e6b4d, #4c856d);
   --chart-7: light-dark(#74913a, #92ae60);
   --chart-8: light-dark(#a53921, #b34c35);
+  /* What the shades of cells are mixed with. Not the sheet, whose tint depends on the theme: a shade means a number. */
+  --chart-ground: light-dark(#ffffff, #23211d);
   /* Numbers on a map, from low to high. High ones are furthest from the ground. */
   --chart-step-1: light-dark(#a3c0ef, #34487c);
   --chart-step-2: light-dark(#6f9be5, #4b68b3);
