@@ -123,12 +123,13 @@ function NewQuestion({ kind, onCreated }: { kind: QuestionKind; onCreated: (ques
 }
 
 function SavedQuestion({ question, onNewer, onCreated }: { question: Question; onNewer: () => void; onCreated: (question: Question) => void }) {
+  const { user } = useSession();
   const connections = useConnections();
   /** Also that of the question, whose access is newer than the list. */
   const withOwn = (items: readonly ConnectionSummary[]) =>
     items.some(({ id }) => id === question.connection.id) ? items : [...items, { ...question.connection, access: question.access }];
   const { kind } = question;
-  if (!canEdit(kind, question.access) || (question.sql ?? question.definition) === undefined) {
+  if (user.look !== undefined || !canEdit(kind, question.access) || (question.sql ?? question.definition) === undefined) {
     return <QuestionView question={question} onNewer={onNewer} notice={<UnsavedQuestion name={question.id} />} />;
   }
   return (

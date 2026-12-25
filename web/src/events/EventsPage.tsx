@@ -7,6 +7,7 @@ import { useResource } from "../api/useResource";
 import { ChooseItem } from "../app/ChooseItem";
 import { nameOfFolder } from "../app/folders";
 import { useFolders } from "../app/library";
+import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { PrivateMark, RowName } from "../app/RowName";
 import { matches } from "../app/search";
@@ -20,7 +21,7 @@ import { EventQuestionDialog } from "./EventQuestionDialog";
 import styles from "./events.module.css";
 import { eventQuestionsPath, type EventList, type EventQuestion, eventsPath, type WrittenEvent } from "./types";
 import { EventNotes } from "./WithEvents";
-import { describeArchived, whenOf } from "./words";
+import { describeArchived, describeLeftOut, whenOf } from "./words";
 
 /** What is asked before it is deleted. */
 interface Leaving {
@@ -48,6 +49,7 @@ export function EventsPage() {
   const buttons = canEdit && (
     <>
       <ChooseItem kind="questions" onChoose={setAbout} trigger={(props) => <Button {...props} icon="questions">From a question</Button>} />
+      <LinkButton to="/events/addresses" icon="link">From a program</LinkButton>
       <Button variant="primary" icon="plus" onClick={() => { setEditing("new"); }}>New event</Button>
     </>
   );
@@ -79,7 +81,7 @@ export function EventsPage() {
         {(list.data?.events.length ?? 0) > 0 && <SearchField label="Search events" value={search} onChange={setSearch} />}
       </PageHeader>
       <ResourceView resource={list} loading="Loading the events" failed="The events could not be loaded">
-        {({ events, more, questions, archived_questions: archived }) => {
+        {({ events, more, more_from_programs: moreFromPrograms, questions, archived_questions: archived }) => {
           const note = <EventNotes notes={describeArchived(archived)} />;
           if (events.length + questions.length === 0) {
             return (
@@ -133,7 +135,7 @@ export function EventsPage() {
                   ]}
                 />
               )}
-              {more && <p>These are the latest {events.length.toLocaleString("en")} events. Earlier ones are not in the list, and not on charts.</p>}
+              <EventNotes notes={describeLeftOut({ events, more, more_from_programs: moreFromPrograms })} />
             </>
           );
         }}

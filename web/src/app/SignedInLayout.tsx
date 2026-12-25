@@ -8,11 +8,13 @@ import { canEdit, newQuestionPath } from "../connections/access";
 import { DashboardDialog } from "../dashboards/DashboardDialog";
 import { keepingTab, tabParameter } from "../dashboards/tabs";
 import { type InnerLinks, InnerLinksContext } from "../results/links";
+import { inDemo } from "../demo";
 import { hasDrafts } from "../session/drafts";
 import { useSession } from "../session/session";
 import { hasUnsavedPage } from "../session/unsaved";
 import { AppShell, type CreateAction } from "../shell/AppShell";
 import { GoTo } from "../shell/GoTo";
+import { LookBar } from "../shell/LookBar";
 import { navigationFor } from "../shell/navigation";
 import { tabOf } from "../shell/openTabs";
 import { focusSearch, useHints, useShortcuts } from "../shell/shortcuts";
@@ -83,7 +85,8 @@ export function SignedInLayout() {
 }
 
 function Shell({ connections, library }: { connections: Resource<{ connections: readonly ConnectionSummary[] }>; library: Library }) {
-  const { user, signOut } = useSession();
+  const { user, signOut, beginLook } = useSession();
+  const isLooking = user.look !== undefined;
   const toast = useToast();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -137,10 +140,10 @@ function Shell({ connections, library }: { connections: Resource<{ connections: 
   const openPath = open && `${open.kind}/${open.id}`;
   useEffect(() => {
     const current = tabOf(`/${openPath ?? ""}`);
-    if (current !== undefined) {
+    if (current !== undefined && !isLooking) { // It would be kept for the other person.
       noteRecent(user.id, current.kind, current.id);
     }
-  }, [user.id, openPath]);
+  }, [user.id, isLooking, openPath]);
   const canCreate = user.role !== "viewer";
   const isList = pathname === "/dashboards" || pathname === "/questions" || pathname === "/library";
   const newDashboard = canCreate && <IconButton icon="plus" label="New dashboard" onClick={() => { setDialog("dashboard"); }} />;
@@ -182,6 +185,7 @@ function Shell({ connections, library }: { connections: Resource<{ connections: 
       <FacetsContext value={offered}>
       <InnerLinksContext value={innerLinks}>
       <WorkspaceListContext value={workspaceList}>
+      {user.look !== undefined && <LookBar look={user.look} />}
       <AppShell
         user={user}
         create={create}
@@ -209,6 +213,7 @@ function Shell({ connections, library }: { connections: Resource<{ connections: 
         onShowShortcuts={() => { setDialog("shortcuts"); }}
         onOpenAccount={() => { void navigate("/account"); }}
         onOpenThemes={() => { void navigate("/account#appearance"); }}
+        onSeeAs={inDemo ? (email) => { beginLook(email).catch((error: unknown) => { toast("error", toApiError(error).message); }); } : undefined}
         onSignOut={() => {
           if (hasUnsavedPage() || hasDrafts()) {
             setDialog("sign-out");
@@ -224,7 +229,7 @@ function Shell({ connections, library }: { connections: Resource<{ connections: 
       </WorkspaceListContext>
       </InnerLinksContext>
       </FacetsContext>
-      <GoTo open={dialog === "go-to"} onClose={close} userId={user.id} create={create} pages={navigationFor(user.role)} />
+      <GoTo open={dialog === "go-to"} onClose={close} userId={user.id} create={create} pages={navigationFor(user.role, isLooking)} />
       <ShortcutsDialog open={dialog === "shortcuts"} onClose={close} />
       <ScrollRestoration />
       <ConfirmDialog

@@ -15,6 +15,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/config"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/outbound"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/testslack"
@@ -145,7 +146,7 @@ func TestHelpIsOffUntilTwoDecisions(t *testing.T) {
 // People read exactly what is sent, and nothing of the data is in it.
 func TestOnlyTheSchemaIsSent(t *testing.T) {
 	t.Parallel()
-	a := newAPI(t)
+	a := newAPI(t, behindProxy)
 	fake := a.useModel()
 	a.execData(`CREATE TYPE mood AS ENUM ('zebra-label');
 		CREATE TABLE people (id int PRIMARY KEY, email text DEFAULT 'zebra-default', mood mood, kind text CHECK (kind IN ('zebra-check', 'b')), hidden text);
@@ -161,6 +162,8 @@ func TestOnlyTheSchemaIsSent(t *testing.T) {
 	a.admin.send("PUT", "/api/sql-help", aModel()).want(http.StatusOK)
 	writer := a.sql(id, "Writer")
 	writer.paste(id, "zebra_list", "customer\n1", "private", true)
+	addressID, eventSecret := writer.eventAddress("zebra-address", library.Top)
+	a.program(eventSecret).tell(object{"name": "zebra-event"}).want(http.StatusNoContent)
 	body := with(askedForHelp, "kind", "correct", "sql", "SELECT fail(), p.* FROM people p JOIN {{list:zebra_list}} ON zebra_list.customer = p.id WHERE id = {{who}}",
 		"error", object{"sqlstate": "P0001", "position": 8})
 	// Whatever else a page could add is refused, so that nothing of the data can come along by mistake.
@@ -185,7 +188,7 @@ func TestOnlyTheSchemaIsSent(t *testing.T) {
 		t.Errorf("the preview is\n%v\nand this was sent\n%v", preview, got[0].Body)
 	}
 	// Neither names of people, nor what they may not see, nor any value.
-	for _, secret := range []string{"zebra", "hidden", "Writer", writer.email, a.reader, "Shop", "P0001"} {
+	for _, secret := range []string{"zebra", "hidden", "Writer", writer.email, a.reader, "Shop", "P0001", addressID, eventSecret} {
 		if strings.Contains(got[0].Body, secret) {
 			t.Errorf("%q is in %s", secret, got[0].Body)
 		}
@@ -319,6 +322,40 @@ func TestLimitsOfTheHelp(t *testing.T) {
 	bo.send("POST", path, askedForHelp).wantError(http.StatusTooManyRequests, "too_many_requests") // of all people
 	a.exec("UPDATE plotgres.sql_help_uses SET asked_at = asked_at - interval '1 day'")
 	bo.send("POST", path, askedForHelp).lastLine()
+}
+
+// Somebody who only looks sends nothing, and uses up nothing of anybody.
+func TestNoHelpDuringALook(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, func(c *config.Config) { c.SQLHelpLimits.PerUser = 1 })
+	a.createItems()
+	fake := a.useModel()
+	id := a.connection("allow_sql_help", true)
+	path := "/api/connections/" + id + "/sql-help"
+	a.admin.send("PUT", "/api/sql-help", aModel()).want(http.StatusOK)
+	writer := a.sql(id, "Writer")
+	looking := a.admin.lookAs(writer)
+	for _, r := range []struct {
+		method, path string
+		body         any
+	}{
+		{"POST", path, askedForHelp}, {"POST", path + "/preview", askedForHelp}, {"GET", "/api/sql-help", nil},
+		{"PUT", "/api/sql-help", aModel("model", "another")}, {"DELETE", "/api/sql-help", nil}, {"POST", "/api/sql-help/test", object{}},
+	} {
+		looking.send(r.method, r.path, r.body).wantError(http.StatusForbidden, "only_looking")
+	}
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.sql_help_uses"); n != 0 || len(fake.Requests()) != 0 {
+		t.Errorf("%d requests were counted, and %d arrived", n, len(fake.Requests()))
+	}
+	writer.send("POST", path, askedForHelp).lastLine()
+	looking.send("DELETE", "/api/look", nil).want(http.StatusNoContent)
+	a.admin.send("POST", path, askedForHelp).lastLine()
+	for _, p := range []*person{writer, a.admin} {
+		p.send("POST", path, askedForHelp).wantError(http.StatusTooManyRequests, "too_many_requests")
+		if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.sql_help_uses WHERE user_id = $1", p.id); n != 1 {
+			t.Errorf("%d requests count for %s", n, p.is())
+		}
+	}
 }
 
 // Whoever stops waiting, or loses the access, also ends the request to the model.

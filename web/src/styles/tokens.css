@@ -143,6 +143,8 @@
   --rail: 3rem;
   --side: 15rem;
   --bar: 2.75rem;
+  /* What stands above everything while somebody sees Plotgres as another person, see LookBar. */
+  --look-bar: 0rem;
   --phone-bar: 3.5rem;
   --page-x: 1.25rem;
 

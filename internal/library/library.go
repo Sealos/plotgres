@@ -48,7 +48,7 @@ func EditorOf(alias string) string {
 
 // MaySee reports whether a user may know about an item with this folder and owner. For a question,
 // they also need access to its connection. A visitor with a public link sees nothing that is private, also if
-// the person who made the link does.
+// the person who made the link does. An administrator who looks as the owner has the ID of nobody.
 func MaySee(user server.User, folder, ownerID string) bool {
 	if user.Link != nil {
 		return folder != Personal
@@ -180,7 +180,7 @@ func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, editing 
 // Routes returns the endpoints of this package.
 func (s *Service) Routes() []server.Route {
 	return []server.Route{
-		{Method: http.MethodGet, Path: "/api/folders", Access: server.SignedIn, Handler: http.HandlerFunc(s.listFolders)},
+		{Method: http.MethodGet, Path: "/api/folders", Access: server.SignedIn, WhileLooking: true, Handler: http.HandlerFunc(s.listFolders)},
 		{Method: http.MethodPost, Path: "/api/folders", Access: server.Editor, Handler: http.HandlerFunc(s.createFolder)},
 		{Method: http.MethodPatch, Path: "/api/folders/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.changeFolder)},
 		{Method: http.MethodGet, Path: "/api/folders/{id}/usage", Access: server.Editor, Handler: http.HandlerFunc(s.usageOfFolder)},
@@ -198,7 +198,7 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPost, Path: "/api/library/restore", Access: server.Editor, Handler: http.HandlerFunc(s.restore)},
 		{Method: http.MethodPost, Path: "/api/library/delete", Access: server.Editor, Handler: http.HandlerFunc(s.deleteForGood)},
 		{Method: http.MethodPost, Path: "/api/library/favourite", Access: server.SignedIn, Handler: http.HandlerFunc(s.favourite)},
-		{Method: http.MethodGet, Path: "/api/library/search", Access: server.SignedIn, Handler: http.HandlerFunc(s.search)},
+		{Method: http.MethodGet, Path: "/api/library/search", Access: server.SignedIn, WhileLooking: true, Handler: http.HandlerFunc(s.search)},
 		{Method: http.MethodPost, Path: "/api/tags/rename", Access: server.Administrator, Handler: http.HandlerFunc(s.renameTag)},
 	}
 }

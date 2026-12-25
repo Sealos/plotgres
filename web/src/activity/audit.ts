@@ -8,6 +8,7 @@ export const eventKinds = [
   { value: "sign_in", label: "Signing in and out" },
   { value: "user", label: "Users and passwords" },
   { value: "access", label: "Access" },
+  { value: "look", label: "Seeing as somebody else" },
   { value: "schedule", label: "Schedules" },
   { value: "alert", label: "Alerts" },
   { value: "report", label: "Reports" },
@@ -33,6 +34,8 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   second_factor_asked: (target) => `Someone entered the right password of ${target ?? ""}, and was asked for a second factor`,
   signed_out: () => "Signed out",
   sessions_ended: (target) => (target === undefined ? "Ended their own sessions" : `Ended the sessions of ${target}`),
+  look_started: (target) => `Started to see Plotgres as ${target ?? ""}`,
+  look_ended: (target) => `Stopped seeing Plotgres as ${target ?? ""}`,
   setup_completed: () => "Completed the setup",
   user_created: (target) => `Added the user ${target ?? ""}`,
   user_changed: (target) => (target === undefined ? "Changed their own account" : `Changed the user ${target}`),
@@ -103,6 +106,9 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   share_link_revoked: (target) => `Withdrew a public link to ${target ?? ""}`,
   public_dashboard_changed: (target) => `Changed ${target ?? ""}, which has a public link`,
   public_event_changed: (target) => `Changed or deleted the event ${target ?? ""}, which visitors can see`,
+  event_address_created: (target) => `Made the address ${target ?? ""}, to which programs send events`,
+  event_address_replaced: (target) => `Gave the address ${target ?? ""} for events a new secret`,
+  event_address_withdrawn: (target) => `Withdrew the address ${target ?? ""} for events`,
   embedding_changed: () => "Changed whether other sites can show dashboards with signed tokens",
   embed_key_created: () => "Made a key for another site",
   embed_key_deleted: () => "Deleted a key of another site",
@@ -182,6 +188,8 @@ const fieldNames: Record<string, string> = {
   share_card: "Only the card",
   share_lists: "Lists of the filters",
   share_events: "Events",
+  event_address: "By a program, through the address",
+  events_deleted: "Its events were deleted",
   group_session_hours: "Hours until they sign in again",
   api_tokens: "Access tokens",
   token_max_days: "Longest time of a token in days",
@@ -207,6 +215,14 @@ const fieldNames: Record<string, string> = {
   webhook_secret: "Signing secret",
 };
 
+/** Why somebody did not see Plotgres as somebody else any more. */
+const lookEnds: Record<string, string> = {
+  ended: "stopped by hand",
+  signed_out: "one of them signed out",
+  time: "the time was over",
+  access: "one of them got another role or was deactivated",
+};
+
 const nameOfField = (field: string) => {
   const words = field.replaceAll("_", " ");
   return fieldNames[field] ?? words.charAt(0).toUpperCase() + words.slice(1);
@@ -222,7 +238,7 @@ function nameOfValue(field: string, value: string): string {
   if (field === "identity_key") {
     return value === "" ? "none" : value;
   }
-  if (["product", "address", "questions_created", "questions_updated", "dashboards_created", "dashboards_updated", "group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "list", "slack_default_channel", "slack_channels", "sql_help_provider", "sql_help_address", "sql_help_model", "share_link", "share_link_maker", "share_card", "share_events", "expires_at", "application", "application_hosts", "embed_key", "embed_key_id", "embed", "signed_filters"].includes(field)) {
+  if (["product", "address", "questions_created", "questions_updated", "dashboards_created", "dashboards_updated", "group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "list", "slack_default_channel", "slack_channels", "sql_help_provider", "sql_help_address", "sql_help_model", "share_link", "share_link_maker", "share_card", "share_events", "event_address", "expires_at", "application", "application_hosts", "embed_key", "embed_key_id", "embed", "signed_filters"].includes(field)) {
     return value; // A name, whatever it is.
   }
   if (field === "scopes") {
@@ -236,6 +252,9 @@ function nameOfValue(field: string, value: string): string {
   }
   if (["active", "connect_by_email", "allow_server_programs", "allow_sql_help", "forbid_public_links", "forbid_value_suggestions", "public_links", "signed_embedding", "share_lists", "api_tokens", "mcp"].includes(field)) {
     return value === "true" ? "yes" : "no";
+  }
+  if (field === "reason") {
+    return lookEnds[value] ?? value;
   }
   // Values of a newer version stay as they are.
   const names: Record<string, string> = field === "role" ? (roleNames satisfies Record<Role, string>) : (accessNames satisfies Record<AccessLevel, string>);

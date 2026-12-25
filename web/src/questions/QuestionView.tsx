@@ -51,6 +51,7 @@ export function QuestionView({
 }) {
   usePageTitle(question.name);
   const { api, user } = useSession();
+  const isLooking = user.look !== undefined;
   const { answer, start, cancel } = useRun();
   const { exporting, start: startExport } = useExport();
   const declarations = useMemo(() => question.parameters.map(toDeclaration), [question]);
@@ -93,8 +94,8 @@ export function QuestionView({
     }
   }
   const { id, scheduled = false } = question;
-  const schedule = useResource<QuestionSchedule>(scheduled ? schedulePath(id) : undefined);
-  const alerts = useResource<QuestionAlerts>(alertsPath(id));
+  const schedule = useResource<QuestionSchedule>(scheduled && !isLooking ? schedulePath(id) : undefined);
+  const alerts = useResource<QuestionAlerts>(isLooking ? undefined : alertsPath(id));
   const ownAlerts = alerts.data?.alerts ?? [];
 
   useEffect(() => {
@@ -159,11 +160,11 @@ export function QuestionView({
         actions={
           <>
             {user.role !== "viewer" && <Button icon="dashboards" onClick={() => { setAdding(true); }}>Add to dashboard</Button>}
-            <IconButton icon="bell" label="Alerts" onClick={() => { setAlerting(true); }} />
+            {!isLooking && <IconButton icon="bell" label="Alerts" onClick={() => { setAlerting(true); }} />}
           </>
         }
         resultActions={
-          <ResultButtons exporting={exporting} onExport={(format) => { settling.settle("export", (counted) => { latest.current?.exportRows(counted, format); }); }} />
+          !isLooking && <ResultButtons exporting={exporting} onExport={(format) => { settling.settle("export", (counted) => { latest.current?.exportRows(counted, format); }); }} />
         }
         explanation={question.kind === "sql" && outdated === undefined && <MissingValues declarations={declarations} sql={question.sql} values={answer.about?.values} result={resultOf(execution)} />}
         runLabel={scheduled ? "Run now" : "Run"}
@@ -183,7 +184,7 @@ export function QuestionView({
         }
       />
       {user.role !== "viewer" && <AddToDashboard open={adding} question={question} onClose={() => { setAdding(false); }} onMoved={onNewer} />}
-      <AlertsDialog open={alerting} questionId={id} questionName={question.name} result={resultOf(execution)} axis={toAxis(question.visualization)} onClose={() => { setAlerting(false); alerts.reload(); }} />
+      {!isLooking && <AlertsDialog open={alerting} questionId={id} questionName={question.name} result={resultOf(execution)} axis={toAxis(question.visualization)} onClose={() => { setAlerting(false); alerts.reload(); }} />}
     </SettlingContext>
   );
 }

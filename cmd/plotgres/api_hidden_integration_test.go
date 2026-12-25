@@ -57,6 +57,7 @@ const (
 var quietRoutes = map[string]quiet{
 	"GET /api/account":                        {not: oneself},
 	"PATCH /api/account":                      {not: oneself},
+	"DELETE /api/look":                        {not: "It is only about the session of whoever asks."},
 	"PUT /api/account/password":               {not: oneself},
 	"GET /api/account/sessions":               {not: oneself},
 	"DELETE /api/account/sessions":            {not: oneself},
@@ -103,10 +104,14 @@ var quietRoutes = map[string]quiet{
 	"GET /api/folders/{id}/usage": {lists: []string{"/api/folders/" + library.Top + "/usage"}},
 	"GET /api/folders":            {lists: []string{"/api/folders"}},
 
-	"GET /api/events":         {lists: []string{"/api/events", "/api/events?folder=" + library.Top, "/api/events?folder=personal"}, own: []string{"/api/events"}},
-	"POST /api/events":        {not: "It answers with what was sent."},
-	"PUT /api/events/{id}":    {hidden: one("event", "/api/events/ID", object{"name": "New", "day": "2026-03-12"})},
-	"DELETE /api/events/{id}": {hidden: one("event", "/api/events/ID", nil)},
+	"GET /api/events":                       {lists: []string{"/api/events", "/api/events?folder=" + library.Top, "/api/events?folder=personal"}, own: []string{"/api/events"}},
+	"POST /api/events":                      {not: "It answers with what was sent."},
+	"PUT /api/events/{id}":                  {hidden: one("event", "/api/events/ID", object{"name": "New", "day": "2026-03-12"})},
+	"DELETE /api/events/{id}":               {hidden: one("event", "/api/events/ID", nil)},
+	"GET /api/event-addresses":              {not: "It has one's own, see TestSecretsOfAddressesStaySecret."},
+	"POST /api/event-addresses":             {not: "It answers with what was sent."},
+	"POST /api/event-addresses/{id}/secret": {not: "Those of others are not there, see TestSecretsOfAddressesStaySecret."},
+	"DELETE /api/event-addresses/{id}":      {not: "Those of others are not there, see TestSecretsOfAddressesStaySecret."},
 	"POST /api/event-questions": {hidden: []naming{
 		{"question", "/api/event-questions", object{"question_id": "ID", "time_column": "a", "name_column": "b"}},
 		{"question", "/api/event-questions", object{"question_id": "ID", "time_column": "a", "name_column": "b", "folder_id": library.Personal}},

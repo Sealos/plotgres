@@ -18,6 +18,19 @@ export interface Account {
   role: Role;
   /** Only people themselves get to know their own. */
   theme?: ChosenTheme;
+  /** There while an administrator sees Plotgres as this person. The role is then that of a viewer: nobody can change anything. */
+  look?: Look;
+}
+
+/** How an administrator sees Plotgres as somebody else. */
+export interface Look {
+  id: string;
+  /** Who looks. */
+  by: Named;
+  /** The role that the person has. */
+  role: Role;
+  /** When it ends by itself, in the time of performance.now(). */
+  endsAt: number;
 }
 
 /** A theme that a person made, see theme/themes.ts. */
@@ -732,6 +745,8 @@ export interface HistoryEntry {
   id: string;
   /** Who ran it. null if a service token did. */
   user: Named | null;
+  /** As whom an administrator saw Plotgres when they ran it. */
+  looked_as?: Named | null;
   /** The access token that ran it, if one did. */
   token?: Named | null;
   status: ExecutionStatus;

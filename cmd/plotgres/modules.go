@@ -269,6 +269,7 @@ func (m *modules) routes() []server.Route {
 func (m *modules) background(ctx, drained context.Context) {
 	var wg sync.WaitGroup
 	wg.Go(func() { m.authentication.CleanUp(ctx) })
+	wg.Go(func() { m.authentication.WatchLooks(ctx) })
 	wg.Go(func() { m.authentication.SendResetLinks(drained) })
 	wg.Go(func() { m.outbox.Run(ctx) })
 	wg.Go(func() { m.lists.Renew(ctx) })

@@ -13,6 +13,8 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/password-link/check`, `POST /api/password-link` | nobody needs to be signed in: the token in the body counts | |
 | `POST /api/password-reset` | nobody needs to be signed in | |
 | `GET` and `PATCH /api/account`, `PUT /api/account/password` | any | |
+| `POST /api/look` | administrator | |
+| `DELETE /api/look` | any | |
 | `GET` and `DELETE /api/account/sessions`, `DELETE /api/account/sessions/{id}` | any, for their own | |
 | `GET` and `POST /api/users`, `PATCH /api/users/{id}` | administrator | |
 | `POST /api/users/{id}/password-link`, `POST /api/users/{id}/invitation`, `PUT /api/users/{id}/password`, `DELETE /api/users/{id}/sessions` | administrator | |
@@ -36,6 +38,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/choices` | editor | `explore` for a column |
 | `POST /api/connections/identity-setup` | administrator | |
 | `POST /api/connections/test`, `POST /api/connections/{id}/test` | administrator | |
+| `GET /api/connections/{id}/rights` | administrator | |
 | `GET /api/connections/{id}/grants`, `PUT` and `DELETE /api/connections/{id}/grants/{user_id}` | administrator | |
 | `POST /api/connections/{id}/run`, `POST /api/connections/{id}/export` | editor | `sql` |
 | `POST /api/connections/{id}/preview` | editor | `explore` |
@@ -76,6 +79,9 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/events`, `PUT` and `DELETE /api/events/{id}` | editor | |
 | `POST /api/event-questions`, `PUT` and `DELETE /api/event-questions/{id}` | editor | `view` |
 | `POST /api/event-questions/{id}/run` | any | `view` |
+| `GET` and `POST /api/event-addresses`, `DELETE /api/event-addresses/{id}` | editor. One's own, and an administrator those of everybody | |
+| `POST /api/event-addresses/{id}/secret` | the editor who made it | |
+| `POST /api/incoming-events`, `POST /api/incoming-events/{secret}` | whoever has the secret of an address. A session does not count | |
 | `POST /api/library/move`, `POST /api/library/transfer` | editor. The owner or an administrator for what is or becomes private, and for a transfer | the level to edit each question |
 | `POST /api/library/archive`, `.../restore`, `.../delete` | editor. The owner or an administrator to delete for good | the level to edit each question |
 | `GET /api/library/archive`, `GET /api/library/owners` | editor | |
@@ -138,6 +144,8 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 - `GET /api/users/{id}/connections` lists every connection with its `default_access`, the user's `grant` (null if the default applies) and the resulting `access`. The routes for grants below change it.
 - `PATCH /api/account` changes only the `name`. The email is what people sign in with, and what row-level security sees, so only administrators change it.
 - `GET /api/account` also has the `theme` of the user, and so has the answer to a sign-in: `{"ready": "fjord"}` for one of the [ready themes](daily-use.md#colour-themes), or `{"own": {…}}` with a theme that the user made.
+- `POST /api/look` takes `{"user_id"}`, lets this session see Plotgres [as that user](security.md#see-plotgres-as-somebody-else), and answers with `ends_at`. It is 422 `look_as_administrator` for an administrator, and 404 for somebody who is not active. Then all answers are those for the user, without what is private to them. `GET /api/account` is the user's, with `look`: its `id`, `by` (who looks) and `seconds_left`.
+- Until it ends, only what is needed for looking works: the lists of the library, dashboards, questions and events, running cards and questions, and the lists of their filters. Everything else is 403 `only_looking`. `DELETE /api/look` ends it, and so does signing out. A request that names the administrator with `Plotgres-User-Id` gets 409 `other_user` then, except for these two, and one that names the user gets it after the end.
 - `GET /api/account/themes` has the theme in use as `chosen`, the user's own `themes`, and `most`, how many there can be. The routes that change something answer with the same.
 - `POST /api/account/themes` takes a theme [as people share it](daily-use.md#share-a-theme), and uses it from then on. `PUT /api/account/themes/{id}` replaces one. A wrong field is 422 with its name in the code, such as `invalid_accent`, and one that a theme does not have is `unknown_field`. More than 4 KB is 413, and a theme too many 409 `too_many_themes`.
 - `PUT /api/account/themes/chosen` takes `{"ready"}` or `{"id"}`. Deleting the theme in use goes back to `butter`.
@@ -217,6 +225,7 @@ Both have addresses with names. `channel` is `teams` or `webhook`. [Webhooks](we
 - The password is encrypted together with the host, port, user, TLS mode, CA certificate and SSH tunnel. Changing one of them without the password answers 422 `password_required`, if a password is stored.
 - `client_certificate` and `client_key` are in PEM form and belong together. The certificate is returned, with `client_certificate_expires_at`, and the key is not. With anything else than certificates in it, such as the key, it is 422 `invalid_client_certificate`, and `ca_certificate` is 422 `invalid_ca_certificate`. In a `PUT`, `client_key` is `null` or left out to keep the stored one. It is needed again if the certificate changes, or anything that the password is encrypted with: 422 `client_key_required`. An empty certificate removes both. If the database refuses the certificate, or it is not valid now, the answer is 422 `data_server_client_certificate`, `data_server_client_certificate_expired` or `data_server_client_certificate_not_yet_valid`.
 - `ssh_host`, `ssh_port`, `ssh_username`, `ssh_host_key` and `ssh_key` are the SSH tunnel. An empty `ssh_host` means none, and removes the others. The private key is never returned. In a `PUT`, `ssh_key` is `null` or left out to keep the stored one, and is needed again if one of the others changes: 422 `ssh_key_required`. `ssh_key_passphrase` is used once and not stored. `ssh_host_key` is one line with a public key, and is required: 422 `ssh_host_key_required`. The answer has its `ssh_host_key_fingerprint`.
+- `GET /api/connections/{id}/rights` looks at what the user of the connection may do besides reading. `role` is this user. Each of the `rights` has a `kind` (`attribute`, `member`, `owner`, `database`, `schema`, `table`, `sequence`, `function` or `file_function`), what it `can` do, the first 20 `objects` and their `count`, its `source` (`itself`, `group` with the name of the `group`, or `public` for what every role has), and the `sql` that takes it away. For a right from a group, `sql` takes the user out of the group, and `group_sql` takes the right from everybody in it instead. It is null otherwise. `run_as` is the role that can run it besides a superuser, or null. `cut` is true if there are more than 2,000 privileges. `refusal` says why Plotgres does not use the connection, or is null, and `warnings` are those of a test about the data of Plotgres. Nothing is changed.
 - `POST /api/connections/ssh-host-key` takes `{"host", "port"}` and answers with the `host_key` that this SSH server shows now, and its `fingerprint`. It stores nothing. Compare it before you use it. It counts as a test.
 - Failures of the tunnel are 422 `data_server_ssh_unreachable`, `data_server_ssh_host_key`, `data_server_ssh_authentication`, `data_server_ssh_forwarding` (the SSH server does not allow it) and `data_server_ssh_target` (it cannot reach the database).
 - `POST /api/connections/{id}/test` tests the stored settings with the changes in the body, which can be `{}`. The same rule applies to the password.
@@ -415,10 +424,12 @@ With `"preview": true` it changes nothing, and answers only with these three lis
 
 [ADR 48](adr/0048-events-on-charts.md) has the reasons.
 
-- `GET /api/events` has the latest 1,000 `events` that you may see, and `more` if there are others. An event has `id`, `name`, `description`, `folder_id`, which is `personal` for one that is private, `author`, and either `day`, such as `2026-03-12`, or `at`, a time in UTC. `outside` is whether a public link or another site can show it, and is always false for viewers. `updated_at` is when it was changed last. `questions` are those whose rows are events: `id`, `question`, `time_column`, `name_column`, `folder_id` and `author`. Those that you may not see are left out, and nothing says so. `archived_questions` are those whose events are missing because the question is in the archive, each with its `name`, which viewers do not get.
+- `GET /api/events` has the latest 1,000 `events` of people that you may see, and the latest 2,000 of programs. `more` says if people wrote others, and `more_from_programs` if programs sent others. An event has `id`, `name`, `description`, `folder_id`, which is `personal` for one that is private, `author`, and either `day`, such as `2026-03-12`, or `at`, a time in UTC. `outside` is whether a public link or another site can show it, and is always false for viewers. `updated_at` is when it was changed last. `questions` are those whose rows are events: `id`, `question`, `time_column`, `name_column`, `folder_id` and `author`. Those that you may not see are left out, and nothing says so. `archived_questions` are those whose events are missing because the question is in the archive, each with its `name`, which viewers do not get.
 - With `?folder=…`, it has only what is drawn on questions and dashboards in this folder, or in `personal`. Of the questions, these are at most 10, and `more_questions` says if there are others.
 - `POST` and `PUT` take `name`, `description`, `folder_id` and either `day` or `at`, with an offset. It is 422 `invalid_time` for anything else, 403 `not_owner` if you make private what somebody else wrote, and 409 `too_many_events` if you have 5,000.
 - `POST /api/event-questions` takes `question_id`, `time_column`, `name_column` and `folder_id`. It is 422 `private_question` if the question is private and the folder is one of the team. `run` takes an empty object, and answers with at most 500 `events`, `more`, and `skipped`, which is how many rows have no name or no time. An event has `day`, `at`, or `local` for a column without a time zone, such as `2026-03-12T09:30:00`. It is 422 `missing_column` or `invalid_time_column` if the columns do not fit any more. An error of the query has its code.
+- `GET /api/event-addresses` has the `addresses` to which programs send events: `id`, `name`, `folder_id`, or null if the folder was deleted, `owner`, `state`, which is `works`, `folder_deleted`, `person_inactive` or `role_too_low`, the number of `events`, `created_at`, `last_used_at` and `may_replace`. `POST` takes `name` and `folder_id`, and answers with the `address` and its `secret`, which is never there again. So does `POST /api/event-addresses/{id}/secret`, with an empty object. It is 422 `personal_folder` for a personal folder, and 409 `too_many_event_addresses` if you have 20. `DELETE` takes `?events=delete` to delete what it sent too. [ADR 56](adr/0056-events-from-programs.md) has the reasons.
+- `POST /api/incoming-events` takes `name`, and optionally `description`, `day` or `at`, and `id`, and answers with 204. The secret is in the header `Authorization: Bearer`, or at the end of the address. It is 401 `invalid_secret` for whatever is wrong with it, 422 with the code of a field, 413 for more than 32 KB, and 429 `too_many_requests` or `too_many_events` with `Retry-After`. The author of such an event is the address, and `by_program` is true.
 - `GET /api/folders/{id}/usage` has the `visitor_events` of all dashboards inside of a folder: those that public links and other sites show, with `id`, `name` and `folder_id`. The usage of a dashboard has them too, for editors, and that of a question says with `gives_events` whether its rows are events. `POST /api/library/move/preview` takes the `items` of a move and has the `visitor_events` of all of them. A move after which one is not drawn any more takes it from visitors for good.
 - Deleting a folder moves its events to the folder above, whatever `contents` says.
 
@@ -660,6 +671,8 @@ The run of a card takes `"refresh": true`, for a dashboard that refreshes by its
 
 `public` is true if a visitor ran the query through a public link of the user, or in [another site](#other-sites): then `embedded` is true too. It has no `sql` then, but `question_version`, the version of the question whose SQL ran. `refreshed` is true if a dashboard ran it because it refreshes by itself. Then it has no `sql` either, but `question_version`. `scheduled` is true if a schedule of the user ran the query. `for_list` is true if the query read the values of a [list to choose from](#lists-of-values). `GET /api/executions` leaves all of these out.
 
+`looked_as` has the `id` and the `name` of the person as whom an administrator saw Plotgres when they ran the query, and is null otherwise.
+
 `token` has the `id` and the `name` of the access token that ran the query, and is null otherwise. `user` is null for a service token, which is nobody. `GET /api/executions` also has what the tokens of the user ran.
 
 Old entries are deleted, see [Configuration](configuration.md#history-and-audit-log).
@@ -817,6 +830,7 @@ The answers have the same fields, and these:
 - `changes` names the fields. The values are there only for these, and are null for all others:
   - of people and access: `role`, `active`, `connect_by_email`, `access`, the `group` and its `provider`, `group_session_hours`, and `second_factor_required`
   - of a connection: `default_access`, `forbid_public_links`, `forbid_value_suggestions`, `allow_sql_help` and `allow_server_programs`
+  - why somebody [stopped seeing as somebody else](#users): the `reason` is `ended`, `time`, `signed_out` or `access`
   - the `owner` of a schedule, a question or a dashboard, the `recipients` of an alert or a report, the `dashboard` of a new report, and a renamed `tag`
   - of sharing: `public_links` and `embed_origins`, the `share_link` with its `share_card`, `expires_at`, `share_lists` and `share_link_maker`, and the name of a `question` that changed on a public or embedded dashboard or that gives the list of a filter there
   - of dashboards in other sites: `signed_embedding`, the `embed` with its `signed_filters`, and the name and the identifier of a key, as `embed_key` and `embed_key_id`

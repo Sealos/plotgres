@@ -85,7 +85,8 @@ test.describe("as an editor", () => {
   test("links and pictures of an answer are only text, and waiting can be stopped", async ({ page, library }) => {
     const elsewhere: string[] = [];
     page.on("request", (request) => {
-      if (request.url().includes("example.com")) {
+      const { hostname } = new URL(request.url());
+      if (hostname === "example.com" || hostname.endsWith(".example.com")) {
         elsewhere.push(request.url());
       }
     });

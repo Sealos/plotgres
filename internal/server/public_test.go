@@ -29,8 +29,8 @@ func TestBodiesWithoutASessionAreSmall(t *testing.T) {
 		}
 		handler := testHandler(t, testOptions(
 			Route{Method: "GET", Path: "/api/x", Access: access, Handler: http.HandlerFunc(read)},
-			Route{Method: "POST", Path: "/api/x", Access: access, Handler: http.HandlerFunc(read)},
-			Route{Method: "POST", Path: "/api/busy", Access: access, Handler: http.HandlerFunc(refuses)}))
+			Route{Method: "POST", Path: "/api/x", Access: access, OnlyReads: true, Handler: http.HandlerFunc(read)},
+			Route{Method: "POST", Path: "/api/busy", Access: access, OnlyReads: true, Handler: http.HandlerFunc(refuses)}))
 		send := func(method, path string, length int64) (*httptest.ResponseRecorder, int) {
 			body := &unread{}
 			r := httptest.NewRequest(method, path, body)
@@ -83,7 +83,7 @@ func TestSlowBodiesWithoutASessionEnd(t *testing.T) {
 		}
 	})
 	address := serving(t, 50*time.Millisecond, Route{Method: "POST", Path: "/api/x", Access: Public, Handler: read},
-		Route{Method: "GET", Path: "/api/x", Access: PublicLink, Handler: read})
+		Route{Method: "GET", Path: "/api/x", Access: PublicLink, OnlyReads: true, Handler: read})
 	for request, status := range map[string]string{
 		"POST /api/x HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{":             "408",
 		"POST /api/x HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n1\r\n{": "408",

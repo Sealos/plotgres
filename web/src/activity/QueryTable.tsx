@@ -27,7 +27,7 @@ const ofRefresh = ({ question, question_version }: HistoryEntry) =>
     : `The history does not keep the SQL of these: it is that of version ${String(question_version)} of the question.`}`;
 
 /** Who ran a query. A service token is no person. */
-export const whoRan = ({ user, token }: HistoryEntry) => user?.name ?? `the service token ${token?.name ?? ""}`;
+export const whoRan = ({ user, token, looked_as }: HistoryEntry) => (user === null ? `the service token ${token?.name ?? ""}` : looked_as == null ? user.name : `${user.name}, who saw Plotgres as ${looked_as.name}`);
 
 interface QueryTableProps {
   label: string;
@@ -70,7 +70,7 @@ export function QueryTable({ label, entries, columns, empty }: QueryTableProps) 
   );
 }
 
-function QueryCell({ entry: { sql, user, token, connection, question, started_at, scheduled, public: isPublic, embedded, for_list: isForList, refreshed }, onOpen }: { entry: HistoryEntry; onOpen: () => void }) {
+function QueryCell({ entry: { sql, user, token, connection, question, started_at, scheduled, public: isPublic, embedded, for_list: isForList, refreshed, looked_as: lookedAs }, onOpen }: { entry: HistoryEntry; onOpen: () => void }) {
   const query = sql === null ? undefined : withoutExplain(sql);
   return (
     <>
@@ -80,6 +80,7 @@ function QueryCell({ entry: { sql, user, token, connection, question, started_at
       {query?.explained === true && <Badge>Plan</Badge>}
       {scheduled === true && <Badge>Scheduled</Badge>}
       {isPublic === true && <Badge>{embedded === true ? "Other site" : "Public link"}</Badge>}
+      {lookedAs != null && <Badge>As {lookedAs.name}</Badge>}
       {isForList === true && <Badge>List of values</Badge>}
       {token != null && <Badge>Token {token.name}</Badge>}
       {question !== null && <span className={styles.detail}>{question.name}</span>}
@@ -97,6 +98,7 @@ function Details({ entry }: { entry: HistoryEntry }) {
   const facts: [string, ReactNode][] = [
     ["Person", user?.name ?? "None"],
     ...(token == null ? [] : [["Token", token.name] satisfies [string, ReactNode]]),
+    ...(entry.looked_as == null ? [] : [["Saw Plotgres as", entry.looked_as.name] satisfies [string, ReactNode]]),
     ["Connection", connection?.name ?? "Deleted"],
     ...(question === null ? [] : [["Question", <Link key="question" to={`/questions/${question.id}`}>{question.name}</Link>] satisfies [string, ReactNode]]),
     ["Status", sqlstate === null ? statusNames[status] : `${statusNames[status]}, SQLSTATE ${sqlstate}`],

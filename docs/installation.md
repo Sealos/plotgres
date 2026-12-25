@@ -221,6 +221,8 @@ If several instances share one PostgreSQL, stop all of them before you start **t
 
 Do the same for **version 0.4.0**. While an instance of 0.3.0 runs beside it, that one fails to save a new text on a dashboard, with an error, and does not ask for a [second factor](security.md#a-second-factor) that somebody has just set up.
 
+Do it for **version 0.5.0** too. An instance of 0.4.1 does not know cohorts and pasted lists. Questions with them are wrong there or fail, and one with cohorts loses them when somebody saves it there.
+
 With Compose:
 
 ```sh

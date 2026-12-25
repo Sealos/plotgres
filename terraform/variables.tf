@@ -131,7 +131,7 @@ variable "namespace" {
 variable "plotgres_version" {
   description = "Version of Plotgres and its chart. The default is the version that this module was released with."
   type        = string
-  default     = "0.4.1" # x-release-please-version
+  default     = "0.5.0" # x-release-please-version
   nullable    = false
 
   validation {

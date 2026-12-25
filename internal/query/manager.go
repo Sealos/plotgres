@@ -402,23 +402,7 @@ func (m *Manager) forget(id string, e *execution) {
 func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	end, err := m.start("check "+rand.Text(), &execution{cancel: cancel})
-	if err != nil {
-		return Report{}, err
-	}
-	defer end()
-
-	most := max(c.MaxConnections, 1)
-	demands := []demand{{limitKey{limit: LimitTotal}, m.options.MaxTotal}}
-	if c.ID != "" {
-		demands = append(demands, demand{limitKey{LimitConnection, c.ID}, most})
-	}
-	place, err := m.limits.acquire(ctx, m.patience(), claim{demands: demands}, nil)
-	if err != nil {
-		return Report{}, waitError(ctx, err)
-	}
-	defer place.release()
-	leave, err := m.pools.reserve(c.ID, most)
+	leave, err := m.enterCheck(ctx, c, cancel)
 	if err != nil {
 		return Report{}, err
 	}
@@ -449,6 +433,35 @@ func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 		return Report{}, classifySetup(ctx, accessError(err))
 	}
 	return report, nil
+}
+
+// enterCheck waits for a place for a session that is only for looking at a connection. leave gives it back.
+func (m *Manager) enterCheck(ctx context.Context, c Connection, cancel context.CancelCauseFunc) (leave func(), err error) {
+	end, err := m.start("check "+rand.Text(), &execution{cancel: cancel})
+	if err != nil {
+		return nil, err
+	}
+	most := max(c.MaxConnections, 1)
+	demands := []demand{{limitKey{limit: LimitTotal}, m.options.MaxTotal}}
+	if c.ID != "" {
+		demands = append(demands, demand{limitKey{LimitConnection, c.ID}, most})
+	}
+	place, err := m.limits.acquire(ctx, m.patience(), claim{demands: demands}, nil)
+	if err != nil {
+		end()
+		return nil, waitError(ctx, err)
+	}
+	unreserve, err := m.pools.reserve(c.ID, most)
+	if err != nil {
+		place.release()
+		end()
+		return nil, err
+	}
+	return func() {
+		unreserve()
+		place.release()
+		end()
+	}, nil
 }
 
 func (m *Manager) patience() patience {
