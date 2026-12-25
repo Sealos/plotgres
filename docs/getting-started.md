@@ -47,6 +47,8 @@ If PostgreSQL runs on the same machine as Plotgres, `localhost` does not work, b
 
 ## Connect it
 
+The start page lists the **First steps**: connect a database, ask a question, and put it on a dashboard. Each is ticked off once it is done, and the list goes away after the last one. Hide it if you do not need it.
+
 Open **Connections**, then **New connection**. For the example, enter:
 
 | Field | Value |
@@ -59,6 +61,10 @@ Open **Connections**, then **New connection**. For the example, enter:
 | Password | `change-me` |
 | TLS mode | Not encrypted (disable) |
 
+If you have the whole address of a database, such as `postgres://user:password@host:5432/database`, paste it into **Address**. It fills in the other fields. The password goes only into the field for the password, and Plotgres does not keep the address itself.
+
+What few connections need is folded away: **SSH tunnel**, **Client certificate**, **More rules** and **Limits**.
+
 For your own database, keep the TLS mode `verify-full` if you can. If your own authority or your cloud provider's signed the certificate of the server, paste the certificate of that authority into **CA certificate**. Use `disable` only on a network that you trust. The example is on the private network of Docker.
 
 Leave **Default access level** at **None**. Then only administrators can use the connection, until you give access to someone.
@@ -67,6 +73,7 @@ Press **Test connection**. Plotgres signs in and looks at what the role may do.
 
 ![The form for a connection in Plotgres. The host, the database and the user are filled in, and a green box at the end says that the connection works.](images/connection.webp)
 
+- **The connection does not work**: the message says why, and what usually helps. For `localhost`, see [a database on the same machine](configuration.md#a-database-on-the-same-machine).
 - **The connection works**, and nothing else: go on with **Save connection**.
 - **This database user can do more than read**: you can save it, but a role that can only read is safer. The test finds the usual dangers, not all of them. [This query](security.md#check-what-the-role-can-do) shows more.
 - If Plotgres refuses the role because it can read the data of Plotgres itself or the files of that server, or because it can control the database server, use another role.
@@ -118,7 +125,7 @@ Each person gets a link to choose a password. Plotgres sends it if you set up [e
 
 A link that you copy starts with the address in your browser. If that is `http://localhost:8080`, it works only on your own machine. Put Plotgres [behind a reverse proxy](reverse-proxy.md) before you invite others.
 
-The new person can sign in now. An administrator can use every connection at once. Anyone else sees no data yet, because the default access level of the connection is **None**. Choose another level under **What they can use** when you add the user, or later on the page of the user under **Access**. **Share** on a dashboard also says who does not see its data, and lets you give them access there:
+The person is signed in then, after their second factor if the server asks for one. An administrator can use every connection at once. Anyone else sees no data yet, because the default access level of the connection is **None**. Choose another level under **What they can use** when you add the user, or later on the page of the user under **Access**. **Share** on a dashboard also says who does not see its data, and lets you give them access there:
 
 ![The access of a user in Plotgres. For each connection, the page shows the level that applies and lets an administrator choose another one.](images/access.webp)
 

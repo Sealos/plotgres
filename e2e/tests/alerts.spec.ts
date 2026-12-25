@@ -33,8 +33,12 @@ test.describe("as a viewer", () => {
     await page.getByRole("button", { name: "Alerts" }).click();
     await page.getByRole("button", { name: "New alert" }).click();
     const dialog = page.getByRole("dialog", { name: "Alerts" });
-    await dialog.getByLabel("Name", { exact: true }).fill(name);
     await dialog.getByLabel("Upper limit").fill("10");
+    await expect(dialog.getByRole("button", { name: `Use this name: ${question.name}: orders is above 10` })).toBeVisible();
+    // A viewer learns no address but the own one.
+    await expect(dialog.getByRole("button", { name: "Add me" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Add a person" })).toBeHidden();
+    await dialog.getByLabel("Name", { exact: true }).fill(name);
     await dialog.getByRole("button", { name: "Try it" }).click();
     // The only column with numbers is chosen.
     await expect(dialog.getByLabel("Column", { exact: true })).toHaveValue("orders");

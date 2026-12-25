@@ -196,7 +196,7 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPost, Path: "/api/library/restore", Access: server.Editor, Handler: http.HandlerFunc(s.restore)},
 		{Method: http.MethodPost, Path: "/api/library/delete", Access: server.Editor, Handler: http.HandlerFunc(s.deleteForGood)},
 		{Method: http.MethodPost, Path: "/api/library/favourite", Access: server.SignedIn, Handler: http.HandlerFunc(s.favourite)},
-		{Method: http.MethodGet, Path: "/api/library/search", Access: server.SignedIn, Handler: http.HandlerFunc(s.find)},
+		{Method: http.MethodGet, Path: "/api/library/search", Access: server.SignedIn, Handler: http.HandlerFunc(s.search)},
 		{Method: http.MethodPost, Path: "/api/tags/rename", Access: server.Administrator, Handler: http.HandlerFunc(s.renameTag)},
 	}
 }

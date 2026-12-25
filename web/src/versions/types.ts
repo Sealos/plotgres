@@ -41,7 +41,7 @@ export type QuestionContent = Omit<QuestionInput, "folder_id" | "known_tags" | "
 export type VersionCard = Omit<Card, "question" | keyof Place> & Place & { question?: Named };
 
 /** What the API says about a dashboard that is not in its versions: facts, where it is, and what is about this person. */
-type NoContent = "id" | "version" | "created_by" | "updated_at" | "updated_by" | "updated_with_token" | "folder_id" | "owner" | "favourite" | "ask";
+type NoContent = "id" | "version" | "created_by" | "updated_at" | "updated_by" | "updated_with_token" | "folder_id" | "owner" | "favourite" | "ask" | "has_questions";
 
 /** All that people save of a dashboard, as this person may see it. What a dashboard gets new is here too, so that it needs words. */
 export type DashboardContent = Omit<Dashboard, NoContent | "cards"> & { cards: readonly VersionCard[] };

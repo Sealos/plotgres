@@ -700,7 +700,7 @@ What makes this safe:
 2. Approve the checks of the release pull request, read its changelog and merge it.
 3. In **Actions**, the run **Release** must be green after a minute, and a run of **CI** for the tag must have started. On the page of the releases there is one draft, which only maintainers see.
 4. CI takes about 20 minutes. If a job fails, read its error, and see the table above.
-5. When it is green, look at the release: it says **Immutable** and **Latest**, and has five files and the sizes of the images. Try one: `gh release download v1.2.3 --pattern 'plotgres_linux_amd64.tar.gz'` and the [command for the signature](security.md#check-what-you-install).
+5. When it is green, look at the release: it says **Immutable** and **Latest**, and has four files and the sizes of the images. Try one: `gh release download v1.2.3 --pattern 'plotgres_linux_amd64.tar.gz'` and the [command for the signature](security.md#check-what-you-install).
 
 If a job fails because of a mistake in the repository, running it again does not help: CI for a tag uses the files of the tag.
 

@@ -179,3 +179,19 @@
   padding: var(--space-3);
   border: 1px solid var(--color-border);
 }
+
+.read {
+  margin-top: var(--space-1);
+  color: var(--color-success);
+}
+
+.read[data-tone="danger"] {
+  color: var(--color-danger);
+}
+
+/* Those that an address fills in are a group of their own, in the same column. */
+.fields .fields {
+  grid-area: auto;
+  max-width: none;
+  margin-top: 0;
+}

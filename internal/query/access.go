@@ -99,7 +99,7 @@ func (e *RefusedError) Error() string {
 	case RefusedServerFiles:
 		return fmt.Sprintf("role %q can reach the files of the server that stores the Plotgres metadata, or give itself that right. "+advice, e.Role)
 	case RefusedServerPrograms:
-		return fmt.Sprintf("role %q can run programs or write files on the database server, or give itself that right. "+advice+". Or allow this one in the settings of the connection", e.Role)
+		return fmt.Sprintf("role %q can run programs or write files on the database server, or give itself that right. "+advice+". Or allow this one in the settings of the connection, under More rules", e.Role)
 	case RefusedIdentity:
 		return fmt.Sprintf("role %q is not subject to row-level security; use a role that is not a superuser and has neither BYPASSRLS nor REPLICATION. "+advice, e.Role)
 	case RefusedIdentityMissing:

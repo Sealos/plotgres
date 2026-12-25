@@ -195,7 +195,7 @@ func TestMissingCardsAreNamed(t *testing.T) {
 	for _, o := range owner.reportRuns(id)[0]["omitted"].([]any) {
 		reasons[o.(object)["title"]] += o.(object)["reason"].(string)
 	}
-	if run["missing"] != 6.0 || len(reasons) != 6 || reasons["A card that was deleted"] != "Its question was deleted." || !strings.Contains(reasons[nil], "no access") || !strings.Contains(reasons["Broken"], "42P01") || !strings.Contains(reasons["Needy"], "no default") {
+	if run["missing"] != 6.0 || len(reasons) != 6 || reasons["A card that was deleted"] != "Its question was deleted." || !strings.Contains(reasons[nil], "no access") || !strings.HasPrefix(reasons["Broken"], "The query failed.") || !strings.Contains(reasons["Needy"], "no default") {
 		t.Errorf("%v are missing: %v", run["missing"], reasons)
 	}
 	wantTexts(t, "the email", readable(t, mail.Messages()[0]), []string{
@@ -578,7 +578,7 @@ func TestReportIsTriedBefore(t *testing.T) {
 	}
 	if preview.Title != "Weekly numbers" || !strings.Contains(preview.HTML, "<h2") || !strings.Contains(preview.Text, "1 of 2 cards is missing.") ||
 		len(preview.Files) != 1 || preview.Files[0].Name != "Good.csv" || preview.Files[0].Bytes != len("n,t\r\n5,x\r\n") ||
-		len(preview.Omitted) != 1 || preview.Omitted[0].Title != "Broken" || !strings.Contains(preview.Omitted[0].Reason, "22012") {
+		len(preview.Omitted) != 1 || preview.Omitted[0].Title != "Broken" || !strings.HasPrefix(preview.Omitted[0].Reason, "The query failed.") {
 		t.Errorf("the preview is %+v", preview)
 	}
 	if len(mail.Messages()) != 0 {

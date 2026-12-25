@@ -21,7 +21,7 @@ It does not protect against these. Plan for them:
 - **People with the level SQL, against each other.** Everyone who writes SQL on a connection uses the same database role. They can see the queries of the others on this connection while they run, with the values in them, in `pg_stat_activity`. They can also stop them with `pg_cancel_backend` and `pg_terminate_backend`. For people who must not see each other's work, make separate connections with separate roles.
 - **People with the level SQL, where you use [row-level security](#tell-the-database-who-runs-a-query).** They can pretend to be someone else, unless you let the database [check who asks](#let-the-database-check-it). Also then, a question that somebody wrote can pass the rows of whoever opens it on to its author.
 - **What the role may do in PostgreSQL.** Plotgres does not judge SQL by its text. If the role may do harm, someone with the level SQL can do it.
-- **Heavy queries.** The limits of a connection bound them, but a few heavy ones can still slow down a small server.
+- **Heavy queries.** The limits of a connection bound them, but a few heavy ones can still slow down a small server. SQL can ignore a request to stop. Plotgres then ends its process in PostgreSQL, up to about 20 seconds later, and gives its place to nobody before, unless it cannot end it within a minute. For that it needs one more connection for a moment, so give the role [a limit](#a-read-only-role-for-your-data) above that of the connection. If the address of a connection leads to several servers, such as read replicas, Plotgres may look on another one and not find the process.
 - **What someone has already seen.** A result that is on a screen, or in an exported file, stays there when you take the access away.
 
 ## The encryption key
@@ -136,7 +136,7 @@ The key also encrypts the results of questions [with a schedule](daily-use.md#sc
 - If the key is lost or replaced, results that cannot be read count as missing. The questions run again, so there is nothing to do.
 - The access to the connection is checked each time a result is shown, and until its last row is sent. Results are deleted when the question, its defaults or the database of the connection change.
 - **Tell the database who runs a query** and stored results exclude each other, because each person can get other rows.
-- To have none, choose **Do not store results** in a connection. This forbids schedules there, and deletes the results that are there. Alerts are still possible, but neither their history nor their messages have a value. Reports leave out the cards of the connection. Pausing a schedule is not enough: an editor can remove it and make a new one.
+- To have none, choose **Do not store results** in a connection, under **More rules**. This forbids schedules there, and deletes the results that are there. Alerts are still possible, but neither their history nor their messages have a value. Reports leave out the cards of the connection. Pausing a schedule is not enough: an editor can remove it and make a new one.
 
 [ADR 14](adr/0014-stored-results.md) describes this.
 
@@ -406,7 +406,7 @@ A superuser, and a role that can run programs or write files on the database ser
 - members of `pg_execute_server_program` or `pg_write_server_files`, and roles that may run `lo_export`
 - on PostgreSQL 14 and 15, roles with `CREATEROLE`, because they can make themselves a member
 
-If you cannot use another role, turn on **Allow a user that can control the database server** for this connection. The test still warns. This does not help on the server that has the data of Plotgres: there, these roles are always refused.
+If you cannot use another role, turn on **Allow a user that can control the database server** for this connection, under **More rules**. The test still warns. This does not help on the server that has the data of Plotgres: there, these roles are always refused.
 
 **The role that a managed service gives you** often has `CREATEROLE`, so Plotgres refuses it on PostgreSQL 14 and 15. Some providers stop such a role from joining `pg_execute_server_program`, but Plotgres cannot know that. Do not enter that role. Use it to [create one that can only read](#a-read-only-role-for-your-data), and enter the new one.
 
@@ -570,7 +570,7 @@ With email, everyone can ask for a link for a forgotten password at the sign-in.
 
 Every request checks the session, the role and the access level. A request that was already accepted, but whose data arrives late, is checked again before it does anything.
 
-A query or an export that runs is stopped within about a second, on every instance of Plotgres, if the person could not start it any more:
+A query or an export that runs is told to stop within about a second, on every instance of Plotgres, if the person could not start it any more:
 
 - they are deactivated, or their role or access level is too low now
 - the session that started it ended: they signed out, or changed their password in another browser, or signed in again there, or an administrator ended the session or reset the password, or it [reached its limit](#what-plotgres-does)
@@ -593,6 +593,8 @@ If something secret was written into SQL or a description, changing it is not en
 - The names, descriptions and authors of **all dashboards**, and their tabs and the texts that were written on them, except for those in [personal folders](daily-use.md#the-library). The names of all folders of the team too. Do not write anything secret there.
 - For a card whose data they may not see, only that it exists. It shows "No access", without its title.
 - The filters of a dashboard with their labels and defaults, if they act on at least one card that the person may see. Do not make a secret the default of a filter. An editor can also find out that a filter which they cannot see has a certain name, because they get an error when they use the same one.
+
+Editors and administrators also see the names and the email addresses of everybody who has an active account, to choose who gets an [alert](daily-use.md#alerts) or a [report](daily-use.md#reports). Viewers see only their own address there. Without [email](configuration.md#email), nobody sees any, and people whose domain Plotgres may not write to are left out.
 
 With the level View on a connection, a person also sees its name, and its saved questions with their results, and can export them. The SQL stays hidden, but the names of parameters and columns do not.
 

@@ -59,7 +59,10 @@ it("keeps a spreadsheet from running text as a formula, without touching numbers
   expect(rangeToText(all, { top: 0, bottom: 6, left: 0, right: 1 })).toBe(
     "'=1+1\t-5\n'+A1\t1\n'-A1\t1\n'@SUM(A1)\t1\n\"'\t=1\"\t1\n\"'\r=1\"\t1\na=1\t1",
   );
-  expect(rangeToText(all, { top: 0, bottom: 0, left: 0, right: 0 })).toBe("=1+1");
+  // Also one cell alone, because it can go into a spreadsheet too.
+  expect(rangeToText(all, { top: 0, bottom: 0, left: 0, right: 0 })).toBe("'=1+1");
+  expect(rangeToText(all, { top: 0, bottom: 0, left: 1, right: 1 })).toBe("-5");
+  expect(rangeToText(all, { top: 6, bottom: 6, left: 0, right: 0 })).toBe("a=1");
 });
 
 it("keeps earlier snapshots as they were while rows arrive", () => {

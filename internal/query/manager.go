@@ -920,6 +920,10 @@ func (r *run) finish() {
 	if r.settle != nil {
 		usable = r.settle() && usable
 	}
+	if r.conn.pg.IsClosed() {
+		// The server did not answer as it should, so perhaps it still runs the statement.
+		r.manager.end(r.request.Connection, r.conn.backend)
+	}
 }
 
 // abandonLater closes the socket of an execution that does not end after ctx is

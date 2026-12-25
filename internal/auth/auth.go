@@ -103,6 +103,8 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPost, Path: "/api/password-link", Access: server.Public, Handler: http.HandlerFunc(s.choosePassword)},
 		{Method: http.MethodPost, Path: "/api/password-reset", Access: server.Public, Handler: http.HandlerFunc(s.forgotPassword)},
 
+		{Method: http.MethodGet, Path: "/api/people", Access: server.SignedIn, Handler: http.HandlerFunc(s.listPeople)},
+
 		{Method: http.MethodGet, Path: "/api/users", Access: server.Administrator, Handler: http.HandlerFunc(s.listUsers)},
 		{Method: http.MethodPost, Path: "/api/users", Access: server.Administrator, Handler: http.HandlerFunc(s.createUser)},
 		{Method: http.MethodPatch, Path: "/api/users/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.updateUser)},

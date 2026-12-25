@@ -174,6 +174,7 @@ var quietRoutes = map[string]quiet{
 		{"question", "/api/library/favourite", with(ref("question", "ID"), "favourite", true)},
 		{"dashboard", "/api/library/favourite", with(ref("dashboard", "ID"), "favourite", true)},
 	}},
+	"GET /api/people":          {lists: []string{"/api/people"}},
 	"GET /api/library/owners":  {lists: []string{"/api/library/owners"}},
 	"GET /api/library/archive": {lists: []string{"/api/library/archive"}},
 	"GET /api/library/search":  {lists: []string{"/api/library/search?q=zebra", "/api/library/search?q=stripes", "/api/library/search?q=savanna", "/api/library/search?q=owner"}},

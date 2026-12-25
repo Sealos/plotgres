@@ -16,6 +16,10 @@ export const alertsPath = (questionId: string) => `/api/questions/${questionId}/
 interface AlertsDialogProps {
   open: boolean;
   questionId: string;
+  /** What the question is called, which a new alert can be named after. */
+  questionName?: string | undefined;
+  /** Opens the form for a new alert, and closes with it. */
+  isNew?: boolean;
   /** Opens the form of this alert, and closes with it. Without one, the dialog lists those of the question. */
   alert?: Alert | undefined;
   /** The last result, whose columns are there to choose from. */
@@ -35,7 +39,7 @@ function OpenDialog({ onClose, ...props }: Omit<AlertsDialogProps, "open">) {
   const [changed, setChanged] = useState(false);
   const { ask, dialog } = useUnsavedChanges(changed);
   return (
-    <Dialog open wide title={props.alert === undefined ? "Alerts" : "Edit alert"} loses={false} onClose={() => { ask(onClose); }}>
+    <Dialog open wide title={props.isNew === true ? "New alert" : props.alert === undefined ? "Alerts" : "Edit alert"} loses={false} onClose={() => { ask(onClose); }}>
       <Content {...props} onClose={onClose} onChanged={setChanged} ask={ask} />
       {dialog}
     </Dialog>
@@ -48,12 +52,12 @@ interface ContentProps extends Omit<AlertsDialogProps, "open"> {
   ask: (action: () => void) => void;
 }
 
-function Content({ questionId, alert, result, axis, isQuestionChanged = false, onClose, onSaved, onChanged, ask }: ContentProps) {
+function Content({ questionId, questionName, isNew = false, alert, result, axis, isQuestionChanged = false, onClose, onSaved, onChanged, ask }: ContentProps) {
   const alerts = useResource<QuestionAlerts>(alertsPath(questionId));
   const { channels, loading } = useChannels();
-  const [editing, setEditing] = useState<Alert | "new" | undefined>(alert);
+  const [editing, setEditing] = useState<Alert | "new" | undefined>(isNew ? "new" : alert);
   const leave = () => {
-    if (alert === undefined) {
+    if (alert === undefined && !isNew) {
       setEditing(undefined);
     } else {
       onClose();
@@ -61,9 +65,10 @@ function Content({ questionId, alert, result, axis, isQuestionChanged = false, o
   };
   return (
     <ResourceView resource={alerts} loading="Loading the alerts" failed="The alerts could not be loaded">
-      {(data) => editing !== undefined ? loading ? <LoadingState>Loading the channels</LoadingState> : (
+      {(data) => editing === "new" && data.refusal !== null ? <p>{data.refusal}</p> : editing !== undefined ? loading ? <LoadingState>Loading the channels</LoadingState> : (
         <AlertForm
           questionId={questionId}
+          questionName={questionName}
           alert={editing === "new" ? undefined : editing}
           settings={data}
           channels={channels}

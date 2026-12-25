@@ -47,6 +47,30 @@ test.describe("as an editor", () => {
     await expect(settings(page).getByLabel("Vertical title")).toHaveValue("Revenue in euros");
   });
 
+  test("a chart keeps its room in a narrow window, and is suggested again when its columns are gone", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "sql" });
+    const question = await library.question(connection, `select month, category as product, revenue as gone from (${sales}) s`, visualization("line", "month", "revenue"));
+    await page.goto(`/questions/${question.id}`);
+    // The result has other columns than the chart, so it opens as a table.
+    await expect(page.getByRole("grid")).toBeVisible();
+    await page.getByRole("tab", { name: "Chart" }).click();
+    await expect(settings(page)).toBeVisible();
+    await screenshot(page, "chart-suggest-again");
+    await page.setViewportSize({ width: 780, height: 700 });
+    await expect(settings(page)).toBeHidden();
+    await page.getByRole("button", { name: "Suggest a new chart" }).click();
+    const drawing = page.getByRole("img", { name: /^Line chart/ });
+    await expect(drawing).toBeVisible();
+    expect((await drawing.boundingBox())?.width).toBeGreaterThan(300);
+    await screenshot(page, "chart-narrow-window");
+    await page.getByRole("button", { name: "Chart settings" }).click();
+    await expect(settings(page)).toBeVisible();
+    await expect(drawing).toBeHidden();
+    await screenshot(page, "chart-narrow-window-settings");
+    await page.getByRole("button", { name: "Show the chart" }).click();
+    await expect(drawing).toBeVisible();
+  });
+
   test("bars have a line on a second axis and goals", async ({ page, library }) => {
     const connection = await library.connection({ default_access: "sql" });
     const question = await library.question(connection, `select month, sum(revenue) as revenue, round(sum(revenue) / sum(sum(revenue)) over (), 3) as share, 100000 as plan

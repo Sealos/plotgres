@@ -25,7 +25,7 @@ test("the first administrator sets Plotgres up", async ({ page, browserErrors })
   await page.getByLabel("Setup token").fill(process.env.SETUP_TOKEN ?? "");
   await page.getByRole("button", { name: "Create administrator" }).click();
   // Nothing exists yet, so the start page says where to begin.
-  await expect(page.getByRole("heading", { name: "Start with a database" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "First steps" })).toBeVisible();
   await screenshot(page, "first-page");
 
   for (const user of newUsers) {

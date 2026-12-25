@@ -42,7 +42,7 @@ type Filter struct {
 	Tags []string
 	// Own is for what belongs to the user, and Favourite for what they marked.
 	Own, Favourite bool
-	// Search finds what Find does, and what has each word somewhere in its name, its description, its tags, or the
+	// Search finds what FindClose does, and what has each word somewhere in its name, its description, its tags, or the
 	// names of its connection and its folder.
 	Search string
 }
@@ -115,6 +115,20 @@ func (s *Service) Select(ctx context.Context, db access.DB, user server.User, le
 	if err := f.validate(); err != nil {
 		return nil, "", err
 	}
+	found, next, err = s.selectWith(ctx, db, user, levels, f, "", order, after, most)
+	// Whoever asks only for certain items has them already, so there is no reason to read the words of all others.
+	if err != nil || len(found) > 0 || strings.TrimSpace(f.Search) == "" || f.Only != nil {
+		return found, next, err
+	}
+	query, err := s.closeTo(ctx, db, user, levels, f.Search)
+	if err != nil || query == "" {
+		return found, "", err
+	}
+	return s.selectWith(ctx, db, user, levels, f, query, order, after, most)
+}
+
+// selectWith is Select. If query is not empty, it takes the place of the search in the filter, see closeTo.
+func (s *Service) selectWith(ctx context.Context, db access.DB, user server.User, levels access.Levels, f Filter, query string, order Order, after string, most int) (found []Reference, next string, err error) {
 	t, folders, err := readTree(ctx, db)
 	if err != nil {
 		return nil, "", err
@@ -162,11 +176,18 @@ func (s *Service) Select(ctx context.Context, db access.DB, user server.User, le
 	}
 	with, words := "", strings.Fields(f.Search)
 	if len(words) > 0 {
-		with = "WITH " + texts(args.add(f.Search), me, viewed, args.add(levels.Allowing(access.SQL))) + " "
-		conditions = append(conditions, `(
-			NOT EXISTS (SELECT FROM unnest(`+args.add(words)+`::text[]) word
-				WHERE position(lower(word) IN lower(concat_ws(E'\n', i.name, i.description, i.place, array_to_string(i.tags, E'\n'), p.name))) = 0)
-			OR (i.kind, i.id) IN (SELECT t.kind, t.id FROM texts t, asked WHERE t.words @@ asked.query))`)
+		written := args.add(levels.Allowing(access.SQL))
+		const listed = "(i.kind, i.id) IN (SELECT t.kind, t.id FROM texts t, asked WHERE t.words @@ asked.query)"
+		if query != "" {
+			with = "WITH " + texts(args.add(query)+"::text::tsquery", me, viewed, written) + " "
+			conditions = append(conditions, listed)
+		} else {
+			with = "WITH " + texts(queryFor(args.add(f.Search)), me, viewed, written) + " "
+			conditions = append(conditions, `(
+				NOT EXISTS (SELECT FROM unnest(`+args.add(words)+`::text[]) word
+					WHERE position(lower(word) IN lower(concat_ws(E'\n', i.name, i.description, i.place, array_to_string(i.tags, E'\n'), p.name))) = 0)
+				OR `+listed+`)`)
+		}
 	}
 	// The folders have their places in the tree, and what is personal comes after them.
 	place := ""

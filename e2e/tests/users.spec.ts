@@ -58,6 +58,10 @@ test("a user is added, changed, deactivated and gets a new password", async ({ p
   expect(token).toHaveLength(43);
   expect(requested.filter((address) => new URL(address).href.replace(/#.*/, "").includes(token))).toEqual([]);
 
+  const navigation = person.getByRole("navigation", { name: "Main" });
+  await expect(navigation.getByRole("link")).toHaveText(["Dashboards", "Questions", "Library", "Alerts", "Reports"]);
+  await person.context().clearCookies();
+
   // It works once. The page is loaded again, because only the part after the # is the same.
   await person.goto("/status");
   await person.goto(link);
@@ -65,8 +69,7 @@ test("a user is added, changed, deactivated and gets a new password", async ({ p
   await screenshot(person, "link-does-not-work");
   await person.getByRole("link", { name: "Go to the sign-in" }).click();
   await signInOnPage(person, email, password);
-  const navigation = person.getByRole("navigation", { name: "Main" });
-  await expect(navigation.getByRole("link")).toHaveText(["Dashboards", "Questions", "Library", "Alerts", "Reports"]);
+  await expect(navigation).toBeVisible();
 
   // A changed role applies to the next request.
   await page.getByRole("link", { name }).click();
@@ -102,9 +105,12 @@ test("a user is added, changed, deactivated and gets a new password", async ({ p
   await expect(page.getByText("This user has not chosen a password yet.")).toBeVisible();
   expect((await person.request.get("/api/account")).status()).toBe(401);
   expect((await person.request.post("/api/session", { data: { email, password } })).status()).toBe(401);
-  await choosePassword(person, second, "another made-up password");
-  // Someone else is signed in at this browser.
+  // Somebody else is signed in at this browser, who does not lose the session without a question.
   await signIn(person.request, accounts.viewer);
+  await person.goto(second);
+  await person.getByLabel("New password", { exact: true }).fill("another made-up password");
+  await person.getByRole("button", { name: "Save password" }).click();
+  await expect(person.getByRole("heading", { name: "Your password is saved" })).toBeFocused();
   await person.getByRole("button", { name: "Sign in", exact: true }).click();
   await signInOnPage(person, email, "another made-up password");
   await expect(navigation).toBeVisible();

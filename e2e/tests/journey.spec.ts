@@ -82,3 +82,48 @@ test("from a database to a dashboard with live data", async ({ page, browserErro
   await expect(page.getByRole("heading", { name: dashboard })).toBeVisible();
   await expect(page.getByRole("region", { name: question }).getByRole("img", { name: /with 24 points/ })).toBeVisible();
 });
+
+test.describe("signed in", () => {
+  test.use({ role: "administrator" });
+
+  // The whole way of a question with a parameter: written, tried with a value, drawn, saved and put on a dashboard.
+  test("a question with a parameter gets to a dashboard", async ({ page, library }) => {
+    const question = unique("First orders");
+    const dashboard = unique("Orders");
+    const connection = await library.connection();
+    await page.goto(`/questions/new?connection=${connection.id}`);
+    const editor = page.getByRole("textbox", { name: "SQL of New question" });
+    await expect(editor).toBeFocused();
+    await page.keyboard.insertText("select id, customer_id from orders where id <= {{most}} order by id");
+    await page.getByRole("button", { name: "Parameters" }).click();
+    await page.getByLabel("Type").selectOption("Whole number");
+    await page.getByLabel("Default").fill("5");
+    await page.getByRole("button", { name: "Done" }).click();
+    await editor.press("ControlOrMeta+Enter");
+    await expect(page.getByText(/^5 rows in/)).toBeVisible();
+    await page.getByLabel("most").fill("3");
+    await page.getByLabel("most").press("Enter");
+    await expect(page.getByText(/^3 rows in/)).toBeVisible();
+    await page.getByRole("tab", { name: "Chart" }).click();
+    await expect(page.getByRole("img", { name: /with 3 points/ })).toBeVisible();
+
+    await page.keyboard.press("ControlOrMeta+s");
+    await page.getByRole("textbox", { name: "Name" }).fill(question);
+    await page.getByRole("button", { name: "Save question" }).click();
+    await expect(page).toHaveURL(/\/questions\/[\da-f-]{36}/);
+
+    await page.getByRole("button", { name: "Create" }).click();
+    await page.getByRole("menuitem", { name: "Dashboard" }).click();
+    await page.getByRole("textbox", { name: "Name" }).fill(dashboard);
+    await page.getByRole("button", { name: "Create dashboard" }).click();
+    await page.getByRole("button", { name: "Add question" }).click();
+    await page.getByLabel("Search questions").fill(question);
+    await page.getByRole("dialog").getByRole("checkbox", { name: question }).check();
+    await page.getByRole("button", { name: "Add 1 question" }).click();
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("button", { name: "Refresh" })).toBeVisible();
+    await page.reload();
+    // Nobody gave a value here, so it is the default.
+    await expect(page.getByRole("region", { name: question }).getByRole("img", { name: /with 5 points/ })).toBeVisible();
+  });
+});

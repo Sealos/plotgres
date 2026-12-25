@@ -3,7 +3,6 @@ package runs
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -331,7 +330,7 @@ func failedJob(f *failure, err error) error {
 	case f.Code == "query_canceled", isCanceledByPerson(err):
 		return &results.RunError{Message: "Someone cancelled the query.", Canceled: true}
 	case f.Code == "sql_error":
-		message = fmt.Sprintf("The query failed with the error %s. Open the question and run it to see why.", f.SQLState)
+		message = "The query failed. Someone who can edit the question can run it to see why."
 	case f.status >= http.StatusInternalServerError:
 		return err // Only the log says more.
 	}

@@ -38,6 +38,29 @@ export function toFields(filters: readonly Filter[], cards: readonly Mapped[]): 
   });
 }
 
+/** So many names fit below a field. */
+const mostNamed = 4;
+
+/** The names of cards, a few of them if there are many. */
+export const namesOfCards = (names: readonly string[]): string =>
+  names.length > mostNamed + 1 ? `${names.slice(0, mostNamed).join(", ")} and ${String(names.length - mostNamed)} others` : names.join(", ");
+
+/**
+ * Which of the cards on the screen each filter changes, by its name. Nothing if every filter changes every card that has a question,
+ * because then nobody has to know. What a person cannot see is not named.
+ */
+export function describeReach(filters: readonly Filter[], cards: readonly (Mapped & Parameters<typeof nameOf>[0])[]): Readonly<Record<string, string>> {
+  const asked = cards.filter(({ status, question }) => status === "ready" && question !== undefined);
+  const reached = filters.map(({ name }) => ({
+    name,
+    changed: asked.filter(({ question, mappings = [] }) => mappings.some((mapping) => mapping.filter === name && parameterOf(mapping, question, filters) !== undefined)),
+  }));
+  return reached.every(({ changed }) => changed.length === asked.length) ? {} : Object.fromEntries(reached.map(({ name, changed }) => [
+    name,
+    changed.length === asked.length ? "Changes every card" : changed.length === 0 ? "Changes nothing on this tab" : `Changes ${namesOfCards(changed.map(nameOf))}`,
+  ]));
+}
+
 type Addressed = Pick<Filter, "name" | "multiple">;
 
 /** The values in an address. Several values of one filter are there one after the other: ?country=IT&country=DE. */

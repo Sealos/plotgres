@@ -9,7 +9,7 @@ import { columnsLine, lastLine, ndjson, sourceLine, testQuestion } from "../test
 import { writeList } from "../sql/several";
 import { type Handler, serve } from "../test/server";
 import { rebase, rebaseFilters, sharedName, toDashboardInput, toEdited } from "./cards";
-import { addressOfQuestion, givenTo, listFrom, outdatedCards, putFilter, removeFilter, suggestFilter, targetsOn, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
+import { addressOfQuestion, describeReach, givenTo, listFrom, outdatedCards, putFilter, removeFilter, suggestFilter, targetsOn, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
 
 const parameter = (name: string, changes: Partial<Parameter> = {}): Parameter => ({ name, label: "", type: "text", default_value: null, required: false, ...changes });
 const filter = (name: string, changes: Partial<DashboardFilter> = {}): DashboardFilter => ({ id: `f-${name}`, name, label: "", type: "text", default_value: null, locked: false, ...changes });
@@ -31,6 +31,15 @@ describe("filters", () => {
       { name: "city", label: "City", type: "text", defaultValue: null, required: false },
       { name: "since", label: "", type: "date", defaultValue: null, required: true },
     ]);
+  });
+
+  it("say which cards they change, unless that is all of them, and name nothing hidden", () => {
+    const hidden: Card = { x: 0, y: 8, width: 6, height: 4, id: "h", kind: "question", status: "no_access" };
+    expect(describeReach(filters, [orders, places, hidden])).toEqual({ city: "Changes Orders", since: "Changes Orders" });
+    expect(describeReach(filters, [orders, hidden])).toEqual({});
+    expect(describeReach(filters, [places])).toEqual({ city: "Changes nothing on this tab", since: "Changes nothing on this tab" });
+    const many = ["A", "B", "C", "D", "E", "F"].map((name) => card(name, 0, [parameter("city")], [{ parameter: "city", filter: "city" }]));
+    expect(describeReach([filter("city")], [...many, places])).toEqual({ city: "Changes A, B, C, D and 2 others" });
   });
 
   it("have their values in the address, which keeps everything else", () => {
@@ -318,7 +327,7 @@ describe("the filters of an open dashboard", () => {
     expect(await screen.findByText("Another filter has this name.")).toBeDefined();
     fireEvent.input(screen.getByLabelText(/^Name in the address/), { target: { value: "town" } });
     press("Apply");
-    expect(within(screen.getByRole("listitem", { name: "City" })).getByText(/2 parameters/)).toBeDefined();
+    expect(within(screen.getByRole("listitem", { name: "City" })).getByText(/^Changes /)).toBeDefined();
     press("Done");
     press("Save");
     await waitFor(() => { expect(router.state.location.pathname).toBe("/dashboards/d1"); });

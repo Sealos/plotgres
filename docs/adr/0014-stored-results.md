@@ -43,7 +43,7 @@ A heavy query on a dashboard runs for each person who opens it. A schedule can r
 - Whoever saves a schedule becomes its owner. So nobody decides when something runs with the access of someone else.
 - An interval has at least 5 minutes. One person can have 50 scheduled questions.
 - A run that fails because of the query is not tried again before its next time, and neither is one that takes too long. The database would have to do the same work again. Lost connections, conflicts and a busy connection are tried again.
-- The earlier result stays after a failure, and is marked as old once the next one should be there. The owner, administrators and those who may edit the question also see the reason. It has no text of PostgreSQL, only its error code.
+- The earlier result stays after a failure, and is marked as old once the next one should be there. The owner, administrators and those who may edit the question also see the reason. It has neither a text of PostgreSQL nor its error code, which administrators find in the history of queries.
 - A run waits behind people for its place, and at most 10 seconds, also if queries of its owner have all places. It gives its place back before it reads the schema again.
 - Only a query that ended well replaces the result. One that was cancelled, whose reader left or whose access ended does not, even if some rows were stored already.
 - An administrator can pause a schedule. Saving it again does not start it. An editor can remove it and make a new one, so pausing is for a schedule and not against a person. To forbid schedules, an administrator turns off storing for the connection.

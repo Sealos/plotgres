@@ -72,6 +72,8 @@ type Summary struct {
 	UpdatedWithToken bool `json:"updated_with_token"`
 	// Favourite is whether the user who asks marked it.
 	Favourite bool `json:"favourite"`
+	// HasQuestions is whether a card shows a question, for the first steps of a new installation.
+	HasQuestions bool `json:"has_questions"`
 }
 
 type body struct {
@@ -90,7 +92,8 @@ type body struct {
 // who asks. What is in the archive is never there.
 func selectSummaries(ctx context.Context, db access.DB, condition string, args ...any) ([]Summary, error) {
 	rows, _ := db.Query(ctx, `
-		SELECT d.id, d.name, d.description, d.refresh_seconds, d.version, u.id, u.name, `+library.FolderOf("d")+`, o.id, o.name, `+library.TagsOf(library.Dashboard, "d.id")+`, d.created_at, d.updated_at, e.id, e.name, d.updated_with_token, `+library.FavouriteOf(library.Dashboard, "d.id", "$1")+`
+		SELECT d.id, d.name, d.description, d.refresh_seconds, d.version, u.id, u.name, `+library.FolderOf("d")+`, o.id, o.name, `+library.TagsOf(library.Dashboard, "d.id")+`, d.created_at, d.updated_at, e.id, e.name, d.updated_with_token, `+library.FavouriteOf(library.Dashboard, "d.id", "$1")+`,
+			EXISTS (SELECT FROM plotgres.cards c WHERE c.dashboard_id = d.id AND c.question_id IS NOT NULL)
 		FROM plotgres.dashboards d JOIN plotgres.users u ON u.id = d.created_by
 		JOIN plotgres.users o ON o.id = `+library.OwnerOf("d")+`
 		LEFT JOIN plotgres.users e ON e.id = `+library.EditorOf("d")+`
@@ -98,7 +101,7 @@ func selectSummaries(ctx context.Context, db access.DB, condition string, args .
 		ORDER BY lower(d.name), d.id`, args...)
 	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (d Summary, err error) {
 		var editorID, editorName *string
-		err = row.Scan(&d.ID, &d.Name, &d.Description, &d.RefreshSeconds, &d.Version, &d.CreatedBy.ID, &d.CreatedBy.Name, &d.FolderID, &d.Owner.ID, &d.Owner.Name, &d.Tags, &d.CreatedAt, &d.UpdatedAt, &editorID, &editorName, &d.UpdatedWithToken, &d.Favourite)
+		err = row.Scan(&d.ID, &d.Name, &d.Description, &d.RefreshSeconds, &d.Version, &d.CreatedBy.ID, &d.CreatedBy.Name, &d.FolderID, &d.Owner.ID, &d.Owner.Name, &d.Tags, &d.CreatedAt, &d.UpdatedAt, &editorID, &editorName, &d.UpdatedWithToken, &d.Favourite, &d.HasQuestions)
 		d.UpdatedBy = questions.NamedOrNil(editorID, editorName)
 		return d, err
 	})
@@ -363,7 +366,7 @@ func put(ctx context.Context, tx pgx.Tx, isNew bool, in input, write writeRow) (
 	if err != nil {
 		return body{}, nil, err
 	}
-	ids, err = writeCards(ctx, tx, user, id, in.Cards, tabs)
+	ids, err = writeCards(ctx, tx, user, id, old.cards, in.Cards, tabs)
 	if err != nil {
 		return body{}, nil, err
 	}

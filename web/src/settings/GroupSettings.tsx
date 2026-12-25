@@ -25,8 +25,8 @@ export function GroupSettings() {
             <p>What each group gives is in the <Link to="/users/groups">list of groups</Link>, with those that you make here. No sign-in ends what those give.</p>
             {answer.providers.length === 0 && answer.groups.length === 0 ? (
               <p>
-                No groups are read. For that, whoever runs Plotgres sets <code>PLOTGRES_OIDC_GROUPS_CLAIM</code>, <code>PLOTGRES_MICROSOFT_GROUPS_CLAIM</code> or{" "}
-                <code>PLOTGRES_SAML_GROUPS_ATTRIBUTE</code>. Google does not say in which groups people are.
+                No groups are read. For that, whoever runs Plotgres says where the provider names them: <code>PLOTGRES_MICROSOFT_GROUPS_CLAIM</code> for Microsoft, <code>PLOTGRES_SAML_GROUPS_ATTRIBUTE</code> for
+                SAML, and <code>PLOTGRES_OIDC_GROUPS_CLAIM</code> for any other. Google does not say in which groups people are.
               </p>
             ) : (
               <>

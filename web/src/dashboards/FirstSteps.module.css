@@ -1,0 +1,66 @@
+.steps {
+  max-width: 40rem;
+  margin-block: var(--space-2) var(--space-5);
+  padding: var(--space-4);
+  border-radius: var(--radius-panel);
+  background: var(--color-sunken);
+}
+
+.steps > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.steps ol {
+  display: grid;
+  gap: var(--space-4);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.steps h3 {
+  font-size: var(--text-body);
+  line-height: 1.5rem;
+}
+
+.steps p {
+  color: var(--color-text-muted);
+}
+
+.mark {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--color-control);
+  font-size: var(--text-label);
+  font-weight: 600;
+}
+
+.steps [aria-current] > .mark {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.done h3 {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+.done > .mark {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.action {
+  margin-top: var(--space-2);
+}

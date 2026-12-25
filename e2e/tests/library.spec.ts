@@ -124,15 +124,22 @@ test.describe("as an editor", () => {
     await page.getByRole("menuitem", { name: "Discard changes" }).click();
     await page.getByRole("button", { name: "More for this question" }).click();
     await page.getByRole("menuitem", { name: "Delete" }).click();
+    await expect(page.getByRole("alertdialog").getByText(`Dashboard: ${dashboard.name}`)).toBeVisible();
+    await screenshot(page, "delete-names-dependents");
     await page.getByRole("button", { name: "Delete question" }).click();
     await expect(page).toHaveURL(/\/questions$/);
+    await screenshot(page, "delete-undo");
+    await page.getByRole("button", { name: "Undo" }).click();
+    await page.getByRole("button", { name: "Open", exact: true }).click();
+    await expect(page.getByRole("textbox", { name: /^SQL of/ })).toBeVisible();
+    await library.send("DELETE", `/api/questions/${question.id}`);
 
     await page.goto(`/dashboards/${dashboard.id}`);
     await expect(page.getByRole("region", { name: "Question in the archive" })).toBeVisible();
     await page.goto(`/library?view=archive&search=${encodeURIComponent(question.name)}`);
     await page.getByRole("checkbox", { name: `Choose ${question.name}` }).check();
     await screenshot(page, "library-archive");
-    await page.getByRole("button", { name: "Restore" }).click();
+    await page.getByRole("button", { name: `Restore ${question.name}` }).click();
     await expect(page.getByText("Nothing found")).toBeVisible();
     await page.goto(`/dashboards/${dashboard.id}`);
     await expect(page.getByRole("region", { name: "Seven" }).getByText("7", { exact: true })).toBeVisible();
@@ -140,10 +147,13 @@ test.describe("as an editor", () => {
 
   test("a question is found by its SQL, and marked as a favourite", async ({ page, library }) => {
     const connection = await library.connection({ default_access: "sql" });
-    const comment = unique("needle").replaceAll(/[^a-z0-9]/g, "");
+    const comment = unique("needle").replaceAll(/[^a-z0-9]/g, "").replaceAll(/[0-9]/g, (digit) => "ghijklmnop".charAt(Number(digit)));
     const question = await library.question(connection, `select 7 as seven -- ${comment}`);
     await page.goto("/library");
     await page.getByRole("searchbox").fill(comment);
+    await expect(page.getByRole("link", { name: question.name })).toBeVisible();
+    // Two letters are swapped.
+    await page.getByRole("searchbox").fill(`${comment.slice(0, 2)}${comment.charAt(3)}${comment.charAt(2)}${comment.slice(4)}`);
     await expect(page.getByRole("link", { name: question.name })).toBeVisible();
     await page.getByRole("button", { name: `Actions for ${question.name}` }).click();
     await page.getByRole("menuitem", { name: "Add to favourites" }).click();

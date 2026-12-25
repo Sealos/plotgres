@@ -12,6 +12,7 @@ import { CopyField } from "../sharing/CopyField";
 import sharingStyles from "../sharing/sharing.module.css";
 import { type CreatedEmbedKey, type EmbedKey, embedKeysPath, type EmbeddingSettings as Settings, embeddingPath } from "../sharing/types";
 import { Badge, Button, Checkbox, ConfirmDialog, Dialog, EmptyState, Form, type FormErrors, FormFields, ListTable, requireFields, textOf, TextField, useToast } from "../ui";
+import { explained } from "./byServer";
 import styles from "./settings.module.css";
 
 /** Whether other sites can show dashboards with signed tokens, the keys with which they sign, and which dashboards those are. */
@@ -81,7 +82,7 @@ function Switch({ settings, onChange }: { settings: Settings; onChange: (setting
           label="Allow other sites to show dashboards with signed tokens"
           defaultChecked={settings.enabled}
           disabled={isFixed}
-          hint={isFixed ? <>Set by <code>PLOTGRES_SIGNED_EMBEDDING</code> of the server, so it cannot be changed here.</> : "Without it, all of them stop at once. They work again when you allow it again."}
+          hint={explained("Without it, all of them stop at once. They work again when you allow it again.", isFixed && "PLOTGRES_SIGNED_EMBEDDING")}
         />
       </FormFields>
       <p>

@@ -11,9 +11,12 @@ export interface ItemReference {
   id: string;
 }
 
-/** Something that was chosen in a list. */
-export interface Chosen extends ItemReference {
+export interface NamedReference extends ItemReference {
   name: string;
+}
+
+/** Something that was chosen in a list. */
+export interface Chosen extends NamedReference {
   owner: Named;
   /** Where it is. Absent in a list of what is private to others. */
   folder_id?: string;
@@ -36,7 +39,7 @@ export function kindOf(items: readonly ItemReference[]): string {
 }
 
 /** The name of one item, or how many there are. */
-export const nameOf = (items: readonly Chosen[]) => (items.length === 1 ? (items[0]?.name ?? "") : `${String(items.length)} ${kindOf(items)}`);
+export const nameOf = (items: readonly NamedReference[]) => (items.length === 1 ? (items[0]?.name ?? "") : `${String(items.length)} ${kindOf(items)}`);
 
 /** What a drag from the library has. Links have an address of their own, which is enough for one item. */
 const dragType = "application/x-plotgres-items";

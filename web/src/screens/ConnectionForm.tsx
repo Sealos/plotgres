@@ -16,6 +16,9 @@ import {
   textOf,
 } from "../ui";
 import type { AccessLevel, FirstWeekday, TlsMode } from "../api/types";
+import { TimeZoneField } from "../schedules/TimeZoneField";
+import { AddressFields } from "./AddressFields";
+import { type DatabaseAddress, looksLikeAddress } from "./address";
 import {
   type ConnectionTest,
   type ConnectionValues,
@@ -23,6 +26,7 @@ import {
   needsClientKey,
   needsPasswordAgain,
   needsSshKey,
+  newConnection,
   withoutTunnel,
 } from "./connection";
 import { IdentityFields, type PrepareIdentity } from "./IdentityFields";
@@ -133,13 +137,17 @@ function findProblems(form: FormData, initial: ConnectionValues, editing: Connec
     host: "Enter the host name or IP address of the server.",
     database: "Enter the name of the database.",
     username: "Enter the database user.",
-    timeZone: "Enter a time zone, for example UTC or Europe/Rome.",
   });
   const values = readValues(form, initial, editing === undefined);
   for (const [name, { min, max }] of Object.entries(numbers)) {
     const value = values[name as NumberField];
     if (!Number.isInteger(value) || value < min || value > max) {
       problems[name] = `Enter a whole number from ${min.toLocaleString("en")} to ${max.toLocaleString("en")}.`;
+    }
+  }
+  for (const field of ["name", "host", "database", "username"] as const) {
+    if (looksLikeAddress(values[field])) {
+      problems[field] = "This looks like a whole address, which can have a password. Paste it here to fill in all fields.";
     }
   }
   if (problems.host === undefined && /[/:@\s]/.test(values.host) && !ipv6.test(values.host)) {
@@ -216,11 +224,13 @@ export function ConnectionForm({
   errors,
 }: ConnectionFormProps) {
   const [tlsMode, setTlsMode] = useState(initial.tlsMode);
+  const [timeZone, setTimeZone] = useState(initial.timeZone);
   const [changedSinceTest, setChangedSinceTest] = useState(false);
   const passwordStored = editing === "with-password";
   const [removesPassword, setRemovesPassword] = useState(false);
   const testing = test?.state === "running";
   const outcome = useRef<HTMLDivElement>(null);
+  const fields = useRef<HTMLDivElement>(null);
 
   // It appears at the end of a long form, where it could go unnoticed.
   useEffect(() => {
@@ -228,6 +238,29 @@ export function ConnectionForm({
       outcome.current?.scrollIntoView({ block: "nearest" });
     }
   }, [test]);
+
+  /** Fills in what an address says. The fields keep their own values, so they get it as if it was typed. */
+  function fillIn({ host, port, database, username, password, tlsMode: mode }: DatabaseAddress) {
+    const fill = (name: keyof ConnectionValues, value: string) => {
+      const input = fields.current?.querySelector<HTMLInputElement>(`input[name="${name}"]`);
+      if (input != null) {
+        input.value = value;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    };
+    fill("host", host);
+    fill("port", String(port));
+    fill("database", database);
+    fill("username", username);
+    // Also if there is none: one that was typed for another server must not go to this one.
+    fill("password", password);
+    if (fields.current?.querySelector<HTMLInputElement>('input[name="name"]')?.value.trim() === "") {
+      fill("name", database);
+    }
+    if (mode !== undefined) {
+      setTlsMode(mode);
+    }
+  }
 
   const numberField = (name: NumberField) => (
     <TextField
@@ -241,6 +274,7 @@ export function ConnectionForm({
 
   return (
     <div
+      ref={fields}
       onInput={() => {
         setChangedSinceTest(true);
       }}
@@ -262,38 +296,34 @@ export function ConnectionForm({
       >
         <FormFields saving={saving}>
           <Section title="Database" description="Use a role that can only read. Plotgres never needs to write.">
-            <TextField name="name" label="Name" autoComplete="off" defaultValue={initial.name} hint="Shown to everyone who can use the connection." />
-            <div className={styles.host}>
-              <TextField name="host" label="Host" code autoComplete="off" autoCapitalize="none" spellCheck={false} defaultValue={initial.host} />
-              {numberField("port")}
-            </div>
-            <TextField name="database" label="Database" code autoComplete="off" autoCapitalize="none" spellCheck={false} defaultValue={initial.database} />
-            <TextField name="username" label="User" code autoComplete="off" autoCapitalize="none" spellCheck={false} defaultValue={initial.username} />
-            <PasswordField
-              name="password"
-              label="Password"
-              autoComplete="new-password"
-              disabled={removesPassword}
-              {...(passwordStored ? { hint: "Leave it empty to keep the current one." } : { optional: true })}
-            />
-            {passwordStored && (
-              <Checkbox
-                name="removePassword"
-                label="Remove the stored password"
-                checked={removesPassword}
-                onChange={(event) => { setRemovesPassword(event.target.checked); }}
-                hint="For a database that lets this user in without one."
+            <AddressFields offered={editing === undefined} onRead={fillIn}>
+              <TextField name="name" label="Name" autoComplete="off" defaultValue={initial.name} hint="Shown to everyone who can use the connection." />
+              <div className={styles.host}>
+                <TextField name="host" label="Host" code autoComplete="off" autoCapitalize="none" spellCheck={false} defaultValue={initial.host} />
+                {numberField("port")}
+              </div>
+              <TextField name="database" label="Database" code autoComplete="off" autoCapitalize="none" spellCheck={false} defaultValue={initial.database} />
+              <TextField name="username" label="User" code autoComplete="off" autoCapitalize="none" spellCheck={false} defaultValue={initial.username} />
+              <PasswordField
+                name="password"
+                label="Password"
+                autoComplete="new-password"
+                disabled={removesPassword}
+                {...(passwordStored ? { hint: "Leave it empty to keep the current one." } : { optional: true })}
               />
-            )}
-            <Checkbox
-              name="allowServerPrograms"
-              label="Allow a user that can control the database server"
-              defaultChecked={initial.allowServerPrograms}
-              hint="Otherwise Plotgres refuses superusers, and users that can run programs or write files on that server. Everyone who may write SQL here could do the same."
-            />
-            <Fold title="SSH tunnel" open={initial.sshHost !== ""}>
-              <TunnelFields initial={initial} fingerprint={hostKeyFingerprint} readHostKey={readHostKey} />
-            </Fold>
+              {passwordStored && (
+                <Checkbox
+                  name="removePassword"
+                  label="Remove the stored password"
+                  checked={removesPassword}
+                  onChange={(event) => { setRemovesPassword(event.target.checked); }}
+                  hint="For a database that lets this user in without one."
+                />
+              )}
+              <Fold title="SSH tunnel" open={initial.sshHost !== ""}>
+                <TunnelFields initial={initial} fingerprint={hostKeyFingerprint} readHostKey={readHostKey} />
+              </Fold>
+            </AddressFields>
           </Section>
 
           <Section title="Encryption" description="How Plotgres and the database protect what they send each other.">
@@ -358,40 +388,39 @@ export function ConnectionForm({
               defaultValue={initial.defaultAccess}
               hint="For users without a grant of their own. Viewers never get more than View."
             />
-            <IdentityFields initial={initial} onPrepare={onPrepareIdentity} />
-            <Checkbox
-              name="forbidStoredResults"
-              label="Do not store results"
-              defaultChecked={initial.forbidStoredResults}
-              hint="Questions on this connection cannot be scheduled then. Results that are stored now are deleted."
-            />
-            <Checkbox
-              name="forbidPublicLinks"
-              label="Never show it in public links and other sites"
-              defaultChecked={initial.forbidPublicLinks}
-              hint="Cards of this connection are left out for people without an account, also in links that exist."
-            />
-            <Checkbox
-              name="forbidValueSuggestions"
-              label="Do not suggest values of the data"
-              defaultChecked={initial.forbidValueSuggestions}
-              hint="People who may write SQL here otherwise see the values of columns that have only a few, such as countries, while they write. Values that the schema fixes are suggested anyway."
-            />
+            <Fold title="More rules" open={hasRules(initial)}>
+              <IdentityFields initial={initial} onPrepare={onPrepareIdentity} />
+              <Checkbox
+                name="forbidStoredResults"
+                label="Do not store results"
+                defaultChecked={initial.forbidStoredResults}
+                hint="Questions on this connection cannot be scheduled then. Results that are stored now are deleted."
+              />
+              <Checkbox
+                name="forbidPublicLinks"
+                label="Never show it in public links and other sites"
+                defaultChecked={initial.forbidPublicLinks}
+                hint="Cards of this connection are left out for people without an account, also in links that exist."
+              />
+              <Checkbox
+                name="forbidValueSuggestions"
+                label="Do not suggest values of the data"
+                defaultChecked={initial.forbidValueSuggestions}
+                hint="People who may write SQL here otherwise see the values of columns that have only a few, such as countries, while they write. Values that the schema fixes are suggested anyway."
+              />
+              <Checkbox
+                name="allowServerPrograms"
+                label="Allow a user that can control the database server"
+                defaultChecked={initial.allowServerPrograms}
+                hint="Otherwise Plotgres refuses superusers, and users that can run programs or write files on that server. Everyone who may write SQL here could do the same."
+              />
+            </Fold>
           </Section>
 
-          <Section title="Limits" description="They protect the database from heavy queries.">
-            <div className={styles.pair}>
-              {numberField("statementTimeoutSeconds")}
-              {numberField("maxConnections")}
-              {numberField("rowLimit")}
-              {numberField("byteLimitMegabytes")}
-            </div>
-            <TextField
-              name="timeZone"
-              label="Time zone"
-              autoComplete="off"
-              spellCheck={false}
-              defaultValue={initial.timeZone}
+          <Section title="Time and limits" description="How dates are read, and how much one query may do.">
+            <TimeZoneField
+              value={timeZone}
+              onChange={setTimeZone}
               hint="Used to show times, to group them by day, and for periods such as “today”."
             />
             <Select
@@ -401,6 +430,15 @@ export function ConnectionForm({
               options={[{ value: "monday", label: "Monday" }, { value: "sunday", label: "Sunday" }, { value: "saturday", label: "Saturday" }]}
               hint="For periods such as “this week”."
             />
+            <Fold title="Limits" open={hasLimits(initial)}>
+              <p>They protect the database from heavy queries.</p>
+              <div className={styles.pair}>
+                {numberField("statementTimeoutSeconds")}
+                {numberField("maxConnections")}
+                {numberField("rowLimit")}
+                {numberField("byteLimitMegabytes")}
+              </div>
+            </Fold>
           </Section>
         </FormFields>
 
@@ -422,6 +460,12 @@ export function ConnectionForm({
     </div>
   );
 }
+
+const differs = (names: readonly (keyof ConnectionValues)[]) => (values: ConnectionValues) => names.some((name) => values[name] !== newConnection[name]);
+
+/** Whether something is set that a new connection does not have, so that it is not hidden. */
+const hasRules = differs(["exposeUserIdentity", "forbidStoredResults", "forbidPublicLinks", "forbidValueSuggestions", "allowServerPrograms"]);
+const hasLimits = differs(["statementTimeoutSeconds", "maxConnections", "rowLimit", "byteLimitMegabytes"]);
 
 /** What few connections need. The form opens it if something in it is wrong. */
 function Fold({ title, open, state, children }: { title: string; open: boolean; state?: ReactNode; children: ReactNode }) {
