@@ -2549,7 +2549,7 @@
             "type": "boolean"
           },
           "type": {
-            "description": "kpi is one large number, from the first row. cohort is for a definition with a cohort: its only series is percent or people.",
+            "description": "kpi is one large number, from the first row. cohort is for a definition with a cohort: its only series is percent or people. funnel says how many are left after each step, in the order of the rows.",
             "enum": [
               "table",
               "line",
@@ -2560,12 +2560,13 @@
               "kpi",
               "pivot",
               "map",
-              "cohort"
+              "cohort",
+              "funnel"
             ],
             "type": "string"
           },
           "x_column": {
-            "description": "The column of the horizontal axis, of the names of a pie, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table, kpi and cohort needs one, and a map can have a latitude and a longitude instead.",
+            "description": "The column of the horizontal axis, of the names of a pie, of the steps of a funnel, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table, kpi and cohort needs one, and a map can have a latitude and a longitude instead.",
             "type": "string"
           },
           "x_title": {

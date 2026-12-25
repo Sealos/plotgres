@@ -8,5 +8,6 @@
   {"type": "kpi", "places": false, "located": false, "groups": false, "compares": true, "axes": false, "stacks": false, "in_order": false, "lines": false, "second_axis": false, "shades": false, "series": 1},
   {"type": "pivot", "places": true, "located": false, "groups": true, "compares": false, "axes": false, "stacks": false, "in_order": true, "lines": false, "second_axis": false, "shades": true, "series": 0},
   {"type": "map", "places": true, "located": true, "groups": true, "compares": false, "axes": false, "stacks": false, "in_order": false, "lines": false, "second_axis": false, "shades": false, "series": 0},
-  {"type": "cohort", "places": false, "located": false, "groups": false, "compares": false, "axes": false, "stacks": false, "in_order": false, "lines": false, "second_axis": false, "shades": false, "series": 1, "reads": ["cohort", "people_in_cohort", "periods_later", "people", "percent", "is_over"]}
+  {"type": "cohort", "places": false, "located": false, "groups": false, "compares": false, "axes": false, "stacks": false, "in_order": false, "lines": false, "second_axis": false, "shades": false, "series": 1, "reads": ["cohort", "people_in_cohort", "periods_later", "people", "percent", "is_over"]},
+  {"type": "funnel", "places": true, "located": false, "groups": false, "compares": false, "axes": false, "stacks": false, "in_order": false, "lines": false, "second_axis": false, "shades": false, "series": 1}
 ]

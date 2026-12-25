@@ -9,11 +9,12 @@ import { areLying, Bars } from "./Bars";
 import styles from "./Chart.module.css";
 import type { ColorSlot } from "./colors";
 import { canShowEvents, type ChartEvent, EventsContext, missingEvents } from "./events";
+import { Funnel } from "./Funnel";
 import { kindOf } from "./kinds";
 import { MapMemoryContext } from "./mapMemory";
 import { Kpi } from "./Kpi";
 import type { MapColor } from "./mapModel";
-import { type ChartSpec, type Drawing, goingOnNote, isBlank, averagedNote, averagedSeries, latestOf, outsideNotes, percentage, prepareChart, type SeriesChart } from "./model";
+import { type ChartSpec, type Drawing, goingOnNote, isBlank, isDrawing, averagedNote, averagedSeries, latestOf, outsideNotes, percentage, prepareChart, type SeriesChart } from "./model";
 import { leavesOutNames } from "./names";
 import { PaperContext, waitingMark } from "./paper";
 import { PaperTable } from "./PaperTable";
@@ -87,7 +88,7 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
   const prepared = useMemo(() => prepareChart(result, spec, colors), [result, spec, colors]);
   const chart = prepared.state === "ready" ? prepared.chart : undefined;
   /** What is on the canvas now. */
-  const drawing: Drawing | undefined = asTable || chart?.type === "kpi" || chart?.type === "pivot" || chart?.type === "map" ? undefined : chart;
+  const drawing: Drawing | undefined = !asTable && isDrawing(chart) ? chart : undefined;
   const pageEvents = use(EventsContext);
   const showsEvents = spec.events !== false && canShowEvents(drawing);
   const askForEvents = showsEvents ? pageEvents?.ask : undefined;
@@ -155,10 +156,12 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
     content = <Pivot chart={prepared.chart} label={label} />;
   } else if (prepared.chart.type === "map") {
     content = <MapCanvas chart={prepared.chart} hidden={hidden} label={label} />;
+  } else if (prepared.chart.type === "funnel") {
+    content = <Funnel chart={prepared.chart} />;
   } else if (lying !== undefined) {
     content = <Bars chart={lying} width={size?.width ?? 0} />;
-  } else if (size !== undefined) {
-    content = <ChartCanvas chart={prepared.chart} hidden={hidden} averaged={averaged} events={showsEvents ? (pageEvents?.events ?? noEvents) : noEvents} />;
+  } else if (size !== undefined && drawing !== undefined) {
+    content = <ChartCanvas chart={drawing} hidden={hidden} averaged={averaged} events={showsEvents ? (pageEvents?.events ?? noEvents) : noEvents} />;
   }
 
   const visible = entries.filter(({ key }) => !hidden.has(key)).length;

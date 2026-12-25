@@ -301,7 +301,8 @@ A table has `some_columns` if the role may not read all of it. A foreign table h
 
 The `visualization` of a question names columns of its result. Whether the result has them is only known after a run. What is left out is off, empty or the first of its choices.
 
-- `type` is `table`, `line`, `area`, `bar`, `pie`, `scatter`, `kpi`, `pivot`, `map` or `cohort`. A table has no axis and no series. Every other type but `map` needs `series`, a list of `{"column", "label", "color", "as_line", "right_axis"}`, and all but `kpi`, `map` and `cohort` need `x_column`.
+- `type` is `table`, `line`, `area`, `bar`, `pie`, `scatter`, `kpi`, `pivot`, `map`, `cohort` or `funnel`. A table has no axis and no series. Every other type but `map` needs `series`, a list of `{"column", "label", "color", "as_line", "right_axis"}`, and all but `kpi`, `map` and `cohort` need `x_column`.
+- A `funnel` has its steps in `x_column`, in the order of the rows, and one series.
 - A `cohort` draws a result with the columns `cohort`, `people_in_cohort`, `periods_later`, `people`, `percent` and `is_over`, and names none of them. Its only series is `percent` or `people`. A definition with a `cohort` can also be a `table`, a `line`, `area`, `bar` or `scatter` with `periods_later` as `x_column` and `cohort` as `group_column`, or a `pivot` of these two. It cannot have `stacked` or `show_totals`, and every other type is 422 `invalid_visualization`.
 - A `map` has its places in `x_column`, or in `latitude_column` and `longitude_column`. `size_column` is for it too. Its `group_column` has the colours, and its `series` what is shown of a place.
 - `group_column` splits the values. `combine` says what becomes of several rows for one place: `none`, `sum`, `average`, `min` or `max`.

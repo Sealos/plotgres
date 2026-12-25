@@ -2,6 +2,7 @@ import { type CSSProperties, type ReactNode, type Ref, useMemo, useState } from 
 
 import type { TableColumn } from "../api/types";
 import { type ChartEvents, EventsContext } from "../charts/events";
+import { mostSteps } from "../charts/funnelModel";
 import { MapMemoryContext } from "../charts/mapMemory";
 import type { ChartSpec } from "../charts/model";
 import { type Paper, PaperContext, paperLine } from "../charts/paper";
@@ -80,7 +81,7 @@ function widthOfPivot(result: ResultSet, { type, group, series }: ChartSpec): nu
   return type === "cohort" ? 190 + found.size * 46 : 120 + Math.max(found.size, 1) * series.length * 72;
 }
 
-type Shape = "text" | "kpi" | "figures" | "chart" | "table" | "pivot";
+type Shape = "text" | "kpi" | "figures" | "chart" | "table" | "pivot" | "funnel";
 
 function shapeOf({ content, shown }: PaperCard): Shape {
   if (content.kind !== "rows") {
@@ -93,7 +94,7 @@ function shapeOf({ content, shown }: PaperCard): Shape {
   if (shown?.read().asTable === true) {
     return "table";
   }
-  return spec.type === "kpi" ? "kpi" : spec.type === "pivot" || spec.type === "cohort" ? "pivot" : "chart";
+  return spec.type === "kpi" || spec.type === "funnel" ? spec.type : spec.type === "pivot" || spec.type === "cohort" ? "pivot" : "chart";
 }
 
 /** What a card gets on paper, before it is known how many share a line with it. */
@@ -110,6 +111,9 @@ function measure(card: PaperCard): LaidCard & { shape: Shape; drawing: number; r
   if (shape === "chart") {
     needs = 4;
     height += 40; // Its legend and its notes.
+  } else if (content.kind === "rows" && shape === "funnel") {
+    needs = 4;
+    height = around + Math.min(content.result.rowCount, mostSteps) * 48; // A line with its numbers, and its bar.
   } else if (shape === "kpi") {
     needs = 2;
   } else if (content.kind === "rows" && shape === "figures") {

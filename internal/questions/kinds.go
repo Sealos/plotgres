@@ -22,6 +22,7 @@ const (
 	Pivot   ChartType = "pivot"
 	Map     ChartType = "map"
 	Cohort  ChartType = "cohort"
+	Funnel  ChartType = "funnel"
 )
 
 // ChartKind is what the server has to know of a ChartType. Everything that differs between them is here, and nothing
@@ -90,6 +91,7 @@ var chartKinds = []ChartKind{
 	{Type: Pivot, Places: true, Groups: true, Shades: true, InOrder: true, Report: ReportRows},
 	{Type: Map, Places: true, Located: true, Groups: true, Report: ReportRows},
 	{Type: Cohort, Series: 1, Reads: builder.CohortColumns(), Report: ReportRows},
+	{Type: Funnel, Places: true, Series: 1, Report: ReportBars},
 }
 
 // ChartKinds returns all kinds.

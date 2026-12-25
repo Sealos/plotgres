@@ -6,6 +6,7 @@ import { assignColors, type ColorSlot, colorSlots, colorsInOrder } from "./color
 import { averageDigits, combineOf, type Combine, combineValues, compareNumbers, decimalsOf } from "./decimal";
 import { areDatesTooShort, areDays, browserLanguage, categoryLabels, createFormat, type Format, type FormatSpec, nullLabel, parseTime } from "./format";
 import { type AxisDates, axisDates } from "./events";
+import { type FunnelChart, prepareFunnel } from "./funnelModel";
 import { type ChartType, kindOf } from "./kinds";
 import { type MapChart, prepareMap } from "./mapModel";
 import type { ChartPart } from "./part";
@@ -201,12 +202,15 @@ export interface PivotTable {
 /** What is drawn on a canvas. The others are HTML. */
 export type Drawing = SeriesChart | PieChart;
 
+const drawings: readonly string[] = ["line", "area", "bar", "scatter", "pie"] satisfies readonly Drawing["type"][];
+export const isDrawing = (chart: { type: string } | undefined): chart is Drawing => chart !== undefined && drawings.includes(chart.type);
+
 export type PreparedChart =
   | { state: "empty" }
   /** Until every row is here, because sums of some of them would look like those of all. */
   | { state: "waiting" }
   | { state: "incompatible"; reason: string }
-  | { state: "ready"; chart: Drawing | KpiCard | PivotTable | MapChart; notes: readonly string[]; advice?: Advice };
+  | { state: "ready"; chart: Drawing | KpiCard | PivotTable | MapChart | FunnelChart; notes: readonly string[]; advice?: Advice };
 
 /** What is wrong with the choice of columns, and what probably makes it right. */
 export interface Advice {
@@ -276,7 +280,7 @@ interface LocatedColumn {
 }
 
 /** A chart whose columns were found in the result. */
-interface Located {
+export interface Located {
   spec: ChartSpec;
   format: Format;
   /** The colours that names had before. */
@@ -410,7 +414,7 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   if (first === undefined) {
     return incompatible("Choose at least one column with numbers to draw.");
   }
-  if (result.partial === true && (type === "pivot" || type === "pie" || group !== undefined || result.rowCount === 0)) {
+  if (result.partial === true && (type === "pivot" || type === "pie" || type === "funnel" || group !== undefined || result.rowCount === 0)) {
     return { state: "waiting" };
   }
   if (result.rowCount === 0 && result.truncated) {
@@ -443,6 +447,7 @@ const prepare: Record<Exclude<ChartType, "map" | "cohort">, (result: ResultSet, 
   pie: preparePie,
   kpi: prepareKpi,
   pivot: preparePivot,
+  funnel: prepareFunnel,
 };
 
 /** Whether several rows can end up in one place. */

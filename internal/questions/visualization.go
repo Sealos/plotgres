@@ -223,6 +223,9 @@ func (v *Visualization) checkColumns() error {
 	if !kind.Located && (v.LatitudeColumn != nil || v.LongitudeColumn != nil || v.SizeColumn != nil) {
 		return invalidVisualization("Only a map has a latitude, a longitude and a size.")
 	}
+	if v.GroupColumn != nil && !kind.Groups && v.Type != Pie { // A pie ignores them.
+		return invalidVisualization("Only lines, areas, bars, dots, pivot tables and maps have groups.")
+	}
 	if v.CompareColumn != nil && !kind.Compares {
 		return invalidVisualization("Only a KPI card compares its value with another one.")
 	}
