@@ -3,7 +3,7 @@ import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 import { Fragment, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { useTheme } from "../theme/theme";
+import { useColors, useTheme } from "../theme/theme";
 import { Button, IconButton } from "../ui";
 import { decodePolyline } from "./geometry";
 import styles from "./Map.module.css";
@@ -108,6 +108,7 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
   /** Whether a person moved the map. Until then it shows all places. */
   const moved = useRef(false);
   const theme = useTheme();
+  const colors = useColors();
   const loadBackground = use(MapBackgroundContext);
   const memory = use(MapMemoryContext);
   const handler = use(PartContext);
@@ -233,7 +234,7 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
       isGone = true;
       layer?.remove();
     };
-  }, [tiles, theme]);
+  }, [tiles, colors]);
 
   // The places.
   useEffect(() => {
@@ -307,7 +308,7 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
       }
     }
     done();
-  }, [chart, visible, isSized, selected, theme]);
+  }, [chart, visible, isSized, selected, colors]);
 
   // New data leaves the map where a person moved it, unless nothing of it would be seen.
   useEffect(() => {

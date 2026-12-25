@@ -15,6 +15,7 @@ import { TokenSection } from "../tokens/TokenSection";
 import { PageHeader } from "../shell/AppShell";
 import { roleNames } from "../shell/navigation";
 import styles from "./AccountPage.module.css";
+import { AppearanceSection } from "./AppearanceSection";
 import { identityName } from "./identityName";
 import { ProviderSection } from "./ProviderSection";
 import { SecondFactorSection } from "./SecondFactorSection";
@@ -36,6 +37,7 @@ export function AccountPage() {
         <PageSection title="Name" description="Others see it on what you make.">
           <NameForm />
         </PageSection>
+        <AppearanceSection />
         {signIn.data?.password !== false && signIn.data?.has_password !== false && (
           <PageSection title="Password" description="Changing it signs you out in every other browser, and ends your access tokens.">
             <PasswordForm connected={signIn.data?.identities ?? []} onChanged={() => { sessions.reload(); setProofs((count) => count + 1); }} />

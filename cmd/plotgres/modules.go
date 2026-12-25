@@ -45,6 +45,7 @@ import (
 	"github.com/Sealos/plotgres/internal/sharing"
 	"github.com/Sealos/plotgres/internal/slack"
 	"github.com/Sealos/plotgres/internal/store"
+	"github.com/Sealos/plotgres/internal/themes"
 	"github.com/Sealos/plotgres/internal/tokens"
 	"github.com/Sealos/plotgres/internal/versions"
 	"github.com/Sealos/plotgres/internal/webhooks"
@@ -83,6 +84,7 @@ type modules struct {
 	publicAPI      *publicapi.Service
 	mcp            *mcp.Service
 	importing      *importing.Service
+	themes         *themes.Service
 	maps           config.Maps
 }
 
@@ -221,6 +223,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	m.publicAPI = publicapi.New(logger, cfg.PublicOrigin, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs, m.results, m.alerts)
 	m.mcp = mcp.New(logger, m.tokens.ForMCP, m.tokens.ResourceMetadata, m.publicAPI, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs)
 	m.importing = importing.New(db, logger, authentication.Recheck, dialer.Dial, m.connections, m.questions, m.dashboards)
+	m.themes = themes.New(db, logger, authentication.CheckOwnSession)
 	// The kinds of jobs go here.
 	m.jobs = jobs.New(db, logger, authentication.CheckOwnSession, stored.Job(m.runs), m.alerts, m.reports)
 	m.jobs.KeepToHalf(m.alerts.Name())
@@ -231,7 +234,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 func (m *modules) routes() []server.Route {
 	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.saml.Routes(), m.connections.Routes(), m.groups.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.library.Routes(), m.browse.Routes(), m.runs.Routes(),
 		m.catalog.Routes(), m.foreign.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.alerts.Routes(), m.reports.Routes(), m.email.Routes(), m.slack.Routes(), m.webhooks.Routes(), m.outbox.Routes(), m.sharing.Routes(),
-		m.tokens.Routes(), m.publicAPI.Routes(), m.mcp.Routes(), m.importing.Routes(), server.MapRoutes(m.maps.TilesURL, m.maps.Attribution, m.sharing.ForVisitors, m.sharing.ForEmbedded))
+		m.tokens.Routes(), m.publicAPI.Routes(), m.mcp.Routes(), m.importing.Routes(), m.themes.Routes(), server.MapRoutes(m.maps.TilesURL, m.maps.Attribution, m.sharing.ForVisitors, m.sharing.ForEmbedded))
 }
 
 // background does the regular work of the modules until ctx ends. Queries are watched, and

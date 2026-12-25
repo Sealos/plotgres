@@ -11,6 +11,41 @@ The rail at the left leads to dashboards, questions and the other pages. In a wi
 - **The list of questions** says more about one of them at the right, if the window is wide enough: what it is about, its connection and author, and its SQL or its steps. Point at a question, or go to it with the arrow keys. People who may not see the SQL do not see it here either.
 - **On a phone**, the pages are at the bottom, with the rest behind **More**. A question shows its result or its SQL, and **SQL** and **Result** change between them. While a dashboard is edited, the grid is as wide as the screen. **More** also has the list of keys, for a phone or a narrow window with a keyboard.
 
+## Colour themes
+
+In the menu with your name, choose **Light**, **Dark** or **Same as system** for this browser. **Colour themes** leads to the part **Appearance** of your account, where you choose the colours. They are only for you, and are the same wherever you sign in.
+
+Six themes are ready: **Butter**, which everybody has at first, **Fjord**, **Meadow**, **Lilac**, **Rose** and **Ink**, in black and white with stronger contrast. Each has a light and a dark side. A browser from before May 2024 can show only Butter.
+
+**New theme** makes your own, from:
+
+- **Accent**: buttons, and where you are. If it looks like the colour of warnings, a note says so.
+- **Background tint**: only its hue counts, and how strong it is. The background stays light, or dark.
+- **Left bar**: a light colour gets darker, because the bar is always dark.
+- **Stronger contrast**: black or white text, and clearer lines.
+
+Plotgres works out all other shades, so that every text can be read whatever you choose. You can have 20 themes of your own. If you delete the one that you use, you go back to Butter.
+
+The colours of charts, success, warnings and errors are the same in every theme, because they mean something. Public links, dashboards inside of other sites and emails do not change either.
+
+### Share a theme
+
+The button **⋯** of a theme has **Copy as JSON** and **Save as file**. Somebody else reads it with **Import**, sees it, and saves it if they like it. A theme looks like this:
+
+```json
+{
+  "format": "plotgres-theme",
+  "version": 1,
+  "name": "Sea",
+  "accent": "#a8d1f7",
+  "ground": "#dfe7ee",
+  "rail": "#14263c",
+  "contrast": "normal"
+}
+```
+
+All fields are required, and there can be no others. The name has 1 to 60 characters, one of which can be seen, the three colours are written like `#a8d1f7`, and `contrast` is `normal` or `high`. A file has at most 4 KB. Plotgres refuses everything else, and names the field.
+
 ## The library
 
 **Library** has questions and dashboards together, in folders. Folders only keep things in order: who may see the data of a question is decided by its connection, in whatever folder it is.

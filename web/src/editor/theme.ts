@@ -32,7 +32,8 @@ const appearance = EditorView.theme({
   ".cm-lineNumbers .cm-gutterElement": { minWidth: "2.5rem", padding: "0 var(--space-2) 0 var(--space-1)" },
   ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--color-text)", fontWeight: "600" },
   "& > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground":
-    { backgroundColor: "var(--color-accent-soft)" },
+    { backgroundColor: "var(--color-accent-soft)", boxShadow: "inset 0 0 0 1px var(--color-selected-mark)" },
+  ".cm-line ::selection, .cm-line::selection": { color: "var(--color-selected-code)" },
   ".cm-selectionMatch": { backgroundColor: "transparent", outline: "1px solid var(--color-border)" },
   ".cm-matchingBracket, &.cm-focused .cm-matchingBracket": {
     backgroundColor: "transparent",
@@ -43,7 +44,7 @@ const appearance = EditorView.theme({
     color: "var(--color-danger)",
   },
   ".cm-searchMatch": { backgroundColor: "transparent", outline: "1px solid var(--color-control-border)" },
-  ".cm-searchMatch-selected": { backgroundColor: "var(--color-accent)", color: "var(--color-on-accent)" },
+  ".cm-searchMatch-selected": { backgroundColor: "var(--color-selection)", color: "var(--color-on-selection)" },
 
   ".cm-parameter": {
     borderRadius: "var(--radius-control)",
@@ -136,6 +137,7 @@ const appearance = EditorView.theme({
   },
   ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected], .cm-tooltip-autocomplete-disabled.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": {
     backgroundColor: "var(--color-accent)",
+    boxShadow: "inset 0 0 0 1px var(--color-accent-outline)",
     color: "var(--color-on-accent)",
   },
   ".cm-completionLabel": { overflow: "hidden", textOverflow: "ellipsis" },

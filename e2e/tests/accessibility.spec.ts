@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { expectAccessible } from "../accessibility.ts";
 import { metadata } from "../environment.ts";
-import { expect, test } from "../fixtures.ts";
+import { expect, signIn, test } from "../fixtures.ts";
 import { chart, type Library, unique } from "../library.ts";
 import { connect } from "../sample.ts";
 
@@ -182,3 +182,28 @@ test.describe("as an administrator", () => {
     await expectAccessible(page, async () => { await expect(page.getByRole("treeitem", { name: /^orders/ })).toBeVisible(); });
   });
 });
+
+// The colours of the others are derived in the same way. tokens.test.ts checks all of them.
+for (const theme of ["fjord", "ink"]) {
+  test(`the colours of ${theme} can be used by everyone`, async ({ page, library }) => {
+    const { dashboard, countries, connection } = await sales(library);
+    const person = await library.user("editor");
+    await library.grant(connection, person, "sql");
+    await signIn(page.context().request, person);
+    expect((await page.request.put("/api/account/themes/chosen", { data: { ready: theme } })).status()).toBe(200);
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await expectAccessible(page, async () => {
+      await expect(page.getByRole("grid")).toBeVisible();
+      await expect(page.getByText("Loading")).toHaveCount(0);
+    });
+    await page.goto("/questions");
+    await expectAccessible(page, async () => { await expect(page.getByRole("link", { name: countries.name }).first()).toBeVisible(); });
+    await page.goto(`/questions/${countries.id}`);
+    await expectAccessible(page, async () => { await expect(page.getByRole("list", { name: /^Bar chart/ })).toBeVisible(); });
+    await page.goto("/account");
+    await expectAccessible(page, async () => { await expect(page.getByRole("list", { name: "Themes" })).toBeVisible(); });
+    await page.getByRole("button", { name: "New theme" }).click();
+    await page.getByLabel("Accent", { exact: true }).fill("#ff8800");
+    await expectAccessible(page, async () => { await expect(page.getByText(/looks like the colour of warnings/)).toBeVisible(); });
+  });
+}

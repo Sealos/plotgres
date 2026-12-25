@@ -48,6 +48,7 @@
 
 .steps [aria-current] > .mark {
   background: var(--color-accent);
+  box-shadow: inset 0 0 0 1px var(--color-accent-outline);
   color: var(--color-on-accent);
 }
 
