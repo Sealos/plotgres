@@ -142,6 +142,8 @@ func TestPagesOfTheLibrary(t *testing.T) {
 		"q=100%25+%22a%22+22":                               {},
 		"q=oilve":                                           {inItaly, own, board}, // A typing error, over several pages.
 		"q=oilve&kind=question&order=fit":                   {inItaly, own},
+		"q=oilve&item=question/" + inItaly:                  {}, // Not for certain items only.
+		"q=olive&item=question/" + inItaly:                  {inItaly},
 		"q=stnoes":                                          {}, // Nobody learns that others have it.
 		"q=nothing":                                         {},
 		"q=stones":                                          {},

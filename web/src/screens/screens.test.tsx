@@ -137,6 +137,17 @@ describe("connection form", () => {
     fireEvent.paste(name, { clipboardData: { getData: () => "mysql://reader:s3cret@db/shop" } });
     expect(name.value).toBe("");
     expect(screen.getByText(/This is no address of a PostgreSQL database/)).toBeDefined();
+    // Without a scheme, it is still read, and everything gets to its own field.
+    for (const label of ["Name", "Database"]) {
+      type(label, "app:s3cret@db.internal:5432/shop");
+      fireEvent.blur(screen.getByLabelText(label));
+      expect(screen.getByLabelText<HTMLInputElement>("Host").value).toBe("db.internal");
+      expect([...document.querySelectorAll("input")].filter(({ value }) => value.includes("s3cret")).map((field) => field.name)).toEqual(["password"]);
+      type(/^Password/, "");
+    }
+    type("Name", "Shop: EU @ night");
+    fireEvent.blur(name);
+    expect(name.value).toBe("Shop: EU @ night");
     type("Name", "host=db password=s3cret");
     press("Save connection");
     expect(onSave).not.toHaveBeenCalled();

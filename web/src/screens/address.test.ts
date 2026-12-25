@@ -14,6 +14,7 @@ describe("the address of a database", () => {
     ["jdbc:postgresql://db.example.com/shop?user=reader&password=x%20y", { ...plain, password: "x y" }],
     ["postgres://reader@[2001:db8::1]:5433/shop", { ...plain, host: "2001:db8::1", port: 5433 }],
     ["postgresql+psycopg2://reader:s3cret@db.example.com/shop", { ...plain, password: "s3cret" }],
+    ["reader:s3cret@db.example.com:6432/shop", { ...plain, port: 6432, password: "s3cret" }],
     ["postgres://reader@db.example.com", { ...plain, database: "reader" }],
     ["postgres://db.example.com/K%C3%A4se", { ...plain, username: "", database: "Käse" }],
   ])("is read from %s", (text, expected) => {
@@ -42,6 +43,7 @@ describe("the address of a database", () => {
     "postgres://db.example.com/shop?user=reader&password=abc hunter",
     "postgres://db.example.com/shop?user=reader&password=abc'hunter",
     "host=db.example.com user=reader password=hunter",
+    "reader:hunter/2@db.example.com/shop",
     "mysql://reader:hunter@db.example.com/shop",
     "hunter",
   ])("is refused without repeating %s", (text) => {
@@ -51,10 +53,10 @@ describe("the address of a database", () => {
   });
 
   it("is recognised whatever its kind, and other texts are not", () => {
-    for (const text of ["postgres://db", "postgresql+asyncpg://u:p@db/x", "mysql://u:p@db/x", "host=db password=x", "x postgres://u:p@db"]) {
+    for (const text of ["postgres://db", "postgresql+asyncpg://u:p@db/x", "mysql://u:p@db/x", "host=db password=x", "x postgres://u:p@db", "app:s3cret@db.internal:5432/shop", "app:s3cret@db", "app:p@ss@db", "psql app:s3cret@db"]) {
       expect(looksLikeAddress(text)).toBe(true);
     }
-    for (const text of ["db.example.com", "Shop: orders @ night", "2001:db8::1", "https://db.example.com"]) {
+    for (const text of ["db.example.com", "Shop: EU @ night", "Shop:EU", "night@shop.example.com", "db:5432", "2001:db8::1", "https://db.example.com"]) {
       expect(looksLikeAddress(text)).toBe(false);
     }
   });

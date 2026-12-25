@@ -116,7 +116,8 @@ func (s *Service) Select(ctx context.Context, db access.DB, user server.User, le
 		return nil, "", err
 	}
 	found, next, err = s.selectWith(ctx, db, user, levels, f, "", order, after, most)
-	if err != nil || len(found) > 0 || strings.TrimSpace(f.Search) == "" {
+	// Whoever asks only for certain items has them already, so there is no reason to read the words of all others.
+	if err != nil || len(found) > 0 || strings.TrimSpace(f.Search) == "" || f.Only != nil {
 		return found, next, err
 	}
 	query, err := s.closeTo(ctx, db, user, levels, f.Search)

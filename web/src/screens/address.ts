@@ -20,7 +20,10 @@ const tlsModes: Readonly<Record<string, TlsMode | undefined>> = { disable: "disa
 const known = ["host", "port", "dbname", "user", "password", "sslmode"];
 
 /** Whether a text is meant to be an address, right or wrong and of whatever kind. Then it can have a password, and must not be shown. */
-export const looksLikeAddress = (text: string) => /postgres(ql)?(\+\w+)?:\/\/|:\/\/[^\s/]*:.*@|\bpassword\s*=/i.test(text);
+export const looksLikeAddress = (text: string) => /postgres(ql)?(\+\w+)?:\/\/|:\/\/[^\s/]*:.*@|\bpassword\s*=|[^\s:@/]:[^\s@][^\s]*@[^\s@]/i.test(text);
+
+/** user:password@host without a scheme, as some programs show it. */
+const withoutScheme = /^[^\s:@/]+:(?!\/\/)\S*@\S+$/;
 
 const wrongCharacter = "A special character in the user or the password must be written with a percent sign, for example @ as %40, / as %2F and # as %23. Or fill in the fields below.";
 
@@ -28,7 +31,8 @@ const wrongCharacter = "A special character in the user or the password must be 
  * Reads postgres://user:password@host:5432/database?sslmode=require. The problem never quotes the address, because it can have a
  * password. In doubt there is a problem, so that no part of a password gets into another field.
  */
-export function readAddress(given: string): DatabaseAddress | { problem: string } {
+export function readAddress(copied: string): DatabaseAddress | { problem: string } {
+  const given = withoutScheme.test(copied.trim()) ? `postgres://${copied.trim()}` : copied;
   // People copy it with the command or the quotes around it.
   const text = /(jdbc:)?postgres(ql)?(\+\w+)?:\/\/[^\s"'`]*/i.exec(given)?.[0] ?? "";
   if (text === "") {
