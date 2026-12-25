@@ -183,6 +183,48 @@ func (d Definition) regrouped(first Column, others []Column) Definition {
 	return d
 }
 
+// isHeld reports whether the filters keep a column at one value, or without any. A split by it has a single group.
+func (d Definition) isHeld(field Field) bool {
+	// valuesOf returns what a filter compares with. A filter whose parameter has no value is left out of the query.
+	valuesOf := func(f Filter) (values []string, isThere bool) {
+		if f.Parameter == "" {
+			return f.Operands, true
+		}
+		i := slices.IndexFunc(d.Parameters, func(p Parameter) bool { return p.Name == f.Parameter })
+		if i < 0 {
+			return nil, true
+		}
+		return d.Parameters[i].Values, len(d.Parameters[i].Values) > 0
+	}
+	hasOne := func(f Filter) bool {
+		if f.Operator == IsEmpty {
+			return true
+		}
+		values, _ := valuesOf(f)
+		isOne := len(values) > 0 && !slices.ContainsFunc(values, func(v string) bool { return v != values[0] })
+		return isOne && f.List == "" && (f.Operator == Equals || f.Operator == In)
+	}
+	for i, f := range d.Filters {
+		if !f.same(field) || !hasOne(f) {
+			continue
+		}
+		// With another one that can be true instead, the rows can have other values.
+		isAlternative := func(at int, other Filter) bool {
+			isTogether := f.Group != 0 && f.Group == other.Group
+			_, isThere := valuesOf(other)
+			return at != i && isThere && isTogether != d.MatchAny
+		}
+		held := true
+		for at, other := range d.Filters {
+			held = held && !isAlternative(at, other)
+		}
+		if held {
+			return true
+		}
+	}
+	return false
+}
+
 func (f Field) same(other Field) bool {
 	return f.Alias == other.Alias && f.Column == other.Column && slices.Equal(f.JSONPath, other.JSONPath) && f.JSONType == other.JSONType &&
 		f.JSONLenient == other.JSONLenient && f.Formula == other.Formula
@@ -207,8 +249,7 @@ func (b *compiler) others(d Definition) []Field {
 		for _, c := range t.Columns {
 			field := Field{Alias: alias, Column: c.Name}
 			isKey := func(key []string) bool { return slices.Contains(key, c.Name) }
-			isUsed := slices.ContainsFunc(d.Columns, func(other Column) bool { return other.Aggregate == "" && other.same(field) }) ||
-				slices.ContainsFunc(d.Filters, func(f Filter) bool { return f.Operator == Equals && f.same(field) })
+			isUsed := d.isHeld(field) || slices.ContainsFunc(d.Columns, func(other Column) bool { return other.Aggregate == "" && other.same(field) })
 			if isUsed || isKey(t.PrimaryKey) || slices.ContainsFunc(t.Unique, isKey) || slices.ContainsFunc(t.ForeignKeys, func(k catalog.ForeignKey) bool { return isKey(k.Columns) }) {
 				continue
 			}

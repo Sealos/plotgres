@@ -152,6 +152,8 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 		Questions []eventQuestion `json:"questions"`
 		// MoreQuestions is the same for questions. It is only for one folder, because the others all have their place.
 		MoreQuestions bool `json:"more_questions"`
+		// Archived are questions whose events are missing because they are in the archive.
+		Archived []archivedQuestion `json:"archived_questions"`
 	}{}
 	folder, err := folderOf(r)
 	if err == nil {
@@ -170,7 +172,14 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			answer.Events = found
-			if answer.Questions, err = listQuestions(ctx, tx, user, folder); err != nil {
+			levels, err := access.All(ctx, tx, user)
+			if err != nil {
+				return err
+			}
+			if answer.Questions, err = listQuestions(ctx, tx, user, folder, levels); err != nil {
+				return err
+			}
+			if answer.Archived, err = listArchived(ctx, tx, user, folder, levels); err != nil {
 				return err
 			}
 			if folder != nil && len(answer.Questions) > maxQuestions {

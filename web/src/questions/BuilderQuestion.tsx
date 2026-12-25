@@ -40,6 +40,7 @@ import {
   declarationsOf,
   emptyBuilderDraft,
   emptyDraft,
+  eventsFolderOf,
   parametersToSend,
   withoutLists,
   redefine,
@@ -318,8 +319,9 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   /** What the rows on the screen are about, so that somebody can go on from a part of them. */
   const parts = useMemo<AskedQuestion | undefined>(() => (outdated !== undefined || asked === undefined || asked.cohort !== undefined || connection === undefined ? undefined : {
     startsFrom: editing.saved?.id ?? draft.startsFrom,
+    eventsFrom: eventsFolderOf(draft, editing.saved),
     connectionId, definition: asked, parameters: parametersToSend(draft), values: answer.about?.values ?? {}, periods: answer.periods, storedAt: answer.stored?.at, chart: draft.chart, columns: draft.columns,
-  }), [outdated, asked, connection, connectionId, draft, answer, editing.saved?.id]);
+  }), [outdated, asked, connection, connectionId, draft, answer, editing.saved]);
   const isWaiting = !isDirect && isReady && outdated === "query" && execution.state !== "running";
   return (
     <SettlingContext value={settling.context}>
@@ -426,7 +428,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         )}
         chart={(rows) => (
           <QuestionParts asked={parts}>
-            <WithEvents folderId={editing.saved?.folder_id ?? draft.folderId}><ChartPane result={rows} label={title} chart={shownChart} columns={shownTable} onChange={(chart) => { change({ chart: toDraft(chart), showAs: "chart" }); }} /></WithEvents>
+            <WithEvents folderId={eventsFolderOf(draft, editing.saved)}><ChartPane result={rows} label={title} chart={shownChart} columns={shownTable} onChange={(chart) => { change({ chart: toDraft(chart), showAs: "chart" }); }} /></WithEvents>
           </QuestionParts>
         )}
         sql={
@@ -441,6 +443,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
                       continueInSql(compiled.sql ?? "", connectionId, {
                         // SQL cannot leave out a filter, so an answer without a value would be another one.
                         declarations: used.map((declaration) => ({ ...declaration, required: true })),
+                        eventsFrom: eventsFolderOf(draft, editing.saved),
                         name: draft.name === "" ? "" : `${draft.name} (SQL)`,
                         description: draft.description,
                         showAs: draft.showAs,

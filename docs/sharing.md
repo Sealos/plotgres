@@ -42,7 +42,7 @@ Many people can look at the same time, so their queries have [small limits](#lim
 
 ## See which tables are public
 
-**Before you make a link**, the dialog lists the tables that it uses, for each connection: also those that a question only joins, those in a subquery or in an optional part of the SQL, and those behind a view. If visitors may see the lists of the filters, it has the tables of these lists too. If Plotgres cannot find the tables within a few seconds, it asks whether you want to make the link without knowing them.
+**Before you make a link**, the dialog lists the tables that it uses, for each connection: also those that a question only joins, those in a subquery or in an optional part of the SQL, and those behind a view. If visitors may see the lists of the filters, it has the tables of these lists too. It also names the [pasted lists](daily-use.md#pasted-lists) that the questions use, because their values reach visitors, unless your access does not let you see them. A private list is never on a link. If Plotgres cannot find the tables within a few seconds, it asks whether you want to make the link without knowing them.
 
 **Later**, everybody who may [explore](daily-use.md) a connection sees a globe beside these tables, wherever Plotgres lists them: beside the SQL editor, in the query builder and on the page of the connection. A schema that is closed has it too. Choose the table to see which questions on which dashboards use it. The line above the tables counts them, and shows only these when you press it. Administrators can also open **Tables** beside each link in the settings.
 

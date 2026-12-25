@@ -52,7 +52,7 @@ interface AlertFormProps {
 
 /** What to look for, when, and whom to tell. */
 export function AlertForm({ questionId, questionName, alert, settings, channels, result, axis, isQuestionChanged, onChanged, onCancel, onSaved }: AlertFormProps) {
-  const { api } = useSession();
+  const { api, user } = useSession();
   const toast = useToast();
   const requests = useLatest();
   const [name, setName] = useState(alert?.name ?? "");
@@ -207,7 +207,7 @@ export function AlertForm({ questionId, questionName, alert, settings, channels,
         )}
         <RecipientFields recipients={recipients} hasEmail={settings.channels.includes("email")} optional
           hint="One on each line. Without any recipient, the alert only shows its state in the list."
-          nowhere="The alert only shows its state in the list, until an administrator sets up email, Slack, Teams or a webhook." />
+          nowhere={`The alert only shows its state in the list, until ${user.role === "administrator" ? "you set up" : "an administrator sets up"} email, Slack, Teams or a webhook.`} />
         <fieldset className={styles.choices}>
           <legend>What messages say besides the name</legend>
           <p>Recipients may have no access to Plotgres. Choose only what they may know.</p>

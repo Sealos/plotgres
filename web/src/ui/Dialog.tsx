@@ -5,7 +5,7 @@ import { cx } from "./cx";
 import styles from "./Dialog.module.css";
 import formStyles from "./Form.module.css";
 import { Icon } from "./Icon";
-import { addOpenDialog } from "./openDialogs";
+import { addOpenDialog, whileMovingFocus } from "./openDialogs";
 
 interface DialogProps {
   open: boolean;
@@ -53,11 +53,13 @@ export function Dialog({ open, onClose, title, wide = false, bare = false, dismi
       return;
     }
     changed.current.clear();
-    element.showModal();
+    whileMovingFocus(() => {
+      element.showModal();
+      element.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    });
     const removeOpenDialog = addOpenDialog(element);
-    element.querySelector<HTMLElement>("[data-autofocus]")?.focus();
     return () => {
-      element.close();
+      whileMovingFocus(() => { element.close(); });
       removeOpenDialog();
       setAsking(false); // Whoever opened it can also close it while it asks.
     };
@@ -114,7 +116,8 @@ export function Dialog({ open, onClose, title, wide = false, bare = false, dismi
           // Browsers may close it without asking when Escape is pressed twice.
           if (open && event.target === event.currentTarget && !event.currentTarget.open) {
             // Whoever has unsaved work may ask first, and keeps it open until there is an answer.
-            event.currentTarget.showModal();
+            const element = event.currentTarget;
+            whileMovingFocus(() => { element.showModal(); });
             if (dismissible) {
               onClose();
             }

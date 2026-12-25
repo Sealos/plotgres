@@ -55,6 +55,12 @@ test.describe("as an editor", () => {
     const rows = page.getByRole("dialog", { name: /^The rows behind / });
     await expect(rows.getByText(new RegExp(`^${Number(expected) > 1000 ? "1,000" : Number(expected).toLocaleString("en")} rows, 7 columns`))).toBeVisible();
     await screenshot(page, "click-rows");
+    // On a phone, the wide table scrolls by itself, and what is around it stays in view.
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(() => rows.evaluate((dialog) => [...dialog.querySelectorAll("*")].filter((part) =>
+      part.scrollWidth > part.clientWidth + 1 && ["auto", "scroll"].includes(getComputedStyle(part).overflowX) && part.querySelector("p, h2") !== null).length)).toBe(0);
+    await page.setViewportSize(size ?? { width: 1280, height: 800 });
     await rows.getByRole("button", { name: "Close" }).last().click();
 
     await pressMiddle(canvas);
