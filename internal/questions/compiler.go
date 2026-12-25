@@ -259,7 +259,7 @@ func (s *Service) builderRoutes() []server.Route {
 				server.WriteJSON(w, http.StatusOK, body)
 			})}
 	}
-	return []server.Route{route("compile", s.compile), route("choices", s.choices)}
+	return []server.Route{route("compile", s.compile), route("choices", s.choices), route("steps", s.steps)}
 }
 
 type builderInput struct {
@@ -267,6 +267,8 @@ type builderInput struct {
 	Parameters []parameters.Parameter `json:"parameters"`
 	// QuestionID is the saved question that this is a change of, if there is one. It cannot read itself.
 	QuestionID string `json:"question_id"`
+	// Behind is the part of the result that the next steps go on from.
+	Behind builder.Part `json:"behind"`
 }
 
 type notice struct {
@@ -309,6 +311,26 @@ func (s *Service) compile(r *http.Request, connectionID string, in builderInput)
 	sql := query.SQL()
 	answer.Columns, answer.SQL = query.Columns, &sql
 	return answer, nil
+}
+
+// steps answers with a few questions that go on from a part of the result. Nothing is saved or run.
+func (s *Service) steps(r *http.Request, connectionID string, in builderInput) (any, error) {
+	known, err := s.compiler.catalogs.Load(r, connectionID)
+	if err != nil {
+		return nil, err
+	}
+	d := *in.Definition
+	d.Parameters = builderParameters(in.Parameters)
+	steps, err := builder.Steps(known, d, in.Behind)
+	if problems := (builder.Errors)(nil); errors.As(err, &problems) {
+		return nil, Problems{problems}.APIError(KindBuilder.Editing())
+	}
+	for i := range steps {
+		steps[i].Definition.Parameters = nil // They belong to the question.
+	}
+	return struct {
+		Steps []builder.Step `json:"steps"`
+	}{steps}, err
 }
 
 // builderChoices are what can be added to a definition.

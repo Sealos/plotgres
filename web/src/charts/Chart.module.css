@@ -59,6 +59,10 @@
   height: 100%;
 }
 
+.canvas[data-parts] {
+  border-radius: var(--radius-control);
+}
+
 .caption {
   display: flex;
   flex-wrap: wrap;

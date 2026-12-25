@@ -25,6 +25,8 @@ export interface CardOptions {
   width?: number;
   height?: number;
   mappings?: readonly { parameter: string; filter: string }[];
+  /** What a click on a part of it does. */
+  click?: object;
 }
 
 /** Prepares what a test needs through the API, so that it does not depend on other tests. */
@@ -106,14 +108,14 @@ export class Library {
       name: unique("Dashboard"),
       description: "",
       ...changes,
-      cards: cards.map(({ question, body, title = "", tab, x = 0, y = 0, width = 6, height = 4, mappings }) => ({
+      cards: cards.map(({ question, body, title = "", tab, x = 0, y = 0, width = 6, height = 4, mappings, click }) => ({
         title,
         x,
         y,
         width,
         height,
         ...(tab === undefined ? {} : { tab }),
-        ...(question === undefined ? { kind: "text", body } : { kind: "question", question_id: question.id, ...(mappings === undefined ? {} : { mappings }) }),
+        ...(question === undefined ? { kind: "text", body } : { kind: "question", question_id: question.id, ...(mappings === undefined ? {} : { mappings }), ...(click === undefined ? {} : { click }) }),
       })),
     });
   }

@@ -1,6 +1,7 @@
-import type { Card, CardInput, Dashboard, DashboardFilter, DashboardInput, FilterMapping, Place, Question } from "../api/types";
+import type { Card, CardClick, CardInput, Dashboard, DashboardFilter, DashboardInput, FilterMapping, Place, Question } from "../api/types";
 import { fromSeveral, toSeveral } from "../sql/several";
 import type { CardContent } from "./CardFrame";
+import { toSentClick } from "./clicks";
 import type { DashboardDetails } from "./DashboardDialog";
 import { arrange, withPlaces } from "./layout";
 import { type EditedTab, tabFor } from "./tabs";
@@ -15,6 +16,10 @@ export interface EditedCard extends CardContent {
   tab?: string | undefined;
   /** The filters of the parameters. What is absent stays as it is saved. */
   mappings?: readonly FilterMapping[];
+  /** What a click does, as it is saved. */
+  click?: CardClick;
+  /** What somebody chose instead. Only this is sent, because the saved one can have what this person cannot see. */
+  newClick?: CardClick;
 }
 
 /** What is edited besides the cards. */
@@ -28,7 +33,7 @@ export interface EditedDetails extends DashboardDetails {
 }
 
 export const toEdited = (card: Card): EditedCard => {
-  const { id, kind, status, title, body, format, tab_id: tab, question, mappings, x, y, width, height } = card;
+  const { id, kind, status, title, body, format, tab_id: tab, question, mappings, click, x, y, width, height } = card;
   return {
     key: id,
     id,
@@ -40,6 +45,7 @@ export const toEdited = (card: Card): EditedCard => {
     ...(tab == null ? {} : { tab }),
     ...(question === undefined ? {} : { question }),
     ...(mappings === undefined ? {} : { mappings }),
+    ...(click === undefined ? {} : { click }),
     place: { x, y, width, height },
   };
 };
@@ -54,8 +60,10 @@ export const newQuestionCard = (key: string, question: Question, place: Place): 
 });
 
 /** undefined for a new card that shows nothing, which cannot be saved. */
-function toCardInput({ id, kind, status, title = "", body = "", format = "plain", question, mappings, place: at, tab }: EditedCard, tabs: readonly EditedTab[] = []): CardInput | undefined {
-  const filters = mappings === undefined ? {} : { mappings };
+function toCardInput({ id, kind, status, title = "", body = "", format = "plain", question, mappings, place: at, tab, click, newClick }: EditedCard, tabs: readonly EditedTab[] = []): CardInput | undefined {
+  // One that somebody else removed is added again, with the click that this person knows.
+  const chosen = newClick ?? (id === undefined && click?.works === true ? click : undefined);
+  const filters = { ...(mappings === undefined ? {} : { mappings }), ...(chosen === undefined ? {} : { click: toSentClick(chosen) }) };
   const name = tabFor(tabs, tab)?.name;
   const place = { ...at, ...(name === undefined ? {} : { tab: name }) };
   if (id !== undefined) {

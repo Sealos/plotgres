@@ -1,6 +1,7 @@
-import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, use, useLayoutEffect, useRef, useState } from "react";
 
 import { nullLabel } from "../charts/format";
+import { PartContext, pointBelow } from "../charts/part";
 import { CellLink } from "../results/links";
 import { colorOf, type View, writerFor } from "../results/looks";
 import { headingOf, isNumeric, type ResultSet } from "../results/resultSet";
@@ -14,6 +15,7 @@ export const isFigures = ({ rowCount, columns }: ResultSet) =>
 
 /** The numbers of a single row, large, each with the name of its column. All have one size, in which the longest fits. */
 export function Figures({ result }: { result: View }) {
+  const handler = use(PartContext);
   const figures = result.columns.map((described, column) => {
     const value = result.value(0, column);
     const settings = result.placed[column]?.settings;
@@ -31,7 +33,18 @@ export function Figures({ result }: { result: View }) {
       {figures.map(({ name, text, color, address }, column) => (
         <div key={column}>
           <dt><Name>{name}</Name></dt>
-          <dd data-color={color}>{address === undefined ? text : <CellLink address={address}>{text}</CellLink>}</dd>
+          <dd data-color={color}>
+            {address !== undefined ? <CellLink address={address}>{text}</CellLink> : handler === undefined ? text : (
+              <button
+                type="button"
+                className={styles.part}
+                aria-label={`${name}: ${text}. ${handler.action}`}
+                onClick={(event) => { handler.choose({ result: result.source, rows: [0], places: [], column: result.placed[column]?.position ?? column, label: name }, pointBelow(event.currentTarget)); }}
+              >
+                {text}
+              </button>
+            )}
+          </dd>
         </div>
       ))}
     </dl>

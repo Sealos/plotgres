@@ -43,7 +43,7 @@ it.each(cases.cells)("writes $text in the column $column as $written", ({ column
 });
 
 it.each(cases.changes)("says of $now after $before: $written", ({ style, now, before, written }) => {
-  render(<Kpi chart={{ type: "kpi", label: "now", value: now, compare: { label: "before", before }, format: createFormat(style, "en") }} />);
+  render(<Kpi chart={{ type: "kpi", label: "now", value: now, compare: { label: "before", before }, format: createFormat(style, "en"), part: { result: resultFromColumns([], []), rows: [0], places: [] } }} />);
   const text = screen.getByText(/before/).textContent;
   expect(text.replace(/^[▲▼=] /, "")).toBe(written);
 });

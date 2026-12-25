@@ -11,6 +11,7 @@ import { expectAccessible } from "../accessibility.ts";
 import { accounts, url } from "../environment.ts";
 import { expect, screenshot, signedOut, signIn, test } from "../fixtures.ts";
 import { chart, type Library, unique } from "../library.ts";
+import { elsewhere } from "../people.ts";
 
 /** A page of another website, with this content. */
 async function otherSite(content: () => string) {
@@ -182,6 +183,34 @@ test.describe("as an editor", () => {
     await expect(card(open, "Customers").getByRole("gridcell", { name: "FR", exact: true })).toBeVisible();
     await expect(open.getByRole("button", { name: "Apply" })).toBeVisible();
     await context.close();
+  });
+
+  test("a click filters the page of a visitor, and does nothing else there", async ({ browser, library }) => {
+    const connection = await library.connection({ default_access: "explore" });
+    const lands = await library.question(connection, "select country, count(*) as customers from customers where true [[ and country = {{land}} ]] group by 1 order by 2 desc limit 5", {
+      name: "Customers by country", parameters: [{ name: "land", label: "Country", type: "text", default_value: null, required: false }], ...chart("bar", "country", "customers"),
+    });
+    const kinds = await library.built(connection, { source: { alias: "orders", schema: "public", table: "orders" }, columns: [{ alias: "orders", column: "status" }, { aggregate: "count" }] }, { name: "Orders by status", ...chart("bar", "status", "count") });
+    const dashboard = await library.dashboard([
+      { question: lands, height: 5, mappings: [{ parameter: "land", filter: "land" }], click: { kind: "filter", values: [{ column: "country", filter: "land" }] } },
+      { question: kinds, x: 6, height: 5 },
+    ], { filters: [{ name: "land", label: "Country", type: "text", default_value: null }] });
+    await library.send("PUT", "/api/sharing", { enabled: true });
+    const { token } = await library.send<{ token: string }>("POST", `/api/dashboards/${dashboard.id}/share-links`, {});
+    await using somebody = await elsewhere(browser);
+    const visitor = somebody.page;
+    await visitor.goto(`/shared#${token}`);
+    const card = visitor.getByRole("region", { name: "Customers by country" });
+    await expect(visitor.getByRole("region", { name: "Orders by status" }).getByRole("listitem").first()).toBeVisible();
+    await expect(visitor.getByRole("region", { name: "Orders by status" }).getByRole("button", { name: /\. / })).toHaveCount(0);
+    await card.getByRole("button", { name: /^IT: .*\. Filter by this$/ }).focus();
+    await visitor.keyboard.press("Enter");
+    await expect(visitor).toHaveURL(new RegExp(`/shared#${token}\\?land=IT$`));
+    await expect(card.getByRole("listitem")).toHaveCount(1);
+    await expect(card.getByRole("button", { name: /^IT: .*\. Filter by this$/ })).toBeFocused();
+    await expect(visitor.getByText("Filtered by IT. The same again takes the filter out.")).toBeAttached();
+    await expect(visitor.getByRole("menu")).toHaveCount(0);
+    await screenshot(visitor, "shared-click");
   });
 
   test("tabs and formatted texts through a public link, which the owner of the dashboard withdraws", async ({ page, browser, library, browserErrors }) => {

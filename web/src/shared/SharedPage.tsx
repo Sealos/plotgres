@@ -1,11 +1,15 @@
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { type ApiError, isAborted } from "../api/errors";
 import { toApiError } from "../api/failures";
 import { askOnce, MapBackgroundContext } from "../charts/mapBackground";
+import { type ChartPart, PartContext, type PartHandler } from "../charts/part";
+import { clickedValues, labelOfPart } from "../charts/partValues";
+import { saidOfFilter, useFollowingFocus } from "../charts/useFollowingFocus";
 import { CardResult } from "../dashboards/CardResult";
 import cardStyles from "../dashboards/CardFrame.module.css";
 import viewStyles from "../dashboards/DashboardView.module.css";
+import { withClicked } from "../dashboards/clicks";
 import { DashboardTabs } from "../dashboards/DashboardTabs";
 import { FilterBar } from "../dashboards/FilterBar";
 import { gap, gridColumns, rowHeight } from "../dashboards/grid";
@@ -172,7 +176,7 @@ function Cards({ door, dashboard, values, onChange, onOutdated }: Pick<SharedPro
           data-kind={card.kind}
           style={{ "--x": card.x + 1, "--y": card.y + 1, "--width": card.width, "--height": card.height } as CSSProperties}
         >
-          <Card card={card} state={states.get(card.key)} />
+          <Clickable card={card} state={states.get(card.key)} filters={filters} values={known} onApply={apply}><Card card={card} state={states.get(card.key)} /></Clickable>
         </div>
       ))}
     </div>
@@ -202,6 +206,48 @@ function Cards({ door, dashboard, values, onChange, onOutdated }: Pick<SharedPro
         )
       )}
     </MapBackgroundContext>
+  );
+}
+
+/** Lets a click set filters that are on the page. The server sends no other kind to visitors, and checks each value as always. */
+function Clickable({ card: { click }, state, filters, values, onApply, children }: {
+  card: SharedCard;
+  state: CardState | undefined;
+  filters: readonly ParameterDeclaration[];
+  values: ParameterInput;
+  onApply: (values: ParameterInput) => void;
+  children: ReactNode;
+}) {
+  const [note, setNote] = useState("");
+  const [said, setSaid] = useState("");
+  const { beside, follow } = useFollowingFocus(state?.answer, state?.loading === true);
+  const named = click?.values.map(({ column, filter: name, period }) => {
+    const filter = filters.find((each) => each.name === name);
+    return filter === undefined ? undefined : { column, name, type: filter.type, ...(filter.multiple === true ? { multiple: true } : {}), ...(period === undefined ? {} : { period }) };
+  });
+  const isKnown = named !== undefined && named.length > 0 && !named.includes(undefined);
+  const choose = (part: ChartPart) => {
+    const found = clickedValues(part, (named ?? []).flatMap((value) => value ?? []));
+    if ("problem" in found) {
+      setNote(found.problem);
+      return;
+    }
+    setNote("");
+    follow();
+    const { values: next, did } = withClicked(filters, values, found.values);
+    // Only what they pressed themselves.
+    setSaid(saidOfFilter(did, labelOfPart(part, [])));
+    onApply(next);
+  };
+  const latest = useRef(choose);
+  useLayoutEffect(() => { latest.current = choose; });
+  const handler = useMemo<PartHandler>(() => ({ choose: (part) => { latest.current(part); }, action: "Filter by this", isChosen: true }), []);
+  return (
+    <PartContext value={isKnown ? handler : undefined}>
+      {children}
+      <span ref={beside} className="visually-hidden" role="status">{said}</span>
+      {note !== "" && <p role="status" className={styles.note}>{note}</p>}
+    </PartContext>
   );
 }
 

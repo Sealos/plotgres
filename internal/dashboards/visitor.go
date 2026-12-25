@@ -70,6 +70,8 @@ type visitorCard struct {
 	Visualization *questions.Visualization `json:"visualization,omitempty"`
 	// Filters are the names of those that act on it.
 	Filters []string `json:"filters"`
+	// Click is there if it sets filters that the visitor can change too.
+	Click *visitorClick `json:"click,omitempty"`
 }
 
 // visitorKey stands for the identifier of a card, which would also be good for the rest of
@@ -275,6 +277,7 @@ func forVisitor(link server.Link, c cardBody, filters []visitorFilter) visitorCa
 			v.Filters = append(v.Filters, f.Name)
 		}
 	}
+	v.Click = clickForVisitor(c, filters)
 	return v
 }
 

@@ -131,6 +131,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/groups` | The list of the groups of both kinds, and their pages |
 | `web/src/users`, `web/src/account` | The administration of users, and what everyone changes about themselves |
 | `web/src/builder` | The visual query builder: the definition, its words, and the panel that changes it |
+| `web/src/deeper` | What a click on a part of a chart does: next steps, the rows behind it, and going to another page |
 | `web/src/importing` | The page for an import, with its report |
 | `web/src/schedules` | When a question runs, in words and as a form, and how old its result is |
 | `web/src/alerts` | The list of alerts, the form for one, and its history |
@@ -233,9 +234,20 @@ A kind, such as `bar` or `pivot`, is described once on the server and once in th
 2. Add a row to `kinds` in `web/src/charts/kinds.ts`. Names, icons, lists, settings and the rules for series follow it.
 3. Add the same facts to `web/src/charts/kinds.json`, and an example to `drawnCases.json`. The tests of both sides read these files, and fail if a kind is missing or different.
 4. Add a migration that lets the constraints of `visualizations` take it. `kinds_integration_test.go` fails until then.
-5. Write what only this kind has: an entry in `prepare` in `web/src/charts/model.ts`, which the compiler asks for, and how it is drawn, in `options.ts` for a canvas or as a component beside `Pivot.tsx`.
+5. Say which rows of the result each part stands for, as `partAt` and `part` do in `web/src/charts/model.ts`, and hand it to the `PartContext` when somebody presses it, also with the keyboard. See [going deeper](#going-deeper-with-a-click).
+6. Write what only this kind has: an entry in `prepare` in `web/src/charts/model.ts`, which the compiler asks for, and how it is drawn, in `options.ts` for a canvas or as a component beside `Pivot.tsx`.
 
 `go test ./internal/publicapi -update` writes the new OpenAPI description. If a kind needs a property that no other one has, add it to both descriptions and do not ask for its name elsewhere.
+
+## Going deeper with a click
+
+[ADR 46](adr/0046-going-deeper-with-a-click.md) has the reasons.
+
+- A `ChartPart` in `web/src/charts/part.ts` names rows of the result, and never a label. `partValues.ts` makes of it the groups of a definition or the values of filters. If the rows do not say exactly which groups are meant, it returns a sentence, and never the nearest guess.
+- `PartContext` has what a press does. Where nobody provides it, a chart does nothing. So a new place that shows charts has to decide it.
+- `internal/builder/behind.go` finds the rows with the same expression that makes the groups. If a column can form groups in a new way, add it there. `checkEveryPart` in `behind_integration_test.go` compares the rows behind every group with a list of all rows, for every type: add a new type to its table.
+- `steps.go` has only ordinary filters. `needOf` returns false where none says exactly the same as the group.
+- `internal/dashboards/clicks.go` decides who may choose a target, who hears of it, and what visitors get. If a click learns something new, visitors do not get it until `clickForVisitor` says so. `TestClicksOfVisitors` and `TestClicksInOtherSites` have the attempts to get more.
 
 ## Stored results
 

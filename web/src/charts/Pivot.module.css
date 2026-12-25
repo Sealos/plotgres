@@ -113,3 +113,22 @@
   color: var(--color-text-muted);
   font-size: var(--text-label);
 }
+
+/* Looks as the number does without it. */
+.part {
+  width: 100%;
+  min-height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.part:hover {
+  background: var(--color-hover);
+}

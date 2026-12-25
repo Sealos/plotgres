@@ -115,6 +115,14 @@ func (v Visualization) Drawn() Visualization {
 // from the first row, and so is the number that it is compared with.
 func (v Visualization) DrawnRows() int { return v.Type.Kind().Rows }
 
+// IsForVisitors reports whether somebody without an account gets a column of the result with this name, if there is one.
+func (v Visualization) IsForVisitors(column string) bool {
+	if v.Type == Table {
+		return !slices.ContainsFunc(v.Columns, func(c Column) bool { return c.Column == column && c.Hidden })
+	}
+	return slices.Contains(v.Drawn().UsedColumns(), column)
+}
+
 // UsedColumns returns the names of the columns of the result that the visualization names.
 func (v Visualization) UsedColumns() []string {
 	var names []string

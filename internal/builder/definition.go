@@ -116,6 +116,9 @@ type Definition struct {
 	FillPeriods bool `json:"fill_periods,omitempty"`
 
 	Parameters []Parameter `json:"parameters,omitempty"`
+
+	// Behind asks for the rows behind a part of the result in place of it. It is nil in a question that is saved.
+	Behind *Behind `json:"-"`
 }
 
 // Source is the first table, or another question. An alias names one use of a table in the
