@@ -91,7 +91,7 @@ func TestJoinsOfDifferentTypes(t *testing.T) {
 				t.Errorf("%s = %s: warned = %v, but a row matches up to %s", left.sql, right.sql, warned, rows[0][0])
 			}
 			// The same join, seen from the other side.
-			d.Source, d.Joins[0] = Source{Alias: "r", Schema: "public", Table: r}, Join{JoinLeft, "r", "l", "public", l, []string{"v"}, []string{"v"}}
+			d.Source, d.Joins[0] = Source{Alias: "r", Schema: "public", Table: r}, Join{JoinLeft, "r", "l", "public", l, []string{"v"}, []string{"v"}, ""}
 			d.Columns[0].Alias = "l"
 			if warned := len(mustCompile(t, c, d).Warnings) > 0; warned != many {
 				t.Errorf("%s = %s, from the right: warned = %v, but a row matches up to %s", left.sql, right.sql, warned, rows[0][0])

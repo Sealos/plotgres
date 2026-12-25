@@ -191,6 +191,9 @@ func (t Template) Check(declared []Parameter) error {
 		}
 	}
 	for _, p := range t.places {
+		if p.isList {
+			continue
+		}
 		switch isPeriod := types[p.name] == Period; {
 		case isPeriod && p.side == "":
 			return server.Invalid("invalid_parameters", fmt.Sprintf("%[1]s is a period, which has two sides. Write column >= {{%[1]s.start}} AND column < {{%[1]s.end}}.", p.name))
@@ -223,7 +226,7 @@ func (t Template) Used(declared []Parameter) []Parameter {
 // The web app does the same while somebody writes.
 func (t Template) Relax(declared []Parameter) {
 	for i, p := range declared {
-		if p.Required && slices.Contains(t.Names, p.Name) && !slices.ContainsFunc(t.places, func(at place) bool { return at.name == p.Name && !t.isInPart(at) }) {
+		if p.Required && slices.Contains(t.Names, p.Name) && !slices.ContainsFunc(t.places, func(at place) bool { return !at.isList && at.name == p.Name && !t.isInPart(at) }) {
 			declared[i].Required = false
 		}
 	}
@@ -253,7 +256,12 @@ func (t Template) Drops(name string, has func(name string) bool) bool {
 // SELECT date_trunc({{unit}}, day) ... GROUP BY date_trunc({{unit}}, day).
 //
 // The calendar decides what periods mean. It can be empty if there are none, see HasPeriods.
+//
+// The lists that it reads must have been given to it, see WithLists.
 func (t Template) Bind(declared []Parameter, values Values, calendar Calendar) ([]Statement, error) {
+	if err := t.lists.check(t.ListNames); err != nil {
+		return nil, err
+	}
 	resolved, err := Resolve(declared, values)
 	if err != nil {
 		return nil, err

@@ -1,7 +1,7 @@
 import type { Choices } from "./choices";
 import { isDate, readPeriod } from "./periods";
 import { readList, sameSentValue, type SentValue, toSentValue } from "./several";
-import { type Token, tokenize } from "./tokens";
+import { listOf, type Token, tokenize } from "./tokens";
 
 export type ParameterType = "text" | "integer" | "number" | "boolean" | "date" | "timestamp" | "uuid" | "period";
 
@@ -46,6 +46,8 @@ export interface Mistake {
 
 export interface ParametersInText {
   uses: readonly ParameterUse[];
+  /** The lists that are read like tables. */
+  lists: readonly ParameterUse[];
   parts: readonly OptionalPart[];
   malformed: readonly Mistake[];
 }
@@ -57,6 +59,12 @@ function readUse({ text, from, to }: Token): ParameterUse {
 
 export const usesIn = (tokens: readonly Token[]): readonly ParameterUse[] =>
   tokens.filter(({ kind }) => kind === "parameter").map(readUse);
+
+const listsIn = (tokens: readonly Token[]): readonly ParameterUse[] =>
+  tokens.flatMap((token) => {
+    const name = listOf(token);
+    return name === undefined ? [] : [{ name, from: token.from, to: token.to }];
+  });
 
 /** The optional parts in a text, and the tokens that are their brackets, also those of malformed ones. */
 export function optionalPartsIn(tokens: readonly Token[]) {
@@ -128,12 +136,13 @@ export function optionalPartsIn(tokens: readonly Token[]) {
 /** Every parameter and optional part in the text, by the grammar in parameterGrammar.ts. */
 export function findParameters(sql: string): ParametersInText {
   if (!sql.includes("{{") && !sql.includes("[[")) {
-    return { uses: [], parts: [], malformed: [] };
+    return { uses: [], lists: [], parts: [], malformed: [] };
   }
   const tokens = tokenize(sql);
   const { parts, malformed } = optionalPartsIn(tokens);
   return {
     uses: usesIn(tokens),
+    lists: listsIn(tokens),
     parts,
     malformed: [
       ...tokens.filter(({ kind }) => kind === "malformed-parameter").map((token) => ({ from: token.from, to: token.to, message: malformedMessage(token) })),
@@ -163,6 +172,9 @@ export function nullsIn(sql: string, values: Readonly<Record<string, unknown>>):
 
 /** Explains what is wrong with a malformed parameter. */
 function malformedMessage({ text }: Token): string {
+  if (/^\{\{\s*list:/.test(text)) {
+    return `${text} is read like a table, so it cannot be part of a name or a number.`;
+  }
   return text.length > 2
     ? `${text} stands for a whole value, so it cannot be part of a name or a number.`
     : "A parameter is written {{name}}, with letters without accents, digits and underscores. It cannot start with a digit.";

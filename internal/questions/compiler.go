@@ -17,6 +17,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/builder"
 	"github.com/Sealos/plotgres/internal/catalog"
+	"github.com/Sealos/plotgres/internal/lists"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/server"
 )
@@ -38,6 +39,7 @@ type Catalogs interface {
 type Compiler struct {
 	db       *pgxpool.Pool
 	catalogs Catalogs
+	lists    *lists.Store
 
 	mu sync.Mutex
 	// useless has when reading the schema again last did not help, by connection and SQL. If
@@ -45,8 +47,8 @@ type Compiler struct {
 	useless map[string]time.Time
 }
 
-func newCompiler(db *pgxpool.Pool, catalogs Catalogs) *Compiler {
-	return &Compiler{db: db, catalogs: catalogs, useless: map[string]time.Time{}}
+func newCompiler(db *pgxpool.Pool, catalogs Catalogs, stored *lists.Store) *Compiler {
+	return &Compiler{db: db, catalogs: catalogs, lists: stored, useless: map[string]time.Time{}}
 }
 
 // MayRebuild reports whether it is worth reading the schema again, because PostgreSQL
@@ -96,6 +98,9 @@ type Problems struct{ builder.Errors }
 // the names of its tables.
 func (p Problems) APIError(level access.Level) *server.APIError {
 	if !level.Allows(KindBuilder.Editing()) {
+		if slices.ContainsFunc(p.Errors, builder.Error.IsAboutList) {
+			return errListForReaders
+		}
 		if slices.ContainsFunc(p.Errors, builder.Error.IsAboutSource) {
 			return server.Invalid("invalid_definition", "This question reads another one that does not work, that does not exist any more, or that you cannot see. Someone who can edit it can repair it.")
 		}
@@ -167,7 +172,12 @@ func (c *Compiler) Build(r *http.Request, connectionID string, d builder.Definit
 	for _, value := range statement.Values {
 		built.Statement.Values = append(built.Statement.Values, &value)
 	}
-	return built, nil
+	loaded, err := c.lists.Load(r.Context(), d.UsedLists())
+	if err != nil {
+		return Built{}, err
+	}
+	built.Statement, err = parameters.ReadLists(built.Statement, loaded)
+	return built, err
 }
 
 // PreviewRows is how many rows of a table somebody sees without a question.
@@ -324,9 +334,11 @@ type builderChoices struct {
 	Rows []builder.AggregateOption `json:"rows"`
 	// Source is the question that the definition reads, or nil.
 	Source *sourceQuestion `json:"source"`
+	// Lists are all that this person may use on the connection.
+	Lists []sourceQuestion `json:"lists"`
 }
 
-// sourceQuestion is a question like a table of the schema.
+// sourceQuestion is a question, or a list, like a table of the schema.
 type sourceQuestion struct {
 	Name  string                  `json:"name"`
 	Table catalog.Table           `json:"table"`
@@ -338,14 +350,24 @@ func (s *Service) choices(r *http.Request, connectionID string, in builderInput)
 	if err != nil {
 		return nil, err
 	}
+	usable, err := lists.All(r.Context(), s.db, server.CurrentUser(r.Context()), connectionID)
+	if err != nil {
+		return nil, err
+	}
 	known, table, types := builder.WithSource(known, *in.Definition)
+	withLists := builder.WithLists(known, *in.Definition)
 	answer := builderChoices{
-		Joins: builder.SuggestJoins(known, *in.Definition), Types: builder.OptionsForTables(known, *in.Definition),
-		MultiplyingJoins: builder.MultiplyingJoins(known, *in.Definition),
-		JSONTypes:        map[builder.JSONType]builder.Options{}, Rows: builder.OptionsForRows(),
+		Joins: builder.SuggestJoins(known, *in.Definition), Types: builder.OptionsForTables(withLists, *in.Definition),
+		MultiplyingJoins: builder.MultiplyingJoins(withLists, *in.Definition), Lists: []sourceQuestion{},
+		JSONTypes: map[builder.JSONType]builder.Options{}, Rows: builder.OptionsForRows(),
 	}
 	if table != nil {
 		answer.Source = &sourceQuestion{in.Definition.Source.Nested.Name, *table, types}
+	}
+	for _, list := range usable {
+		if table, types := builder.ListTable(list); !list.Ambiguous {
+			answer.Lists = append(answer.Lists, sourceQuestion{list.Name, table, types})
+		}
 	}
 	for _, t := range builder.JSONTypes() {
 		answer.JSONTypes[t] = builder.OptionsForJSON(t)

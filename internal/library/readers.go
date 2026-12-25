@@ -56,11 +56,32 @@ func CheckReaders(ctx context.Context, tx pgx.Tx, user server.User, changed ...s
 		return fmt.Errorf("look for questions that read private ones: %w", err)
 	}
 	if !found {
-		return nil
+		return checkLists(ctx, tx, user, changed)
 	}
 	message := fmt.Sprintf("%s reads the private question %s. Move both together, or choose another source.", reader, source)
 	if slices.Contains(changed, sourceID) {
 		message = fmt.Sprintf("%s reads %s, which would be private. Move both together, or choose another source there.", reader, source)
 	}
 	return &server.APIError{Status: http.StatusConflict, Code: "reads_private", Message: message}
+}
+
+// checkLists refuses that a question of the team reads a private list of the user, see the package lists. If the list is
+// private to somebody else, nobody may learn that: the question then has no such list.
+func checkLists(ctx context.Context, tx pgx.Tx, user server.User, changed []string) error {
+	var question, list string
+	rows, _ := tx.Query(ctx, `
+		SELECT q.name, l.name
+		FROM plotgres.question_lists u JOIN plotgres.questions q ON q.id = u.question_id JOIN plotgres.lists l ON l.connection_id = q.connection_id AND l.name = u.name
+		WHERE q.id = ANY ($1) AND q.folder_id IS NOT NULL AND l.is_private AND l.owner_id = $2
+			AND NOT EXISTS (SELECT FROM plotgres.lists o WHERE o.connection_id = l.connection_id AND o.name = l.name AND NOT o.is_private)
+		ORDER BY lower(q.name), q.id, l.name LIMIT 1`, changed, user.PersonID())
+	found := false
+	if _, err := pgx.ForEachRow(rows, []any{&question, &list}, func() error { found = true; return nil }); err != nil {
+		return fmt.Errorf("look for questions that read private lists: %w", err)
+	}
+	if !found {
+		return nil
+	}
+	return &server.APIError{Status: http.StatusConflict, Code: "reads_private",
+		Message: fmt.Sprintf("%s reads your private list %s. Share the list with the team first, or keep the question private.", question, list)}
 }

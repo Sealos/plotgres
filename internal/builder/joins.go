@@ -102,7 +102,8 @@ func SuggestJoins(c *catalog.Catalog, d Definition) []JoinSuggestion {
 	sourceSchema, sourceTable := d.Source.place()
 	uses := []use{{d.Source.Alias, sourceSchema, sourceTable}}
 	for _, join := range d.Joins {
-		uses = append(uses, use{join.Alias, join.Schema, join.Table})
+		joinedSchema, joinedTable := join.place()
+		uses = append(uses, use{join.Alias, joinedSchema, joinedTable})
 	}
 	free := func(name string) string {
 		alias := name
@@ -252,7 +253,8 @@ func isJoined(d Definition, alias, schema, table string, columns, otherColumns [
 	sourceSchema, sourceTable := d.Source.place()
 	tables := map[string][2]string{d.Source.Alias: {sourceSchema, sourceTable}}
 	for _, join := range d.Joins {
-		tables[join.Alias] = [2]string{join.Schema, join.Table}
+		joinedSchema, joinedTable := join.place()
+		tables[join.Alias] = [2]string{joinedSchema, joinedTable}
 	}
 	other := [2]string{schema, table}
 	return slices.ContainsFunc(d.Joins, func(join Join) bool {
@@ -308,7 +310,8 @@ func MultiplyingJoins(c *catalog.Catalog, d Definition) []int {
 	schema, table := d.Source.place()
 	tables := map[string]*catalog.Table{d.Source.Alias: findTable(c, schema, table)}
 	for i, join := range d.Joins[:min(len(d.Joins), maxJoins)] {
-		left, right := tables[join.LeftAlias], findTable(c, join.Schema, join.Table)
+		joinedSchema, joinedTable := join.place()
+		left, right := tables[join.LeftAlias], findTable(c, joinedSchema, joinedTable)
 		tables[join.Alias] = right
 		if left == nil || right == nil || len(join.LeftColumns) != len(join.RightColumns) ||
 			!hasColumns(left, join.LeftColumns) || !hasColumns(right, join.RightColumns) {

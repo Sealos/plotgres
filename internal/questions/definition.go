@@ -49,13 +49,13 @@ func queueDefinitions(batch *pgx.Batch, which reach, ids ...string) definitions 
 		return err
 	})
 	queueList(batch, found, `
-		SELECT j.question_id::text, j.type, j.left_alias, j.alias, j.schema_name, j.table_name,
+		SELECT j.question_id::text, j.type, j.left_alias, j.alias, coalesce(j.schema_name, ''), coalesce(j.table_name, ''), coalesce(j.list_name, ''),
 			array_agg(c.left_column ORDER BY c.position), array_agg(c.right_column ORDER BY c.position)
 		FROM plotgres.builder_joins j
 		JOIN plotgres.builder_join_columns c ON c.question_id = j.question_id AND c.join_position = j.position
 		WHERE j.question_id = ANY (`+string(which)+`) GROUP BY j.question_id, j.position ORDER BY j.question_id, j.position`, ids,
 		func(d *builder.Definition) *[]builder.Join { return &d.Joins }, func(j *builder.Join) []any {
-			return []any{&j.Type, &j.LeftAlias, &j.Alias, &j.Schema, &j.Table, &j.LeftColumns, &j.RightColumns}
+			return []any{&j.Type, &j.LeftAlias, &j.Alias, &j.Schema, &j.Table, &j.List, &j.LeftColumns, &j.RightColumns}
 		})
 	queueFormulas(batch, found, which, ids)
 	queueList(batch, found, `
@@ -68,12 +68,12 @@ func queueDefinitions(batch *pgx.Batch, which reach, ids ...string) definitions 
 		})
 	queueList(batch, found, `
 		SELECT question_id::text, coalesce(source_alias, ''), coalesce(column_name, ''), json_path, coalesce(json_type, ''), operator, coalesce(parameter_name, ''), json_lenient,
-			coalesce(formula_name, ''), coalesce(group_number, 0),
+			coalesce(formula_name, ''), coalesce(group_number, 0), coalesce(list_name, ''), coalesce(list_column, ''),
 			ARRAY(SELECT o.value FROM plotgres.builder_filter_operands o
 				WHERE o.question_id = f.question_id AND o.filter_position = f.position ORDER BY o.position)
 		FROM plotgres.builder_filters f WHERE question_id = ANY (`+string(which)+`) ORDER BY question_id, position`, ids,
 		func(d *builder.Definition) *[]builder.Filter { return &d.Filters }, func(f *builder.Filter) []any {
-			return []any{&f.Alias, &f.Column, &f.JSONPath, &f.JSONType, &f.Operator, &f.Parameter, &f.JSONLenient, &f.Formula, &f.Group, &f.Operands}
+			return []any{&f.Alias, &f.Column, &f.JSONPath, &f.JSONType, &f.Operator, &f.Parameter, &f.JSONLenient, &f.Formula, &f.Group, &f.List, &f.ListColumn, &f.Operands}
 		})
 	queueList(batch, found, `
 		SELECT question_id::text, column_position - 1, descending
@@ -176,8 +176,8 @@ func queueDefinition(batch *pgx.Batch, id string, d builder.Definition) {
 	batch.Queue(`INSERT INTO plotgres.builder_sources (question_id, alias, schema_name, table_name, row_limit, fill_periods, match_any, source_question_id)
 		VALUES ($1, $2, nullif($3, ''), nullif($4, ''), nullif($5, 0), $6, $7, nullif($8, '')::uuid)`, id, d.Source.Alias, d.Source.Schema, d.Source.Table, d.RowLimit, d.FillPeriods, d.MatchAny, d.Source.QuestionID)
 	for i, j := range d.Joins {
-		batch.Queue(`INSERT INTO plotgres.builder_joins (question_id, position, type, left_alias, alias, schema_name, table_name)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)`, id, i+1, j.Type, j.LeftAlias, j.Alias, j.Schema, j.Table)
+		batch.Queue(`INSERT INTO plotgres.builder_joins (question_id, position, type, left_alias, alias, schema_name, table_name, list_name)
+			VALUES ($1, $2, $3, $4, $5, nullif($6, ''), nullif($7, ''), nullif($8, ''))`, id, i+1, j.Type, j.LeftAlias, j.Alias, j.Schema, j.Table, j.List)
 		batch.Queue(`INSERT INTO plotgres.builder_join_columns (question_id, join_position, position, left_column, right_column)
 			SELECT $1, $2, position, l, r FROM unnest($3::text[], $4::text[]) WITH ORDINALITY AS pair (l, r, position)`,
 			id, i+1, j.LeftColumns, j.RightColumns)
@@ -200,9 +200,9 @@ func queueDefinition(batch *pgx.Batch, id string, d builder.Definition) {
 	}
 	for i, f := range d.Filters {
 		batch.Queue(`INSERT INTO plotgres.builder_filters
-				(question_id, position, source_alias, column_name, json_path, json_type, operator, parameter_name, json_lenient, formula_name, group_number)
-			VALUES ($1, $2, nullif($3, ''), nullif($4, ''), $5, nullif($6, ''), $7, nullif($8, ''), $9, nullif($10, ''), nullif($11, 0))`,
-			id, i+1, f.Alias, f.Column, path(f.Field), f.JSONType, f.Operator, f.Parameter, f.JSONLenient, f.Formula, f.Group)
+				(question_id, position, source_alias, column_name, json_path, json_type, operator, parameter_name, json_lenient, formula_name, group_number, list_name, list_column)
+			VALUES ($1, $2, nullif($3, ''), nullif($4, ''), $5, nullif($6, ''), $7, nullif($8, ''), $9, nullif($10, ''), nullif($11, 0), nullif($12, ''), nullif($13, ''))`,
+			id, i+1, f.Alias, f.Column, path(f.Field), f.JSONType, f.Operator, f.Parameter, f.JSONLenient, f.Formula, f.Group, f.List, f.ListColumn)
 		if len(f.Operands) > 0 {
 			batch.Queue(`INSERT INTO plotgres.builder_filter_operands (question_id, filter_position, position, value)
 				SELECT $1, $2, position, value FROM unnest($3::text[]) WITH ORDINALITY AS operand (value, position)`, id, i+1, f.Operands)

@@ -23,6 +23,7 @@ import (
 	"github.com/Sealos/plotgres/internal/calendar"
 	"github.com/Sealos/plotgres/internal/choices"
 	"github.com/Sealos/plotgres/internal/library"
+	"github.com/Sealos/plotgres/internal/lists"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -73,6 +74,9 @@ type Question struct {
 	Name        string       `json:"name"`
 	Description string       `json:"description"`
 	Kind        Kind         `json:"kind"`
+	// Lists are those that its SQL reads and this user may use, see the package lists. The ones of a built question are in its
+	// definition.
+	Lists []lists.Known `json:"-"`
 	// SQL is that of a question of KindSQL. It is nil if the user may not see it.
 	SQL *string `json:"sql,omitempty"`
 	// Definition is that of a question of KindBuilder. It is nil if the user may not see it.
@@ -184,8 +188,8 @@ type Results interface {
 }
 
 // New returns a Service.
-func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, catalogs Catalogs, results Results, calendars *calendar.Source, keeper versions.Keeper) *Service {
-	return &Service{db, logger, recheck, newCompiler(db, catalogs), results, calendars, keeper}
+func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, catalogs Catalogs, stored *lists.Store, results Results, calendars *calendar.Source, keeper versions.Keeper) *Service {
+	return &Service{db, logger, recheck, newCompiler(db, catalogs, stored), results, calendars, keeper}
 }
 
 // Compiler returns what turns built questions into SQL.
@@ -345,10 +349,12 @@ func queueWith(batch *pgx.Batch, user server.User, id string, needed func(Questi
 		if err != nil {
 			return Question{}, access.None, err
 		}
+		q.Lists = read.lists[id]
 		if q.Kind == KindBuilder {
 			if q.Definition, err = read.definitions.of(id); err != nil {
 				return Question{}, access.None, err
 			}
+			q.Definition.Lists = q.Lists
 			if err := read.nest(q.Connection.ID, q.Definition, id); err != nil {
 				return Question{}, access.None, err
 			}
@@ -706,7 +712,7 @@ func Copy(ctx context.Context, tx pgx.Tx, id, ownerID string) (string, error) {
 		SELECT connection_id, name, description, kind, sql, NULL, created_by, `+library.EditorOf("q")+`, updated_with_token, $2 FROM plotgres.questions q WHERE id = $1 RETURNING id::text`,
 		id, ownerID).Scan(&copied)
 	if err == nil {
-		err = writeParts(ctx, tx, copied, input{Definition: q.Definition, Parameters: q.Parameters, Visualization: q.Visualization})
+		err = writeParts(ctx, tx, copied, input{SQL: q.SQL, Definition: q.Definition, Parameters: q.Parameters, Visualization: q.Visualization})
 	}
 	if err == nil {
 		err = library.WriteTags(ctx, tx, library.Question, copied, true, q.Tags, nil)
@@ -841,6 +847,10 @@ func put(ctx context.Context, tx pgx.Tx, id string, in input,
 	if err != nil {
 		return Question{}, access.None, err
 	}
+	newLists, err := newListsOf(ctx, tx, id, in)
+	if err != nil {
+		return Question{}, access.None, err
+	}
 	savedID, err := write(ctx, tx, in)
 	if err != nil {
 		return Question{}, access.None, err
@@ -856,7 +866,7 @@ func put(ctx context.Context, tx pgx.Tx, id string, in input,
 			return Question{}, access.None, err
 		}
 	}
-	if readsAnother {
+	if readsAnother || len(newLists) > 0 {
 		if err := library.CheckReaders(ctx, tx, user, savedID); err != nil {
 			return Question{}, access.None, err
 		}
@@ -865,6 +875,9 @@ func put(ctx context.Context, tx pgx.Tx, id string, in input,
 		return Question{}, access.None, err
 	}
 	q, level, err := Open(ctx, tx, user, savedID)
+	if err == nil {
+		err = checkFound(q, newLists)
+	}
 	if err == nil && in.after != nil {
 		err = in.after(ctx, tx)
 	}
@@ -971,6 +984,10 @@ func writeParts(ctx context.Context, tx pgx.Tx, id string, in input) error {
 	}
 	if in.Definition != nil {
 		queueDefinition(batch, id, *in.Definition)
+	}
+	batch.Queue("DELETE FROM plotgres.question_lists WHERE question_id = $1", id)
+	if names := in.listNames(); len(names) > 0 {
+		batch.Queue("INSERT INTO plotgres.question_lists (question_id, name) SELECT $1, unnest($2::text[])", id, names)
 	}
 	in.Visualization.queue(batch, id)
 	return tx.SendBatch(ctx, batch).Close()

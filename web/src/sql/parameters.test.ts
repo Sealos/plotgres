@@ -45,11 +45,12 @@ function bind(sql: string, without: readonly string[] = []) {
 }
 
 describe("the grammar of parameters", () => {
-  it.each(cases.cases)("$name", ({ sql, bound, parameters, malformed, optional = [], without = [] }) => {
+  it.each(cases.cases)("$name", ({ sql, bound, parameters, malformed, optional = [], without = [], lists = [] }) => {
     const found = findParameters(sql);
     expect(found.malformed.map(({ from }) => charactersBefore(sql, from))).toEqual(malformed ?? []);
     if (malformed === undefined) {
       expect(bind(sql)).toEqual({ bound, parameters });
+      expect([...new Set(found.lists.map(({ name }) => name))]).toEqual(lists);
       expect(found.parts.map(({ from, to }) => [charactersBefore(sql, from), charactersBefore(sql, to)])).toEqual(optional);
       for (const { names, ...left } of without) {
         expect(bind(sql, names)).toEqual(left);

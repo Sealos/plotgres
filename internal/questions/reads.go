@@ -13,6 +13,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/catalog"
+	"github.com/Sealos/plotgres/internal/lists"
 	"github.com/Sealos/plotgres/internal/parameters"
 )
 
@@ -47,15 +48,20 @@ func FindSources(ctx context.Context, db access.DB, ids []string) (map[string]So
 		kind Kind
 		sql  *string
 	)
+	// Those of the team are enough: what is private is on no public link.
+	shared, err := lists.Shared(ctx, db, ids)
+	if err != nil {
+		return nil, err
+	}
 	rows, _ := db.Query(ctx, "SELECT id::text, kind, sql FROM plotgres.questions WHERE id = ANY ($1::uuid[])", ids)
-	_, err := pgx.ForEachRow(rows, []any{&id, &kind, &sql}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&id, &kind, &sql}, func() error {
 		source := Source{}
 		if kind == KindSQL && sql != nil {
 			template, err := parameters.Parse(*sql)
 			if err != nil { // An older version accepted it. It fails when it runs too.
 				source.query.Ways = parameters.Plain(*sql)
 			} else {
-				source.query.Ways = template.Ways()
+				source.query.Ways = template.WithLists(shared[id]).Ways()
 			}
 		}
 		found[id] = source
@@ -74,7 +80,7 @@ func FindSources(ctx context.Context, db access.DB, ids []string) (map[string]So
 			SELECT part.question_id, b.source_question_id FROM part JOIN plotgres.builder_sources b ON b.question_id = part.id WHERE b.source_question_id IS NOT NULL)
 		SELECT part.question_id::text, schema_name, table_name FROM part JOIN plotgres.builder_sources b ON b.question_id = part.id WHERE table_name IS NOT NULL
 		UNION
-		SELECT part.question_id::text, schema_name, table_name FROM part JOIN plotgres.builder_joins j ON j.question_id = part.id
+		SELECT part.question_id::text, schema_name, table_name FROM part JOIN plotgres.builder_joins j ON j.question_id = part.id WHERE table_name IS NOT NULL
 		ORDER BY 1, 2, 3`, ids)
 	_, err = pgx.ForEachRow(rows, []any{&id, &table.Schema, &table.Name}, func() error {
 		source, ok := found[id]

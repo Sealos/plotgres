@@ -255,6 +255,9 @@ func (s *Service) written(r *http.Request, connectionID, sql string, declared []
 	if err := template.Check(declared); err != nil {
 		return job{}, err
 	}
+	if template, err = s.compiler.FindLists(r, connectionID, template); err != nil {
+		return job{}, err
+	}
 	now, err := s.calendar(r.Context(), &j, declared, values, false)
 	if err != nil {
 		return job{}, err
@@ -618,6 +621,9 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 	j.sql = *q.SQL
 	template, err := parameters.Parse(j.sql)
 	if err != nil {
+		return job{}, false, err
+	}
+	if template, err = s.compiler.LoadLists(r.Context(), q, level, template); err != nil {
 		return job{}, false, err
 	}
 	err = j.bind(template, q.Parameters, values, now)

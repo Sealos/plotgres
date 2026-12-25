@@ -136,6 +136,7 @@ func compile(c *catalog.Catalog, d Definition, margin string) (*Query, error) {
 	}
 	b.checkParameters()
 	source := b.nest(margin)
+	b.catalog = WithLists(b.catalog, d)
 	from := b.from()
 	if len(d.Joins) > maxJoins || len(d.Parameters) > maxParameters {
 		return nil, b.errors // What refers to them would seem to be wrong too.
@@ -443,7 +444,11 @@ func (b *compiler) from() []string {
 		default:
 			b.fail(part+".type", "must be inner or left")
 		}
-		line := b.relation(part, join.Alias, join.Schema, join.Table,
+		schema, table := join.place()
+		if join.List != "" && (join.Schema != "" || join.Table != "") {
+			b.fail(part+".list", "cannot be combined with a table")
+		}
+		line := b.relation(part, join.Alias, schema, table,
 			relation{optional: left.optional || join.Type == JoinLeft, join: join})
 		pairs := b.joinColumns(part, join, left.table, b.relations[join.Alias].table)
 		lines = append(lines, keyword+line+" ON "+strings.Join(pairs, " AND "))
@@ -459,7 +464,11 @@ func (b *compiler) relation(part, alias, schema, table string, r relation) strin
 	}
 	// The catalog does not list these either. This is a second barrier. It does not know the
 	// schemas of Plotgres that have another name, but the catalog recognises them.
-	if strings.HasPrefix(schema, "pg_") || schema == "information_schema" || schema == "plotgres" {
+	if schema == listSchema && part != "source" {
+		if b.checkList(part+".list", table) {
+			r.table = findTable(b.catalog, schema, table)
+		}
+	} else if schema == listSchema || strings.HasPrefix(schema, "pg_") || schema == "information_schema" || schema == "plotgres" {
 		b.fail(part+".schema", "is not available in the query builder")
 	} else if schema == "" && part != "source" { // Only the source can be a question.
 		b.failMissing(part+".table", table)
@@ -468,6 +477,9 @@ func (b *compiler) relation(part, alias, schema, table string, r relation) strin
 	}
 	if _, exists := b.relations[alias]; !exists {
 		b.relations[alias] = r
+	}
+	if schema == listSchema {
+		return listSQL(table) + " AS " + quoteIdentifier(alias)
 	}
 	name := quoteIdentifier(schema) + "." + quoteIdentifier(table)
 	if len(b.definition.Joins) > 0 && alias != table {
@@ -668,6 +680,12 @@ func (b *compiler) filters() []condition {
 		}
 		e, ok := b.field(part, f.Field)
 		if !ok {
+			continue
+		}
+		if f.List != "" {
+			if parts, fits := b.listFilter(part, f, e); fits {
+				conditions = append(conditions, condition{parts: parts, valueType: e.t, group: f.Group})
+			}
 			continue
 		}
 		if f.Match != "" {

@@ -41,23 +41,31 @@
  * 8. A part cannot be inside of another one. What is not closed is malformed at its start.
  * 9. A bracket pair of a part that is there becomes two spaces, and a part that is left
  *    out becomes one, so that the words around it stay apart.
+ *
+ *   list = "{{" blank* "list:" blank* name blank* "}}"
+ *
+ * 10. A list that somebody pasted is read like a table: "FROM {{list:vip}} AS v". It is no
+ *    parameter, so it has no value and does not decide about an optional part. Rules 2 to 5
+ *    hold for it too.
  */
 const parameter = /\{\{[ \t]*([A-Za-z_][A-Za-z0-9_]{0,62})(?:\.(?:start|end))?[ \t]*\}\}/y;
+const list = /\{\{[ \t]*list:[ \t]*([A-Za-z_][A-Za-z0-9_]{0,62})[ \t]*\}\}/y;
 const wordCharacter = /[A-Za-z0-9_$\u0080-\uffff]/;
 
-/** The same grammar, for the formatter, which takes the source of an expression. */
-export const parameterPattern = String.raw`\{\{[ \t]*[A-Za-z_][A-Za-z0-9_]{0,62}(?:\.(?:start|end))?[ \t]*\}\}`;
+/** The same grammar, also for lists, for the formatter, which takes the source of an expression. */
+export const parameterPattern = String.raw`\{\{[ \t]*(?:list:[ \t]*[A-Za-z_][A-Za-z0-9_]{0,62}|[A-Za-z_][A-Za-z0-9_]{0,62}(?:\.(?:start|end))?)[ \t]*\}\}`;
 
-/** Reads the parameter that starts at an offset where the text is SQL. */
-export function parameterAt(sql: string, at: number): { valid: boolean; to: number } | undefined {
+/** Reads the parameter or the list that starts at an offset where the text is SQL. */
+export function parameterAt(sql: string, at: number): { valid: boolean; isList: boolean; to: number } | undefined {
   if (!sql.startsWith("{{", at)) {
     return undefined;
   }
-  parameter.lastIndex = at;
-  if (!parameter.test(sql)) {
-    return { valid: false, to: at + 2 };
+  parameter.lastIndex = list.lastIndex = at;
+  const isList = list.test(sql);
+  if (!isList && !parameter.test(sql)) {
+    return { valid: false, isList: false, to: at + 2 };
   }
-  const to = parameter.lastIndex;
+  const to = isList ? list.lastIndex : parameter.lastIndex;
   const touches = wordCharacter.test(sql.charAt(at - 1)) || wordCharacter.test(sql.charAt(to));
-  return { valid: !touches, to };
+  return { valid: !touches, isList, to };
 }

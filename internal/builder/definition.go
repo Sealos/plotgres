@@ -85,6 +85,12 @@
 // types that it returns, and are used like those of a table. Its parameters have their defaults. Its row limit
 // counts, and gives a warning. Without one, its order means nothing here, so it is left out.
 //
+// # Lists
+//
+// A list that somebody pasted can be joined like a table, and a filter can keep the rows whose value is in one of its columns,
+// or is not. In the SQL it is {{list:name}}, which package parameters replaces with bound values. An empty value in a list is
+// equal to nothing.
+//
 // # Safety
 //
 // Names are quoted, and values never become part of the SQL that runs. The path in a
@@ -96,6 +102,8 @@
 // citext column therefore compares like text, with case, if the schema of the extension
 // is not in that search_path.
 package builder
+
+import "github.com/Sealos/plotgres/internal/lists"
 
 // Definition is a visual question. It maps to the builder tables of
 // docs/domain-model.md: slices are child tables, and the index is the position.
@@ -116,6 +124,10 @@ type Definition struct {
 	FillPeriods bool `json:"fill_periods,omitempty"`
 
 	Parameters []Parameter `json:"parameters,omitempty"`
+
+	// Lists are those that joins and filters name, as whoever asks may use them. One that is missing here does not exist for
+	// them. A definition from outside cannot have it.
+	Lists []lists.Known `json:"-"`
 }
 
 // Source is the first table, or another question. An alias names one use of a table in the
@@ -152,7 +164,7 @@ const (
 )
 
 // Join adds a table. LeftAlias is the source or an earlier join. LeftColumns and
-// RightColumns are pairs, which must all be equal.
+// RightColumns are pairs, which must all be equal. With the name of a List, there is no table.
 type Join struct {
 	Type         JoinType `json:"type"`
 	LeftAlias    string   `json:"left_alias"`
@@ -161,6 +173,7 @@ type Join struct {
 	Table        string   `json:"table"`
 	LeftColumns  []string `json:"left_columns"`
 	RightColumns []string `json:"right_columns"`
+	List         string   `json:"list,omitempty"`
 }
 
 // JSONType is the type a value at a JSON path is read as.
@@ -278,6 +291,9 @@ type Filter struct {
 	Operator  Operator `json:"operator"`
 	Operands  []string `json:"operands,omitempty"`
 	Parameter string   `json:"parameter,omitempty"`
+	// List and ListColumn are in the place of operands, for In and NotIn: the values of a column of a list.
+	List       string `json:"list,omitempty"`
+	ListColumn string `json:"list_column,omitempty"`
 	// Group is the same number for filters that belong together, or zero.
 	Group int `json:"group,omitempty"`
 	// Match is only for lists of values, which this server makes itself. A definition from outside cannot have it.
