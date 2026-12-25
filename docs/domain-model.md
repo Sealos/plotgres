@@ -10,6 +10,7 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Theme** | The colours that a user sees: a ready one, or one of their own, made of three colours. |
 | **Password link** | A secret URL with which a user chooses a password. It works once and expires. An administrator hands it over, or Plotgres sends it. |
 | **Provider** | A service outside of Plotgres that confirms who someone is, such as Google. |
+| **Look** | An administrator who sees Plotgres as somebody else, for a short time and without changing anything. It belongs to one session. |
 | **Identity** | What a provider calls a user: its issuer and a subject. With it, the user signs in without a password. |
 | **Group** | People who get the same. One that is **made in Plotgres** has the people that administrators put into it, and gives access levels on connections. One **at a provider** has the people that the provider names, and administrators, or the settings of the server, say what it gives: a role, and access levels. |
 | **Delivery** | A message to a person, to a channel of Slack or Microsoft Teams, or to a webhook, which is sent in the background. It has an **owner**: the person who gets it, or whose work it reports. |
@@ -116,6 +117,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `users` | email (unique, case-insensitive), name, password_hash (null until one is chosen), role, role_by_hand (the one that an administrator gave, while a group decides), role_held (why the role stays although no group gives it any more), group_account (`active` or `ended`, for accounts that exist only because of a group), active, connect_by_email, last_sign_in_at, groups_confirmed_at, ready_theme, own_theme_id (one of the two is in use: ready_theme is the default while own_theme_id is there) |
 | `user_themes` | user_id, name, accent, ground, rail (colours like `#a8d1f7`), high_contrast. The colour themes that a person made, at most 20 |
 | `sessions` | token_hash, user_id, expires_at, last_seen_at, password_only (whether it began with a password and nothing else) |
+| `looks` | session_id (null once that is gone), looker_id (the administrator), user_id (as whom), role (that of the person when it began), started_at, ends_at. At most one for each session. Whoever deletes a row records the end |
 | `second_factors` | user_id (at most one for each), id, secret (encrypted), last_period, failures, stopped_until |
 | `recovery_codes` | user_id, code_hash. Deleted when they are used |
 | `password_links` | user_id (one link each), token_hash, expires_at |
@@ -188,7 +190,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `api_token_grants` | token_id, connection_id, access. Only of service tokens |
 | `api_token_applications` | token_id, client_id, code_hash, code_expires_at, code_used_at, code_challenge, redirect_uri, access_hash, access_expires_at, family_hash, refresh_hash, previous_hash, refreshed_at. Only of applications |
 | `application_hosts` | host, position. Those whose applications people can connect by signing in |
-| `executions` | user_id (null for a service token), token_id, token_name, share_link_id, connection_id, question_id, question_version (only of visitors and refreshes), kind, sql (not of these), status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled, for_list, refreshed (by a dashboard that does so by itself), embedded (of a visitor in another site: share_link_id is then that of the embed), private_to (the owner of a private question that was deleted) |
+| `executions` | user_id (null for a service token), token_id, token_name, share_link_id, connection_id, question_id, question_version (only of visitors and refreshes), kind, sql (not of these), status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled, for_list, refreshed (by a dashboard that does so by itself), looked_as_id (the person as whom an administrator looked, who is then in user_id), embedded (of a visitor in another site: share_link_id is then that of the embed), private_to (the owner of a private question that was deleted) |
 | `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, claimed_at, paused_at, paused_by_owner, suspended_at |
 | `schedule_runs` | schedule_id, owner_id, scheduled_for, status, claims, failures, started_at, ended_at, error |
 | `question_schedules` | schedule_id, question_id (one schedule each) |
@@ -288,6 +290,8 @@ The effective access level of a user on a connection is the grant if there is on
 | Let a question read a private one | only if it is private to the same person |
 | Add a private question to a dashboard | only if the dashboard is private to the same person |
 | List what is private to others | administrator |
+| See the library, dashboards and questions as an editor or a viewer, without what is private to them | administrator, with a session. Everything else is refused meanwhile |
+| See what the user of a connection may do too much | administrator |
 | Rename and merge tags | administrator |
 | Add a question to a dashboard | editor with `view` on the question's connection |
 | Add, change, map or delete a filter | editor with `view` on the connection of every card the filter is or becomes mapped to |
@@ -326,6 +330,7 @@ Further rules:
 - A visitor of an embed is one of a public link, except that the token of another site is checked in place of the link: the key, the time, the embed, and a value for each signed filter. Only the filters that the embed opens can be set by them. A card on which a signed filter does not act is never shown to them.
 - A visitor gets the click of a card only if it sets filters that they see and can change, and nothing else.
 - A request through a public link can set only the dashboard's filters. Every other parameter keeps its default.
+- While an administrator looks as somebody else, their session has the role, the access and the email of that person, and nothing that is private to anybody. Only routes that say so work. It ends when the time is over, and when one of the two is not active, has another role than at the beginning, or signs out.
 - An access token has the access that its person has at that moment, or its own if it is a service token, and only for what its scopes name. An administrator has the role of an editor with a token, and the level `sql` on every connection. A token sees what is private only to its own person.
 - The token of a person who has no password, cannot use it, or had something from a group at a provider after the last sign-in (`users.groups_confirmed_at`) works only for `api_token_sign_in_days` after `users.last_sign_in_at`. With something from a group, it also works only for `group_session_hours` after that time. It pauses then, and works again after the next sign-in. This is computed and stored nowhere.
 - What a person allows an application is a token of theirs. It works only at the MCP server, and only while its host is in `application_hosts` or the environment. Until the application fetched it, it is in no list and does not count for the limit of tokens. A person can have 10 of these. If it never does, it is deleted when the next token is made.

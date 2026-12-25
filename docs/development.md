@@ -169,6 +169,7 @@ server.Route{
 ```
 
 - `Access` is required: `Public`, `SignedIn`, `Editor`, `Administrator`, or `PublicLink` for visitors, where nobody looks at the session. The server refuses to start if a route has none, so the integration tests fail too. Without a session they answer 401, and with a role that is too low 403. If the request [names another user](api.md#routes) than the one of the session, every route answers 409.
+- **While an administrator [looks as somebody else](adr/0052-see-as-somebody-else.md), a route is refused unless it has `WhileLooking`.** Set it only if people need the route for looking at the library, a dashboard or a question, and it changes nothing, gives no file and hides what is private: use `server.User.PrivateID` in the place of the ID wherever that decides whose private things somebody sees. `TestWhileLookingOnlyLookingWorks` has the list of these routes, and `TestLookingHidesWhatIsPrivate` compares their answers. In the web app, `user.look` is there then, and the role is that of a viewer.
 - With `Scopes`, a route is for [access tokens](#the-public-api) and nothing else. Without, it knows no tokens.
 - A role is only the first check. Handlers still check the access level on the connection with `internal/access`, as described in the [domain model](domain-model.md#permissions).
 - Add the route to the table in `cmd/plotgres/api_access_integration_test.go`, which tests it for every role and level and fails if one is missing, and to [the API](api.md).
@@ -429,6 +430,7 @@ Most of the time of these tests is waiting, so what they wait for counts:
 
 - `storetest.New(t)` returns a metadata database that has every migration already. The migrations run once in each package, and each test gets a copy. The package needs `func TestMain(m *testing.M) { storetest.Main(m) }`. Use `testdb.New(t)` for the databases that people query, and where the migrations are what is tested.
 - `make pooler-up` starts PgBouncer in transaction mode, and `PLOTGRES_TEST_POOLER` is its host and port. `make test-integration` does both. Tests of what depends on a transaction or a session use `everyWay` in `internal/query`, which runs them directly and through the pooler.
+- The SQL that `internal/query/rights.go` writes is for the databases of others. `TestTheSQLTakesTheRightAway` runs it and looks again: add each new right there. Names in it come from the database, so they are always quoted, and never in a comment.
 - The SQL of `internal/query/identity.go` runs in the databases of others and has to hold against any SQL. Add each new idea to get around it to `TestSignedIdentityCannotBeChanged`.
 - `testdb.NewForeign(t)` returns a database on another server, for tests of foreign tables. CI gives a PostgreSQL 14 to the tests with 18, and the other way round, with `PLOTGRES_TEST_FOREIGN_DATABASE_URL`, and with `PLOTGRES_TEST_FOREIGN_ADDRESS` for the host and port that the first server has to use. Without them, it is the same server, which then connects to itself.
 - Wait for a signal, such as a line in the log or a row, with `await`, and never for a time. A time is right only to show that something does *not* happen.

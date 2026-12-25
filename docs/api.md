@@ -13,6 +13,8 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/password-link/check`, `POST /api/password-link` | nobody needs to be signed in: the token in the body counts | |
 | `POST /api/password-reset` | nobody needs to be signed in | |
 | `GET` and `PATCH /api/account`, `PUT /api/account/password` | any | |
+| `POST /api/look` | administrator | |
+| `DELETE /api/look` | any | |
 | `GET` and `DELETE /api/account/sessions`, `DELETE /api/account/sessions/{id}` | any, for their own | |
 | `GET` and `POST /api/users`, `PATCH /api/users/{id}` | administrator | |
 | `POST /api/users/{id}/password-link`, `POST /api/users/{id}/invitation`, `PUT /api/users/{id}/password`, `DELETE /api/users/{id}/sessions` | administrator | |
@@ -36,6 +38,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/choices` | editor | `explore` for a column |
 | `POST /api/connections/identity-setup` | administrator | |
 | `POST /api/connections/test`, `POST /api/connections/{id}/test` | administrator | |
+| `GET /api/connections/{id}/rights` | administrator | |
 | `GET /api/connections/{id}/grants`, `PUT` and `DELETE /api/connections/{id}/grants/{user_id}` | administrator | |
 | `POST /api/connections/{id}/run`, `POST /api/connections/{id}/export` | editor | `sql` |
 | `POST /api/connections/{id}/preview` | editor | `explore` |
@@ -136,6 +139,8 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 - `GET /api/users/{id}/connections` lists every connection with its `default_access`, the user's `grant` (null if the default applies) and the resulting `access`. The routes for grants below change it.
 - `PATCH /api/account` changes only the `name`. The email is what people sign in with, and what row-level security sees, so only administrators change it.
 - `GET /api/account` also has the `theme` of the user, and so has the answer to a sign-in: `{"ready": "fjord"}` for one of the [ready themes](daily-use.md#colour-themes), or `{"own": {…}}` with a theme that the user made.
+- `POST /api/look` takes `{"user_id"}`, lets this session see Plotgres [as that user](security.md#see-plotgres-as-somebody-else), and answers with `ends_at`. It is 422 `look_as_administrator` for an administrator, and 404 for somebody who is not active. Then all answers are those for the user, without what is private to them. `GET /api/account` is the user's, with `look`: its `id`, `by` (who looks) and `seconds_left`.
+- Until it ends, only what is needed for looking works: the lists of the library, dashboards, questions and events, running cards and questions, and the lists of their filters. Everything else is 403 `only_looking`. `DELETE /api/look` ends it, and so does signing out. A request that names the administrator with `Plotgres-User-Id` gets 409 `other_user` then, except for these two, and one that names the user gets it after the end.
 - `GET /api/account/themes` has the theme in use as `chosen`, the user's own `themes`, and `most`, how many there can be. The routes that change something answer with the same.
 - `POST /api/account/themes` takes a theme [as people share it](daily-use.md#share-a-theme), and uses it from then on. `PUT /api/account/themes/{id}` replaces one. A wrong field is 422 with its name in the code, such as `invalid_accent`, and one that a theme does not have is `unknown_field`. More than 4 KB is 413, and a theme too many 409 `too_many_themes`.
 - `PUT /api/account/themes/chosen` takes `{"ready"}` or `{"id"}`. Deleting the theme in use goes back to `butter`.
@@ -215,6 +220,7 @@ Both have addresses with names. `channel` is `teams` or `webhook`. [Webhooks](we
 - The password is encrypted together with the host, port, user, TLS mode, CA certificate and SSH tunnel. Changing one of them without the password answers 422 `password_required`, if a password is stored.
 - `client_certificate` and `client_key` are in PEM form and belong together. The certificate is returned, with `client_certificate_expires_at`, and the key is not. With anything else than certificates in it, such as the key, it is 422 `invalid_client_certificate`, and `ca_certificate` is 422 `invalid_ca_certificate`. In a `PUT`, `client_key` is `null` or left out to keep the stored one. It is needed again if the certificate changes, or anything that the password is encrypted with: 422 `client_key_required`. An empty certificate removes both. If the database refuses the certificate, or it is not valid now, the answer is 422 `data_server_client_certificate`, `data_server_client_certificate_expired` or `data_server_client_certificate_not_yet_valid`.
 - `ssh_host`, `ssh_port`, `ssh_username`, `ssh_host_key` and `ssh_key` are the SSH tunnel. An empty `ssh_host` means none, and removes the others. The private key is never returned. In a `PUT`, `ssh_key` is `null` or left out to keep the stored one, and is needed again if one of the others changes: 422 `ssh_key_required`. `ssh_key_passphrase` is used once and not stored. `ssh_host_key` is one line with a public key, and is required: 422 `ssh_host_key_required`. The answer has its `ssh_host_key_fingerprint`.
+- `GET /api/connections/{id}/rights` looks at what the user of the connection may do besides reading. `role` is this user. Each of the `rights` has a `kind` (`attribute`, `member`, `owner`, `database`, `schema`, `table`, `sequence`, `function` or `file_function`), what it `can` do, the first 20 `objects` and their `count`, its `source` (`itself`, `group` with the name of the `group`, or `public` for what every role has), and the `sql` that takes it away. `run_as` is the role that can run it besides a superuser, or null. `cut` is true if there are more than 2,000 privileges. `refusal` says why Plotgres does not use the connection, or is null, and `warnings` are those of a test about the data of Plotgres. Nothing is changed.
 - `POST /api/connections/ssh-host-key` takes `{"host", "port"}` and answers with the `host_key` that this SSH server shows now, and its `fingerprint`. It stores nothing. Compare it before you use it. It counts as a test.
 - Failures of the tunnel are 422 `data_server_ssh_unreachable`, `data_server_ssh_host_key`, `data_server_ssh_authentication`, `data_server_ssh_forwarding` (the SSH server does not allow it) and `data_server_ssh_target` (it cannot reach the database).
 - `POST /api/connections/{id}/test` tests the stored settings with the changes in the body, which can be `{}`. The same rule applies to the password.
@@ -639,6 +645,8 @@ The run of a card takes `"refresh": true`, for a dashboard that refreshes by its
 
 `public` is true if a visitor ran the query through a public link of the user, or in [another site](#other-sites): then `embedded` is true too. It has no `sql` then, but `question_version`, the version of the question whose SQL ran. `refreshed` is true if a dashboard ran it because it refreshes by itself. Then it has no `sql` either, but `question_version`. `scheduled` is true if a schedule of the user ran the query. `for_list` is true if the query read the values of a [list to choose from](#lists-of-values). `GET /api/executions` leaves all of these out.
 
+`looked_as` has the `id` and the `name` of the person as whom an administrator saw Plotgres when they ran the query, and is null otherwise.
+
 `token` has the `id` and the `name` of the access token that ran the query, and is null otherwise. `user` is null for a service token, which is nobody. `GET /api/executions` also has what the tokens of the user ran.
 
 Old entries are deleted, see [Configuration](configuration.md#history-and-audit-log).
@@ -796,6 +804,7 @@ The answers have the same fields, and these:
 - `changes` names the fields. The values are there only for these, and are null for all others:
   - of people and access: `role`, `active`, `connect_by_email`, `access`, the `group` and its `provider`, `group_session_hours`, and `second_factor_required`
   - of a connection: `default_access`, `forbid_public_links`, `forbid_value_suggestions` and `allow_server_programs`
+  - why somebody [stopped seeing as somebody else](#users): the `reason` is `ended`, `time`, `signed_out` or `access`
   - the `owner` of a schedule, a question or a dashboard, the `recipients` of an alert or a report, the `dashboard` of a new report, and a renamed `tag`
   - of sharing: `public_links` and `embed_origins`, the `share_link` with its `share_card`, `expires_at`, `share_lists` and `share_link_maker`, and the name of a `question` that changed on a public or embedded dashboard or that gives the list of a filter there
   - of dashboards in other sites: `signed_embedding`, the `embed` with its `signed_filters`, and the name and the identifier of a key, as `embed_key` and `embed_key_id`
