@@ -1,8 +1,11 @@
-import { expect, it } from "vitest";
+import { render, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
 
 import type { Position } from "./geometry";
-import type { MapPlace } from "./mapModel";
-import { frameOf, project, tilesOf } from "./PaperMap";
+import { MapBackgroundContext } from "./mapBackground";
+import type { MapChart, MapPlace } from "./mapModel";
+import { PaperContext } from "./paper";
+import { frameOf, PaperMap, project, tilesOf } from "./PaperMap";
 
 const placeAt = (...points: Position[]) => ({ shapes: { points, lines: [], areas: [] } }) as unknown as MapPlace;
 const cities = [placeAt([52.37, 4.9]), placeAt([38.72, -9.14]), placeAt([41.12, 16.87])];
@@ -41,4 +44,31 @@ it("covers the drawing with pictures, also across the edge of the world", () => 
   expect(tiles.map(({ href }) => href)).toEqual(["https://tiles.example.com/1/1/0.png", "https://tiles.example.com/1/0/0.png", "https://tiles.example.com/1/1/1.png", "https://tiles.example.com/1/0/1.png"]);
   expect(Math.min(...tiles.map(({ left }) => left))).toBeLessThanOrEqual(0);
   expect(Math.max(...tiles.map(({ left, size }) => left + size))).toBeGreaterThanOrEqual(200);
+});
+
+it("has outlines in a picture if the server of the streets allows no copies, and says so", async () => {
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
+  const asked: (string | null)[] = [];
+  vi.stubGlobal("Image", class {
+    crossOrigin: string | null = null;
+    onerror = () => undefined;
+    set src(_: string) {
+      asked.push(this.crossOrigin);
+      queueMicrotask(() => { this.onerror(); });
+    }
+  });
+  const chart = { type: "map", places: cities.map((place) => ({ ...place, group: { key: "", color: 1 } })) } as unknown as MapChart;
+  const { container } = render(
+    <PaperContext value={{ kind: "picture", height: 300, rows: 0 }}>
+      <MapBackgroundContext value={() => Promise.resolve({ url: "/streets/{z}/{x}/{y}.png", makers: [{ text: "Streets of Example" }] })}>
+        <PaperMap chart={chart} hidden={new Set()} label="Shops" />
+      </MapBackgroundContext>
+    </PaperContext>,
+  );
+  await waitFor(() => { expect(container.textContent).toBe("Natural Earth"); });
+  await waitFor(() => { expect(container.querySelector("[data-waiting]")).toBeNull(); });
+  expect(asked).toEqual(["anonymous"]);
+  expect(container.querySelectorAll("image")).toHaveLength(0);
+  expect(container.querySelectorAll("path").length).toBeGreaterThan(0);
+  expect(container.querySelectorAll("circle")).toHaveLength(3);
 });

@@ -75,6 +75,9 @@ test.describe("as a viewer", () => {
     await expect(page.getByRole("button", { name: /New shop in Bari/ }).first()).toBeVisible();
     // What somebody switched off stays so on paper.
     await page.getByRole("region", { name: names.pie }).getByRole("button", { name: /Portugal/ }).click();
+    for (const text of ["Customer 0001", "Region 5", "Natural Earth"]) {
+      await expect(page.getByText(text, { exact: true }).first()).toBeVisible();
+    }
     const before = await page.getByRole("main").ariaSnapshot();
     await choosePrint(page);
     await expect.poll(() => timesPrinted(page)).toBe(1);
@@ -259,5 +262,28 @@ test.describe("as a viewer", () => {
     }
     await page.emulateMedia({ colorScheme: "light" });
     expect((await save("line")).ground).toBe(255);
+  });
+
+  test("streets below a map are on paper and in the picture", async ({ page, library }) => {
+    const [sql, options] = kinds.map;
+    const dashboard = await library.dashboard([{ question: await library.question(await library.connection(), sql, { name: unique("Shops"), ...options }), title: "Shops", width: 12, height: 6 }]);
+    // One orange pixel stands for the streets.
+    const tile = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8n8HwHwAFgAJ/Yt8dUgAAAABJRU5ErkJggg==", "base64");
+    await page.route("**/api/map", (route) => route.fulfill({ json: { tiles_url: "/streets/{z}/{x}/{y}.png", attribution: "Streets of Example" } }));
+    await page.route("**/streets/**", (route) => route.fulfill({ body: tile, contentType: "image/png" }));
+    await watchPrinting(page);
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await expect(page.getByText("Streets of Example")).toBeVisible();
+    await choosePrint(page);
+    await expect.poll(() => timesPrinted(page)).toBe(1);
+    expect(allText(await savedPdf(page))).toContain(squeezed("Streets of Example"));
+    expect((await readFile(test.info().outputPath("print.pdf"))).toString("latin1")).toContain("/Subtype /Image");
+    await page.keyboard.press("Escape");
+
+    const outlines = page.waitForResponse(/outlines/, { timeout: 2000 }).then(() => true, () => false);
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Save as a picture" }).click();
+    expect((await download).suggestedFilename()).toBe("Shops.png");
+    expect(await outlines).toBe(false);
   });
 });

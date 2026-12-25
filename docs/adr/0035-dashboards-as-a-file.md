@@ -1,6 +1,6 @@
 # 35. Dashboards as a picture or PDF
 
-Status: proposed. Nothing of it is built.
+Status: accepted. Way D and the picture of a single chart are built.
 
 ## Context
 
@@ -22,11 +22,11 @@ Sizes are those of the compressed images for amd64, read from their registries o
 
 ## Decision
 
-**Recommended is D: a menu item "Print or save as PDF" that opens the print dialog of the browser, with a layout for paper.** It costs nothing on the server, opens no new way to data, and every browser has it.
+**It is D: a menu item "Print or save as PDF" that opens the print dialog of the browser, with a layout for paper.** It costs nothing on the server, opens no new way to data, and every browser has it.
 
 **A and B are not worth it.** Reports already have figures, tables and small charts made of characters, which can be read with blocked pictures and by people who cannot see. If many people ask for charts as pictures in reports, B is the way to look at again, because those who do not need it pay nothing.
 
-**It is not built with this decision, because it is not as small as it looks.** We printed a dashboard with a chart and a table on A4 in Chromium, without any change:
+**It is not as small as it looks.** Before we built it, we printed a dashboard with a chart and a table on A4 in Chromium, without any change:
 
 - **The chart was cut at its right side, and the last points were missing without a word.** The canvas keeps the width of the screen. A picture that leaves out the newest month is worse than none.
 - Columns and rows of the table were cut in the same way. A table draws only the rows that are in view.
@@ -41,15 +41,34 @@ So it needs:
 4. A wait until every card has its answer, and a note for those that have none.
 5. Tests with the PDF of a real browser, and a look at Firefox and Safari, whose print dialogs behave differently.
 
-We estimate a few hundred lines, most of them in the charts, the results table and the cards. Tables ([#108](https://github.com/Sealos/plotgres/issues/108)) and maps ([#134](https://github.com/Sealos/plotgres/issues/134)) change the same files now, and both need a form for paper too. So it should follow them.
+## How it is built
+
+**A sheet of its own, beside the page.** The page makes it from the answers that it has, and the browser prints only this sheet. The first idea was to change the page itself for a moment, and to change it back afterwards. But then charts would be drawn three times, and what somebody had scrolled, opened or selected would have to come back. With a sheet, the screen never changes. It costs the memory for a second drawing, until somebody uses the page again.
+
+- **Charts are SVG on paper.** ECharts can draw both. An SVG stays sharp, its texts can be found and copied, and it gets larger or smaller with the paper: nobody knows before the dialog whether somebody chooses A4, Letter or landscape. This adds 8 KB, compressed, to the part with the charts, which loads when it is needed.
+- **Maps are an SVG of our own**, without Leaflet, whose parts have fixed sizes.
+- **Tables are plain tables.** They are drawn with all columns, measured, and drawn again with those that fit.
+- **Cards keep their places if they can be read there.** A sheet is about half as wide as a screen. Otherwise they go below each other, because a table with all of its columns is worth more than its place.
+- **The dialog opens when everything is drawn.** Ctrl+P does the same as the menu item. The menu of the browser does not let a page wait, so everything on paper is drawn at once, without waiting for a frame. What is still loading has a note.
+- **A picture is drawn on a canvas** from the same elements, by about 150 lines of our own. A library that copies the page into an SVG (way E) would need changes to the content security policy, and does not work in every browser.
+
+## What we learned
+
+- **The browser prints the address of the page, if somebody wants that.** The address of a public link has its secret. So the page takes it out of its address before it prints. Chromium reads the address before it tells the page that it prints, so this works for our own menu item and Ctrl+P, but not surely for the menu of the browser.
+- **Firefox does not resolve units of containers on paper**, such as `cqi`. Large numbers were far too large there. On paper they get a size from the measured width.
+- **Some browsers return from `print()` at once** and read the page later, also again for another size of paper. So the sheet stays until somebody uses the page.
+- **When a site around a frame prints**, the frame has no more room than on the screen. So a frame prints its sheet only if somebody asks for that inside of it.
+
+We compared the texts of the PDF with the dashboard in Chromium, on A4, A5, Letter and landscape, and looked at the pages of Firefox 162 and of the WebKit of macOS. The dialogs of Firefox and Safari, and phones, were not tried.
 
 ## Alternatives
 
 - **Only the CSS of step 1** would take an hour. But the chart would still lose its last points.
-- **A picture of a single chart** is easy, because ECharts can give its canvas as a PNG. It helps with presentations, which D does not. It can be a menu item of a card, independent of this.
+- **Only the canvas of ECharts as the picture of a chart** would be easy. But the title, the legend, the notes, lying bars, KPI cards and the events are not on that canvas.
+- **To change the page itself and back**, see above.
 
 ## Consequences
 
-- The second part of [#132](https://github.com/Sealos/plotgres/issues/132) stays open until D is built.
-- Until then, whoever prints a dashboard gets an incomplete one, as today.
-- Reports keep having no pictures.
+- Each kind of chart has a second form, for paper. [Development](../development.md#paper-and-pictures) says what it needs.
+- Reports keep having no pictures, and nobody can have a PDF sent by email.
+- A PDF has one tab, and tables have an end. It is no export: the files with all rows are.
