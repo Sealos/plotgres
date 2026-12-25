@@ -100,7 +100,7 @@ func TestReportsHavePicturesOfCharts(t *testing.T) {
 	// Without an address of email, nothing is drawn.
 	id = owner.report(board["id"], weekly("name", "Only Slack", "destinations", both[1:]))
 	a.deliver(id)
-	if size := scan[int](t, a.metadata, "SELECT coalesce(max(length(data)), 0) FROM plotgres.report_contents"); size > 3000 {
+	if size := scan[int](t, a.metadata, "SELECT coalesce(max(length(data)), 0) FROM plotgres.report_contents p JOIN plotgres.report_runs r ON r.id = p.run_id WHERE r.report_id = $1", id); size == 0 || size > 3000 {
 		t.Errorf("a part for Slack has %d bytes", size)
 	}
 }

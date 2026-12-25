@@ -3,6 +3,7 @@ package email
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -121,7 +122,7 @@ func partsOf(t *testing.T, contentType string, body io.Reader, want string) []*m
 	var parts []*mimePart
 	for reader := multipart.NewReader(body, parameters["boundary"]); ; {
 		part, err := reader.NextPart()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return parts
 		}
 		if err != nil {

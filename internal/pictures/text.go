@@ -132,6 +132,7 @@ func (c *canvas) text(p *pen, ink image.Image, text string, at point, where alig
 		return
 	}
 	switch where {
+	case rightOf:
 	case centered:
 		at.x -= p.width(text) / 2
 	case leftOf:

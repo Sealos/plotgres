@@ -24,7 +24,7 @@ Sizes are those of the compressed images for amd64, read from their registries o
 
 **It is D: a menu item "Print or save as PDF" that opens the print dialog of the browser, with a layout for paper.** It costs nothing on the server, opens no new way to data, and every browser has it.
 
-**A and B are not worth it.** Reports already have figures, tables and small charts made of characters, which can be read with blocked pictures and by people who cannot see. If many people ask for charts as pictures in reports, B is the way to look at again, because those who do not need it pay nothing.
+**A and B are not worth it.** Reports already have figures, tables and small charts made of characters, which can be read with blocked pictures and by people who cannot see. [Reports by email got pictures later](0058-pictures-in-emails.md), in way C: Plotgres draws four kinds of charts itself. That added 0.36 MB, and not a few.
 
 **It is not as small as it looks.** Before we built it, we printed a dashboard with a chart and a table on A4 in Chromium, without any change:
 
@@ -70,5 +70,5 @@ We compared the texts of the PDF with the dashboard in Chromium, on A4, A5, Lett
 ## Consequences
 
 - Each kind of chart has a second form, for paper. [Development](../development.md#paper-and-pictures) says what it needs.
-- Reports keep having no pictures, and nobody can have a PDF sent by email.
+- Reports by email have [pictures of their own](0058-pictures-in-emails.md), and nobody can have a PDF sent by email.
 - A PDF has one tab, and tables have an end. It is no export: the files with all rows are.

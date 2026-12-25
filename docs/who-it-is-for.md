@@ -21,7 +21,6 @@ These things are missing too, and you may expect them:
 
 - Without SQL, you can calculate only with numbers, not with dates. A question can only start from another one that was built without SQL too.
 - There are no funnels, gauges, box plots or maps of regions.
-- Reports by email have tables and simple bars and lines, and no pictures of your charts.
 
 ## Everything is in one edition
 

@@ -119,7 +119,7 @@ func TestPicturesShowWhatTheWebAppShows(t *testing.T) {
 			if err := json.Unmarshal(c.Visualization, &v); err != nil {
 				t.Fatal(err)
 			}
-			v.Visualization.DateStyle, v.Visualization.Series = "iso", nil
+			v.DateStyle, v.Visualization.Series = "iso", nil
 			for _, raw := range v.Series {
 				var s questions.Series
 				if json.Unmarshal(raw, &s.Column) != nil {

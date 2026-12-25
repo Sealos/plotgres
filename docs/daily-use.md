@@ -848,16 +848,22 @@ A report sends a dashboard to people regularly, by email, to Slack or Microsoft 
 | Card | In the email |
 |---|---|
 | A key figure, or a single row with up to 6 numbers | The numbers, large, with the change if the figure compares two |
-| A bar or pie chart with one series | A table with a bar beside each row. A pie begins with its largest slice |
-| A line or area chart with one series | A small line of the whole chart, and a table |
+| A line, area, bar or pie chart | A picture of the chart, and a table. A pie begins with its largest slice |
 | Everything else | A table |
 | A text | The text |
 
 - A table has the first 20 rows and 8 columns, and says how many more there are. Of a time series with the oldest first it has the **last** 20 rows instead, in the same order: “The last 20 of 24 rows”. A time series is a chart over dates, a question of the builder for each month or another period, or a date with nothing but numbers, money and durations beside it. Rows with a date after now are not the latest: “The last 20 of 24 rows up to now. 6 rows after these are not shown.” A result with more rows than the connection or the question allows is shown from its beginning. A period that is not over yet is marked: “Dec 2026, not over yet”. If the dashboard has more than 6 cards, each table has fewer rows, but at least 5. Sort the question so that the important rows come first.
+- **Pictures** show the whole chart, also if the table has only some of its rows. They are in the message, so nothing is loaded when somebody opens it. Whoever cannot see them, or whose mail program blocks them, has a description and the table. There is no picture if
+  - the chart uses a column that is hidden in its table
+  - a name has letters other than Latin, Greek or Cyrillic ones, or an emoji
+  - rows are missing because of a limit of the connection, or there are more than 10,000 rows or 500 places with bars
+  - the pictures before it have 1.5 MB together
+
+  Then a chart with one series has a bar beside each row, or a small line made of characters. Events and [colour themes](#colour-themes) are not in pictures.
 - **CSV files** have all rows, up to 2 MB for each file and 4 MB for all. A file that is cut says so in its last line. They follow the rules of the [export](#export-as-csv).
 - **Tables have [their settings](#tables)**: the order and the headings of the columns, their formats, links and colours. A width does not matter there. Hidden columns are neither in the table nor in the file.
-- Slack gets the numbers, 10 rows and 5 columns of tables, and a link, but no files. Microsoft Teams gets the same with 4 columns.
-- A [webhook](webhooks.md) gets what the email shows, as data and without files.
+- Slack gets the numbers, 10 rows and 5 columns of tables, and a link, but no files and no pictures. Microsoft Teams gets the same with 4 columns.
+- A [webhook](webhooks.md) gets what the email shows, as data, without files and pictures.
 - **Cards that could not be included** keep their place and say why. The history has more details for you. If a database was not available, the report is tried again for about 15 minutes before it goes out without the card.
 - A report runs at most 30 questions, for 5 minutes together.
 - Each instance of Plotgres makes one report at a time, and people take turns. If the next time comes before a report could be made, or you change its schedule before, the history has it as **Missed**, with the reason.

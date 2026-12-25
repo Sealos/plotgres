@@ -86,10 +86,9 @@ func singleAxis(values []float64, fromZero bool, fixed limits, count int) ticks 
 	}
 	s.whole = s.whole && (!fixed.any() || spreadOf([]float64{least, most}).whole)
 	if most == least {
-		switch {
-		case most == 0:
+		if most == 0 {
 			most = 1
-		default:
+		} else {
 			step := RoundStep(math.Abs(most)/10, s.whole)
 			least, most = least-step, most+step
 		}
