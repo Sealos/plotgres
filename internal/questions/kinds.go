@@ -62,7 +62,8 @@ type ChartKind struct {
 	Small bool `json:"small"`
 }
 
-// ReportForm is how a report by email shows a chart. It has no drawings, because mail programs block images.
+// ReportForm is how a report by email shows a chart. A picture can stand beside it, see
+// internal/reports/picture.go. This is what can be read without one.
 type ReportForm string
 
 // Without a form, there are only the rows.

@@ -36,12 +36,14 @@ test.describe("as a viewer", () => {
       { name: unique("Customers by interest"), ...status, ...chart("bar", "interest", "customers") });
     const months = await library.question(connection, "SELECT date_trunc('month', ordered_at)::date AS month, count(*) AS orders FROM orders GROUP BY 1 ORDER BY 1",
       { name: unique("Orders by month"), ...chart("line", "month", "orders") });
+    const shares = await library.question(connection, `SELECT CASE WHEN newsletter THEN 'With newsletter' ELSE 'Without' END AS kind, count(*) AS customers FROM customers ${where} GROUP BY 1`,
+      { name: unique("Newsletter"), ...status, ...chart("pie", "kind", "customers") });
     const broken = await library.question(connection, "SELECT 1 / 0 AS broken", { name: unique("Margin") });
     const secret = await library.question(hidden, "SELECT 1", { name: unique("Salaries") });
     const mappings = [{ parameter: "country", filter: "country" }];
     const board = await library.dashboard([
       { body: "Good morning! These are the numbers of the week.", y: 0, width: 12, height: 2 },
-      { question: customers, y: 2, mappings }, { question: interests, y: 6, mappings }, { question: months, y: 10 }, { question: broken, y: 14 }, { question: secret, y: 18 },
+      { question: customers, y: 2, mappings }, { question: interests, y: 6, mappings }, { question: months, y: 10 }, { question: shares, y: 22, mappings }, { question: broken, y: 14 }, { question: secret, y: 18 },
     ], { name: unique("Customers and orders"), filters: [{ name: "country", label: "Country", type: "text", default_value: null }] });
     const name = unique("Monday numbers");
     const recipient = `${name.replaceAll(" ", ".").toLowerCase()}@example.com`;
@@ -66,6 +68,8 @@ test.describe("as a viewer", () => {
     const email = preview.frameLocator('iframe[title="Email"]');
     await expect(email.getByRole("heading", { name: board.name })).toBeVisible();
     await expect(email.getByRole("heading", { name: interests.name })).toBeVisible();
+    await expect(email.getByRole("img", { name: `${months.name}. Line chart of orders by month, with 24 points.` })).toBeVisible();
+    await expect(email.getByRole("img", { name: `${interests.name}. Bar chart` })).toBeVisible();
     await expect(preview.getByRole("group", { name: "Missing cards" })).toContainText("The query failed.");
     await expect(email.getByText("22012")).toHaveCount(0);
     await expect(preview.getByText(`${customers.name}.csv`)).toBeVisible();
@@ -104,14 +108,23 @@ test.describe("as a viewer", () => {
     expect(mail.text).toContain("The owner of this report has no access to it.");
     expect(mail.text).not.toContain(secret.name);
     expect(mail.text).toContain(`${url}/dashboards/${board.id}?country=IT`);
-    expect(mail.html).not.toMatch(/<script|<img|url\(/i);
+    // The pictures are in the message, and a program loads nothing to show it.
+    expect(mail.html).not.toMatch(/<script|url\(|src="(?!cid:)/i);
+    const addresses = [...mail.html.matchAll(/src="cid:([^"]+)"/g)].map(([, address = ""]) => address);
+    expect(addresses).toHaveLength(3);
+    expect([...mail.pictures.keys()].sort()).toEqual([...addresses].sort());
+    const shown = mail.html.replaceAll(/cid:([^"]+)/g, (_, address: string) => mail.pictures.get(address) ?? "");
+    expect(mail.files).not.toContain("chart-1.png");
     expect(mail.files).toContain(`${interests.name}.csv`);
     // What a mail program shows, without any request.
     for (const [size, viewport] of [["wide", { width: 900, height: 1200 }], ["narrow", phone]] as const) {
       const context = await browser.newContext({ viewport, javaScriptEnabled: false, offline: true });
       const program = await context.newPage();
-      await program.setContent(mail.html);
+      await program.setContent(shown);
       await expect(program.getByRole("link", { name: "Open the dashboard" })).toBeVisible();
+      for (const image of await program.getByRole("img").all()) {
+        await expect.poll(() => image.boundingBox().then((box) => (box?.width ?? 0) > 300 && box !== null && box.x + box.width <= viewport.width)).toBe(true);
+      }
       await screenshot(program, `email-${size}`);
       await context.close();
     }

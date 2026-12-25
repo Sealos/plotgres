@@ -57,6 +57,9 @@ type table struct {
 	// longest is the largest value of a bar chart or a pie, and negative whether one is below zero.
 	longest  float64
 	negative bool
+	// draws is whether a picture is wanted, and plan what it needs. It is nil if there can be none.
+	draws bool
+	plan  *plan
 }
 
 type point struct {
@@ -91,6 +94,9 @@ func (t *table) Columns(_ context.Context, columns []query.Column) error {
 	if t.timeline = timeline.Column(t.question.Visualization, columns); t.timeline >= 0 {
 		t.dates = timeline.Follow(t.run.Now, columns[t.timeline])
 	}
+	if t.draws {
+		t.plan = t.planOf()
+	}
 	return nil
 }
 
@@ -107,6 +113,9 @@ func (t *table) Row(_ context.Context, values [][]byte) error {
 	t.count++
 	t.keep(values)
 	t.follow(values)
+	if t.plan != nil && !t.plan.add(values) {
+		t.plan = nil
+	}
 	if series, at := t.trendOf(); series >= 0 && t.count <= maxPoints {
 		t.addPoint(values[at], values[series], t.columns[at].Type)
 	}

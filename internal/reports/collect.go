@@ -85,6 +85,9 @@ type content struct {
 	values      map[string]parameters.Value // of filters, by their identifiers
 	files       bool
 	timeZone    string
+	// pictures is whether anybody gets an email, because the other channels have none. A run that began without them is still sent to
+	// an address that was added meanwhile.
+	pictures bool
 }
 
 // head is the beginning of a report.
@@ -435,9 +438,9 @@ type collection struct {
 	filters   []chosen
 	rows      int // of each table
 
-	run          int             // cards that ran
-	texts, files int             // bytes so far
-	names        map[string]bool // of files
+	run                    int             // cards that ran
+	texts, files, pictures int             // bytes so far
+	names                  map[string]bool // of files
 }
 
 // add adds a card, or says why it is missing. An error ends the report.
@@ -458,6 +461,7 @@ func (c *collection) add(card dashboards.ShownCard, refusal string) error {
 		return c.late(card)
 	}
 	table := newTable(card.Question, c.rows, c.publicOrigin)
+	table.draws = c.what.pictures
 	var file *runs.File
 	if c.what.files {
 		file = runs.NewFile(min(maxFile, maxFiles-c.files))
@@ -480,6 +484,7 @@ func (c *collection) add(card dashboards.ShownCard, refusal string) error {
 		return c.explain(card, err)
 	}
 	section := table.section(card.Title, summary)
+	c.draw(&section, table, card.Title, card.ID, summary)
 	var attached *delivery.File
 	if file != nil {
 		attached = c.attach(&section, file, card.Title, summary)
@@ -558,6 +563,9 @@ func (c *collection) include(card dashboards.ShownCard, connectionID string, sec
 	if file != nil {
 		c.files += len(file.Content)
 	}
+	if section.Picture != nil {
+		c.pictures += len(section.Picture.PNG)
+	}
 	from := origin{connectionID: connectionID}
 	if card.Question != nil {
 		from.questionID = card.Question.ID
@@ -584,6 +592,9 @@ func sizeOf(section delivery.Section) int {
 				size += len(look.Address)
 			}
 		}
+	}
+	if section.Picture != nil {
+		size += len(section.Picture.Alt) + len(section.Picture.Note)
 	}
 	return size
 }
