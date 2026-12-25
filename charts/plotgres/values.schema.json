@@ -358,6 +358,11 @@
           "maximum": 2147483647,
           "description": "PLOTGRES_VERSION_MAX_COUNT"
         },
+        "secretsDirectory": {
+          "type": "string",
+          "pattern": "^(/.*)?$",
+          "description": "PLOTGRES_SECRETS_DIRECTORY"
+        },
         "reportsPerUser": {
           "type": [
             "integer",

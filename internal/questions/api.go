@@ -40,6 +40,8 @@ type Draft struct {
 	// FolderID has to be there to save it, and can be library.Personal.
 	FolderID string
 	Tags     []string
+	// Whole is whether it has everything that people save, so that Put takes over also the tags and whether it hides events.
+	Whole bool
 }
 
 func (d Draft) input() (input, error) {
@@ -72,6 +74,19 @@ func (d Draft) Check() error {
 		return err
 	}
 	return in.validate()
+}
+
+// Clean gives a draft the form in which it is saved. It checks what Check does, and the name.
+func (d *Draft) Clean() error {
+	in, err := d.input()
+	if err != nil {
+		return err
+	}
+	if err := in.validate(); err != nil {
+		return err
+	}
+	d.Name, d.Visualization, d.Tags = in.Name, in.Visualization, *in.Tags
+	return nil
 }
 
 // Create saves a draft for the person who sent the request. Whoever may save a question that asks something new, and
@@ -174,28 +189,36 @@ func (s *Service) Change(r *http.Request, id string, e Edit) (Question, error) {
 	})
 }
 
-// Put saves a draft in SQL within a larger change, for the person of the request. id is empty for a new question. The one
-// with an id must still have this version, and keeps its folder, its owner, its tags and whether it hides events.
+// OpenWhole returns a question with all that people save of it. The user needs the level with which they could change it. db
+// is as for Open.
+func OpenWhole(ctx context.Context, db access.DB, user server.User, id string) (Question, error) {
+	q, _, err := findWith(ctx, db, user, id, func(q Question) access.Level { return q.Kind.Editing() })
+	return q, err
+}
+
+// Put saves a draft within a larger change, for the person of the request. id is empty for a new question. The one
+// with an id must still have this version, and keeps its folder and its owner. Unless the draft is Whole, it also keeps its
+// tags and whether it hides events. The database is not asked whether a definition works.
 // It returns the question as it is then.
 func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, version int, d Draft) (Question, error) {
 	in, err := d.input()
 	if err != nil {
 		return Question{}, err
 	}
-	if in.Kind != KindSQL {
-		return Question{}, errors.New("only questions in SQL can be saved within a larger change")
-	}
 	if err := in.validate(); err != nil {
 		return Question{}, err
 	}
 	write := insert
 	if id != "" {
-		in.Tags, in.Version = nil, version
-		if err := tx.QueryRow(ctx, "SELECT hide_events FROM plotgres.visualizations WHERE question_id = $1", id).Scan(&in.Visualization.HideEvents); err != nil && !errors.Is(err, pgx.ErrNoRows) { // Whoever saves it says that it is gone.
-			return Question{}, fmt.Errorf("find the settings of a question: %w", err)
-		}
+		in.Version = version
 		write = func(ctx context.Context, tx pgx.Tx, in input) (string, error) {
 			return s.replace(ctx, tx, id, in)
+		}
+	}
+	if id != "" && !d.Whole {
+		in.Tags = nil
+		if err := tx.QueryRow(ctx, "SELECT hide_events FROM plotgres.visualizations WHERE question_id = $1", id).Scan(&in.Visualization.HideEvents); err != nil && !errors.Is(err, pgx.ErrNoRows) { // Whoever saves it says that it is gone.
+			return Question{}, fmt.Errorf("find the settings of a question: %w", err)
 		}
 	}
 	saved, _, err := put(ctx, tx, id, in, write)

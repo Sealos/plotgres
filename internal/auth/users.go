@@ -580,9 +580,9 @@ func chooseByHand(ctx context.Context, tx pgx.Tx, userID string) error {
 }
 
 // accountByHand is for someone who gets a password from an administrator: with it, they can sign in
-// without the provider. So their account does not end with their groups any more.
+// without the provider. So their account does not end with their groups any more. If a file made it, it is invited now.
 func accountByHand(ctx context.Context, tx pgx.Tx, userID string) error {
-	if _, err := tx.Exec(ctx, "UPDATE plotgres.users SET group_account = NULL WHERE id = $1", userID); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE plotgres.users SET group_account = NULL, needs_invitation = false WHERE id = $1", userID); err != nil {
 		return fmt.Errorf("decide about the account by hand: %w", err)
 	}
 	return nil

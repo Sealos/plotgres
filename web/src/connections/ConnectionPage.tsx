@@ -4,6 +4,7 @@ import { type ConnectionSummary, hasDetails } from "../api/types";
 import { useResource } from "../api/useResource";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
+import { FilesNote } from "../files/FromFiles";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { SchemaBrowser } from "../schema/SchemaBrowser";
 import { useTablePreview } from "../schema/TablePreview";
@@ -75,6 +76,7 @@ function Connection({ connection, section }: { connection: ConnectionSummary; se
           )
         }
       />
+      {user.role === "administrator" && <FilesNote kind="connection" id={id} />}
       {user.role === "administrator" && hasDetails(connection) ? (
         <Tabs
           label="Connection"

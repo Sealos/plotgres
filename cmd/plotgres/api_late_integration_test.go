@@ -675,8 +675,14 @@ var lateRequests = map[string]lateRequest{
 	"PATCH /api/v1/dashboards/{id}: its cards": {private: true, needs: access.View, make: func(l *lateScene, _ *person) request {
 		return request{"/api/v1/dashboards/" + l.dashboard()["id"].(string), object{"version": 1, "add_cards": []object{{"question_id": l.question(l.connection, "SELECT 1")}}}}
 	}},
-	"POST /api/v1/folders":                  {make: func(*lateScene, *person) request { return request{"/api/v1/folders", object{"name": rand.Text()}} }},
-	"POST /api/v1/library/move":             {private: true, make: onItem("/api/v1/library/move", object{"folder_id": library.Top})},
+	"POST /api/v1/folders":      {make: func(*lateScene, *person) request { return request{"/api/v1/folders", object{"name": rand.Text()}} }},
+	"POST /api/v1/library/move": {private: true, make: onItem("/api/v1/library/move", object{"folder_id": library.Top})},
+	"POST /api/files/export":    {not: "It changes nothing, and reads everything in one transaction after it checked the person again."},
+	"POST /api/files/apply": {make: func(l *lateScene, _ *person) request {
+		files := []object{{"path": "plotgres.yaml", "content": "kind: plotgres\nformat: 1\nsource: files\n"}, {"path": "a.yaml", "content": "kind: folder\nid: a\nname: " + rand.Text() + "\n"}}
+		plan := l.person("Looks", server.RoleEditor).issue("Looks", "files:write").send("POST", "/api/files/apply", object{"files": files}).want(http.StatusOK).decode()["plan"]
+		return request{"/api/files/apply", object{"files": files, "plan": plan}}
+	}},
 	"POST /api/mcp: a new question":         {tool: true, needs: access.SQL, more: []loss{{name: "lower role", sql: demote, statuses: []int{http.StatusForbidden}}}, make: onTool("create_question", object{"name": "New", "folder_id": "personal", "sql": "SELECT 1"})},
 	"POST /api/mcp: a change of a question": {tool: true, private: true, needs: access.SQL, more: []loss{{name: "lower role", sql: demote, statuses: []int{http.StatusForbidden}}}, make: onTool("change_question", object{"version": 1, "name": "New"})},
 	"POST /api/mcp: a new dashboard": {tool: true, private: true, needs: access.View, make: func(l *lateScene, _ *person) request {
@@ -850,7 +856,7 @@ func (l *lateScene) sender(late lateRequest, p policy, isForTokens bool, end los
 		if !isForTokens {
 			return who
 		}
-		token := who.issue("Program", allScopes...)
+		token := who.issue("Program", append([]string{"files:write"}, allScopes...)...)
 		// Otherwise the first request notes the use of the token, which is a change.
 		l.exec("UPDATE plotgres.api_tokens SET last_used_at = now() + interval '1 day' WHERE id = $1", token.id)
 		token.id = who.id

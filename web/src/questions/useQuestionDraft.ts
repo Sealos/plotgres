@@ -11,6 +11,7 @@ import { noteLostTags, withoutSameTags } from "../app/TagsField";
 import { settle, useLatest, usePageNavigate } from "../app/late";
 import { useLibrary, withoutQuestion } from "../app/library";
 import { newQuestionNames } from "../connections/access";
+import { useManagedPlace } from "../files/FromFiles";
 import { schedulePath } from "../schedules/ScheduleDialog";
 import { dropDraft, hasNewerDraft, readDraft, writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
@@ -111,6 +112,7 @@ export function useQuestionDraft<D extends Draft>(
   const schedule = useResource<QuestionSchedule>(saved?.scheduled === true ? schedulePath(saved.id) : undefined);
   const alerts = useResource<QuestionAlerts>(saved === undefined ? undefined : alertsPath(saved.id));
   /** Asked for once somebody changes something, because only then it matters. */
+  const managed = useManagedPlace("question", saved?.id);
   const usage = useResource<QuestionUsage>(saved !== undefined && changed ? `/api/questions/${saved.id}/usage` : undefined);
   const draftName = saved?.id ?? newName;
   useKeepDraft(draftName, changed ? draft : undefined);
@@ -225,6 +227,8 @@ export function useQuestionDraft<D extends Draft>(
     alerts: alerts.data?.alerts ?? [],
     reloadAlerts: alerts.reload,
     /** The dashboards that will show what is not saved yet. */
+    /** From which files it comes, or undefined. */
+    managed,
     usedOn: usage.data?.dashboards ?? nowhere,
     readBy: usage.data?.questions ?? nowhere,
     /** After the question was moved or got another owner, which is no change of what it asks. */

@@ -133,6 +133,7 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `settings.alertsPerUser` | `PLOTGRES_ALERTS_PER_USER` | 20 | Alerts that one person can have |
 | `settings.versionDays` | `PLOTGRES_VERSION_DAYS` | 365 | Days that an earlier version of a question or a dashboard is kept, from when it was replaced |
 | `settings.versionMaxCount` | `PLOTGRES_VERSION_MAX_COUNT` | 100 | Earlier versions of each question and each dashboard |
+| `settings.secretsDirectory` | `PLOTGRES_SECRETS_DIRECTORY` | none | Path in the container of a directory with secrets that [files with connections](files.md#secrets) can name, see `extraVolumes` |
 | `settings.reportsPerUser` | `PLOTGRES_REPORTS_PER_USER` | 20 | Scheduled reports that one person can have |
 | `settings.mapTilesUrl` | `PLOTGRES_MAP_TILES_URL` | none | Server for the pictures [below maps](configuration.md#maps), for example `https://tiles.example.com/{z}/{x}/{y}.png` |
 | `settings.mapAttribution` | `PLOTGRES_MAP_ATTRIBUTION` | none | Who made these pictures. Needed with the setting above |

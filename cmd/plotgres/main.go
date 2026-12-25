@@ -28,14 +28,16 @@ import (
 // version is set when a release is built, see Dockerfile.
 var version = "development"
 
-const usage = `usage: plotgres [version | healthcheck | password-link EMAIL]
+const usage = `usage: plotgres [version | healthcheck | password-link EMAIL | export DIRECTORY | apply DIRECTORY]
 
 Without arguments, runs the server. It is configured by environment variables.
   version        prints the version of this program
   healthcheck    exits with 0 if the server on this machine is alive
   password-link  prints a link with which an administrator who cannot sign in
                  chooses a new password. The old one stops working, and
-                 their sign-in providers are disconnected`
+                 their sign-in providers are disconnected
+  export, apply  keep questions, dashboards and settings in files. They work from any
+                 computer. Run plotgres export or plotgres apply alone to read more`
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -59,6 +61,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, output,
 		return healthcheck(ctx, getenv)
 	case len(args) == 2 && args[0] == "password-link":
 		return printPasswordLink(ctx, args[1], getenv, output)
+	case isFileCommand(args) && args[0] == "export":
+		return exportFiles(ctx, args[1:], getenv, output)
+	case isFileCommand(args):
+		return applyFiles(ctx, args[1:], getenv, os.Stdin, output)
 	default:
 		return errors.New(usage)
 	}

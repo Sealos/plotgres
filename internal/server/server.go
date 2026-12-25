@@ -127,7 +127,7 @@ func newHandler(options Options, writeTimeout time.Duration) (http.Handler, erro
 		return nil, err
 	}
 	handler = withStartup(options.Started, handler)
-	handler = withBodyLimit(maxBodySize, handler)
+	handler = withBodyLimits(routes, handler)
 	handler = withSecurityHeaders(options.PublicOrigin, allowImages(contentSecurityPolicy, options.ImageOrigin), handler)
 	handler = withRecovery(options.Logger, handler)
 	handler = withLogging(options.Logger, options.TrustedProxies, writeTimeout, handler)

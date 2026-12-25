@@ -68,3 +68,13 @@ func TestLoadRefusesSQLHelp(t *testing.T) {
 		}
 	}
 }
+
+// Each part of the settings has an error of its own, or one would hide another.
+func TestEveryErrorIsReported(t *testing.T) {
+	_, err := Load(env(map[string]string{"PLOTGRES_SECRETS_DIRECTORY": "secrets", "PLOTGRES_SQL_HELP_PER_USER": "none"}))
+	for _, name := range []string{"PLOTGRES_SECRETS_DIRECTORY", "PLOTGRES_SQL_HELP_PER_USER"} {
+		if err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s is not in %v", name, err)
+		}
+	}
+}

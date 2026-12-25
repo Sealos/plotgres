@@ -245,7 +245,10 @@ func (in *input) validate(role server.Role) error {
 		return err
 	}
 	if len(in.Scopes) == 0 || slices.ContainsFunc(in.Scopes, func(s server.Scope) bool { return !s.Valid() }) {
-		return server.Invalid("invalid_scopes", "Choose at least one of these scopes: "+server.JoinScopes(server.Scopes, ", ")+".")
+		return server.Invalid("invalid_scopes", "Choose at least one of these scopes: "+server.JoinScopes(slices.Concat(server.Scopes, server.FileScopes), ", ")+".")
+	}
+	if role != server.RoleAdministrator && slices.ContainsFunc(in.Scopes, server.Scope.Administers) {
+		return server.Invalid("invalid_scopes", "Only an administrator can make a token for connections, groups and users.")
 	}
 	slices.Sort(in.Scopes)
 	in.Scopes = slices.Compact(in.Scopes)
@@ -314,6 +317,9 @@ func (s *Service) createService(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := in.validate(in.Role); err != nil {
 			return err
+		}
+		if slices.ContainsFunc(in.Scopes, func(s server.Scope) bool { return slices.Contains(server.FileScopes, s) }) {
+			return server.Invalid("invalid_scopes", "What files make belongs to a person, and a service token is nobody. Use a personal token for files.")
 		}
 		for _, g := range in.Grants {
 			id, err := access.ParseID(g.ConnectionID)

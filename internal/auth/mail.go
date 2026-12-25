@@ -93,6 +93,9 @@ func (s *Service) inviteAgain(w http.ResponseWriter, r *http.Request) {
 			if err := errors.Join(s.checkRecipient(ctx, user.Email), s.checkConnects(user.Email)); err != nil {
 				return err
 			}
+			if _, err := tx.Exec(ctx, "UPDATE plotgres.users SET needs_invitation = false WHERE id = $1", id); err != nil {
+				return fmt.Errorf("note an invitation: %w", err)
+			}
 			// One that still waits would say the same.
 			if err := delivery.Cancel(ctx, tx, id); err != nil {
 				return err
@@ -182,9 +185,9 @@ func (s *Service) linkFor(ctx context.Context, tx pgx.Tx, table linkTable, userI
 		return name, nil, delivery.ErrObsolete
 	}
 	if table == linksOnRequest && !hasPassword {
-		if connected, err := hasIdentity(ctx, tx, userID); err != nil {
+		if refused, err := hasNoPasswordToForget(ctx, tx, userID); err != nil {
 			return name, nil, err
-		} else if connected {
+		} else if refused {
 			return name, nil, delivery.ErrObsolete
 		}
 	}
@@ -272,6 +275,20 @@ func (s *Service) SendResetLinks(ctx context.Context) {
 	}
 }
 
+// hasNoPasswordToForget is for somebody without a password who cannot ask for one. Whoever signs in only through a provider gets
+// none, because it would be another way in, which the provider does not control. Neither does somebody whose account a file made,
+// until an administrator invites them.
+func hasNoPasswordToForget(ctx context.Context, tx pgx.Tx, userID string) (bool, error) {
+	var waits bool
+	if err := tx.QueryRow(ctx, "SELECT needs_invitation FROM plotgres.users WHERE id = $1", userID).Scan(&waits); err != nil {
+		return false, fmt.Errorf("find whether an account was invited: %w", err)
+	}
+	if waits {
+		return true, nil
+	}
+	return hasIdentity(ctx, tx, userID)
+}
+
 func (s *Service) sendResetLink(ctx context.Context, request forgottenPassword) {
 	to := delivery.Destination{Channel: delivery.Email, Recipient: request.email}
 	if accepted, err := s.outbox.Accepts(ctx, to); err != nil || !accepted {
@@ -283,22 +300,20 @@ func (s *Service) sendResetLink(ctx context.Context, request forgottenPassword) 
 	defer context.AfterFunc(ctx, cancel)()
 
 	var userID string
-	added, hurried, onlyProvider := false, false, false
+	added, hurried, refused := false, false, false
 	err := store.InTx(working, s.db, func(tx pgx.Tx) error {
 		var (
 			name        string
 			hasPassword bool
 		)
-		added, hurried, onlyProvider = false, false, false
+		added, hurried, refused = false, false, false
 		err := tx.QueryRow(working, "SELECT id, name, password_hash IS NOT NULL FROM plotgres.users WHERE email = $1 AND active FOR UPDATE", request.email).
 			Scan(&userID, &name, &hasPassword)
 		if err != nil {
 			return err
 		}
-		// Whoever signs in only through a provider has no password to forget. One would be
-		// another way in, which the provider does not control.
 		if !hasPassword {
-			if onlyProvider, err = hasIdentity(working, tx, userID); err != nil || onlyProvider {
+			if refused, err = hasNoPasswordToForget(working, tx, userID); err != nil || refused {
 				return err
 			}
 		}
@@ -336,7 +351,7 @@ func (s *Service) sendResetLink(ctx context.Context, request forgottenPassword) 
 		return
 	}
 	attrs := append(server.RequestAttrs(working), slog.Bool("known_account", err == nil), slog.Bool("message_added", added), slog.Bool("message_hurried", hurried),
-		slog.Bool("only_provider", onlyProvider))
+		slog.Bool("no_password_to_forget", refused))
 	if err == nil {
 		attrs = append(attrs, slog.String("user_id", userID))
 	}

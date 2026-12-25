@@ -281,19 +281,21 @@ func (s *Service) change(r *http.Request, f func(ctx context.Context, tx pgx.Tx)
 }
 
 func (s *Service) create(w http.ResponseWriter, r *http.Request) {
-	s.save(w, r, http.StatusCreated, func(ctx context.Context, tx pgx.Tx, in eventInput) (id string, err error) {
-		folder, err := library.Place(ctx, tx, in.FolderID)
-		if err != nil {
-			return "", err
-		}
-		user := server.CurrentUser(ctx)
-		if err := checkOwn(ctx, tx, "plotgres.chart_events WHERE address_id IS NULL", maxOwn, errMany); err != nil {
-			return "", err
-		}
-		return id, tx.QueryRow(ctx, `
+	s.save(w, r, http.StatusCreated, insert)
+}
+
+func insert(ctx context.Context, tx pgx.Tx, in eventInput) (id string, err error) {
+	folder, err := library.Place(ctx, tx, in.FolderID)
+	if err != nil {
+		return "", err
+	}
+	user := server.CurrentUser(ctx)
+	if err := checkOwn(ctx, tx, "plotgres.chart_events WHERE address_id IS NULL", maxOwn, errMany); err != nil {
+		return "", err
+	}
+	return id, tx.QueryRow(ctx, `
 			INSERT INTO plotgres.chart_events (folder_id, owner_id, name, description, happened_on, happened_at) VALUES ($1, $2, $3, $4, $5::text::date, $6) RETURNING id::text`,
-			folder, user.ID, in.Name, in.Description, in.Day, in.At).Scan(&id)
-	})
+		folder, user.ID, in.Name, in.Description, in.Day, in.At).Scan(&id)
 }
 
 // checkOwn refuses one more row if the user has too many. table can end with a condition. Their requests come one after the other from then on.
@@ -322,28 +324,33 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return "", err
 		}
-		folder, err := movedTo(ctx, tx, before.FolderID, before.ownerID, in.FolderID)
-		if err != nil {
-			return "", err
-		}
-		_, err = tx.Exec(ctx, `
+		return replace(ctx, tx, before, in)
+	})
+}
+
+// replace writes an event, which is locked, and so are the folders.
+func replace(ctx context.Context, tx pgx.Tx, before event, in eventInput) (string, error) {
+	folder, err := movedTo(ctx, tx, before.FolderID, before.ownerID, in.FolderID)
+	if err != nil {
+		return "", err
+	}
+	_, err = tx.Exec(ctx, `
 			UPDATE plotgres.chart_events SET folder_id = $2, name = $3, description = $4, happened_on = $5::text::date, happened_at = $6, updated_at = now(),
 				address_key = CASE WHEN folder_id IS NOT DISTINCT FROM $2 THEN address_key END
 			WHERE id = $1`,
-			before.ID, folder, in.Name, in.Description, in.Day, in.At)
-		if err == nil && before.FolderID != folderID(folder) {
-			// Otherwise it would come back to visitors with its folder, and nobody would have read what it says by then.
-			err = library.EndChoices(ctx, tx, nil)
+		before.ID, folder, in.Name, in.Description, in.Day, in.At)
+	if err == nil && before.FolderID != folderID(folder) {
+		// Otherwise it would come back to visitors with its folder, and nobody would have read what it says by then.
+		err = library.EndChoices(ctx, tx, nil)
+	}
+	if err == nil && before.Outside {
+		name := in.Name
+		if folder == nil {
+			name = before.Name // The new one is private.
 		}
-		if err == nil && before.Outside {
-			name := in.Name
-			if folder == nil {
-				name = before.Name // The new one is private.
-			}
-			err = record(ctx, tx, name, before.ID)
-		}
-		return before.ID, err
-	})
+		err = record(ctx, tx, name, before.ID)
+	}
+	return before.ID, err
 }
 
 func folderID(folder *string) string {
@@ -399,6 +406,10 @@ func lockEvent(ctx context.Context, tx pgx.Tx, r *http.Request) (event, error) {
 	if err != nil {
 		return event{}, err
 	}
+	return lock(ctx, tx, id)
+}
+
+func lock(ctx context.Context, tx pgx.Tx, id string) (event, error) {
 	// Whether visitors see it is only asked after the lock: somebody could have made a link while this waited.
 	if _, err := tx.Exec(ctx, "SELECT FROM plotgres.chart_events WHERE id = $1 FOR UPDATE", id); err != nil {
 		return event{}, fmt.Errorf("lock an event: %w", err)

@@ -26,7 +26,7 @@ export function ScopeFields({ role, service = false, offered }: { role: Role; se
   return (
     <fieldset className={styles.scopes}>
       <legend>What it may be used for</legend>
-      {scopes.filter(({ value, forViewers, onlyForPeople }) => (offered?.includes(value) ?? true) && (forViewers || role !== "viewer") && !(service && onlyForPeople)).map(({ value, label, hint }) => (
+      {scopes.filter(({ value, forViewers, onlyForPeople, onlyForAdministrators }) => (offered?.includes(value) ?? true) && (role === "administrator" || !onlyForAdministrators) && (forViewers || role !== "viewer") && !(service && onlyForPeople)).map(({ value, label, hint }) => (
         <Checkbox key={value} name={value} label={label} hint={hint} defaultChecked={value === "library:read"} />
       ))}
     </fieldset>
@@ -67,7 +67,7 @@ export function NewPersonalToken({ path, maxDays, needsPassword, needsCode, onCr
   return (
     <Form pending={pending} errors={errors} validate={validateToken} onSubmit={(values) => { void create(values); }}>
       <p>
-        A program with this token can do what you choose here, with your access at that time, and never more than you. It does not work for your account, users or settings.
+        A program with this token can do what you choose here, with your access at that time, and never more than you. It does not work for your account or the settings of Plotgres.
       </p>
       <FormFields saving={pending}>
         <TextField name="name" label="Name" hint="Where you use it, such as Nightly export. It is in the history of its queries." maxLength={100} data-autofocus />

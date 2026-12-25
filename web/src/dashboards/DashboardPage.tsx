@@ -18,6 +18,7 @@ import { rememberMaps } from "../charts/mapMemory";
 import type { FilterChange } from "../deeper/CardClicks";
 import { useChartEvents } from "../events/useChartEvents";
 import { EventNotes } from "../events/WithEvents";
+import { useManagedPlace } from "../files/FromFiles";
 import { listsOfDashboard } from "../lists/load";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { hasNewerDraft, readDraft } from "../session/drafts";
@@ -158,6 +159,7 @@ function OpenDashboard({
   const canEdit = user.role !== "viewer";
   const isLooking = user.look !== undefined;
   const sharing = useResource<DashboardSharing>(canEdit ? dashboardLinksPath(dashboard.id) : undefined);
+  const managed = useManagedPlace("dashboard", dashboard.id);
   const { act, dialogs } = useItemActions(() => {
     resource.reload();
     sharing.reload(); // A private dashboard has no public links.
@@ -365,6 +367,7 @@ function OpenDashboard({
         compact
         status={
           <span className={styles.updated}>
+            {managed !== undefined && <span title={`${managed.path} of ${managed.source}`}><Badge>From files</Badge> </span>}
             {sharing.data?.public === true && <><Badge tone="warning">Public</Badge> </>}
             {sharing.data?.embedded === true && <><Badge tone="warning">In another site</Badge> </>}
             {refreshing ? "Refreshing" : updatedAt !== undefined && `Updated ${clock.format(updatedAt)}`}

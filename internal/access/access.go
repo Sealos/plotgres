@@ -303,7 +303,7 @@ func WithoutView(ctx context.Context, db DB, connectionIDs []string) (map[string
 // RequireAdministrator checks, in the transaction of a change, that the user still
 // is an active administrator. How they signed in does not matter: whoever takes that away
 // ends their session, which the caller checks. The lock makes a change of that wait. A visitor
-// is never one, also not with a link of an administrator, and neither is a token.
+// is never one, also not with a link of an administrator, and neither is a token, but see RequireAdministratorFor.
 func RequireAdministrator(ctx context.Context, tx pgx.Tx, user server.User) error {
 	if user.Link != nil || user.Token != nil || user.Look != nil {
 		return server.ErrRoleTooLow
@@ -319,6 +319,19 @@ func RequireAdministrator(ctx context.Context, tx pgx.Tx, user server.User) erro
 		return server.ErrRoleTooLow
 	}
 	return nil
+}
+
+// RequireAdministratorFor is RequireAdministrator for what a token with this scope may do, too. It is the only exception
+// to the rule that nobody administers Plotgres with a token, and only the files with connections, groups and users use it.
+func RequireAdministratorFor(ctx context.Context, tx pgx.Tx, user server.User, scope server.Scope) error {
+	if user.Token == nil || user.Token.Application != "" || user.IsService() {
+		return RequireAdministrator(ctx, tx, user)
+	}
+	if !user.Token.Has(scope) {
+		return server.ErrScope(scope)
+	}
+	user.Token = nil
+	return RequireAdministrator(ctx, tx, user)
 }
 
 // ValidSession is the condition for a row s of plotgres.sessions that is valid now. A

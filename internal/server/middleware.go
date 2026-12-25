@@ -244,6 +244,24 @@ func writeBodyTooLarge(w http.ResponseWriter, r *http.Request) {
 	WriteError(w, r, http.StatusRequestEntityTooLarge, "body_too_large", "The request is too large.")
 }
 
+// withBodyLimits is withBodyLimit with the usual limit, or with that of a route that has one of its own for tokens. Such a body
+// is only read by the handler, after the token was checked.
+func withBodyLimits(routes []Route, next http.Handler) http.Handler {
+	usual, larger := withBodyLimit(maxBodySize, next), map[string]http.Handler{}
+	for _, route := range routes {
+		if route.MaxTokenBody > 0 {
+			larger[route.Path] = withBodyLimit(route.MaxTokenBody, next)
+		}
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if limited := larger[r.URL.Path]; limited != nil {
+			limited.ServeHTTP(w, r)
+			return
+		}
+		usual.ServeHTTP(w, r)
+	})
+}
+
 func withBodyLimit(limit int64, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ContentLength > limit {
