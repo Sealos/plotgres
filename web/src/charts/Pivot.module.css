@@ -98,6 +98,15 @@
   z-index: 2;
 }
 
+/* With another column beside the names, their heading takes two lines, so that a phone has room for numbers. */
+.table .short {
+  min-width: 9.5rem;
+  max-width: 9.5rem;
+  padding-block: var(--space-1);
+  line-height: 1.3;
+  white-space: normal;
+}
+
 /* A number of which more can come. It has no shade, so the text can be read. */
 .table .pale {
   color: var(--color-text-muted);
