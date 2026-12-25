@@ -38,12 +38,12 @@ describe("a country", () => {
     }
     const named: Record<string, string> = {
       USA: "United States", UK: "United Kingdom", "United States of America": "United States", "Côte d’Ivoire": "Côte d'Ivoire", "Ivory Coast": "Côte d'Ivoire", Türkiye: "Turkey", "Czech Republic": "Czech Republic",
-      "40": "Austria", "004": "Afghanistan", NO: "Norway", FR: "France", XK: "Kosovo", TW: "Taiwan", KOR: "Republic of Korea", "South Korea": "Republic of Korea", Niger: "Niger", Nigeria: "Nigeria", Georgia: "Georgia", Guinea: "Guinea", "Northern Cyprus": "Northern Cyprus",
+      "40": "Austria", "004": "Afghanistan", NO: "Norway", FR: "France", XK: "Kosovo", TW: "Taiwan", KOR: "Republic of Korea", "South Korea": "Republic of Korea", Niger: "Niger", Nigeria: "Nigeria", Georgia: "Georgia", Guinea: "Guinea", "Northern Cyprus": "Northern Cyprus", "Congo-Kinshasa": "Democratic Republic of the Congo", CG: "Republic of the Congo", Samoa: "Samoa", Ireland: "Ireland", Sudan: "Sudan",
     };
     for (const [text, name] of Object.entries(named)) {
       expect(countries.find(text)?.name, text).toBe(name);
     }
-    for (const text of ["", "Atlantis", "ZZ", "999", "Bavaria", "-99", "constructor", "__proto__", "Kongo"]) {
+    for (const text of ["", "Atlantis", "ZZ", "999", "Bavaria", "-99", "constructor", "__proto__", "Kongo", "Congo", "Korea", "America", "England"]) {
       expect(countries.find(text), text).toBeUndefined();
     }
   });
@@ -113,6 +113,23 @@ describe("a map of regions", () => {
     expect(await screen.findByText("FR: 30 · DE: 10")).toBeDefined();
     expect(screen.getByText("Natural Earth")).toBeDefined();
     expect(screen.getByText(/no country is called "Atlantis"/)).toBeDefined();
+  });
+
+  it("lists all names that are no country when somebody asks, and on paper as many as reasonable", async () => {
+    const names = Array.from({ length: 75 }, (_, index) => `Nowhere ${String(index + 1)}`);
+    const spec = { type: "regions", x: "country", series: [{ column: "orders" }] } as const;
+    const { unmount } = render(<Chart result={resultOf(["DE", ...names], ["1", ...names.map(() => "1")])} spec={spec} label="Orders" />);
+    expect(await screen.findByText(/"Nowhere 10" and 65 more/)).toBeDefined();
+    screen.getByText("Show the other 65 names that are no country").click();
+    expect(screen.getByText(/^"Nowhere 11", .*"Nowhere 75"$/)).toBeDefined();
+    unmount();
+    const paper = { kind: "paper", height: 300, rows: 10 } as const;
+    // Also if there is nothing to draw.
+    for (const places of [["DE", ...names], names]) {
+      const drawn = render(<PaperContext value={paper}><Chart result={resultOf(places, places.map(() => "1"))} spec={spec} label="Orders" /></PaperContext>);
+      expect(await screen.findByText(/^No country either: "Nowhere 11", .*"Nowhere 70", and 5 more, which the table has\.$/)).toBeDefined();
+      drawn.unmount();
+    }
   });
 
   it("starts with the column that has countries", () => {

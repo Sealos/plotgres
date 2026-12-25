@@ -590,7 +590,8 @@ SELECT country, count(*) AS orders FROM customers JOIN orders ON customer_id = c
 ```
 
 - **Codes and names** both work: `DE`, `DEU`, `276`, `Germany`, `Deutschland` or `Allemagne`. The codes are those of ISO 3166. Names are found in English, Czech, Danish, Dutch, Finnish, French, German, Italian, Norwegian, Polish, Portuguese, Spanish, Swedish and Turkish. Capitals and accents do not matter.
-- **What is no country is named** below the map, with how many rows have it. It is never left out in silence.
+- **What is no country is named** below the map, with how many rows have it. It is never left out in silence. If there are more than ten such names, **Show the other names** lists the rest.
+- **Some short names mean two countries**, so they are named there too: *Congo* and *Korea*. Write `Congo-Kinshasa` or `South Korea`, or the code. *England* is a part of a country, and *America* has many.
 - **Five shades** go from the lowest to the highest numbers, with about as many countries in each. The legend has the numbers of each shade, and grey has none. Point at a country, or go through them with the arrow button, to read its number. On paper, the numbers are below the map, the largest 60 of them.
 - **Several rows for one country** are added up. Under **Rows for the same place** you can take the average, the smallest or the largest. `DE` and `Germany` are the same country.
 - **Small countries**, such as Malta, have a point too.
@@ -622,7 +623,7 @@ A gauge shows one number, from the first row, between a **lowest** and a **highe
 
 - **Ranges** divide it, for example into *Too low*, *Fair* and *Good*. Each has a start, a name and a colour, and ends where the next one starts. A number at a start belongs to the range that begins there. The name of the range that has the number is written below it, so nobody has to see the colours.
 - **A goal** is a line across the gauge. It is fixed, or comes from a column of the result.
-- **Without a lowest value** it begins at zero, or below if the number is. **Without a highest one** it ends at a round number, which changes with the number. To compare a gauge over time, choose both.
+- **Without a lowest value** it begins at zero, or below if the number is. **Without a highest one** it ends at a round number, which changes with the number, and which is above the start of the last range. To compare a gauge over time, choose both.
 - **A number outside** stops at the end of the gauge, and a note says so.
 
 ### Box plots

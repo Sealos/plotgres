@@ -13,13 +13,13 @@ export interface RegionColumns {
 
 /** A country below this size, in degrees, has a point too. On a map of the world, nobody would see or hit its shape. */
 const smallest = 1.5;
-/** So many names that fit no country are said. The table has them all. */
-const mostNames = 10;
+/** So many names that fit no country are in the note. Whoever wants to read the others asks for them. */
+export const namesInNote = 10;
 
 const count = (n: number, one: string, many: string) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
 
 /** Colours the countries that rows are about, and says which rows are about none. */
-export function prepareRegions(result: ResultSet, { place, value, combine, format: formats }: RegionColumns, { find, outlines }: Countries): { chart: MapChart; notes: readonly string[] } | { reason: string } {
+export function prepareRegions(result: ResultSet, { place, value, combine, format: formats }: RegionColumns, { find, outlines }: Countries): { chart: MapChart; notes: readonly string[]; unplaced: readonly string[] } | { reason: string; unplaced: readonly string[] } {
   const found = new Map<Country, number[]>();
   const unknown = new Set<string>();
   let [without, lost] = [0, 0];
@@ -41,20 +41,21 @@ export function prepareRegions(result: ResultSet, { place, value, combine, forma
   }
   const notes: string[] = [];
   if (lost > 0) {
-    const names = [...unknown].slice(0, mostNames).map((name) => `"${name.length > 40 ? `${name.slice(0, 40)}…` : name}"`).join(", ");
-    const more = unknown.size > mostNames ? ` and ${(unknown.size - mostNames).toLocaleString("en")} more` : "";
+    const names = [...unknown].slice(0, namesInNote).map((name) => `"${name.length > 40 ? `${name.slice(0, 40)}…` : name}"`).join(", ");
+    const more = unknown.size > namesInNote ? ` and ${(unknown.size - namesInNote).toLocaleString("en")} more` : "";
     notes.push(`${count(lost, "row is", "rows are")} not on the map, because no country is called ${names}${more}. A country is found by its ISO code or its name.`);
   }
   if (without > 0) {
     notes.push(`${count(without, "row has", "rows have")} no ${place.name}.`);
   }
+  const unplaced = [...unknown].slice(namesInNote);
   if (found.size === 0) {
-    return { reason: notes.join(" ") || "No row has a country." };
+    return { reason: notes.join(" ") || "No row has a country.", unplaced };
   }
   const shared = [...found].filter(([, rows]) => rows.length > 1);
   const [example] = shared;
   if (combine === "none" && example !== undefined) {
-    return { reason: `${count(example[1].length, "row is", "rows are")} about ${example[0].name}. Choose how to combine rows, or group by "${place.name}" in the query.` };
+    return { reason: `${count(example[1].length, "row is", "rows are")} about ${example[0].name}. Choose how to combine rows, or group by "${place.name}" in the query.`, unplaced };
   }
   if (shared.length > 0) {
     notes.push(`${count(shared.length, "country has", "countries have")} several rows, which are combined.`);
@@ -79,6 +80,7 @@ export function prepareRegions(result: ResultSet, { place, value, combine, forma
   const ranked = [...about.values()].sort((a, b) => (a.text === null ? 1 : b.text === null ? -1 : compareNumbers(b.text, a.text)));
   return {
     notes,
+    unplaced,
     chart: {
       type: "map",
       places,
