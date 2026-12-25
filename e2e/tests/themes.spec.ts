@@ -124,6 +124,8 @@ test("somebody makes a theme, and another person imports it", async ({ page, bro
   await other.page.getByRole("menuitem", { name: "Delete" }).click();
   await other.page.getByRole("button", { name: "Delete theme" }).click();
   await expect(themes(other.page).getByRole("button", { name: "Butter", pressed: true })).toBeVisible();
+  // The button that opened the dialog is gone.
+  await expect(other.page.getByRole("region", { name: "Appearance" })).toBeFocused();
   await expectAccent(other.page, accents.butter);
 });
 

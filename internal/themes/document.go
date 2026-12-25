@@ -8,7 +8,9 @@ import (
 	"io"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/Sealos/plotgres/internal/server"
 )
@@ -17,7 +19,7 @@ const (
 	// format and version are what a file with a theme begins with. A change that older versions of Plotgres
 	// cannot read needs another version.
 	format  = "plotgres-theme"
-	version = "1"
+	version = 1
 
 	// maxDocument is the most bytes of a document. One that Plotgres wrote has less than a tenth of it, unless its
 	// name has many characters that need an escape.
@@ -56,11 +58,11 @@ func parse(document []byte) (Theme, error) {
 	if values["format"] != text(format) {
 		return Theme{}, server.Invalid("invalid_format", fmt.Sprintf("The field \"format\" must be %q.", format))
 	}
-	if values["version"] != (value{jsontext.KindNumber, version}) {
-		return Theme{}, server.Invalid("invalid_version", "The field \"version\" must be "+version+". Another one may need a newer Plotgres.")
+	if number, err := strconv.ParseFloat(values["version"].text, 64); err != nil || number != version || values["version"].kind != jsontext.KindNumber {
+		return Theme{}, server.Invalid("invalid_version", "The field \"version\" must be "+strconv.Itoa(version)+". Another one may need a newer Plotgres.")
 	}
 	name := values["name"]
-	name.text = strings.TrimSpace(name.text)
+	name.text = strings.TrimFunc(name.text, isSpace)
 	if name.kind != jsontext.KindString {
 		return Theme{}, server.Invalid("invalid_name", "The field \"name\" must be a text.")
 	}
@@ -81,6 +83,9 @@ func parse(document []byte) (Theme, error) {
 	}
 	return Theme{name.text, values["accent"].text, values["ground"].text, values["rail"].text, contrast.text}, nil
 }
+
+// isSpace is what JavaScript trims from a text, so that the browser and the server agree about a name.
+func isSpace(r rune) bool { return r == '\ufeff' || r != '\u0085' && unicode.IsSpace(r) }
 
 // value is a text or a number, as it was written.
 type value struct {

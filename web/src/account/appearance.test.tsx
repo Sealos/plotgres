@@ -68,6 +68,19 @@ it("shows the ready themes, and uses the one that is pressed at once", async () 
   await waitFor(() => { expect(style).toHaveLength(0); });
 });
 
+it("follows a theme that was chosen in another tab", async () => {
+  const { routes: answers } = open();
+  const list = await cards();
+  const own = { id: "t9", ...sea };
+  answers["GET /api/account/themes"] = () => Response.json({ chosen: { own }, themes: [own], most: 3 });
+  answers["GET /api/account"] = () => Response.json({ id: "u1", name: "Ada", email: "ada@example.com", role: "viewer", theme: { own } });
+  fireEvent.focus(window);
+  expect(await list.findByRole("button", { name: "Sea", pressed: true })).toBeDefined();
+  // So the one of before can be chosen again.
+  fireEvent.click(list.getByRole("button", { name: "Butter", pressed: false }));
+  expect(await list.findByRole("button", { name: "Butter", pressed: true })).toBeDefined();
+});
+
 it("makes a theme, shows it meanwhile only in the preview, and names what is wrong", async () => {
   const { sent } = open();
   await cards();
@@ -117,6 +130,7 @@ it("imports a theme only after a look at it, and says why it refuses another", a
 
   fireEvent.change(screen.getByLabelText(/^File/), { target: { files: [new File(["x".repeat(5000)], "large.json")] } });
   expect(await screen.findByText(/too large for a theme/)).toBeDefined();
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Theme as JSON").value).toBe("");
   fireEvent.change(screen.getByLabelText(/^File/), { target: { files: [new File([writeDocument({ ...sea, name: "<img src=x onerror=alert(1)>" })], "sea.json")] } });
   await waitFor(() => { expect(screen.getByLabelText<HTMLTextAreaElement>("Theme as JSON").value).toContain("#14263c"); });
   press("Look at it");

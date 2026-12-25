@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 
 import { cx } from "../ui/cx";
+import { canChangeColors } from "./colors";
 import { variablesOf } from "./derive";
 import styles from "./ThemePreview.module.css";
 import { readyThemes, type Theme } from "./themes";
@@ -10,7 +11,7 @@ import { readyThemes, type Theme } from "./themes";
  * say whether it is light or dark: the build writes light-dark() for older browsers in a way that decides it there.
  */
 function usePart(theme: Theme) {
-  const style = useMemo(() => (theme === readyThemes.butter ? undefined : variablesOf(theme)), [theme]);
+  const style = useMemo(() => (theme === readyThemes.butter || !canChangeColors() ? undefined : variablesOf(theme)), [theme]);
   return { "data-theme-colors": true, style };
 }
 

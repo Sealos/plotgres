@@ -19,6 +19,8 @@ export function ImportTheme({ onClose, onRead }: { onClose: () => void; onRead: 
     if (file === undefined) {
       return;
     }
+    // Whatever is wrong with this one, the text of an earlier one must not be taken for it.
+    setText("");
     if (file.size > maxDocumentSize) {
       setErrors({ fields: { file: tooLarge } });
       return;

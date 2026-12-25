@@ -1,15 +1,15 @@
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { describeError, toApiError } from "../api/failures";
 import type { ChosenTheme, OwnTheme, OwnThemes } from "../api/types";
 import { useResource } from "../api/useResource";
-import { holdFocus } from "../app/late";
 import { PageSection } from "../app/PageSection";
 import { ResourceView } from "../app/ResourceView";
 import { saveFile } from "../app/saveFile";
 import { copyText } from "../results/clipboard";
 import { useSession } from "../session/session";
-import { themeOf } from "../theme/colors";
+import { canChangeColors, themeOf } from "../theme/colors";
 import { writeDocument } from "../theme/document";
 import { setTheme, type ThemeChoice, themeChoices, useThemeChoice } from "../theme/theme";
 import { readyThemes, type Theme } from "../theme/themes";
@@ -37,7 +37,7 @@ export function AppearanceSection() {
         onChange={({ target }) => { setTheme(target.value as ThemeChoice); }}
       />
       <ResourceView resource={themes} loading="Loading your themes" failed="Your themes could not be loaded">
-        {(data) => <Themes data={data} onChanged={themes.replace} onOutdated={themes.reload} focusSection={(move) => { move(section.current); }} />}
+        {(data) => <Themes data={data} onChanged={themes.replace} onOutdated={themes.reload} focusSection={() => { section.current?.focus(); }} />}
       </ResourceView>
     </PageSection>
   );
@@ -47,11 +47,20 @@ interface ThemesProps {
   data: OwnThemes;
   onChanged: (after: OwnThemes) => void;
   onOutdated: () => void;
-  focusSection: (move: ReturnType<typeof holdFocus>) => void;
+  focusSection: () => void;
 }
 
-function Themes({ data: { chosen, themes, most }, onChanged, onOutdated, focusSection }: ThemesProps) {
+function Themes({ data: { chosen: listed, themes, most }, onChanged, onOutdated, focusSection }: ThemesProps) {
   const { api, user, userChanged } = useSession();
+  // What the page has now. It can have been chosen in another tab or browser, and be a theme that is not in the list yet.
+  const chosen = user.theme ?? listed;
+  const isOutdated = JSON.stringify(chosen) !== JSON.stringify(listed);
+  const reload = useEffectEvent(onOutdated);
+  useEffect(() => {
+    if (isOutdated) {
+      reload();
+    }
+  }, [isOutdated]);
   const toast = useToast();
   const [pending, setPending] = useState(false);
   const [draft, setDraft] = useState<Draft>();
@@ -63,6 +72,16 @@ function Themes({ data: { chosen, themes, most }, onChanged, onOutdated, focusSe
   const accept = (after: OwnThemes) => {
     onChanged(after);
     userChanged({ ...user, theme: after.chosen });
+  };
+  /** Shows an answer and closes the dialog. What opened that can be gone by now, and the focus with it. */
+  const finish = (after: OwnThemes, close: () => void) => {
+    flushSync(() => {
+      close();
+      accept(after);
+    });
+    if (document.activeElement === null || document.activeElement === document.body) {
+      focusSection();
+    }
   };
   const refused = (error: unknown) => {
     if (toApiError(error).status === 404) {
@@ -83,11 +102,8 @@ function Themes({ data: { chosen, themes, most }, onChanged, onOutdated, focusSe
     setPending(true);
     try {
       const after = await api.request<OwnThemes>(`${path}/${id}`, { method: "DELETE" });
-      const moveFocus = holdFocus();
-      setDeleting(undefined);
-      accept(after);
+      finish(after, () => { setDeleting(undefined); });
       toast("success", `${name} was deleted.`);
-      focusSection(moveFocus);
     } catch (error) {
       setFailure(refused(error));
     }
@@ -114,6 +130,7 @@ function Themes({ data: { chosen, themes, most }, onChanged, onOutdated, focusSe
 
   return (
     <>
+      {!canChangeColors() && <p>This browser is too old for other colours, so it shows Butter.</p>}
       <ul aria-label="Themes" className={styles.themes}>
         {Object.entries(readyThemes).map(([ready, theme]) => (
           <ThemeCard key={ready} theme={theme} isChosen={isReady(chosen, ready)} pending={pending} onChoose={() => { void choose({ ready }); }}>
@@ -151,8 +168,7 @@ function Themes({ data: { chosen, themes, most }, onChanged, onOutdated, focusSe
           draft={draft}
           onClose={() => { setDraft(undefined); }}
           onSaved={(after, name) => {
-            setDraft(undefined);
-            accept(after);
+            finish(after, () => { setDraft(undefined); });
             toast("success", `${name} was saved.`);
           }}
         />
