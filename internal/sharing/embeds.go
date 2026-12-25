@@ -252,8 +252,10 @@ func (s *Service) saveEmbed(ctx context.Context, tx pgx.Tx, dashboardID string, 
 	if !enabled {
 		return errEmbeddingOff
 	}
-	if err := library.KeepFolders(ctx, tx); err != nil {
-		return err
+	if in.Events != nil {
+		if err := library.KeepFolders(ctx, tx); err != nil {
+			return err
+		}
 	}
 	// The lock keeps its cards and filters as they are, and others from saving at the same time.
 	name, isPrivate, err := lockDashboard(ctx, tx, dashboardID)

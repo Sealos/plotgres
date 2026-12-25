@@ -302,8 +302,10 @@ func (s *Service) insert(ctx context.Context, tx pgx.Tx, dashboardID string, in 
 	if !now.Enabled {
 		return link{}, errOff
 	}
-	if err := library.KeepFolders(ctx, tx); err != nil {
-		return link{}, err
+	if len(in.Events) > 0 { // Otherwise it would wait for whoever changes folders without a reason.
+		if err := library.KeepFolders(ctx, tx); err != nil {
+			return link{}, err
+		}
 	}
 	// The lock keeps its cards as they are, and others from making links at the same time.
 	var isPrivate bool
