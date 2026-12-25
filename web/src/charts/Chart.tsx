@@ -9,6 +9,7 @@ import { areLying, Bars } from "./Bars";
 import { Boxes } from "./Boxes";
 import styles from "./Chart.module.css";
 import type { ColorSlot } from "./colors";
+import { type Countries, knownCountries, loadCountries } from "./countries";
 import { canShowEvents, type ChartEvent, EventsContext, missingEvents } from "./events";
 import { Funnel } from "./Funnel";
 import { Gauge } from "./Gauge";
@@ -22,6 +23,22 @@ import { PaperContext, waitingMark } from "./paper";
 import { PaperTable } from "./PaperTable";
 import { Pivot } from "./Pivot";
 import { ShownContext, type ShownMemory } from "./shown";
+
+/** The countries of a map of regions, once they are loaded. Other charts never ask for them. */
+function useCountries(isNeeded: boolean): { countries: Countries | undefined; failed: boolean } {
+  const [countries, setCountries] = useState(knownCountries);
+  const [failed, setFailed] = useState(false);
+  const isMissing = isNeeded && countries === undefined;
+  useEffect(() => {
+    if (!isMissing) {
+      return;
+    }
+    let isGone = false;
+    loadCountries().then((found) => { if (!isGone) { setCountries(found); } }, () => { if (!isGone) { setFailed(true); } });
+    return () => { isGone = true; };
+  }, [isMissing]);
+  return { countries, failed };
+}
 
 const ChartCanvas = lazy(() => import("./ChartCanvas"));
 const MapCanvas = lazy(() => import("./MapCanvas"));
@@ -87,7 +104,8 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
       shown?.keep({ asTable, switchedOff, colors });
     }
   }, [paper, shown, asTable, switchedOff, colors]);
-  const prepared = useMemo(() => prepareChart(result, spec, colors), [result, spec, colors]);
+  const { countries, failed: countriesFailed } = useCountries(spec.type === "regions");
+  const prepared = useMemo(() => prepareChart(result, spec, colors, countries), [result, spec, colors, countries]);
   const chart = prepared.state === "ready" ? prepared.chart : undefined;
   /** What is on the canvas now. */
   const drawing: Drawing | undefined = !asTable && isDrawing(chart) ? chart : undefined;
@@ -150,6 +168,9 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
     );
   } else if (prepared.state === "waiting") {
     content = <LoadingState>Waiting for all rows</LoadingState>;
+  } else if (prepared.state === "loading") {
+    content = countriesFailed ? <EmptyState title="The countries could not be loaded">Check the connection to the server, and load the page again.</EmptyState>
+      : paper === undefined ? <LoadingState>Loading the countries</LoadingState> : <p {...waitingMark} />;
   } else if (prepared.state === "incompatible") {
     content = <EmptyState title="This chart does not fit the result">{prepared.reason}</EmptyState>;
   } else if (prepared.chart.type === "kpi") {

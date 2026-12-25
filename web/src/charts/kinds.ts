@@ -75,6 +75,7 @@ export const kinds = {
   funnel: { ...chart, name: "Funnel", short: "Funnel", icon: "chart-funnel", drawnAs: "funnel", places: "Steps", groups: undefined, axes: false, inOrder: false, combines: "never", series: 1 },
   gauge: { ...chart, name: "Gauge", short: "Gauge", icon: "chart-gauge", drawnAs: "gauge", places: undefined, groups: undefined, axes: false, ranges: true, inOrder: false, combines: "never", series: 1 },
   boxplot: { ...chart, name: "Box plot", short: "Boxes", icon: "chart-box", drawnAs: "box plot", places: "Boxes", whole: true, groups: undefined, axes: false, inOrder: false, combines: "never", series: 0, reads: boxColumns },
+  regions: { ...chart, name: "Map of regions", short: "Regions", icon: "globe", drawnAs: "map", places: "Countries", groups: undefined, axes: false, inOrder: false, combines: "always", series: 1 },
 } as const satisfies Record<string, Kind>;
 
 export type VisualizationType = keyof typeof kinds;

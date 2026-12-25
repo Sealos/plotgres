@@ -11,7 +11,7 @@ func TestRangesOfGauges(t *testing.T) {
 	gauge := func(change func(*Visualization)) error {
 		v := Visualization{Type: Gauge, Series: []Series{{Column: "score"}}, YMin: number(0), YMax: number(100), Ranges: []Range{{From: 0, Color: "red"}, {From: 50, Label: "Good", Color: "green"}}}
 		change(&v)
-		return v.Check()
+		return v.validate()
 	}
 	for name, change := range map[string]func(*Visualization){
 		"whole":              func(*Visualization) {},

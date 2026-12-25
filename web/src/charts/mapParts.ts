@@ -25,6 +25,9 @@ export async function loadOutlines(): Promise<Outlines> {
 /** Where a single place is all there is, the map shows its surroundings: a coast on outlines, a street on tiles. */
 export const closest = { outlines: 6, tiles: 14 };
 
+/** So many numbers of countries are written on paper. More are a table, which people can print too. */
+export const mostWords = 60;
+
 export const smallestRadius = 4;
 export const largestRadius = 22;
 

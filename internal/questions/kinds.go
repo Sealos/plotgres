@@ -25,6 +25,7 @@ const (
 	Funnel  ChartType = "funnel"
 	Gauge   ChartType = "gauge"
 	Boxplot ChartType = "boxplot"
+	Regions ChartType = "regions"
 )
 
 // ChartKind is what the server has to know of a ChartType. Everything that differs between them is here, and nothing
@@ -101,6 +102,7 @@ var chartKinds = []ChartKind{
 	{Type: Funnel, Places: true, Series: 1, Report: ReportBars},
 	{Type: Gauge, Ranges: true, Series: 1, Rows: 1, Report: ReportFigure, Small: true},
 	{Type: Boxplot, Places: true, Whole: true, Reads: builder.BoxColumns(), Report: ReportRows},
+	{Type: Regions, Places: true, Series: 1, Report: ReportBars},
 }
 
 // ChartKinds returns all kinds.

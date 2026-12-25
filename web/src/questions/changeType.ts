@@ -41,13 +41,17 @@ function whole(result: ResultSet, spec: NamedChartSpec, before: NamedChartSpec |
   return { ...spec, series, stacked: (canStack(spec.type) ? spec : before).stacked === true };
 }
 
+const isCountryName = (name: string) => /(^|[_ ])(country|countries|land|nation|iso2|iso3|iso_a[23]|country_code)($|[_ ])/i.test(name);
+
 /** changeType between two kinds that are no map. */
 function changeChart(result: ResultSet, spec: NamedChartSpec, type: ChartType): NamedChartSpec {
   const { formerly, ...now } = spec;
   const full = whole(result, now, formerly?.chart);
   const start = suggestSeries(result);
   // A card has no axis, so what comes after it needs one.
-  const x = kindOf(type).places !== undefined && full.x === "" ? (start?.x ?? "") : full.x;
+  // Countries most likely have a column of that name.
+  const country = type === "regions" && !isCountryName(full.x) ? namedColumns(result.columns).find((column) => !isNumeric(column.type) && isCountryName(column.name))?.name : undefined;
+  const x = country ?? (kindOf(type).places !== undefined && full.x === "" ? (start?.x ?? "") : full.x);
   // Where both show one value, it stays the one that was chosen last.
   const shown = hasOneSeries(now) && hasOneSeries({ ...full, type }) ? now.series : full.series;
   // What is on the right among bars has to be a line.

@@ -2499,7 +2499,7 @@
             "type": "array"
           },
           "combine": {
-            "description": "What becomes of several rows for the same place of a chart with groups or of a pivot.",
+            "description": "What becomes of several rows for the same place of a chart with groups, of a pivot or of regions.",
             "enum": [
               "none",
               "sum",
@@ -2625,7 +2625,7 @@
             "type": "boolean"
           },
           "type": {
-            "description": "kpi is one large number, from the first row. cohort is for a definition with a cohort: its only series is percent or people. funnel says how many are left after each step, in the order of the rows. gauge is one number between y_min and y_max, from the first row. boxplot draws a definition with a box, or SQL that returns the same columns, and has no series.",
+            "description": "kpi is one large number, from the first row. cohort is for a definition with a cohort: its only series is percent or people. funnel says how many are left after each step, in the order of the rows. gauge is one number between y_min and y_max, from the first row. boxplot draws a definition with a box, or SQL that returns the same columns, and has no series. regions colours countries by a number: x_column has their ISO codes or names.",
             "enum": [
               "table",
               "line",
@@ -2639,12 +2639,13 @@
               "cohort",
               "funnel",
               "gauge",
-              "boxplot"
+              "boxplot",
+              "regions"
             ],
             "type": "string"
           },
           "x_column": {
-            "description": "The column of the horizontal axis, of the names of a pie, of the steps of a funnel, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table, kpi, gauge, boxplot and cohort needs one, and a map can have a latitude and a longitude instead.",
+            "description": "The column of the horizontal axis, of the names of a pie, of the steps of a funnel, of the countries of regions, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table, kpi, gauge, boxplot and cohort needs one, and a map can have a latitude and a longitude instead.",
             "type": "string"
           },
           "x_title": {

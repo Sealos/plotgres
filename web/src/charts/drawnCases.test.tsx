@@ -4,6 +4,8 @@ import type { Visualization } from "../api/types";
 import { tableVisualization, toChartSpec } from "../questions/visualization";
 import { resultFromColumns, type ResultSet, type Value } from "../results/resultSet";
 import saved from "./drawnCases.json";
+import { readCountries } from "./countries";
+import shapes from "./countries.json";
 import { prepareChart, type PreparedChart } from "./model";
 
 // Visitors with a public link get only what a chart draws. The server decides that with
@@ -15,13 +17,14 @@ interface Case {
   columns: readonly string[] | null;
   rows?: number;
 }
+const countries = readCountries(shapes);
 const cases = saved as unknown as readonly Case[];
 
 /** The result has these columns, with whole numbers in those that have no type here. */
-const whole = ["secret", "day", "city", "orders", "returns", "target", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "twice", "twice", "place", "north", "east", "cohort", "people_in_cohort", "periods_later", "people", "percent", "is_over", "low", "q1", "median", "q3", "high", "outliers", "outlier_count", "value_count"];
-const types: Record<string, string> = { secret: "text", day: "date", city: "text", place: "geometry", cohort: "date", is_over: "boolean", outliers: "double precision[]" };
+const whole = ["secret", "day", "city", "orders", "returns", "target", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "twice", "twice", "place", "north", "east", "land", "cohort", "people_in_cohort", "periods_later", "people", "percent", "is_over", "low", "q1", "median", "q3", "high", "outliers", "outlier_count", "value_count"];
+const types: Record<string, string> = { land: "text", secret: "text", day: "date", city: "text", place: "geometry", cohort: "date", is_over: "boolean", outliers: "double precision[]" };
 const texts: Record<string, readonly Value[]> = {
-  target: ["7", "7", "8", "8"], secret: ["a", "b", "c", "d"], day: ["2026-01-01", "2026-01-01", "2026-01-02", "2026-01-02"], city: ["Rome", "Bern", "Rome", "Bern"],
+  land: ["DE", "FRA", "Italy", "724"], target: ["7", "7", "8", "8"], secret: ["a", "b", "c", "d"], day: ["2026-01-01", "2026-01-01", "2026-01-02", "2026-01-02"], city: ["Rome", "Bern", "Rome", "Bern"],
   place: [1, 2, 3, 4].map((n) => `{"type":"Point","coordinates":[${String(n)},50]}`), north: ["51", "52", "53", "54"], east: ["1", "2", "3", "4"],
   cohort: ["2026-01-01", "2026-01-01", "2026-02-01", "2026-02-01"], periods_later: ["0", "1", "0", "1"], is_over: ["t", "t", "t", "f"],
   low: ["1", "2", "3", "4"], q1: ["11", "12", "13", "14"], median: ["21", "22", "23", "24"], q3: ["31", "32", "33", "34"], high: ["41", "42", "43", "44"], outliers: ["{}", "{90}", "{}", "{-5,-6}"], outlier_count: ["0", "1", "0", "2"],
@@ -72,15 +75,15 @@ it.each(cases)("knows what is drawn of $name", ({ visualization: { series, goals
     throw new Error("A table is not a chart");
   }
   // Other kinds draw no result that has all columns of cohorts, see fitsCohorts.
-  const all = prepareChart(resultOf(spec.type === "cohort" ? whole : whole.filter((name) => name !== "is_over"), 4), spec);
+  const all = prepareChart(resultOf(spec.type === "cohort" ? whole : whole.filter((name) => name !== "is_over"), 4), spec, undefined, countries);
   if (columns === null) {
     expect(all.state).toBe("incompatible");
     return;
   }
   expect(all.state).toBe("ready");
-  expect(seen(prepareChart(resultOf(columns, rows), spec))).toEqual(seen(all));
+  expect(seen(prepareChart(resultOf(columns, rows), spec, undefined, countries))).toEqual(seen(all));
   for (const left of columns) {
-    expect(prepareChart(resultOf(columns.filter((name) => name !== left), rows), spec).state).toBe("incompatible");
+    expect(prepareChart(resultOf(columns.filter((name) => name !== left), rows), spec, undefined, countries).state).toBe("incompatible");
   }
-  expect(seen(prepareChart(resultOf(columns, rows - 1), spec))).not.toEqual(seen(all));
+  expect(seen(prepareChart(resultOf(columns, rows - 1), spec, undefined, countries))).not.toEqual(seen(all));
 });

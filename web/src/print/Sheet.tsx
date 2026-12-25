@@ -4,6 +4,7 @@ import type { TableColumn } from "../api/types";
 import { type ChartEvents, EventsContext } from "../charts/events";
 import { mostBoxes } from "../charts/boxModel";
 import { mostSteps } from "../charts/funnelModel";
+import { mostWords } from "../charts/mapParts";
 import { MapMemoryContext } from "../charts/mapMemory";
 import type { ChartSpec } from "../charts/model";
 import { type Paper, PaperContext, paperLine } from "../charts/paper";
@@ -112,6 +113,9 @@ function measure(card: PaperCard): LaidCard & { shape: Shape; drawing: number; r
   if (shape === "chart") {
     needs = 4;
     height += 40; // Its legend and its notes.
+    if (content.kind === "rows" && content.spec?.type === "regions") {
+      height += Math.ceil(Math.min(content.result.rowCount, mostWords) / 4) * 16; // The numbers of the countries.
+    }
   } else if (content.kind === "rows" && shape === "funnel") {
     needs = 4;
     height = around + Math.min(content.result.rowCount, mostSteps) * 48; // A line with its numbers, and its bar.

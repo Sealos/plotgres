@@ -10,7 +10,9 @@ import { type FunnelChart, prepareFunnel } from "./funnelModel";
 import { type GaugeChart, prepareGauge, type RangeSpec } from "./gaugeModel";
 import { type ChartType, kindOf, mostGoals } from "./kinds";
 import { type MapChart, prepareMap } from "./mapModel";
+import type { Countries } from "./countries";
 import type { ChartPart } from "./part";
+import { prepareRegions } from "./regionModel";
 import { periodOf, periodToSummarize } from "./periods";
 import { type BoxPlot, prepareBoxes } from "./boxModel";
 import { fitsCohorts, hasCohorts, prepareCohorts, whyNotCohorts } from "./cohorts";
@@ -213,6 +215,8 @@ export type PreparedChart =
   | { state: "empty" }
   /** Until every row is here, because sums of some of them would look like those of all. */
   | { state: "waiting" }
+  /** Until the countries are here, which are loaded only for a map that shows them. */
+  | { state: "loading" }
   | { state: "incompatible"; reason: string }
   | { state: "ready"; chart: Drawing | KpiCard | PivotTable | MapChart | FunnelChart | GaugeChart | BoxPlot; notes: readonly string[]; advice?: Advice };
 
@@ -372,7 +376,7 @@ function prepareMapChart(result: ResultSet, spec: ChartSpec, known: Map<string, 
  * Decides what can be drawn, and says in words what cannot. `known` has the colours that
  * names had before, see assignColors.
  */
-export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map<string, ColorSlot>()): PreparedChart {
+export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map<string, ColorSlot>(), countries?: Countries): PreparedChart {
   if (hasCohorts(result) && !fitsCohorts(spec)) {
     return incompatible(whyNotCohorts);
   }
@@ -421,7 +425,7 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   if (first === undefined) {
     return incompatible("Choose at least one column with numbers to draw.");
   }
-  if (result.partial === true && (type === "pivot" || type === "pie" || type === "funnel" || group !== undefined || result.rowCount === 0)) {
+  if (result.partial === true && (type === "pivot" || type === "regions" || type === "pie" || type === "funnel" || group !== undefined || result.rowCount === 0)) {
     return { state: "waiting" };
   }
   if (result.rowCount === 0 && result.truncated) {
@@ -431,6 +435,13 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
     return { state: "empty" };
   }
 
+  if (type === "regions") {
+    if (countries === undefined) {
+      return { state: "loading" };
+    }
+    const prepared = prepareRegions(result, { place: locate(x ?? ""), value: { ...first, name: first.label, type: "" }, combine: combineOf(spec), format: spec.format }, countries);
+    return "reason" in prepared ? incompatible(prepared.reason) : { state: "ready", ...prepared };
+  }
   const isAverage = canCombine(spec) && combineOf(spec) === "average";
   const located: Located = {
     spec,
@@ -445,8 +456,8 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   return prepare[type](result, located);
 }
 
-/** How each kind gets from a result to what is drawn. Maps, cohorts and boxes have functions of their own, because their columns are others. */
-const prepare: Record<Exclude<ChartType, "map" | "cohort" | "boxplot">, (result: ResultSet, located: Located) => PreparedChart> = {
+/** How each kind gets from a result to what is drawn. Maps, regions, cohorts and boxes have functions of their own, because their columns are others. */
+const prepare: Record<Exclude<ChartType, "map" | "cohort" | "boxplot" | "regions">, (result: ResultSet, located: Located) => PreparedChart> = {
   line: (result, located) => prepareSeries(result, located, "line"),
   area: (result, located) => prepareSeries(result, located, "area"),
   bar: (result, located) => prepareSeries(result, located, "bar"),

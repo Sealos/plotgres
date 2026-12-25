@@ -1,10 +1,11 @@
 -- A funnel has its steps in x_column, as a pie has its slices. A gauge is a single number, as a KPI card. Neither has groups.
--- A box plot has the names of its boxes in x_column, or a single box without one.
+-- A box plot has the names of its boxes in x_column, or a single box without one. A map of regions has its
+-- countries there.
 ALTER TABLE plotgres.visualizations
     DROP CONSTRAINT visualizations_type_check,
     DROP CONSTRAINT visualizations_columns_check,
     ADD CONSTRAINT visualizations_type_check
-        CHECK (type IN ('table', 'line', 'area', 'bar', 'pie', 'scatter', 'kpi', 'pivot', 'map', 'cohort', 'funnel', 'gauge', 'boxplot')),
+        CHECK (type IN ('table', 'line', 'area', 'bar', 'pie', 'scatter', 'kpi', 'pivot', 'map', 'cohort', 'funnel', 'gauge', 'boxplot', 'regions')),
     ADD CONSTRAINT visualizations_columns_check CHECK (
         CASE
             WHEN type IN ('table', 'kpi', 'cohort', 'gauge') THEN x_column IS NULL AND group_column IS NULL
@@ -12,7 +13,7 @@ ALTER TABLE plotgres.visualizations
             WHEN type = 'boxplot' THEN true
             ELSE x_column IS NOT NULL
         END),
-    ADD CONSTRAINT visualizations_groups_check CHECK (group_column IS NULL OR type NOT IN ('funnel', 'boxplot'));
+    ADD CONSTRAINT visualizations_groups_check CHECK (group_column IS NULL OR type NOT IN ('funnel', 'boxplot', 'regions'));
 
 -- The parts of a gauge between its lowest and its highest value. Each one ends where the next one starts.
 CREATE TABLE plotgres.visualization_ranges (

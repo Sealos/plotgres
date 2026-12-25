@@ -70,7 +70,11 @@ function layersOf({ shapes, size = 0.2 }: MapPlace, renderer: L.Renderer, isSize
 
 function boundsOf(places: readonly MapPlace[]): L.LatLngBounds {
   const bounds = L.latLngBounds([]);
-  for (const { shapes: { points, lines, areas } } of places) {
+  for (const { shapes: { points, lines, areas }, main } of places) {
+    if (main !== undefined) {
+      main.forEach((position) => { bounds.extend(position); });
+      continue;
+    }
     for (const position of points) {
       bounds.extend(position);
     }
@@ -109,6 +113,8 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
   const shown = use(ShownContext);
   const handler = use(PartContext);
   const [tiles, setTiles] = useState<Tiles | null>();
+  const { base } = chart;
+  const hasBase = base !== undefined;
   const visible = useMemo(() => chart.places.filter(({ group }) => !hidden.has(group.key)), [chart, hidden]);
   /** What the details go through: all places, or those under the pointer. */
   const [chosen, setChosen] = useState<{ among: readonly MapPlace[]; place: MapPlace }>();
@@ -202,14 +208,14 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
 
   useEffect(() => {
     let isGone = false;
-    void loadBackground().then((found) => {
+    void (hasBase ? Promise.resolve(null) : loadBackground()).then((found) => {
       if (!isGone) {
         setTiles(found);
         shown?.keep({ tiles: found });
       }
     });
     return () => { isGone = true; };
-  }, [loadBackground, shown]);
+  }, [loadBackground, hasBase, shown]);
 
   // What is below the places.
   useEffect(() => {
@@ -226,7 +232,7 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
     done();
     let layer: L.LayerGroup | undefined;
     let isGone = false;
-    void loadOutlines().then((outlines) => {
+    void (base === undefined ? loadOutlines() : Promise.resolve(base)).then((outlines) => {
       if (isGone) {
         return;
       }
@@ -241,7 +247,7 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
       isGone = true;
       layer?.remove();
     };
-  }, [tiles, colors]);
+  }, [tiles, base, colors]);
 
   // The places.
   useEffect(() => {

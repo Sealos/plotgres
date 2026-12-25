@@ -194,9 +194,6 @@ func invalidVisualization(message string) error {
 	return server.Invalid("invalid_visualization", message)
 }
 
-// Check returns why a visualization cannot be saved, or nil.
-func (v Visualization) Check() error { return v.validate() }
-
 // validate also fills in the settings that are left out.
 func (v *Visualization) validate() error {
 	if !slices.Contains(ChartTypes(), string(v.Type)) {

@@ -4,7 +4,11 @@ import { resultFromColumns } from "../results/resultSet";
 import drawn from "./drawnCases.json";
 import shared from "./kinds.json";
 import { chartTypes, kindOf, visualizationTypes } from "./kinds";
+import { readCountries } from "./countries";
+import shapes from "./countries.json";
 import { prepareChart } from "./model";
+
+const countries = readCountries(shapes);
 
 // TestKindsAreThoseOfTheWebApp in internal/questions checks the same file.
 it("are the same as on the server", () => {
@@ -15,10 +19,10 @@ it("are the same as on the server", () => {
 });
 
 describe.each(chartTypes)("a %s", (type) => {
-  const result = resultFromColumns([{ name: "day", type: "date" }, { name: "orders", type: "integer" }, { name: "place", type: "geometry" }], [["2026-01-01", "2026-01-02"], ["1", "2"], [`{"type":"Point","coordinates":[4,52]}`, null]]);
+  const result = resultFromColumns([{ name: "day", type: "date" }, { name: "orders", type: "integer" }, { name: "place", type: "geometry" }, { name: "land", type: "text" }], [["2026-01-01", "2026-01-02"], ["1", "2"], [`{"type":"Point","coordinates":[4,52]}`, null], ["DE", "France"]]);
 
   it.skipIf(kindOf(type).reads !== undefined)("can be drawn", () => {
-    expect(prepareChart(result, { type, x: kindOf(type).located ? "place" : "day", series: [{ column: "orders" }] }).state).toBe("ready");
+    expect(prepareChart(result, { type, x: kindOf(type).located ? "place" : type === "regions" ? "land" : "day", series: [{ column: "orders" }] }, undefined, countries).state).toBe("ready");
   });
 
   it("has an example of what visitors get", () => {

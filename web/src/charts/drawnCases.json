@@ -18,6 +18,7 @@
   {"name": "boxes whose groups are gone", "visualization": {"type": "boxplot", "x_column": "gone", "series": []}, "columns": null},
   {"name": "cohorts, which have all of their columns", "visualization": {"type": "cohort", "series": ["percent"]}, "columns": ["cohort", "people_in_cohort", "periods_later", "people", "percent", "is_over"], "rows": 4},
   {"name": "a funnel without its groups", "visualization": {"type": "funnel", "x_column": "city", "group_column": "day", "series": ["orders", "returns"]}, "columns": ["city", "orders"], "rows": 4},
+  {"name": "regions with their numbers", "visualization": {"type": "regions", "x_column": "land", "group_column": "city", "series": ["orders", "returns"]}, "columns": ["orders", "land"], "rows": 4},
   {"name": "a map with whole places", "visualization": {"type": "map", "x_column": "place", "group_column": "city", "size_column": "orders", "series": ["day", "returns"]}, "columns": ["day", "city", "orders", "returns", "place"], "rows": 4},
   {"name": "a map with two numbers and nothing else", "visualization": {"type": "map", "latitude_column": "north", "longitude_column": "east", "series": []}, "columns": ["north", "east"], "rows": 4},
   {"name": "a line that still has a latitude", "visualization": {"type": "line", "x_column": "day", "latitude_column": "north", "longitude_column": "gone", "size_column": "gone", "series": ["orders"]}, "columns": ["day", "orders"], "rows": 4},

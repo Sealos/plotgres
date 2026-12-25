@@ -84,7 +84,7 @@ export class Packages {
 }
 
 const outlines = `Made with Natural Earth, https://www.naturalearthdata.com
-Its data is in the public domain. scripts/map-outlines.ts made web/src/charts/outlines.json from it.`;
+Its data is in the public domain. scripts/map-outlines.ts made web/src/charts/outlines.json from it, and scripts/map-countries.ts made countries.json.`;
 
 /** Writes them for the web app, beside the build and not into it. The Dockerfile puts them into the image and the archives. */
 export function licences(file: string): Plugin[] {
@@ -99,7 +99,7 @@ export function licences(file: string): Plugin[] {
         if (sections.length === 0) {
           this.error("There are no packages in the web app, so their licences are missing.");
         }
-        sections.push(section("Natural Earth 1:50m, coastlines and borders", outlines));
+        sections.push(section("Natural Earth 1:50m, coastlines, borders and countries", outlines));
         mkdirSync(join(file, ".."), { recursive: true });
         writeFileSync(file, sections.join("\n"));
       },
