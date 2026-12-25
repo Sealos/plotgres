@@ -5,7 +5,7 @@ import type { DashboardSummary } from "../api/types";
 import { ActiveFilters, PhoneFilters } from "../app/ActiveFilters";
 import { useConnections } from "../app/connections";
 import { ItemMenu, useItemActions } from "../app/ItemActions";
-import { FacetsContext, readFacets, useDashboards, useFolders } from "../app/library";
+import { FacetsContext, readFacets, useDashboards, useFolders, useQuestions } from "../app/library";
 import { LinkButton } from "../app/LinkButton";
 import { MoreItems } from "../app/MoreItems";
 import { useFiltered } from "../app/pages";
@@ -19,9 +19,10 @@ import { useListSearch } from "../app/useListSearch";
 import { hasDrafts } from "../session/drafts";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
-import { Button, EmptyState, type ListColumn, ListTable, useWide } from "../ui";
+import { Button, EmptyState, type ListColumn, ListTable, LoadingState, useWide } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { DashboardDialog } from "./DashboardDialog";
+import { FirstSteps, noteDismissed, readDismissed, stepsFor } from "./FirstSteps";
 
 // Few people have some, and it needs all that a dashboard can be.
 const UnlistedDashboards = lazy(async () => ({ default: (await import("./UnsavedDashboard")).UnlistedDashboards }));
@@ -29,8 +30,9 @@ const UnlistedDashboards = lazy(async () => ({ default: (await import("./Unsaved
 export function DashboardsPage() {
   usePageTitle("Dashboards");
   const { user } = useSession();
-  const { data: connections } = useConnections();
+  const { data: connections, error: connectionsFailed } = useConnections();
   const dashboards = useDashboards();
+  const questions = useQuestions();
   const [params] = useSearchParams();
   const facets = readFacets(params);
   const { folders } = useFolders();
@@ -44,6 +46,17 @@ export function DashboardsPage() {
   const [recent] = useState(() => readRecent(user.id));
   const offered = use(FacetsContext);
   const listed = useFiltered("dashboards", facets, folders, search, recent);
+
+  const [dismissed, setDismissed] = useState(() => readDismissed(user.id));
+  // Only once all of it is known, so that no step is shown that was done long ago.
+  const steps = dismissed || connections === undefined || questions.data === undefined || dashboards.data === undefined ? [] : stepsFor({
+    role: user.role,
+    connections: connections.connections,
+    questions: questions.data.questions,
+    dashboards: dashboards.data.dashboards,
+  });
+
+  const isFindingSteps = !dismissed && ((connections === undefined && connectionsFailed === undefined) || (questions.data === undefined && questions.error === undefined));
 
   const columns: ListColumn<DashboardSummary>[] = [
     {
@@ -77,10 +90,24 @@ export function DashboardsPage() {
       {dashboards.data !== undefined && hasDrafts() && <Suspense><UnlistedDashboards /></Suspense>}
       {!wide && <PhoneFilters offered={offered} folders={folders} />}
       <ActiveFilters facets={facets} folders={folders} />
+      {steps.length > 0 && (
+        <FirstSteps
+          steps={steps}
+          emptyDashboard={dashboards.data?.dashboards.find(({ owner }) => owner.id === user.id)}
+          onNewDashboard={() => { setCreating(true); }}
+          onDismiss={() => {
+            noteDismissed(user.id);
+            setDismissed(true);
+          }}
+        />
+      )}
       <ResourceView resource={dashboards} loading="Loading the dashboards" failed="The dashboards could not be loaded">
         {({ dashboards: items }) => {
           if (items.length === 0) {
-            return needsConnection ? (
+            if (steps.length > 0) {
+              return undefined;
+            }
+            return isFindingSteps ? <LoadingState>Loading the dashboards</LoadingState> : needsConnection ? (
               <EmptyState
                 title="Start with a database"
                 action={<LinkButton to="/connections/new" variant="primary">Connect a database</LinkButton>}

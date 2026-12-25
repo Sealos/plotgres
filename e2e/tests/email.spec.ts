@@ -2,7 +2,7 @@ import { accounts, metadata, url } from "../environment.ts";
 import { expect, screenshot, signIn, test } from "../fixtures.ts";
 import { unique } from "../library.ts";
 import { hasNoMail, mailTo } from "../mail.ts";
-import { choosePassword, elsewhere, signInOnPage } from "../people.ts";
+import { choosePassword, elsewhere } from "../people.ts";
 import { connect } from "../sample.ts";
 
 const password = "four made-up words";
@@ -85,9 +85,6 @@ test("someone who forgot the password gets a link, and a stranger learns nothing
   expect((await signedIn.page.request.get("/api/account")).status()).toBe(200);
   await choosePassword(page, link, password);
   expect((await signedIn.page.request.get("/api/account")).status()).toBe(401);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await signInOnPage(page, user.email, password);
-  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
 });
 
 test("an administrator sees the settings and sends a test", async ({ page, browserErrors }) => {

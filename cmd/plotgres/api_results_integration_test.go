@@ -318,7 +318,7 @@ func TestFailedRunKeepsTheEarlierResult(t *testing.T) {
 	a.due()
 
 	last := a.awaitRun(question, "failed")
-	const problem = "The query failed with the error 42P01. Open the question and run it to see why."
+	const problem = "The query failed. Someone who can edit the question can run it to see why."
 	if last["error"] != problem || last["failures"] != 1.0 {
 		t.Errorf("run = %v", last)
 	}
@@ -344,7 +344,7 @@ func TestFailedRunKeepsTheEarlierResult(t *testing.T) {
 	a.exec("DELETE FROM plotgres.schedule_runs WHERE ended_at IS NULL")
 
 	// Someone who runs it sees the failure, and the earlier result stays for the others.
-	if r := viewer.runAt("/api/questions/"+question+"/run", object{}); r.failure()["sqlstate"] != "42P01" {
+	if r := viewer.runAt("/api/questions/"+question+"/run", object{}); r.failure()["code"] != "sql_error" {
 		t.Errorf("run now: %v", r.last)
 	}
 	if r := viewer.see(question); r.source["stored"] == nil || rowsOf(r) != "1" {

@@ -66,7 +66,7 @@ test.describe("as a viewer", () => {
     const email = preview.frameLocator('iframe[title="Email"]');
     await expect(email.getByRole("heading", { name: board.name })).toBeVisible();
     await expect(email.getByRole("heading", { name: interests.name })).toBeVisible();
-    await expect(preview.getByRole("group", { name: "Missing cards" })).toContainText("22012");
+    await expect(preview.getByRole("group", { name: "Missing cards" })).toContainText("The query failed.");
     await expect(email.getByText("22012")).toHaveCount(0);
     await expect(preview.getByText(`${customers.name}.csv`)).toBeVisible();
     await screenshot(page, "report-preview");

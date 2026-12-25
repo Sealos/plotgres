@@ -13,6 +13,8 @@ import type { DashboardReports } from "./types";
 
 interface ReportsDialogProps {
   dashboardId: string;
+  /** Opens the form for a new report, and closes with it. */
+  isNew?: boolean;
   /** Opens the form of this report, and closes with it. Without one, the dialog lists those of the dashboard. */
   reportId?: string;
   /** The values of the filters on the screen, for a new one. */
@@ -28,7 +30,7 @@ export function ReportsDialog({ onClose, ...props }: ReportsDialogProps) {
   const [changed, setChanged] = useState(false);
   const { ask, dialog } = useUnsavedChanges(changed);
   return (
-    <Dialog open wide title={props.reportId === undefined ? "Reports" : "Edit report"} loses={false} onClose={() => { ask(onClose); }}>
+    <Dialog open wide title={props.isNew === true ? "New report" : props.reportId === undefined ? "Reports" : "Edit report"} loses={false} onClose={() => { ask(onClose); }}>
       <Content {...props} onClose={onClose} onChanged={setChanged} ask={ask} />
       {dialog}
     </Dialog>
@@ -41,14 +43,14 @@ interface ContentProps extends ReportsDialogProps {
   ask: (action: () => void) => void;
 }
 
-function Content({ dashboardId, reportId, values = none, onClose, onSaved, onChanged, ask }: ContentProps) {
+function Content({ dashboardId, isNew = false, reportId, values = none, onClose, onSaved, onChanged, ask }: ContentProps) {
   const reports = useResource<DashboardReports>(`/api/dashboards/${dashboardId}/reports`);
   const dashboard = useResource<Dashboard>(`/api/dashboards/${dashboardId}`);
   const { channels, loading } = useChannels();
   /** The identifier of the one in the form. */
-  const [editing, setEditing] = useState<string | undefined>(reportId);
+  const [editing, setEditing] = useState<string | undefined>(isNew ? "new" : reportId);
   const leave = () => {
-    if (reportId === undefined) {
+    if (reportId === undefined && !isNew) {
       setEditing(undefined);
     } else {
       onClose();
@@ -56,7 +58,7 @@ function Content({ dashboardId, reportId, values = none, onClose, onSaved, onCha
   };
   return (
     <ResourceView resource={reports} loading="Loading the reports" failed="The reports could not be loaded">
-      {(data) => editing !== undefined && editing !== "new" && !data.reports.some(({ id }) => id === editing) ? (
+      {(data) => editing === "new" && data.refusal !== null ? <p>{data.refusal}</p> : editing !== undefined && editing !== "new" && !data.reports.some(({ id }) => id === editing) ? (
         <p>This report was deleted, or belongs to someone else now.</p>
       ) : editing !== undefined ? (
         <ResourceView resource={dashboard} loading="Loading the dashboard" failed="The dashboard could not be loaded">

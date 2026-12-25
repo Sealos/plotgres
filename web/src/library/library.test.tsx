@@ -447,12 +447,39 @@ describe("a question in the library", () => {
     expect(dialog.getByText("Read by").nextElementSibling?.textContent).toBe("Average order");
   });
 
-  it("says before it goes to the archive which filters have their list from it", async () => {
-    open("/questions");
+  it("names what depends on it before it goes to the archive, and comes back from the message", async () => {
+    const { router } = open("/questions");
     await table("Questions");
     press("Actions for Orders");
     press("Delete", "menuitem");
-    expect(await within(await screen.findByRole("alertdialog")).findByText("Orders gives the list of a filter, which has no list until then: Town on Rome.")).toBeDefined();
+    const dialog = within(await screen.findByRole("alertdialog"));
+    await dialog.findByText("This depends on it:");
+    expect(dialog.getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual([
+      "Dashboard: Overview", "Question that reads it: Average order", "Filter that has its list from it: Town on Rome", "Alert: No orders",
+    ]);
+    fireEvent.click(dialog.getByRole("button", { name: "Delete question" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await screen.findByRole("button", { name: "Open" })).toBeDefined();
+    expect(requests).toEqual([
+      { method: "DELETE", path: `/api/questions/${id(6)}`, body: undefined },
+      { method: "POST", path: "/api/library/restore", body: { items: [{ kind: "question", id: id(6) }] } },
+    ]);
+    press("Open");
+    await waitFor(() => { expect(router.state.location.pathname).toBe(`/questions/${id(6)}`); });
+  });
+
+  it("says where it is if it cannot come back at once", async () => {
+    refuse = { "/api/library/restore": { status: 409, code: "restored_question_private", message: "It was shared meanwhile." } };
+    open("/dashboards");
+    await table("Dashboards");
+    press("Actions for Overview");
+    press("Delete", "menuitem");
+    const dialog = within(await screen.findByRole("alertdialog"));
+    expect(await dialog.findByText("Report: Weekly")).toBeDefined();
+    expect(dialog.getByText("2 public links")).toBeDefined();
+    fireEvent.click(dialog.getByRole("button", { name: "Delete dashboard" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await screen.findByText(/It was shared meanwhile. It is still in the archive of the library/)).toBeDefined();
   });
 
   it("is duplicated beside the original", async () => {

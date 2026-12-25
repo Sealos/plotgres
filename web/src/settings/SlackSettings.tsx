@@ -32,7 +32,7 @@ export function SlackSettings() {
         <div className={styles.group}>
           <PageSection ref={region} title="Slack" description="For messages to channels. Tokens and addresses of webhooks are never shown.">
             {settings === null && <p>Slack is not connected.</p>}
-            {settings?.source === "environment" && <p>Set by the environment variables of the server, so it cannot be changed here.</p>}
+            {settings?.source === "environment" && <p>It is set where Plotgres runs, so it cannot be changed here.</p>}
             {settings !== null && <Facts settings={settings} />}
             {settings !== null && <TestMessage key={`test ${String(changes)}`} settings={settings} />}
             {settings?.source !== "environment" && <Connect key={`connect ${String(changes)}`} settings={settings} onChange={change} onDisconnect={() => { setAsking(true); }} />}

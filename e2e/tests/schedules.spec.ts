@@ -32,7 +32,10 @@ test.describe("as an editor", () => {
     await page.getByRole("menuitem", { name: "Schedule" }).click();
     const dialog = page.getByRole("dialog", { name: "Schedule" });
     await dialog.getByLabel("Run it").selectOption("On chosen days");
-    await dialog.getByLabel("Time zone").selectOption("Europe/Rome");
+    await dialog.getByRole("button", { name: /^Time zone:/ }).click();
+    await page.getByRole("combobox", { name: "Search time zones" }).fill("rome");
+    await screenshot(page, "time-zone-search");
+    await page.keyboard.press("Enter");
     await expect(dialog.getByText("Every weekday at 07:00, Europe/Rome")).toBeVisible();
     await screenshot(page, "schedule-dialog");
     await dialog.getByRole("button", { name: "Save schedule" }).click();
@@ -135,10 +138,10 @@ test.describe("as an administrator", () => {
     // As if the database had refused it.
     await using database = await connect(metadata.login, metadata.database);
     await database.client.query(`UPDATE plotgres.schedule_runs SET status = 'failed', failures = 1, scheduled_for = now() + interval '1 second',
-        error = 'The query failed with the error 42P01. Open the question and run it to see why.'
+        error = 'The query failed. Someone who can edit the question can run it to see why.'
       WHERE schedule_id = (SELECT schedule_id FROM plotgres.question_schedules WHERE question_id = $1)`, [question.id]);
     await page.reload();
-    await expect(row).toContainText("42P01");
+    await expect(row).toContainText("The query failed.");
     await screenshot(page, "schedules");
     await page.setViewportSize({ width: 390, height: 844 });
     await screenshot(page, "schedules-phone");
@@ -166,6 +169,7 @@ test.describe("as an administrator", () => {
     const question = await library.question(connection, "select 1 as one");
     await library.send("PUT", `/api/questions/${question.id}/schedule`, daily);
     await page.goto(`/connections/${connection.id}`);
+    await page.getByText("More rules", { exact: true }).click();
     await page.getByLabel("Do not store results").check();
     await page.getByRole("button", { name: "Save connection" }).click();
     await expect(page.getByText(/saved/).first()).toBeVisible();

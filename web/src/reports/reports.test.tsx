@@ -20,7 +20,7 @@ const report: ReportOnDashboard = {
 const settings: DashboardReports = { reports: [], refusal: null, channels: ["email"], may_test: true };
 const preview: ReportPreview = {
   title: "Weekly sales", html: "<p>The email</p>", text: "The email", files: [{ name: "Orders.csv", bytes: 1_500_000 }],
-  omitted: [{ title: "Stock", reason: "The query failed with the error 42P01." }],
+  omitted: [{ title: "Stock", reason: "The query failed." }],
 };
 const dashboard = {
   id: "d1", name: "Sales", description: "", refresh_seconds: null, version: 1, created_by: { id: "u1", name: "Ada" }, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
@@ -83,7 +83,7 @@ describe("the form of a report", () => {
     const shown = within(await screen.findByRole("dialog", { name: "Preview" }));
     const page = shown.getByTitle("Email");
     expect([page.getAttribute("srcdoc"), page.getAttribute("sandbox")]).toEqual(["<p>The email</p>", ""]);
-    expect(shown.getByText("Stock: The query failed with the error 42P01.")).toBeDefined();
+    expect(shown.getByText("Stock: The query failed.")).toBeDefined();
     expect(shown.getByText("Files: Orders.csv (1.5 MB)")).toBeDefined();
     fireEvent.click(shown.getByRole("button", { name: "Close" }));
     press("Send a test to me");
@@ -182,6 +182,20 @@ it("offers only the intervals that the server accepts, also for a report that wa
 });
 
 describe("the list of reports", () => {
+  it("starts a new one for a dashboard", async () => {
+    open("/reports", {
+      "GET /api/reports": () => Response.json({ reports: [] }),
+      "GET /api/dashboards": () => Response.json({ dashboards: [{ ...dashboard, owner: dashboard.created_by, folder_id: "f", tags: [] }] }),
+      "GET /api/dashboards/d1/reports": () => Response.json(settings),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "New report" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Sales" }));
+    await screen.findByRole("dialog", { name: "New report" });
+    expect((await screen.findByLabelText<HTMLInputElement>("Name")).value).toBe("Sales");
+    press("Cancel");
+    await waitFor(() => { expect(screen.queryByRole("dialog", { name: "New report" })).toBeNull(); });
+  });
+
   it("has the history with what is missing, and what administrators can do", async () => {
     const runs: ReportRunDetails[] = [
       { ...lastRun, omitted: [{ title: null, reason: "The owner has no access." }], messages: [{ channel: "email", recipient: "bo@example.com", status: "sent" }] },

@@ -100,6 +100,8 @@ test.describe("as an administrator", () => {
     await screenshot(page, "groups-provider");
     await page.getByRole("button", { name: "Remove", exact: true }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
+    // The page of the group has no such row either, so wait for the list first.
+    await expect(groups).toBeVisible();
     await expect(groups.getByRole("row", { name: /Data Team/ })).toBeHidden();
     expect(await roleOf(greta.page)).toBe("viewer");
     expect(await connectionsOf(greta.page)).not.toContainEqual(expect.objectContaining({ id: connection.id }));

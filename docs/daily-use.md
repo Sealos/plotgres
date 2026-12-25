@@ -23,9 +23,10 @@ The rail at the left leads to dashboards, questions and the other pages. In a wi
 - **Tags** go across folders. A question or a dashboard can have several, and those in use are suggested while you type. An administrator can rename a tag everywhere, or merge it with another one.
 - **Favourites**, **Mine** and **Recent** are other ways to look at the library. Mark a favourite with the menu of its line. Only you see yours, and only this browser knows what you opened last.
 - **Details**, in the same menu, says who owns something, who changed it last, on which dashboards a question is, and which alerts and reports depend on it. **Duplicate** makes a copy of a question, which you can change without affecting anyone. If you change a question that dashboards show, a line above the answer says how many.
-- **Archive** has what was deleted. **Restore** brings it back to where it was, with its cards, its schedule, its alerts, its reports and its public links, which stand still until then. Changes that you had not saved stay in the tab of your browser meanwhile. A private question whose dashboard was shared meanwhile needs a decision: share it too, or take it off the dashboard. The owner and administrators can also delete it there for good.
+- **Before you delete something**, the dialog names what depends on it, as far as you may see it: dashboards, filters, other questions, alerts, reports and public links. The message afterwards has **Undo**.
+- **Archive** has what was deleted. **Restore** in its line brings it back to where it was, with its cards, its schedule, its alerts, its reports and its public links, which stand still until then. Changes that you had not saved stay in the tab of your browser meanwhile. A private question whose dashboard was shared meanwhile needs a decision: share it too, or take it off the dashboard. The owner and administrators can also delete it there for good.
 - **The search** of the library looks into all folders inside of the open one. At the top, it also finds what is in your personal folder, which is marked as private.
-- **The search** of a list, and **Go to**, look for the words that you type in names, descriptions, tags, connections and the names of authors. If you may write SQL on a connection, they also find questions by their SQL: a table, a column or a comment.
+- **The search** of a list, and **Go to**, look for the words that you type in names, descriptions, tags, connections and the names of authors. If you may write SQL on a connection, they also find questions by their SQL: a table, a column or a comment. If nothing fits, they show what does without a typing error.
 - **The lists** of dashboards, questions and the library can be narrowed to a folder and to tags at the same time. The address of the page has the folder, the tags and the search, so you can send it to a colleague. They see only what they may see.
 
 ## Shortcuts
@@ -276,6 +277,7 @@ An editor adds one with **Edit**, then **Filters**. Plotgres suggests the parame
 - **A filter has one type**, and so do its parameters. If one question asks for a date and another for a date and time, change one of them or make two filters.
 - **The title of a card leads to its question**, which opens with the values of the filters.
 - **What you choose counts at once.** What you type counts when you press Enter or leave the field. If a card of the dashboard took more than 5 seconds, there is a button **Apply**, so that you can change several filters first. A [public link](sharing.md) always has it.
+- **Below a field** is which cards it changes, unless every filter changes all of them, and its default once you chose something else.
 - **An empty field** uses the default of the filter. Without a default, each question does what it does without the filter: it uses its own default, or `NULL`.
 - **A filter with several values** fits only parameters that can have several. The address has them one after the other: `?country=IT&country=DE`.
 - **If a question changes** and loses the parameter, or its type changes, its card says so as soon as the filter has a value. The other cards go on. Open **Filters** and choose again.
@@ -342,7 +344,7 @@ A single row with up to 6 numbers is shown as large numbers on a dashboard and i
 
 ## Charts
 
-Open **Chart** above the result. Plotgres suggests one from the result: lines over time, bars over names, and a card for a number alone. You choose the type, the axis and the values beside it.
+Open **Chart** above the result. Plotgres suggests one from the result: lines over time, bars over names, and a card for a number alone. You choose the type, the axis and the values beside it. Where the window is too narrow for both, **Chart settings** changes between the chart and its settings.
 
 | Type | What it shows |
 |---|---|
@@ -361,7 +363,7 @@ The table button above a chart shows the rows behind it, with the [settings of t
 - **More than 2,000 points** can be a solid block. If there are also more than fit on the screen, the line shows averages of neighbours, and a note says so and suggests to summarize them, for example for each week. Other lines in the same chart keep their peaks.
 - **Long names** are cut. Point at one, touch it or go to it with the Tab key to read all of it. Below an axis, the table has the whole names.
 - **A single line over time** has its latest value above it, which is that of the latest date up to now, as [for alerts](#the-row-that-counts). Pointing at a line or at bars over time also shows the change since the point before.
-- **If a new result lacks the columns of the chart**, it opens as a table. The settings of the chart stay and say what is missing.
+- **If a new result lacks the columns of the chart**, it opens as a table. The settings of the chart stay and say what is missing. **Suggest a new chart** begins again with the columns that are there.
 
 ### Maps
 
@@ -471,7 +473,7 @@ Administrators see all schedules under **Activity**, with their runs and failure
 
 ## Alerts
 
-An alert runs a question at certain times, and tells people when its answer needs attention. Everyone who may open a saved question can make one: choose **Alerts** in its menu, or press the bell if you cannot change the question. All your alerts are under **Alerts** in the navigation.
+An alert runs a question at certain times, and tells people when its answer needs attention. Everyone who may open a saved question can make one: press the bell on its page. On a phone, **Alerts** can be in the menu. All your alerts are under **Alerts** in the navigation, where **New alert** asks for the question first.
 
 **Choose what to look for:**
 
@@ -482,7 +484,9 @@ An alert runs a question at certain times, and tells people when its answer need
 | The question returns no rows | there is none, for example of a question for the backups of today |
 | The question fails | PostgreSQL returns an error for the query, the query takes longer than the connection allows, or the database cannot be reached |
 
-**Try it** runs the question now and shows what the alert would find. It also says which row it read: `593 on Dec 2026`. Nothing is sent. The columns of the last result are offered.
+**Try it** runs the question now and shows what the alert would find. It also says which row it read: `593 on Dec 2026`. Nothing is sent. The columns of the last result are offered. If there is none, the question runs once to find them.
+
+Plotgres suggests a name from the question and the condition. It is used only if you press it, because every message has the name.
 
 ### The row that counts
 
@@ -527,11 +531,11 @@ Only you and administrators see your alerts. Administrators see all of them unde
 
 ## Reports
 
-A report sends a dashboard to people regularly, by email, to Slack or Microsoft Teams, or to a webhook. Everyone who may open a dashboard can make one: choose **Reports** in its menu. All your reports are under **Reports** in the navigation.
+A report sends a dashboard to people regularly, by email, to Slack or Microsoft Teams, or to a webhook. Everyone who may open a dashboard can make one: press the envelope on its page. On a phone, **Reports** is in the menu. All your reports are under **Reports** in the navigation, where **New report** asks for the dashboard first.
 
 - **Filters.** A new report begins with the values that are on the screen. A field that you leave empty has the default of the dashboard, as it is on the day of the report. If a filter with a value is removed from the dashboard later, nothing is sent until you save the report again.
 - **When.** Every hour, every day, on chosen days or every month, at a time in a time zone.
-- **To whom.** Up to 10 recipients: email addresses, which need [a mail server](configuration.md#email), and the [channels of Slack](configuration.md#slack), [channels of Microsoft Teams](configuration.md#microsoft-teams) and [webhooks](configuration.md#webhooks) that an administrator allows. Each one gets a message of their own.
+- **To whom.** Up to 10 recipients: email addresses, which need [a mail server](configuration.md#email), and the [channels of Slack](configuration.md#slack), [channels of Microsoft Teams](configuration.md#microsoft-teams) and [webhooks](configuration.md#webhooks) that an administrator allows. **Add me** and **Add a person** fill in the addresses of people with an account here. Viewers can add only themselves this way, and type any other address. Each one gets a message of their own.
 - **Recipients may have no access to Plotgres**, and see everything that is in the report. **Preview** shows the email before you save, and **Send a test to me** sends it to your own address.
 
 **What is in an email:**

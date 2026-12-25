@@ -127,6 +127,38 @@ func TestInviteByEmail(t *testing.T) {
 	}
 }
 
+// Addresses are only for those who may see them, and only for those who can get email.
+func TestPeopleToChooseFrom(t *testing.T) {
+	t.Parallel()
+	a, _ := mailApp(t)
+	admin := a.administrator()
+	for _, user := range []object{
+		{"email": "zoe@example.com", "name": "Zoe", "role": "editor"}, {"email": "vic@example.com", "name": "Vic", "role": "viewer"},
+		{"email": "far@example.org", "name": "Far", "role": "viewer"}, {"email": "gone@example.com", "name": "Gone", "role": "viewer"},
+	} {
+		user["password"] = chosenPassword
+		admin.send("POST", "/api/users", user).want(http.StatusCreated)
+	}
+	a.exec("UPDATE plotgres.users SET active = false WHERE name = 'Gone'")
+	names := func(c *client) string {
+		var all []string
+		for _, person := range c.send("GET", "/api/people", nil).want(http.StatusOK).decode()["people"].([]any) {
+			all = append(all, person.(object)["name"].(string))
+		}
+		return strings.Join(all, " ")
+	}
+	editor, viewer := a.client(), a.client()
+	editor.signIn("zoe@example.com", chosenPassword).want(http.StatusOK)
+	viewer.signIn("vic@example.com", chosenPassword).want(http.StatusOK)
+	if got := names(editor); !strings.HasPrefix(got, "Zoe ") || !strings.HasSuffix(got, " Vic") || strings.Contains(got, "Far") || strings.Contains(got, "Gone") {
+		t.Errorf("an editor can choose %s", got)
+	}
+	if got := names(viewer); got != "Vic" {
+		t.Errorf("a viewer can choose %s", got)
+	}
+	a.client().send("GET", "/api/people", nil).want(http.StatusUnauthorized)
+}
+
 func TestResetByEmail(t *testing.T) {
 	t.Parallel()
 	a, mail := mailApp(t)

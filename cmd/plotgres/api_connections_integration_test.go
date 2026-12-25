@@ -265,6 +265,11 @@ func TestConnectionTests(t *testing.T) {
 	} {
 		a.admin.send("POST", "/api/connections/test", with(a.settings, changes...)).wantError(http.StatusUnprocessableEntity, code)
 	}
+	// Whoever sets up a connection learns what to do. Without a tunnel, this machine is the one of Plotgres.
+	failed := a.admin.send("POST", "/api/connections/test", with(a.settings, "host", "localhost", "port", 1))
+	if got := failed.failure(); !strings.Contains(got, "enter host.docker.internal") {
+		t.Errorf("the advice for localhost is %s", got)
+	}
 	// Tests can probe a network, so they are limited.
 	last := 0
 	for range 20 {

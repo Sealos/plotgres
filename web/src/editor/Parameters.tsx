@@ -79,7 +79,7 @@ export function ValueField({ name, label, type, value, fallback = null, optional
   if (type === "period") {
     return <PeriodField {...{ name, label, value, fallback, optional, error, hint, onChange }} />;
   }
-  const common = { name, label, optional, error };
+  const common = { name, label, optional, error, hint };
   if (type === "boolean") {
     return (
       <Select

@@ -43,7 +43,7 @@ func TestSearch(t *testing.T) {
 		"every day": question, "day every": question, "warehouse": question, "eu": question,
 		"overview": dashboard, "money": dashboard, "zora overview": dashboard,
 		// Only in the SQL, or not at all.
-		"total": "", "lines": "", "nothing": "", "ünsche": "", "": "", "  ": "", "'": "", "\\": "", ":*": "", "a' | 'b": "", "&!()": "", "private": "", "hidden": "",
+		"total": "", "lines": "", "nothing": "", "": "", "  ": "", "'": "", "\\": "", ":*": "", "a' | 'b": "", "&!()": "", "private": "", "hidden": "",
 	} {
 		if got := reader.find(text); got != want {
 			t.Errorf("%q finds %s, want %s", text, got, want)
@@ -55,6 +55,21 @@ func TestSearch(t *testing.T) {
 		if got := author.find(text); got != want {
 			t.Errorf("with SQL, %q finds %s, want %s", text, got, want)
 		}
+	}
+	// Without an exact result, a typing error or the middle of a word is enough.
+	for text, want := range map[string]string{
+		"ünsche": question, "kundenwnüsche": question, "wahrehouse": question, "overveiw": dashboard, "zoar overview": dashboard, "retruns month": question,
+		// Short words and numbers have to be right, and so has at least the most of a long one.
+		"mnoey": dashboard, "zor4": "", "ue": "", "undertow": "", "overveiw nothing": "",
+		// Nobody learns which words there are elsewhere: these are in SQL, on another connection and private.
+		"totla": "", "hiddne": "", "privaet": "", "nmubers": "",
+	} {
+		if got := reader.find(text); got != want {
+			t.Errorf("%q finds %s, want %s", text, got, want)
+		}
+	}
+	if got := author.find("totla") + " " + author.find("privaet"); got != question+" "+private {
+		t.Errorf("the author finds %s", got)
 	}
 	// The name counts more than the SQL.
 	if got := a.admin.find("orders"); got != strings.Join([]string{secret, dashboard, question}, " ") {

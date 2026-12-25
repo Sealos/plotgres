@@ -8,6 +8,7 @@ import { PageSection } from "../app/PageSection";
 import { ResourceView } from "../app/ResourceView";
 import { useSession } from "../session/session";
 import { Button, ConfirmDialog, ListTable, useToast } from "../ui";
+import { explained, nameOfSetting } from "./byServer";
 import styles from "./settings.module.css";
 
 /** How people can sign in, as the server was started. */
@@ -18,9 +19,12 @@ export function SignInSettings() {
       {({ password, providers, second_factor_required: required, second_factor_set_by_environment: isFixed }) => (
         <div className={styles.group}>
           <PageSection title="Sign-in">
-            <p>{password ? "People can sign in with a password." : "Passwords are turned off with PLOTGRES_PASSWORD_SIGN_IN. People sign in only through a provider."}</p>
+            <p>{password ? "People can sign in with a password." : <>People sign in only through a provider. Passwords are turned off where Plotgres runs, with <code>PLOTGRES_PASSWORD_SIGN_IN</code>.</>}</p>
             {providers.length === 0 && (
-              <p>No provider is set up. With PLOTGRES_GOOGLE_CLIENT_ID and other variables, people can sign in with an account that they have elsewhere. The guide “Sign-in providers” in the documentation shows how.</p>
+              <p>
+                People could also sign in with an account that they have elsewhere, such as at Google, Microsoft or your own provider. None is set up.{" "}
+                <a href="https://sealos.github.io/plotgres/sign-in/" target="_blank" rel="noreferrer">The guide</a> says what to register there, and which variables whoever runs Plotgres sets.
+              </p>
             )}
           </PageSection>
           {password && required !== undefined && <RequiredFactor required={required} isFixed={isFixed === true} onChanged={settings.replace} />}
@@ -41,7 +45,7 @@ export function SignInSettings() {
                 items={items}
                 keyOf={({ variable }) => variable}
                 columns={[
-                  { header: "Variable", cell: ({ variable }) => <code className={styles.setting}>{variable}</code> },
+                  { header: "Setting", cell: ({ variable }) => <>{nameOfSetting(variable)}<code className={styles.variable}>{variable}</code></> },
                   { header: "Value", cell: ({ value }) => (value === null ? "Set" : <span className={styles.setting}>{value}</span>) },
                 ]}
               />
@@ -81,7 +85,7 @@ function RequiredFactor({ required, isFixed, onChanged }: { required: boolean; i
           : <>Everyone can set one up in <Link to="/account#second-factor">their account</Link>. Nobody has to.</>}
       </p>
       {isFixed
-        ? <p>Set by <code>PLOTGRES_REQUIRE_SECOND_FACTOR</code> of the server, so it cannot be changed here.</p>
+        ? <p>{explained("", "PLOTGRES_REQUIRE_SECOND_FACTOR")}</p>
         : <div><Button onClick={() => { setError(undefined); setAsking(true); }}>{required ? "Stop requiring it" : "Require it"}</Button></div>}
       <ConfirmDialog
         open={asking}

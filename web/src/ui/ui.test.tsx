@@ -284,6 +284,22 @@ it("Toasts announce themselves; only successes disappear", () => {
 });
 
 describe("Toasts", () => {
+  it("can have something to do, and stay longer then", () => {
+    vi.useFakeTimers();
+    const undo = vi.fn();
+    function Example() {
+      const toast = useToast();
+      return <Button onClick={() => { toast("success", "Deleted.", { action: { label: "Undo", onSelect: undo } }); }}>Delete</Button>;
+    }
+    render(<ToastProvider><Example /></ToastProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    act(() => { vi.advanceTimersByTime(8_000); });
+    fireEvent.click(screen.getByText("Undo"));
+    expect(undo).toHaveBeenCalledOnce();
+    expect(screen.queryByText("Undo")).toBeNull();
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
     vi.useFakeTimers();
   });

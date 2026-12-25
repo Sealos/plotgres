@@ -25,6 +25,7 @@ test("a database checks who runs a query", async ({ page, library, browser, brow
     await library.grant(connection, person, "sql");
 
     await page.goto(`/connections/${connection.id}`);
+    await page.getByText("More rules", { exact: true }).click();
     await page.getByLabel("Tell the database who runs a query").check();
     await page.getByLabel("Let the database check it").check();
     await page.getByRole("button", { name: "Save connection" }).click();

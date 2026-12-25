@@ -134,7 +134,7 @@ it("goes on after signing in again in another tab, and loads what failed", async
   await screen.findByRole("dialog", { name: "Your session has ended" });
   state.signedIn = true;
   await comeBack(() => { expect(screen.queryByRole("dialog", { name: "Your session has ended" })).toBeNull(); });
-  expect(await screen.findByText("No dashboards yet")).toBeDefined();
+  expect(await screen.findByText("First steps")).toBeDefined();
 });
 
 /** Answers a route only when it is told to, in any order. */
@@ -278,7 +278,7 @@ describe("another account in another tab", () => {
       : Response.json({ error: { code: "other_user", message: "Someone else has signed in." } }, { status: 409 });
     await router.navigate("/dashboards");
     expect(await screen.findByRole("button", { name: /Bob/ })).toBeDefined();
-    expect(await screen.findByText("No dashboards yet")).toBeDefined();
+    expect(await screen.findByText("First steps")).toBeDefined();
   });
 });
 
@@ -307,7 +307,7 @@ describe("signing out in another tab", () => {
     const { comeBack } = await openUnsaved();
     signOutElsewhere();
     await comeBack(() => { expect(draft("q1")).toBeNull(); });
-    expect(await screen.findByText("No dashboards yet")).toBeDefined();
+    expect(await screen.findByText("First steps")).toBeDefined();
   });
 
   it("is noticed when the next request finds no session", async () => {

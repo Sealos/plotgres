@@ -8,6 +8,7 @@ import { ResourceView } from "../app/ResourceView";
 import { useSession } from "../session/session";
 import { CopyField } from "../sharing/CopyField";
 import { Button, Checkbox, ConfirmDialog, Dialog, Form, type FormErrors, FormFields, ListTable, PasswordField, requireFields, textOf, TextField, useToast } from "../ui";
+import { explained } from "./byServer";
 import styles from "./settings.module.css";
 import { fieldsOfErrors, type SavedWebhook, type Webhook, type WebhookChannel, type WebhooksAnswer, webhooksPath } from "./webhooks";
 
@@ -82,7 +83,7 @@ function Channel({ channel, settings: { source, webhooks }, resource }: ChannelP
     <div className={styles.group}>
       <PageSection ref={region} title={text.title} description={text.description}>
         {source === "environment" && (
-          <p>Set by the environment variables of the server, so it cannot be changed here. <code className={styles.variable}>{text.variable}</code></p>
+          <p>{explained("", text.variable)}</p>
         )}
         {webhooks.length === 0 ? <p>{text.none}</p> : (
           <ListTable

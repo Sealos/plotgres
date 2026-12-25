@@ -7,6 +7,7 @@ import { unique } from "../library.ts";
 import { elsewhere, signInOnPage } from "../people.ts";
 
 const password = "four made-up words";
+const another = "four other made-up words";
 
 test.use({ role: "administrator" });
 
@@ -47,8 +48,9 @@ test("a person adds a second factor, signs in with it, and an administrator rese
   const key = (await dialog.getByText(/^[A-Z2-7]{4}( [A-Z2-7]{4}){7}$/).textContent()) ?? "";
   await dialog.getByLabel("Code that the app shows").fill(codeOf(key));
   await dialog.getByRole("button", { name: "Turn on" }).click();
-  const codes = await dialog.getByRole("list", { name: "Recovery codes" }).getByRole("listitem").allTextContents();
-  expect(codes).toHaveLength(10);
+  const listed = dialog.getByRole("list", { name: "Recovery codes" }).getByRole("listitem");
+  await expect(listed).toHaveCount(10);
+  const codes = await listed.allTextContents();
   await dialog.getByLabel("I have stored the codes").check();
   await dialog.getByRole("button", { name: "Continue" }).click();
   await expect(fay.getByText(/You have 10 recovery codes left/)).toBeVisible();
@@ -68,12 +70,29 @@ test("a person adds a second factor, signs in with it, and an administrator rese
   await fay.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(fay.getByRole("heading", { name: "Enter your code" })).toBeHidden();
 
+  // A new password does not get anybody past it.
+  await page.goto(`/users/${id}`);
+  await page.getByRole("button", { name: "Reset password" }).click();
+  await page.getByRole("alertdialog").getByLabel("Send the link by email").uncheck();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Reset password" }).click();
+  const link = await page.getByLabel("Link", { exact: true }).inputValue();
+  await fay.goto(link);
+  await fay.getByLabel("New password", { exact: true }).fill(another);
+  await fay.getByRole("button", { name: "Save password" }).click();
+  await expect(fay.getByRole("heading", { name: "Enter your code" })).toBeFocused();
+  expect((await fay.request.get("/api/account")).status()).toBe(401);
+  await fay.getByRole("button", { name: "Use a recovery code" }).click();
+  await fay.getByLabel("Recovery code").fill(codes[1] ?? "");
+  await fay.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(fay.getByRole("navigation", { name: "Main" })).toBeVisible();
+  await signOut(fay);
+
   await page.goto(`/users/${id}`);
   await page.getByRole("button", { name: "Reset second factor" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Reset second factor" }).click();
   await expect(page.getByText("Fay has no second factor any more.").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Reset second factor" })).toHaveCount(0);
   await fay.goto("/");
-  await signInOnPage(fay, email, password);
+  await signInOnPage(fay, email, another);
   await expect(fay.getByRole("heading", { name: "Sign in" })).toBeHidden();
 });

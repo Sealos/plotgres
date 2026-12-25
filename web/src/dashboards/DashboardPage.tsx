@@ -5,6 +5,8 @@ import type { Dashboard } from "../api/types";
 import { type Resource, useResource } from "../api/useResource";
 import { ArchiveNote } from "../app/ArchiveNote";
 import { DeleteDialog } from "../app/DeleteDialog";
+import { Dependents } from "../app/Dependents";
+import { useUndoDelete } from "../app/restoring";
 import { FilingItems, useItemActions } from "../app/ItemActions";
 import { usePageNavigate } from "../app/late";
 import { useLibrary } from "../app/library";
@@ -30,7 +32,7 @@ import { DashboardTabs } from "./DashboardTabs";
 import { DashboardView } from "./DashboardView";
 import { dashboardDraftName, parseDashboardDraft } from "./draft";
 import { FilterBar } from "./FilterBar";
-import { givenTo, periodsOf, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
+import { describeReach, givenTo, periodsOf, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
 import { FullScreen } from "./FullScreen";
 import { cardsOn, tabFor, tabParameter, toEditedTabs, withTab } from "./tabs";
 import { UnsavedDashboard } from "./UnsavedDashboard";
@@ -143,6 +145,7 @@ function OpenDashboard({
   const wide = useWide();
   const { runs, start, stop, cancel, running, finishedAt } = useCardRuns();
   const [deleting, setDeleting] = useState(false);
+  const undo = useUndoDelete();
   const [reporting, setReporting] = useState(false);
   const library = useLibrary();
   const [comparing, setComparing] = useState<boolean>();
@@ -371,6 +374,7 @@ function OpenDashboard({
             ) : (
               <IconButton icon="link" label="Share" onClick={() => { setIsSharing(true); }} />
             )}
+            {wide && <IconButton icon="mail" label="Reports" onClick={() => { setReporting(true); }} />}
             {canEdit && wide && <LinkButton to={`${path}/edit${search}`} keys="E">Edit</LinkButton>}
             <Menu
               label="Dashboard"
@@ -406,6 +410,7 @@ function OpenDashboard({
                 const run = runs.get(onTab[index]?.id ?? "");
                 return run?.outdated === true ? undefined : run?.periods;
               }))}
+              reach={describeReach(dashboard.filters.filter(({ name }) => fields.some((field) => field.name === name)), onTab)}
               // Not replaced, so that Back returns to the values before.
               onApply={(next) => { setAddress(withValuesIn(address, dashboard.filters, next), { preventScrollReset: true }); }}
             />
@@ -444,8 +449,10 @@ function OpenDashboard({
             resource.reload();
           }
         }}
+        onUndo={() => { undo([{ kind: "dashboard", id: dashboard.id, name: dashboard.name }], resource.reload); }}
       >
         <ArchiveNote questions={0} dashboards={1} />
+        {deleting && <Dependents items={[{ kind: "dashboard", id: dashboard.id, name: dashboard.name }]} />}
       </DeleteDialog>
     </>
   );
