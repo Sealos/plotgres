@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { resultFromColumns, type ResultColumn } from "../results/resultSet";
-import { type ChartEvent, groupEvents, placeEvents } from "./events";
+import { canShowEvents, type ChartEvent, groupEvents, placeEvents } from "./events";
 import { prepareChart, type SeriesChart } from "./model";
 
 function chartOf(type: "line" | "bar", column: Omit<ResultColumn, "name">, days: readonly (string | null)[], timeZone = "Europe/Stockholm"): SeriesChart {
@@ -97,6 +97,17 @@ it("shows no events where the axis has no times, or nobody knows the time zone",
   expect(places(chartOf("bar", { type: "date" }, ["2026-03-12", "2026-03-10", "2026-03-11"]), on("2026-03-12"))).toEqual([]);
   expect(places(chartOf("bar", { type: "date" }, ["2026-03-12"], "Mars/Olympus"), at("2026-03-12T10:00:00Z"), on("2026-03-12"))).toEqual([0]);
   expect(places(chartOf("bar", { type: "date" }, ["2026-03-12"]), { name: "A", description: "", at: "nonsense" }, on("nonsense"))).toEqual([]);
+});
+
+it("shows no events on cohorts, whose axis counts periods, also when they are lines", () => {
+  const columns = [["cohort", "date"], ["people_in_cohort", "bigint"], ["periods_later", "integer"], ["people", "bigint"], ["percent", "numeric"], ["is_over", "boolean"]].map(([name = "", type = ""]) => ({ name, type }));
+  const result = resultFromColumns(columns, [["2026-01-01", "2026-01-01", "2026-02-01"], ["4", "4", "2"], ["0", "1", "0"], ["4", "2", "2"], ["100", "50", "100"], ["t", "t", "t"]]);
+  for (const type of ["line", "bar"] as const) {
+    const prepared = prepareChart({ ...result, timeZone: "UTC" }, { type, x: "periods_later", group: "cohort", combine: "sum", series: [{ column: "percent" }] });
+    expect(prepared.state).toBe("ready");
+    expect(prepared.state === "ready" && canShowEvents(prepared.chart as SeriesChart)).toBe(false);
+    expect(prepared.state === "ready" && placeEvents(prepared.chart as SeriesChart, [on("2026-01-15")])).toEqual([]);
+  }
 });
 
 it("joins events that are close to each other, and names all of them", () => {

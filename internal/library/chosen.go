@@ -3,8 +3,13 @@ package library
 import (
 	"context"
 	"fmt"
+	"net/http"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/store"
 )
 
 // Whoever shares a dashboard with people outside chooses which events they see, after reading them. The package events
@@ -42,4 +47,55 @@ func EndChoices(ctx context.Context, tx pgx.Tx, dashboardIDs []string) error {
 		}
 	}
 	return nil
+}
+
+// VisitorEvent is an event that a public link or an embed shows. Its folder tells where a dashboard can go without losing it.
+type VisitorEvent struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	FolderID string `json:"folder_id"`
+}
+
+// EventsOf returns the events that visitors see on the dashboards for which a condition with the alias d is true. It is
+// for editors, who read before a move which ones end with it.
+func EventsOf(ctx context.Context, tx pgx.Tx, condition string, args ...any) ([]VisitorEvent, error) {
+	rows, _ := tx.Query(ctx, `
+		SELECT e.id::text, e.name, e.folder_id::text FROM plotgres.chart_events e WHERE e.folder_id IS NOT NULL AND e.id IN (
+			SELECT c.event_id FROM plotgres.share_link_events c JOIN plotgres.share_links l ON l.id = c.link_id JOIN plotgres.dashboards d ON d.id = l.dashboard_id
+			WHERE (l.expires_at IS NULL OR l.expires_at > now()) AND `+condition+`
+			UNION SELECT c.event_id FROM plotgres.embed_events c JOIN plotgres.embeds o ON o.id = c.embed_id JOIN plotgres.dashboards d ON d.id = o.dashboard_id
+			WHERE `+condition+`)
+		ORDER BY lower(e.name), e.id`, args...)
+	found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[VisitorEvent])
+	if err != nil {
+		return nil, fmt.Errorf("find what visitors see: %w", err)
+	}
+	return found, nil
+}
+
+// usageOfFolder answers with the events that visitors see on the dashboards inside of a folder. Those of a folder of the
+// team are no secret for an editor.
+func (s *Service) usageOfFolder(w http.ResponseWriter, r *http.Request) {
+	answer := struct {
+		VisitorEvents []VisitorEvent `json:"visitor_events"`
+	}{}
+	id, err := access.PathID(r, "id")
+	if err == nil {
+		err = store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) error {
+			folders, _, err := readTree(r.Context(), tx)
+			if err != nil {
+				return err
+			}
+			if _, ok := folders[id]; !ok {
+				return access.ErrNotFound
+			}
+			answer.VisitorEvents, err = EventsOf(r.Context(), tx, CoveredBy("$1::uuid", "d.folder_id"), id)
+			return err
+		})
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	server.WriteJSON(w, http.StatusOK, answer)
 }

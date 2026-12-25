@@ -513,3 +513,94 @@ func TestChangesToAnEventThatBecomesPublicAreRecorded(t *testing.T) {
 		}
 	}
 }
+
+// What a click does and what happened are apart for visitors: one never tells of the other, and neither changes it.
+func TestClicksAndEventsForVisitorsAreApart(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, publicLinksOn)
+	connection := a.connection()
+	question := a.question(connection, "SELECT day, n FROM ("+perDay+") d WHERE n >= {{least}}", "visualization", timeChart,
+		"parameters", []object{parameter("least", "integer", "default_value", "1")})
+	board := a.admin.send("POST", "/api/dashboards", object{"name": "Board", "filters": []object{filter("least", "integer")},
+		"cards": []object{with(cardFor(question), "mappings", feeds("least", "least"), "click", clickTo("filter", "values", []object{{"column": "n", "filter": "least"}}))}}).want(http.StatusCreated).id()
+	event := a.admin.event("Zebra release", library.Top)
+	source := a.admin.eventQuestion(a.question(connection, "SELECT DATE '2026-03-05' AS day, 'Zebra from a question' AS name"), library.Top)
+	plain, _ := a.admin.share(board, object{})
+	chosen, _ := a.admin.share(board, object{"events": []object{a.admin.onScreen(event)}})
+
+	_, without := plain.cards()
+	_, with := chosen.cards()
+	if without[0]["click"] == nil || tellsOfEvents(encoded(t, without[0])) {
+		t.Errorf("without events, the card is %v", without[0])
+	}
+	if encoded(t, without[0]["click"]) != encoded(t, with[0]["click"]) || eventsOf(object{"events": with[0]["events"]}) != "Zebra release" {
+		t.Errorf("with events, the card is %v", with[0])
+	}
+	if body := chosen.open().body; strings.Contains(body, event) || strings.Contains(body, source) || strings.Contains(body, "from a question") {
+		t.Errorf("visitors read %s", body)
+	}
+	// An event is no value of a filter, and choosing a part does not change which events there are.
+	dashboard, cards := chosen.cards()
+	ran := chosen.run(dashboard, cards[0], object{"least": "5"}).want(http.StatusOK)
+	if strings.Contains(ran.body, "Zebra") {
+		t.Errorf("the rows have the event: %s", ran.body)
+	}
+}
+
+// Whoever moves or deletes something reads before what visitors see of it.
+func TestUsageNamesTheEventsOfVisitors(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, publicLinksOn)
+	connection := a.connection("default_access", "view")
+	editor, viewer := a.person("Editor", server.RoleEditor), a.person("Viewer", server.RoleViewer)
+	outer := editor.folder("Outer", nil)
+	inner := editor.folder("Inner", outer)
+	question := a.question(connection, perDay, "visualization", timeChart)
+	board := editor.send("POST", "/api/dashboards", object{"name": "Board", "folder_id": inner, "cards": []object{cardFor(question)}}).want(http.StatusCreated).id()
+	event := editor.event("Release", outer)
+	editor.event("Not chosen", outer)
+	seen := func(who *person, path string) string {
+		t.Helper()
+		found, _ := who.send("GET", path+"/usage", nil).want(http.StatusOK).decode()["visitor_events"].([]any)
+		names := []string{}
+		for _, e := range found {
+			names = append(names, e.(object)["name"].(string)+" in "+map[any]string{outer: "outer"}[e.(object)["folder_id"]])
+		}
+		return strings.Join(names, ", ")
+	}
+	places := []string{"/api/dashboards/" + board, "/api/folders/" + inner, "/api/folders/" + outer, "/api/folders/" + library.Top}
+	want := func(what, events string) {
+		t.Helper()
+		for _, path := range places {
+			if got := seen(editor, path); got != events {
+				t.Errorf("%s, %s names %q, want %q", what, path, got, events)
+			}
+		}
+	}
+	want("without a link", "")
+	editor.share(board, object{"events": []object{editor.onScreen(event)}})
+	want("with a link", "Release in outer")
+	if got := seen(viewer, places[0]); got != "" {
+		t.Errorf("a viewer learns that visitors see %s", got)
+	}
+	if got := seen(editor, "/api/folders/"+editor.folder("Beside", nil)); got != "" {
+		t.Errorf("another folder names %s", got)
+	}
+	a.exec("UPDATE plotgres.share_links SET created_at = now() - interval '2 days', expires_at = now() - interval '1 day'")
+	want("after the link ended", "")
+
+	gives := func(who *person) any {
+		return who.send("GET", "/api/questions/"+question+"/usage", nil).want(http.StatusOK).decode()["gives_events"]
+	}
+	if gives(viewer) != false {
+		t.Error("a question gives events before somebody chose it")
+	}
+	a.admin.send("POST", "/api/event-questions", object{"question_id": question, "time_column": "day", "name_column": "n", "folder_id": library.Personal}).want(http.StatusCreated)
+	if gives(viewer) != false || gives(a.admin) != true {
+		t.Errorf("what is personal: %v for a viewer, %v for whoever chose it", gives(viewer), gives(a.admin))
+	}
+	editor.send("POST", "/api/event-questions", object{"question_id": question, "time_column": "day", "name_column": "n"}).want(http.StatusCreated)
+	if gives(viewer) != true {
+		t.Error("nobody is told that a question gives events")
+	}
+}

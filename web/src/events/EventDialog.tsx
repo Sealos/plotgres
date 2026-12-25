@@ -65,7 +65,7 @@ function EventForm({ event, onClose, onSaved }: { event: WrittenEvent | undefine
         <TextArea name="description" label="Description" optional rows={2} defaultValue={event?.description ?? ""} />
         <FolderField places={places} defaultValue={event?.folder_id} hint="Everybody sees an event in a folder of the team. Charts show it if their question or dashboard is in the same folder, or in one inside. Those in the first folder are on every chart." />
       </FormFields>
-      {event?.outside === true && <p><strong>People without an account can see this event</strong>, through a public link or another site. They see your change too.</p>}
+      {event?.outside === true && <p><strong>People without an account can see this event</strong>, through a public link or another site. They see your change too. In another folder, they see it only where charts still show it, and moving it back does not show it again.</p>}
       <div>
         <Button type="submit" variant="primary" pending={pending} disabled={!places.isLoaded}>Save</Button>{" "}
         <Button variant="quiet" onClick={onClose}>Cancel</Button>

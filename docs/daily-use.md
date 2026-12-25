@@ -522,7 +522,7 @@ SELECT month, revenue, target FROM revenue_with_targets ORDER BY month
 
 ### Events
 
-**Events** say what happened on a day: a release, a new price, a campaign. Every chart with dates or times on its horizontal axis shows them as thin dotted lines. Point at the mark of a line, press it, or reach it with the Tab key and the arrows, to read what it was. Events close to each other share a line, whose mark says how many they are.
+**Events** say what happened on a day: a release, a new price, a campaign. Every chart with dates or times on its horizontal axis shows them as thin dotted lines. Point at the mark at the top of a line, press it, or reach it with the Tab key and the arrows, to read what it was. A press below the mark is one on the chart, which [leads further](#go-deeper-with-a-click). With the keyboard, the parts of a chart are one stop of the Tab key, and its events the next. Events close to each other share a line, whose mark says how many they are.
 
 Editors and administrators write them under **Events**, with a name, a day and, if it matters, a time and a description. Without a time, an event is for the whole day, in every time zone. Everybody can read the list.
 

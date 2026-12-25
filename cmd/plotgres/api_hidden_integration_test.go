@@ -87,10 +87,11 @@ var quietRoutes = map[string]quiet{
 	"GET /api/connections":                         {lists: []string{"/api/connections"}},
 	"GET /api/connections/{id}":                    {lists: []string{"/api/connections/{connection}"}},
 
-	"POST /api/folders":        {not: onlyFolders},
-	"PATCH /api/folders/{id}":  {not: onlyFolders},
-	"DELETE /api/folders/{id}": {not: onlyFolders},
-	"GET /api/folders":         {lists: []string{"/api/folders"}},
+	"POST /api/folders":           {not: onlyFolders},
+	"PATCH /api/folders/{id}":     {not: onlyFolders},
+	"DELETE /api/folders/{id}":    {not: onlyFolders},
+	"GET /api/folders/{id}/usage": {lists: []string{"/api/folders/" + library.Top + "/usage"}},
+	"GET /api/folders":            {lists: []string{"/api/folders"}},
 
 	"GET /api/events":         {lists: []string{"/api/events", "/api/events?folder=" + library.Top, "/api/events?folder=personal"}, own: []string{"/api/events"}},
 	"POST /api/events":        {not: "It answers with what was sent."},

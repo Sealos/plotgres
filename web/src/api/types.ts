@@ -786,6 +786,8 @@ export interface QuestionUsage {
   questions: readonly Named[];
   /** The dashboards where a click opens it. */
   clicks: readonly Named[];
+  /** Whether charts show its rows as events. */
+  gives_events?: boolean;
 }
 
 /** What depends on a dashboard. */
@@ -798,4 +800,11 @@ export interface DashboardUsage {
   public_links: number;
   /** Whether other sites can show it with signed tokens. Viewers are not told. */
   embedded?: boolean;
+  /** The events that people without an account see on it. Viewers are not told. */
+  visitor_events?: readonly VisitorEvent[] | null;
+}
+
+/** An event that people without an account see. Its folder tells where a dashboard can go without losing it. */
+export interface VisitorEvent extends Named {
+  folder_id: string;
 }

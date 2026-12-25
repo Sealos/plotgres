@@ -214,7 +214,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
         keepsChart={(rows) => draft.chart === undefined || hasColumnsOf(rows, draft.chart)}
         table={(rows) => <TablePane result={rows} label={`Result of ${title}`} settings={draft.columns} open={arranging} onChange={(columns) => { change({ columns }); }} />}
         chart={(rows) => (
-          <WithEvents folderId={saved?.folder_id}><ChartPane
+          <WithEvents folderId={saved?.folder_id ?? draft.folderId}><ChartPane
             result={rows}
             label={title}
             chart={draft.chart}

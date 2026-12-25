@@ -26,6 +26,8 @@ interface Leaving {
   path: string;
   name: string;
   isQuestion: boolean;
+  /** Whether people without an account see it. */
+  isOutside: boolean;
 }
 
 /** What happened, for the charts over time. Everybody reads the list, and editors change it. */
@@ -63,10 +65,10 @@ export function EventsPage() {
     setPending(false);
   }
 
-  const menu = (name: string, onEdit: () => void, isQuestion: boolean, path: string) => canEdit && (
+  const menu = (name: string, onEdit: () => void, isQuestion: boolean, path: string, isOutside = false) => canEdit && (
     <Menu label={name} trigger={(props) => <IconButton {...props} icon="more" label={`More for ${name}`} />}>
       <MenuItem onSelect={onEdit}>Change</MenuItem>
-      <MenuItem danger onSelect={() => { setLeaving({ path, name, isQuestion }); }}>{isQuestion ? "Remove" : "Delete"}</MenuItem>
+      <MenuItem danger onSelect={() => { setLeaving({ path, name, isQuestion, isOutside }); }}>{isQuestion ? "Remove" : "Delete"}</MenuItem>
     </Menu>
   );
 
@@ -121,7 +123,7 @@ export function EventsPage() {
                     { header: "When", cell: whenOf },
                     { header: "Folder", wideOnly: true, cell: ({ folder_id: folder }) => nameOfFolder(folders, folder) },
                     { header: "By", wideOnly: true, cell: ({ author }) => author.name },
-                    { header: "Actions", headerHidden: true, cell: (event) => menu(event.name, () => { setEditing(event); }, false, `${eventsPath}/${event.id}`) },
+                    { header: "Actions", headerHidden: true, cell: (event) => menu(event.name, () => { setEditing(event); }, false, `${eventsPath}/${event.id}`, event.outside) },
                   ]}
                 />
               )}
@@ -142,7 +144,7 @@ export function EventsPage() {
         onCancel={() => { setLeaving(undefined); setError(undefined); }}
         onConfirm={() => { if (leaving !== undefined) { void remove(leaving); } }}
       >
-        {leaving?.isQuestion === true ? "Its rows are no events any more. The question stays." : "Charts do not show it any more. This cannot be undone."}
+        {leaving?.isQuestion === true ? "Its rows are no events any more. The question stays." : `Charts do not show it any more${leaving?.isOutside === true ? ", also those that people without an account see" : ""}. This cannot be undone.`}
       </ConfirmDialog>
     </>
   );

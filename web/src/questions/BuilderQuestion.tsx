@@ -425,7 +425,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         )}
         chart={(rows) => (
           <QuestionParts asked={parts}>
-            <WithEvents folderId={editing.saved?.folder_id}><ChartPane result={rows} label={title} chart={shownChart} columns={shownTable} onChange={(chart) => { change({ chart: toDraft(chart), showAs: "chart" }); }} /></WithEvents>
+            <WithEvents folderId={editing.saved?.folder_id ?? draft.folderId}><ChartPane result={rows} label={title} chart={shownChart} columns={shownTable} onChange={(chart) => { change({ chart: toDraft(chart), showAs: "chart" }); }} /></WithEvents>
           </QuestionParts>
         )}
         sql={

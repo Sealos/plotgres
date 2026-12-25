@@ -68,7 +68,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/dashboards/{id}/versions`, `POST /api/dashboards/{id}/versions/{version}/restore` | editor | `view` for each card that comes back. The others are left out |
 | `POST /api/dashboards/{id}/cards/{card_id}/run` | any | `view` |
 | `GET /api/folders` | any | |
-| `POST /api/folders`, `PATCH` and `DELETE /api/folders/{id}` | editor | |
+| `POST /api/folders`, `PATCH` and `DELETE /api/folders/{id}`, `GET /api/folders/{id}/usage` | editor | |
 | `GET /api/events` | any | |
 | `POST /api/events`, `PUT` and `DELETE /api/events/{id}` | editor | |
 | `POST /api/event-questions`, `PUT` and `DELETE /api/event-questions/{id}` | editor | `view` |
@@ -395,6 +395,7 @@ With `"preview": true` it changes nothing, and answers only with these three lis
 - With `?folder=…`, it has only what is drawn on questions and dashboards in this folder, or in `personal`. Of the questions, these are at most 10, and `more_questions` says if there are others.
 - `POST` and `PUT` take `name`, `description`, `folder_id` and either `day` or `at`, with an offset. It is 422 `invalid_time` for anything else, 403 `not_owner` if you make private what somebody else wrote, and 409 `too_many_events` if you have 5,000.
 - `POST /api/event-questions` takes `question_id`, `time_column`, `name_column` and `folder_id`. It is 422 `private_question` if the question is private and the folder is one of the team. `run` takes an empty object, and answers with at most 500 `events`, `more`, and `skipped`, which is how many rows have no name or no time. An event has `day`, `at`, or `local` for a column without a time zone, such as `2026-03-12T09:30:00`. It is 422 `missing_column` or `invalid_time_column` if the columns do not fit any more. An error of the query has its code.
+- `GET /api/folders/{id}/usage` has the `visitor_events` of all dashboards inside of a folder: those that public links and other sites show, with `id`, `name` and `folder_id`. The usage of a dashboard has them too, for editors, and that of a question says with `gives_events` whether its rows are events. A move after which one is not drawn any more takes it from visitors for good.
 - Deleting a folder moves its events to the folder above, whatever `contents` says.
 
 ## Public links

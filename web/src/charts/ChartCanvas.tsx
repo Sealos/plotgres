@@ -158,18 +158,20 @@ export default function ChartCanvas({ chart, hidden, averaged, events }: ChartCa
       latest.current?.(current, { x: left + placeOnScreen(drawn.current === undefined ? undefined : instance.current, chart, current), y: top + Math.min(height / 3, 80) });
     }
   };
+  const hasEvents = lines !== undefined && lines.groups.length > 0;
   // The same elements with and without parts, because the drawing lives in one of them.
   return (
     <div className={styles.drawing}>
-    <div
-      className={styles.canvas}
-      data-parts={isActive || undefined}
-      {...(isActive ? { role: "application", "aria-roledescription": "parts of a chart", "aria-label": `Parts of the chart. The arrow keys go through them, and Enter does this: ${handler.action}.`, tabIndex: 0, onKeyDown, onBlur: () => { show(undefined); } } : {})}
-    >
-      {canvas}
-      {isActive && <span className="visually-hidden" role="status">{current === undefined ? "" : describePlace(chart, current)}</span>}
-    </div>
-    {lines !== undefined && lines.groups.length > 0 && <EventLines {...lines} />}
+      <div
+        className={styles.canvas}
+        data-parts={isActive || undefined}
+        {...(isActive ? { role: "application", "aria-roledescription": "parts of a chart", "aria-label": `Parts of the chart. The arrow keys go through them, and Enter does this: ${handler.action}.${hasEvents ? " The events are the next stop of the Tab key." : ""}`, tabIndex: 0, onKeyDown, onBlur: () => { show(undefined); } } : {})}
+      >
+        {canvas}
+        {isActive && <span className="visually-hidden" role="status">{current === undefined ? "" : describePlace(chart, current)}</span>}
+      </div>
+      {/* Beside the parts and not among them: the arrow keys go through one or the other, and a press on a mark is no press on a bar. */}
+      {hasEvents && <EventLines {...lines} />}
     </div>
   );
 }

@@ -235,6 +235,7 @@ var policies = map[string]policy{
 	"GET /api/folders":                              {server.SignedIn, "", 200, at("/api/folders", nil)},
 	"POST /api/folders":                             {server.Editor, "", 422, at("/api/folders", object{"name": ""})},
 	"PATCH /api/folders/{id}":                       {server.Editor, "", 404, at("/api/folders/{session}", object{})},
+	"GET /api/folders/{id}/usage":                   {server.Editor, "", 404, at("/api/folders/{session}/usage", nil)},
 	"DELETE /api/folders/{id}":                      {server.Editor, "", 404, at("/api/folders/{session}", nil)},
 	"POST /api/library/move":                        {server.Editor, access.SQL, 204, withQuestion("/api/library/move", object{"folder_id": library.Top})},
 	// Whose it is counts too: see TestTakingOver.

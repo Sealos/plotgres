@@ -97,6 +97,98 @@ test.describe("as an editor", () => {
   });
 });
 
+/** Orders by month, whose bars and points can be pressed, and an event in one of the months. */
+async function pressable(library: Library, type: "bar" | "line" = "bar") {
+  const connection = await library.connection({ default_access: "explore" });
+  const folder = await library.send<{ id: string }>("POST", "/api/folders", { name: unique("Shop") });
+  const months = await library.built(connection, {
+    source: { alias: "orders", schema: "public", table: "orders" }, columns: [{ alias: "orders", column: "ordered_at", time_bucket: "month" }, { aggregate: "count" }], sorts: [{ column: 0 }],
+  }, { ...chart(type, "ordered_at_month", "count"), folder_id: folder.id });
+  const dashboard = await library.dashboard([{ question: months, title: "Orders", width: 12, height: 6 }], { name: unique("Sales"), folder_id: folder.id });
+  await library.send("POST", "/api/events", { name: "New shop", day: "2025-06-12", folder_id: folder.id });
+  return dashboard;
+}
+
+test.describe("with parts that can be pressed", () => {
+  test.use({ role: "editor" });
+
+  test("a press on a bar below a line belongs to the bar, and one on the mark to the event", async ({ page, library }) => {
+    const dashboard = await pressable(library);
+    await page.goto(`/dashboards/${dashboard.id}`);
+    const mark = marks(page, "Orders").first();
+    await expect(mark).toHaveAccessibleName("Jun 12, 2025: New shop");
+    const menu = page.getByRole("menu", { name: /^Next steps for / });
+    await mark.click();
+    await expect(card(page, "Orders").getByRole("tooltip", { includeHidden: true }).filter({ hasText: "New shop", visible: true })).toBeVisible();
+    await expect(menu).toHaveCount(0);
+
+    const box = await mark.boundingBox();
+    const canvas = await card(page, "Orders").getByRole("img").boundingBox();
+    // On the line itself, near the foot of the bar.
+    await page.mouse.click((box?.x ?? 0) + 12, (canvas?.y ?? 0) + (canvas?.height ?? 0) - 45);
+    await expect(page.getByRole("menu", { name: /^Next steps for Jun (1, )?2025/ })).toBeVisible();
+    await screenshot(page, "events-and-clicks", { fullPage: false });
+    await page.keyboard.press("Escape");
+  });
+
+  test("the keyboard goes from the parts of a chart to its events, and each has its own arrows", async ({ page, library }) => {
+    const dashboard = await pressable(library, "line");
+    await page.goto(`/dashboards/${dashboard.id}`);
+    const parts = card(page, "Orders").getByRole("application");
+    await expect(parts).toHaveAccessibleName(/The events are the next stop of the Tab key\.$/);
+    await parts.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(card(page, "Orders").getByRole("status").filter({ hasText: /2024/ })).toHaveCount(1);
+    await expect(parts).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(marks(page, "Orders").first()).toBeFocused();
+    // Enter on a mark tells what happened, and opens no next steps.
+    await page.keyboard.press("Enter");
+    await expect(card(page, "Orders").getByRole("tooltip", { includeHidden: true }).filter({ hasText: "New shop", visible: true })).toBeVisible();
+    await expect(page.getByRole("menu", { name: /^Next steps for / })).toHaveCount(0);
+    await page.keyboard.press("Shift+Tab");
+    await expect(parts).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menu", { name: /^Next steps for / })).toBeVisible();
+  });
+
+  test("the marks can be seen in every theme, in light and dark", async ({ page, library }) => {
+    const dashboard = await pressable(library);
+    await page.goto("/account");
+    const themes = page.getByRole("list", { name: "Themes" }).getByRole("button", { name: /^(?!More about)/ });
+    await expect(themes.first()).toBeVisible();
+    const names = await themes.evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label") ?? button.textContent.trim()));
+    expect(names.length).toBeGreaterThanOrEqual(6);
+    for (const name of names) {
+      await page.goto("/account");
+      await page.getByRole("list", { name: "Themes" }).getByRole("button", { name, exact: true }).click();
+      await expect(page.getByRole("list", { name: "Themes" }).getByRole("button", { name, exact: true, pressed: true })).toBeVisible();
+      await page.goto(`/dashboards/${dashboard.id}`);
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        const mark = marks(page, "Orders").first();
+        await expect(mark).toBeVisible();
+        const ratio = await mark.evaluate((button) => {
+          const pen = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+          const light = (color: string) => {
+            if (pen === null) {
+              return 0;
+            }
+            pen.fillStyle = color;
+            pen.fillRect(0, 0, 1, 1);
+            const [red = 0, green = 0, blue = 0] = [...pen.getImageData(0, 0, 1, 1).data].map((part) => (part / 255 <= 0.04045 ? part / 255 / 12.92 : ((part / 255 + 0.055) / 1.055) ** 2.4));
+            return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+          };
+          const ground = button.closest("section");
+          const [one, other] = [light(getComputedStyle(button.firstElementChild ?? button).backgroundColor), light(ground === null ? "white" : getComputedStyle(ground).backgroundColor)];
+          return (Math.max(one, other) + 0.05) / (Math.min(one, other) + 0.05);
+        });
+        expect(ratio, `${name}, ${colorScheme}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+});
+
 test("nobody learns of events that they may not see", async ({ browser, library }) => {
   const { connection, folder, releases, dashboard } = await sales(library);
   const [author, stranger] = [await library.user("editor"), await library.user("viewer")];

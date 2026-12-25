@@ -33,8 +33,8 @@ An event question names a question, its column with the time and its column with
 - Without periods, it stands at its time.
 - Around a change of the clocks, positions are compared as moments where the values have an offset. So an hour that comes twice, a day of 23 hours and a day that begins at one o'clock are right.
 - The browser places them, because only it knows the periods of a chart and its width. Events whose marks would touch share a line, whose mark says how many they are.
-- The lines are elements over the canvas. They follow the colours of the page, are real buttons, and touch neither the series nor their tooltips. Only the mark takes the pointer. The line often lies on the middle of a bar, which has to stay within reach. The toolbar is one stop of the Tab key.
-- A line is thin, dotted, upright and grey, with a mark at its top. A goal is dashed, lies, and has its name beside it. No series has this grey.
+- The lines are elements over the canvas. They follow the colours of the page, are real buttons, and touch neither the series nor their tooltips. Only the mark takes the pointer. The line often lies on the middle of a bar, which has to stay within reach. The toolbar is one stop of the Tab key, after the parts of the chart ([ADR 46](0046-going-deeper-with-a-click.md)), whose name says so. Each has arrows of its own.
+- A line is thin, dotted, upright and grey, with a mark at its top. It has the colour of quiet text, which can be read in every [theme](0047-colour-themes.md), and between its dots that of the ground, so that it is seen on a bar too. A goal is dashed, lies, and has its name beside it. No series has this grey.
 
 ## Visitors
 
@@ -43,6 +43,7 @@ An event question names a question, its column with the time and its column with
 - An event that somebody writes later is not there. With "all events of the folder", every note in that folder would be public from then on, and its author would not know it.
 - The web app sends the identifiers of what was on the screen, each with the time of its last change. If an event says something else by then, the server refuses it, so nobody publishes a text that they have not read. The server takes only events that everybody sees and that are drawn on the dashboard, and refuses all others alike. So nobody can publish what is personal, not even their own.
 - **The choice ends when the event is not drawn there any more**, because the event, the dashboard or a folder moved, or because one of them became private. It does not come back with them: by then the event can say something that nobody read.
+- Whoever moves a dashboard or a folder reads before which events visitors stop to see. After a drag, the message says it.
 - Whoever changes an embed for another reason changes nothing about its events. New ones are listed apart, and have to be added.
 - An event that gets another name after it was chosen has it there too: the form says before that people without an account see it, and the audit log has the change.
 - **Events from questions never go to visitors.** Nobody could read them before, because the rows change.
