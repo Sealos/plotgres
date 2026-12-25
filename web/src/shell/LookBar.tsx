@@ -33,7 +33,7 @@ export function LookBar({ look }: { look: Look }) {
     <section aria-label="Seeing as somebody else" className={styles.bar}>
       <Icon name="user" />
       {failed !== undefined ? <p role="alert" className={styles.failed}>{failed}</p> : wide ? (
-        <p>You see Plotgres as <strong>{user.name}</strong>, {role}. You can only look, and what is private to them is not shown. Ends in {inMinutes(minutes)}.</p>
+        <p>You see Plotgres as <strong>{user.name}</strong>, {role}. You can only look, and nothing private to them is shown. Ends in {inMinutes(minutes)}.</p>
       ) : (
         <p>As <strong>{user.name}</strong>, {role}</p>
       )}

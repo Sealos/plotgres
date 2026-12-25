@@ -21,6 +21,7 @@
 .bar p {
   flex: 1;
   min-width: 0;
+  max-width: none;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

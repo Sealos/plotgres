@@ -11,8 +11,8 @@ import type { Right, RightsAnswer } from "./rights";
 afterEach(cleanup);
 
 const right = (changes: Partial<Right>): Right => ({
-  kind: "table", can: ["DELETE", "INSERT"], objects: ["public.orders"], count: 1, source: "itself", group: null, run_as: "shop_owner",
-  sql: 'REVOKE DELETE, INSERT ON TABLE public.orders FROM "reader";', ...changes,
+  kind: "table", can: ["INSERT", "DELETE"], objects: ["public.orders"], count: 1, source: "itself", group: null, run_as: "shop_owner",
+  sql: 'REVOKE INSERT, DELETE ON TABLE public.orders FROM "reader";', ...changes,
 });
 
 function show(changes: Partial<RightsAnswer>) {
@@ -32,7 +32,7 @@ it("says where each right comes from, with the SQL for exactly that", async () =
   });
   const own = await screen.findByRole("region", { name: "More than reading" });
   const [first, second] = within(own).getAllByRole("listitem");
-  expect(first?.textContent).toContain("Delete rows and add rows");
+  expect(first?.textContent).toContain("Add rows and delete rows");
   expect(first?.textContent).toContain("It was given to reader itself.");
   expect(second?.textContent).toContain("and 24 more");
   expect(second?.textContent).toContain("It comes from the group staff, which reader belongs to. Taking it from reader alone changes nothing.");

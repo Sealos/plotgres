@@ -57,7 +57,7 @@ func TestTheSQLTakesTheRightAway(t *testing.T) {
 		second bool
 	}{
 		"nothing":                      {nil, nil, false},
-		"insert":                       {[]string{"GRANT INSERT, SELECT, DELETE ON sales TO %r"}, []string{"table DELETE,INSERT on public.sales from itself"}, false},
+		"insert":                       {[]string{"GRANT INSERT, SELECT, DELETE ON sales TO %r"}, []string{"table INSERT,DELETE on public.sales from itself"}, false},
 		"one column":                   {[]string{"GRANT UPDATE (a), INSERT (b) ON sales TO %r"}, []string{"table INSERT,UPDATE on public.sales from itself"}, false},
 		"several tables together":      {[]string{"GRANT INSERT ON sales, " + `"Odd ""name"""` + " TO %r"}, []string{`table INSERT on public."Odd ""name""",public.sales from itself`}, false},
 		"through a group":              {[]string{"GRANT INSERT ON sales TO %g", "GRANT %g TO %r"}, []string{"table INSERT on public.sales from group"}, false},

@@ -74,7 +74,7 @@ function Rights({ rights, role }: { rights: readonly Right[]; role: string }) {
             <p>{sourceOf(right, role)}</p>
             <details>
               <summary>SQL that takes it away<span className="visually-hidden">: {title}</span></summary>
-              <div><CopyField name={`sql-${String(index)}`} label="SQL" value={sql} hint={whoRuns(right)} rows={Math.min(12, sql.split("\n").length + 1)} copy="Copy SQL" copied="The SQL was copied." /></div>
+              <div><CopyField name={`sql-${String(index)}`} label="SQL" value={sql} hint={whoRuns(right)} rows={Math.min(12, sql.split("\n").length + 2)} wrap copy="Copy SQL" copied="The SQL was copied." /></div>
             </details>
           </li>
         );

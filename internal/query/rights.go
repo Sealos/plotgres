@@ -74,6 +74,9 @@ type RightsReport struct {
 	Warnings []Warning
 }
 
+// privilegeOrder is that in which PostgreSQL names them.
+var privilegeOrder = []string{"INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER", "MAINTAIN", "CREATE", "CONNECT", "TEMPORARY", "USAGE"}
+
 // mostRights is how many privileges on objects are looked at.
 const mostRights = 2000
 
@@ -185,6 +188,7 @@ func (in inspector) rights(ctx context.Context) (role string, rights []Right, cu
 	}
 	known := map[string]int{}
 	for _, at := range places {
+		slices.SortFunc(can[at], func(a, b string) int { return slices.Index(privilegeOrder, a) - slices.Index(privilegeOrder, b) })
 		_, object, isOne := strings.Cut(at.object, " ")
 		if !slices.Contains([]string{"attribute", "member", "owner"}, at.kind) {
 			object, isOne = at.object, false
