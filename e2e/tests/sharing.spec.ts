@@ -11,7 +11,9 @@ import { expectAccessible } from "../accessibility.ts";
 import { accounts, url } from "../environment.ts";
 import { expect, screenshot, signedOut, signIn, test } from "../fixtures.ts";
 import { chart, type Library, unique } from "../library.ts";
+import { squeezed } from "../pdf.ts";
 import { elsewhere } from "../people.ts";
+import { allText, savedPdf, timesPrinted, watchPrinting } from "../printing.ts";
 
 /** A page of another website, with this content. */
 async function otherSite(content: () => string) {
@@ -171,13 +173,26 @@ test.describe("as an editor", () => {
 
     const context = await stranger(browser);
     const visitor = await context.newPage();
+    await watchPrinting(visitor);
+    const printed = async () => {
+      await visitor.getByRole("button", { name: "Print or save as PDF" }).click();
+      await expect.poll(() => timesPrinted(visitor)).toBe(1);
+      return allText(await savedPdf(visitor));
+    };
     await visitor.goto(plain);
     await expect(card(visitor, "Revenue by month").getByRole("img")).toBeVisible();
     await expect(visitor.getByRole("toolbar", { name: "Events" })).toHaveCount(0);
+    const without = await printed();
+    expect(without).toContain(squeezed("Revenue by month"));
+    expect(without).toContain(squeezed("Only paid orders count."));
+    expect(without).not.toContain(squeezed(launch));
     await visitor.goto("about:blank");
     await visitor.goto(chosen);
     await expect(visitor.getByRole("toolbar", { name: "Events" }).getByRole("button")).toHaveCount(1);
     await expect(visitor.getByRole("toolbar", { name: "Events" }).getByRole("button")).toHaveAccessibleName(`Oct 10, 2024: ${launch}, With a new checkout`);
+    const text = await printed();
+    expect(text).toContain(squeezed(`Oct 10, 2024: ${launch}, With a new checkout`));
+    expect(text).not.toContain(squeezed(later));
     await expectAccessible(visitor, async () => { await expect(visitor.getByRole("toolbar", { name: "Events" })).toBeVisible(); });
     await context.close();
   });
@@ -593,6 +608,57 @@ test("one card of a dashboard is shown alone, in light colours", async ({ page, 
   await expect(frame.getByText("Only paid orders count.")).toHaveCount(0);
   expect(await inFrame(page, () => getComputedStyle(document.documentElement).colorScheme)).toBe("light");
   await screenshot(page, "embedded-card");
+  await site.close();
+});
+
+test("visitors print what they see and nothing more, also inside of another site", async ({ page, browser, library }) => {
+  const connection = await library.connection({ name: unique("Private connection") });
+  const secret = { column: "salary", label: "", hidden: true, width: null, number_style: "auto", decimals: null, number_prefix: "", number_suffix: "", date_style: "auto", colors: [], link: null };
+  const people = await library.question(connection, "select 'Person ' || n as person, 'Bari' as city, n * 1111 as salary from generate_series(1, 60) as n where 'Bari' = coalesce({{city}}, 'Bari')", {
+    name: unique("Private question"), description: "Nobody outside may read this", visualization: { type: "table", columns: [secret] },
+    parameters: [{ name: "city", label: "", type: "text", default_value: null, required: false }],
+  });
+  const dashboard = await library.dashboard([{ question: people, title: "Our people", width: 12, height: 5, mappings: [{ parameter: "city", filter: "city" }] }], { name: unique("Team"), filters: [{ name: "city", label: "City", type: "text", default_value: null }] });
+  let content = "";
+  const site = await otherSite(() => content);
+  await library.send("PUT", "/api/sharing", { enabled: true, embed_origins: [site.origin] });
+  const { token } = await library.send<{ token: string }>("POST", `/api/dashboards/${dashboard.id}/share-links`, {});
+
+  const context = await stranger(browser);
+  const visitor = await context.newPage();
+  await watchPrinting(visitor);
+  await visitor.goto(`/shared#${token}`);
+  await visitor.getByRole("textbox", { name: "City" }).fill("Bari");
+  await visitor.getByRole("button", { name: "Apply" }).click();
+  await expect(card(visitor, "Our people").getByRole("gridcell").first()).toBeVisible();
+  await visitor.getByRole("heading", { level: 1 }).click();
+  await visitor.keyboard.press("ControlOrMeta+p");
+  await expect.poll(() => timesPrinted(visitor)).toBe(1);
+  // With what the browser itself writes at the edges of the paper, such as the address.
+  const text = allText(await savedPdf(visitor, { displayHeaderFooter: true }));
+  for (const part of [dashboard.name, "City: Bari", "Our people", "Person 32", "Only the first 32 of 60 rows are here."]) {
+    expect(text, part).toContain(squeezed(part));
+  }
+  for (const part of ["salary", "1111", "Private", "Nobody outside", token]) {
+    expect(text, part).not.toContain(squeezed(part));
+  }
+  // The address is back, so the page can be loaded again.
+  expect(visitor.url()).toContain(`#${token}?city=Bari`);
+  await context.close();
+
+  // The site gets no part of it: the frame prints itself.
+  await watchPrinting(page);
+  content = `<iframe src="${url}/embed#${token}" title="Team" width="100%" height="500" style="border: 0"></iframe>`;
+  await page.goto(site.origin);
+  const frame = page.frameLocator("iframe");
+  await expect(card(frame, "Our people").getByRole("gridcell").first()).toBeVisible();
+  await frame.getByRole("button", { name: "Print or save as PDF" }).click();
+  await expect.poll(() => inFrame(page, () => (window as unknown as { printed: number }).printed)).toBe(1);
+  expect(await timesPrinted(page)).toBe(0);
+  const sheet = await inFrame(page, () => document.querySelector("[data-sheet-of-paper]")?.textContent ?? "");
+  expect(sheet).toContain("Person 32");
+  expect(sheet).toContain(dashboard.name);
+  expect(sheet).not.toMatch(/salary|1111|Private|Nobody outside/);
   await site.close();
 });
 

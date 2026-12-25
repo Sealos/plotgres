@@ -52,3 +52,9 @@
 .part:hover {
   background: var(--color-hover);
 }
+
+[data-paper] .kpi {
+  height: auto;
+  min-height: 100%;
+  container-type: normal;
+}

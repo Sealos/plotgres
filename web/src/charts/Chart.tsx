@@ -215,7 +215,7 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
           )))}
         </ul>
       )}
-      <div className={styles.plot} style={hasHeight && paper !== undefined ? { height: paper.height } : undefined}>
+      <div className={styles.plot} style={hasHeight && paper !== undefined ? { minHeight: paper.height, display: "grid" } : undefined}>
         <Suspense fallback={paper !== undefined ? <p {...waitingMark} /> : <LoadingState shape={asTable ? "rows" : "bars"}>{asTable ? "Loading the table" : "Drawing the chart"}</LoadingState>}>
           <ErrorBoundary
             key={asTable ? "table" : "chart"}

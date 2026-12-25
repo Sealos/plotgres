@@ -177,6 +177,7 @@ function Cards({ door, title, dashboard, values, onChange, onOutdated }: Pick<Sh
   const [shown] = useState(() => rememberShown());
   const printing = usePrinting({
     pending: () => onTab.filter(({ kind, key }) => kind === "question" && states.get(key)?.loading !== false).length,
+    hidesAddress: true,
     sheet: dashboard.cards.length === 0 ? undefined : () => (
       <MapBackgroundContext value={loadBackground}>
         <DashboardSheet

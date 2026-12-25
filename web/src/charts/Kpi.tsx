@@ -1,10 +1,11 @@
-import { use } from "react";
+import { use, useRef } from "react";
 
 import type { Value } from "../results/resultSet";
 import { compareNumbers, difference, shareOf } from "./decimal";
 import { browserLanguage, type Format, nullLabel } from "./format";
 import styles from "./Kpi.module.css";
 import type { KpiCard } from "./model";
+import { usePaperWidth } from "./paper";
 import { PartContext, pointBelow } from "./part";
 
 /** A single number, as large as its place allows. */
@@ -13,11 +14,13 @@ export function Kpi({ chart: { value, label, compare, format, part } }: { chart:
   const text = value === null ? nullLabel : format.number(value);
   // Digits are less than 0.68 as wide as high. A short number is limited by the height instead.
   const width = 100 / (Math.max(text.length, 6) * 0.68);
+  const element = useRef<HTMLDivElement>(null);
+  const onPaper = usePaperWidth(element);
   return (
-    <div className={styles.kpi}>
+    <div ref={element} className={styles.kpi}>
       <p
         className={value === null ? styles.null : styles.value}
-        style={{ fontSize: `clamp(1.25rem, min(${width.toFixed(1)}cqi, 45cqb), 5rem)` }}
+        style={{ fontSize: onPaper === undefined ? `clamp(1.25rem, min(${width.toFixed(1)}cqi, 45cqb), 5rem)` : `${String(Math.max(Math.min((onPaper * width) / 100, onPaper > 600 ? 80 : 36), 12))}px` }}
       >
         {handler === undefined ? text : (
           <button type="button" className={styles.part} aria-label={`${text}. ${handler.action}`} onClick={(event) => { handler.choose(part, pointBelow(event.currentTarget)); }}>{text}</button>

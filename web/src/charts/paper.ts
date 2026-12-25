@@ -1,4 +1,4 @@
-import { createContext, useLayoutEffect, useRef, useState } from "react";
+import { createContext, type RefObject, use, useLayoutEffect, useRef, useState } from "react";
 
 /**
  * Set where a card is drawn a second time, for a sheet of paper or for a picture. Nobody can press, point or scroll there. So
@@ -16,6 +16,19 @@ export const PaperContext = createContext<Paper | undefined>(undefined);
 
 /** Put on an element while something in it is not drawn yet. Whoever prints waits until there is none. */
 export const waitingMark = { "data-waiting": "" } as const;
+
+/** The width of an element on paper, and undefined on the screen. Not every browser knows the units of containers when it prints. */
+export function usePaperWidth(element: RefObject<HTMLElement | null>): number | undefined {
+  const isPaper = use(PaperContext) !== undefined;
+  const [width, setWidth] = useState<number>();
+  useLayoutEffect(() => {
+    const measure = () => { setWidth(element.current?.clientWidth); };
+    if (isPaper) {
+      measure();
+    }
+  }, [isPaper, element]);
+  return width;
+}
 
 /** More columns than this never fit on a sheet, so they are not even measured. */
 export const mostPaperColumns = 24;

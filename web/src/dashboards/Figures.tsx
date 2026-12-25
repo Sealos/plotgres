@@ -1,6 +1,7 @@
 import { type CSSProperties, use, useLayoutEffect, useRef, useState } from "react";
 
 import { nullLabel } from "../charts/format";
+import { usePaperWidth } from "../charts/paper";
 import { PartContext, pointBelow } from "../charts/part";
 import { CellLink } from "../results/links";
 import { colorOf, type View, writerFor } from "../results/looks";
@@ -27,9 +28,18 @@ export function Figures({ result }: { result: View }) {
     };
   });
   const longest = Math.max(...figures.map(({ text }) => text.length));
+  const element = useRef<HTMLDListElement>(null);
+  const onPaper = usePaperWidth(element);
+  /** Of one hundred parts of the width that each figure has. */
+  const fitting = 100 / (longest * 0.64);
   return (
     // Digits are less than 0.64 as wide as high.
-    <dl className={styles.figures} data-figures style={{ "--fitting": `${(100 / (longest * 0.64)).toFixed(1)}cqi` } as CSSProperties}>
+    <dl
+      ref={element}
+      className={styles.figures}
+      data-figures
+      style={{ "--fitting": onPaper === undefined ? `${fitting.toFixed(1)}cqi` : `${(((onPaper / figures.length - 8) * fitting) / 100).toFixed(1)}px` } as CSSProperties}
+    >
       {figures.map(({ name, text, color, address }, column) => (
         <div key={column}>
           <dt><Name>{name}</Name></dt>

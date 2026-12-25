@@ -3,6 +3,7 @@ import { createPortal, flushSync } from "react-dom";
 
 import { Button, isMac } from "../ui";
 import { whenDrawn } from "./drawn";
+import { createHiddenAddress } from "./hiddenAddress";
 import { Sheet } from "./Sheet";
 import styles from "./usePrinting.module.css";
 
@@ -11,6 +12,8 @@ interface Printable {
   pending: () => number;
   /** Makes the sheet from what is on the screen now. Undefined while there is nothing to print: then the browser prints the page. */
   sheet: (() => ReactNode) | undefined;
+  /** Whether what follows # in the address is a secret, see createHiddenAddress. */
+  hidesAddress?: boolean;
 }
 
 /** How often it looks whether every answer is there, in milliseconds. */
@@ -25,7 +28,7 @@ const isFramed = () => window.parent !== window;
  * Prints a sheet of its own in place of the page, so that nothing on the screen changes. `print` waits for the answers that are
  * on their way, and Ctrl+P does the same. The menu of the browser does not let a page wait: it gets what is there.
  */
-export function usePrinting({ pending, sheet }: Printable): { print: (() => void) | undefined; element: ReactNode } {
+export function usePrinting({ pending, sheet, hidesAddress = false }: Printable): { print: (() => void) | undefined; element: ReactNode } {
   const [phase, setPhase] = useState<"waiting" | "drawing" | "printing">();
   const [content, setContent] = useState<ReactNode>();
   const paper = useRef<HTMLDivElement>(null);
@@ -34,10 +37,13 @@ export function usePrinting({ pending, sheet }: Printable): { print: (() => void
   const latest = useRef({ pending, sheet, phase });
   useLayoutEffect(() => { latest.current = { pending, sheet, phase }; });
 
+  const [address] = useState(createHiddenAddress);
   const remove = useCallback(() => {
+    address.restore();
     setPhase(undefined);
     setContent(undefined);
-  }, []);
+  }, [address]);
+  useEffect(() => address.restore, [address]);
   const begin = useCallback(() => {
     const { sheet: make } = latest.current;
     setPhase(make === undefined ? undefined : "drawing");
@@ -66,6 +72,9 @@ export function usePrinting({ pending, sheet }: Printable): { print: (() => void
       return;
     }
     let isGone = false;
+    if (hidesAddress) {
+      address.hide(); // The browser learns of it a moment later, so not only when it prints.
+    }
     void whenDrawn(element).then(() => {
       if (!isGone) {
         isUsed.current = false;
@@ -74,7 +83,7 @@ export function usePrinting({ pending, sheet }: Printable): { print: (() => void
       }
     });
     return () => { isGone = true; };
-  }, [phase]);
+  }, [phase, hidesAddress, address]);
 
   // Some browsers return from print() at once and read the page later, also again for another size of paper. While their dialog is
   // open, the page hears nothing. So the sheet stays until somebody uses the page.
@@ -94,6 +103,9 @@ export function usePrinting({ pending, sheet }: Printable): { print: (() => void
 
   useEffect(() => {
     const before = () => {
+      if (hidesAddress) {
+        address.hide();
+      }
       const { sheet: make, phase: now } = latest.current;
       // In a frame, this can be the page around it that prints, with no more room than the frame has.
       if (make === undefined || isFramed() || (now === "printing" && !isUsed.current)) {
@@ -105,14 +117,17 @@ export function usePrinting({ pending, sheet }: Printable): { print: (() => void
       });
       isUsed.current = false;
     };
-    const after = () => { isUsed.current = true; };
+    const after = () => {
+      address.restore();
+      isUsed.current = true;
+    };
     window.addEventListener("beforeprint", before);
     window.addEventListener("afterprint", after);
     return () => {
       window.removeEventListener("beforeprint", before);
       window.removeEventListener("afterprint", after);
     };
-  }, []);
+  }, [hidesAddress, address]);
 
   const canPrint = sheet !== undefined;
   const print = useCallback(() => { setPhase("waiting"); }, []);
