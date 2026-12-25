@@ -24,6 +24,8 @@ type rightBody struct {
 	// RunAs is the role that can take it away, besides a superuser. It is null if only a superuser can.
 	RunAs *string `json:"run_as"`
 	SQL   string  `json:"sql"`
+	// GroupSQL takes it from everybody in the group instead. It is null without one.
+	GroupSQL *string `json:"group_sql"`
 }
 
 func orNil(text string) *string {
@@ -63,7 +65,7 @@ func (s *Service) listRights(w http.ResponseWriter, r *http.Request) {
 	}{Role: report.Role, Rights: make([]rightBody, len(report.Rights)), Cut: report.Cut, Warnings: make([]warningBody, len(report.Warnings))}
 	for i, right := range report.Rights {
 		body.Rights[i] = rightBody{Kind: right.Kind, Can: right.Can, Objects: append([]string{}, right.Objects[:min(len(right.Objects), shownObjects)]...), Count: len(right.Objects),
-			Source: right.Source, Group: orNil(right.Group), RunAs: orNil(right.RunAs), SQL: right.SQL}
+			Source: right.Source, Group: orNil(right.Group), RunAs: orNil(right.RunAs), SQL: right.SQL, GroupSQL: orNil(right.GroupSQL)}
 	}
 	for i, warning := range report.Warnings {
 		body.Warnings[i] = warningBody(warning)

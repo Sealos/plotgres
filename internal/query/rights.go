@@ -60,6 +60,9 @@ type Right struct {
 	RunAs string
 	// SQL takes it away.
 	SQL string
+	// GroupSQL is there with FromGroup, where there is a choice: SQL takes the role out of the group, and this one takes
+	// the right from everybody in it. Nobody should run both.
+	GroupSQL string
 	// byOther is whether somebody else than the owner gave it. Then only that role can take it back.
 	byOther bool
 	// passesOn is whether the role may give it to others.
@@ -213,7 +216,7 @@ func (in inspector) rights(ctx context.Context) (role string, rights []Right, cu
 		}
 	}
 	for i := range rights {
-		rights[i].SQL = rights[i].takeAway(role, ways[rights[i].Group], in.version >= 160000)
+		rights[i].SQL, rights[i].GroupSQL = rights[i].takeAway(role, ways[rights[i].Group], in.version >= 160000)
 	}
 	slices.SortStableFunc(rights, func(a, b Right) int { return a.weight() - b.weight() })
 	return role, rights, cut, nil
@@ -240,7 +243,7 @@ func leave(group, member, grantor string, namesGrantor bool) string {
 }
 
 // takeAway writes the SQL. Its comments have no names: a name can have a line break, which would end the comment.
-func (r Right) takeAway(role string, ways []membership, namesGrantor bool) string {
+func (r Right) takeAway(role string, ways []membership, namesGrantor bool) (sql, ofGroup string) {
 	holder := quoteName(role)
 	switch r.Source {
 	case FromGroup:
@@ -249,7 +252,6 @@ func (r Right) takeAway(role string, ways []membership, namesGrantor bool) strin
 		holder = "PUBLIC"
 	case FromItself:
 	}
-	var sql string
 	switch objects := strings.Join(r.Objects, ", "); r.Kind {
 	case RightAttribute:
 		sql = "ALTER ROLE " + holder + " NO" + r.Can[0] + ";"
@@ -278,16 +280,16 @@ func (r Right) takeAway(role string, ways []membership, namesGrantor bool) strin
 	}
 	switch r.Source {
 	case FromPublic:
-		return "-- This takes it away from every role. Give it to the roles that need it first, with GRANT.\n" + sql
+		return "-- This takes it away from every role. Give it to the roles that need it first, with GRANT.\n" + sql, ""
 	case FromGroup:
-		out := []string{"-- Either take the user out of the group. It then loses everything that the group gives:"}
+		out := []string{}
 		for _, way := range ways {
 			out = append(out, leave(way.role, role, way.grantor, namesGrantor))
 		}
-		return strings.Join(out, "\n") + "\n\n-- Or take the right away from everybody in the group:\n" + sql
+		return strings.Join(out, "\n"), sql
 	case FromItself:
 	}
-	return sql
+	return sql, ""
 }
 
 // Rights lists what the role of a connection may do too much. It also works for a connection that is refused, which has the

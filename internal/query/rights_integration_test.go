@@ -53,7 +53,7 @@ func TestTheSQLTakesTheRightAway(t *testing.T) {
 	tests := map[string]struct {
 		setup []string // %r is the reader, %g a group and %h a group of that group
 		want  []string
-		// second is whether to run what is after the empty line, for everybody in the group.
+		// second is whether to run GroupSQL.
 		second bool
 	}{
 		"nothing":                      {nil, nil, false},
@@ -108,10 +108,8 @@ func TestTheSQLTakesTheRightAway(t *testing.T) {
 					continue
 				}
 				sql := strings.ReplaceAll(r.SQL, "new_owner", owner)
-				if either, or, found := strings.Cut(sql, "\n\n"); found {
-					if sql = either; test.second {
-						sql = or
-					}
+				if test.second {
+					sql = r.GroupSQL
 				}
 				d.exec(sql)
 			}
@@ -140,8 +138,7 @@ func TestRightsThatAreOnlyInherited(t *testing.T) {
 	}
 	for _, r := range report.Rights {
 		if r.Kind != RightDatabase {
-			either, _, _ := strings.Cut(r.SQL, "\n\n")
-			d.exec(either)
+			d.exec(r.SQL)
 		}
 	}
 	if left := d.without(d.rights(m).Rights); len(left) > 0 {
@@ -166,14 +163,15 @@ func TestNamesStayNamesInTheSQL(t *testing.T) {
 		if r.Kind == RightDatabase {
 			continue
 		}
-		for line := range strings.Lines(r.SQL) {
+		for line := range strings.Lines(r.SQL + "\n" + r.GroupSQL) {
 			if strings.HasPrefix(line, "--") && strings.Contains(line, "group\n") {
 				t.Errorf("a comment has a name: %q", r.SQL)
 			}
 		}
-		for part := range strings.SplitSeq(r.SQL, "\n\n") {
-			d.exec(part)
+		if r.GroupSQL != "" {
+			d.exec(r.GroupSQL)
 		}
+		d.exec(r.SQL)
 	}
 	if left := d.without(d.rights(m).Rights); len(left) > 0 {
 		t.Errorf("it still has %q", left)

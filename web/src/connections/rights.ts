@@ -12,6 +12,8 @@ export interface Right {
   /** Who can take it away, besides a superuser. */
   run_as: string | null;
   sql: string;
+  /** With a group there is a choice: `sql` takes the user out of it, and this one takes the right from everybody in it. */
+  group_sql: string | null;
 }
 
 export interface RightsAnswer {
@@ -98,4 +100,6 @@ export function sourceOf({ source, group, kind }: Right, role: string): string {
   }
 }
 
-export const whoRuns = ({ run_as: owner }: Right) => (owner === null ? "A superuser has to run it." : `${owner} or a superuser has to run it.`);
+export const whoRuns = ({ run_as: owner, group_sql: ofGroup }: Right, isOfGroup = false) => (ofGroup !== null && !isOfGroup
+  ? "The user loses everything that the group gives. A superuser has to run it, or whoever administers the group."
+  : owner === null ? "A superuser has to run it." : `${owner} or a superuser has to run it.`);

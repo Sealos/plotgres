@@ -61,20 +61,24 @@ function Note({ tone, title, children }: { tone: "warning" | "danger"; title: st
   );
 }
 
+const linesFor = (sql: string) => Math.min(12, sql.split("\n").length + 2);
+
 function Rights({ rights, role }: { rights: readonly Right[]; role: string }) {
   return (
     <ul className={styles.rights}>
       {rights.map((right, index) => {
-        const { sql, objects, count } = right;
+        const { sql, group_sql: ofGroup, objects, count } = right;
         const title = titleOf(right);
         return (
-          <li key={sql}>
+          <li key={index}>
             <h3>{title}</h3>
             {objects.length > 0 && <p className={styles.objects}><code>{objects.join(", ")}</code>{count > objects.length && ` and ${String(count - objects.length)} more`}</p>}
             <p>{sourceOf(right, role)}</p>
             <details>
               <summary>SQL that takes it away<span className="visually-hidden">: {title}</span></summary>
-              <div><CopyField name={`sql-${String(index)}`} label="SQL" value={sql} hint={whoRuns(right)} rows={Math.min(12, sql.split("\n").length + 2)} wrap copy="Copy SQL" copied="The SQL was copied." /></div>
+              <div><CopyField name={`sql-${String(index)}`} label={ofGroup === null ? "SQL" : "Either take the user out of the group"} value={sql} hint={whoRuns(right)} rows={linesFor(sql)} wrap copy="Copy SQL" copied="The SQL was copied." />
+                {ofGroup !== null && <CopyField name={`group-sql-${String(index)}`} label="Or take the right away from everybody in the group" value={ofGroup} hint={whoRuns(right, true)} rows={linesFor(ofGroup)} wrap copy="Copy SQL for the group" copied="The SQL was copied." />}
+              </div>
             </details>
           </li>
         );

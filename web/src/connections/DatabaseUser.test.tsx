@@ -12,7 +12,7 @@ afterEach(cleanup);
 
 const right = (changes: Partial<Right>): Right => ({
   kind: "table", can: ["INSERT", "DELETE"], objects: ["public.orders"], count: 1, source: "itself", group: null, run_as: "shop_owner",
-  sql: 'REVOKE INSERT, DELETE ON TABLE public.orders FROM "reader";', ...changes,
+  sql: 'REVOKE INSERT, DELETE ON TABLE public.orders FROM "reader";', group_sql: null, ...changes,
 });
 
 function show(changes: Partial<RightsAnswer>) {
@@ -26,7 +26,7 @@ it("says where each right comes from, with the SQL for exactly that", async () =
   show({
     rights: [
       right({}),
-      right({ can: ["UPDATE"], source: "group", group: "staff", count: 25, sql: 'REVOKE "staff" FROM "reader";' }),
+      right({ can: ["UPDATE"], source: "group", group: "staff", count: 25, sql: 'REVOKE "staff" FROM "reader";', group_sql: 'REVOKE UPDATE ON TABLE public.orders FROM "staff";' }),
       right({ kind: "schema", can: ["CREATE"], objects: ["public"], source: "public", sql: "REVOKE CREATE ON SCHEMA public FROM PUBLIC;" }),
     ],
   });
@@ -36,6 +36,8 @@ it("says where each right comes from, with the SQL for exactly that", async () =
   expect(first?.textContent).toContain("It was given to reader itself.");
   expect(second?.textContent).toContain("and 24 more");
   expect(second?.textContent).toContain("It comes from the group staff, which reader belongs to. Taking it from reader alone changes nothing.");
+  expect(within(own).getByLabelText<HTMLTextAreaElement>("Either take the user out of the group").value).toBe('REVOKE "staff" FROM "reader";');
+  expect(within(own).getByLabelText<HTMLTextAreaElement>("Or take the right away from everybody in the group").value).toBe('REVOKE UPDATE ON TABLE public.orders FROM "staff";');
   const all = screen.getByRole("region", { name: "What every role may do" });
   expect(all.textContent).toContain("Every role has it, through PUBLIC.");
   fireEvent.click(within(all).getByText(/^SQL that takes it away/));
