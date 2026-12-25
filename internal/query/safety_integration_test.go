@@ -375,13 +375,15 @@ func TestEndingLeavesOtherTransactions(t *testing.T) {
 	d.awaitActive(r.ID)
 	of := " FROM pg_stat_activity WHERE application_name = 'plotgres " + r.ID + "'"
 	pid := d.scalar("SELECT pid" + of)
+	// Not every process of the role: once this one is gone, its execution opens a session to make sure of that too.
+	runs := func() string { return d.scalar("SELECT count(*) FROM pg_stat_activity WHERE pid = " + pid) }
 	m.end(d.conn, backend{pid: pid, transaction: "1.000000"})
-	if got := d.active(); got != "1" {
-		t.Fatalf("%s active queries, want 1", got)
+	if got := runs(); got != "1" {
+		t.Fatalf("%s processes %s, want 1", got, pid)
 	}
 	m.end(d.conn, backend{pid: pid, transaction: d.scalar("SELECT extract(epoch FROM xact_start)" + of)})
-	if got := d.active(); got != "0" {
-		t.Errorf("%s active queries, want none", got)
+	if got := runs(); got != "0" {
+		t.Errorf("the process %s is still there", pid)
 	}
 	if err := wait(t, done); err == nil {
 		t.Error("the query succeeded")
