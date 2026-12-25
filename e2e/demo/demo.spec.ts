@@ -132,6 +132,12 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
     await expect(chart(page, card)).toBeVisible();
   }
 
+  await test.step("see what happened, and who comes back", async () => {
+    await expect(page.getByRole("region", { name: "Orders per day" }).getByRole("toolbar", { name: "Events" }).getByRole("button", { name: /New packaging/ })).toBeVisible();
+    const cohorts = page.getByRole("region", { name: "Who orders again", exact: true }).getByRole("table");
+    await expect(cohorts.getByRole("rowheader", { name: "Average" })).toBeVisible();
+  });
+
   await test.step("filter the dashboard", async () => {
     await page.getByRole("button", { name: "Country: No value" }).click();
     const list = page.getByRole("dialog", { name: "Country" });

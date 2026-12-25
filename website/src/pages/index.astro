@@ -16,6 +16,9 @@ const page = (path: string) => `${base}${path}/`;
 const uses = [
   ["Ask", "Choose a table, then filter and summarize it without SQL, also with formulas such as price × quantity. A question can start from the answer to another one. Or write SQL with suggestions. Turn a date or a name into a field, so that others can change it without touching the SQL."],
   ["Show", "Draw lines, bars, areas, pies, dots or maps, or show one number or a pivot table. Put charts, tables and texts on a dashboard, with tabs, and with filters for all of them. It can refresh by itself, and works on a phone."],
+  ["Look closer", "Press a part of a chart to filter the dashboard, or to see the rows behind it. Ask what changed since last month, and read which countries or products the difference comes from. See whether new customers come back."],
+  ["Remember why", "Mark releases, price changes and campaigns. They stand as lines on your charts, so that nobody has to ask what happened on that day."],
+  ["Bring a list", "Paste customer numbers or monthly targets from a spreadsheet, and use them like a table. Nothing is written to your database."],
   ["Watch", "Run a question every hour or every morning. Get an email, or a message in Slack or Microsoft Teams, when a number is too high or too low, or when a query fails. Send a whole dashboard to people every week."],
   ["Share", "Invite your team, or let them sign in with Google, Microsoft or another provider. Choose for each person or group and each database: nothing, only results, also questions without SQL, or also their own SQL. If you allow it, a link shows a dashboard to people without an account."],
   ["Show it to customers", "Put a dashboard into your own site. Your server signs who the customer is, and your questions use that to show only the rows of this customer, who needs no account in Plotgres. An administrator has to allow it first."],
@@ -29,7 +32,9 @@ const facts = [
   ["Stores its data in", "A PostgreSQL database that you give it. It makes a schema there, called plotgres unless you choose another name, and creates and updates its own tables."],
   ["Reads from", "PostgreSQL 14 and later, and no other kind of database. It can have connections to several, and one question can use the tables of several of them."],
   ["Works with programs", "An API with access tokens, for scripts and other tools. AI applications can ask questions and build dashboards through its MCP server, with the access that you give them. Both are off until you allow them."],
-  ["Changes your data", "No, queries run in read-only mode. For full safety, connect with a database user that can only read."],
+  ["Changes your data", "It only wants to read, and runs each query in a read-only transaction. What its database user may do is the real limit, so give it one that can only read."],
+  ["Costs", "Nothing, and there is no paid edition. Sign-in with OpenID Connect and SAML, row-level security, dashboards in your own site, the audit log and earlier versions are included."],
+  ["Shows each person only their rows", "It can tell your database who is asking, and your row-level security decides. Whoever writes SQL can get around that, until your database checks who asks, for which Plotgres writes the SQL."],
 ];
 
 const secrets = example("installation.md", "test -e .env");
@@ -43,7 +48,7 @@ const start = example("installation.md", "docker compose up");
       <h1>{tagline}</h1>
       <p class="lead">
         Ask your PostgreSQL database a question, see the answer as a chart, and share it with your team. Plotgres runs on
-        your own server.
+        your own server, and everything is in one free edition.
       </p>
       <p class="actions">
         <a class="button" href="#install">Install Plotgres</a>
@@ -105,8 +110,9 @@ const start = example("installation.md", "docker compose up");
       }
     </dl>
     <p class="note">
-      Plotgres is young. <a href={`${page("installation")}#back-up`}>Make backups</a>.
-      <a href={`${page("roadmap")}#what-is-missing`}>See what is missing</a>, and
+      Plotgres reads only PostgreSQL, you run it yourself, and it is young.
+      <a href={page("who-it-is-for")}>For whom it is, for whom not, and how it compares</a>.
+      <a href={`${page("installation")}#back-up`}>Make backups</a>, and see
       <a href={page("security")}>how to connect a database safely</a>. Read more about
       <a href={`${page("daily-use")}#maps`}>maps</a>, <a href={`${page("daily-use")}#earlier-versions`}>earlier versions</a>,
       <a href={page("import")}>the import</a>, <a href={page("embedding")}>dashboards in your own site</a>,
@@ -147,6 +153,7 @@ const start = example("installation.md", "docker compose up");
       Use, copy and change Plotgres for free, also inside a company. You may not sell it, or charge for a
       product or service that is mostly Plotgres, such as hosting or support. The
       <a href={sourceUrl("LICENSE")}>licence</a>, the Apache License 2.0 with the Commons Clause, has the exact terms.
+      <a href={`${page("who-it-is-for")}#the-licence-in-plain-words`}>Some questions, answered plainly</a>.
     </p>
   </section>
 </Page>
