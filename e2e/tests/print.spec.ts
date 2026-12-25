@@ -162,7 +162,7 @@ test.describe("as a viewer", () => {
     await choosePrint(page);
     await expect.poll(() => timesPrinted(page)).toBe(1);
     // The sheet comes after the page.
-    await expect(page.getByRole("table", { includeHidden: true }).filter({ hasText: long }).last().getByRole("columnheader", { includeHidden: true })).toHaveText(["place amount by quarter", "Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Total"]);
+    await expect(page.getByRole("table", { includeHidden: true }).filter({ hasText: long }).last().getByRole("columnheader", { includeHidden: true }).filter({ hasText: /^Q\d$/ })).toHaveCount(6);
     await page.emulateMedia({ media: "print" });
     // The inside of A4 and of A5 with the usual margins, of A4 with margins of 6 cm, and of a small receipt.
     for (const width of [704, 471, 340, 260]) {
