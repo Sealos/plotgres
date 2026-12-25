@@ -109,12 +109,6 @@ test.describe("as an editor", () => {
       await page.getByRole("dialog").getByRole("button", { name: "Make public link" }).click();
       const address = await page.getByRole("dialog").getByLabel("Public link", { exact: true }).inputValue();
       frame = `<iframe src="${address.replace("/shared#", "/embed#")}" title="Kinds" style="width: 100%; height: 900px"></iframe>`;
-      const answers: Promise<string>[] = [];
-      page.on("response", (response) => {
-        if (response.url().includes("/api/public/cards/")) {
-          answers.push(response.text());
-        }
-      });
       await page.goto(site.origin);
       const inside = page.frameLocator("iframe");
       await expect(card(inside, "Steps").getByText("25% of the first step")).toBeVisible();
@@ -122,8 +116,14 @@ test.describe("as an editor", () => {
       await expect(card(inside, "Totals").getByText("Half from 2 to 4, whiskers from 1 to 5, 1 outlier, 70 values")).toBeVisible();
       await expect(card(inside, "Where").getByRole("application", { name: /1 place/ })).toBeVisible();
       await screenshot(page, "shared-kinds");
-      expect(answers).toHaveLength(4);
-      expect((await Promise.all(answers)).join("")).not.toMatch(/secret|note/);
+      const headers = { "Plotgres-Link": address.split("#")[1] ?? "" };
+      const { version, cards } = (await (await page.request.get("/api/public/dashboard", { headers })).json()) as { version: number; cards: { key: string }[] };
+      expect(cards).toHaveLength(4);
+      for (const { key } of cards) {
+        const rows = await (await page.request.post(`/api/public/cards/${key}/run`, { headers, data: { version, filters: {} } })).text();
+        expect(rows).toContain("row_count");
+        expect(rows).not.toMatch(/secret|note/);
+      }
     } finally {
       await site.close();
     }
