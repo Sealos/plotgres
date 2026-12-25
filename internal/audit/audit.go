@@ -111,6 +111,10 @@ const (
 	SlackChanged      Action = "slack_changed"
 	SlackDisconnected Action = "slack_disconnected"
 
+	SQLHelpConnected    Action = "sql_help_connected"
+	SQLHelpChanged      Action = "sql_help_changed"
+	SQLHelpDisconnected Action = "sql_help_disconnected"
+
 	// These are about an address for Microsoft Teams or another program.
 	WebhookCreated Action = "webhook_created"
 	WebhookChanged Action = "webhook_changed"
@@ -179,6 +183,7 @@ var kinds = map[string][]Action{
 	"report":     {ReportCreated, ReportChanged, ReportDeleted, ReportPaused, ReportResumed, ReportTested},
 	"connection": {ConnectionCreated, ConnectionChanged, ConnectionDeleted},
 	"slack":      {SlackConnected, SlackChanged, SlackDisconnected},
+	"sql_help":   {SQLHelpConnected, SQLHelpChanged, SQLHelpDisconnected},
 	"webhook":    {WebhookCreated, WebhookChanged, WebhookDeleted},
 	"sharing": {PublicLinksChanged, ShareLinkCreated, ShareLinkRevoked, PublicDashboardChanged, PublicEventChanged,
 		EmbeddingChanged, EmbedKeyCreated, EmbedKeyDeleted, EmbedSaved, EmbedRemoved, EmbeddedDashboardChanged},
