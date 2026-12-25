@@ -133,12 +133,7 @@
   white-space: normal;
 }
 
+/* In WebKit, the width of the window decides about the rules above, also on paper. */
 [data-paper] .figures dd {
-  font-size: var(--size);
-}
-
-@media print {
-  [data-paper] .figures dd {
-    font-size: min(var(--size), var(--of-paper));
-  }
+  font-size: clamp(0.75rem, var(--fitting), 1.5rem);
 }

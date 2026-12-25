@@ -1,11 +1,12 @@
-/* As wide as a page of A4 between its margins. Nobody sees it: it is drawn beside the page, and only printed. */
+/* A little narrower than A4 between its margins, which has 703 pixels, but only 659 in WebKit: that prints everything smaller
+   by 1.25, and not by 4/3. What fits here fits there too. Nobody sees it: it is drawn beside the page, and only printed. */
 .sheet {
   --card-x: 0px;
 
   position: absolute;
   top: 0;
   left: -400rem;
-  width: 186mm;
+  width: 650px;
   background: var(--color-surface);
   color: var(--color-text);
   color-scheme: light;

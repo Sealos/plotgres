@@ -58,13 +58,3 @@
   min-height: 100%;
   container-type: normal;
 }
-
-[data-paper] :is(.value, .null) {
-  font-size: var(--size);
-}
-
-@media print {
-  [data-paper] :is(.value, .null) {
-    font-size: min(var(--size), var(--of-paper));
-  }
-}

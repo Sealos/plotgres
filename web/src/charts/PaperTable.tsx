@@ -6,13 +6,16 @@ import { gapsText, headingOf, isRightAligned, type ResultSet } from "../results/
 import { cx } from "../ui";
 import { nullLabel } from "./format";
 import { FixedColumns } from "./FixedColumns";
+import { shortNames, textWidth } from "./names";
 import { fixedTable, missingFrom, PaperContext, useFittingColumns } from "./paper";
 import styles from "./Paper.module.css";
 import { ShownContext } from "./shown";
 
 const noSettings: readonly TableColumn[] = [];
-/** A longer value would leave no room for other columns. It ends with dots then. */
-const maxCellText = 40;
+/** In pixels, without the space around it. A wider value would leave no room for other columns, so it ends with dots. */
+const mostCellWidth = 228;
+/** About how wide a value is at most. The sheet decides with it which tables need its whole width. */
+export const cellWidth = (text: string) => Math.min(textWidth(text), mostCellWidth) + 12;
 
 /** A table for a sheet of paper: as many rows and columns as fit, and what is missing in words. */
 export function PaperTable({ result, label, settings = noSettings }: { result: ResultSet; label: string; settings?: readonly TableColumn[] | undefined }) {
@@ -38,7 +41,7 @@ export function PaperTable({ result, label, settings = noSettings }: { result: R
     const type = columns[column]?.type ?? "";
     return (
       <td key={column} data-color={colorOf(placed[column]?.settings, { text: value, type })} className={cx(isRightAligned(type) && styles.right, value === null && styles.null)}>
-        {text.length > maxCellText ? `${text.slice(0, maxCellText)}…` : text}
+        {shortNames([text.slice(0, 200)], mostCellWidth)[0]}
       </td>
     );
   };

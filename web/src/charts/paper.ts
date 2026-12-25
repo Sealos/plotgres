@@ -30,9 +30,6 @@ export function usePaperWidth(element: RefObject<HTMLElement | null>): number | 
   return width;
 }
 
-/** Variables for a size of letters, and for the same part of the paper: 703 pixels are the width of the sheet that was measured. */
-export const paperSize = (pixels: number) => ({ "--size": `${pixels.toFixed(1)}px`, "--of-paper": `${((pixels / 703) * 97).toFixed(2)}vw` }) as CSSProperties;
-
 /** More columns than this never fit on a sheet, so they are not even measured. */
 export const mostPaperColumns = 24;
 

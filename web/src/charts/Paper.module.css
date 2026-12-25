@@ -73,16 +73,10 @@
   font-weight: 600;
 }
 
-/* The width of a sheet of A4 between its margins, in which columns are measured. On smaller paper, letters get smaller
-   with it, and a little more than it does, because small letters of many fonts are wider. */
-.table {
-  --letters: var(--text-label);
-}
-
 .table {
   min-width: 100%;
   border-collapse: collapse;
-  font-size: var(--letters);
+  font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
 }
 
@@ -143,12 +137,9 @@
   font-size: var(--text-label);
 }
 
+/* Columns are measured for A4, before anybody knows the paper. If it is narrower, everything breaks into lines, and nothing is
+   hidden. No size follows the paper: WebKit takes vw from the window when it prints, and Firefox does not know cqi there. */
 @media print {
-  .table {
-    --letters: clamp(5px, 2.16vw - 3.1px, var(--text-label));
-  }
-
-  /* If the paper is still too narrow, for example with wide margins, everything breaks into lines. Nothing is ever hidden. */
   .table th,
   .table td {
     /* A little less than was measured, so that a part of a pixel breaks no number. */

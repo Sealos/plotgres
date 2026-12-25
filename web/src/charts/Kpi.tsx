@@ -5,7 +5,7 @@ import { compareNumbers, difference, shareOf } from "./decimal";
 import { browserLanguage, type Format, nullLabel } from "./format";
 import styles from "./Kpi.module.css";
 import type { KpiCard } from "./model";
-import { paperSize, usePaperWidth } from "./paper";
+import { usePaperWidth } from "./paper";
 import { PartContext, pointBelow } from "./part";
 
 /** A single number, as large as its place allows. */
@@ -20,7 +20,7 @@ export function Kpi({ chart: { value, label, compare, format, part } }: { chart:
     <div ref={element} className={styles.kpi}>
       <p
         className={value === null ? styles.null : styles.value}
-        style={onPaper === undefined ? { fontSize: `clamp(1.25rem, min(${width.toFixed(1)}cqi, 45cqb), 5rem)` } : paperSize(Math.max(Math.min((onPaper * width * 0.7) / 100, onPaper > 600 ? 80 : 36), 12))}
+        style={{ fontSize: onPaper === undefined ? `clamp(1.25rem, min(${width.toFixed(1)}cqi, 45cqb), 5rem)` : `${Math.max(Math.min((onPaper * width * 0.7) / 100, onPaper > 600 ? 80 : 36), 12).toFixed(1)}px` }}
       >
         {handler === undefined ? text : (
           <button type="button" className={styles.part} aria-label={`${text}. ${handler.action}`} onClick={(event) => { handler.choose(part, pointBelow(event.currentTarget)); }}>{text}</button>

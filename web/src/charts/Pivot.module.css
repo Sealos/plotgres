@@ -156,16 +156,10 @@
 
 /* On paper, nothing stays in place while something scrolls, and more columns have to fit. See Paper.module.css for smaller paper. */
 [data-paper] .frame {
-  --letters: var(--text-label);
-
   max-height: none;
   border: 0;
   border-radius: 0;
   overflow: visible;
-}
-
-[data-paper] .table {
-  font-size: var(--letters);
 }
 
 [data-paper] .table th,
@@ -207,10 +201,6 @@
 }
 
 @media print {
-  [data-paper] .frame {
-    --letters: clamp(5px, 2.16vw - 3.1px, var(--text-label));
-  }
-
   [data-paper] .table th,
   [data-paper] .table td {
     padding: 0 0.42em;

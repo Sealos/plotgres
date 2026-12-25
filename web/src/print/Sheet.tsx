@@ -5,6 +5,7 @@ import { type ChartEvents, EventsContext } from "../charts/events";
 import { MapMemoryContext } from "../charts/mapMemory";
 import type { ChartSpec } from "../charts/model";
 import { type Paper, PaperContext } from "../charts/paper";
+import { cellWidth } from "../charts/PaperTable";
 import { PartContext } from "../charts/part";
 import { ShownContext, type ShownMemory } from "../charts/shown";
 import { CardResult } from "../dashboards/CardResult";
@@ -62,8 +63,8 @@ export const writeMoment = (at: number) => moment.format(at);
 
 export const noAnswerYet = "This card had no answer yet when it was printed.";
 
-/** Pixels of one of the 12 columns. A sheet of A4 has 186 mm between its margins. */
-const columnWidth = 703 / gridColumns;
+/** Pixels of one of the 12 columns. The sheet has 650, see Sheet.module.css. */
+const columnWidth = 650 / gridColumns;
 const lineHeight = 22;
 /** How many rows of a table fit on a page, below the name of the dashboard. */
 const rowsOfPage = 32;
@@ -77,11 +78,12 @@ function widthOfTable(result: ResultSet, settings: readonly TableColumn[] | unde
   const view = viewOf(result, arrangement(result.columns, settings));
   return view.columns.reduce((sum, column, index) => {
     const write = writerFor(column, view.placed[index]?.settings, true);
-    let longest = headingOf(column).length;
+    let widest = cellWidth(headingOf(column));
     for (let row = 0; row < Math.min(view.rowCount, rowsOfPage); row++) {
-      longest = Math.max(longest, write((view.value(row, index) ?? "").slice(0, 100)).length);
+      const value = view.value(row, index) ?? "";
+      widest = Math.max(widest, cellWidth(value.length > 200 ? value.slice(0, 200) : write(value)));
     }
-    return sum + Math.min(longest * 6.6, 228) + 12;
+    return sum + widest;
   }, 0);
 }
 
