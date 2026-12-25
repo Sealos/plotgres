@@ -144,6 +144,8 @@ test.describe("as a viewer", () => {
   });
 
   test("paper is the same for a mouse, for a finger and with larger letters in the browser", async ({ browser, library, sessionOf }) => {
+    // It prints eight sheets, two for each of four devices.
+    test.slow();
     const dashboard = await everyKind(library);
     const rows = await library.question(await library.connection(), "select n, 'Customer ' || n as customer from generate_series(1, 700) as n", { name: unique("Rows") });
     /** How high the sheets of a dashboard and of a question are, with the texts of the question. */

@@ -124,9 +124,9 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
   }, [paperHeight]);
   const lying = drawing !== undefined && size !== undefined && areLying(drawing, size.width, size.height) ? drawing : undefined;
   const latest = drawing === undefined || result.truncated || result.partial === true || (size?.height ?? 0) < enoughForLatest ? undefined : latestOf(drawing);
-  // Decided once, for the drawing and for what is said of it.
+  // Decided once, for the drawing and for what is said of it. Paper does not depend on the screen.
   const width = size?.width ?? 0;
-  const averaged = useMemo(() => (drawing === undefined ? new Set<string>() : averagedSeries(drawing, hidden, width * Math.max(window.devicePixelRatio || 1, paper === undefined ? 1 : 2))), [drawing, hidden, width, paper]);
+  const averaged = useMemo(() => (drawing === undefined ? new Set<string>() : averagedSeries(drawing, hidden, width * (paper === undefined ? Math.max(window.devicePixelRatio || 1, 1) : 2))), [drawing, hidden, width, paper]);
   const total = pie?.slices.reduce((sum, { key, value }) => (hidden.has(key) ? sum : sum + value), 0) ?? 0;
   const shareOf = (key: string) => {
     const slice = hidden.has(key) ? undefined : pie?.slices.find((other) => other.key === key);
