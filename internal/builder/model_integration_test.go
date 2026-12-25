@@ -295,7 +295,13 @@ func TestAgainstModel(t *testing.T) {
 				}
 			}
 			value, found := want[key]
-			if !found || !near(t, row[1], value) {
+			// PostgreSQL gives an average about 16 digits, so one of hundreds of millions has eight after the point. The
+			// difference of two such averages can be small, but it is not more exact than they are.
+			inexact := new(big.Rat)
+			if window == Change {
+				inexact = big.NewRat(1, 50_000_000)
+			}
+			if !found || !within(t, row[1], value, inexact) {
 				problem = fmt.Sprintf("row %q, want %v (known group: %v)", row, value, found)
 			}
 			delete(want, key) // A group that comes twice is not known the second time.
