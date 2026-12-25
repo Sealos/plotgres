@@ -248,16 +248,18 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
       {paper === undefined && (
         <div className={styles.tools}>
           {canPicture && (
-            <IconButton
-              icon="picture"
-              label="Save as a picture"
-              pending={picturing !== undefined}
-              onClick={() => {
-                const { tiles } = shown?.read() ?? {};
-                setPictureFailed(false);
-                setPicturing({ read: () => ({ switchedOff: hidden, colors, ...(tiles === undefined ? {} : { tiles }) }), keep: () => undefined, map: { read: () => maps?.read(), keep: () => undefined } });
-              }}
-            />
+            <span className={styles.save}>
+              <IconButton
+                icon="picture"
+                label="Save as a picture"
+                pending={picturing !== undefined}
+                onClick={() => {
+                  const { tiles } = shown?.read() ?? {};
+                  setPictureFailed(false);
+                  setPicturing({ read: () => ({ switchedOff: hidden, colors, ...(tiles === undefined ? {} : { tiles }) }), keep: () => undefined, map: { read: () => maps?.read(), keep: () => undefined } });
+                }}
+              />
+            </span>
           )}
           <IconButton
             icon={asTable ? "chart" : "table"}

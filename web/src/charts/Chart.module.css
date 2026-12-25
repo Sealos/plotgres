@@ -91,11 +91,17 @@
 .tools {
   position: absolute;
   display: flex;
+  flex-direction: var(--toggle-direction, row);
   opacity: var(--tools);
   z-index: 1;
   top: var(--toggle-top, 0);
   right: var(--toggle-right, 0);
   visibility: var(--toggle-visibility, inherit);
+}
+
+/* A card on a phone has no room for this button. */
+.save {
+  display: var(--picture, contents);
 }
 
 .legend {
