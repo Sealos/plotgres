@@ -111,7 +111,7 @@ func (s *Service) endLook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if user := server.CurrentUser(ctx); user.Look != nil {
-		s.info(r, "an administrator stopped to look as somebody else", slog.String("user_id", user.ID))
+		s.info(r, "an administrator stopped to look as somebody else", slog.String("user_id", user.Look.UserID))
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -156,10 +156,9 @@ func endLooks(ctx context.Context, tx pgx.Tx, reason, condition string, args ...
 	return nil
 }
 
-// endLooksOf ends the looks as somebody who signs out or whom somebody signs out, and those in sessions of theirs that are
-// gone. It comes after the statement that ends the sessions.
+// endLooksOf ends the looks as somebody who signs out or whom somebody signs out, and their own ones, in whichever browser that is. It comes after the statement that ends the sessions.
 func endLooksOf(ctx context.Context, tx pgx.Tx, userIDs ...string) error {
-	return endLooks(ctx, tx, lookSignedOut, "l.user_id = ANY ($1::uuid[]) OR l.session_id IS NULL AND l.looker_id = ANY ($1::uuid[])", userIDs)
+	return endLooks(ctx, tx, lookSignedOut, "l.user_id = ANY ($1::uuid[]) OR l.looker_id = ANY ($1::uuid[])", userIDs)
 }
 
 // endBrokenLooks ends those that a change of somebody's role, or of whether they are active, has stopped. Otherwise they would

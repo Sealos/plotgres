@@ -236,7 +236,7 @@ func (s *Service) Recheck(tx pgx.Tx, r *http.Request) (context.Context, error) {
 	if asked.Look != nil { // First, as asAdministrator does.
 		batch.Queue("SELECT FROM plotgres.users WHERE id = $1 FOR SHARE", asked.Look.ByID)
 	}
-	batch.Queue("SELECT id, email, name, role FROM plotgres.users WHERE id = $1 AND active FOR SHARE", asked.ID).Query(func(rows pgx.Rows) error {
+	batch.Queue("SELECT id, email, name, role FROM plotgres.users WHERE id = $1 AND active FOR SHARE", asked.AccessID()).Query(func(rows pgx.Rows) error {
 		_, err := pgx.ForEachRow(rows, []any{&user.ID, &user.Email, &user.Name, &user.Role}, func() error { return nil })
 		return err
 	})
@@ -269,6 +269,9 @@ func (s *Service) Recheck(tx pgx.Tx, r *http.Request) (context.Context, error) {
 	}
 	if err := check(); err != nil {
 		return nil, err
+	}
+	if user.Look != nil {
+		user.ID = server.Nobody
 	}
 	return server.WithCurrentUser(ctx, user)
 }
@@ -349,8 +352,8 @@ func (s *Service) Authenticate(r *http.Request) (server.User, error) {
 		}
 	}
 	if lookID != nil {
-		user.Look = &server.Look{ID: *lookID, ByID: user.ID, ByName: user.Name, EndsAt: *endsAt}
-		user.ID, user.Email, user.Name, user.Role = *asID, *asEmail, *asName, *asRole
+		user.Look = &server.Look{ID: *lookID, ByID: user.ID, ByName: user.Name, UserID: *asID, EndsAt: *endsAt}
+		user.ID, user.Email, user.Name, user.Role = server.Nobody, *asEmail, *asName, *asRole
 	}
 	return user, nil
 }

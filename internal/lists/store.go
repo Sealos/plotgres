@@ -165,7 +165,7 @@ func ownerOf(user server.User) string {
 	if user.Link != nil {
 		return ""
 	}
-	return user.PrivateID()
+	return user.ID
 }
 
 // QueueOfQuestions reads in a batch the lists of saved questions, by the identifiers of the questions. which is an expression

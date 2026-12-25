@@ -90,7 +90,9 @@ const mostRights = 2000
 // rightsSQL lists what the role has, one line for each object and place that it comes from. The roles are those that
 // it can switch to and those that it inherits from: from version 16 on, a membership can allow only one of the two. Names that become a part of SQL are quoted here.
 const rightsSQL = reachableRoles + `, grantee (oid, name, source) AS (
-	SELECT oid, rolname, CASE WHEN other THEN 'group' ELSE 'itself' END FROM reachable
+	-- Whoever owns the database is in pg_database_owner without a membership, and leaves it only with the database. So what
+	-- that role has is no right of its own.
+	SELECT oid, rolname, CASE WHEN other THEN 'group' ELSE 'itself' END FROM reachable WHERE rolname <> 'pg_database_owner'
 	UNION ALL SELECT 0, '', 'public'
 ), relation AS (
 	SELECT c.oid, format('%%I.%%I', n.nspname, c.relname) AS name, c.relowner AS owner, c.relkind = 'S' AS is_sequence,

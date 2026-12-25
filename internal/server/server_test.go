@@ -104,7 +104,7 @@ func TestRoutesAreRefusedWhileLooking(t *testing.T) {
 				route := Route{Method: method, Path: "/api/x", Access: access, OnlyReads: true, WhileLooking: allowed, Handler: http.HandlerFunc(ok)}
 				options := testOptions(route)
 				options.Authenticate = func(*http.Request) (User, error) {
-					return User{ID: "person", Role: RoleEditor, SessionID: "session", Look: &Look{ID: "look", ByID: "administrator"}}, nil
+					return User{ID: Nobody, Role: RoleEditor, SessionID: "session", Look: &Look{ID: "look", UserID: "person", ByID: "administrator"}}, nil
 				}
 				handler := testHandler(t, options)
 				for _, meant := range []string{"", "person", "administrator"} {

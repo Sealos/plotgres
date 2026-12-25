@@ -42,7 +42,7 @@ func (s *Service) closeTo(ctx context.Context, db access.DB, user server.User, l
 	rows, _ = db.Query(ctx, `
 		WITH `+texts(queryFor("$1"), "$2", "$3", "$4")+`
 		SELECT DISTINCT lexeme FROM texts, unnest(words)`,
-		text, user.PrivateID(), levels.Allowing(access.View), levels.Allowing(access.SQL))
+		text, user.ID, levels.Allowing(access.View), levels.Allowing(access.SQL))
 	var lexeme string
 	if _, err := pgx.ForEachRow(rows, []any{&lexeme}, func() error {
 		for _, word := range words {

@@ -607,7 +607,7 @@ An administrator can see the library, dashboards and questions as another person
 
 - **It only looks.** The server refuses everything else, also what the page does not offer: changes, exports, messages, access tokens, links and signing in as somebody else. It does so for all tabs of this browser.
 - **What is private to the person is not shown**: nothing from their personal folder, and none of their private [lists](#pasted-lists) and [events](daily-use.md#events). The page does not say whether there are some.
-- It ends after 15 minutes, and at once if one of the two signs out, gets another role or is deactivated. A query that runs then is stopped.
+- It ends after 15 minutes, and at once if one of the two signs out in any browser, gets another role or is deactivated. A query that runs then is stopped.
 - The audit log has the beginning and the end, with both names. The history of queries has the administrator, and as whom they looked.
 - It is not possible as another administrator, and not with an access token or an AI application.
 - **The person is not told.** If your company has rules about this, tell your people that it is possible.

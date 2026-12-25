@@ -23,7 +23,7 @@ type accountBody struct {
 }
 
 func accountOf(user server.User) accountBody {
-	return accountBody{user.ID, user.Email, user.Name, user.Role}
+	return accountBody{user.AccessID(), user.Email, user.Name, user.Role}
 }
 
 // ownAccount is what people get about themselves, with the colours that they chose.

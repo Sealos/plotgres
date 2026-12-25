@@ -39,7 +39,7 @@ func scanQuestion(row pgx.CollectableRow) (q eventQuestion, err error) {
 
 func listQuestions(ctx context.Context, tx pgx.Tx, user server.User, folder *string, levels access.Levels) ([]eventQuestion, error) {
 	rows, _ := tx.Query(ctx, selectQuestions+listed+" AND "+library.Listed("q", "$1")+" AND q.connection_id = ANY ($3::uuid[]) ORDER BY lower(q.name), e.id",
-		user.PrivateID(), folder, levels.Allowing(access.View))
+		user.ID, folder, levels.Allowing(access.View))
 	found, err := pgx.CollectRows(rows, scanQuestion)
 	if err != nil {
 		return nil, fmt.Errorf("list the questions with events: %w", err)

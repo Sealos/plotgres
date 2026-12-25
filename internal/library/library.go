@@ -48,9 +48,9 @@ func EditorOf(alias string) string {
 
 // MaySee reports whether a user may know about an item with this folder and owner. For a question,
 // they also need access to its connection. A visitor with a public link sees nothing that is private, also if
-// the person who made the link does. The same goes for an administrator who looks as the owner.
+// the person who made the link does. An administrator who looks as the owner has the ID of nobody.
 func MaySee(user server.User, folder, ownerID string) bool {
-	if user.Link != nil || user.Look != nil {
+	if user.Link != nil {
 		return folder != Personal
 	}
 	return folder != Personal || ownerID == user.ID || user.Role == server.RoleAdministrator // Which no token has.

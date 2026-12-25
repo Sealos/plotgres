@@ -158,7 +158,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 	folder, err := folderOf(r)
 	if err == nil {
 		err = store.InSnapshot(ctx, s.db, func(tx pgx.Tx) error {
-			rows, _ := tx.Query(ctx, selectEvents+listed+latestFirst+fmt.Sprintf(" LIMIT %d", MaxShown+1), user.PrivateID(), folder)
+			rows, _ := tx.Query(ctx, selectEvents+listed+latestFirst+fmt.Sprintf(" LIMIT %d", MaxShown+1), user.ID, folder)
 			found, err := pgx.CollectRows(rows, scanEvent)
 			if err != nil {
 				return fmt.Errorf("list events: %w", err)

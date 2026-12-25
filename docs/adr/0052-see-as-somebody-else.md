@@ -14,7 +14,7 @@ An administrator can **look** as somebody else. They see the library, dashboards
 
 ### A look is a state of the session
 
-The table `looks` has at most one row for each session. `Authenticate` then returns the other person for all requests of this session, with `server.User.Look`. So everything that decides about access works as it is: it gets the identifier, the role and the email of the person.
+The table `looks` has at most one row for each session. `Authenticate` then returns the other person for all requests of this session, with `server.User.Look`. So everything that decides about access works as it is: it gets the role, the email and the access levels of the person.
 
 - **All tabs change together.** A header for each tab was the alternative. Then an administrator could change something in one tab while another one shows the page of somebody else, and nobody could say as whom a request was meant. The web app already names in each request for whom its page is. A tab of before gets 409 `other_user`, as if somebody else had signed in, and loads the page again. The same happens to a tab that is left after the end.
 - A request that was on its way when the look began, or ended, is checked again in its transaction, as after signing out. It changes nothing and reads nothing.
@@ -37,7 +37,7 @@ The table `looks` has at most one row for each session. `Authenticate` then retu
 
 The reason is the rows. An administrator who opens a private question today sees what *they* may see. During a look they would see it with the rows of its owner, which is more than was promised. And what a person keeps to themself is not needed to find out why they do not see something of the team.
 
-`server.User.PrivateID` is whose private things a user may see. During a look it is nobody's.
+**During a look, `server.User.ID` is nobody's**, and `AccessID` is the person, for the role and the access levels. At first it was the other way round: the ID was the person's, and each query for something private had to ask for another one. The first change from another branch forgot that, and showed the name of a private question. Now code that knows nothing of looks shows too little, and never too much.
 
 ### As whom
 
@@ -49,7 +49,7 @@ As every active editor or viewer. Not as another administrator: they see the sam
 |---|---|
 | By hand | In the bar, from every tab |
 | By itself | After 15 minutes. Nothing makes it longer. Another look is another entry in the audit log |
-| At once | If one of the two signs out or is signed out, gets another role or is deactivated, or the session of the administrator ends |
+| At once | If one of the two signs out or is signed out, in any browser, gets another role or is deactivated, or the session of the administrator ends |
 
 `access.ValidLook` is the only condition for all of this. It is asked with each request, in each transaction and, for a query that runs, every second. So a look does not go on because something failed to delete a row.
 

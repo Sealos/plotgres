@@ -88,7 +88,7 @@ func (s *Service) find(ctx context.Context, user server.User, text string, most 
 				WITH `+texts(query, "$2", "$3", "$4")+`
 				SELECT kind, id::text FROM texts, asked WHERE words @@ query
 				ORDER BY ts_rank(words, query) DESC, id LIMIT `+fmt.Sprint(most),
-				argument, user.PrivateID(), levels.Allowing(access.View), levels.Allowing(access.SQL))
+				argument, user.ID, levels.Allowing(access.View), levels.Allowing(access.SQL))
 			return pgx.AppendRows([]Reference{}, rows, pgx.RowToStructByPos[Reference])
 		}
 		found, err = fitting(queryFor("$1"), text)

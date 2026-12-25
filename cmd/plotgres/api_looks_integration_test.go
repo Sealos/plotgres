@@ -184,63 +184,101 @@ func TestLookingShowsWhatThePersonSees(t *testing.T) {
 }
 
 // What is private to the person stays so. Its answers are those of something that does not exist, and no list or number differs.
+//
+// It goes over every route that works during a look, with the requests that quietRoutes has for it. That table fails if a new
+// route is not there, so this one never misses any.
 func TestLookingHidesWhatIsPrivate(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t, publicLinksOn, withMail((&testsmtp.Server{}).Start(t)))
 	connection := a.connection()
-	owner, plain := a.sql(connection, "Owner"), a.sql(connection, "Plain")
-	lists := []string{"/api/account", "/api/connections", "/api/dashboards", "/api/events", "/api/events?folder=personal", "/api/folders", "/api/library/facets", "/api/library/facets?kind=question",
-		"/api/library/items", "/api/library/items?folder=personal", "/api/library/items?own=true", "/api/library/items?favourite=true", "/api/library/items?tag=savanna", "/api/library/search?q=zebra", "/api/library/search?q=zebr", "/api/questions"}
-	read := func() map[string]string {
-		looking, found := a.admin.lookAs(owner), map[string]string{}
-		for _, path := range lists {
-			found[path] = looking.send("GET", path, nil).body
+	team := a.sql(connection, "Colleague").questionIn("", connection)
+	for _, role := range []server.Role{server.RoleEditor, server.RoleViewer} {
+		t.Run(string(role), func(t *testing.T) {
+			owner := a.sql(connection, "Owner")
+			// Only an editor can make them. A viewer still has them, if they were an editor.
+			become := func(role server.Role) { a.exec("UPDATE plotgres.users SET role = $2 WHERE id = $1", owner.id, role) }
+			fill := strings.NewReplacer("{connection}", connection)
+			read := func() map[string]string {
+				become(role)
+				looking, found := a.admin.lookAs(owner), map[string]string{}
+				for _, name := range whileLooking {
+					for _, path := range append(slices.Clone(quietRoutes[name].lists), extraLists[name]...) {
+						found[path] = looking.send("GET", fill.Replace(path), nil).want(http.StatusOK).body
+					}
+				}
+				looking.send("DELETE", "/api/look", nil).want(http.StatusNoContent)
+				become(server.RoleEditor)
+				return found
+			}
+			before := read()
+			secrets := owner.makeSecrets(connection)
+			secrets["question"] = append(secrets["question"], a.admin.questionIn(library.Personal, connection))
+			for path, body := range read() {
+				if body != before[path] {
+					t.Errorf("%s tells that something private exists:\n%s\nbefore: %s", path, body, before[path])
+				}
+			}
+			become(role)
+			looking := a.admin.lookAs(owner)
+			looking.send("GET", "/api/questions/"+team, nil).want(http.StatusOK)
+			for _, name := range whileLooking {
+				q := quietRoutes[name]
+				if route := lookRoute(a, name); route.Access != server.Public && q.not == "" && q.lists == nil && q.hidden == nil {
+					t.Errorf("%s has nothing to try in quietRoutes", name)
+				}
+				method, _, _ := strings.Cut(name, " ")
+				for _, r := range q.hidden {
+					for i, id := range secrets[r.kind] {
+						at := min(i, 1)
+						send := func(id string) answer {
+							path := strings.NewReplacer("{dashboard}", secrets["dashboard"][at], "{card}", secrets["card"][at], "{filter}", secrets["filter"][at], "ID", id).Replace(r.path)
+							return looking.send(method, path, r.body)
+						}
+						if got, missing := send(id), send(missingID); got.status != http.StatusNotFound || got.failure() != missing.failure() {
+							t.Errorf("%s answers %d %s, and for a missing one %s", r.path, got.status, got.body, missing.body)
+						}
+					}
+				}
+			}
+			looking.send("DELETE", "/api/look", nil).want(http.StatusNoContent)
+			// The person themself still has it.
+			become(server.RoleEditor)
+			owner.send("GET", "/api/questions/"+secrets["question"][0], nil).want(http.StatusOK)
+		})
+	}
+}
+
+// extraLists are more addresses that must not differ, besides those of quietRoutes.
+var extraLists = map[string][]string{
+	"GET /api/library/items":  {"/api/library/items?own=true", "/api/library/items?favourite=true"},
+	"GET /api/library/search": {"/api/library/search?q=zebr"},
+}
+
+func lookRoute(a *api, name string) server.Route {
+	for _, route := range a.modules.routes() {
+		if route.Method+" "+route.Path == name {
+			return route
 		}
-		found["/api/account"] = "" // It says when the look ends.
-		looking.send("DELETE", "/api/look", nil).want(http.StatusNoContent)
-		return found
 	}
-	team := owner.questionIn("", connection)
-	before := read()
-	secrets := owner.makeSecrets(connection)
-	admins := a.admin.questionIn(library.Personal, connection)
-	of := plain.questionIn(library.Personal, connection)
-	for path, body := range read() {
-		if body != before[path] {
-			t.Errorf("%s tells that something private exists:\n%s\nbefore: %s", path, body, before[path])
-		}
+	a.t.Fatalf("%s does not exist", name)
+	return server.Route{}
+}
+
+// Code that knows nothing of looks compares owners with the ID of the user. So that must be nobody's, whoever is looked at.
+func TestWhoLooksOwnsNothing(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	viewer := a.person("Viewer", server.RoleViewer)
+	looking := a.admin.lookAs(viewer)
+	r, err := http.NewRequestWithContext(t.Context(), "GET", a.url, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	looking := a.admin.lookAs(owner)
-	if got := looking.send("GET", "/api/questions/"+team, nil); got.status != http.StatusOK {
-		t.Errorf("a question of the team answers %d", got.status)
+	r.Header.Set("Cookie", looking.sessionCookie())
+	user, err := a.modules.authentication.Authenticate(r)
+	if err != nil || user.ID != server.Nobody || user.AccessID() != viewer.id || user.Email != viewer.email {
+		t.Errorf("the user is %+v, %v", user, err)
 	}
-	card, filter := secrets["card"][0], secrets["filter"][0]
-	try := func(path, id string, body any) {
-		t.Helper()
-		method := "POST"
-		if body == nil {
-			method = "GET"
-		}
-		got, missing := looking.send(method, strings.Replace(path, "ID", id, 1), body), looking.send(method, strings.Replace(path, "ID", missingID, 1), body)
-		if got.status != http.StatusNotFound || got.failure() != missing.failure() {
-			t.Errorf("%s answers %d %s, and for a missing one %s", path, got.status, got.body, missing.body)
-		}
-	}
-	for _, id := range append(slices.Clone(secrets["question"]), admins, of) {
-		try("/api/questions/ID", id, nil)
-		try("/api/questions/ID/run", id, object{})
-		try("/api/questions/ID/parameters/city/choices", id, object{})
-	}
-	for _, id := range secrets["dashboard"] {
-		try("/api/dashboards/ID", id, nil)
-		try("/api/dashboards/ID/cards/"+card+"/run", id, object{})
-		try("/api/dashboards/ID/filters/"+filter+"/choices", id, object{})
-	}
-	for _, id := range secrets["eventQuestion"] {
-		try("/api/event-questions/ID/run", id, object{})
-	}
-	// The person themself still has it.
-	owner.send("GET", "/api/questions/"+secrets["question"][0], nil).want(http.StatusOK)
 }
 
 // Whoever may open a dashboard may run its question with the defaults of its filters, also if a list does not have them. So a
@@ -347,6 +385,9 @@ func TestLooksEnd(t *testing.T) {
 		"signing out": {func(_ *api, looking, _ *person) {
 			looking.send("DELETE", "/api/session", nil).want(http.StatusNoContent)
 		}, "", "signed_out"},
+		"the administrator signs out elsewhere": {func(a *api, _, _ *person) {
+			a.admin.again("another browser").send("DELETE", "/api/session", nil).want(http.StatusNoContent)
+		}, "Admin", "signed_out"},
 		"the person signs out": {func(_ *api, _, viewer *person) { viewer.send("DELETE", "/api/session", nil).want(http.StatusNoContent) }, "Admin", "signed_out"},
 		"the person ends a session": {func(_ *api, _, viewer *person) {
 			viewer.again("one more").send("DELETE", "/api/account/sessions", nil).want(http.StatusNoContent)

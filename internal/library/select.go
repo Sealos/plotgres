@@ -136,7 +136,7 @@ func (s *Service) selectWith(ctx context.Context, db access.DB, user server.User
 	ids, names := t.inOrder(folders)
 
 	args := arguments{}
-	me, viewed := args.add(user.PrivateID()), args.add(levels.Allowing(access.View))
+	me, viewed := args.add(user.ID), args.add(levels.Allowing(access.View))
 	conditions := []string{"true"}
 	is := func(expression, value string) {
 		if value != "" {
@@ -169,7 +169,7 @@ func (s *Service) selectWith(ctx context.Context, db access.DB, user server.User
 		conditions = append(conditions, "i.tags @> "+args.add(f.Tags)+"::text[]")
 	}
 	if f.Own {
-		conditions = append(conditions, "i.owner = "+args.add(user.ID))
+		conditions = append(conditions, "i.owner = "+args.add(user.AccessID()))
 	}
 	if f.Favourite {
 		conditions = append(conditions, "i.favourite")
@@ -322,7 +322,7 @@ func (s *Service) Facets(ctx context.Context, user server.User, kind Kind) (Face
 		UNION ALL SELECT 'tag', t.name, t.name, count(*) FROM (
 				SELECT t.name FROM items i JOIN plotgres.question_tags t ON i.kind = 'question' AND t.question_id = i.id
 				UNION ALL SELECT t.name FROM items i JOIN plotgres.dashboard_tags t ON i.kind = 'dashboard' AND t.dashboard_id = i.id) t GROUP BY t.name`,
-		user.PrivateID(), levels.Allowing(access.View), string(kind))
+		user.ID, levels.Allowing(access.View), string(kind))
 	facets := Facets{Folders: []Facet{}, Tags: []Facet{}, Types: []Facet{}, Connections: []Facet{}, Authors: []Facet{}}
 	into := map[string]*[]Facet{"folder": &facets.Folders, "type": &facets.Types, "author": &facets.Authors, "connection": &facets.Connections, "tag": &facets.Tags}
 	var (
@@ -369,7 +369,7 @@ func CutFirstPage[T any](ctx context.Context, db access.DB, user server.User, le
 		return items, rest, nil
 	}
 	table, reference := kind.table()
-	condition, args := Listed("i", "$1"), []any{user.PrivateID()}
+	condition, args := Listed("i", "$1"), []any{user.ID}
 	connection := "''"
 	digest := sha256.New()
 	if kind == Question {

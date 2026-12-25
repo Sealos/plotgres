@@ -87,7 +87,13 @@ export function titleOf({ kind, can }: Right): string {
 }
 
 /** Where it comes from, because each needs another SQL. */
-export function sourceOf({ source, group, kind }: Right, role: string): string {
+export function sourceOf(right: Right, role: string): string {
+  // Such as the schema public, which has no line of its own: nobody can take it from the owner alone.
+  const more = right.kind === "owner" && right.can[0] === "DATABASE" ? " The owner of a database also has what the role pg_database_owner has. From PostgreSQL 15 on, that is the schema public." : "";
+  return placeOf(right, role) + more;
+}
+
+function placeOf({ source, group, kind }: Right, role: string): string {
   switch (source) {
     case "itself":
       return kind === "owner" ? `${role} is the owner itself.` : `It was given to ${role} itself.`;

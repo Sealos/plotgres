@@ -23,7 +23,7 @@ var ErrLookChanged = &server.APIError{Status: 409, Code: "other_user", Message: 
 func QueueLook(batch *pgx.Batch, user server.User) (check func() error) {
 	valid := false
 	batch.Queue("SELECT EXISTS (SELECT FROM plotgres.looks l WHERE l.id = $1 AND l.session_id = $2 AND l.user_id = $3 AND "+ValidLook+")",
-		user.Look.ID, user.SessionID, user.ID).QueryRow(func(row pgx.Row) error { return row.Scan(&valid) })
+		user.Look.ID, user.SessionID, user.Look.UserID).QueryRow(func(row pgx.Row) error { return row.Scan(&valid) })
 	return func() error {
 		if !valid {
 			return ErrLookChanged

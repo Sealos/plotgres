@@ -195,7 +195,7 @@ func (h *history) start(ctx context.Context, id string, user server.User, j job)
 	}
 	ranBy, lookedAs := user.PersonID(), (*string)(nil)
 	if user.Look != nil { // It is not a query of the person.
-		ranBy, lookedAs = &user.Look.ByID, &user.ID
+		ranBy, lookedAs = &user.Look.ByID, &user.Look.UserID
 	}
 	err := store.InTx(ctx, h.db, func(tx pgx.Tx) error {
 		batch := &pgx.Batch{}

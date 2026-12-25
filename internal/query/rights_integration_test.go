@@ -3,6 +3,7 @@
 package query
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -143,6 +144,37 @@ func TestRightsThatAreOnlyInherited(t *testing.T) {
 	}
 	if left := d.without(d.rights(m).Rights); len(left) > 0 {
 		t.Errorf("it still has %q", left)
+	}
+}
+
+// The owner of a database is in pg_database_owner, which owns the schema public from version 15 on. Nobody can leave that role.
+func TestRightsOfTheOwnerOfADatabase(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	d.closed()
+	group := d.role("group", "")
+	d.exec("GRANT " + group + " TO " + d.reader)
+	database := "DATABASE " + quoteName(d.name) + " OWNER TO "
+	t.Cleanup(func() { d.exec("ALTER " + database + "CURRENT_USER") })
+	m := newManager(t, nil)
+	for owner, source := range map[string]string{d.reader: "itself", group: "group"} {
+		d.exec("ALTER " + database + owner)
+		rights := d.rights(m).Rights
+		if got, want := d.without(rights), []string{"owner DATABASE on " + d.name + " from " + source}; !slices.Equal(got, want) {
+			t.Errorf("rights = %q, want %q", got, want)
+		}
+		for _, r := range rights {
+			if r.SQL == "" {
+				t.Errorf("%s has no SQL", describeRight(r))
+			}
+			if r.Kind == RightOwner {
+				d.exec(strings.ReplaceAll(cmp.Or(r.GroupSQL, r.SQL), "new_owner", "CURRENT_USER"))
+			}
+		}
+		d.exec("GRANT CONNECT ON DATABASE " + quoteName(d.name) + " TO " + d.reader) // The owner had it as the owner.
+		if left := d.without(d.rights(m).Rights); len(left) > 0 {
+			t.Errorf("it still has %q", left)
+		}
 	}
 }
 

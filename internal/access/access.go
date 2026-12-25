@@ -241,7 +241,7 @@ func queueLevels(batch *pgx.Batch, user server.User, condition string, arg any) 
 		SELECT c.id, `+byDefault+`, g.access, `+groups+`, `+closedToVisitors+`, coalesce((SELECT role FROM plotgres.users WHERE id = $1), '')
 		FROM plotgres.connections c
 		LEFT JOIN `+grants+`
-		WHERE `+condition, user.ID, arg).Query(func(rows pgx.Rows) error {
+		WHERE `+condition, user.AccessID(), arg).Query(func(rows pgx.Rows) error {
 		var (
 			id      string
 			usual   Level

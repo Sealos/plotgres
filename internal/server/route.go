@@ -64,7 +64,7 @@ type Route struct {
 	// are refused as everywhere.
 	Form bool
 	// WhileLooking is for a route that also works while an administrator sees Plotgres as somebody else, see User.Look.
-	// It must change nothing, answer with no file to keep, and hide what is private to the user, see User.PrivateID. All
+	// It must change nothing, answer with no file to keep, and hide what is private to the user, see User.AccessID. All
 	// others are refused then.
 	WhileLooking bool
 	// EndsLooking is for the routes that end that. They work then too, and change nothing else than the session.
