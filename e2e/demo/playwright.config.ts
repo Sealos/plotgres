@@ -25,5 +25,5 @@ export default defineConfig({
   reporter: ci ? "github" : "list",
   webServer: { command: "node server.ts", url: `${address}/plotgres/`, reuseExistingServer: !ci },
   projects: (process.env.DEMO_BROWSERS ?? (ci ? "chromium" : "chrome")).split(" ").map((name) => ({ name, use: browsers[name] ?? {} })),
-  use: { baseURL: address, locale: "en-US", trace: "retain-on-failure", screenshot: "only-on-failure" },
+  use: { baseURL: address, locale: "en-US", contextOptions: { reducedMotion: "reduce" }, trace: "retain-on-failure", screenshot: "only-on-failure" },
 });
