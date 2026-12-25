@@ -121,7 +121,9 @@ func TestMetabase(t *testing.T) {
 			built.says(t, "without SQL")
 			contains(t, built.SQL, `(TRUE [[AND "public"."orders"."created_at" >= {{when.start}} AND "public"."orders"."created_at" < {{when.end}}]])`)
 			f.question(t, "On top of another").says(t, `"States"`)
-			f.question(t, "Steps").says(t, `"funnel"`)
+			if v := f.question(t, "Steps").Visualization; lines(v) != "funnel, n" || *v.XColumn != "status" {
+				t.Errorf("the funnel is %+v", v)
+			}
 			f.question(t, "Good orders").says(t, "model")
 			contains(t, f.question(t, "Orders by month and unit").SQL, `date_trunc({{unit}}, "public"."orders"."created_at")`)
 			for _, name := range []string{"For the board", "My own"} {

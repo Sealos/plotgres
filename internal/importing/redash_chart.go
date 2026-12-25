@@ -23,6 +23,8 @@ func (v rdVisualization) convert(q *foundQuestion) {
 		v.convertCounter(q)
 	case "PIVOT":
 		v.convertPivot(q)
+	case "FUNNEL":
+		v.convertFunnel(q)
 	case "MAP":
 		v.convertMap(q)
 	default:
@@ -201,6 +203,25 @@ func (v rdVisualization) convertTable(q *foundQuestion) {
 		q.addColumn(next)
 	}
 	q.noteRenamed(names, "")
+}
+
+func (v rdVisualization) convertFunnel(q *foundQuestion) {
+	o := v.Options
+	step, value, sort := o.under("stepCol").text("colName"), o.under("valueCol").text("colName"), o.under("sortKeyCol")
+	if step == "" || value == "" {
+		q.asTable("It is not known which columns the funnel shows. It is a table here.", chooseChart)
+		return
+	}
+	c := chart(questions.Funnel)
+	c.XColumn, c.Series = &step, []questions.Series{{Column: value}}
+	q.Visualization = c
+	sorts := true
+	o.into("autoSort", &sorts)
+	if sorts {
+		q.approximate("Redash sorts the steps of its funnel by their numbers. Plotgres shows them in the order of the rows.", "If they are not in the right order, sort the steps in the SQL.")
+	} else if sort.text("colName") != "" || sort.flag("reverse") {
+		q.approximate("Redash sorts the steps of its funnel by a column. Plotgres shows them in the order of the rows.", "Sort the steps in the SQL.")
+	}
 }
 
 func (v rdVisualization) convertMap(q *foundQuestion) {

@@ -13,7 +13,7 @@ import (
 
 // chart starts a visualization of a type, with what people expect to see.
 func chart(kind questions.ChartType) questions.Visualization {
-	return questions.Visualization{Type: kind, ShowLegend: true, Series: []questions.Series{}, Goals: []questions.Goal{}, Columns: []questions.Column{}}
+	return questions.Visualization{Type: kind, ShowLegend: true, Series: []questions.Series{}, Goals: []questions.Goal{}, Ranges: []questions.Range{}, Columns: []questions.Column{}}
 }
 
 // asTable is for what cannot be drawn. The numbers are there, and somebody can choose a chart.
@@ -95,6 +95,12 @@ func (c *mbCard) draw(q *foundQuestion) {
 			}
 		}
 		q.approximate("In Metabase, it shows the latest number and how it changed. Plotgres shows the line.", "For a single number, let the SQL return one row, with the earlier number in a second column.")
+	case "funnel":
+		c.convertFunnel(q)
+	case "gauge":
+		c.convertGauge(q)
+	case "progress":
+		c.convertProgress(q)
 	case "pivot":
 		c.convertPivot(q)
 	case "map":
