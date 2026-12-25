@@ -6,7 +6,7 @@ import { type Resource, useResource } from "../api/useResource";
 import { PageSection } from "../app/PageSection";
 import { ResourceView } from "../app/ResourceView";
 import { useSession } from "../session/session";
-import { CopyField } from "../sharing/CopyField";
+import { CopyField } from "../app/CopyField";
 import { Button, Checkbox, ConfirmDialog, Dialog, Form, type FormErrors, FormFields, ListTable, PasswordField, requireFields, textOf, TextField, useToast } from "../ui";
 import { explained } from "./byServer";
 import styles from "./settings.module.css";

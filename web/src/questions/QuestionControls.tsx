@@ -7,7 +7,7 @@ import { useResource } from "../api/useResource";
 import { ArchiveNote } from "../app/ArchiveNote";
 import { DeleteDialog } from "../app/DeleteDialog";
 import { personalFolder } from "../app/folders";
-import { FilingItems, useItemActions } from "../app/ItemActions";
+import { FilingItems, useItemActions } from "../library/ItemActions";
 import { usePageNavigate } from "../app/late";
 import { Dependents } from "../app/Dependents";
 import { useUndoDelete } from "../app/restoring";

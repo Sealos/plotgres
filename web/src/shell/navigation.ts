@@ -18,6 +18,15 @@ export const roleNames: Record<Role, string> = {
   viewer: "Viewer",
 };
 
+export const roleOptions: readonly { value: Role; label: string }[] = [
+  { value: "viewer", label: "Viewer: open dashboards and questions" },
+  { value: "editor", label: "Editor: create and change dashboards and questions" },
+  { value: "administrator", label: "Administrator: everything, on every connection" },
+];
+
+/** Where someone can go who may not see users any more. */
+export const startPage = { to: "/", label: "Go to the start page" };
+
 const ranks: Record<Role, number> = { viewer: 0, editor: 1, administrator: 2 };
 
 /** Whether a role may see less than another one. */

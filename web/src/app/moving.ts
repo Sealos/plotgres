@@ -1,7 +1,7 @@
 import { describeError } from "../api/failures";
 import type { Named } from "../api/types";
 import { useSession } from "../session/session";
-import { describeLost, eventsOnDashboards, lostIn } from "../events/lost";
+import { describeLost, eventsOnDashboards, lostIn } from "./lost";
 import { useToast } from "../ui";
 import { nameOfFolder, personalFolder } from "./folders";
 import { useLibrary, type LibraryItem, isQuestion } from "./library";

@@ -9,7 +9,7 @@ import { deepest, folderOptions, isWithin, nameOfFolder, pathTo, topFolder } fro
 import { useFolders } from "../app/library";
 import { useKnownTags } from "../app/pages";
 import { useReloadLibrary } from "../app/moving";
-import { LostWithFolder } from "../events/lost";
+import { LostWithFolder } from "../app/lost";
 import { useSession } from "../session/session";
 import { Button, ConfirmDialog, Dialog, Form, type FormErrors, requireFields, Select, TextField, textOf, useToast } from "../ui";
 import styles from "./FolderDialogs.module.css";

@@ -4,7 +4,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import type { Folder } from "../api/types";
 import { ActiveFilters, PhoneFilters } from "../app/ActiveFilters";
 import { folderOptions, nameOfFolder, pathTo, personalFolder, topFolder } from "../app/folders";
-import { ItemMenu, mayChange, useItemActions } from "../app/ItemActions";
+import { ItemMenu, mayChange, useItemActions } from "./ItemActions";
 import { readRecent, recentKey } from "../app/recent";
 import { type LibraryView, viewNames, viewsFor } from "../app/views";
 import { FacetsContext, fits, iconOf, isQuestion, type LibraryItem, pathOfItem, readFacets, useDashboards, useFolders, useQuestions } from "../app/library";

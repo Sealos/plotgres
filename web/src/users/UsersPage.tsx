@@ -14,12 +14,12 @@ import { useSession } from "../session/session";
 import { useSignInMethods } from "../session/useSignInMethods";
 import { useCanEmail } from "../settings/email";
 import { PageHeader } from "../shell/AppShell";
-import { roleNames } from "../shell/navigation";
+import { roleNames, startPage } from "../shell/navigation";
 import { Button, EmptyState, ListTable, Tabs } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { AddUserDialog } from "./AddUserDialog";
 import { type NewPasswordLink, PasswordLinkDialog } from "./PasswordLinkDialog";
-import { startPage, UserStatus } from "./users";
+import { UserStatus } from "./users";
 import styles from "./users.module.css";
 
 /** The people, and at /users/groups the groups. One component for both, so that the tab that was chosen keeps the focus. */

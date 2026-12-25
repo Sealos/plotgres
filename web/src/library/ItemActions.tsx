@@ -5,14 +5,14 @@ import { canEdit } from "../connections/access";
 import { useSession } from "../session/session";
 import type { Role } from "../shell/navigation";
 import { IconButton, Menu, MenuItem, useToast } from "../ui";
-import { usePageNavigate } from "./late";
-import { isQuestion, type LibraryItem } from "./library";
-import { type Chosen, chosenFrom, referTo, useReloadLibrary } from "./moving";
-import { useNamed } from "./pages";
-import { recentKey } from "./recent";
+import { usePageNavigate } from "../app/late";
+import { isQuestion, type LibraryItem } from "../app/library";
+import { type Chosen, chosenFrom, referTo, useReloadLibrary } from "../app/moving";
+import { useNamed } from "../app/pages";
+import { recentKey } from "../app/recent";
 
 // Few visits need one of them.
-const ItemDialogs = lazy(async () => ({ default: (await import("../library/ItemDialogs")).ItemDialogs }));
+const ItemDialogs = lazy(async () => ({ default: (await import("./ItemDialogs")).ItemDialogs }));
 
 export type ItemAction = "details" | "copy" | "move" | "transfer" | "delete" | "delete-for-good";
 
@@ -83,7 +83,7 @@ export function ItemMenu({ item, onAct }: { item: LibraryItem; onAct: Act }) {
   }
   const duplicate = async () => {
     try {
-      const { id, name } = await (await import("../library/duplicate")).duplicate(api, item.id);
+      const { id, name } = await (await import("./duplicate")).duplicate(api, item.id);
       toast("success", `${name} is a question of its own.`);
       reload();
       await navigate(`/questions/${id}`);

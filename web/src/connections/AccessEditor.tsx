@@ -7,7 +7,7 @@ import { ResourceView } from "../app/ResourceView";
 import { pageOf, type PeopleGroup, peopleGroupsPath } from "../groups/groups";
 import { roleNames } from "../shell/navigation";
 import { Badge, Button, EmptyState, FormFields, ListTable, Select, textOf } from "../ui";
-import { useProviderName } from "../users/groups";
+import { useProviderName } from "../groups/ofUser";
 import { accessNames, cappedBy, givenLevels, levelsFor } from "./access";
 import styles from "./AccessEditor.module.css";
 import { LevelField } from "./LevelField";

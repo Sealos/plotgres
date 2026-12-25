@@ -1,11 +1,11 @@
 import { type ReactNode, useState } from "react";
 
-import { OwnerForm } from "../activity/Schedules";
 import { describeError } from "../api/failures";
 import type { ScheduleOwner, SchedulePause } from "../api/types";
 import { DeleteDialog } from "../app/DeleteDialog";
 import { useSession } from "../session/session";
 import { Dialog, IconButton, Menu, MenuItem, useToast } from "../ui";
+import { OwnerForm } from "./OwnerForm";
 
 /** Something with an owner that runs on a schedule, and has its identifier. */
 export interface Owned {

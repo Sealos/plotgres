@@ -38,7 +38,7 @@ type Groups struct {
 // GroupProblem is why the groups of a person are not known. The values are stored.
 type GroupProblem string
 
-// These have words in web/src/users/groups.ts.
+// These have words in web/src/groups/ofUser.ts.
 const (
 	GroupsUnreadable  GroupProblem = "unreadable"   // Not a list of texts.
 	GroupsTooMany     GroupProblem = "too_many"     // More than MaxGroups.

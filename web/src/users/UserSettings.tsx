@@ -13,12 +13,12 @@ import { useSession } from "../session/session";
 import { useSignInMethods } from "../session/useSignInMethods";
 import { useCanEmail } from "../settings/email";
 import { LastMessage } from "../settings/LastMessage";
-import { type Role, roleNames } from "../shell/navigation";
+import { type Role, roleNames, roleOptions } from "../shell/navigation";
 import { Button, Checkbox, ConfirmDialog, Form, type FormErrors, requireFields, Select, TextField, useToast } from "../ui";
 import { Identities } from "./Identities";
-import { describeGroup, useProviderName } from "./groups";
+import { describeGroup, useProviderName } from "../groups/ofUser";
 import { type NewPasswordLink, PasswordLinkDialog } from "./PasswordLinkDialog";
-import { roleOptions, UserStatus, userErrorFields } from "./users";
+import { UserStatus, userErrorFields } from "./users";
 import styles from "./users.module.css";
 
 interface UserSettingsProps {

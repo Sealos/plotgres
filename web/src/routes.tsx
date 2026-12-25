@@ -1,7 +1,7 @@
 import { redirect, type RouteObject } from "react-router";
 
 import { LoadFailure, Opening, Root } from "./app/Root";
-import { type RouteHandle, SignedInLayout } from "./app/SignedInLayout";
+import { type RouteHandle, SignedInLayout } from "./SignedInLayout";
 import { ConnectionsPage } from "./connections/ConnectionsPage";
 import { DashboardsPage } from "./dashboards/DashboardsPage";
 import { NotFoundPage } from "./pages/NotFoundPage";

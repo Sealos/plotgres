@@ -1,8 +1,8 @@
 import type { ApiClient } from "../api/client";
 import type { Folder, VisitorEvent } from "../api/types";
 import { useResource } from "../api/useResource";
-import { isWithin, topFolder } from "../app/folders";
-import type { ItemReference } from "../app/moving";
+import { isWithin, topFolder } from "./folders";
+import type { ItemReference } from "./moving";
 
 const namesOf = (events: readonly VisitorEvent[]) => [...new Map(events.map(({ id, name }) => [id, name])).values()].join(", ");
 

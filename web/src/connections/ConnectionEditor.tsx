@@ -12,9 +12,9 @@ import {
   newConnection,
   toConnectionInput,
   toConnectionValues,
-} from "../screens/connection";
-import { ConnectionForm } from "../screens/ConnectionForm";
-import type { HostKey } from "../screens/TunnelFields";
+} from "./connection";
+import { ConnectionForm } from "./ConnectionForm";
+import type { HostKey } from "./TunnelFields";
 import { inDemo } from "../demo";
 import { useSession } from "../session/session";
 import { type SqlHelpAnswer, sqlHelpPath } from "../sqlhelp/types";

@@ -7,12 +7,12 @@ import { useResource } from "../api/useResource";
 import { useLatest } from "../app/late";
 import { accessNames, cappedBy, levelsFor } from "../connections/access";
 import { type PeopleGroup, peopleGroupsPath } from "../groups/groups";
-import type { Role } from "../shell/navigation";
+import { type Role, roleOptions } from "../shell/navigation";
 import { useSession } from "../session/session";
 import { useSignInMethods } from "../session/useSignInMethods";
 import { Button, Checkbox, Dialog, Form, type FormErrors, FormFields, requireFields, Select, textOf, TextField, useToast } from "../ui";
 import type { NewPasswordLink } from "./PasswordLinkDialog";
-import { roleOptions, userErrorFields } from "./users";
+import { userErrorFields } from "./users";
 import styles from "./users.module.css";
 
 interface AddUserDialogProps {

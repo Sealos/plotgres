@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { describeError, toApiError } from "../api/failures";
 import type { Named } from "../api/types";
 import { type Resource, useResource } from "../api/useResource";
-import { type Act, useItemActions } from "../app/ItemActions";
+import { type Act, useItemActions } from "./ItemActions";
 import { type Chosen, countOf, nameOf } from "../app/moving";
 import { type PrivateChoice, useRestore } from "../app/restoring";
 import { ResourceView } from "../app/ResourceView";

@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 
 import { describeError } from "../api/failures";
 import type { IdentitySetup } from "../api/types";
-import { CopyField } from "../sharing/CopyField";
+import { CopyField } from "../app/CopyField";
 import { Button, Checkbox } from "../ui";
 import type { ConnectionValues } from "./connection";
 import styles from "./ConnectionForm.module.css";

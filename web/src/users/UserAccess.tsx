@@ -10,7 +10,7 @@ import { LevelField } from "../connections/LevelField";
 import { useGrantChange } from "../connections/useGrantChange";
 import type { Role } from "../shell/navigation";
 import { Badge, EmptyState, type ListColumn, ListTable } from "../ui";
-import { deciding, describeGroup, useProviderName } from "./groups";
+import { deciding, describeGroup, useProviderName } from "../groups/ofUser";
 import { UserGroups } from "./UserGroups";
 import styles from "./users.module.css";
 

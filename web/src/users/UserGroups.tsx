@@ -6,7 +6,7 @@ import { useResource } from "../api/useResource";
 import { useRowChange } from "../app/useRowChange";
 import { pageOf, type PeopleGroup, peopleGroupsPath } from "../groups/groups";
 import { Button, ListTable, Select } from "../ui";
-import { useProviderName } from "./groups";
+import { useProviderName } from "../groups/ofUser";
 import styles from "./users.module.css";
 
 /** The groups that a user is in, of both kinds, and a way into those that are made here. */

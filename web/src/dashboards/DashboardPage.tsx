@@ -7,7 +7,7 @@ import { ArchiveNote } from "../app/ArchiveNote";
 import { DeleteDialog } from "../app/DeleteDialog";
 import { Dependents } from "../app/Dependents";
 import { useUndoDelete } from "../app/restoring";
-import { FilingItems, useItemActions } from "../app/ItemActions";
+import { FilingItems, useItemActions } from "../library/ItemActions";
 import { usePageNavigate } from "../app/late";
 import { useLibrary } from "../app/library";
 import { LinkButton } from "../app/LinkButton";

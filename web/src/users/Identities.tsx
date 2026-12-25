@@ -9,7 +9,7 @@ import { ResourceView } from "../app/ResourceView";
 import { TimeAgo } from "../app/TimeAgo";
 import { useSession } from "../session/session";
 import { Button, ConfirmDialog, ListTable, useToast } from "../ui";
-import { describeProblem } from "./groups";
+import { describeProblem } from "../groups/ofUser";
 import styles from "./users.module.css";
 
 interface IdentitiesProps {

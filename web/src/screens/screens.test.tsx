@@ -1,9 +1,9 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { type ConnectionTest, type ConnectionValues, describeWarning, newConnection, toConnectionInput, type WarningCode, withoutTunnel } from "./connection";
+import { type ConnectionTest, type ConnectionValues, describeWarning, newConnection, toConnectionInput, type WarningCode, withoutTunnel } from "../connections/connection";
 import { ToastProvider } from "../ui";
-import { ConnectionForm } from "./ConnectionForm";
+import { ConnectionForm } from "../connections/ConnectionForm";
 import { SetupScreen } from "./SetupScreen";
 import { passwordOnly, SignInScreen } from "./SignInScreen";
 

@@ -8,7 +8,7 @@ import {
   type ConnectionValues,
   type ConnectionWarning,
   toConnectionInput,
-} from "../screens/connection";
+} from "./connection";
 import { useSession } from "../session/session";
 
 /** Tests settings, those of a saved connection if there is an id. `initial` is what is stored. Only the last test counts. */

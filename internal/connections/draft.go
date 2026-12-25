@@ -32,7 +32,7 @@ type Draft struct {
 func (d Draft) input() input {
 	in := input{Name: d.Name, settings: settings{
 		Host: d.Host, Port: d.Port, Database: d.Database, Username: d.Username, TLSMode: d.TLSMode,
-		// As in the form of the web app, see web/src/screens/connection.ts.
+		// As in the form of the web app, see web/src/connections/connection.ts.
 		MaxConnections: 5, StatementTimeoutSeconds: 60, RowLimit: 10_000, ByteLimitMegabytes: 50, TimeZone: cmp.Or(d.TimeZone, "UTC"), DefaultAccess: access.None,
 	}}
 	if d.FirstWeekday != "" {
