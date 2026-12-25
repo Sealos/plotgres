@@ -1,4 +1,4 @@
-import { createContext, type RefObject, use, useLayoutEffect, useRef, useState } from "react";
+import { createContext, type CSSProperties, type RefObject, use, useLayoutEffect, useRef, useState } from "react";
 
 /**
  * Set where a card is drawn a second time, for a sheet of paper or for a picture. Nobody can press, point or scroll there. So
@@ -30,21 +30,36 @@ export function usePaperWidth(element: RefObject<HTMLElement | null>): number | 
   return width;
 }
 
+/** Variables for a size of letters, and for the same part of the paper: 703 pixels are the width of the sheet that was measured. */
+export const paperSize = (pixels: number) => ({ "--size": `${pixels.toFixed(1)}px`, "--of-paper": `${((pixels / 703) * 97).toFixed(2)}vw` }) as CSSProperties;
+
 /** More columns than this never fit on a sheet, so they are not even measured. */
 export const mostPaperColumns = 24;
+
+/** In percent: the width of a table in its frame, and that of each column in the table. */
+export interface ColumnShares {
+  table: number;
+  columns: readonly number[];
+}
+
+/** The style of a table whose columns have shares. */
+export const fixedTable = (shares: ColumnShares | undefined): CSSProperties | undefined =>
+  shares && (shares.columns.length === 0 ? undefined : { tableLayout: "fixed", minWidth: 0, width: `${shares.table.toFixed(3)}%` });
 
 /**
  * Finds out how many columns of a table fit into its frame. The headings of those that can go have `data-fits`, in their
  * order. Without a frame that has a width, all of them do. `isCut` is whether what has to stay is still too wide.
+ * `shares` are the widths that were measured, in percent, for FixedColumns: otherwise the browser divides the table anew when it
+ * prints, and a number that had room breaks into two lines.
  */
 export function useFittingColumns(count: number) {
   const isPaper = use(PaperContext) !== undefined;
   const frame = useRef<HTMLDivElement>(null);
-  const [{ shown, isCut }, setFitting] = useState({ shown: Math.min(count, mostPaperColumns), isCut: false });
+  const [{ shown, isCut, shares }, setFitting] = useState<{ shown: number; isCut: boolean; shares?: ColumnShares }>({ shown: Math.min(count, mostPaperColumns), isCut: false });
   useLayoutEffect(() => {
     const element = frame.current;
     const table = element?.querySelector("table");
-    if (!isPaper || element == null || table == null) {
+    if (!isPaper || shares !== undefined || element == null || table == null) {
       return;
     }
     let over = table.offsetWidth - element.clientWidth;
@@ -56,11 +71,18 @@ export function useFittingColumns(count: number) {
       over -= heading.offsetWidth;
       fitting -= 1;
     }
-    if (fitting !== shown || over > 1 !== isCut) {
+    const width = table.getBoundingClientRect().width;
+    if (fitting !== shown) {
       setFitting({ shown: fitting, isCut: over > 1 });
+    } else if (width > 0) {
+      const cells = [...(table.querySelector("tbody tr")?.children ?? [])];
+      setFitting({
+        shown, isCut: over > 1,
+        shares: { table: Math.min((100 * width) / element.clientWidth, 100), columns: cells.map((cell) => (100 * cell.getBoundingClientRect().width) / width) },
+      });
     }
-  }, [isPaper, shown, isCut]);
-  return { frame, shown, isCut };
+  }, [isPaper, shown, shares]);
+  return { frame, shown, isCut, shares };
 }
 
 const count = (n: number) => n.toLocaleString("en");
@@ -72,6 +94,6 @@ export function missingFrom({ rows, allRows, more = false, columns, allColumns, 
   const parts = [ofRows, ofColumns].filter((part) => part !== "");
   return [
     ...(parts.length === 0 ? [] : [`Only ${parts.join(" and ")} are here.`]),
-    ...(isCut ? ["The right side is cut, because the table is wider than the paper."] : []),
+    ...(isCut ? ["The table is wider than the paper, so its right side can be missing."] : []),
   ].join(" ");
 }

@@ -2,9 +2,10 @@ import { memo, use, useMemo, useState } from "react";
 
 import type { Value } from "../results/resultSet";
 import { Button, cx } from "../ui";
+import { FixedColumns } from "./FixedColumns";
 import { nullLabel } from "./format";
 import type { PivotTable } from "./model";
-import { missingFrom, PaperContext, useFittingColumns } from "./paper";
+import { fixedTable, missingFrom, PaperContext, useFittingColumns } from "./paper";
 import { PartContext, pointBelow } from "./part";
 import styles from "./Pivot.module.css";
 import { mostShade } from "./shades";
@@ -20,7 +21,7 @@ export const Pivot = memo(function Pivot({ chart, label }: { chart: PivotTable; 
   const handler = use(PartContext);
   const paper = use(PaperContext);
   // Without groups, the values themselves are the columns.
-  const { frame, shown: fitting, isCut } = useFittingColumns(columnLabel === undefined ? allValues.length : columns.length);
+  const { frame, shown: fitting, isCut, shares } = useFittingColumns(columnLabel === undefined ? allValues.length : columns.length);
   const values = paper !== undefined && columnLabel === undefined ? allValues.slice(0, fitting) : allValues;
   const [onScreen, setShownRows] = useState(rowStep);
   const shownRows = paper?.rows ?? onScreen;
@@ -53,7 +54,8 @@ export const Pivot = memo(function Pivot({ chart, label }: { chart: PivotTable; 
 
   return (
     <div ref={frame} className={styles.frame} role="region" aria-label={`Table of ${label}`} tabIndex={0}>
-      <table className={styles.table}>
+      <table className={styles.table} style={fixedTable(shares)}>
+        <FixedColumns shares={shares} />
         <thead>
           {columnLabel !== undefined && (
             <tr>

@@ -27,7 +27,13 @@ export interface ChartEvents {
   ask: () => void;
   /** Whether some are still on their way. */
   loading?: boolean;
+  /** What could not be shown of them. */
+  notes?: readonly string[];
 }
+
+/** What paper and pictures say about events that they do not have. */
+export const missingEvents = ({ loading = false, notes = [] }: Partial<ChartEvents> = {}): readonly string[] =>
+  [...notes, ...(loading ? ["Some events were still loading, so they are missing here."] : [])];
 
 export const EventsContext = createContext<ChartEvents | undefined>(undefined);
 

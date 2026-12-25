@@ -114,6 +114,6 @@ export function useChartEvents(folderId: string, { hidden = false, loaded, repea
     });
   }, [api, folderId, isOn, loaded]);
 
-  const context = useMemo<ChartEvents | undefined>(() => (hidden ? undefined : { events: found.events, ask: askForEvents, loading: isOn && found.isComplete !== true }), [hidden, found, askForEvents, isOn]);
+  const context = useMemo<ChartEvents | undefined>(() => (hidden ? undefined : { events: found.events, ask: askForEvents, loading: isOn && found.isComplete !== true, notes: isOn ? found.notes : [] }), [hidden, found, askForEvents, isOn]);
   return { context, notes: isOn ? found.notes : [] };
 }

@@ -29,6 +29,8 @@ it("says that a result went on, and shows the rows in the order of the screen", 
   render(<QuestionSheet title="People" at={0} shown={memory} content={{ kind: "rows", result: { ...people, truncated: true }, spec: undefined, columns: [column("salary", { hidden: true })] }} />);
   expect(screen.getAllByRole("cell")[0]?.textContent).toBe("Person 9");
   expect(screen.getByText("Only the first 50 of more than 50 rows are here.")).toBeDefined();
+  // Or the first ones would seem to be the last ones of all people.
+  expect(screen.getByText("Only the first 50 rows of the query are sorted, and more exist.")).toBeDefined();
 });
 
 it("says what is missing in place of a card", () => {

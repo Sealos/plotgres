@@ -180,7 +180,7 @@ export function QuestionSheet({ content, shown, ...heading }: Omit<SheetProps, "
 function SheetHeading({ title, description = "", tab, filters = "", at, notes = [] }: Omit<SheetProps, "cards">) {
   return (
     <header className={styles.heading}>
-      <h1>{title}</h1>
+      {title !== "" && <h1>{title}</h1>}
       {tab !== undefined && <p className={styles.tab}>{tab}</p>}
       {description !== "" && <p>{description}</p>}
       {filters !== "" && <p className={styles.filters}>{filters}</p>}

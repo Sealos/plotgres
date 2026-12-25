@@ -126,3 +126,19 @@
 .part:hover {
   background: var(--color-hover);
 }
+
+/* On paper, nobody can ask for the rest of a name, and two names can begin alike. */
+[data-paper] .name {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+[data-paper] .figures dd {
+  font-size: var(--size);
+}
+
+@media print {
+  [data-paper] .figures dd {
+    font-size: min(var(--size), var(--of-paper));
+  }
+}

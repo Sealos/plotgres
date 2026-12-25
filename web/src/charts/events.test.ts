@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { resultFromColumns, type ResultColumn } from "../results/resultSet";
-import { canShowEvents, type ChartEvent, groupEvents, placeEvents } from "./events";
+import { missingEvents, canShowEvents, type ChartEvent, groupEvents, placeEvents } from "./events";
 import { prepareChart, type SeriesChart } from "./model";
 
 function chartOf(type: "line" | "bar", column: Omit<ResultColumn, "name">, days: readonly (string | null)[], timeZone = "Europe/Stockholm"): SeriesChart {
@@ -114,4 +114,9 @@ it("joins events that are close to each other, and names all of them", () => {
   const placed = placeEvents(chartOf("bar", { type: "date" }, ["2026-03-10", "2026-03-11", "2026-03-12"]), [on("2026-03-12"), on("2026-03-10"), on("2026-03-11")]);
   const groups = groupEvents(placed.map((each) => ({ left: each.at * 20, placed: each })), 24);
   expect(groups.map(({ left, events }) => [left, events.map(({ event }) => event.name)])).toEqual([[0, ["2026-03-10", "2026-03-11"]], [40, ["2026-03-12"]]]);
+});
+
+it("says on paper which events are missing", () => {
+  expect(missingEvents()).toEqual([]);
+  expect(missingEvents({ notes: ["Only the latest 2 events are shown."], loading: true })).toEqual(["Only the latest 2 events are shown.", "Some events were still loading, so they are missing here."]);
 });

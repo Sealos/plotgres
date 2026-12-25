@@ -1,6 +1,7 @@
 import { lazy, type ReactNode, Suspense, use, useEffect, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 
+import { missingEvents } from "../charts/events";
 import { rememberShown, ShownContext } from "../charts/shown";
 import { MapMemoryContext } from "../charts/mapMemory";
 import { PrintContext } from "../print/context";
@@ -256,6 +257,7 @@ export function QuestionWorkspace({
           title={title}
           description={noteOf("Rows", outdated) ?? ""}
           filters={given}
+          notes={isThere ? missingEvents(content.events) : []}
           at={stored === undefined ? (rows?.askedAt ?? Date.now()) : Date.parse(stored.at)}
           shown={memory}
           content={isThere ? { kind: "rows", ...content } : { kind: "note", text: "This question had no answer yet when it was printed." }}

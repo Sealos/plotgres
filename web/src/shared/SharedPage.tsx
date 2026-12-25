@@ -123,7 +123,9 @@ function Shared({ door, values, embedded, signed, onChange, onSites }: SharedPro
   useRepeat({ seconds: dashboard?.refresh_seconds ?? null, busy: loading, refresh: reload });
   useReportedHeight(content, embedded ? dashboard?.embed_origins : undefined);
   const title = dashboard === undefined ? "Dashboard" : dashboard.name === "" ? (dashboard.cards[0]?.title ?? "") : dashboard.name;
-  useEffect(() => { document.title = title; }, [title]);
+  /** Another site has a heading of its own, and may not want this name. It is not on the screen there, so it is not on paper either. */
+  const shownTitle = embedded && dashboard?.name !== "" ? "" : title;
+  useEffect(() => { document.title = shownTitle === "" ? "Dashboard" : shownTitle; }, [shownTitle]);
 
   return (
     <div ref={content} className={styles.page} data-embedded={embedded || undefined}>
@@ -133,7 +135,7 @@ function Shared({ door, values, embedded, signed, onChange, onSites }: SharedPro
             <h1>{title}</h1>
             {dashboard.description !== "" && <p>{dashboard.description}</p>}
           </header>
-          <Cards door={door} title={title} dashboard={dashboard} values={values} onChange={onChange} onOutdated={reloadOutdated} />
+          <Cards door={door} title={shownTitle} embedded={embedded} dashboard={dashboard} values={values} onChange={onChange} onOutdated={reloadOutdated} />
         </main>
       ) : error !== undefined ? (
         <main>
@@ -153,8 +155,10 @@ const gridStyle = { "--columns": gridColumns, "--row": `${String(rowHeight)}px`,
 const toDeclaration = ({ name, label, type, required, choices, ...rest }: SharedFilter): ParameterDeclaration =>
   ({ name, label, type, required, ...toSeveral(rest), ...(choices === undefined ? {} : { choices }) });
 
-function Cards({ door, title, dashboard, values, onChange, onOutdated }: Pick<SharedProps, "door" | "values" | "onChange"> & {
+function Cards({ door, title, embedded, dashboard, values, onChange, onOutdated }: Pick<SharedProps, "door" | "values" | "onChange"> & {
+  /** Empty if the page does not show the name. */
   title: string;
+  embedded: boolean;
   dashboard: SharedDashboard;
   onOutdated: () => void;
 }) {
@@ -182,8 +186,7 @@ function Cards({ door, title, dashboard, values, onChange, onOutdated }: Pick<Sh
       <MapBackgroundContext value={loadBackground}>
         <DashboardSheet
           title={title}
-          // Both are hidden where another site has a heading of its own, and still say what the paper is about.
-          description={dashboard.description}
+          description={embedded || dashboard.name === "" ? "" : dashboard.description}
           tab={tabs.find(({ key }) => key === tab)?.name}
           filters={[summaryOf(filters, known), summaryOf(fixed, {})].filter((part) => part !== "").join(" · ")}
           cards={onTab.map((card) => toPaper(card, states.get(card.key), dashboard.name === "" ? "" : card.title, shown(card.key)))}

@@ -391,7 +391,7 @@ Choose **Print or save as PDF** in the menu of a dashboard or of a question, or 
 - **Tables** have as many columns as fit, and up to 32 rows on a dashboard. Beside another card they have fewer. On the page of a question they have up to 500 rows, on several pages. A line says what is missing. For all of it, [export the rows](#export-as-csv).
 - **It waits until every card has its answer.** If that takes too long, print without them. A card without an answer has a note in its place.
 
-The sheet is made for A4 or Letter, upright. On other paper everything gets larger or smaller, but nothing is lost. The menu of the browser itself prints the same, but cannot wait: cards that are still loading have a note. While you edit a dashboard, or look at the SQL or the plan of a question, the browser prints the page as it is.
+The sheet is made for A4 or Letter, upright. On other paper everything gets larger or smaller. If it is very narrow, words and numbers in tables go on in the next line, but nothing is lost. The menu of the browser itself prints the same, but cannot wait: cards that are still loading have a note. While you edit a dashboard, or look at the SQL or the plan of a question, the browser prints the page as it is.
 
 To put a single chart into a presentation, [save it as a picture](#save-a-chart-as-a-picture).
 

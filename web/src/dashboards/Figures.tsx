@@ -1,7 +1,7 @@
 import { type CSSProperties, use, useLayoutEffect, useRef, useState } from "react";
 
 import { nullLabel } from "../charts/format";
-import { usePaperWidth } from "../charts/paper";
+import { paperSize, usePaperWidth } from "../charts/paper";
 import { PartContext, pointBelow } from "../charts/part";
 import { CellLink } from "../results/links";
 import { colorOf, type View, writerFor } from "../results/looks";
@@ -38,7 +38,7 @@ export function Figures({ result }: { result: View }) {
       ref={element}
       className={styles.figures}
       data-figures
-      style={{ "--fitting": onPaper === undefined ? `${fitting.toFixed(1)}cqi` : `${(((onPaper / figures.length - 8) * fitting) / 100).toFixed(1)}px` } as CSSProperties}
+      style={onPaper === undefined ? { "--fitting": `${fitting.toFixed(1)}cqi` } as CSSProperties : paperSize(Math.max(Math.min(((onPaper / figures.length - 8) * fitting) / 100, 30), 9))}
     >
       {figures.map(({ name, text, color, address }, column) => (
         <div key={column}>

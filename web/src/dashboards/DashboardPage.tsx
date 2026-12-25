@@ -13,7 +13,7 @@ import { useLibrary } from "../app/library";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { useRetry } from "../app/useRetry";
-import { EventsContext } from "../charts/events";
+import { EventsContext, missingEvents } from "../charts/events";
 import { rememberShown } from "../charts/shown";
 import type { FilterChange } from "../deeper/CardClicks";
 import { useChartEvents } from "../events/useChartEvents";
@@ -292,7 +292,7 @@ function OpenDashboard({
           description={dashboard.description}
           tab={tabs.find(({ key }) => key === tab)?.name}
           filters={summaryOf(fields, values)}
-          notes={eventNotes}
+          notes={missingEvents(chartEvents)}
           cards={paperCards(onTab, shownRuns, shown, onLeaveScreen === undefined ? undefined : good.failed)}
         />
       </EventsContext>

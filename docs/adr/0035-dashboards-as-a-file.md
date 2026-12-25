@@ -47,7 +47,7 @@ So it needs:
 
 - **Charts are SVG on paper.** ECharts can draw both. An SVG stays sharp, its texts can be found and copied, and it gets larger or smaller with the paper: nobody knows before the dialog whether somebody chooses A4, Letter or landscape. This adds 8 KB, compressed, to the part with the charts, which loads when it is needed.
 - **Maps are an SVG of our own**, without Leaflet, whose parts have fixed sizes.
-- **Tables are plain tables.** They are drawn with all columns, measured, and drawn again with those that fit.
+- **Tables are plain tables.** They are drawn with all columns, measured, and drawn again with those that fit. They are measured for A4, before anybody knows the paper. On smaller paper their letters get smaller with its width, and then text breaks into lines. A table never hides what is too wide. WebKit does not tell a style how wide the paper is, so there only the second one happens.
 - **Cards keep their places if they can be read there.** A sheet is about half as wide as a screen. Otherwise they go below each other, because a table with all of its columns is worth more than its place.
 - **The dialog opens when everything is drawn.** Ctrl+P does the same as the menu item. The menu of the browser does not let a page wait, so everything on paper is drawn at once, without waiting for a frame. What is still loading has a note.
 - **A picture is drawn on a canvas** from the same elements, by about 150 lines of our own. A library that copies the page into an SVG (way E) would need changes to the content security policy, and does not work in every browser.

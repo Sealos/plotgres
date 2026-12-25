@@ -42,7 +42,7 @@ Many people can look at the same time, so their queries have [small limits](#lim
 
 ### What visitors can print
 
-Visitors can print the page or save it as a PDF, and save a chart as a picture. They get what they see on the page and nothing more: no hidden columns, no names of questions or connections, and only the events that you chose.
+Visitors can print the page or save it as a PDF, and save a chart as a picture. They get what they see on the page and nothing more: no hidden columns, no names of questions or connections, and only the events that you chose. Inside of another site, the paper has no name and no description of the dashboard, as the frame shows none.
 
 The browser can write the address of the page at the edge of the paper, and the address of a public link opens the dashboard. So the link is not in the address while **Print or save as PDF** or Ctrl+P prints. If a visitor uses the menu of the browser, this can come too late. Then turn off **Headers and footers** in the dialog.
 

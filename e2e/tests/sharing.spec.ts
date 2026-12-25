@@ -657,7 +657,9 @@ test("visitors print what they see and nothing more, also inside of another site
   expect(await timesPrinted(page)).toBe(0);
   const sheet = await inFrame(page, () => document.querySelector("[data-sheet-of-paper]")?.textContent ?? "");
   expect(sheet).toContain("Person 32");
-  expect(sheet).toContain(dashboard.name);
+  // The site has a heading of its own, and the frame does not show this name either.
+  expect(sheet).not.toContain(dashboard.name);
+  expect(await inFrame(page, () => document.title)).toBe("Dashboard");
   expect(sheet).not.toMatch(/salary|1111|Private|Nobody outside/);
   await site.close();
 });

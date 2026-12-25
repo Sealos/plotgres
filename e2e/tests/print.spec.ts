@@ -142,11 +142,59 @@ test.describe("as a viewer", () => {
     }
   });
 
+  test("nothing is beyond the right side of narrow paper", async ({ page, library }) => {
+    const connection = await library.connection();
+    // Both fill the width of A4 to the last column.
+    const wide = await library.question(connection, `select ${Array.from({ length: 12 }, (_, index) => `${String(index + 1)} * 111111 as amount_${String(index + 1)}`).join(", ")}, 'x' as last from generate_series(1, 5)`, { name: "Wide" });
+    const [sql, options] = kinds.pivot;
+    const pivot = await library.question(connection, sql, { name: "Quarters", ...options });
+    // Its headings are wider than its numbers, and break into two lines.
+    const byMonth = await library.question(connection, "select 'Region ' || r as region, to_char('2025-01-01'::date + q * interval '1 month', 'Mon YYYY') as month, r * 900 + q * 37 as amount from generate_series(1, 5) as r, generate_series(0, 19) as q order by q, r", { name: "Months", visualization: { type: "pivot", x_column: "region", group_column: "month", combine: "sum", series: [{ column: "amount", label: "" }] } });
+    const figures = await library.question(connection, "select 123456789 as average_revenue_of_a_customer_in_italy, 987654321 as average_revenue_of_a_customer_in_sweden, 555555555 as average_revenue_of_a_customer_in_portugal", { name: "Averages" });
+    const number = await library.question(connection, "select 1234567890 as revenue", { name: "Revenue", visualization: { type: "kpi", series: [{ column: "revenue", label: "" }] } });
+    const dashboard = await library.dashboard([{ question: wide, width: 12 }, { question: pivot, y: 4, width: 12 }, { question: byMonth, y: 12, width: 12 }, { question: figures, y: 8, width: 9 }, { question: number, x: 9, y: 8, width: 3 }], { name: unique("Narrow") });
+    await watchPrinting(page);
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await expect(page.getByRole("rowheader", { name: "Region 5" })).toHaveCount(2);
+    await choosePrint(page);
+    await expect.poll(() => timesPrinted(page)).toBe(1);
+    await page.emulateMedia({ media: "print" });
+    // The inside of A4 and of A5 with the usual margins, of A4 with margins of 6 cm, and of a small receipt.
+    for (const width of [704, 471, 340, 260]) {
+      await page.setViewportSize({ width, height: 900 });
+      const found = await page.evaluate(() => {
+        const sheet = document.querySelector("[data-sheet-of-paper]");
+        const right = sheet?.getBoundingClientRect().right ?? 0;
+        const cells = [...(sheet?.querySelectorAll("td, th, dt, dd, h2, p") ?? [])];
+        return {
+          count: cells.length,
+          /** Numbers of tables that go on in a second line. */
+          broken: [...(sheet?.querySelectorAll("td") ?? [])].filter((cell) => {
+            const range = document.createRange();
+            range.selectNodeContents(cell);
+            return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size > 1;
+          }).length,
+          hidden: cells.filter((cell) => cell.getBoundingClientRect().right > right + 1 || cell.scrollWidth > cell.clientWidth + 1).map((cell) => cell.textContent),
+        };
+      });
+      if (width >= 471) {
+        expect(found.broken, `on ${String(width)} pixels`).toBe(0);
+      }
+      expect(found.count).toBeGreaterThan(60);
+      expect(found.hidden, `on ${String(width)} pixels`).toEqual([]);
+    }
+    await page.emulateMedia({ media: null });
+    const narrow = allText(await savedPdf(page, { margin: { top: "12mm", bottom: "12mm", left: "60mm", right: "60mm" } }));
+    for (const part of ["amount_1", "average_revenue_of_a_customer_in_portugal", "1,234,567,890", "Region 5"]) {
+      expect(narrow, part).toContain(squeezed(part));
+    }
+  });
+
   test("it waits for every answer, and says which card has none", async ({ page, library }) => {
     const connection = await library.connection();
     const filtered = { parameters: [{ name: "city", label: "", type: "text", default_value: null, required: false }] };
     const mappings = [{ parameter: "city", filter: "city" }];
-    const slow = await library.question(connection, "select 'late ' || coalesce({{city}}, 'everywhere') as answer from pg_sleep(case when {{city}} = 'Lucca' then 30 else 4 end)", { name: "Slow", ...filtered });
+    const slow = await library.question(connection, "select 'late ' || coalesce({{city}}, 'everywhere') as answer", { name: "Slow", ...filtered });
     const broken = await library.question(connection, "select 1 / 0 as nothing", { name: "Broken" });
     const other = await library.question(connection, "select 'never asked for' as answer", { name: "Elsewhere" });
     const dashboard = await library.dashboard([
@@ -154,6 +202,13 @@ test.describe("as a viewer", () => {
       { question: broken, tab: "Today", x: 6, width: 6 },
       { question: other, tab: "Later" },
     ], { name: unique("Waiting"), tabs: [{ name: "Today" }, { name: "Later" }], filters: [{ name: "city", label: "City", type: "text", default_value: null }] });
+    /** Each answer of the slow card waits here until the test has seen what the page says meanwhile. */
+    let release = () => { /* Nothing waits yet. */ };
+    let held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route(`**/cards/${dashboard.cards[0]?.id ?? ""}/run`, async (route) => {
+      await held;
+      await route.continue();
+    });
     await watchPrinting(page);
     await page.goto(`/dashboards/${dashboard.id}?city=Bari`);
     await expect(page.getByRole("region", { name: "Broken" }).getByText("The query failed", { exact: true })).toBeVisible();
@@ -165,7 +220,9 @@ test.describe("as a viewer", () => {
     expect(await timesPrinted(page)).toBe(0);
 
     await page.keyboard.press("ControlOrMeta+p");
-    await expect.poll(() => timesPrinted(page), { timeout: 15_000 }).toBe(1);
+    await expect(waiting).toBeVisible();
+    release();
+    await expect.poll(() => timesPrinted(page)).toBe(1);
     const text = allText(await savedPdf(page));
     for (const part of [dashboard.name, "Today", "City: Bari", "late Bari", "This card has no answer.", "failed because of a value"]) {
       expect(text, part).toContain(squeezed(part));
@@ -173,6 +230,7 @@ test.describe("as a viewer", () => {
     expect(text).not.toContain(squeezed("never asked for"));
 
     // Whoever cannot wait gets a note in place of the numbers, and never those of other values.
+    held = new Promise<void>((resolve) => { release = resolve; });
     await page.getByRole("textbox", { name: "City" }).fill("Lucca");
     await page.keyboard.press("Enter");
     await choosePrint(page);
@@ -182,6 +240,7 @@ test.describe("as a viewer", () => {
     expect(early).toContain("City:Lucca");
     expect(early).toContain(squeezed("This card had no answer yet when it was printed."));
     expect(early).not.toContain("lateBari");
+    release();
   });
 
   test("a question prints its table over several pages, and its chart", async ({ page, library }) => {

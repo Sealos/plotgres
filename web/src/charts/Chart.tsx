@@ -7,7 +7,7 @@ import { isDotted, isMixed, withGoals } from "./axes";
 import { areLying, Bars } from "./Bars";
 import styles from "./Chart.module.css";
 import type { ColorSlot } from "./colors";
-import { canShowEvents, type ChartEvent, EventsContext } from "./events";
+import { canShowEvents, type ChartEvent, EventsContext, missingEvents } from "./events";
 import { kindOf } from "./kinds";
 import { MapMemoryContext } from "./mapMemory";
 import { Kpi } from "./Kpi";
@@ -169,6 +169,8 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
   const notes = asTable || prepared.state !== "ready" ? [] : [
     ...prepared.notes,
     ...(drawing === undefined || averagedNote(drawing, hidden, averaged) === "" ? [] : [averagedNote(drawing, hidden, averaged)]),
+    // The page says it above its charts, but nothing is above a picture.
+    ...(paper?.kind === "picture" && showsEvents ? missingEvents(pageEvents) : []),
     // The latest value says it already.
     ...(drawing === undefined || latest?.before !== undefined || goingOnNote(drawing) === "" ? [] : [goingOnNote(drawing)]),
     ...(drawing === undefined ? [] : outsideNotes(drawing, hidden)),
