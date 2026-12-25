@@ -68,6 +68,12 @@ async function writeAndRun(page: Page, sql: string) {
   await page.getByRole("button", { name: "Run", exact: true }).click();
 }
 
+/** Not at once: PGlite is only made again if it already works on the query, and a press right after the start can be sooner. */
+async function cancelWhatRuns(page: Page) {
+  await expect(page.getByText(/^running for [1-9]/)).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+}
+
 async function save(page: Page, name: string) {
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("textbox", { name: "Name" }).fill(name);
@@ -208,7 +214,7 @@ test("the database is protected, shows its plans, and survives a query that is s
   await expect(page.getByText("cannot execute DELETE in a read-only transaction")).toBeVisible();
 
   await writeAndRun(page, "select count(*) from generate_series(1, 5000000000)");
-  await page.getByRole("button", { name: "Cancel" }).click();
+  await cancelWhatRuns(page);
   await expect(page.getByText(/^Cancelled after/)).toBeVisible();
   // PGlite starts again, with the same shop.
   await writeAndRun(page, "select count(*) as products from products");
@@ -643,7 +649,7 @@ test("the two databases neither wait for each other nor hide what goes wrong", a
 
   // Stopping a query makes both again.
   await writeAndRun(page, "select count(*) from support.tickets, generate_series(1, 5000000000)");
-  await page.getByRole("button", { name: "Cancel" }).click();
+  await cancelWhatRuns(page);
   await expect(page.getByText(/^Cancelled after/)).toBeVisible();
   expect((await query(shop, joined)).rows).toEqual(answers[0]?.rows);
   expect((await query(support, "select count(order_id) from tickets")).rows).toEqual(answers[0]?.rows);
@@ -797,7 +803,7 @@ test.describe("after an update of the website", () => {
     await expect(page.getByText(/^1 row in/)).toBeVisible();
     await update();
     await writeAndRun(page, "select count(*) from generate_series(1, 5000000000)");
-    await page.getByRole("button", { name: "Cancel" }).click();
+    await cancelWhatRuns(page);
     await expect.poll(() => isOld(page).catch(() => true)).toBe(false);
     await expect(note(page)).toBeVisible();
     await writeAndRun(page, "select count(*) as products from products");
