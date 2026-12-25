@@ -53,13 +53,15 @@ type texture struct {
 	number      int
 }
 
-func textured(number int) image.Image {
-	number = slot(number)
-	if number <= 1 {
-		return colorOf(number)
+func textured(number int) image.Image { return patterned(palette[slot(number)], slot(number)) }
+
+// patterned is a colour with the pattern of a place in the palette. The first two have none.
+func patterned(hex uint32, pattern int) image.Image {
+	if pattern <= 1 {
+		return solid(hex)
 	}
-	dark := rgb(palette[number])
-	return &texture{dark, mixed(dark, 0.45), number}
+	dark := rgb(hex)
+	return &texture{dark, mixed(dark, 0.45), pattern}
 }
 
 func (*texture) ColorModel() color.Model { return color.RGBAModel }

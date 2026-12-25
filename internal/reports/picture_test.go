@@ -105,6 +105,7 @@ func TestPicturesShowWhatTheWebAppShows(t *testing.T) {
 				Value       float64
 				Color       int
 			}
+			moreKinds
 		}
 	}
 	if err := json.Unmarshal(content, &cases); err != nil {
@@ -135,6 +136,10 @@ func TestPicturesShowWhatTheWebAppShows(t *testing.T) {
 				t.Fatalf("picture: %v, %v", picture != nil, err)
 			}
 			if c.Drawn == nil {
+				return
+			}
+			if c.Drawn.Notes != nil {
+				c.Drawn.check(t, table)
 				return
 			}
 			if c.Drawn.Slices != nil {
@@ -262,7 +267,7 @@ func TestWhatHasNoPicture(t *testing.T) {
 	}{
 		"a table":                    {questions.Visualization{Type: questions.Table}, two, many[:3], whole, nil},
 		"dots":                       {drawn(questions.Scatter, "day", "orders"), two, many[:3], whole, nil},
-		"a kind of another version":  {drawn("funnel", "day", "orders"), two, many[:3], whole, nil},
+		"a kind of another version":  {drawn("treemap", "day", "orders"), two, many[:3], whole, nil},
 		"nothing":                    {drawn(questions.Line, "day", "orders"), two, nil, whole, nil},
 		"rows that are missing":      {drawn(questions.Line, "day", "orders"), two, many[:3], query.Summary{Truncation: query.TruncatedRows}, nil},
 		"too many rows":              {drawn(questions.Line, "day", "orders"), two, many, whole, nil},
@@ -384,8 +389,8 @@ func TestMarksOfTime(t *testing.T) {
 // With PICTURES_DIR, this saves an email with a chart of every kind, to look at it.
 func TestAnEmailWithEveryKindOfPicture(t *testing.T) {
 	message := delivery.Message{Title: "Monday numbers", Heading: "Shop", Paragraphs: []string{"Data from 25 December 2026 at 08:00 (UTC)."}, Link: &delivery.Link{Label: "Open the dashboard", URL: "https://plotgres.example.org/dashboards/1"}}
-	add := func(title string, v questions.Visualization, rows [][]*string) {
-		table := chartTable(t, v, months, rows)
+	addOf := func(title string, v questions.Visualization, columns []query.Column, rows [][]*string) {
+		table := chartTable(t, v, columns, rows)
 		table.most = 6
 		table.run.Now = timeline.At(time.Date(2026, 12, 25, 8, 0, 0, 0, time.UTC))
 		summary := query.Summary{Rows: int64(len(rows))}
@@ -396,6 +401,7 @@ func TestAnEmailWithEveryKindOfPicture(t *testing.T) {
 		}
 		message.Sections = append(message.Sections, section)
 	}
+	add := func(title string, v questions.Visualization, rows [][]*string) { addOf(title, v, months, rows) }
 	first := func() (rows [][]*string) {
 		for i, row := range monthRows() {
 			if i%3 == 0 {
@@ -414,8 +420,23 @@ func TestAnEmailWithEveryKindOfPicture(t *testing.T) {
 	add("Orders and target", bars, monthRows())
 	add("Orders by city", drawn(questions.Bar, "city", "orders"), monthRows()[:3])
 	add("Share of each city", drawn(questions.Pie, "city", "orders"), monthRows()[:3])
+	low, high, goal := 0.0, 100.0, 80.0
+	gauge := questions.Visualization{Type: questions.Gauge, YMin: &low, YMax: &high, NumberSuffix: " %", Series: []questions.Series{{Column: "n", Label: "Happy customers"}}, Goals: []questions.Goal{{Label: "Target", Value: &goal}},
+		Ranges: []questions.Range{{From: 0, Label: "Too low", Color: "red"}, {From: 50, Label: "Fair", Color: "orange"}, {From: 75, Label: "Good", Color: "green"}}}
+	names := []query.Column{{Name: "place", Type: "text"}, {Name: "n", Type: "integer"}}
+	addOf("Happy customers", gauge, names, textRows([]string{"x", "72"}))
+	addOf("From a visit to an order", drawn(questions.Funnel, "place", "n"), names, textRows([]string{"Visited", "12000"}, []string{"Put something into the basket", "4100"}, []string{"Paid", "1900"}, []string{"Ordered again", "640"}))
+	var cities [][]string
+	for i, city := range []string{"Rome", "Bern", "Paris", "Vienna", "Oslo"} {
+		cities = append(cities, boxOf(city, i*i*3))
+	}
+	addOf("Order values by city", boxplot(), boxed, textRows(cities...))
+	regions := drawn(questions.Regions, "place", "n")
+	regions.Combine = "sum"
+	addOf("Orders by country in Europe", regions, names, textRows([]string{"DE", "930"}, []string{"France", "610"}, []string{"Italien", "420"}, []string{"ES", "300"}, []string{"Atlantis", "7"}, []string{"PL", "180"}, []string{"SE", "150"}, []string{"MT", "12"}, []string{"CH", "210"}, []string{"AT", "190"}, []string{"NL", "260"}, []string{"PT", "95"}, []string{"NO", "80"}))
+	addOf("Orders by country", regions, names, textRows([]string{"US", "2930"}, []string{"Brazil", "610"}, []string{"AU", "420"}, []string{"ZA", "300"}, []string{"IN", "1807"}, []string{"CN", "2150"}, []string{"SG", "120"}, []string{"CA", "210"}, []string{"GB", "890"}, []string{"FR", "860"}, []string{"NG", "95"}, []string{"RU", "80"}, []string{"EG", "50"}))
 	page, text := email.HTML(message), email.Text(message)
-	if strings.Count(page, "<img ") != 6 || strings.Contains(text, "png") || !strings.Contains(text, "From 14 (Jan 2026)") {
+	if strings.Count(page, "<img ") != 11 || strings.Contains(text, "png") || !strings.Contains(text, "From 14 (Jan 2026)") {
 		t.Error("the pictures are not where they belong")
 	}
 	if directory := os.Getenv("PICTURES_DIR"); directory != "" {

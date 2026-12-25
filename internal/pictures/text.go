@@ -27,13 +27,20 @@ var typeface = sync.OnceValues(func() (*sfnt.Font, error) { return sfnt.Parse(go
 
 // pen knows the letters of the font.
 type pen struct {
-	font   *sfnt.Font
+	font *sfnt.Font
+	// em is the size of the letters, in pixels of the picture.
+	em     fixed.Int26_6
 	buffer sfnt.Buffer
 }
 
 func newPen() (*pen, error) {
 	f, err := typeface()
-	return &pen{font: f}, err
+	return &pen{font: f, em: letters * scale * 64}, err
+}
+
+// sized is the same pen with letters of another size.
+func (p *pen) sized(size float64) *pen {
+	return &pen{font: p.font, em: fixed.Int26_6(size * scale * 64)}
 }
 
 // plain is a text as it is drawn: with letters and their accents in one, if there is such a letter, and with ordinary spaces.
@@ -68,20 +75,18 @@ func (p *pen) knows(text string) bool {
 	return true
 }
 
-const perEm = fixed.Int26_6(letters * scale * 64)
-
 // each calls a function with every glyph and its place.
 func (p *pen) each(text string, use func(glyph sfnt.GlyphIndex, x float64)) (width float64) {
 	var before sfnt.GlyphIndex
 	for _, r := range plain(text) {
 		glyph := p.glyphOf(r)
 		if before != 0 {
-			if kern, err := p.font.Kern(&p.buffer, before, glyph, perEm, font.HintingNone); err == nil {
+			if kern, err := p.font.Kern(&p.buffer, before, glyph, p.em, font.HintingNone); err == nil {
 				width += float64(kern) / 64 / scale
 			}
 		}
 		use(glyph, width)
-		if advance, err := p.font.GlyphAdvance(&p.buffer, glyph, perEm, font.HintingNone); err == nil {
+		if advance, err := p.font.GlyphAdvance(&p.buffer, glyph, p.em, font.HintingNone); err == nil {
 			width += float64(advance) / 64 / scale
 		}
 		before = glyph
@@ -143,7 +148,7 @@ func (c *canvas) text(p *pen, ink image.Image, text string, at point, where alig
 	c.clip = box{0, 0, float64(bounds.Dx()) / scale, float64(bounds.Dy()) / scale}
 	defer func() { c.clip = clip }()
 	p.each(text, func(glyph sfnt.GlyphIndex, x float64) {
-		segments, err := p.font.LoadGlyph(&p.buffer, glyph, perEm, nil)
+		segments, err := p.font.LoadGlyph(&p.buffer, glyph, p.em, nil)
 		if err != nil {
 			c.err = err
 			return

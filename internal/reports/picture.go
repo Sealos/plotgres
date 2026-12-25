@@ -35,7 +35,7 @@ const (
 // draw adds a picture to the section of a chart, if there can be one. Without it, the section is as it is for channels that have no
 // pictures. So nothing that goes wrong here stops the report.
 func (c *collection) draw(section *delivery.Section, t *table, title, cardID string, summary query.Summary) {
-	if t.plan == nil || section.Table == nil {
+	if t.plan == nil || section.Table == nil && len(section.Figures) == 0 {
 		return
 	}
 	select { // One at a time, because each needs a few megabytes.
@@ -70,7 +70,7 @@ func safely(draw func() (*delivery.Picture, error)) (picture *delivery.Picture, 
 
 // picture draws the chart of a result. It returns nil if the web app would not draw it, or if rows are missing.
 func (t *table) picture(ctx context.Context, title string, summary query.Summary) (*delivery.Picture, error) {
-	if t.plan == nil || t.plan.rows() == 0 || summary.Truncation != query.Complete {
+	if t.plan == nil || t.plan.rows() == 0 || summary.Truncation != query.Complete && !t.plan.first {
 		return nil, nil //nolint:nilnil // There is nothing to draw, and nothing is wrong.
 	}
 	var (
@@ -79,14 +79,23 @@ func (t *table) picture(ctx context.Context, title string, summary query.Summary
 		notes []string
 		err   error
 	)
-	if t.question.Visualization.Type == questions.Pie {
+	switch t.question.Visualization.Type {
+	case questions.Funnel:
+		drawn, alt, notes, err = t.drawFunnel(ctx)
+	case questions.Gauge:
+		drawn, alt, notes, err = t.drawGauge(ctx)
+	case questions.Boxplot:
+		drawn, alt, notes, err = t.drawSpreads(ctx)
+	case questions.Regions:
+		drawn, alt, notes, err = t.drawRegions(ctx)
+	case questions.Pie:
 		parts, said, ok := t.plan.slices(t.columns)
 		if !ok {
 			return nil, nil //nolint:nilnil // As above.
 		}
 		notes = said
 		drawn, alt, err = t.drawPie(ctx, parts)
-	} else {
+	default:
 		m, ok := t.plan.chart(t.columns, t.run.Now)
 		if !ok {
 			return nil, nil //nolint:nilnil // As above.

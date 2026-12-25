@@ -25,23 +25,29 @@ const (
 	maxDrawn = 4 << 20
 	// maxName is the length of a value that is kept. A longer one could be taken for another that begins the same.
 	maxName = 2000
+	// maxOutliers is the same for the array with those of a box, which are up to 100 numbers.
+	maxOutliers = 8000
 	// drawnGroups is how many series a chart has at most, and slices a pie.
 	drawnGroups = colorSlots
 )
 
 // forms are the kinds of charts that can be a picture. The others stay as they are without one.
-var forms = map[questions.ChartType]pictures.Form{questions.Line: pictures.Line, questions.Area: pictures.Area, questions.Bar: pictures.Bar, questions.Pie: 0}
+var forms = map[questions.ChartType]pictures.Form{questions.Line: pictures.Line, questions.Area: pictures.Area, questions.Bar: pictures.Bar, questions.Pie: 0,
+	questions.Funnel: 0, questions.Gauge: 0, questions.Boxplot: 0, questions.Regions: 0}
 
 // plan is which columns a chart draws. It is nil if there is no picture.
 type plan struct {
 	v      questions.Visualization
-	x      int
+	x      int // or -1 for a kind that can do without one
 	group  int // or -1
 	series []plannedSeries
 	goals  []plannedGoal
 	// kept are the values of the columns that are drawn, by the position of the column. The others are nil.
 	kept [][]*string
 	size int
+	// first is whether only the first row is drawn, and count how many are kept.
+	first bool
+	count int
 	// digits are those of an average, once they were counted.
 	digits int
 }
@@ -65,11 +71,22 @@ type plannedGoal struct {
 func (t *table) planOf() *plan {
 	v := t.question.Visualization
 	kind := v.Type.Kind()
-	if _, known := forms[v.Type]; !known || len(v.Series) == 0 || hasCohorts(t.columns) && !v.FitsCohorts() {
+	if _, known := forms[v.Type]; !known || len(v.Series) == 0 && len(kind.Reads) == 0 || hasCohorts(t.columns) && !v.FitsCohorts() {
 		return nil
 	}
-	p := &plan{v: v, x: t.indexOf(v.XColumn), group: -1, kept: make([][]*string, len(t.columns))}
-	used := []int{p.x}
+	p := &plan{v: v, x: -1, group: -1, kept: make([][]*string, len(t.columns)), first: v.DrawnRows() == 1}
+	var used []int
+	if kind.Places && (v.XColumn != nil || !kind.Whole) {
+		p.x = t.indexOf(v.XColumn)
+		used = append(used, p.x)
+	}
+	for _, name := range kind.Reads {
+		column := t.indexOf(&name)
+		if column < 0 || name != builder.BoxOutliers && !timeline.IsNumeric(t.columns[column].Type) {
+			return nil
+		}
+		used = append(used, column)
+	}
 	most := kind.Series
 	if kind.Groups && v.GroupColumn != nil {
 		p.group, most = t.indexOf(v.GroupColumn), 1
@@ -91,7 +108,7 @@ func (t *table) planOf() *plan {
 		}
 	}
 	hasRight := slices.ContainsFunc(p.series, func(s plannedSeries) bool { return s.right })
-	if kind.Axes {
+	if kind.Axes || kind.Ranges {
 		for _, g := range v.Goals {
 			g.RightAxis = g.RightAxis && hasRight
 			goal := plannedGoal{g, -1, cmp.Or(g.Label, "Goal")}
@@ -126,11 +143,21 @@ func hasCohorts(columns []query.Column) bool {
 
 // add keeps a row. It returns false if there is too much for a picture.
 func (p *plan) add(columns []query.Column, values [][]byte) bool {
+	if p.first && p.count > 0 {
+		return true
+	}
+	if p.count++; p.count > maxPoints {
+		return false
+	}
 	for column, kept := range p.kept {
 		if kept == nil {
 			continue
 		}
-		if len(kept) == maxPoints || len(values[column]) > maxName || timeline.IsNumeric(columns[column].Type) && len(values[column]) > maxDigits {
+		most := maxName
+		if columns[column].Name == builder.BoxOutliers {
+			most = maxOutliers
+		}
+		if len(values[column]) > most || timeline.IsNumeric(columns[column].Type) && len(values[column]) > maxDigits {
 			return false
 		}
 		var text *string
@@ -144,7 +171,7 @@ func (p *plan) add(columns []query.Column, values [][]byte) bool {
 	return p.size <= maxDrawn
 }
 
-func (p *plan) rows() int { return len(p.kept[p.x]) }
+func (p *plan) rows() int { return p.count }
 
 // model is what a chart with axes shows.
 type model struct {

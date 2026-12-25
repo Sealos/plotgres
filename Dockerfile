@@ -15,6 +15,7 @@ RUN go mod download
 COPY cmd/ cmd/
 COPY internal/ internal/
 COPY web/*.go web/
+COPY web/src/charts/embed.go web/src/charts/countries.json web/src/charts/countryNames.json web/src/charts/
 COPY --from=web /src/web/dist web/dist
 # The tag of a release, which "plotgres version" prints without its "v".
 ARG VERSION=development

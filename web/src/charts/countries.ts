@@ -17,6 +17,8 @@ export interface Countries {
   all: readonly Country[];
   /** By code or name. Undefined if no country is called so. */
   find: (text: string) => Country | undefined;
+  /** Every name, as `find` compares it. Codes are no names. */
+  names: ReadonlyMap<string, Country>;
   /** What is below the countries that have a value: all of them. */
   outlines: Outlines;
 }
@@ -105,6 +107,7 @@ export function readCountries({ lines, countries }: { lines: readonly string[]; 
   names.delete("");
   return {
     all,
+    names,
     find: (text) => {
       const name = plain(text);
       // A number loses its zeros in a column with numbers: 40 is Austria.

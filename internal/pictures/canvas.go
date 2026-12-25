@@ -183,8 +183,8 @@ func (c *canvas) line(ink image.Image, width float64, points []point, dashes ...
 		length := math.Hypot(to.x-from.x, to.y-from.y)
 		if len(dashes) == 0 {
 			add(from, to)
-			// A bend without this has a gap. Nobody sees that of the shortest steps.
-			if i > 1 && length > 0.5 {
+			// A bend without this has a gap. Nobody sees that of the shortest steps, or of a thin line.
+			if i > 1 && length > 0.5 && width > 1 {
 				shapes = append(shapes, circle(from, width/2))
 			}
 			continue

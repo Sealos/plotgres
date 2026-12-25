@@ -1,0 +1,293 @@
+package reports
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/Sealos/plotgres/internal/delivery"
+	"github.com/Sealos/plotgres/internal/pictures"
+	"github.com/Sealos/plotgres/internal/query"
+	"github.com/Sealos/plotgres/internal/questions"
+)
+
+type markCase struct {
+	At   float64
+	Text string
+}
+
+// moreKinds is what the web app shows of the kinds of kinds.go.
+type moreKinds struct {
+	Notes []string
+	Steps []struct {
+		Label             string
+		Value             *string
+		Size              float64
+		OfFirst, OfBefore string
+	}
+	Gauge *struct {
+		Value     *string
+		Low, High float64
+		Ranges    []struct {
+			Start, End   float64
+			Label, Color string
+		}
+		Current  int
+		Goal     *string
+		GoalName string
+	}
+	Ticks []markCase
+	Boxes []struct {
+		Label                    string
+		Marks                    []markCase
+		Outliers                 []float64
+		OutlierCount, ValueCount float64
+	}
+	Words   []string
+	Shades  [][]any
+	Regions [][]any
+}
+
+func isClose(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
+
+func (want moreKinds) check(t *testing.T, table *table) {
+	t.Helper()
+	var notes []string
+	same := true
+	switch p := table.plan; {
+	case want.Steps != nil:
+		steps, said, _ := p.funnel(table.columns)
+		notes, same = said, len(steps) == len(want.Steps)
+		for i := range min(len(steps), len(want.Steps)) {
+			got, w := steps[i], want.Steps[i]
+			same = same && got.label == w.Label && reflect.DeepEqual(got.value, w.Value) && isClose(got.size, w.Size) && got.ofFirst == w.OfFirst && got.ofBefore == w.OfBefore
+		}
+		if !same {
+			t.Errorf("steps\n%+v, want\n%+v", steps, want.Steps)
+		}
+	case want.Gauge != nil:
+		g, said := p.gauge()
+		// The figure above the picture says how many rows there are.
+		want.Notes = slices.DeleteFunc(want.Notes, func(note string) bool { return strings.HasPrefix(note, "From the first of ") })
+		w := want.Gauge
+		notes, same = said, reflect.DeepEqual(g.value, w.Value) && g.low == w.Low && g.high == w.High && g.current == w.Current && reflect.DeepEqual(g.goal, w.Goal) && g.goalName == w.GoalName && len(g.ranges) == len(w.Ranges)
+		for i := range min(len(g.ranges), len(w.Ranges)) {
+			same = same && g.ranges[i] == gaugeRange{w.Ranges[i].Start, w.Ranges[i].End, w.Ranges[i].Label, w.Ranges[i].Color}
+		}
+		if !same {
+			t.Errorf("gauge\n%+v, want\n%+v", g, w)
+		}
+	case want.Boxes != nil:
+		s, said, _ := p.spreads(table.columns, table.count)
+		is := func(got spreadMark, w markCase) bool { return isClose(got.at, w.At) && got.text == w.Text }
+		notes, same = said, slices.EqualFunc(s.ticks, want.Ticks, is) && len(s.boxes) == len(want.Boxes)
+		for i := range min(len(s.boxes), len(want.Boxes)) {
+			got, w := s.boxes[i], want.Boxes[i]
+			same = same && got.label == w.Label && slices.EqualFunc([]spreadMark{got.low, got.q1, got.median, got.q3, got.high}, w.Marks, is) &&
+				slices.EqualFunc(got.outliers, w.Outliers, isClose) && got.outlierCount == w.OutlierCount && got.valueCount == w.ValueCount
+		}
+		if !same {
+			t.Errorf("boxes\n%+v, want\n%+v", s, want.Boxes)
+		}
+	default:
+		known, err := readCountries()
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, said, _ := p.regions(table.columns, known)
+		notes = said
+		var words, shades, regions []string
+		for _, one := range r.ranked {
+			words = append(words, one.called+": "+one.text)
+		}
+		for _, shade := range r.shades {
+			shades = append(shades, fmt.Sprint([]any{shade.Shade, shade.Text}))
+		}
+		for _, one := range r.drawn {
+			regions = append(regions, fmt.Sprint([]any{one.name, one.step, one.size < smallestRegion}))
+		}
+		printed := func(all [][]any) (texts []string) {
+			for _, one := range all {
+				texts = append(texts, fmt.Sprint(one))
+			}
+			return texts
+		}
+		// Of two countries that are as large, any can come first.
+		wanted := printed(want.Regions)
+		slices.Sort(regions)
+		slices.Sort(wanted)
+		if !slices.Equal(words, want.Words) || !slices.Equal(shades, printed(want.Shades)) || !slices.Equal(regions, wanted) {
+			t.Errorf("%q %q %q, want %q %q %q", words, shades, regions, want.Words, printed(want.Shades), wanted)
+		}
+	}
+	if !slices.Equal(notes, want.Notes) {
+		t.Errorf("notes %q, want %q", notes, want.Notes)
+	}
+}
+
+func TestCountriesHaveTheirShapes(t *testing.T) {
+	known, err := readCountries()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range known.all {
+		if len(c.areas) == 0 || len(c.main) == 0 || c.size <= 0 || known.find(c.name) != c {
+			t.Errorf("%s: %d areas, size %v", c.name, len(c.areas), c.size)
+		}
+	}
+	for text, want := range map[string]string{"DE": "Germany", "deu": "Germany", "276": "Germany", " Deutschland ": "Germany", "40": "Austria", "004": "Afghanistan", "Côte d’Ivoire": "Côte d'Ivoire",
+		"USA": "United States", "TÜRKİYE": "Turkey", "Bosnia-and_Herzegovina": "Bosnia and Herzegovina", "Kongo": "", "Atlantis": "", "": "", "999": "", "-99": "", "|": ""} {
+		found := known.find(text)
+		if found == nil && want != "" || found != nil && found.name != want {
+			t.Errorf("%q is %+v, want %s", text, found, want)
+		}
+	}
+	// France lies in Europe, though it has land elsewhere.
+	if middle := known.find("FR").middle; middle.Longitude < -5 || middle.Longitude > 10 {
+		t.Errorf("France is at %v", middle)
+	}
+}
+
+var boxed = func() []query.Column {
+	columns := []query.Column{{Name: "city", Type: "text"}}
+	for _, name := range []string{"low", "q1", "median", "q3", "high"} {
+		columns = append(columns, query.Column{Name: name, Type: "double precision"})
+	}
+	return append(columns, query.Column{Name: "outliers", Type: "double precision[]"}, query.Column{Name: "outlier_count", Type: "bigint"}, query.Column{Name: "value_count", Type: "bigint"})
+}()
+
+func boxOf(city string, from int) []string {
+	text := func(n int) string { return strconv.Itoa(from + n) }
+	return []string{city, text(0), text(10), text(16), text(24), text(40), "{" + text(60) + "," + text(66) + "}", "2", "500"}
+}
+
+func boxplot() questions.Visualization {
+	city := "city"
+	return questions.Visualization{Type: questions.Boxplot, XColumn: &city}
+}
+
+func TestMoreKindsHaveNoMoreThanTheTable(t *testing.T) {
+	for _, hidden := range []string{"city", "low", "outliers", "value_count"} {
+		v := boxplot()
+		v.Columns = []questions.Column{{Column: hidden, Hidden: true}}
+		if pictureOf(t, chartTable(t, v, boxed, textRows(boxOf("Rome", 0)))) != nil {
+			t.Errorf("a box plot shows the hidden column %s", hidden)
+		}
+	}
+	for _, kind := range []questions.ChartType{questions.Funnel, questions.Regions, questions.Gauge} {
+		for _, hidden := range []string{"orders", "place", "target"} {
+			target := "target"
+			v := drawn(kind, "place", "orders")
+			if v.Combine = "sum"; kind == questions.Gauge {
+				v.XColumn, v.Goals = nil, []questions.Goal{{Column: &target}}
+			}
+			v.Columns = []questions.Column{{Column: hidden, Hidden: true}}
+			table := chartTable(t, v, []query.Column{{Name: "place", Type: "text"}, {Name: "orders", Type: "integer"}, {Name: "target", Type: "integer"}}, textRows([]string{"DE", "5", "7"}))
+			uses := hidden == "orders" || (hidden == "target") == (kind == questions.Gauge)
+			if p := pictureOf(t, table); (p == nil) != uses {
+				t.Errorf("a %s with the hidden column %s: %v", kind, hidden, p != nil)
+			}
+		}
+	}
+}
+
+func TestMoreKindsHaveLimits(t *testing.T) {
+	var steps, boxes [][]string
+	for i := range 60 {
+		steps, boxes = append(steps, []string{strconv.Itoa(i), "5"}), append(boxes, boxOf("City "+strconv.Itoa(i), i))
+	}
+	columns := []query.Column{{Name: "city", Type: "text"}, {Name: "orders", Type: "integer"}}
+	if pictureOf(t, chartTable(t, drawn(questions.Funnel, "city", "orders"), columns, textRows(steps...))) != nil {
+		t.Error("a funnel with 60 steps has a picture")
+	}
+	if p := pictureOf(t, chartTable(t, boxplot(), boxed, textRows(boxes...))); p == nil || p.Note != "The picture has the first 40 of 60 boxes." {
+		t.Errorf("60 boxes: %+v", p)
+	}
+	// A gauge draws the first row only, so it does not matter how many are missing.
+	gauge := drawn(questions.Gauge, "city", "orders")
+	gauge.XColumn = nil
+	if p, err := chartTable(t, gauge, columns, textRows(steps...)).picture(t.Context(), "", query.Summary{Truncation: query.TruncatedRows}); p == nil || err != nil {
+		t.Errorf("a gauge of a result that was cut: %v", err)
+	}
+	_, err := chartTable(t, gauge, columns, textRows([]string{"a", strings.Repeat("9", 60)})).picture(t.Context(), "", query.Summary{})
+	if !errors.Is(err, pictures.ErrRoom) {
+		t.Errorf("a number that does not fit: %v", err)
+	}
+	gauge.Series[0].Label = "東京"
+	if _, err = chartTable(t, gauge, columns, textRows([]string{"a", "1"})).picture(t.Context(), "", query.Summary{}); !errors.Is(err, pictures.ErrLetters) {
+		t.Errorf("letters that the font lacks: %v", err)
+	}
+	// Numbers of any size leave the program running.
+	for _, number := range []string{"1e300", "-1e300", "1e-300", "NaN", "Infinity", "-Infinity", "0"} {
+		for _, v := range []questions.Visualization{gauge, drawn(questions.Funnel, "city", "orders"), drawn(questions.Regions, "city", "orders")} {
+			v.Series = []questions.Series{{Column: "orders"}}
+			numeric := []query.Column{{Name: "city", Type: "text"}, {Name: "orders", Type: "double precision"}}
+			_, err := safely(func() (*delivery.Picture, error) {
+				return chartTable(t, v, numeric, textRows([]string{"DE", number}, []string{"FR", "5"})).picture(t.Context(), "", query.Summary{})
+			})
+			if err != nil && !errors.Is(err, pictures.ErrRoom) {
+				t.Errorf("%s of %s: %v", v.Type, number, err)
+			}
+		}
+		row := boxOf("Rome", 0)
+		row[5] = number
+		if _, err := safely(func() (*delivery.Picture, error) {
+			return chartTable(t, boxplot(), boxed, textRows(row)).picture(t.Context(), "", query.Summary{})
+		}); err != nil && !errors.Is(err, pictures.ErrRoom) {
+			t.Errorf("a box of %s: %v", number, err)
+		}
+	}
+}
+
+func TestAlternativeTextsOfMoreKinds(t *testing.T) {
+	places := []query.Column{{Name: "place", Type: "text"}, {Name: "people", Type: "integer"}}
+	low, high, goal := 0.0, 100.0, 75.0
+	gauge := questions.Visualization{Type: questions.Gauge, YMin: &low, YMax: &high, Series: []questions.Series{{Column: "people"}}, Goals: []questions.Goal{{Value: &goal}},
+		Ranges: []questions.Range{{From: 0, Label: "Low", Color: "red"}, {From: 50, Label: "Good", Color: "green"}}}
+	regions := drawn(questions.Regions, "place", "people")
+	regions.Combine = "sum"
+	for want, table := range map[string]*table{
+		"Orders. Funnel of people, with 3 steps: Visited 200, Paid 50 (25% of the first step), Back 40 (20% of the first step, 80% of the step before).": chartTable(t, drawn(questions.Funnel, "place", "people"), places,
+			textRows([]string{"Visited", "200"}, []string{"Paid", "50"}, []string{"Back", "40"})),
+		"Orders. Gauge of people: 72, between 0 and 100. It is in the range Good: 50 to 100. Goal: 75.":                         chartTable(t, gauge, places, textRows([]string{"x", "72"})),
+		"Orders. Box plot, median by city. Rome: median 16, half from 10 to 24, whiskers from 0 to 40, 2 outliers, 500 values.": chartTable(t, boxplot(), boxed, textRows(boxOf("Rome", 0))),
+		"Orders. Map of regions, people by place, the largest first. FR: 30, Germany: 10.":                                      chartTable(t, regions, places, textRows([]string{"Germany", "10"}, []string{"FR", "30"})),
+	} {
+		if p := pictureOf(t, table); p == nil || p.Alt != want {
+			t.Errorf("%+v, want %s", p, want)
+		}
+	}
+}
+
+// BenchmarkRegions is the slowest one, because it reads all shapes.
+func BenchmarkRegions(b *testing.B) {
+	v := drawn(questions.Regions, "place", "people")
+	v.Combine = "sum"
+	table := newTable(&questions.Question{Visualization: v}, 20, "")
+	table.draws = true
+	if err := table.Columns(b.Context(), []query.Column{{Name: "place", Type: "text"}, {Name: "people", Type: "integer"}}); err != nil {
+		b.Fatal(err)
+	}
+	known, err := readCountries()
+	if err != nil {
+		b.Fatal(err)
+	}
+	for i, c := range known.all {
+		if err := table.Row(b.Context(), [][]byte{[]byte(c.name), []byte(strconv.Itoa(i * i))}); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		p, err := table.picture(b.Context(), "", query.Summary{})
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.ReportMetric(float64(len(p.PNG)), "bytes")
+	}
+}

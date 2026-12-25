@@ -3,6 +3,8 @@ import { expect, it } from "vitest";
 import type { Visualization } from "../api/types";
 import { tableVisualization, toChartSpec } from "../questions/visualization";
 import { type ResultColumn, resultFromColumns, type Value } from "../results/resultSet";
+import { readCountries } from "./countries";
+import shapes from "./countries.json";
 import { prepareChart, type PreparedChart } from "./model";
 import saved from "./pictureCases.json";
 
@@ -13,6 +15,7 @@ interface Case {
   visualization: Pick<Visualization, "type" | "x_column"> & {
     series: readonly (string | { column: string; label?: string; color?: number; as_line?: boolean; right_axis?: boolean })[];
     goals?: readonly { label?: string; value?: number; column?: string }[];
+    ranges?: Visualization["ranges"];
   };
   columns: readonly ResultColumn[];
   rows: readonly (readonly Value[])[];
@@ -20,13 +23,34 @@ interface Case {
   drawn: unknown;
 }
 const cases = saved as unknown as readonly Case[];
+const countries = readCountries(shapes);
+
+const stepOf = (color: unknown) => (typeof color === "string" && color.startsWith("step-") ? Number(color.slice(5)) : 0);
 
 /** What decides a picture. */
 function seen(prepared: PreparedChart): unknown {
   if (prepared.state !== "ready") {
     return null;
   }
-  const { chart } = prepared;
+  const { chart, notes } = prepared;
+  // The texts below these are the same too. Those of the others say in an email what is in the picture, and not in the table.
+  switch (chart.type) {
+    case "funnel":
+      return { notes, steps: chart.steps.map(({ label, value, size, ofFirst = "", ofBefore = "" }) => ({ label, value, size, ofFirst, ofBefore })) };
+    case "gauge": {
+      const { value, low, high, ranges, current = -1, goal } = chart;
+      return { notes, gauge: { value, low, high, ranges, current, goal: goal?.text ?? null, goalName: goal?.label ?? "" } };
+    }
+    case "boxplot":
+      return { notes, ticks: chart.ticks, boxes: chart.boxes.map(({ label, low, q1, median, q3, high, outliers, outlierCount, valueCount }) => ({ label, marks: [low, q1, median, q3, high], outliers, outlierCount, valueCount })) };
+    case "map":
+      return {
+        notes, words: chart.words, shades: chart.series.map(({ label, color }) => [stepOf(color), label]),
+        // Each with its shade, and whether it has a point because nobody would see its shape.
+        regions: chart.places.map((place) => [chart.describe(place).findLast(({ label }) => label === "Country" || label === "place")?.value, stepOf(place.group.color), place.shapes.points.length > 0]),
+      };
+    default:
+  }
   if (chart.type === "pie") {
     return { slices: chart.slices.map(({ label, value, text, color }) => ({ label, value, text, color: color === "other" ? 0 : color })) };
   }
@@ -53,5 +77,5 @@ it.each(cases)("knows what a picture shows: $name", ({ visualization: { series, 
   if (spec === undefined) {
     throw new Error("A table is not a chart");
   }
-  expect(seen(prepareChart(resultFromColumns(columns, columns.map((_, column) => rows.map((row) => row[column] ?? null))), spec))).toEqual(drawn);
+  expect(seen(prepareChart(resultFromColumns(columns, columns.map((_, column) => rows.map((row) => row[column] ?? null))), spec, undefined, countries))).toEqual(drawn);
 });

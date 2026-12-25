@@ -6,6 +6,7 @@ import { resultFromColumns, type Value } from "../results/resultSet";
 import { Chart } from "./Chart";
 import { readCountries } from "./countries";
 import shapes from "./countries.json";
+import serverNames from "./countryNames.json";
 import type { Combine } from "./decimal";
 import type { MapChart } from "./mapModel";
 import { prepareChart } from "./model";
@@ -46,6 +47,24 @@ describe("a country", () => {
     for (const text of ["", "Atlantis", "ZZ", "999", "Bavaria", "-99", "constructor", "__proto__", "Kongo"]) {
       expect(countries.find(text), text).toBeUndefined();
     }
+  });
+
+  it("is found on the server by the same names", () => {
+    expect(serverNames).toHaveLength(countries.all.length);
+    const [known, missing] = [new Map<string, string>(), [] as string[]];
+    serverNames.forEach((names, index) => {
+      for (const name of names.split("|")) {
+        known.set(name, countries.all[index]?.name ?? "");
+        // Another browser can have another name, and never one of another country.
+        expect([undefined, countries.all[index]], name).toContain(countries.names.get(name));
+        if (!countries.names.has(name)) {
+          missing.push(name);
+        }
+      }
+    });
+    missing.push(...[...countries.names.keys()].filter((name) => !known.has(name)));
+    // Run scripts/country-names.ts if there are more.
+    expect(missing.length, missing.join(", ")).toBeLessThan(30);
   });
 
   it("has a shape, and its own English name leads to it", () => {

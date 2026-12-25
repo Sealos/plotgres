@@ -159,7 +159,7 @@ func TestLettersThatTheFontLacks(t *testing.T) {
 		t.Fatal(err)
 	}
 	shapeOf := func(glyph sfnt.GlyphIndex) sfnt.Segments {
-		segments, err := p.font.LoadGlyph(&p.buffer, glyph, perEm, nil)
+		segments, err := p.font.LoadGlyph(&p.buffer, glyph, p.em, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
