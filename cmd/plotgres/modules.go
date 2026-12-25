@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"slices"
 	"strconv"
 	"sync"
 
@@ -58,44 +57,40 @@ import (
 
 const bytesPerMegabyte = 1_000_000
 
-// modules are the product areas, connected to each other.
+// feature is all that a product area adds to the program. newModules registers it beside where it makes it, and nothing
+// else lists it.
+type feature struct {
+	routes []server.Route
+	// records says how long its old records are kept.
+	records []retention.Rule
+	// job is what it does on schedules, or nil.
+	job jobs.Kind
+	// background is its regular work until the server begins to stop, and untilDrained that until the last request has ended.
+	background, untilDrained works
+}
+
+// works are functions that work until their context ends.
+type works []func(context.Context)
+
+// modules are the product areas, connected to each other. Those that something else asks for have a name.
 type modules struct {
+	features       []feature
 	authentication *auth.Service
-	providers      *openid.Service
-	saml           *saml.Service
 	samlProvider   *saml.Provider
-	connections    *connections.Service
-	groups         *groups.Service
-	questions      *questions.Service
 	lists          *lists.Service
-	dashboards     *dashboards.Service
-	library        *library.Service
-	browse         *browse.Service
 	runs           *runs.Service
-	catalog        *catalog.Service
-	foreign        *foreign.Service
-	audit          *audit.Service
 	retention      *retention.Job
-	results        *results.Service
 	calendars      *calendar.Source
-	email          *email.Service
 	slack          *slack.Service
 	webhooks       *webhooks.Service
 	outbox         *delivery.Outbox
 	jobs           *jobs.Service
-	alerts         *alerts.Service
-	events         *events.Service
-	reports        *reports.Service
 	sharing        *sharing.Service
 	tokens         *tokens.Service
-	publicAPI      *publicapi.Service
-	mcp            *mcp.Service
-	importing      *importing.Service
-	files          *files.Service
-	themes         *themes.Service
 	sqlHelp        *sqlhelp.Service
-	maps           config.Maps
 }
+
+func (m *modules) add(f feature) { m.features = append(m.features, f) }
 
 // kept is told when a question, a dashboard or a connection changes. It has the stored results, and passes
 // on what concerns the alerts and reports too.
@@ -188,98 +183,126 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	if err := samlProvider.Check(context.Background()); err != nil {
 		return nil, fmt.Errorf("invalid configuration:\n%w", err)
 	}
+	m := &modules{samlProvider: samlProvider, calendars: &calendar.Source{}}
+	m.slack = slack.New(db, logger, keys, cfg.PublicOrigin, cfg.Slack)
+	m.webhooks = webhooks.New(db, logger, keys, cfg.PublicOrigin, dialer, cfg.TeamsWebhooks, cfg.Webhooks)
+	channels := append([]delivery.Channel{m.slack}, m.webhooks.Channels()...)
 	var sender *email.Sender
-	workspace := slack.New(db, logger, keys, cfg.PublicOrigin, cfg.Slack)
-	addresses := webhooks.New(db, logger, keys, cfg.PublicOrigin, dialer, cfg.TeamsWebhooks, cfg.Webhooks)
-	channels := append([]delivery.Channel{workspace}, addresses.Channels()...)
 	if cfg.SMTP != nil {
 		sender = email.NewSender(*cfg.SMTP, cfg.PublicOrigin)
 		channels = append(channels, sender)
 	}
-	outbox := delivery.New(db, logger, channels...)
-	authentication := auth.New(db, logger, cfg.PublicOrigin, outbox, auth.Methods{
+	m.outbox = delivery.New(db, logger, channels...)
+	m.add(feature{routes: m.outbox.Routes(), records: []retention.Rule{delivery.Retention()}, background: works{m.outbox.Run}})
+
+	m.authentication = auth.New(db, logger, cfg.PublicOrigin, m.outbox, auth.Methods{
 		Keys: keys, RequireSecondFactor: cfg.SignIn.RequireSecondFactor,
 		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: append(providers.Methods(cfg.PublicOrigin), samlProvider.Methods()...),
 	})
-	workspace.UseRecheck(authentication.Recheck)
-	addresses.UseRecheck(authentication.Recheck)
-	calendars := &calendar.Source{}
-	stored := results.New(db, logger, authentication.Recheck, keys, results.Limits{
+	recheck, checkSession := m.authentication.Recheck, m.authentication.CheckOwnSession
+	m.add(feature{routes: m.authentication.Routes(), background: works{m.authentication.CleanUp, m.authentication.WatchLooks},
+		untilDrained: works{m.authentication.SendResetLinks}})
+	m.add(feature{routes: openid.New(m.authentication, logger, keys, dialer, cfg.PublicOrigin, providers).Routes()})
+	m.add(feature{routes: saml.New(db, m.authentication, logger, keys, cfg.PublicOrigin, samlProvider).Routes(),
+		records: []retention.Rule{saml.Retention()}, background: works{samlProvider.Run}})
+	m.add(feature{routes: groups.New(db, logger, checkSession).Routes()})
+	m.add(feature{routes: themes.New(db, logger, checkSession).Routes()})
+
+	m.slack.UseRecheck(recheck)
+	m.webhooks.UseRecheck(recheck)
+	m.add(feature{routes: m.slack.Routes()})
+	m.add(feature{routes: m.webhooks.Routes()})
+	m.add(feature{routes: email.New(db, sender, cfg.PublicOrigin, logger, recheck).Routes()})
+	m.add(feature{routes: audit.New(db, logger).Routes(), records: audit.Retention(cfg.AuditDays)})
+
+	stored := results.New(db, logger, recheck, keys, results.Limits{
 		Bytes: int64(cfg.ResultMegabytes) * bytesPerMegabyte, TotalBytes: int64(cfg.ResultTotalMegabytes) * bytesPerMegabyte,
 		Schedules: cfg.SchedulesPerUser,
-	}, calendars)
+	}, m.calendars)
 	keeper := versions.Keeper{Most: cfg.VersionCount}
 	content := kept{stored, keeper}
-	m := &modules{
-		maps:           cfg.Maps,
-		authentication: authentication,
-		providers:      openid.New(authentication, logger, keys, dialer, cfg.PublicOrigin, providers),
-		saml:           saml.New(db, authentication, logger, keys, cfg.PublicOrigin, samlProvider),
-		samlProvider:   samlProvider,
-		connections:    connections.New(db, logger, keys, queries, authentication.CheckOwnSession, content),
-		groups:         groups.New(db, logger, authentication.CheckOwnSession),
-		results:        stored,
-		calendars:      calendars,
-		dashboards:     dashboards.New(db, logger, authentication.Recheck, keeper),
-		audit:          audit.New(db, logger),
-		retention: retention.New(db, logger,
-			slices.Concat(audit.Retention(cfg.AuditDays), runs.Retention(cfg.HistoryDays, cfg.HistoryRows), results.Retention(cfg.ResultDays), reports.Retention(cfg.HistoryDays, cfg.HistoryRows), versions.Retention(cfg.VersionDays),
-				[]retention.Rule{jobs.Retention(cfg.HistoryDays, cfg.HistoryRows), alerts.Retention(cfg.HistoryDays, cfg.HistoryRows), delivery.Retention(), saml.Retention(), sharing.Retention(), tokens.Retention(), sqlhelp.Retention(cfg.HistoryDays)})...),
-		email:    email.New(db, sender, cfg.PublicOrigin, logger, authentication.Recheck),
-		slack:    workspace,
-		webhooks: addresses,
-		outbox:   outbox,
-	}
-	m.library = library.New(db, logger, authentication.Recheck, func(kind string) access.Level { return questions.Kind(kind).Editing() }, content)
-	m.browse = browse.New(db, logger, m.library)
-	m.catalog = catalog.New(db, logger, m.connections, queries, authentication.Recheck)
-	m.foreign = foreign.New(db, logger, m.connections, queries, m.catalog, authentication.Recheck, place)
+	connected := connections.New(db, logger, keys, queries, checkSession, content)
+	m.add(feature{routes: connected.Routes()})
+	boards := dashboards.New(db, logger, recheck, keeper)
+	m.add(feature{routes: boards.Routes(), records: versions.Retention(cfg.VersionDays)}) // Of questions too.
+	folders := library.New(db, logger, recheck, func(kind string) access.Level { return questions.Kind(kind).Editing() }, content)
+	m.add(feature{routes: folders.Routes()})
+	m.add(feature{routes: browse.New(db, logger, folders).Routes()})
+	schemas := catalog.New(db, logger, connected, queries, recheck)
+	m.add(feature{routes: schemas.Routes()})
+	m.add(feature{routes: foreign.New(db, logger, connected, queries, schemas, recheck, place).Routes()})
 	pasted := lists.NewStore(db, keys)
-	m.questions = questions.New(db, logger, authentication.Recheck, m.catalog, pasted, content, calendars, keeper)
-	m.lists = lists.New(logger, authentication.Recheck, pasted, m.questions)
-	m.runs = runs.New(db, logger, m.connections, queries, authentication.Recheck, m.questions.Compiler(), calendars, stored, m.catalog, runs.ExportLimits{
+	asked := questions.New(db, logger, recheck, schemas, pasted, content, m.calendars, keeper)
+	m.add(feature{routes: asked.Routes()})
+	m.lists = lists.New(logger, recheck, pasted, asked)
+	m.add(feature{routes: m.lists.Routes(), background: works{m.lists.Renew}})
+
+	m.runs = runs.New(db, logger, connected, queries, recheck, asked.Compiler(), m.calendars, stored, schemas, runs.ExportLimits{
 		Rows: int64(cfg.ExportRows), Bytes: int64(cfg.ExportMegabytes) * bytesPerMegabyte,
 	}, cfg.HistoryRows)
-	m.events = events.New(db, logger, authentication.Recheck, eventRows(m.runs))
-	m.alerts = alerts.New(db, logger, authentication.Recheck, keys, outbox, m.runs, cfg.PublicOrigin, cfg.AlertsPerUser)
-	m.reports = reports.New(db, logger, authentication.Recheck, keys, outbox, m.runs, calendars, cfg.PublicOrigin, cfg.ReportsPerUser)
-	proof := access.NewProof(authentication.ConfirmPassword, !cfg.SignIn.PasswordsOff)
-	m.sharing = sharing.New(db, logger, authentication.Recheck, m.runs, m.catalog, keys, proof, cfg.Sharing)
-	m.tokens = tokens.New(db, logger, authentication.Recheck, proof, !cfg.SignIn.PasswordsOff, cfg.API,
-		oauth.Site{Origin: cfg.PublicOrigin, MCPPath: mcp.Path}, authentication.ReadPublicForm)
-	m.publicAPI = publicapi.New(logger, cfg.PublicOrigin, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs, m.results, m.alerts)
-	m.mcp = mcp.New(logger, m.tokens.ForMCP, m.tokens.ResourceMetadata, m.publicAPI, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs)
-	m.importing = importing.New(db, logger, authentication.Recheck, dialer.Dial, m.connections, m.questions, m.dashboards)
-	m.files = files.New(db, logger, authentication.Recheck, files.Secrets{Getenv: config.Getenv, Directory: cfg.SecretsDirectory}, authentication, m.connections, m.questions, m.dashboards, m.library)
-	m.themes = themes.New(db, logger, authentication.CheckOwnSession)
-	m.sqlHelp = sqlhelp.New(db, logger, authentication.Recheck, keys, dialer, m.catalog, cfg.SQLHelp, cfg.SQLHelpLimits, cfg.HistoryDays)
-	m.connections.UseSQLHelp(m.sqlHelp.IsOn)
-	// The kinds of jobs go here.
-	m.jobs = jobs.New(db, logger, authentication.CheckOwnSession, stored.Job(m.runs), m.alerts, m.reports)
-	m.jobs.KeepToHalf(m.alerts.Name())
-	m.jobs.KeepToOne(m.reports.Name())
+	m.add(feature{routes: m.runs.Routes(), records: runs.Retention(cfg.HistoryDays, cfg.HistoryRows), untilDrained: works{m.runs.Watch}})
+	m.add(feature{routes: stored.Routes(), records: results.Retention(cfg.ResultDays), job: stored.Job(m.runs)})
+	m.add(feature{routes: events.New(db, logger, recheck, eventRows(m.runs)).Routes()})
+	alerting := alerts.New(db, logger, recheck, keys, m.outbox, m.runs, cfg.PublicOrigin, cfg.AlertsPerUser)
+	m.add(feature{routes: alerting.Routes(), records: []retention.Rule{alerts.Retention(cfg.HistoryDays, cfg.HistoryRows)}, job: alerting})
+	reporting := reports.New(db, logger, recheck, keys, m.outbox, m.runs, m.calendars, cfg.PublicOrigin, cfg.ReportsPerUser)
+	m.add(feature{routes: reporting.Routes(), records: reports.Retention(cfg.HistoryDays, cfg.HistoryRows), job: reporting})
+
+	proof := access.NewProof(m.authentication.ConfirmPassword, !cfg.SignIn.PasswordsOff)
+	m.sharing = sharing.New(db, logger, recheck, m.runs, schemas, keys, proof, cfg.Sharing)
+	m.add(feature{routes: m.sharing.Routes(), records: []retention.Rule{sharing.Retention()}})
+	m.add(feature{routes: server.MapRoutes(cfg.Maps.TilesURL, cfg.Maps.Attribution, m.sharing.ForVisitors, m.sharing.ForEmbedded)})
+	m.tokens = tokens.New(db, logger, recheck, proof, !cfg.SignIn.PasswordsOff, cfg.API,
+		oauth.Site{Origin: cfg.PublicOrigin, MCPPath: mcp.Path}, m.authentication.ReadPublicForm)
+	m.add(feature{routes: m.tokens.Routes(), records: []retention.Rule{tokens.Retention()}})
+	public := publicapi.New(logger, cfg.PublicOrigin, connected, asked, boards, folders, schemas, m.runs, stored, alerting)
+	m.add(feature{routes: public.Routes()})
+	m.add(feature{routes: mcp.New(logger, m.tokens.ForMCP, m.tokens.ResourceMetadata, public, connected, asked, boards, folders, schemas, m.runs).Routes()})
+	m.add(feature{routes: importing.New(db, logger, recheck, dialer.Dial, connected, asked, boards).Routes()})
+	m.add(feature{routes: files.New(db, logger, recheck, files.Secrets{Getenv: config.Getenv, Directory: cfg.SecretsDirectory}, m.authentication, connected, asked, boards, folders).Routes()})
+	m.sqlHelp = sqlhelp.New(db, logger, recheck, keys, dialer, schemas, cfg.SQLHelp, cfg.SQLHelpLimits, cfg.HistoryDays)
+	connected.UseSQLHelp(m.sqlHelp.IsOn)
+	m.add(feature{routes: m.sqlHelp.Routes(), records: []retention.Rule{sqlhelp.Retention(cfg.HistoryDays)}})
+
+	// These two work for all others, so they come last.
+	var kinds []jobs.Kind
+	for _, f := range m.features {
+		if f.job != nil {
+			kinds = append(kinds, f.job)
+		}
+	}
+	m.jobs = jobs.New(db, logger, checkSession, kinds...)
+	m.jobs.KeepToHalf(alerting.Name())
+	m.jobs.KeepToOne(reporting.Name())
+	m.add(feature{routes: m.jobs.Routes(), records: []retention.Rule{jobs.Retention(cfg.HistoryDays, cfg.HistoryRows)}, background: works{m.jobs.Work}})
+	var rules []retention.Rule
+	for _, f := range m.features {
+		rules = append(rules, f.records...)
+	}
+	m.retention = retention.New(db, logger, rules...)
+	m.add(feature{background: works{m.retention.Run}})
 	return m, nil
 }
 
-func (m *modules) routes() []server.Route {
-	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.saml.Routes(), m.connections.Routes(), m.groups.Routes(), m.questions.Routes(), m.lists.Routes(), m.dashboards.Routes(), m.library.Routes(), m.browse.Routes(), m.runs.Routes(), m.events.Routes(),
-		m.catalog.Routes(), m.foreign.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.alerts.Routes(), m.reports.Routes(), m.email.Routes(), m.slack.Routes(), m.webhooks.Routes(), m.outbox.Routes(), m.sharing.Routes(),
-		m.tokens.Routes(), m.publicAPI.Routes(), m.mcp.Routes(), m.importing.Routes(), m.files.Routes(), m.themes.Routes(), m.sqlHelp.Routes(), server.MapRoutes(m.maps.TilesURL, m.maps.Attribution, m.sharing.ForVisitors, m.sharing.ForEmbedded))
+func (m *modules) routes() (routes []server.Route) {
+	for _, f := range m.features {
+		routes = append(routes, f.routes...)
+	}
+	return routes
 }
 
 // background does the regular work of the modules until ctx ends. Queries are watched, and
 // requests for a new password worked on, until the last request has ended.
 func (m *modules) background(ctx, drained context.Context) {
 	var wg sync.WaitGroup
-	wg.Go(func() { m.authentication.CleanUp(ctx) })
-	wg.Go(func() { m.authentication.WatchLooks(ctx) })
-	wg.Go(func() { m.authentication.SendResetLinks(drained) })
-	wg.Go(func() { m.outbox.Run(ctx) })
-	wg.Go(func() { m.lists.Renew(ctx) })
-	wg.Go(func() { m.samlProvider.Run(ctx) })
-	wg.Go(func() { m.runs.Watch(drained) })
-	wg.Go(func() { m.retention.Run(ctx) })
-	wg.Go(func() { m.jobs.Work(ctx) })
+	for _, f := range m.features {
+		for _, work := range f.background {
+			wg.Go(func() { work(ctx) })
+		}
+		for _, work := range f.untilDrained {
+			wg.Go(func() { work(drained) })
+		}
+	}
 	wg.Wait()
 }
 
