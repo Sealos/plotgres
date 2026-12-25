@@ -25,7 +25,6 @@ import (
 	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/secret"
 	"github.com/Sealos/plotgres/internal/server"
-	"github.com/Sealos/plotgres/internal/store"
 )
 
 // signOfLife is how often somebody who waits hears that it goes on, so that no proxy takes the connection for dead.
@@ -99,16 +98,7 @@ func (s *Service) change(r *http.Request, f func(ctx context.Context, tx pgx.Tx)
 	if s.fixed != nil {
 		return errSetByServer
 	}
-	return store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
-		ctx, err := s.recheck(tx, r)
-		if err != nil {
-			return err
-		}
-		if err := access.RequireAdministrator(ctx, tx, server.CurrentUser(ctx)); err != nil {
-			return err
-		}
-		return f(ctx, tx)
-	})
+	return s.recheck.AsAdministrator(r, s.db, f)
 }
 
 // sending is what goes to a model, and to which. A preview is the same, so that people read exactly what is sent.

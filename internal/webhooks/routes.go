@@ -16,7 +16,6 @@ import (
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/server"
-	"github.com/Sealos/plotgres/internal/store"
 )
 
 const (
@@ -275,14 +274,7 @@ func (s *Service) remove(_ http.ResponseWriter, r *http.Request) (any, error) {
 
 // change runs a change, one at a time, unless the user is no administrator any more.
 func (s *Service) change(r *http.Request, f func(ctx context.Context, tx pgx.Tx) error) error {
-	return store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
-		ctx, err := s.recheck(tx, r)
-		if err != nil {
-			return err
-		}
-		if err := access.RequireAdministrator(ctx, tx, server.CurrentUser(ctx)); err != nil {
-			return err
-		}
+	return s.recheck.AsAdministrator(r, s.db, func(ctx context.Context, tx pgx.Tx) error {
 		// Two administrators must not take the same name. Reading goes on.
 		if _, err := tx.Exec(ctx, "LOCK TABLE plotgres.webhooks IN SHARE ROW EXCLUSIVE MODE"); err != nil {
 			return fmt.Errorf("lock the webhooks: %w", err)

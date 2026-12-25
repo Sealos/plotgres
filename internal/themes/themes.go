@@ -40,11 +40,11 @@ var (
 type Service struct {
 	db           *pgxpool.Pool
 	logger       *slog.Logger
-	checkSession func(tx pgx.Tx, r *http.Request) error
+	checkSession access.CheckSession
 }
 
 // New returns a Service. checkSession refuses a request whose session ended, in the transaction of its change, which has locked the user.
-func New(db *pgxpool.Pool, logger *slog.Logger, checkSession func(tx pgx.Tx, r *http.Request) error) *Service {
+func New(db *pgxpool.Pool, logger *slog.Logger, checkSession access.CheckSession) *Service {
 	return &Service{db: db, logger: logger, checkSession: checkSession}
 }
 

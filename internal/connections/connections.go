@@ -26,7 +26,6 @@ import (
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/secret"
 	"github.com/Sealos/plotgres/internal/server"
-	"github.com/Sealos/plotgres/internal/store"
 )
 
 const (
@@ -37,14 +36,12 @@ const (
 
 // Service manages connections in the metadata database.
 type Service struct {
-	db      *pgxpool.Pool
-	logger  *slog.Logger
-	keys    *secret.Keyring
-	queries *query.Manager
-	tests   *testLimiter
-	// checkSession refuses a request whose session ended after it was accepted, once
-	// the transaction has locked its user.
-	checkSession func(tx pgx.Tx, r *http.Request) error
+	db           *pgxpool.Pool
+	logger       *slog.Logger
+	keys         *secret.Keyring
+	queries      *query.Manager
+	tests        *testLimiter
+	checkSession access.CheckSession
 	results      Results
 	// helps is whether a language model is set up that helps with SQL. nil means never.
 	helps func(context.Context) (bool, error)
@@ -61,7 +58,7 @@ type Results interface {
 
 // New returns a Service. It tells queries and results when a connection changes.
 func New(db *pgxpool.Pool, logger *slog.Logger, keys *secret.Keyring, queries *query.Manager,
-	checkSession func(tx pgx.Tx, r *http.Request) error, results Results) *Service {
+	checkSession access.CheckSession, results Results) *Service {
 	return &Service{db: db, logger: logger, keys: keys, queries: queries, tests: newTestLimiter(), checkSession: checkSession, results: results}
 }
 
@@ -617,16 +614,7 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) {
 // asAdministrator runs a change, unless the user lost the role or the session after
 // the request was accepted.
 func (s *Service) asAdministrator(r *http.Request, change func(tx pgx.Tx) error) error {
-	ctx := r.Context()
-	return store.InTx(ctx, s.db, func(tx pgx.Tx) error {
-		if err := access.RequireAdministrator(ctx, tx, server.CurrentUser(ctx)); err != nil {
-			return err
-		}
-		if err := s.checkSession(tx, r); err != nil {
-			return err
-		}
-		return change(tx)
-	})
+	return s.checkSession.AsAdministrator(r, s.db, change)
 }
 
 func (s *Service) create(w http.ResponseWriter, r *http.Request) {
