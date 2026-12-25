@@ -14,11 +14,11 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
+	"github.com/Sealos/plotgres/internal/paging"
 	"github.com/Sealos/plotgres/internal/server"
-	"github.com/Sealos/plotgres/internal/store"
 )
 
-const pageSize = 50
+var newest = paging.Newest{At: "r.started_at", ID: "r.id"}
 
 var (
 	statuses = []string{"running", "waiting", "succeeded", "failed", "canceled", "replaced"}
@@ -256,13 +256,7 @@ func (s *Service) listRuns(w http.ResponseWriter, r *http.Request) {
 		server.WriteFailure(w, r, s.logger, err)
 		return
 	}
-	var next *string // nil on the last page
-	if len(runs) > pageSize {
-		runs = runs[:pageSize]
-		last := runs[pageSize-1]
-		cursor := server.Cursor(last.StartedAt.UTC().Format(time.RFC3339Nano), last.ID)
-		next = &cursor
-	}
+	runs, next := paging.Cut(runs, func(b historyBody) (time.Time, string) { return b.StartedAt, b.ID })
 	server.WriteJSON(w, http.StatusOK, struct {
 		Runs       []historyBody `json:"runs"`
 		NextBefore *string       `json:"next_before"`
@@ -286,22 +280,16 @@ func (s *Service) history(r *http.Request) ([]historyBody, error) {
 		// Not a parameter, because then the index of the failed ones could not be used.
 		condition += " AND r.status = '" + status + "'"
 	}
-	if value, last, found := server.ParseCursor(r); found {
-		at, timeErr := time.Parse(time.RFC3339Nano, value)
-		id, idErr := access.ParseID(last)
-		if timeErr != nil || idErr != nil {
-			return nil, server.ErrInvalidCursor
-		}
-		args = append(args, at, id)
-		condition += fmt.Sprintf(" AND (r.started_at, r.id) < ($%d, $%d)", len(args)-1, len(args))
+	before, args, err := newest.Before(r, args...)
+	if err != nil {
+		return nil, err
 	}
 	rows, _ := s.db.Query(r.Context(), `
 		SELECT r.id::text, r.status, r.failures, r.scheduled_for, r.started_at, r.ended_at, r.error, s.id::text, s.kind, u.id::text, u.name, u.active
 		FROM plotgres.schedule_runs r
 		JOIN plotgres.schedules s ON s.id = r.schedule_id
 		JOIN plotgres.users u ON u.id = r.owner_id
-		WHERE `+condition+`
-		ORDER BY r.started_at DESC, r.id DESC LIMIT `+fmt.Sprint(pageSize+1), args...)
+		WHERE `+condition+" AND "+before+newest.Order(), args...)
 	runs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (b historyBody, err error) {
 		err = row.Scan(&b.ID, &b.Status, &b.Failures, &b.ScheduledFor, &b.StartedAt, &b.EndedAt, &b.Error,
 			&b.ScheduleID, &b.Kind, &b.Owner.ID, &b.Owner.Name, &b.Owner.Active)
@@ -386,15 +374,7 @@ func (s *Service) resume(w http.ResponseWriter, r *http.Request) {
 func (s *Service) change(w http.ResponseWriter, r *http.Request, done string, f func(ctx context.Context, tx pgx.Tx, id string) error) {
 	id, err := access.PathID(r, "id")
 	if err == nil {
-		err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
-			if err := access.RequireAdministrator(r.Context(), tx, server.CurrentUser(r.Context())); err != nil {
-				return err
-			}
-			if err := s.checkSession(tx, r); err != nil {
-				return err
-			}
-			return f(r.Context(), tx, id)
-		})
+		err = s.checkSession.AsAdministrator(r, s.db, func(tx pgx.Tx) error { return f(r.Context(), tx, id) })
 	}
 	if err != nil {
 		server.WriteFailure(w, r, s.logger, err)

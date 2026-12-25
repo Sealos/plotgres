@@ -57,7 +57,7 @@ type archivedQuestion struct {
 func listArchived(ctx context.Context, tx pgx.Tx, user server.User, folder *string, levels access.Levels) ([]archivedQuestion, error) {
 	// One can give events in several folders.
 	rows, _ := tx.Query(ctx, `SELECT CASE WHEN $4 THEN q.name ELSE '' END FROM plotgres.event_questions e JOIN plotgres.questions q ON q.id = e.question_id
-		WHERE `+listed+` AND q.archived_at IS NOT NULL AND (q.folder_id IS NOT NULL OR `+library.OwnerOf("q")+` = $1) AND q.connection_id = ANY ($3::uuid[]) GROUP BY q.id ORDER BY lower(q.name), q.id`,
+		WHERE `+listed+` AND q.archived_at IS NOT NULL AND `+library.MaySeeSQL("q", "$1", "false")+` AND q.connection_id = ANY ($3::uuid[]) GROUP BY q.id ORDER BY lower(q.name), q.id`,
 		user.ID, folder, levels.Allowing(access.View), user.Role != server.RoleViewer)
 	found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[archivedQuestion])
 	if err != nil {

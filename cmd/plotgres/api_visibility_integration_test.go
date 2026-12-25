@@ -385,6 +385,17 @@ func (c *comparison) askGo() {
 				}
 				return err != nil
 			}
+			var known, listed, shared, looking bool
+			err := tx.QueryRow(ctx, "SELECT "+library.MaySeeSQL("i", "$2", "$3")+", "+library.Listed("i", "$2")+", "+access.Shared("i")+", "+library.MaySeeSQL("i", "$4", "false")+
+				" FROM plotgres."+o.kind+"s i WHERE i.id = $1", o.id, o.of.id, o.of.role == server.RoleAdministrator, server.Nobody).Scan(&known, &listed, &shared, &looking)
+			if err != nil {
+				return err
+			}
+			// None of them looks at the connection.
+			c.say("library.MaySeeSQL", o, known, o.place != ofOthers || o.of.role == server.RoleAdministrator)
+			c.say("library.Listed", o, listed, !o.archived && o.place != ofOthers)
+			c.say("access.Shared", o, shared, !o.archived && o.place == inTeam)
+			c.say("library.MaySeeSQL for who looks as the observer", o, looking, o.place == inTeam)
 			if o.kind == "dashboard" {
 				c.say("library.RequireDashboard", o, !hidden(library.RequireDashboard(ctx, tx, user, o.id)), o.seen())
 				c.say("library.RequireToSend", o, !hidden(library.RequireToSend(ctx, tx, user, o.id)), o.sent())

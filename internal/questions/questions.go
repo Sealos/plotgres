@@ -958,7 +958,7 @@ func recordPublicChange(ctx context.Context, tx pgx.Tx, id, name string, because
 			SELECT d.id::text, d.name FROM plotgres.dashboards d
 			WHERE (EXISTS (SELECT FROM plotgres.cards c WHERE c.dashboard_id = d.id AND c.question_id = ANY ($1))
 					OR EXISTS (SELECT FROM plotgres.choice_lists cl JOIN plotgres.dashboard_filters f ON f.id = cl.filter_id WHERE f.dashboard_id = d.id AND cl.list_question_id = ANY ($1)))
-				AND `+way.exists+` AND d.folder_id IS NOT NULL AND d.archived_at IS NULL
+				AND `+way.exists+` AND `+access.Shared("d")+`
 			ORDER BY d.id`, append(slices.Clone(readers), id))
 		found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[dashboard])
 		if err != nil {

@@ -19,6 +19,7 @@ import (
 	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/events"
 	"github.com/Sealos/plotgres/internal/library"
+	"github.com/Sealos/plotgres/internal/paging"
 	"github.com/Sealos/plotgres/internal/retention"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -30,7 +31,6 @@ const (
 	// maxLinks is how many links a dashboard can have that did not end yet.
 	maxLinks      = 50
 	maxExpiryDays = 3650
-	pageSize      = 50
 	// keptDays is how long a link that has ended stays in the lists.
 	keptDays = 7
 )
@@ -84,6 +84,8 @@ const (
 	stoppedArchive stop = "archive"
 )
 
+var newest = paging.Newest{At: "l.created_at", ID: "l.id"}
+
 const selectLinks = `
 	SELECT l.id::text, d.id::text, d.name, l.card_id::text, u.id::text, u.name, l.created_at, l.expires_at, l.show_lists, `
 
@@ -122,27 +124,17 @@ func readLinks(ctx context.Context, tx pgx.Tx, condition string, args ...any) ([
 // listAll answers with a page of the links of everybody, the newest first.
 func (s *Service) listAll(w http.ResponseWriter, r *http.Request) {
 	links, next, err := func() ([]link, *string, error) {
-		condition, args := "", []any{}
-		if value, last, found := server.ParseCursor(r); found {
-			at, timeErr := time.Parse(time.RFC3339Nano, value)
-			id, idErr := access.ParseID(last)
-			if timeErr != nil || idErr != nil {
-				return nil, nil, server.ErrInvalidCursor
-			}
-			condition, args = "WHERE (l.created_at, l.id) < ($1, $2)", []any{at, id}
+		before, args, err := newest.Before(r)
+		if err != nil {
+			return nil, nil, err
 		}
 		var links []link
-		err := store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) (err error) {
-			links, err = readLinks(r.Context(), tx, condition+fmt.Sprintf(" ORDER BY l.created_at DESC, l.id DESC LIMIT %d", pageSize+1), args...)
+		err = store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) (err error) {
+			links, err = readLinks(r.Context(), tx, "WHERE "+before+newest.Order(), args...)
 			return err
 		})
-		if err != nil || len(links) <= pageSize {
-			return links, nil, err
-		}
-		links = links[:pageSize]
-		last := links[pageSize-1]
-		next := server.Cursor(last.CreatedAt.UTC().Format(time.RFC3339Nano), last.ID)
-		return links, &next, nil
+		links, next := paging.Cut(links, func(l link) (time.Time, string) { return l.CreatedAt, l.ID })
+		return links, next, err
 	}()
 	if err != nil {
 		s.fail(w, r, fmt.Errorf("list public links: %w", err))

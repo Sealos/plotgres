@@ -19,7 +19,6 @@ import (
 	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/secret"
 	"github.com/Sealos/plotgres/internal/server"
-	"github.com/Sealos/plotgres/internal/store"
 )
 
 const testTimeout = 25 * time.Second // Less than a proxy usually waits.
@@ -177,16 +176,7 @@ func (s *Service) change(r *http.Request, f func(ctx context.Context, tx pgx.Tx)
 	if s.fixed != nil {
 		return errSetByServer
 	}
-	return store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
-		ctx, err := s.recheck(tx, r)
-		if err != nil {
-			return err
-		}
-		if err := access.RequireAdministrator(ctx, tx, server.CurrentUser(ctx)); err != nil {
-			return err
-		}
-		return f(ctx, tx)
-	})
+	return s.recheck.AsAdministrator(r, s.db, f)
 }
 
 // channels answers everyone who can choose where a message goes.

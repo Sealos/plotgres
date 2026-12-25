@@ -14,12 +14,12 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
+	"github.com/Sealos/plotgres/internal/paging"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 )
 
 const (
-	pageSize = 50
 	// maxPersonal and maxService are how many tokens that did not expire one person, or the instance,
 	// can have.
 	maxPersonal = 50
@@ -129,6 +129,8 @@ func (s *Service) pausesOf(ctx context.Context, db access.DB, people ...string) 
 	return known, nil
 }
 
+var newest = paging.Newest{At: "t.created_at", ID: "t.id"}
+
 // find returns the tokens for which a condition is true, whose alias is t, the newest first. Its first
 // argument is $2. Without a limit, it is all of them.
 func find(ctx context.Context, db access.DB, condition string, limit *int, args ...any) ([]tokenBody, error) {
@@ -197,30 +199,19 @@ func (s *Service) listOwn(r *http.Request) (any, error) {
 
 // listAll answers with a page of the tokens of everybody.
 func (s *Service) listAll(r *http.Request) (any, error) {
-	condition, args := fetched, []any{}
-	if value, last, found := server.ParseCursor(r); found {
-		at, timeErr := time.Parse(time.RFC3339Nano, value)
-		id, idErr := access.ParseID(last)
-		if timeErr != nil || idErr != nil {
-			return nil, server.ErrInvalidCursor
-		}
-		condition, args = fetched+" AND (t.created_at, t.id) < ($2, $3)", []any{at, id}
+	most := paging.Size + 1
+	before, args, err := newest.Before(r, most)
+	if err != nil {
+		return nil, err
 	}
-	most := pageSize + 1
-	found, err := find(r.Context(), s.db, condition, &most, args...)
+	found, err := find(r.Context(), s.db, fetched+" AND "+before, &most, args[1:]...)
 	if err == nil {
 		err = s.addPauses(r.Context(), s.db, found)
 	}
 	if err != nil {
 		return nil, err
 	}
-	var next *string // nil on the last page
-	if len(found) > pageSize {
-		found = found[:pageSize]
-		last := found[pageSize-1]
-		cursor := server.Cursor(last.CreatedAt.UTC().Format(time.RFC3339Nano), last.ID)
-		next = &cursor
-	}
+	found, next := paging.Cut(found, func(t tokenBody) (time.Time, string) { return t.CreatedAt, t.ID })
 	return struct {
 		Tokens     []tokenBody `json:"tokens"`
 		NextBefore *string     `json:"next_before"`

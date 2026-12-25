@@ -16,6 +16,7 @@ import (
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/jobs"
 	"github.com/Sealos/plotgres/internal/library"
+	"github.com/Sealos/plotgres/internal/paging"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/recipients"
@@ -29,7 +30,6 @@ const (
 	minMinutes = 5
 	maxPause   = 30 * 24 * 60 // minutes
 	maxMute    = 366 * 24 * time.Hour
-	pageSize   = 50
 )
 
 var (
@@ -737,6 +737,8 @@ type historyBody struct {
 	Messages []recipients.Message `json:"messages"`
 }
 
+var newest = paging.Newest{At: "k.checked_at", ID: "k.id"}
+
 // listChecks answers with one page, newest first. The parameter before is the next_before
 // of the previous page.
 func (s *Service) listChecks(r *http.Request) (any, error) {
@@ -744,15 +746,9 @@ func (s *Service) listChecks(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	args := []any{id}
-	condition := "true"
-	if value, last, found := server.ParseCursor(r); found {
-		at, timeErr := time.Parse(time.RFC3339Nano, value)
-		lastID, idErr := access.ParseID(last)
-		if timeErr != nil || idErr != nil {
-			return nil, server.ErrInvalidCursor
-		}
-		args, condition = append(args, at, lastID), "(k.checked_at, k.id) < ($2, $3)"
+	before, args, err := newest.Before(r, id)
+	if err != nil {
+		return nil, err
 	}
 	answer := struct {
 		Checks     []*historyBody `json:"checks"`
@@ -771,7 +767,7 @@ func (s *Service) listChecks(r *http.Request) (any, error) {
 		rows, _ := tx.Query(ctx, `
 			SELECT k.id::text, k.checked_at, k.state, k.value, k.row_date, k.problem, k.notified, k.dropped, c.id::text, c.forbid_stored_results
 			FROM plotgres.alert_checks k JOIN plotgres.connections c ON c.id = k.connection_id
-			WHERE k.alert_id = $1 AND `+condition+` ORDER BY k.checked_at DESC, k.id DESC LIMIT `+fmt.Sprint(pageSize+1), args...)
+			WHERE k.alert_id = $1 AND `+before+newest.Order(), args...)
 		answer.Checks, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (*historyBody, error) {
 			b, sealed, date, from := &historyBody{Messages: []recipients.Message{}}, []byte(nil), []byte(nil), origin{}
 			err := row.Scan(&b.ID, &b.CheckedAt, &b.State, &sealed, &date, &b.Problem, &b.Notified, &b.Dropped, &from.connectionID, &from.forbidden)
@@ -783,12 +779,7 @@ func (s *Service) listChecks(r *http.Request) (any, error) {
 		if err != nil {
 			return fmt.Errorf("list checks: %w", err)
 		}
-		if len(answer.Checks) > pageSize {
-			answer.Checks = answer.Checks[:pageSize]
-			last := answer.Checks[pageSize-1]
-			cursor := server.Cursor(last.CheckedAt.UTC().Format(time.RFC3339Nano), last.ID)
-			answer.NextBefore = &cursor
-		}
+		answer.Checks, answer.NextBefore = paging.Cut(answer.Checks, func(b *historyBody) (time.Time, string) { return b.CheckedAt, b.ID })
 		return addMessages(ctx, tx, answer.Checks)
 	})
 	return answer, err
