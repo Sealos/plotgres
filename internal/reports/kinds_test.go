@@ -334,3 +334,12 @@ func BenchmarkRegions(b *testing.B) {
 		b.ReportMetric(float64(len(p.PNG)), "bytes")
 	}
 }
+
+// A count comes from a result, and SQL can say anything.
+func TestCountsOfAnySizeAreWritten(t *testing.T) {
+	for count, want := range map[float64]string{0: "0 values", 1: "1 value", 12345: "12,345 values", 1e19: "10,000,000,000,000,000,000 values"} {
+		if got := pluralOf(count, "value", "values"); got != want {
+			t.Errorf("%v is %q, want %q", count, got, want)
+		}
+	}
+}

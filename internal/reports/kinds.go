@@ -549,7 +549,7 @@ func (p *plan) spreads(columns []query.Column, rows int) (s spreads, notes []str
 		notes = append(notes, plural(missing, "row has", "rows have")+" no box, because its numbers are missing or not in order.")
 	}
 	if notDrawn > 0 {
-		notes = append(notes, "Only the furthest outliers are drawn. "+plural(int(notDrawn), "more is", "more are")+" between them and the whiskers.")
+		notes = append(notes, "Only the furthest outliers are drawn. "+pluralOf(notDrawn, "more is", "more are")+" between them and the whiskers.")
 	}
 	if hidden > 0 {
 		notes = append(notes, plural(hidden, "box goes beyond the ends that were chosen, and is", "boxes go beyond the ends that were chosen, and are")+" cut there.")
@@ -582,10 +582,10 @@ func (t *table) drawSpreads(ctx context.Context) (drawn *pictures.Picture, alt s
 		picture.Rows = append(picture.Rows, pictures.Box{Name: name, Low: b.low.at, First: b.q1.at, Median: b.median.at, Third: b.q3.at, End: b.high.at, Outliers: b.outliers, Text: b.median.text})
 		outliers := "no outliers"
 		if b.outlierCount > 0 {
-			outliers = plural(int(b.outlierCount), "outlier", "outliers")
+			outliers = pluralOf(b.outlierCount, "outlier", "outliers")
 		}
 		said = append(said, inBrief(name)+": median "+b.median.text+", half from "+b.q1.text+" to "+b.q3.text+", whiskers from "+b.low.text+" to "+b.high.text+", "+
-			outliers+", "+plural(int(b.valueCount), "value", "values"))
+			outliers+", "+pluralOf(b.valueCount, "value", "values"))
 	}
 	drawn, err = picture.Draw(ctx)
 	return drawn, alt + ". " + listed(said, ". ") + ".", notes, err

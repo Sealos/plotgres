@@ -229,11 +229,14 @@ func numberOf(text *string) float64 {
 }
 
 // plural is for a sentence that begins with a number.
-func plural(count int, one, many string) string {
+func plural(count int, one, many string) string { return pluralOf(float64(count), one, many) }
+
+// pluralOf is plural for a count from a result, which can be larger than any int.
+func pluralOf(count float64, one, many string) string {
 	if count == 1 {
 		return "1 " + one
 	}
-	return numberStyle{}.group(strconv.Itoa(count)) + " " + many
+	return numberStyle{}.group(strconv.FormatFloat(count, 'f', -1, 64)) + " " + many
 }
 
 // chart returns what is drawn, or false if the web app says instead why it cannot be drawn.
