@@ -287,3 +287,34 @@ test.describe("as a viewer", () => {
     expect(await outlines).toBe(false);
   });
 });
+
+test.describe("as an editor", () => {
+  test.use({ role: "editor" });
+
+  test("paper keeps the order of a table, also after somebody looked at the rows behind a cell", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "explore" });
+    const orders = { source: { alias: "orders", schema: "public", table: "orders" }, columns: [{ alias: "orders", column: "status" }, { aggregate: "count" }] };
+    const dashboard = await library.dashboard([{ question: await library.built(connection, orders, { name: "Orders by status" }), width: 12, height: 6 }]);
+    await watchPrinting(page);
+    await page.goto(`/dashboards/${dashboard.id}`);
+    const table = page.getByRole("region", { name: "Orders by status" });
+    const first = table.getByRole("gridcell").first();
+    const heading = table.getByRole("columnheader").first();
+    await heading.click();
+    await expect(heading).toHaveAttribute("aria-sort", "ascending");
+    await heading.click();
+    await expect(heading).toHaveAttribute("aria-sort", "descending");
+    const statuses = [await first.innerText(), await table.getByRole("row").nth(2).getByRole("gridcell").first().innerText()];
+    await first.click();
+    await table.getByRole("button", { name: "Go deeper" }).click();
+    await page.getByRole("menuitem", { name: "Show the rows behind it" }).click();
+    const rows = page.getByRole("dialog", { name: /^The rows behind / });
+    await expect(rows.getByRole("gridcell").first()).toBeVisible();
+    await rows.getByRole("button", { name: "Close" }).last().click();
+    await choosePrint(page);
+    await expect.poll(() => timesPrinted(page)).toBe(1);
+    const text = allText(await savedPdf(page));
+    expect(text.indexOf(squeezed(statuses[0] ?? ""))).toBeGreaterThan(0);
+    expect(text.indexOf(squeezed(statuses[0] ?? ""))).toBeLessThan(text.indexOf(squeezed(statuses[1] ?? "")));
+  });
+});

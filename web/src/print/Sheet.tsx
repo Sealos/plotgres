@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactNode, type Ref, useMemo } from "react";
+import { type CSSProperties, type ReactNode, type Ref, useMemo, useState } from "react";
 
 import type { TableColumn } from "../api/types";
 import { type ChartEvents, EventsContext } from "../charts/events";
@@ -48,8 +48,8 @@ export interface SheetProps {
   tab?: string | undefined;
   /** What the filters are set to, in one line. */
   filters?: string;
-  /** When the numbers are from, in milliseconds. Undefined without any. */
-  at: number | undefined;
+  /** When the numbers are from, in milliseconds. */
+  at: number;
   /** What else the page says above its cards. */
   notes?: readonly string[];
   cards: readonly PaperCard[];
@@ -144,6 +144,8 @@ const sameTime = 60_000;
 
 /** A dashboard on paper. usePrinting draws it beside the page, where nobody sees it before it is printed. */
 export function DashboardSheet({ cards, ...heading }: Omit<SheetProps, "at">) {
+  /** For a sheet without any rows. */
+  const [now] = useState(() => Date.now());
   const newest = Math.max(...cards.map(({ at }) => at ?? 0));
   const bands = useMemo(() => {
     const laid = new Map(cards.map((card) => [card.key, { card, ...measure(card) }]));
@@ -151,7 +153,7 @@ export function DashboardSheet({ cards, ...heading }: Omit<SheetProps, "at">) {
   }, [cards]);
   return (
     <>
-      <SheetHeading {...heading} at={newest > 0 ? newest : undefined} />
+      <SheetHeading {...heading} at={newest > 0 ? newest : now} />
       {bands.map((band, index) => (
         <div key={index} className={styles.band}>
           {band.map(({ card, at, drawing, rows }) => at && (
@@ -182,7 +184,7 @@ function SheetHeading({ title, description = "", tab, filters = "", at, notes = 
       {tab !== undefined && <p className={styles.tab}>{tab}</p>}
       {description !== "" && <p>{description}</p>}
       {filters !== "" && <p className={styles.filters}>{filters}</p>}
-      {at !== undefined && <p>{`As of ${writeMoment(at)}`}</p>}
+      <p>{`As of ${writeMoment(at)}`}</p>
       {notes.map((note) => <p key={note}>{note}</p>)}
     </header>
   );
