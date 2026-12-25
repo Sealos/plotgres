@@ -320,7 +320,7 @@ This concerns you only if your database has it off, usually because of an old ap
 SHOW standard_conforming_strings;
 ```
 
-In Plotgres itself, the answer is always `on`. If the answer in another program is `off`, look at the questions that have a backslash in a string. **They can find other rows, without an error**, and so an alert can fire or stay silent. For example, `LIKE '%a\\nb%'` looked for a line break and now looks for a backslash and an n. Write an `E` in front of such a string, which means the same everywhere:
+In Plotgres itself, the answer is always `on`. If the answer in another program is `off`, look at the questions that have a backslash in a string. **They can find other rows, without an error**, and so an alert can fire or stay silent. For example, `LIKE '%a\nb%'` looked for a line break between a and b, and now looks for `anb`, because `LIKE` leaves out a single backslash. Write an `E` in front of such a string, which means the same everywhere:
 
 | Before | Now |
 |---|---|
