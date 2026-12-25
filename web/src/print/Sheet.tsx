@@ -83,6 +83,13 @@ function widthOfTable(result: ResultSet, settings: readonly TableColumn[] | unde
   }, 0);
 }
 
+/** About how wide a pivot table or cohorts have to be, with a column for each value of their groups. */
+function widthOfPivot(result: ResultSet, { type, group, series }: ChartSpec): number {
+  const across = type === "cohort" ? result.columns.findIndex(({ name }) => name === "periods_later") : typeof group === "number" ? group : result.columns.findIndex(({ name }) => name === group);
+  const found = new Set<unknown>(across < 0 ? [] : Array.from({ length: result.rowCount }, (_, row) => result.value(row, across)));
+  return type === "cohort" ? 190 + found.size * 46 : 120 + Math.max(found.size, 1) * series.length * 72;
+}
+
 type Shape = "text" | "kpi" | "figures" | "chart" | "table" | "pivot";
 
 function shapeOf({ content, shown }: PaperCard): Shape {
@@ -116,14 +123,14 @@ function measure(card: PaperCard): LaidCard & { shape: Shape; drawing: number; r
   } else if (shape === "kpi") {
     needs = 2;
   } else if (content.kind === "rows" && shape === "figures") {
-    needs = Math.min(2 * content.result.columns.length, gridColumns);
+    needs = Math.min(Math.ceil(1.6 * content.result.columns.length), gridColumns);
     height = around + 50;
   } else if (content.kind === "rows" && shape === "table") {
     needs = inColumns(widthOfTable(content.result, content.columns));
     height = around + (Math.min(content.result.rowCount, rows) + 2) * lineHeight;
-  } else if (shape === "pivot") {
-    needs = gridColumns;
-    height = around + (rowsOfPage + 3) * lineHeight;
+  } else if (content.kind === "rows" && content.spec !== undefined && shape === "pivot") {
+    needs = inColumns(widthOfPivot(content.result, content.spec));
+    height = around + (rows + 3) * lineHeight;
   } else if (content.kind !== "rows") {
     height = around + Math.ceil(content.text.length / (place.width * 8)) * 18;
   }

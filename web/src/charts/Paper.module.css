@@ -3,17 +3,20 @@
   position: relative;
 }
 
-.canvas,
-.canvas > div {
-  width: 100% !important;
-  height: auto;
+.canvas {
+  width: 100%;
 }
 
-.canvas > div {
+/* An SVG has the shape of its drawing. A canvas, for a picture, has a size of its own and never changes it. */
+.canvas[data-scales],
+.canvas[data-scales] > div {
+  width: 100% !important;
   height: auto !important;
 }
 
+/* ECharts places it on its container, which would then have no height. */
 .canvas svg {
+  position: static !important;
   display: block;
   width: 100%;
   height: auto;

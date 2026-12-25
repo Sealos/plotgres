@@ -50,7 +50,7 @@ export function PaperCanvas({ chart, hidden, averaged, events }: ChartCanvasProp
   return (
     <div {...(drawn === undefined ? waitingMark : {})}>
       <div className={styles.drawing}>
-        <div ref={container} role="img" aria-label={describeChart(chart, hidden)} className={styles.canvas} style={{ height: drawn === undefined ? height : undefined }} />
+        <div ref={container} role="img" aria-label={describeChart(chart, hidden)} className={styles.canvas} data-scales={(isPaper && drawn !== undefined) || undefined} style={{ height }} />
         {drawn?.groups.map(({ left }, index) => (
           <div
             key={index}

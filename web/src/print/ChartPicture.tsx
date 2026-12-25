@@ -18,6 +18,8 @@ import { toCanvas } from "./toCanvas";
 export const fileNameOf = (title: string) => `${title.replace(/[\u0000-\u001f\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().replace(/^\.+/, "").slice(0, 100).trim() || "Chart"}.png`;
 
 const drawn: Paper = { kind: "picture", height: 430, rows: 0 };
+/** A single number needs less. */
+const drawnNumber: Paper = { ...drawn, height: 240 };
 
 interface ChartPictureProps {
   result: ResultSet;
@@ -67,7 +69,7 @@ export default function ChartPicture({ result, spec, title, columns, shown, onDo
   return createPortal(
     <div ref={element} aria-hidden="true" inert className={styles.picture}>
       {title !== "" && <h2>{title}</h2>}
-      <OnPaper paper={drawn} shown={shown}>{chart}</OnPaper>
+      <OnPaper paper={spec.type === "kpi" ? drawnNumber : drawn} shown={shown}>{chart}</OnPaper>
     </div>,
     document.body,
   );

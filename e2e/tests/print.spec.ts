@@ -1,0 +1,263 @@
+import { readFile } from "node:fs/promises";
+
+import type { Page } from "@playwright/test";
+
+import { expect, test } from "../fixtures.ts";
+import { chart, type CardOptions, type Library, unique } from "../library.ts";
+import { squeezed } from "../pdf.ts";
+import { allText, pageOf, savedPdf, timesPrinted, watchPrinting } from "../printing.ts";
+
+const choosePrint = async (page: Page) => {
+  await page.getByRole("button", { name: "More for this dashboard" }).click();
+  await page.getByRole("menuitem", { name: "Print or save as PDF" }).click();
+};
+
+const months = `select date_trunc('month', day)::date as month, round(800 + 40 * n + 90 * sin(n))::int as orders, round(500 + 22 * n)::int as returns
+  from generate_series('2025-01-01'::date, '2026-12-01', '1 month') with ordinality as days (day, n)`;
+const kinds = {
+  kpi: ["select 48210 as revenue", { visualization: { type: "kpi", series: [{ column: "revenue", label: "Revenue" }] } }],
+  figures: ["select 12 as open, 340 as sent, 7 as late", {}],
+  line: [months, chart("line", "month", "orders", "returns")],
+  bar: ["select * from (values ('Garden chairs', 120), ('Lamps', 80), ('Tables with a long name', 64), ('Cushions', 20)) as t (product, sold)", chart("bar", "product", "sold")],
+  columns: ["select 'Depot ' || chr(64 + n) as depot, n * 10 as parcels, 90 - n * 8 as letters from generate_series(1, 7) as n", chart("bar", "depot", "parcels", "letters")],
+  area: [months, { visualization: { ...chart("area", "month", "orders", "returns").visualization, stacked: true } }],
+  pie: ["select * from (values ('Italy', 50), ('Sweden', 30), ('Portugal', 20)) as t (country, share)", chart("pie", "country", "share")],
+  scatter: ["select n * 3 as size, n * n as price from generate_series(1, 40) as n", chart("scatter", "size", "price")],
+  map: ["select * from (values ('Amsterdam', 52.37, 4.9), ('Berlin', 52.52, 13.4), ('Bologna', 44.49, 11.34)) as t (city, lat, lng)", { visualization: { type: "map", latitude_column: "lat", longitude_column: "lng", series: [{ column: "city", label: "" }] } }],
+  pivot: ["select 'Region ' || r as region, 'Quarter ' || q as quarter, r * 1000 + q as amount from generate_series(1, 5) as r, generate_series(1, 30) as q", { visualization: { type: "pivot", x_column: "region", group_column: "quarter", combine: "sum", series: [{ column: "amount", label: "" }] } }],
+  cohort: [
+    `select ('2026-01-01'::date + c * interval '1 month')::date as cohort, 1000 - 10 * c as people_in_cohort, l as periods_later, (1000 - 10 * c) / (l + 1) as people, round(100.0 / (l + 1), 1) as percent, true as is_over
+     from generate_series(0, 5) as c, generate_series(0, 5) as l where c + l < 6`,
+    { visualization: { type: "cohort", series: [{ column: "percent", label: "" }] } },
+  ],
+  table: ["select 'Customer ' || lpad(n::text, 4, '0') as customer, 'Street ' || n as street, n * 7 as orders, 'secret ' || n as code from generate_series(1, 300) as n", {
+    visualization: { type: "table", columns: [{ column: "code", hidden: true }].map((column) => ({ label: "", width: null, number_style: "auto", decimals: null, number_prefix: "", number_suffix: "", date_style: "auto", colors: [], link: null, ...column })) },
+  }],
+} as const;
+
+type Kind = keyof typeof kinds;
+const names: Record<Kind, string> = { kpi: "Revenue so far", figures: "Parcels", line: "Orders by month", bar: "Products", columns: "Depots", area: "Orders and returns", pie: "Countries", scatter: "Size and price", map: "Shops", pivot: "Amounts", cohort: "Who comes back", table: "Customers" };
+
+/** A dashboard with a card of every kind, in the places that people give them. */
+async function everyKind(library: Library, changes: object = {}) {
+  const connection = await library.connection();
+  const card = async (kind: Kind, place: CardOptions): Promise<CardOptions> => {
+    const [sql, options] = kinds[kind];
+    return { ...place, title: names[kind], question: await library.question(connection, sql, { name: unique(kind), ...options }) };
+  };
+  return library.dashboard([
+    { body: "Numbers of our **shops**, for the meeting.", title: "About", x: 0, y: 0, width: 4, height: 2 },
+    await card("kpi", { x: 4, y: 0, width: 3, height: 2 }),
+    await card("figures", { x: 7, y: 0, width: 5, height: 2 }),
+    await card("line", { x: 0, y: 2, width: 12, height: 5 }),
+    await card("bar", { x: 0, y: 7, width: 6, height: 5 }),
+    await card("pie", { x: 6, y: 7, width: 6, height: 5 }),
+    await card("area", { x: 0, y: 12, width: 6, height: 5 }),
+    await card("scatter", { x: 6, y: 12, width: 6, height: 5 }),
+    await card("columns", { x: 0, y: 34, width: 6, height: 5 }),
+    await card("map", { x: 0, y: 17, width: 6, height: 6 }),
+    await card("cohort", { x: 6, y: 17, width: 6, height: 6 }),
+    await card("pivot", { x: 0, y: 23, width: 12, height: 5 }),
+    await card("table", { x: 0, y: 28, width: 12, height: 6 }),
+  ], changes);
+}
+
+test.describe("as a viewer", () => {
+  test.use({ role: "viewer" });
+
+  test("a dashboard with every kind of card is whole on paper, and the screen stays as it was", async ({ page, library }) => {
+    const folder = await library.send<{ id: string }>("POST", "/api/folders", { name: unique("Printing") });
+    await library.send("POST", "/api/events", { name: "New shop in Bari", day: "2026-03-12", folder_id: folder.id });
+    const dashboard = await everyKind(library, { name: unique("Shops"), folder_id: folder.id });
+    await watchPrinting(page);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await expect(page.getByRole("button", { name: /New shop in Bari/ }).first()).toBeVisible();
+    // What somebody switched off stays so on paper.
+    await page.getByRole("region", { name: names.pie }).getByRole("button", { name: /Portugal/ }).click();
+    const before = await page.getByRole("main").ariaSnapshot();
+    await choosePrint(page);
+    await expect.poll(() => timesPrinted(page)).toBe(1);
+    const pages = await savedPdf(page);
+    const text = allText(pages);
+
+    expect(pages[0]?.text).toContain(squeezed(dashboard.name));
+    expect(pages[0]?.text).toMatch(/Asof\w{3}\d{1,2},20\d\d,\d\d:\d\d/);
+    for (const name of Object.values(names)) {
+      expect(text, name).toContain(squeezed(name));
+    }
+    // Depot G is the last bar. The right side is the first thing that a chart of the screen lost.
+    for (const part of ["Numbers of our shops, for the meeting.", "48,210", "340", "Depot A", "Depot G", "Tables with a long name", "Italy", "New shop in Bari", "Natural Earth", "Average", "Region 5", "Customer 0032"]) {
+      expect(text, part).toContain(squeezed(part));
+    }
+    expect(text).not.toContain("Portugal");
+    expect(text).toMatch(/Onlythefirst32of300rowsarehere\./);
+    expect(text).toMatch(/Onlythefirst\d+of30columnsarehere\./);
+    // Hidden columns, the navigation and the buttons are not there.
+    for (const part of ["secret", "code", "Refresh", "Print or save"]) {
+      expect(text, part).not.toContain(squeezed(part));
+    }
+    // A card is on the page of its title.
+    expect(pageOf(pages, "Customer 0001")).toBe(pageOf(pages, "Customer 0032"));
+    expect(pageOf(pages, "Region 1")).toBe(pageOf(pages, "Region 5"));
+
+    await page.keyboard.press("Escape");
+    await expect.poll(() => page.getByRole("main").ariaSnapshot()).toBe(before);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+
+  test("the menu of the browser prints the same as the one of the dashboard", async ({ page, library }) => {
+    const dashboard = await everyKind(library, { name: unique("Shops") });
+    await watchPrinting(page);
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await expect(page.getByRole("application", { name: /3 places/ })).toBeVisible();
+    await expect(page.getByRole("img", { name: /line chart/i }).first()).toBeVisible();
+    await expect(page.getByText("Natural Earth")).toBeVisible();
+    // It tells the page only that it prints now, and waits for nothing.
+    const direct = allText(await savedPdf(page));
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ControlOrMeta+p");
+    await expect.poll(() => timesPrinted(page)).toBe(1);
+    const prepared = allText(await savedPdf(page));
+    expect(prepared).toContain("DepotG");
+    expect(direct.replace(/\d\d:\d\d/, "")).toBe(prepared.replace(/\d\d:\d\d/, ""));
+  });
+
+  test("paper of any size has everything", async ({ page, library }) => {
+    const dashboard = await everyKind(library);
+    await watchPrinting(page);
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await choosePrint(page);
+    await expect.poll(() => timesPrinted(page)).toBe(1);
+    for (const options of [{ format: "Letter" }, { format: "A4", landscape: true }, { format: "A5" }] as const) {
+      const text = allText(await savedPdf(page, options));
+      for (const part of ["Depot G", "Sweden", "Customer 0032", "Region 5", "Average", "Natural Earth"]) {
+        expect(text, `${part} on ${JSON.stringify(options)}`).toContain(squeezed(part));
+      }
+      // The sheet is there until somebody uses the page again. Some browsers read it a second time for other paper.
+      await page.evaluate(() => { window.dispatchEvent(new Event("focus")); });
+    }
+  });
+
+  test("it waits for every answer, and says which card has none", async ({ page, library }) => {
+    const connection = await library.connection();
+    const filtered = { parameters: [{ name: "city", label: "", type: "text", default_value: null, required: false }] };
+    const mappings = [{ parameter: "city", filter: "city" }];
+    const slow = await library.question(connection, "select 'late ' || coalesce({{city}}, 'everywhere') as answer from pg_sleep(4)", { name: "Slow", ...filtered });
+    const broken = await library.question(connection, "select 1 / 0 as nothing", { name: "Broken" });
+    const other = await library.question(connection, "select 'never asked for' as answer", { name: "Elsewhere" });
+    const dashboard = await library.dashboard([
+      { question: slow, tab: "Today", width: 6, mappings },
+      { question: broken, tab: "Today", x: 6, width: 6 },
+      { question: other, tab: "Later" },
+    ], { name: unique("Waiting"), tabs: [{ name: "Today" }, { name: "Later" }], filters: [{ name: "city", label: "City", type: "text", default_value: null }] });
+    await watchPrinting(page);
+    await page.goto(`/dashboards/${dashboard.id}?city=Bari`);
+    await expect(page.getByRole("region", { name: "Broken" }).getByText("The query failed", { exact: true })).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+p");
+    const waiting = page.getByText("Waiting for 1 answer before printing.");
+    await expect(waiting).toBeVisible();
+    await page.getByRole("button", { name: "Cancel", exact: true }).last().click();
+    await expect(waiting).toBeHidden();
+    expect(await timesPrinted(page)).toBe(0);
+
+    await page.keyboard.press("ControlOrMeta+p");
+    await expect.poll(() => timesPrinted(page), { timeout: 15_000 }).toBe(1);
+    const text = allText(await savedPdf(page));
+    for (const part of [dashboard.name, "Today", "City: Bari", "late Bari", "This card has no answer.", "failed because of a value"]) {
+      expect(text, part).toContain(squeezed(part));
+    }
+    expect(text).not.toContain(squeezed("never asked for"));
+
+    // Whoever cannot wait gets a note in place of the numbers, and never those of other values.
+    await page.getByRole("textbox", { name: "City" }).fill("Lucca");
+    await page.keyboard.press("Enter");
+    await choosePrint(page);
+    await page.getByRole("button", { name: "Print without it" }).click();
+    await expect.poll(() => timesPrinted(page)).toBe(2);
+    const early = allText(await savedPdf(page));
+    expect(early).toContain("City:Lucca");
+    expect(early).toContain(squeezed("This card had no answer yet when it was printed."));
+    expect(early).not.toContain("lateBari");
+  });
+
+  test("a question prints its table over several pages, and its chart", async ({ page, library }) => {
+    const connection = await library.connection();
+    const [sql, options] = kinds.table;
+    const table = await library.question(connection, `${sql} where n >= {{from}}`, { name: unique("Customers"), ...options, parameters: [{ name: "from", label: "From", type: "integer", default_value: "101", required: true }] });
+    await watchPrinting(page);
+    await page.goto(`/questions/${table.id}`);
+    await expect(page.getByRole("gridcell", { name: "Customer 0101" })).toBeVisible();
+    await page.getByRole("button", { name: "More for this question" }).click();
+    await page.getByRole("menuitem", { name: "Print or save as PDF" }).click();
+    await expect.poll(() => timesPrinted(page)).toBe(1);
+    const pages = await savedPdf(page);
+    expect(pages.length).toBeGreaterThan(3);
+    expect(pages[0]?.text).toContain(squeezed(`${table.name}From: 101As of`));
+    expect(allText(pages)).toContain("Customer0300");
+    expect(allText(pages)).not.toContain("secret");
+    // Each page has the headings.
+    expect(pages.filter(({ text }) => text.includes("customerstreetorders"))).toHaveLength(pages.length);
+
+    const line = await library.question(connection, kinds.columns[0], { name: unique("Depots"), ...kinds.columns[1] });
+    await page.goto(`/questions/${line.id}`);
+    await expect(page.getByRole("img", { name: /bar chart/i })).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+p");
+    await expect.poll(() => timesPrinted(page)).toBe(1);
+    expect(allText(await savedPdf(page))).toMatch(/DepotA.*DepotG/);
+  });
+
+  test("a chart becomes a picture in the colours of the screen, and a table does not", async ({ page, library }) => {
+    const dashboard = await everyKind(library);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    const button = (kind: Kind) => page.getByRole("region", { name: names[kind], exact: true }).getByRole("button", { name: "Save as a picture" });
+    await expect(button("line")).toHaveCount(1);
+    await expect(page.getByRole("region", { name: names.table }).getByRole("gridcell").first()).toBeVisible();
+    await expect(page.getByRole("rowheader", { name: "Region 5" })).toBeVisible();
+    for (const kind of ["table", "pivot", "cohort", "figures"] as const) {
+      await expect(button(kind)).toHaveCount(0);
+    }
+    /** Presses the button, and looks at some pixels of the file. */
+    const save = async (kind: Kind) => {
+      const download = page.waitForEvent("download");
+      await button(kind).click();
+      const file = await download;
+      const path = test.info().outputPath(file.suggestedFilename());
+      await file.saveAs(path);
+      const data = (await readFile(path)).toString("base64");
+      const seen = await page.evaluate(async (source) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${source}`;
+        await image.decode();
+        const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+        const context = canvas.getContext("2d");
+        context?.drawImage(image, 0, 0);
+        const { data: pixels } = context?.getImageData(0, 0, image.width, image.height) ?? { data: [] };
+        /** How many pixels of a part differ from the corner. */
+        const drawn = (fromY: number, toY: number) => {
+          let count = 0;
+          for (let at = Math.round(fromY) * image.width * 4; at < Math.round(toY) * image.width * 4; at += 4) {
+            count += Math.abs((pixels[at] ?? 0) - (pixels[0] ?? 0)) + Math.abs((pixels[at + 2] ?? 0) - (pixels[2] ?? 0)) > 30 ? 1 : 0;
+          }
+          return count;
+        };
+        return { width: image.width, height: image.height, ground: pixels[0] ?? 0, title: drawn(48, 100), below: drawn(image.height * 0.6, image.height * 0.85) };
+      }, data);
+      return { name: file.suggestedFilename(), ...seen };
+    };
+    for (const kind of ["line", "bar", "pie", "scatter", "map", "kpi"] as const) {
+      const picture = await save(kind);
+      expect(picture, kind).toMatchObject({ name: `${names[kind]}.png`, width: 1920 });
+      expect(picture.ground, kind).toBeLessThan(80);
+      expect(picture.title, kind).toBeGreaterThan(500);
+      // The lower part has something too, so nothing is cut.
+      expect(picture.below, kind).toBeGreaterThan(500);
+      if (kind !== "bar" && kind !== "kpi") {
+        expect(picture.height, kind).toBeGreaterThan(900);
+      }
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+    expect((await save("line")).ground).toBe(255);
+  });
+});

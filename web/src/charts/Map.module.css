@@ -171,6 +171,7 @@
 }
 
 .sources {
+  max-width: none;
   color: var(--color-text-muted);
   font-size: 0.625rem;
   text-align: right;
