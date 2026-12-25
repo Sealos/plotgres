@@ -158,8 +158,6 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
       observer.disconnect();
       const { lat, lng } = created.getCenter();
       memory?.keep(moved.current ? { center: [lat, lng], zoom: created.getZoom() } : undefined);
-      // Leaflet ends a zoom with a timer, which would look for the map after it is gone.
-      Object.assign(created, { _animatingZoom: false });
       created.remove();
       map.current = undefined;
     };
