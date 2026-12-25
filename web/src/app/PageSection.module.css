@@ -4,6 +4,8 @@
   max-width: 60rem;
   padding: var(--space-5) 0;
   border-top: 1px solid var(--color-border);
+  /* A link to it leads below the line of tabs, which stays in place. */
+  scroll-margin-top: var(--bar);
 }
 
 .section:first-of-type {

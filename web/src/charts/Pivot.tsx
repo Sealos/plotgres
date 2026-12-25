@@ -6,14 +6,12 @@ import { nullLabel } from "./format";
 import type { PivotTable } from "./model";
 import { PartContext, pointBelow } from "./part";
 import styles from "./Pivot.module.css";
+import { mostShade } from "./shades";
 
 /** Rows that are in the page at first, and that each press of the button adds. */
 const rowStep = 200;
 /** Columns of numbers. More of them cannot be compared, and make the page slow. */
 const mostColumns = 60;
-
-/** The strongest shade, in percent of the colour. The numbers stay easy to read on it. */
-const mostShade = 45;
 
 /** A table with the values of one column across. It adds up what it shows, so it is only drawn again for another chart. */
 export const Pivot = memo(function Pivot({ chart, label }: { chart: PivotTable; label: string }) {
@@ -83,7 +81,7 @@ export const Pivot = memo(function Pivot({ chart, label }: { chart: PivotTable; 
                     key={`${String(index)} ${column.key}`}
                     className={cx(why !== undefined && styles.pale)}
                     title={why && `${why.charAt(0).toUpperCase()}${why.slice(1)}`}
-                    style={shaded && { background: `color-mix(in srgb, var(--chart-${shaded.isBelow ? "8" : "1"}) ${String(Math.round(shaded.share * mostShade))}%, var(--color-surface))` }}
+                    style={shaded && { background: `color-mix(in srgb, var(--chart-${shaded.isBelow ? "8" : "1"}) ${String(Math.round(shaded.share * mostShade))}%, var(--chart-ground))` }}
                   >
                     {handler === undefined || part === undefined ? write(value) : (
                       <button

@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import { matchPath, useLocation, useNavigate } from "react-router";
 
@@ -13,6 +13,7 @@ import { SetupScreen } from "../screens/SetupScreen";
 import { EntryLayout } from "../screens/EntryLayout";
 import { passwordOnly, SignInForm, SignInScreen } from "../screens/SignInScreen";
 import { Button, Dialog, ErrorState, type FormErrors, LoadingState, ToastProvider } from "../ui";
+import { showColors } from "../theme/colors";
 import { usePageTitle } from "../ui/usePageTitle";
 import { announceSignOut, clearDrafts, endSession, noticeSignOut, seeSession, signOutKey } from "./drafts";
 import { ProviderLinks, ProvidersFailed } from "./ProviderLinks";
@@ -80,6 +81,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
       return false;
     }
     checks.stop();
+    showColors(undefined);
     // At once, so that no page with unsaved changes can stop the navigation.
     flushSync(() => { setStatus({ state: "loading" }); });
     void navigate("/", { replace: true });
@@ -120,7 +122,8 @@ export function SessionGate({ children }: { children: ReactNode }) {
           }
           const { user } = before;
           const same =
-            current.id === user.id && current.role === user.role && current.name === user.name && current.email === user.email;
+            current.id === user.id && current.role === user.role && current.name === user.name && current.email === user.email &&
+            JSON.stringify(current.theme) === JSON.stringify(user.theme);
           if (same && !before.ended) {
             return before;
           }
@@ -230,7 +233,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
     await navigate("/", { replace: true });
   }, [api, checks, navigate]);
 
-  const userChanged = useCallback(({ id, email, name, role }: Account) => {
+  const userChanged = useCallback(({ id, email, name, role, theme }: Account) => {
     if (id !== userId) {
       return;
     }
@@ -242,9 +245,18 @@ export function SessionGate({ children }: { children: ReactNode }) {
       }
       // The answer can be older than a check that found a lower role. Nobody can raise their own.
       const known = isLowerRole(current.user.role, role) ? current.user.role : role;
-      return { ...current, user: { id, email, name, role: known } };
+      return { ...current, user: { ...current.user, email, name, role: known, ...(theme && { theme }) } };
     });
   }, [checks, userId]);
+
+  // Before the page is painted. While nobody knows who is signed in, it has the colours of public/theme.js.
+  const theme = user?.theme;
+  const isNobody = status.state === "signed-out" || status.state === "setup";
+  useLayoutEffect(() => {
+    if (userId !== undefined || isNobody) {
+      showColors(theme);
+    }
+  }, [userId, isNobody, theme]);
 
   const renewals = status.state === "signed-in" ? status.renewals : 0;
   const loading = status.state === "loading";

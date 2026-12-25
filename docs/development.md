@@ -90,6 +90,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/alerts` | Alerts on the results of questions: conditions, checks and their messages |
 | `internal/reports` | Scheduled reports of dashboards: what they have, and their messages |
 | `internal/recipients` | To whom alerts and reports go |
+| `internal/themes` | The colour themes that people made, and which one they use |
 | `internal/tokens` | Access tokens: who makes them, the settings, the limits, and whose request it is |
 | `internal/publicapi` | The versioned API for programs, and its OpenAPI description |
 | `internal/mcp` | The MCP server, and its tools |
@@ -127,6 +128,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/tokens` | Access tokens in the account and in the settings |
 | `web/src/shared` | The page for visitors with a public link. `shared.html` starts it, without the rest of the app |
 | `web/src/secondFactor` | Setting up an authenticator app, its codes and the recovery codes, for the sign-in and the account |
+| `web/src/theme` | Light and dark, and the colour themes: what they are made of, all other colours, and their file |
 | `web/src/groups` | The list of the groups of both kinds, and their pages |
 | `web/src/users`, `web/src/account` | The administration of users, and what everyone changes about themselves |
 | `web/src/builder` | The visual query builder: the definition, its words, and the panel that changes it |
@@ -508,7 +510,10 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - Pages that need the editor, charts or the grid are loaded with `lazy` in `routes.tsx`. The lists and the sign-in are part of the first load.
 - The values of the filters of a dashboard are only in the address, and `dashboards/filters.ts` reads them. A name of a filter has no hyphen, so an address can have other settings whose names have one.
 - Dashboards are drawn with CSS. Only editing them loads react-grid-layout. It cannot move cards with the keyboard, so `dashboards/layout.ts` does, with the same rules.
-- Colours, spacing and type come from the variables in `web/src/styles/tokens.css`. Each colour has a light and a dark value. The browser follows the system setting unless the user chose a theme. `tokens.test.ts` checks contrast and that chart colours can be told apart with colour vision deficiency.
+- Colours, spacing and type come from the variables in `web/src/styles/tokens.css`. Each colour has a light and a dark value. The browser follows the system setting unless the user chose light or dark. `tokens.test.ts` checks contrast, in every theme, and that chart colours can be told apart with colour vision deficiency.
+- `tokens.css` has the colours of Butter. For another [theme](daily-use.md#colour-themes), `theme/derive.ts` works them out from three, and `theme/colors.ts` sets them on the root element. [ADR 47](adr/0047-colour-themes.md) says why. A new colour that is not the same in every theme goes into both files, and `tokens.test.ts` compares them. What draws with colours itself, such as a canvas, reads them again when `useColors` changes. What is on the rail uses `--color-rail-accent` for the accent. A selected line has `--color-selected-mark` too, because its ground alone is only a grey in some themes. What is filled with the accent has `--color-accent-outline`, and selected text uses `--color-selection`, because an accent can be as dark as the sheet.
+- `public/theme.js` runs before the first paint. It has the last colours from the local storage, because nobody knows yet who is signed in, and accepts nothing but colours. A page for people who are not signed in needs its address there: `colors.test.tsx` looks for those that are missing. `SessionGate` shows the colours of whoever is signed in, and removes them with the sign-out.
+- A new ready theme goes into `theme/themes.ts`, `internal/themes/themes.go` and a migration for the check of `users.ready_theme`.
 - `make dev` serves a gallery of all components with test data at `/gallery`. Production builds do not contain it. `/status` shows whether the server is ready, without signing in. To check the compiled and compressed result under the real content security policy, run `pnpm build:gallery` in `web`, then build the binary with `go build -tags webapp ./cmd/plotgres` without another `make build`.
 - `AppShell` has two layouts: `page` for lists and forms, `workspace` for screens made of panes, which get the full height and width. Lists of things to open use `ListTable`, one line each.
 - The shell is a rail, a column beside the page and the line of open tabs. The current tab is the title of the page, so pages put their title, their status and their buttons there with `PageHeader`, and a workspace its panes into the column: see `shell/frame.ts`. All of it is inside `<main>`. Without the shell, as in tests of one page, `PageHeader` shows them itself. Below 48rem, which is also a wide window at 200 %, `useWide` is false: the navigation is at the bottom, and a query and its result take turns.
