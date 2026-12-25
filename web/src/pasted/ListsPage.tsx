@@ -71,7 +71,7 @@ export function ListsPage() {
                   header: "Name",
                   cell: (list) => (
                     <RowName icon="list" detail={list.columns.map(({ name }) => name).join(", ")}>
-                      <Button variant="quiet" onClick={() => { setOpen({ what: "show", list }); }}>{list.name}</Button>
+                      <Button variant="quiet" className={styles.open} onClick={() => { setOpen({ what: "show", list }); }}>{list.name}</Button>
                       {list.private && <> <Badge>Private</Badge></>}
                     </RowName>
                   ),
@@ -85,10 +85,10 @@ export function ListsPage() {
                   headerHidden: true,
                   cell: (list) => (
                     <Menu label={`Actions for ${list.name}`} trigger={(props) => <IconButton {...props} icon="more" label={`Actions for ${list.name}`} />}>
-                      <MenuItem icon="copy" onSelect={() => { void copy(list.name); }}>Copy for SQL</MenuItem>
-                      <MenuItem icon="refresh" onSelect={() => { setOpen({ what: "replace", list }); }}>Replace</MenuItem>
-                      {list.private && <MenuItem icon="users" onSelect={() => { setOpen({ what: "share", list }); }}>Share with the team</MenuItem>}
-                      <MenuItem icon="close" onSelect={() => { setOpen({ what: "delete", list }); }}>Delete</MenuItem>
+                      <MenuItem onSelect={() => { void copy(list.name); }}>Copy for SQL</MenuItem>
+                      <MenuItem onSelect={() => { setOpen({ what: "replace", list }); }}>Replace</MenuItem>
+                      {list.private && <MenuItem onSelect={() => { setOpen({ what: "share", list }); }}>Share with the team</MenuItem>}
+                      <MenuItem danger onSelect={() => { setOpen({ what: "delete", list }); }}>Delete</MenuItem>
                     </Menu>
                   ),
                 },

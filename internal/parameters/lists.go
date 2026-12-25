@@ -2,7 +2,6 @@ package parameters
 
 import (
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 
@@ -99,8 +98,7 @@ func (l Lists) check(names []string) error {
 
 // UnknownList is the error for a list that does not exist, or that the user may not know about: both look the same.
 func UnknownList(name string) error {
-	return &server.APIError{Status: http.StatusBadRequest, Code: "unknown_list",
-		Message: fmt.Sprintf("There is no list called %s on this connection, or you cannot see it.", name)}
+	return server.Invalid("unknown_list", fmt.Sprintf("There is no list called %s on this connection, or you cannot see it.", name))
 }
 
 // WithLists returns the template with the lists that it can read.

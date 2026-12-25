@@ -139,6 +139,39 @@ Where you choose a table, **Questions** at the end of the list has those that we
 - **Everyone who runs it has to see both.** So a shared question cannot start from a private one.
 - **Details**, in the menu of a question, has the questions that read it.
 
+## Pasted lists
+
+Under **Lists**, you can paste cells from a spreadsheet, such as 200 customer numbers or the targets of each month, and use them like a table. Plotgres sends them along with each query. **The database that you query is not changed.** You need the access **Explore** to the connection.
+
+Choose **New list**, paste the cells or open a CSV file, and look at the preview:
+
+- **Names and types.** Say whether the first row has the names of the columns. Each column has a type: text, whole number, number, day, day and time, or yes or no. Change it if the list has another one than the column that you compare it with.
+- **Numbers and days** are understood as spreadsheets in several countries write them, such as 1.234,50 and 24.12.2026. If something can mean two things, such as 1.234 or 03/04/2026, the page asks you.
+- **Zeros in front stay**, as in the postal code 01067: such a column is text.
+- **What does not fit** is named with its row and its column. Nothing is saved until it does.
+- **Only for me** makes the list private. Then nobody else sees it, not even administrators, and only your private questions can use it. **Share with the team**, in its menu, changes that for good.
+
+**In SQL**, write `{{list:name}}` where a table goes. The editor suggests the lists and their columns:
+
+```sql
+SELECT c.name, g.goal
+FROM customers c JOIN {{list:goals}} g ON g.customer = c.id
+```
+
+```sql
+SELECT * FROM orders WHERE customer_id IN (SELECT customer FROM {{list:goals}})
+```
+
+A name with capital letters or spaces needs double quotes, as every name in PostgreSQL: `g."Customer"`.
+
+**Without SQL**, **Add a table** has the lists, and a filter has the conditions **is in a list** and **is not in a list**.
+
+- **To change a list, replace it**: paste all of it again. Its columns keep their types. The page says if a column is gone that was there before.
+- **Deleting** says which questions use the list. They stop until there is a list with the same name.
+- A list belongs to one connection. Everybody who may explore it can use, replace and delete the lists of the team there.
+- Whoever can open a question sees what it makes of a list. **Public links** never offer the list itself.
+- A list has at most 2,000 rows, 20 columns and about 490 kB. For more, ask for a table in your database.
+
 ## Parameters
 
 In SQL, write `{{name}}` where a value goes, without quotes. A field for it appears below the editor. **Parameters**, below the editor, sets its label, type and default. A new parameter is a text and optional.

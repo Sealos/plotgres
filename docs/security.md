@@ -59,6 +59,7 @@ On Kubernetes, the guides for [the chart](kubernetes.md#replace-the-encryption-k
    | Passwords, client keys and SSH keys of connections, and the keys with which a database [checks who runs a query](#let-the-database-check-it) | Open each connection and save it. The database needs no new SQL |
    | Slack, and the addresses for Microsoft Teams and webhooks, if they were entered in Plotgres | Save Slack under **Settings**. For each address, choose **Change** and **Save** |
    | [Second factors](#a-second-factor) | Each person signs in with a code from the app. Nobody can do it for them, and a recovery code does not count |
+   | [Pasted lists](daily-use.md#pasted-lists) | Nothing: the server does it when it starts with the new key |
    | [Keys of other sites](embedding.md) | They stay with the old key, so [replace them](embedding.md#stop-it): make a new one, give it to the site, and delete the old one |
 
 4. **Run the query again, until only the new key is left.** That is the row with the connections that you just saved. [Some second factors](#second-factors-that-stay-with-the-old-key) may stay with an older key.
@@ -79,6 +80,7 @@ If you still have the old key, add it to the list again, and everything works as
 | Slack, and the addresses and signing secrets for Microsoft Teams and webhooks | Alerts and reports do not arrive there | Enter them again |
 | Second factors | Codes from the app do not work, also for administrators | Use a recovery code and set it up again, or have it reset |
 | Keys of other sites | Dashboards there show **This cannot be shown** | Make new keys, and give them to the sites |
+| Pasted lists | Questions that use them fail | Replace each list by pasting it again. A private one only its owner can |
 | Values in the history of alerts | They are missing | Nothing brings them back |
 
 #### Second factors that stay with the old key
@@ -104,7 +106,7 @@ Whoever has the old key and a copy of the database, such as a backup, can read e
 - **Second factors**: everybody sets up theirs again. Do not wait for the others, but reset theirs.
 - **Keys of other sites**: [replace them](embedding.md#stop-it), and delete the old ones at once.
 
-[Stored results](#stored-results), and values in the history of alerts, can be read in such a copy too. Nothing changes that afterwards.
+[Stored results](#stored-results), [pasted lists](#pasted-lists) and values in the history of alerts can be read in such a copy too. Nothing changes that afterwards.
 
 #### What still needs the old key
 
@@ -132,7 +134,7 @@ What Plotgres stored of your data is not in the list. It makes [stored results](
 
 ### Stored results
 
-The key also encrypts the results of questions [with a schedule](daily-use.md#schedules), which are in the database of Plotgres, the values in the history of [alerts](daily-use.md#alerts), and what a [report](daily-use.md#reports) found until it is sent. Nothing else of your data is stored.
+The key also encrypts the results of questions [with a schedule](daily-use.md#schedules), which are in the database of Plotgres, the values in the history of [alerts](daily-use.md#alerts), and what a [report](daily-use.md#reports) found until it is sent. Besides that, Plotgres stores only what people type or paste, such as [lists](#pasted-lists).
 
 - **Backups contain them**, encrypted. Someone who has a backup and the key can read them. To leave them out, add `--exclude-table-data='plotgres.question_result*'` to `pg_dump`. The next runs bring them back. Reports that wait for the mail server are in `plotgres.report_contents`, which the same option leaves out. **If you [chose another name for the schema](configuration.md#the-schema), write it instead of `plotgres`.** Otherwise the results stay in the backup, and `pg_dump` does not say so. A name with capital letters, spaces or other special characters needs double quotes: `--exclude-table-data='"My reports".question_result*'`.
 - If the key is lost or replaced, results that cannot be read count as missing. The questions run again, so there is nothing to do.
@@ -141,6 +143,18 @@ The key also encrypts the results of questions [with a schedule](daily-use.md#sc
 - To have none, choose **Do not store results** in a connection, under **More rules**. This forbids schedules there, and deletes the results that are there. Alerts are still possible, but neither their history nor their messages have a value. Reports leave out the cards of the connection. Pausing a schedule is not enough: an editor can remove it and make a new one.
 
 [ADR 14](adr/0014-stored-results.md) describes this.
+
+### Pasted lists
+
+People can paste [lists](daily-use.md#pasted-lists) from a spreadsheet, such as names and addresses of customers. Tell them what they may put there.
+
+- **The values are encrypted** in the database of Plotgres with the encryption key, and backups contain them like that. The names of lists and columns are not encrypted. To leave the lists out of a backup, add `--exclude-table-data='plotgres.lists' --exclude-table-data='plotgres.list_columns'` to `pg_dump`.
+- **They go to your database as bound values** with each query that uses them, and are never written there. No value becomes a part of the SQL. The names of the columns do, in quotes. If your PostgreSQL logs the parameters of statements, for example of slow ones with `log_min_duration_statement`, the values are in that log. `log_parameter_max_length = 0` prevents it.
+- **They are not in the log of Plotgres, the history of queries or the audit log.** The audit log has who made, replaced, shared and deleted a list. Of a private one it does not have the name.
+- **Who sees them**: everybody who may explore the connection sees the lists of the team there. A private list is only for its owner, and administrators do not see it either. It is deleted with its connection. When somebody leaves, their private lists stay encrypted in the database, and nobody can use them: `DELETE FROM plotgres.lists WHERE is_private AND owner_id = (SELECT id FROM plotgres.users WHERE email = 'name@example.com');` removes them.
+- **Whoever may open a question sees what it makes of a list**, also through a public link if it is on a shared dashboard. A question that shows a whole list shows it to all of them.
+
+[ADR 49](adr/0049-pasted-lists.md) describes this.
 
 ### Alerts leave Plotgres
 

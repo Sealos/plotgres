@@ -1307,6 +1307,10 @@ func (a *api) everySetting(connection string) (questions, dashboards []string) {
 			column("items", "price", "operator", "less", "operands", []string{"9"})},
 	})).want(http.StatusCreated).id()
 	reader := a.admin.send("POST", "/api/questions", builtOn(connection, object{"source": object{"alias": "q", "question_id": calculated}, "columns": []object{column("q", "gross")}})).want(http.StatusCreated).id()
+	a.admin.paste(connection, "chosen", "id\tgoal\n2\t5")
+	withList := joinList("chosen", "id", "goal")
+	withList["filters"] = inList("chosen", "id")["filters"]
+	listed := a.admin.send("POST", "/api/questions", builtOn(connection, withList)).want(http.StatusCreated).id()
 
 	filters := []object{
 		filter("country", "text", "label", "Country", "default_value", "IT", "choices", parameters[0]["choices"]),
@@ -1320,7 +1324,7 @@ func (a *api) everySetting(connection string) (questions, dashboards []string) {
 			{"kind": "text", "tab": "First", "title": "T", "body": "*Words*", "format": "plain", "x": 7, "y": 0, "width": 5, "height": 2},
 			{"kind": "text", "tab": "Second", "title": "M", "body": "*Words*", "format": "markdown", "x": 7, "y": 0, "width": 5, "height": 2},
 		}}).want(http.StatusCreated).id()
-	for _, id := range []string{written, built, axes, shades, located, table, calculated, reader} {
+	for _, id := range []string{written, built, axes, shades, located, table, calculated, reader, listed} {
 		questions = append(questions, "/api/questions/"+id)
 	}
 	return questions, []string{"/api/dashboards/" + board}
@@ -1373,7 +1377,7 @@ var notInVersions = map[string]string{
 	"dashboards.folder_id": "The library moves it, without a new version.", "dashboards.owner_id": "The same.", "dashboards.archived_at": "The same.", "dashboards.archived_by": "The same.",
 	"question_versions": "the versions themselves", "dashboard_versions": "the versions themselves",
 	"question_favourites": "of each person", "dashboard_favourites": "of each person",
-	"question_results": "data", "question_schedules": "made apart from the question", "alerts": "made apart from the question",
+	"question_results": "data", "question_lists": "They follow from the SQL and the definition.", "question_schedules": "made apart from the question", "alerts": "made apart from the question",
 	"share_links": "made apart from the dashboard", "embeds": "made apart from the dashboard", "embed_filters": "of embeds", "executions": "They ran.", "imported_items": "It says from where something was imported.", "reports": "made apart from the dashboard", "report_filters": "of reports",
 }
 

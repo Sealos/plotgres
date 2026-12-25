@@ -79,6 +79,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/timeline` | Whether a result is a time series, and which of its rows is the latest. `web/src/results/timeline.ts` has the same rules |
 | `internal/library` | Folders and tags of questions and dashboards, and what is done with several of them |
 | `internal/questions`, `internal/dashboards` | Saved questions and dashboards |
+| `internal/lists`, `web/src/pasted` | Lists that people paste, to use them like tables: reading the text, storing it, and which one a name means. `web/src/lists` is about the lists of values of parameters |
 | `internal/versions` | Keeps what they were before each change |
 | `internal/runs` | Running queries over HTTP, exports to files and the history |
 | `internal/xlsx` | Writes a workbook of Excel, row by row |
@@ -243,6 +244,15 @@ A kind, such as `bar` or `pivot`, is described once on the server and once in th
 - A `Recorder` is a `query.Consumer`, so it can stand beside another one. What it stores is visible only after `Complete`.
 - `Stored.Read` gives a result to a `query.Consumer`, as if it had just been queried. The caller has checked the access before.
 - `Runner` runs a question for a job, with any `query.Consumer`. The checks of [alerts](adr/0016-alerts.md) use it too, and store no result. [Reports](adr/0021-scheduled-reports.md) use `RunCard`, which does the same for a card with its filters.
+
+## Pasted lists
+
+[ADR 49](adr/0049-pasted-lists.md) has the reasons.
+
+- `parameters.Template.WithLists` gives SQL its lists, and `parameters.ReadLists` does so for SQL that Plotgres made. Nothing else puts them in. Whatever parses SQL to run it needs them, or `Bind` refuses it.
+- `lists.Find` decides which lists somebody may use in SQL that is not saved, and `lists.QueueOfQuestions` for saved questions. `questions.Open` adds them.
+- Call `questions.Service.ListChanged` in the transaction of whatever changes a list.
+- `internal/lists/reading_test.go` has a line for each way to write a number or a day. Add one before you change how something is read.
 
 ## Maps
 

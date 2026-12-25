@@ -97,3 +97,8 @@
 .code {
   font-family: var(--font-mono);
 }
+
+/* Its text stands above the names of the columns. */
+.open {
+  margin-inline-start: calc(-1 * var(--space-3));
+}

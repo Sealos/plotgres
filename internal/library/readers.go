@@ -65,23 +65,38 @@ func CheckReaders(ctx context.Context, tx pgx.Tx, user server.User, changed ...s
 	return &server.APIError{Status: http.StatusConflict, Code: "reads_private", Message: message}
 }
 
-// checkLists refuses that a question of the team reads a private list of the user, see the package lists. If the list is
-// private to somebody else, nobody may learn that: the question then has no such list.
+// losesList is SQL for whether the private list l is no list any more of the question q that reads its name, because
+// others can see the question now, or because it belongs to somebody else.
+var losesList = "l.is_private AND (q.folder_id IS NOT NULL OR " + OwnerOf("q") + ` <> l.owner_id)
+	AND NOT EXISTS (SELECT FROM plotgres.lists o WHERE o.connection_id = l.connection_id AND o.name = l.name AND NOT o.is_private)`
+
+// checkLists refuses that others get a question which reads a private list of the user, see the package lists. If the list is
+// private to somebody else, nobody may learn that: the question then has no such list, and what was stored with it is not
+// shown any more.
 func checkLists(ctx context.Context, tx pgx.Tx, user server.User, changed []string) error {
 	var question, list string
 	rows, _ := tx.Query(ctx, `
 		SELECT q.name, l.name
 		FROM plotgres.question_lists u JOIN plotgres.questions q ON q.id = u.question_id JOIN plotgres.lists l ON l.connection_id = q.connection_id AND l.name = u.name
-		WHERE q.id = ANY ($1) AND q.folder_id IS NOT NULL AND l.is_private AND l.owner_id = $2
-			AND NOT EXISTS (SELECT FROM plotgres.lists o WHERE o.connection_id = l.connection_id AND o.name = l.name AND NOT o.is_private)
+		WHERE q.id = ANY ($1) AND l.owner_id = $2 AND `+losesList+`
 		ORDER BY lower(q.name), q.id, l.name LIMIT 1`, changed, user.PersonID())
 	found := false
 	if _, err := pgx.ForEachRow(rows, []any{&question, &list}, func() error { found = true; return nil }); err != nil {
 		return fmt.Errorf("look for questions that read private lists: %w", err)
 	}
 	if !found {
+		_, err := tx.Exec(ctx, `
+			WITH RECURSIVE changed (id) AS (
+				SELECT q.id FROM plotgres.question_lists u JOIN plotgres.questions q ON q.id = u.question_id JOIN plotgres.lists l ON l.connection_id = q.connection_id AND l.name = u.name
+				WHERE q.id = ANY ($1) AND `+losesList+`
+				UNION
+				SELECT b.question_id FROM changed JOIN plotgres.builder_sources b ON b.source_question_id = changed.id)
+			UPDATE plotgres.questions SET query_version = query_version + 1 WHERE id IN (SELECT id FROM changed)`, changed)
+		if err != nil {
+			return fmt.Errorf("forget the results of questions that lost a list: %w", err)
+		}
 		return nil
 	}
 	return &server.APIError{Status: http.StatusConflict, Code: "reads_private",
-		Message: fmt.Sprintf("%s reads your private list %s. Share the list with the team first, or keep the question private.", question, list)}
+		Message: fmt.Sprintf("%s reads your private list %s. Share the list with the team first, or keep the question to yourself.", question, list)}
 }

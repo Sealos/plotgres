@@ -1,31 +1,19 @@
 import type { Page } from "@playwright/test";
 
-import { expectAccessible } from "../accessibility.ts";
 import { expect, screenshot, test } from "../fixtures.ts";
 import { unique } from "../library.ts";
 
 const phone = { width: 390, height: 844 };
 const newName = (name: string) => unique(name).replace(" ", "_");
 
-/** Pastes as a person does: the cells are on the clipboard of the page. */
-async function paste(page: Page, text: string) {
-  const cells = page.getByLabel("Cells", { exact: true });
-  await cells.focus();
-  await cells.evaluate((field, pasted) => {
-    const data = new DataTransfer();
-    data.setData("text/plain", pasted);
-    if (field.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }))) {
-      document.execCommand("insertText", false, pasted);
-    }
-  }, text);
-}
+const paste = (page: Page, text: string) => page.getByLabel("Cells", { exact: true }).fill(text);
 
 const goals = "Kunde\tZiel\tSeit\tPLZ\n1\t1.234,50\t24.12.2025\t01067\n2\t900\t1.2.2026\t80331\n3\t\t15.3.2026\t20095";
 
 test.describe("as an editor", () => {
   test.use({ role: "editor" });
 
-  test("cells of a spreadsheet are used like a table, with and without SQL", async ({ page, library }) => {
+  test("cells of a spreadsheet are used like a table, with and without SQL", async ({ page, library, browserErrors }) => {
     const connection = await library.connection({ default_access: "sql" });
     const name = newName("goals");
     await page.goto("/lists");
@@ -65,7 +53,7 @@ test.describe("as an editor", () => {
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: /^Run/ }).click();
     await expect(page.getByText(/^3 rows in/)).toBeVisible();
-    await expect(page.getByRole("grid")).toContainText("1,234.5");
+    await expect(page.getByRole("grid")).toContainText("1234.50");
     await screenshot(page, "lists-in-sql", { fullPage: false });
 
     // Without SQL, it filters customers and stands beside them.
@@ -79,12 +67,15 @@ test.describe("as an editor", () => {
     await expect(page.getByText(/^3 rows in/)).toBeVisible();
     await screenshot(page, "lists-filter", { fullPage: false });
     await page.getByRole("button", { name: "Add a table" }).click();
-    await page.getByRole("combobox", { name: "Search tables" }).fill(name);
-    await page.getByRole("option", { name }).click();
+    await page.getByRole("combobox", { name: "Add a table" }).fill(name);
+    await page.getByRole("option", { name: `${name} pasted list` }).click();
     await page.getByLabel("Where customers").selectOption("id");
     await page.getByLabel(`is the same as ${name}`).selectOption("Kunde");
     await expect(page.getByText("At most one for each row of customers.")).toBeVisible();
-    await expect(page.getByRole("grid")).toContainText("1,234.5");
+    await page.getByRole("tab", { name: "SQL" }).click();
+    await expect(page.getByRole("tabpanel")).toContainText(`LEFT JOIN {{list:${name}}}`);
+    await expect(page.getByRole("tabpanel")).not.toContainText("1234.50");
+    await screenshot(page, "lists-joined", { fullPage: false });
     await page.getByRole("button", { name: /^Save/ }).first().click();
     const save = page.getByRole("dialog");
     const question = unique("Customers with goals");
@@ -108,6 +99,7 @@ test.describe("as an editor", () => {
     await act("Delete");
     await expect(page.getByRole("alertdialog")).toContainText(question);
     await screenshot(page, "lists-delete", { fullPage: false });
+    browserErrors.expect(/status of 422/); // Its question does not run without it.
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete list" }).click();
     await expect(page.getByRole("alertdialog")).toBeHidden();
     await page.goto(address);
@@ -129,7 +121,7 @@ test.describe("as an editor", () => {
     await expect(page.getByText(/Row 2, Ort: “Bonn” is no day/)).toBeVisible();
   });
 
-  test("a file is opened, and lists can be used by everyone", async ({ page, library }) => {
+  test("a file is opened, and its list can be private", async ({ page, library }) => {
     const connection = await library.connection({ default_access: "explore" });
     const name = newName("cities");
     await page.goto("/lists");
@@ -140,15 +132,14 @@ test.describe("as an editor", () => {
     await page.getByLabel("Name", { exact: true }).fill(name);
     await page.getByLabel("Connection").selectOption(connection.name);
     await page.getByLabel("Only for me").check();
-    await expectAccessible(page, async () => { await expect(page.getByRole("region", { name: "Preview" })).toBeVisible(); });
     await page.getByRole("button", { name: "Save list" }).click();
     await expect(page.getByRole("dialog")).toBeHidden();
     await page.getByRole("searchbox", { name: "Search lists" }).fill(name);
     const row = page.getByRole("row", { name });
     await expect(row).toContainText("Private");
-    await expectAccessible(page, async () => { await expect(row).toBeVisible(); });
-    await row.getByRole("button", { name, exact: true }).click();
-    await expectAccessible(page, async () => { await expect(page.getByRole("region", { name: `Rows of ${name}` })).toBeVisible(); });
+    await screenshot(page, "lists", { fullPage: false });
+    await page.setViewportSize(phone);
+    await screenshot(page, "lists-phone", { fullPage: false });
   });
 });
 

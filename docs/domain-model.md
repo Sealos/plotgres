@@ -18,6 +18,7 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Question** | A saved query on one connection, plus one visualization. Written in SQL or built visually. |
 | **Formula** | A number in a built question that is made of others in the same row. |
 | **Source** of a built question | The table that it starts from, or another question that it **reads** like a table. |
+| **Pasted list** | Rows that somebody pasted from a spreadsheet, which questions on one connection read like a table. The interface calls it a list. A **list of values** is something else: what people choose a parameter from. |
 | **Parameter** | A typed, named input of a question. |
 | **Visualization** | How a question's result is drawn. |
 | **Goal** | A line across a chart, with a number that is the same everywhere or comes from a column. |
@@ -65,6 +66,9 @@ erDiagram
     USER ||--o{ GRANT : receives
     CONNECTION ||--o{ GRANT : restricts
     CONNECTION ||--o{ QUESTION : answers
+    CONNECTION ||--o{ PASTED_LIST : has
+    USER ||--o{ PASTED_LIST : owns
+    QUESTION }o--o{ PASTED_LIST : "reads by name"
     QUESTION ||--o{ PARAMETER : declares
     QUESTION ||--|| VISUALIZATION : "drawn as"
     DASHBOARD ||--o{ CARD : contains
@@ -127,14 +131,17 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `question_versions` | question_id, version, content (`json`), connection_id (not a foreign key), private_to (the owner, if it was in their personal folder), saved_at, saved_by, saved_with_token, restored_from, replaced_at |
 | `question_parameters` | question_id, position, name, label, type, default_value, required, multiple, default_values |
 | `builder_sources` | question_id, alias, schema_name and table_name, or source_question_id, row_limit, fill_periods, match_any |
-| `builder_joins` | question_id, position, type, left_alias, alias, schema_name, table_name |
+| `builder_joins` | question_id, position, type, left_alias, alias, schema_name and table_name, or list_name |
 | `builder_join_columns` | question_id, join_position, position, left_column, right_column |
 | `builder_formulas` | question_id, position, name |
 | `builder_formula_operands` | question_id, formula_position, position, operator, and one of source_alias and column_name, formula_name or number; json_path, json_type, json_lenient, empty_as_zero |
 | `builder_columns` | question_id, position, source_alias, column_name, formula_name, json_path, json_type, aggregate, time_bucket, window_function, label, json_lenient, each_element |
-| `builder_filters` | question_id, position, group_number, source_alias, column_name, formula_name, json_path, json_type, operator, parameter_name, json_lenient |
+| `builder_filters` | question_id, position, group_number, source_alias, column_name, formula_name, json_path, json_type, operator, parameter_name, json_lenient, list_name, list_column |
 | `builder_filter_operands` | question_id, filter_position, position, value |
 | `builder_sorts` | question_id, position, column_position, descending |
+| `lists` | connection_id, name (unique among those of the team, and for each owner among the private ones), is_private, owner_id, version, row_count, key_id, data (encrypted), updated_by |
+| `list_columns` | list_id, position, name, type (`text`, `integer`, `number`, `date`, `timestamp` or `boolean`), is_unique |
+| `question_lists` | question_id, name. The lists that a question reads |
 | `visualizations` | question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels, show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style, right_title, right_number_style, right_decimals, right_number_prefix, right_number_suffix, show_shading, latitude_column, longitude_column, size_column |
 | `visualization_series` | question_id, position, column_name, label, color, as_line, right_axis |
 | `visualization_goals` | question_id, position, label, value or column_name, right_axis |
@@ -214,6 +221,7 @@ Rules that the schema alone does not express:
 - `archived_at` marks what is in the archive. Its schedules, alerts and reports have `suspended_at`, and do not run.
 - What has no folder is in the personal folder of its owner. A dashboard with a folder has no question without one.
 - What questions read makes no circle. If a question that others read is deleted for good, their `source_question_id` is null, and so are the names of a table. See [ADR 32](adr/0032-calculations-and-questions-as-a-source.md).
+- The name of a list in `question_lists`, `builder_joins` and `builder_filters` is no foreign key. Which list it means depends on who runs the question: see [ADR 49](adr/0049-pasted-lists.md).
 - Folders make a tree of at most 4 levels below the one at the top. Everyone who changes it waits for the others. See [ADR 17](adr/0017-library.md).
 - Questions and dashboards carry a `version`. Saving with an old version fails instead of overwriting someone else's edit.
 - Deleting a connection that still has questions is refused. That includes those in the archive. Deleting a question that is on a dashboard leaves a card that says so, without its title.
@@ -240,6 +248,8 @@ The effective access level of a user on a connection is the grant if there is on
 | Duplicate a question | editor with the level needed to edit it |
 | Find a question by its SQL | editor with `sql` |
 | Mark favourites, see where something is used | whoever may open it. Of alerts and reports only one's own, or all as an administrator |
+| Make a pasted list. See, use, replace, share and delete one | editor with `explore`. A private one only its owner, not even administrators |
+| Run a question that reads a list | the same as without it. If the list is private, only its owner, and only if the question is private too |
 | Schedule a question, change or remove its schedule | editor with the level needed to edit it. Whoever saves the schedule becomes its owner |
 | See a stored result, and when the question runs | `view` on the connection, each time |
 | Make an alert on a question, try and change one's own | `view` on the connection. Every check needs it too |

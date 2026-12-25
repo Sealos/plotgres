@@ -19,6 +19,11 @@ func listOf(connection, name, text string, changes ...any) object {
 	return with(object{"connection_id": connection, "name": name, "text": text}, changes...)
 }
 
+func firstCard(v *visitor) answer {
+	dashboard, cards := v.cards()
+	return v.run(dashboard, cards[0], nil)
+}
+
 func newName() string { return "l_" + strings.ToLower(rand.Text()) }
 
 // paste makes a list, and returns its identifier.
@@ -76,7 +81,7 @@ func TestListsAreReadLikeTables(t *testing.T) {
 	if failed == nil || fmt.Sprint(failed["position"]) != fmt.Sprint(strings.Index("SELECT 1 FROM {{list:goals}} g WHERE nothing", "nothing")+1) {
 		t.Errorf("the error is %v", failed)
 	}
-	editor.tryRun(id, "SELECT 1 FROM {{list:other}}").wantError(http.StatusBadRequest, "unknown_list")
+	editor.tryRun(id, "SELECT 1 FROM {{list:other}}").wantError(http.StatusUnprocessableEntity, "unknown_list")
 	editor.tryRun(id, "SELECT 1 WHERE 1 IN ({{list:goals}})").wantError(http.StatusUnprocessableEntity, "invalid_placeholder")
 	editor.tryRun(a.connection("name", "Another"), "SELECT 1 FROM {{list:goals}}").wantError(http.StatusNotFound, "not_found")
 
@@ -199,7 +204,7 @@ func TestPrivateLists(t *testing.T) {
 		t.Errorf("the owner gets %s", got)
 	}
 	for name, p := range map[string]*person{"a colleague": colleague, "an administrator": a.admin} {
-		p.tryRun(id, sql).wantError(http.StatusBadRequest, "unknown_list")
+		p.tryRun(id, sql).wantError(http.StatusUnprocessableEntity, "unknown_list")
 		p.send("GET", "/api/lists/"+list, nil).wantError(http.StatusNotFound, "not_found")
 		if got := p.send("GET", "/api/lists", nil).want(http.StatusOK).body; strings.Contains(got, "mine") {
 			t.Errorf("%s sees %s", name, got)
@@ -219,10 +224,19 @@ func TestPrivateLists(t *testing.T) {
 		t.Errorf("the private question gives %s", got)
 	}
 	owner.send("POST", "/api/library/move", moveTo(library.Top, ref("question", question))).wantError(http.StatusConflict, "reads_private")
-	owner.send("POST", "/api/library/duplicate", object{}).want(http.StatusNotFound)
 	// An administrator can open the question, and not use the list.
-	got := a.admin.send("POST", "/api/questions/"+question+"/run", object{})
-	got.wantError(http.StatusBadRequest, "unknown_list")
+	a.admin.send("POST", "/api/questions/"+question+"/run", object{}).wantError(http.StatusUnprocessableEntity, "unknown_list")
+
+	// Whoever gets the question does not get the list, and nothing that was stored with it.
+	giveTo := func(p, next *person, id string) answer {
+		return p.send("POST", "/api/library/transfer", with(these(ref("question", id)), "owner_id", next.id))
+	}
+	given := owner.send("POST", "/api/questions", questionOn(id, sql, "name", "Given", "folder_id", library.Personal)).want(http.StatusCreated).id()
+	owner.schedule(given, daily)
+	owner.see(given)
+	giveTo(owner, colleague, given).wantError(http.StatusConflict, "reads_private")
+	giveTo(a.admin, colleague, given).want(http.StatusNoContent)
+	colleague.send("POST", "/api/questions/"+given+"/run", object{"stored": true}).wantError(http.StatusUnprocessableEntity, "unknown_list")
 
 	// A list of the team with the same name does not say that there is a private one. Its owner then has to decide.
 	shared := colleague.paste(id, "mine", "id\n7")
@@ -262,8 +276,10 @@ func TestReplacingAndDeletingLists(t *testing.T) {
 		t.Errorf("it is used by %s", usage.body)
 	}
 
-	board := a.dashboard(cardFor(written))["id"].(string)
+	joined := editor.send("POST", "/api/questions", questionOn(id, "SELECT 1 FROM items JOIN {{list:chosen}} c USING (id)")).want(http.StatusCreated).id()
+	board := a.dashboard(cardFor(written), cardFor(joined))["id"].(string)
 	visitor, _ := a.admin.share(board, object{})
+	a.admin.wantMarks("a question with a list", id, "items")
 	for _, question := range []string{written, built, reader} {
 		editor.schedule(question, daily)
 		viewer.see(question)
@@ -281,11 +297,11 @@ func TestReplacingAndDeletingLists(t *testing.T) {
 		}
 	}
 	editor.send("PUT", "/api/lists/"+list, object{"version": 1, "text": "id\n1"}).wantError(http.StatusConflict, "version_conflict")
-	if got := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.audit_events WHERE action = 'public_dashboard_changed'"); got != 1 {
+	if got := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.audit_events WHERE action = 'public_dashboard_changed'"); got != 2 {
 		t.Errorf("%d events about the public dashboard", got)
 	}
 	// Visitors get what the question makes of it, and no address has the list.
-	if got := visitor.only().want(http.StatusOK).body; !strings.Contains(got, "\n[\"1\"]\n") {
+	if got := firstCard(visitor).want(http.StatusOK).body; !strings.Contains(got, "\n[\"1\"]\n") {
 		t.Errorf("a visitor gets %s", got)
 	}
 	if got := visitor.open().want(http.StatusOK).body; strings.Contains(got, "chosen") {
