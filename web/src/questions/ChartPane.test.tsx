@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { expect, it, vi } from "vitest";
 
@@ -65,10 +65,7 @@ it("suggests its settings again once the columns are gone, and changes nothing b
   expect(screen.queryByRole("button", { name: "Suggest a new chart" })).toBeNull();
 });
 
-it("says that columns are missing any more only if they were there", () => {
-  show(orders, { type: "bar", x: "city", series: [{ column: "sales" }] });
-  expect(screen.getByText("The result does not have the columns of this chart any more.")).toBeDefined();
-  cleanup();
+it("says that a type does not fit also if it never did", () => {
   show();
   choose("Box plot");
   expect(screen.getByText("The result does not have the columns that this chart needs.")).toBeDefined();

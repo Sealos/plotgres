@@ -307,7 +307,7 @@ A table has `some_columns` if the role may not read all of it. A foreign table h
 - `POST /api/files/apply` takes `files`, a list of `{"path", "content"}`, and optionally `part`, `archive_missing` and `take_over`. Without a `plan`, it is a dry run. With the `plan` that the dry run answered, it does the same for real, and is 409 `files_changed` if it would do something else.
   - The answer has `source`, `plan`, `applied`, `problems`, each with a `path` and a `message`, and `changes`.
   - A change has `kind`, `id`, `name`, `path`, an `action`, which is `create`, `update`, `unchanged`, `stays`, `gone` or `archive`, the `fields` that get another value, `changed_here`, and `notes`, `ends` and `outside` in sentences, as for an import. `problem` is why it cannot be applied. If there is one anywhere, nothing is applied.
-  - One request has up to 5,000 files and 20 MB. More files are 422 `too_many_files`.
+  - One request has up to 5,000 files and 20 MB.
 - `GET /api/files/managed/{kind}/{id}` is for the note in the web app. It answers with `managed`, which has the `source`, the `repository` and the `path` of the file, or null if no file has the item. The kind is `folder`, `user`, `group`, `connection`, `question`, `dashboard` or `event`.
 
 ## Visualizations

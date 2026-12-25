@@ -1,6 +1,7 @@
 package files
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -70,7 +71,10 @@ func (a *applying) applyAdministration(ctx context.Context) error {
 	if err := a.applyGroups(ctx, people, teams); err != nil {
 		return err
 	}
-	return a.applyConnections(ctx, people, teams)
+	if err := a.applyConnections(ctx, people, teams); err != nil {
+		return err
+	}
+	return a.sayOutside(ctx)
 }
 
 func (a *applying) applyPeople(ctx context.Context) (map[string]auth.Account, error) {
@@ -121,7 +125,15 @@ func (a *applying) applyPeople(ctx context.Context) (map[string]auth.Account, er
 				c.note("The person cannot sign in with a password until an administrator invites them in Plotgres, or gives them a password link.")
 				people[f.Email] = auth.Account{ID: id, Email: f.Email, Name: f.Name, Role: f.Role, Active: true}
 			case update:
-				if err := a.watchVisitors(ctx, c, "", []string{id}, func() error { return a.service.auth.ChangePerson(ctx, a.tx, id, f.Name, f.Role) }); err != nil {
+				if f.Role != now.Role {
+					if err := a.touches(ctx, c, "", id); err != nil {
+						return err
+					}
+					if f.Role == server.RoleViewer {
+						c.Ends = append(c.Ends, lessAccess)
+					}
+				}
+				if err := a.service.auth.ChangePerson(ctx, a.tx, id, f.Name, f.Role); err != nil {
 					return err
 				}
 			case unchanged, stays, gone, toArchive:
@@ -207,7 +219,12 @@ func (a *applying) applyGroups(ctx context.Context, people map[string]auth.Accou
 				if len(removed) > 0 {
 					c.Ends = append(c.Ends, lessAccess)
 				}
-				if err := a.watchVisitors(ctx, c, "", append(slices.Clone(added), removed...), func() error { return groups.ChangeMembers(ctx, a.tx, id, added, removed) }); err != nil {
+				if len(added)+len(removed) > 0 {
+					if err := a.touches(ctx, c, "", append(slices.Clone(added), removed...)...); err != nil {
+						return err
+					}
+				}
+				if err := groups.ChangeMembers(ctx, a.tx, id, added, removed); err != nil {
 					return err
 				}
 			}
@@ -284,17 +301,16 @@ func (a *applying) applyConnections(ctx context.Context, people map[string]auth.
 			for _, place := range prepared.missing {
 				c.note("The server has no secret in %s. The stored one stays.", place)
 			}
-			var (
-				id      string
-				changed []string
-			)
-			err := a.watchVisitors(ctx, c, c.local, nil, func() (err error) {
-				if id, changed, err = a.service.connections.Put(ctx, a.tx, c.local, prepared.Prepared); err != nil {
+			if c.local != "" && slices.ContainsFunc(c.Fields, func(name string) bool { return slices.Contains(decidesAccess, name) }) {
+				if err := a.touches(ctx, c, c.local); err != nil {
 					return err
 				}
-				return a.giveAccess(ctx, c, id, f, now, people, teams)
-			})
+			}
+			id, changed, err := a.service.connections.Put(ctx, a.tx, c.local, prepared.Prepared)
 			if err != nil {
+				return err
+			}
+			if err := a.giveAccess(ctx, c, id, f, now, people, teams); err != nil {
 				return err
 			}
 			for _, name := range changed {
@@ -324,35 +340,54 @@ func (a *applying) applyConnections(ctx context.Context, people map[string]auth.
 	return nil
 }
 
+// decidesAccess are the fields of a connection that decide who sees its data.
+var decidesAccess = []string{"default_access", "expose_user_identity", "forbid_public_links", "groups", "people"}
+
 // lessAccess is what the web app says where somebody can lose access.
 const lessAccess = "Whoever has less access after this loses it at once, and what they run with it stops."
 
-func isLess(before map[string]access.Level, who string, level *access.Level) bool {
-	old, had := before[who]
-	return had && old != access.None && (level == nil || !level.Allows(old))
+// isLess compares two levels.
+func isLess(level, before access.Level) bool { return level != before && !level.Allows(before) }
+
+// touches notes that a change can matter to people outside, before it is done: through a connection, or through people who may
+// have made links. The first such change looks at what they see until then.
+func (a *applying) touches(ctx context.Context, c *change, connectionID string, people ...string) (err error) {
+	if a.visitors == nil {
+		if a.visitors, err = dashboards.FindVisitors(ctx, a.tx); err != nil {
+			return err
+		}
+	}
+	a.touching = append(a.touching, touching{c, a.visitors.About(connectionID, people)})
+	return nil
 }
 
-// watchVisitors does something that can change what people outside see, and says how. A connection or group that is new shows
-// nothing yet.
-func (a *applying) watchVisitors(ctx context.Context, c *change, connectionID string, people []string, do func() error) error {
-	if len(c.Fields) == 0 || connectionID == "" && len(people) == 0 {
-		return do()
+// touching is a change with the dashboards that it can matter to.
+type touching struct {
+	*change
+	dashboards []string
+}
+
+// sayOutside says what is different for people outside once connections, groups and people are done. Only what is so in the end
+// counts: somebody can lose access through a group and get it back by themselves. So all changes that can be why have it.
+func (a *applying) sayOutside(ctx context.Context) error {
+	if a.visitors == nil {
+		return nil
 	}
-	look, err := dashboards.WatchVisitors(ctx, a.tx, connectionID, people)
+	found, err := a.visitors.Compare(ctx, a.tx)
 	if err != nil {
 		return err
 	}
-	if err := do(); err != nil {
-		return err
+	for _, c := range a.touching {
+		for _, id := range c.dashboards {
+			c.Ends, c.Outside = append(c.Ends, found[id].Ends...), append(c.Outside, found[id].Outside...)
+		}
 	}
-	effects, err := look(ctx, a.tx)
-	c.Ends, c.Outside = append(c.Ends, effects.Ends...), append(c.Outside, effects.Outside...)
-	return err
+	return nil
 }
 
 // endRuns says what cannot run by itself any more with the new settings of a connection. An administrator may know of all of it.
 func (a *applying) endRuns(ctx context.Context, c *change, before, after connections.Settings) error {
-	if before.DefaultAccess != after.DefaultAccess && !after.DefaultAccess.Allows(before.DefaultAccess) && !slices.Contains(c.Ends, lessAccess) {
+	if isLess(after.DefaultAccess, before.DefaultAccess) && !slices.Contains(c.Ends, lessAccess) {
 		c.Ends = append(c.Ends, lessAccess)
 	}
 	keepsNothing := func(s connections.Settings) bool { return s.ExposeUserIdentity || s.ForbidStoredResults }
@@ -429,9 +464,12 @@ func (a *applying) giveAccess(ctx context.Context, c *change, id string, f *conn
 				names[groupID] = a.files.items[Group][ref].title() // It is a new one.
 			}
 		}
-		if err := eachDifference(before, wants, func(groupID string, level *access.Level) error {
+		// By name: a new group has another identifier in each run, and the report has to be the same.
+		byName := func(x, y string) int { return cmp.Or(strings.Compare(names[x], names[y]), strings.Compare(x, y)) }
+		if err := eachDifference(before, wants, byName, func(groupID string, level *access.Level) error {
 			c.note("The group %s %s.", names[groupID], says(before, groupID, level))
-			loses = loses || isLess(before, groupID, level)
+			old, had := before[groupID]
+			loses = loses || had && (level == nil || isLess(*level, old))
 			return groups.Give(ctx, a.tx, groupID, id, level)
 		}); err != nil {
 			return err
@@ -440,13 +478,22 @@ func (a *applying) giveAccess(ctx context.Context, c *change, id string, f *conn
 	if f.People == nil {
 		return nil
 	}
-	return eachDifference(now.Grants, *f.People, func(email string, level *access.Level) error {
+	return eachDifference(now.Grants, *f.People, strings.Compare, func(email string, level *access.Level) error {
 		userID, err := person(people, email)
 		if err != nil {
 			return err
 		}
 		c.note("%s %s.", email, says(now.Grants, email, level))
-		loses = loses || isLess(now.Grants, email, level)
+		// Without a level of their own, they have the usual one. That of groups can still be more.
+		old, had := now.Grants[email]
+		if !had {
+			old = now.Settings.DefaultAccess
+		}
+		next := f.DefaultAccess
+		if level != nil {
+			next = *level
+		}
+		loses = loses || c.local != "" && isLess(next, old)
 		return connections.Grant(ctx, a.tx, id, userID, level)
 	})
 }
@@ -462,10 +509,10 @@ func says(before map[string]access.Level, who string, level *access.Level) strin
 	return fmt.Sprintf("gets the access level %s", *level)
 }
 
-// eachDifference calls change for each level that is another one or gone, in an order that is always the same.
-func eachDifference(before, after map[string]access.Level, change func(who string, level *access.Level) error) error {
+// eachDifference calls change for each level that is another one or gone, in an order.
+func eachDifference(before, after map[string]access.Level, order func(x, y string) int, change func(who string, level *access.Level) error) error {
 	who := append(sortedKeys(before), sortedKeys(after)...)
-	slices.Sort(who)
+	slices.SortFunc(who, order)
 	for _, one := range slices.Compact(who) {
 		old, had := before[one]
 		level, has := after[one]

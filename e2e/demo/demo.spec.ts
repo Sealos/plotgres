@@ -145,7 +145,9 @@ test("the note stays above the app when a long dashboard scrolls", async ({ page
     const { top, bottom } = outer.getBoundingClientRect();
     return { top, bottom };
   });
-  expect(rail).toEqual({ top: below, bottom: 700 });
+  // At the very end of a page, what sticks can go up by a pixel or two.
+  expect(Math.abs(rail.top - below)).toBeLessThan(2);
+  expect(Math.abs(rail.bottom - 700)).toBeLessThan(2);
 });
 
 test("somebody tries it, comes back, and starts again", async ({ page }) => {

@@ -46,14 +46,8 @@ export function ChartPane({ result, label, chart, onChange, columns }: ChartPane
   // The page prints what stands here, and the rows if they cannot be drawn.
   useEffect(() => { memory?.keep({ content: { result, spec, columns, events } }); }, [memory, result, spec, columns, events]);
   const [open, setOpen] = useState(false);
-  /** What fits the result, if the chart that was chosen does not any more. */
+  /** What fits the result, if the chart that was chosen does not. Perhaps it never did: somebody can choose any type. */
   const fitting = useMemo(() => (chart === undefined || hasColumnsOf(result, chart) ? undefined : suggestChart(result)), [chart, result]);
-  /** Whether somebody chose this type although the result has no columns for it, so that none are missing "any more". */
-  const [neverFitted, setNeverFitted] = useState(false);
-  const change = (next: NamedChartSpec) => {
-    setNeverFitted(!hasColumnsOf(result, next) && (neverFitted || next.type !== spec?.type));
-    onChange(next);
-  };
   if (spec === undefined) {
     return (
       <EmptyState title="Nothing to draw">
@@ -71,13 +65,13 @@ export function ChartPane({ result, label, chart, onChange, columns }: ChartPane
           </Button>
         </div>
         <form className={styles.settings} aria-label="Chart settings" onSubmit={(event) => { event.preventDefault(); }}>
-          <Data result={result} spec={spec} onChange={change} />
+          <Data result={result} spec={spec} onChange={onChange} />
           <Details result={result} spec={spec} onChange={onChange} />
         </form>
         <div className={styles.chart}>
           {fitting !== undefined && (
             <div className={styles.fitting}>
-              <p>The result does not have the columns {neverFitted ? "that this chart needs" : "of this chart any more"}.</p>
+              <p>The result does not have the columns that this chart needs.</p>
               <Button onClick={() => { onChange(fitting); }}>Suggest a new chart</Button>
             </div>
           )}

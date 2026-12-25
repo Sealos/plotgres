@@ -110,6 +110,9 @@ type applying struct {
 	usable  map[string]string // the connections with their names
 	// prepared are the connections, which were checked before the transaction.
 	prepared map[string]preparedConnection
+	// visitors has what people outside saw before the first change that touches them, and touching these changes.
+	visitors *dashboards.Visitors
+	touching []touching
 	// changedConnections need to be told about once all is done.
 	changedConnections []string
 }

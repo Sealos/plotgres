@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -1187,4 +1188,49 @@ func TestConnectionsFromFilesAndPeopleOutside(t *testing.T) {
 	change(editor, strings.Replace(before[editor], "role: editor", "role: viewer", 1),
 		"Ends: The dashboard Sales has a public link that shows nothing after this.", "Ends: Another site shows the dashboard Items. Its visitors see nothing after this.")
 	cards(0)
+}
+
+// Only what is so in the end is a loss, however many files it takes. And whoever gets a lower level of their own has less than the
+// usual one.
+func TestAccessThatMovesInFiles(t *testing.T) {
+	t.Parallel()
+	a, directory := newAPI(t, tokensOn, publicLinksOn), t.TempDir()
+	connection := a.connection("name", "Shop")
+	editor := a.person("Editor", server.RoleEditor)
+	files := a.admin.issue("Files", "admin:write")
+	const start = "kind: group\nid: old\nname: Old\nmembers: "
+	put(t, directory, "plotgres.yaml", aboutFiles)
+	put(t, directory, "old.yaml", start+"["+editor.email+"]\n")
+	files.must("export", directory, "-part", "administration")
+	shop := edit(t, directory, "groups: {}\n", "groups: {old: sql}\n")
+	files.must("apply", directory, "-yes")
+	board := a.dashboard(cardFor(a.question(connection, "SELECT 1 AS n")))["id"].(string)
+	visitor, _ := editor.share(board, object{})
+
+	// From one group into others, which are new. Each of them gives something, in the order of their names in every run.
+	put(t, directory, "old.yaml", start+"[]\n")
+	groups := ""
+	for _, name := range []string{"a", "b", "c", "d", "e", "f"} {
+		put(t, directory, name+".yaml", "kind: group\nid: "+name+"\nname: Team "+name+"\nmembers: ["+editor.email+"]\n")
+		groups += ", " + name + ": view"
+	}
+	edit(t, directory, "groups: {old: sql}\n", "groups: {old: sql"+groups+"}\n")
+	if output := files.must("apply", directory, "-yes"); strings.Contains(output, "public link") {
+		t.Errorf("nobody outside loses anything:\n%s", output)
+	}
+	visitor.send("GET", "/api/public/dashboard", nil).want(http.StatusOK)
+
+	// The usual level is more than the one that somebody gets, and then less than it.
+	const less = "Whoever has less access after this"
+	content := strings.ReplaceAll(contentsOf(t, directory)[shop], "groups: {old: sql"+groups+"}", "groups: {}")
+	content = strings.Replace(content, "people: {}\n", "", 1)
+	content = regexp.MustCompile(`(?m)^default_access: .*\n`).ReplaceAllString(content, "")
+	put(t, directory, shop, content+"default_access: sql\npeople: {}\n")
+	files.must("apply", directory, "-yes")
+	put(t, directory, shop, content+"default_access: sql\npeople: {"+editor.email+": none}\n")
+	wantLines(t, files.must("apply", directory, "-yes"), less, "The dashboard Dashboard has a public link that shows nothing after this.")
+	put(t, directory, shop, content+"default_access: sql\npeople: {}\n")
+	if output := files.must("apply", directory, "-yes"); strings.Contains(output, less) || !strings.Contains(output, "shows nothing now, and 1 card after this.") {
+		t.Errorf("somebody gets more:\n%s", output)
+	}
 }
