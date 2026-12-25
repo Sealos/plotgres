@@ -334,8 +334,11 @@ func (t *table) drawGauge(ctx context.Context) (drawn *pictures.Picture, alt str
 			alt += " It is in the range " + name + "."
 		}
 	}
-	if len(ranges) > 1 {
+	switch {
+	case len(ranges) > 1:
 		alt += " Its ranges are " + strings.Join(ranges, ", ") + "."
+	case len(ranges) == 1 && g.current < 0:
+		alt += " Its only range is " + ranges[0] + "."
 	}
 	if g.goal != nil {
 		picture.GoalName, picture.GoalNumber = oneLine([]byte(g.goalName)), style.write(*g.goal)

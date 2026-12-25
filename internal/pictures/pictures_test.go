@@ -282,6 +282,17 @@ func TestALongNumberStandsBesideItsGauge(t *testing.T) {
 	}
 }
 
+// The number of a goal can have a long unit. The chart is still drawn.
+func TestAGoalWithALongUnit(t *testing.T) {
+	c := lines(1, 12, Line, false)
+	c.Goals = []Goal{{Name: "Goal", Number: "1,234,567,890,123.45 new customers per month", Values: slices.Repeat([]float64{45}, 12), Constant: true}}
+	drawn(t, "goal-long-unit", c)
+	c.Goals[0].Number = strings.Repeat("9", 100)
+	if _, err := c.Draw(t.Context()); !errors.Is(err, ErrRoom) {
+		t.Error(err)
+	}
+}
+
 func TestOnlyTheNameIsCutAndNeverItsNumber(t *testing.T) {
 	p, err := newPen()
 	if err != nil {

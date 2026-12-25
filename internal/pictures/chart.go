@@ -540,6 +540,9 @@ func (d *drawing) drawGoals() {
 		}
 		at.y = d.y(g.Values[place], g.Right)
 		name, ok := d.withNumber(g.Name, g.Number, d.plot.width()*0.45)
+		if !ok { // A long unit. The names can then meet, but a chart without its picture is worse.
+			name, ok = d.withNumber(g.Name, g.Number, d.plot.width()-8)
+		}
 		if !ok {
 			d.err = ErrRoom
 			return

@@ -292,12 +292,15 @@ func TestAlternativeTextsOfMoreKinds(t *testing.T) {
 	low, high, goal := 0.0, 100.0, 75.0
 	gauge := questions.Visualization{Type: questions.Gauge, YMin: &low, YMax: &high, Series: []questions.Series{{Column: "people"}}, Goals: []questions.Goal{{Value: &goal}},
 		Ranges: []questions.Range{{From: 0, Label: "Low", Color: "red"}, {From: 50, Label: "Good", Color: "green"}}}
+	oneRange := gauge
+	oneRange.Ranges = []questions.Range{{From: 80, Label: "Good", Color: "green"}}
 	regions := drawn(questions.Regions, "place", "people")
 	regions.Combine = "sum"
 	for want, table := range map[string]*table{
 		"Orders. Funnel of people, with 3 steps: Visited 200, Paid 50 (25% of the first step), Back 40 (20% of the first step, 80% of the step before).": chartTable(t, drawn(questions.Funnel, "place", "people"), places,
 			textRows([]string{"Visited", "200"}, []string{"Paid", "50"}, []string{"Back", "40"})),
 		"Orders. Gauge of people: 72, between 0 and 100. It is in the range Good: 50 to 100. Its ranges are Low: 0 to 50, Good: 50 to 100. Goal: 75.": chartTable(t, gauge, places, textRows([]string{"x", "72"})),
+		"Orders. Gauge of people: 72, between 0 and 100. Its only range is Good: 80 to 100. Goal: 75.":                                                chartTable(t, oneRange, places, textRows([]string{"x", "72"})),
 		"Orders. Box plot, median by city. Rome: median 16, half from 10 to 24, whiskers from 0 to 40, 2 outliers, 500 values.":                       chartTable(t, boxplot(), boxed, textRows(boxOf("Rome", 0))),
 		"Orders. Map of regions, people by place, the largest first. FR: 30, Germany: 10.":                                                            chartTable(t, regions, places, textRows([]string{"Germany", "10"}, []string{"FR", "30"})),
 	} {
