@@ -22,7 +22,7 @@
 .section {
   display: grid;
   gap: var(--space-3);
-  margin-bottom: var(--space-5);
+  margin: var(--space-4) 0 var(--space-5);
 }
 
 .when {

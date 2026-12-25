@@ -38,7 +38,7 @@ export function EventsForVisitors({ offered: { events, isCut, hasQuestions }, ch
       />
       {checked && (
         <div>
-          <p><strong>Visitors can read {events.length === 1 ? "this event" : "all of these events"}</strong>, also if no chart shows the time of one:{isCut && ` Only the latest ${String(events.length)} can be chosen.`}</p>
+          <p><strong>Visitors can read {events.length === 1 ? "this event" : "all of these events"}</strong>, even those outside of the times that the charts show:{isCut && ` Only the latest ${String(events.length)} can be chosen.`}</p>
           <ul className={styles.chosen} aria-label="Events that visitors see" tabIndex={0}>
             {events.map((event) => <li key={event.id}>{whenOf(event)}: <strong>{event.name}</strong>{event.description !== "" && `, ${event.description}`}</li>)}
           </ul>
