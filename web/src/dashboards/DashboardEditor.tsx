@@ -566,7 +566,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
       />
       <DashboardDetailsDialog
         open={dialog === "details"}
-        title="Name, refresh and events"
+        title="Name and refresh"
         confirmLabel="Apply"
         details={details}
         onClose={close}

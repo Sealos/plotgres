@@ -78,6 +78,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/richtext`, `web/src/richtext` | The part of Markdown that texts on dashboards can have. Both have the same rules, and their tests read the same `cases.json` |
 | `internal/timeline` | Whether a result is a time series, and which of its rows is the latest. `web/src/results/timeline.ts` has the same rules |
 | `internal/library` | Folders and tags of questions and dashboards, and what is done with several of them |
+| `internal/events` | What happened, for charts over time: written events, questions that give some, and which ones visitors see |
 | `internal/questions`, `internal/dashboards` | Saved questions and dashboards |
 | `internal/versions` | Keeps what they were before each change |
 | `internal/runs` | Running queries over HTTP, exports to files and the history |
@@ -121,6 +122,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/session` | Setup, sign-in, the signed-in user and unsaved work |
 | `web/src/connections`, `web/src/questions`, `web/src/dashboards` | The pages of each area, connected to the API |
 | `web/src/versions` | Comparing and restoring earlier versions of questions and dashboards |
+| `web/src/events` | The page with events, their forms, and loading them once for all charts of a page |
 | `web/src/library` | The page with all folders, and the dialogs for moving and deleting |
 | `web/src/sharing` | The dialog to share a dashboard, the list of public links, and what other sites show |
 | `web/src/tokens` | Access tokens in the account and in the settings |
@@ -265,6 +267,7 @@ A kind, such as `bar` or `pivot`, is described once on the server and once in th
 - A result for visitors is complete in memory before it is sent, see `runs/answers.go`. That counts what all of them take. `forVisitor` cuts it for each delivery: `questions.Visualization.Drawn` says which columns a chart draws, from [the description of its kind](#add-a-kind-of-visualization). Change it together with `prepareChart` in `web/src/charts/model.ts`.
 - `internal/access` decides what that means. If you check access in the usual ways, with `access.Recheck`, `Recheck.Read` or the levels, it holds for visitors too.
 - Everything that a visitor gets is a field of `dashboards.VisitorView` or a line of `runs/visitor.go`. Before you add one, think of a stranger who reads it. `TestPublicAnswersContainNothingElse` lists all of them.
+- Events are chosen one by one for each link, see [ADR 48](adr/0048-events-on-charts.md). Never replace that by a rule that later events can fit.
 - A link never tells whether a value is in a list that it does not show. `internal/dashboards/fixed.go` refuses such values before anything is looked up, and an embed does not ask the list, see [ADR 43](adr/0043-lists-that-a-link-does-not-show.md).
 - A new error reaches visitors as `card_failed`, unless you add it to `toVisitor`.
 - If a dashboard, a card or a connection gets a new rule for who may see it, visitors have to follow it. `api_sharing_integration_test.go` has a test for each way in which a link ends.
@@ -499,6 +502,7 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - `results/looks.ts` decides what the settings of a table do: which columns there are, where a cell leads, its colour and how it is written. `internal/questions/table.go` and `links.go` do the same for reports, files and visitors, and `results/tableCases.json` has cases for both. Every address of a cell comes from `addressOf`, and every link in a cell from `results/links.tsx`.
 - Names decide the colours of groups and slices, see `charts/colors.ts`. Columns have those of the palette in their order. Colours that look alike with colour vision deficiency are not given to neighbours, nor to any two of up to four series. Names that a filter leaves keep theirs all the same.
 - Bars that compare one number of things with names are a list of HTML, `charts/Bars.tsx`. They need no ECharts, and everyone can read them. The names of slices are a list too.
+- `charts/events.ts` decides where a chart shows events, and `events.test.ts` has the cases around a change of the clocks. A page gives them to its charts with `EventsContext`. `EventLines.tsx` draws them as buttons over the canvas.
 - `charts/model.ts` decides what can be drawn. If a chart leaves out, combines or cannot place a value, it says so in a note.
 - One API client, created with `createApiClient`, reacts to an ended session. Requests outside it would miss that.
 - The content security policy forbids inline scripts and every other origin. Inline styles are allowed because the chart and editor libraries need them.
