@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -154,6 +155,7 @@ func TestClicksOfCards(t *testing.T) {
 	if got := describeClick(editor.clickOf(board)); got != "dashboard Target: broken land→" || viewer.clickOf(board) != nil {
 		t.Errorf("without its filter, an editor reads %q, and a viewer %v", got, viewer.clickOf(board))
 	}
+	toTarget := editor.dashboardIn(library.Top, with(cardFor(written), "click", clickTo("dashboard", "dashboard_id", target["id"])))
 	a.admin.send("POST", "/api/library/archive", these(ref("dashboard", target["id"].(string)))).want(http.StatusNoContent)
 	if got := editor.clickOf(board).(object); got["archived"] != true || got["target_name"] != "Target" || got["hidden"] != nil || got["works"] != nil || viewer.clickOf(board) != nil {
 		t.Errorf("of a target in the archive, an editor reads %v, and a viewer %v", got, viewer.clickOf(board))
@@ -168,8 +170,16 @@ func TestClicksOfCards(t *testing.T) {
 	}
 	// Nothing new leads there.
 	editor.setClick(rows, clickTo("question", "question_id", secondQuestion)).wantError(http.StatusUnprocessableEntity, "invalid_click")
-	// Sent once more, it stays.
+	// Sent once more, it stays, and works again after both were restored.
 	editor.setClick(opens, clickTo("question", "question_id", secondQuestion)).want(http.StatusOK)
+	a.admin.send("POST", "/api/library/restore", these(ref("question", secondQuestion), ref("dashboard", target["id"].(string)))).want(http.StatusNoContent)
+	if got := describeClick(editor.clickOf(opens)); got != "question Second:" {
+		t.Errorf("after the question came back, a click is %s", got)
+	}
+	if got := describeClick(editor.clickOf(toTarget)); got != "dashboard Target:" {
+		t.Errorf("after the dashboard came back, a click is %s", got)
+	}
+	a.admin.send("POST", "/api/library/archive", these(ref("dashboard", target["id"].(string)))).want(http.StatusNoContent)
 	a.admin.send("POST", "/api/library/delete", these(ref("dashboard", target["id"].(string)))).want(http.StatusNoContent)
 	if got := editor.clickOf(board).(object); got["dashboard_id"] != nil || got["kind"] != "dashboard" || got["works"] != nil {
 		t.Errorf("without its target, an editor reads %v", got)
@@ -300,6 +310,58 @@ func TestClicksKeepSecrets(t *testing.T) {
 	}
 	if got := describeClick(colleague.clickOf(board)); got != "none:" {
 		t.Errorf("the restored click is %s", got)
+	}
+}
+
+// Before something is deleted, people learn on which dashboards a click opens it, except where they may not know that.
+func TestUsageNamesClicks(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection, closed := a.connection(), a.connection("name", "Closed")
+	owner, colleague, viewer := a.sql(connection, "Owner"), a.sql(connection, "Colleague"), a.person("Viewer", server.RoleViewer)
+	a.grant(connection, viewer, access.View)
+	a.grant(closed, owner, access.SQL)
+	question, target := a.question(connection, "SELECT 1 AS n"), owner.dashboardIn(library.Top)
+	hidden := owner.send("POST", "/api/questions", questionOn(closed, "SELECT 1", "name", "Hidden")).want(http.StatusCreated).id()
+	opens := func(folder, of string, click object) string {
+		return owner.dashboardIn(folder, with(cardFor(of), "click", click))
+	}
+	toQuestion, toDashboard := clickTo("question", "question_id", question), clickTo("dashboard", "dashboard_id", target)
+	for path, click := range map[string]object{"/api/questions/" + question: toQuestion, "/api/dashboards/" + target: toDashboard} {
+		shown := opens(library.Top, question, click)
+		behindCard := opens(library.Top, hidden, click) // Only the owner sees the card with the click.
+		private := opens(library.Personal, question, click)
+		for _, test := range []struct {
+			who  *person
+			want []string
+		}{{owner, []string{shown, behindCard, private}}, {colleague, []string{shown}}, {viewer, []string{shown}}} {
+			body := test.who.send("GET", path+"/usage", nil).want(http.StatusOK)
+			got := []string{}
+			for _, one := range body.decode()["clicks"].([]any) {
+				got = append(got, one.(object)["id"].(string))
+			}
+			slices.Sort(got)
+			slices.Sort(test.want)
+			if !slices.Equal(got, test.want) {
+				t.Errorf("%s finds the clicks %v to %s, not %v", test.who.email, got, path, test.want)
+			}
+		}
+	}
+}
+
+// Whoever cannot see a card changes nothing about its click, and can still save the dashboard.
+func TestClicksOfHiddenCardsStay(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	closed := a.connection("name", "Closed")
+	owner, colleague := a.sql(closed, "Owner"), a.person("Colleague", server.RoleEditor)
+	question := owner.send("POST", "/api/questions", questionOn(closed, "SELECT 1 AS n", "name", "Hidden")).want(http.StatusCreated).id()
+	board := owner.dashboardIn(library.Top, with(cardFor(question), "click", clickTo("question", "question_id", question)))
+	for _, sent := range []object{clickTo("steps"), clickTo("none")} {
+		colleague.setClick(board, sent).want(http.StatusOK)
+		if got := describeClick(owner.clickOf(board)); got != "question Hidden:" {
+			t.Errorf("after somebody who cannot see the card sent %v, its click is %s", sent, got)
+		}
 	}
 }
 

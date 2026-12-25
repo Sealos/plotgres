@@ -60,9 +60,9 @@ beforeEach(() => {
       "/api/library/owners": { owners: [author, { id: "u2", name: "Bo" }] },
       "/api/library/archive": { items: archive },
       [`/api/questions/${id(6)}`]: testQuestion({ id: id(6), name: "Orders", folder_id: sales, tags: ["daily"], updated_by: { id: "u2", name: "Bo" }, updated_with_token: true }),
-      [`/api/questions/${id(6)}/usage`]: { dashboards: [{ id: id(4), name: "Overview" }], filters: [{ dashboard: { id: id(5), name: "Rome" }, name: "Town" }], alerts: [{ id: "a1", name: "No orders" }], questions: [{ id: id(5), name: "Average order" }] },
+      [`/api/questions/${id(6)}/usage`]: { dashboards: [{ id: id(4), name: "Overview" }], filters: [{ dashboard: { id: id(5), name: "Rome" }, name: "Town" }], alerts: [{ id: "a1", name: "No orders" }], questions: [{ id: id(5), name: "Average order" }], clicks: [{ id: id(9), name: "Draft" }] },
       [`/api/dashboards/${id(4)}`]: { ...dashboard(4, "Overview", topFolder), cards: [], filters: [] },
-      [`/api/dashboards/${id(4)}/usage`]: { reports: [{ id: "r1", name: "Weekly" }], public_links: 2 },
+      [`/api/dashboards/${id(4)}/usage`]: { reports: [{ id: "r1", name: "Weekly" }], clicks: [], public_links: 2 },
       "/api/library/search?q=pallet_count": { items: [{ kind: "question", id: id(8) }] },
       "/api/library/private": { items: [{ kind: "dashboard", id: id(9), name: "Plans", owner: { id: "u3", name: "Cleo" }, connection: null, updated_at: shared.updated_at }] },
       "/api/dashboards": { dashboards: [dashboard(4, "Overview", topFolder, ["daily"]), dashboard(5, "Rome", italy, ["money"]), dashboard(9, "Draft", "personal")] },
@@ -445,6 +445,7 @@ describe("a question in the library", () => {
     expect(dialog.getByText("List of filters").nextElementSibling?.textContent).toBe("Town on Rome");
     expect(dialog.getByRole("link", { name: "Rome" }).getAttribute("href")).toBe(`/dashboards/${id(5)}`);
     expect(dialog.getByText("Read by").nextElementSibling?.textContent).toBe("Average order");
+    expect(dialog.getByText("Opened by a click on").nextElementSibling?.textContent).toBe("Draft");
   });
 
   it("names what depends on it before it goes to the archive, and comes back from the message", async () => {
@@ -455,7 +456,7 @@ describe("a question in the library", () => {
     const dialog = within(await screen.findByRole("alertdialog"));
     await dialog.findByText("This depends on it:");
     expect(dialog.getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual([
-      "Dashboard: Overview", "Question that reads it: Average order", "Filter that has its list from it: Town on Rome", "Alert: No orders",
+      "Dashboard: Overview", "Question that reads it: Average order", "Filter that has its list from it: Town on Rome", "Dashboard where a click opens it: Draft", "Alert: No orders",
     ]);
     fireEvent.click(dialog.getByRole("button", { name: "Delete question" }));
     fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
