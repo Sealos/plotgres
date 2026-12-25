@@ -223,6 +223,8 @@ Do the same for **version 0.4.0**. While an instance of 0.3.0 runs beside it, th
 
 Do it for **version 0.5.0** too. An instance of 0.4.1 does not know cohorts and pasted lists. Questions with them are wrong there or fail, and one with cohorts loses them when somebody saves it there.
 
+Do it for **version 0.6.0** as well. An instance of 0.5.0 does not have its new tables and columns: it does not know funnels, gauges, box plots and maps of regions. Questions with them are wrong there or fail, and one with box plots loses them when somebody saves it there. It also lets somebody whose account came from [a file](files.md) choose a password without an invitation.
+
 With Compose:
 
 ```sh

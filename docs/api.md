@@ -1,6 +1,6 @@
 # HTTP API
 
-The web app and the server are one release, so this API can change with any version. For your own programs, use [the public API](public-api.md), which stays. The addresses here accept no access token. [Development](development.md#add-a-route) describes what all routes share: sessions, errors and content types. The [domain model](domain-model.md#permissions) has the rules behind the access levels.
+The web app and the server are one release, so this API can change with any version. For your own programs, use [the public API](public-api.md), which stays. The addresses here accept no access token, except the two for [files](#content-in-files). [Development](development.md#add-a-route) describes what all routes share: sessions, errors and content types. The [domain model](domain-model.md#permissions) has the rules behind the access levels.
 
 ## Routes
 
@@ -113,6 +113,8 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/connections/{id}/sql-help`, `POST /api/connections/{id}/sql-help/preview` | editor | `sql` |
 | `GET` and `POST /api/webhooks`, `PUT` and `DELETE /api/webhooks/{id}`, `POST /api/webhooks/test` | administrator | |
 | `GET /api/webhooks/names` | everyone | |
+| `POST /api/files/export`, `POST /api/files/apply` | only [the command for files](#content-in-files), with an access token | as the person of the token |
+| `GET /api/files/managed/{kind}/{id}` | editor. Administrators for a connection, a group or a person | the level to edit a question |
 
 The header `Plotgres-User-Id` can name the user for whom a request is sent. If the session belongs to someone else, because all tabs of a browser share one, the answer is 409 `other_user` and nothing is done. The web app always sends it, except to sign in and to ask who is signed in.
 
@@ -296,6 +298,17 @@ A table has `some_columns` if the role may not read all of it. A foreign table h
 - `POST /api/imports` takes the same and `plan`, the fingerprint from the preview. It reads everything again, and is 409 `import_changed` if it would do something else than was shown. It answers as the preview does. All of it is imported, or nothing.
 - What is wrong with the other product is 502: `source_unreachable`, `source_redirects`, `source_refused`, `source_certificate`, `source_too_slow`, `source_too_large` or `source_unexpected`. While another import reads, it is 409 `import_busy`.
 - `GET /api/imports/sources` has the installations from which something was imported.
+
+## Content in files
+
+[ADR 55](adr/0055-content-in-files.md) has the reasons, and [the guide](files.md) the format of the files and the scopes. The command `plotgres` uses the first two addresses. They take an access token of a person and no session. Which scope it needs depends on the `part`.
+
+- `POST /api/files/export` takes `source`, the name for the files, and optionally `repository`, `part`, which is `library` or `administration`, and `only_managed`. It answers with `files`, each with `kind`, `id`, `path` and `content`, and `left_out`, which is what is not in them, in sentences.
+- `POST /api/files/apply` takes `files`, a list of `{"path", "content"}`, and optionally `part`, `archive_missing` and `take_over`. Without a `plan`, it is a dry run. With the `plan` that the dry run answered, it does the same for real, and is 409 `files_changed` if it would do something else.
+  - The answer has `source`, `plan`, `applied`, `problems`, each with a `path` and a `message`, and `changes`.
+  - A change has `kind`, `id`, `name`, `path`, an `action`, which is `create`, `update`, `unchanged`, `stays`, `gone` or `archive`, the `fields` that get another value, `changed_here`, and `notes`, `ends` and `outside` in sentences, as for an import. `problem` is why it cannot be applied. If there is one anywhere, nothing is applied.
+  - One request has up to 5,000 files and 20 MB. More files are 422 `too_many_files`.
+- `GET /api/files/managed/{kind}/{id}` is for the note in the web app. It answers with `managed`, which has the `source`, the `repository` and the `path` of the file, or null if no file has the item. The kind is `folder`, `user`, `group`, `connection`, `question`, `dashboard` or `event`.
 
 ## Visualizations
 

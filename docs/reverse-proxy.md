@@ -125,6 +125,8 @@ If you use [public links](sharing.md), the proxy must pass on the header `Plotgr
 
 If you let only some networks reach Plotgres, these are the addresses that visitors need: `/shared`, `/embed`, `/shared-theme.js`, `/icon.svg`, `/assets/` and `/api/public/`. For signed tokens, they are `/embed/signed` and `/api/embed/` in place of `/shared`, `/embed` and `/api/public/`.
 
+Programs that [send events](daily-use.md#events) need `/api/incoming-events`, and `/api/incoming-events/` if they have the secret at the end of the address.
+
 ## Leave secrets out of the log
 
 [Programs that cannot send a header](daily-use.md#events) have the secret of their address for events at the end of the address. Plotgres does not log it, but most proxies log whole addresses. With nginx, turn the log off there, with the same lines for the proxy as in `location /`:

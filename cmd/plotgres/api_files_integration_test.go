@@ -17,6 +17,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/testsmtp"
 )
 
 var fileScopes = []string{"library:read", "files:write", "admin:read", "admin:write"}
@@ -1101,4 +1102,89 @@ func TestAnotherRoleFromAFileEndsLooks(t *testing.T) {
 	if got := a.admin.lookEvents(); len(got) != 2 {
 		t.Errorf("the activity log has %q", got)
 	}
+}
+
+// Whoever applies files reads before which dashboards show less to people outside, whatever takes it from them: the connection,
+// or the access or the role of whoever made the link.
+func TestConnectionsFromFilesAndPeopleOutside(t *testing.T) {
+	t.Parallel()
+	p, directory := newPortal(t, tokensOn, publicLinksOn, withMail((&testsmtp.Server{}).Start(t))), t.TempDir()
+	files := p.admin.issue("Files", "admin:write")
+	visitor, _ := p.editor.share(p.dashboardID, object{})
+	p.admin.send("PUT", "/api/questions/"+p.question+"/schedule", daily).want(http.StatusOK)
+	p.admin.alert(p.shop.question, alertWhen(object{"kind": "rows"}, "destinations", to("bo@example.com")))
+	p.admin.report(p.dashboardID, weekly())
+	team := p.admin.send("POST", "/api/people-groups", object{"name": "Team"}).want(http.StatusCreated).id()
+	p.admin.send("POST", "/api/people-groups/"+team+"/members", object{"user_ids": []string{p.editor.id}}).want(http.StatusNoContent)
+	files.must("export", directory)
+	file := func(name string) string {
+		for path, content := range contentsOf(t, directory) {
+			if strings.Contains(content, "\nname: "+name+"\n") {
+				return path
+			}
+		}
+		t.Fatalf("no file has the name %s", name)
+		return ""
+	}
+	content := func(path string) string { return contentsOf(t, directory)[path] }
+	orders, people, editor, group := file("Zebra orders"), file("Zebra people"), file("Zebra"), file("Team")
+	cards := func(want int) {
+		t.Helper()
+		got := visitor.send("GET", "/api/public/dashboard", nil)
+		if n := 0; want > 0 {
+			if n = len(cardsOf(got.want(http.StatusOK).decode())); n != want {
+				t.Errorf("a visitor sees %d cards, not %d", n, want)
+			}
+		} else if got.status != http.StatusNotFound {
+			t.Errorf("a visitor gets %d", got.status)
+		}
+	}
+	// change applies another content of a file. The dry run says the same as the run.
+	change := func(path, next string, lines ...string) string {
+		t.Helper()
+		put(t, directory, path, next)
+		dry := files.must("apply", directory, "-dry-run")
+		wantLines(t, dry, lines...)
+		if applied := files.must("apply", directory, "-yes"); strings.TrimSuffix(applied, "Applied.\n") != strings.TrimSuffix(dry, "This was a dry run. Nothing was applied.\n") {
+			t.Errorf("the dry run said\n%s\nand the run\n%s", dry, applied)
+		}
+		return dry
+	}
+	cards(3)
+	before := map[string]string{}
+	for _, path := range []string{orders, people, editor, group} {
+		before[path] = content(path)
+	}
+	if output := change(people, before[people]+"allow_sql_help: true\n"); strings.Contains(output, "Outside") || strings.Contains(output, "Ends") {
+		t.Errorf("a change that nobody notices:\n%s", output)
+	}
+	change(people, before[people]+"forbid_public_links: true\n", "Outside: The dashboard Sales has a public link that shows 2 cards after this, and not 3 as now.")
+	cards(2)
+	change(orders, before[orders]+"expose_user_identity: true\n",
+		"Ends: The dashboard Sales has a public link that shows nothing after this.",
+		"Ends: Another site shows the dashboard Items. Its visitors see nothing after this.",
+		"Ends: Questions on this connection cannot be scheduled after this. Schedules that stop: 1.",
+		"Ends: Questions on this connection cannot have alerts after this. Alerts that stop: 1.",
+		"Ends: Reports leave out the cards of this connection after this. Reports with such cards: 1.")
+	cards(0)
+	change(orders, before[orders], "Outside: The dashboard Sales has a public link that shows nothing now, and 2 cards after this.",
+		"Outside: Another site can show the dashboard Items. Its visitors see nothing now, and 1 card after this.")
+	cards(2)
+	change(people, before[people], "Outside: The dashboard Sales has a public link that shows 3 cards after this, and not 2 as now.")
+
+	// What the visitors see is also up to the access of whoever made the link.
+	const less = "Ends: Whoever has less access after this loses it at once, and what they run with it stops."
+	person := "people:\n  " + p.editor.email + ": view\n"
+	if !strings.Contains(before[people], person) {
+		t.Fatalf("the file is\n%s", before[people])
+	}
+	change(people, strings.Replace(before[people], person, "people: {}\n", 1), less, "shows 2 cards after this, and not 3 as now.")
+	cards(2)
+	before[people] = strings.Replace(before[people], "groups: {}\n", "groups:\n  "+team+": view\n", 1)
+	change(people, strings.Replace(before[people], person, "people: {}\n", 1), "shows 3 cards after this, and not 2 as now.")
+	change(group, strings.Replace(before[group], "members:\n  - "+p.editor.email+"\n", "members: []\n", 1), less, "shows 2 cards after this, and not 3 as now.")
+	cards(2)
+	change(editor, strings.Replace(before[editor], "role: editor", "role: viewer", 1),
+		"Ends: The dashboard Sales has a public link that shows nothing after this.", "Ends: Another site shows the dashboard Items. Its visitors see nothing after this.")
+	cards(0)
 }

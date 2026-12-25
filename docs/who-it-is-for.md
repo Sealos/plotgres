@@ -35,7 +35,7 @@ There is no paid edition, no key to enter, and no limit on people. These are inc
 
 Compared on 25 December 2026: the versions that you run yourself, by the documentation, prices and code of their makers. These products change, so look at their pages before you decide. The links lead to what we read. If something is wrong here, please [tell us](https://github.com/Sealos/plotgres/issues).
 
-| | Plotgres 0.5 | [Metabase](https://www.metabase.com/pricing/) 0.66 | [Redash](https://github.com/getredash/redash) 26.9 | [Superset](https://superset.apache.org) 6.1 |
+| | Plotgres | [Metabase](https://www.metabase.com/pricing/) 0.66 | [Redash](https://github.com/getredash/redash) 26.9 | [Superset](https://superset.apache.org) 6.1 |
 |---|---|---|---|---|
 | Databases | Only PostgreSQL | Many | Many | Many |
 | In use since | 2026 | 2015 | 2013 | 2015 |

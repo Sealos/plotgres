@@ -740,7 +740,7 @@ In GitHub Actions, save the secret as `PLOTGRES_EVENTS` under the secrets of the
         https://plotgres.example.com/api/incoming-events
 ```
 
-Each run of the workflow is one event, also if you run it again. Its name has the branch or the tag. To let a problem here not fail the deployment, add `continue-on-error: true` to the step.
+The runner has to reach your server. Each run of the workflow is one event, also if you run it again. Its name has the branch or the tag. To let a problem here not fail the deployment, add `continue-on-error: true` to the step.
 
 | Field | |
 |---|---|
@@ -753,7 +753,7 @@ Each run of the workflow is one event, also if you run it again. Its name has th
 - **If your program cannot send a header**, put the secret at the end of the address: `https://plotgres.example.com/api/incoming-events/plotgres_evt_…`. It still has to send this JSON. Addresses end up in logs, so read [what your proxy may log](security.md#addresses-for-events).
 - The address stops when the person who made it is deactivated or may not write events any more, and when its folder is deleted. The list says so. The program then gets the status 401, as with a wrong secret.
 - **New secret**, in the menu of the address, replaces the one before at once. **Withdraw** ends the address, and can delete what it sent. Administrators see the addresses of everybody and can withdraw them.
-- An address sends at most 100 new events in 24 hours, and keeps the 500 that it sent last. Charts show the latest 2,000 of all programs, besides those of people.
+- One person can have 20 addresses. An address sends at most 100 new events in 24 hours, and keeps the 500 that it sent last. Charts show the latest 2,000 of all programs, besides those of people.
 - You can correct such an event, but the program replaces that if it sends the same `id` again. If you move it to another folder, the program does not change it any more.
 - Visitors see such an event only if [somebody chose it](sharing.md#make-a-public-link). If the program changes it afterwards, they stop to see it until somebody chooses it again.
 
@@ -952,7 +952,8 @@ A report sends a dashboard to people regularly, by email, to Slack or Microsoft 
   - the chart uses a column that is hidden in its table. So if you do not want a column in emails, hide it: that a table has room for only 8 columns does not keep the others out of a picture
   - a funnel has more than 25 steps, or no country of a map of regions is known
   - a name has letters other than Latin, Greek or Cyrillic ones, or an emoji
-  - rows are missing because of a limit of the connection, or there are more than 10,000 rows or 500 places with bars
+  - rows are missing because of a limit of the connection, or there are more than 10,000 rows, 500 places with bars, or 80,000 points of all series together
+  - what the chart draws has more than 4 MB
   - a value has more than 2,000 characters, or a number is too long to be written beside its bar
   - it would have more than 400 KB, or all pictures of the message together more than 1.5 MB
 

@@ -16,7 +16,9 @@ const roomForNote: Plugin = {
   transform: {
     filter: { id: /\/web\/src\/.*\.css$/ },
     handler: (code, id) => {
-      const lower = code.replaceAll(/\b100dvh\b/g, "calc(100dvh - var(--demo-note))");
+      const lower = code.replaceAll(/\b100dvh\b/g, "calc(100dvh - var(--demo-note))")
+        // What sticks below the bar of a look, which is above the shell as the note is.
+        .replaceAll(/\btop: ([^;]*var\(--look-bar\)[^;]*);/g, "top: calc($1 + var(--demo-note));");
       // Elsewhere, what is sticky is inside of something that scrolls by itself.
       return id.includes("/shell/") ? lower.replaceAll(/(position: sticky;[^}]*?\btop: )0;/g, "$1var(--demo-note);") : lower;
     },

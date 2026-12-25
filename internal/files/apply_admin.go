@@ -12,6 +12,7 @@ import (
 	"github.com/Sealos/plotgres/internal/auth"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/connections"
+	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/groups"
 	"github.com/Sealos/plotgres/internal/server"
 )
@@ -120,7 +121,7 @@ func (a *applying) applyPeople(ctx context.Context) (map[string]auth.Account, er
 				c.note("The person cannot sign in with a password until an administrator invites them in Plotgres, or gives them a password link.")
 				people[f.Email] = auth.Account{ID: id, Email: f.Email, Name: f.Name, Role: f.Role, Active: true}
 			case update:
-				if err := a.service.auth.ChangePerson(ctx, a.tx, id, f.Name, f.Role); err != nil {
+				if err := a.watchVisitors(ctx, c, "", []string{id}, func() error { return a.service.auth.ChangePerson(ctx, a.tx, id, f.Name, f.Role) }); err != nil {
 					return err
 				}
 			case unchanged, stays, gone, toArchive:
@@ -203,7 +204,10 @@ func (a *applying) applyGroups(ctx context.Context, people map[string]auth.Accou
 						c.note("%s leaves the group, and loses what it gives.", email)
 					}
 				}
-				if err := groups.ChangeMembers(ctx, a.tx, id, added, removed); err != nil {
+				if len(removed) > 0 {
+					c.Ends = append(c.Ends, lessAccess)
+				}
+				if err := a.watchVisitors(ctx, c, "", append(slices.Clone(added), removed...), func() error { return groups.ChangeMembers(ctx, a.tx, id, added, removed) }); err != nil {
 					return err
 				}
 			}
@@ -280,7 +284,16 @@ func (a *applying) applyConnections(ctx context.Context, people map[string]auth.
 			for _, place := range prepared.missing {
 				c.note("The server has no secret in %s. The stored one stays.", place)
 			}
-			id, changed, err := a.service.connections.Put(ctx, a.tx, c.local, prepared.Prepared)
+			var (
+				id      string
+				changed []string
+			)
+			err := a.watchVisitors(ctx, c, c.local, nil, func() (err error) {
+				if id, changed, err = a.service.connections.Put(ctx, a.tx, c.local, prepared.Prepared); err != nil {
+					return err
+				}
+				return a.giveAccess(ctx, c, id, f, now, people, teams)
+			})
 			if err != nil {
 				return err
 			}
@@ -293,8 +306,10 @@ func (a *applying) applyConnections(ctx context.Context, people map[string]auth.
 			if err := a.rememberSecrets(ctx, id, f); err != nil {
 				return err
 			}
-			if err := a.giveAccess(ctx, c, id, f, now, people, teams); err != nil {
-				return err
+			if c.local != "" {
+				if err := a.endRuns(ctx, c, now.Settings, f.Settings); err != nil {
+					return err
+				}
 			}
 			if c.Action != create && len(c.Fields) > 0 {
 				c.Action = update
@@ -305,6 +320,64 @@ func (a *applying) applyConnections(ctx context.Context, people map[string]auth.
 		if err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// lessAccess is what the web app says where somebody can lose access.
+const lessAccess = "Whoever has less access after this loses it at once, and what they run with it stops."
+
+func isLess(before map[string]access.Level, who string, level *access.Level) bool {
+	old, had := before[who]
+	return had && old != access.None && (level == nil || !level.Allows(old))
+}
+
+// watchVisitors does something that can change what people outside see, and says how. A connection or group that is new shows
+// nothing yet.
+func (a *applying) watchVisitors(ctx context.Context, c *change, connectionID string, people []string, do func() error) error {
+	if len(c.Fields) == 0 || connectionID == "" && len(people) == 0 {
+		return do()
+	}
+	look, err := dashboards.WatchVisitors(ctx, a.tx, connectionID, people)
+	if err != nil {
+		return err
+	}
+	if err := do(); err != nil {
+		return err
+	}
+	effects, err := look(ctx, a.tx)
+	c.Ends, c.Outside = append(c.Ends, effects.Ends...), append(c.Outside, effects.Outside...)
+	return err
+}
+
+// endRuns says what cannot run by itself any more with the new settings of a connection. An administrator may know of all of it.
+func (a *applying) endRuns(ctx context.Context, c *change, before, after connections.Settings) error {
+	if before.DefaultAccess != after.DefaultAccess && !after.DefaultAccess.Allows(before.DefaultAccess) && !slices.Contains(c.Ends, lessAccess) {
+		c.Ends = append(c.Ends, lessAccess)
+	}
+	keepsNothing := func(s connections.Settings) bool { return s.ExposeUserIdentity || s.ForbidStoredResults }
+	stopsResults, stopsAlerts := keepsNothing(after) && !keepsNothing(before), after.ExposeUserIdentity && !before.ExposeUserIdentity
+	if !stopsResults && !stopsAlerts {
+		return nil
+	}
+	const runs = " JOIN plotgres.users u ON u.id = s.owner_id WHERE s.paused_at IS NULL AND s.suspended_at IS NULL AND u.active AND "
+	var schedules, alerts, reports int
+	err := a.tx.QueryRow(ctx, `
+		SELECT (SELECT count(*) FROM plotgres.question_schedules o JOIN plotgres.questions q ON q.id = o.question_id JOIN plotgres.schedules s ON s.id = o.schedule_id`+runs+`q.connection_id = $1),
+			(SELECT count(*) FROM plotgres.alerts o JOIN plotgres.questions q ON q.id = o.question_id JOIN plotgres.schedules s ON s.id = o.schedule_id`+runs+`q.connection_id = $1),
+			(SELECT count(*) FROM plotgres.reports o JOIN plotgres.schedules s ON s.id = o.schedule_id`+runs+`EXISTS (SELECT FROM plotgres.cards k JOIN plotgres.questions q ON q.id = k.question_id
+				WHERE k.dashboard_id = o.dashboard_id AND q.connection_id = $1))`, c.local).Scan(&schedules, &alerts, &reports)
+	if err != nil {
+		return fmt.Errorf("find what runs on a connection: %w", err)
+	}
+	if stopsResults && schedules > 0 {
+		c.Ends = append(c.Ends, fmt.Sprintf("Questions on this connection cannot be scheduled after this. Schedules that stop: %d.", schedules))
+	}
+	if stopsAlerts && alerts > 0 {
+		c.Ends = append(c.Ends, fmt.Sprintf("Questions on this connection cannot have alerts after this. Alerts that stop: %d.", alerts))
+	}
+	if stopsResults && reports > 0 {
+		c.Ends = append(c.Ends, fmt.Sprintf("Reports leave out the cards of this connection after this. Reports with such cards: %d.", reports))
 	}
 	return nil
 }
@@ -331,6 +404,12 @@ func (a *applying) rememberSecrets(ctx context.Context, id string, f *connection
 
 // giveAccess makes the levels of groups and people those of the file, and names each one that changes.
 func (a *applying) giveAccess(ctx context.Context, c *change, id string, f *connectionFile, now connections.Whole, people map[string]auth.Account, teams []groups.Whole) error {
+	loses := false
+	defer func() {
+		if loses {
+			c.Ends = append(c.Ends, lessAccess)
+		}
+	}()
 	if f.Groups != nil {
 		before, names := map[string]access.Level{}, map[string]string{}
 		for _, g := range teams {
@@ -352,6 +431,7 @@ func (a *applying) giveAccess(ctx context.Context, c *change, id string, f *conn
 		}
 		if err := eachDifference(before, wants, func(groupID string, level *access.Level) error {
 			c.note("The group %s %s.", names[groupID], says(before, groupID, level))
+			loses = loses || isLess(before, groupID, level)
 			return groups.Give(ctx, a.tx, groupID, id, level)
 		}); err != nil {
 			return err
@@ -366,6 +446,7 @@ func (a *applying) giveAccess(ctx context.Context, c *change, id string, f *conn
 			return err
 		}
 		c.note("%s %s.", email, says(now.Grants, email, level))
+		loses = loses || isLess(now.Grants, email, level)
 		return connections.Grant(ctx, a.tx, id, userID, level)
 	})
 }

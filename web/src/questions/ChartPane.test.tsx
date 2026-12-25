@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { expect, it, vi } from "vitest";
 
@@ -63,6 +63,15 @@ it("suggests its settings again once the columns are gone, and changes nothing b
   fireEvent.click(screen.getByRole("button", { name: "Suggest a new chart" }));
   expect(saved()).toMatchObject({ type: "line", x_column: "day", series: [{ column: "orders" }, { column: "costs" }] });
   expect(screen.queryByRole("button", { name: "Suggest a new chart" })).toBeNull();
+});
+
+it("says that columns are missing any more only if they were there", () => {
+  show(orders, { type: "bar", x: "city", series: [{ column: "sales" }] });
+  expect(screen.getByText("The result does not have the columns of this chart any more.")).toBeDefined();
+  cleanup();
+  show();
+  choose("Box plot");
+  expect(screen.getByText("The result does not have the columns that this chart needs.")).toBeDefined();
 });
 
 it("starts with a card for a number alone, and asks for an axis after it", () => {
