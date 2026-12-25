@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"math/big"
@@ -27,8 +28,8 @@ func numberFrom(text *string) float64 {
 	if text == nil || *text == "" {
 		return math.NaN()
 	}
-	number, _ := strconv.ParseFloat(*text, 64) // Out of range is infinite, and what is no number is 0 with an error.
-	if number == 0 && strings.Trim(*text, "+-0.eE") != "" && strings.IndexFunc(*text, func(r rune) bool { return r >= '1' && r <= '9' }) < 0 {
+	number, err := strconv.ParseFloat(*text, 64)
+	if err != nil && !errors.Is(err, strconv.ErrRange) {
 		return math.NaN()
 	}
 	return number
@@ -145,14 +146,14 @@ func (t *table) drawFunnel(ctx context.Context) (drawn *pictures.Picture, alt st
 	for i, step := range steps {
 		one := pictures.Step{Name: oneLine([]byte(step.label)), Size: step.size, Text: step.text, Shares: step.shares(i)}
 		picture.Steps = append(picture.Steps, one)
-		text := one.Name + " " + one.Text
+		text := inBrief(one.Name) + " " + inBrief(one.Text)
 		if one.Shares != "" {
 			text += " (" + one.Shares + ")"
 		}
 		said = append(said, text)
 	}
 	drawn, err = picture.Draw(ctx)
-	return drawn, "Funnel of " + label + ", with " + plural(len(steps), "step", "steps") + ": " + strings.Join(said, ", ") + ".", notes, err
+	return drawn, "Funnel of " + label + ", with " + plural(len(steps), "step", "steps") + ": " + listed(said, ", ") + ".", notes, err
 }
 
 // color is that of the first series.
@@ -541,7 +542,7 @@ func (t *table) drawSpreads(ctx context.Context) (drawn *pictures.Picture, alt s
 	if s.xLabel != "" {
 		alt += " by " + oneLine([]byte(s.xLabel))
 	}
-	alt += "."
+	var said []string
 	for _, b := range s.boxes {
 		name := oneLine([]byte(cmp.Or(b.label, "All")))
 		picture.Rows = append(picture.Rows, pictures.Box{Name: name, Low: b.low.at, First: b.q1.at, Median: b.median.at, Third: b.q3.at, End: b.high.at, Outliers: b.outliers, Text: b.median.text})
@@ -549,11 +550,11 @@ func (t *table) drawSpreads(ctx context.Context) (drawn *pictures.Picture, alt s
 		if b.outlierCount > 0 {
 			outliers = plural(int(b.outlierCount), "outlier", "outliers")
 		}
-		alt += " " + name + ": median " + b.median.text + ", half from " + b.q1.text + " to " + b.q3.text + ", whiskers from " + b.low.text + " to " + b.high.text + ", " +
-			outliers + ", " + plural(int(b.valueCount), "value", "values") + "."
+		said = append(said, inBrief(name)+": median "+b.median.text+", half from "+b.q1.text+" to "+b.q3.text+", whiskers from "+b.low.text+" to "+b.high.text+", "+
+			outliers+", "+plural(int(b.valueCount), "value", "values"))
 	}
 	drawn, err = picture.Draw(ctx)
-	return drawn, alt, notes, err
+	return drawn, alt + ". " + listed(said, ". ") + ".", notes, err
 }
 
 // country is one of Natural Earth, or a place that it draws on its own.
@@ -901,7 +902,7 @@ func (t *table) drawRegions(ctx context.Context) (drawn *pictures.Picture, alt s
 	said := make([]string, len(r.ranked))
 	for i, one := range r.ranked {
 		name := oneLine([]byte(one.called))
-		if said[i] = name + ": " + one.text; i < mostNamed {
+		if said[i] = inBrief(name) + ": " + inBrief(one.text); i < mostNamed {
 			picture.Named = append(picture.Named, pictures.Named{Middle: one.middle, Name: name, Text: one.text})
 		}
 	}
@@ -910,5 +911,5 @@ func (t *table) drawRegions(ctx context.Context) (drawn *pictures.Picture, alt s
 	}
 	notes = append(notes, "Shapes: Natural Earth.")
 	drawn, err = picture.Draw(ctx)
-	return drawn, "Map of regions, " + oneLine([]byte(t.plan.series[0].label)) + " by " + oneLine([]byte(t.columns[t.plan.x].Heading())) + ", the largest first. " + strings.Join(said, ", ") + ".", notes, err
+	return drawn, "Map of regions, " + oneLine([]byte(t.plan.series[0].label)) + " by " + oneLine([]byte(t.columns[t.plan.x].Heading())) + ", the largest first. " + listed(said, ", ") + ".", notes, err
 }

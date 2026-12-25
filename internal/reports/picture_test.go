@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/email"
 	"github.com/Sealos/plotgres/internal/pictures"
@@ -478,5 +479,65 @@ func TestAChartWithEightSeries(t *testing.T) {
 	}
 	if pictureOf(t, chartTable(t, v, columns, textRows(row))) == nil {
 		t.Error("no picture")
+	}
+}
+
+// Whoever cannot see the picture has no other place for this.
+func TestTheAlternativeTextHasEverySeriesAndGoal(t *testing.T) {
+	long := strings.Repeat("é", 45)
+	v, columns := drawn(questions.Line, "month", ""), []query.Column{{Name: "month", Type: "date", Period: "month"}}
+	v.Series = nil
+	rows := [][]string{{"2026-01-01"}, {"2026-02-01"}, {"2026-03-01"}}
+	for i := range 8 {
+		name := "n" + strconv.Itoa(i)
+		v.Series, columns = append(v.Series, questions.Series{Column: name, Label: strconv.Itoa(i) + " " + long + long + long}), append(columns, query.Column{Name: name, Type: "numeric"})
+		for r := range rows {
+			rows[r] = append(rows[r], strconv.Itoa(100*i+r)+".123456789012")
+		}
+	}
+	for i := range 4 {
+		value := float64(1000 + i)
+		v.Goals = append(v.Goals, questions.Goal{Label: "G" + strconv.Itoa(i) + long, Value: &value})
+	}
+	p := pictureOf(t, chartTable(t, v, columns, textRows(rows...)))
+	if p == nil {
+		t.Fatal("no picture")
+	}
+	for i := range 8 {
+		if want := fmt.Sprintf("…: from %d.123456789012 (Jan 2026) to %d.123456789012 (Mar 2026), lowest %d.123456789012 (Jan 2026), highest %d.123456789012 (Mar 2026).", 100*i, 100*i+2, 100*i, 100*i+2); !strings.Contains(p.Alt, want) {
+			t.Errorf("series %d is missing in %s", i, p.Alt)
+		}
+	}
+	for i := range 4 {
+		if !strings.Contains(p.Alt, " G"+strconv.Itoa(i)) || !strings.Contains(p.Alt, fmt.Sprintf(": 1,00%d.", i)) {
+			t.Errorf("goal %d is missing in %s", i, p.Alt)
+		}
+	}
+	if got := listed(slices.Repeat([]string{strings.Repeat("a", 100)}, 60), ", "); !strings.HasSuffix(got, "a, and 11 more") {
+		t.Errorf("a long list ends with %q", got[len(got)-20:])
+	}
+}
+
+// A picture never takes the room of a card, not even in channels that do not show it.
+func TestPicturesPushOutNoCard(t *testing.T) {
+	c := collectionFor(t, new(bytes.Buffer))
+	card := dashboards.ShownCard{ID: "card", Title: "Card"}
+	full := delivery.Section{Title: "Card", Text: strings.Repeat("a", maxTexts/2-10)}
+	first := full
+	first.Picture = &delivery.Picture{PNG: make([]byte, 1000), Alt: strings.Repeat("b", 5000), Note: strings.Repeat("c", 5000)}
+	c.include(card, "", first, nil)
+	c.include(card, "", full, nil)
+	if len(c.omissions) != 0 || len(c.parts) != 2 || c.parts[0].Section.Picture == nil {
+		t.Errorf("%d cards are missing", len(c.omissions))
+	}
+	if c.pictures != 11_000 {
+		t.Errorf("the pictures have %d bytes", c.pictures)
+	}
+	table := chartTable(t, drawn(questions.Bar, "city", "orders"), months, monthRows()[:3])
+	section := table.section("Orders", query.Summary{Rows: 3})
+	c.pictures = maxPictures - 100 // Too little for the next one, whose card stays.
+	c.draw(&section, table, "Orders", "card", query.Summary{Rows: 3})
+	if section.Picture != nil || section.Table == nil || len(section.Table.Bars) != 3 {
+		t.Errorf("%+v", section)
 	}
 }

@@ -130,6 +130,17 @@ func (want moreKinds) check(t *testing.T, table *table) {
 	}
 }
 
+func TestNumbersAreReadAsInTheWebApp(t *testing.T) {
+	for text, want := range map[string]float64{"5": 5, "1e999": math.Inf(1), "-Infinity": math.Inf(-1), "1e-999": 0, "0.0": 0, "x5": math.NaN(), "": math.NaN(), "text": math.NaN(), "NaN": math.NaN()} {
+		if got := numberFrom(&text); got != want && !(math.IsNaN(got) && math.IsNaN(want)) {
+			t.Errorf("%q is %v, want %v", text, got, want)
+		}
+	}
+	if !math.IsNaN(numberFrom(nil)) {
+		t.Error("NULL is a number")
+	}
+}
+
 func TestCountriesHaveTheirShapes(t *testing.T) {
 	known, err := readCountries()
 	if err != nil {

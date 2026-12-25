@@ -29,7 +29,9 @@ const (
 	maxDrawing = 10 * time.Second
 	// maxLabelled is how many places a chart has at most that has its values beside its marks.
 	maxLabelled = 2000
-	maxAlt      = 1000 // characters
+	// maxAlt is how long a list in an alternative text gets, in bytes, and brief how many characters each name and number in one has, so that
+	// there is room for every series and every goal.
+	maxAlt, brief = 5000, 40
 )
 
 // draw adds a picture to the section of a chart, if there can be one. Without it, the section is as it is for channels that have no
@@ -53,9 +55,26 @@ func (c *collection) draw(section *delivery.Section, t *table, title, cardID str
 		if c.r.Context().Err() == nil {
 			c.logger.LogAttrs(c.r.Context(), slog.LevelError, "a chart of a report has no picture", slog.String("card_id", cardID), slog.Any("error", err))
 		}
-	case picture != nil && len(picture.PNG) <= min(maxPicture, maxPictures-c.pictures):
+	case picture != nil && weightOf(picture) <= min(maxPicture, maxPictures-c.pictures):
 		section.Picture = picture
 	}
+}
+
+// weightOf is what a picture adds to a message, with its texts.
+func weightOf(p *delivery.Picture) int { return len(p.PNG) + len(p.Alt) + len(p.Note) }
+
+// inBrief is a name or a number in an alternative text.
+func inBrief(text string) string { return delivery.Shorten(oneLine([]byte(text)), brief) }
+
+// listed joins the parts of a list as long as there is room, and says how many are missing. None is cut.
+func listed(parts []string, separator string) string {
+	length := 0
+	for i, part := range parts {
+		if length += len(part) + len(separator); length > maxAlt {
+			return strings.Join(parts[:i], separator) + separator + "and " + numberStyle{}.group(strconv.Itoa(len(parts)-i)) + " more"
+		}
+	}
+	return strings.Join(parts, separator)
 }
 
 // safely turns a panic into an error, so that one bad chart does not end a report with others. The value of the panic can have data, so only its type is told.
@@ -115,7 +134,7 @@ func (t *table) picture(ctx context.Context, title string, summary query.Summary
 	if title != "" {
 		alt = oneLine([]byte(title)) + ". " + alt
 	}
-	return &delivery.Picture{PNG: drawn.PNG, Width: drawn.Width, Height: drawn.Height, Alt: delivery.Shorten(alt, maxAlt), Note: strings.Join(notes, " ")}, nil
+	return &delivery.Picture{PNG: drawn.PNG, Width: drawn.Width, Height: drawn.Height, Alt: alt, Note: strings.Join(notes, " ")}, nil
 }
 
 func (t *table) drawPie(ctx context.Context, parts []drawnSlice) (drawn *pictures.Picture, alt string, err error) {
@@ -132,10 +151,10 @@ func (t *table) drawPie(ctx context.Context, parts []drawnSlice) (drawn *picture
 		}
 		share := strconv.FormatFloat(math.Round(part.value/total*1000)/10, 'f', -1, 64) + "%"
 		pie.Rows, pie.Shares = append(pie.Rows, row), append(pie.Shares, share)
-		said[i] = row.Name + " " + share
+		said[i] = inBrief(row.Name) + " " + share
 	}
 	drawn, err = pie.Draw(ctx)
-	return drawn, "Pie chart. " + strings.Join(said, ", ") + ".", err
+	return drawn, "Pie chart. " + listed(said, ", ") + ".", err
 }
 
 // drawModel also adds to the notes what only the picture knows.
@@ -378,14 +397,14 @@ func (t *table) describe(m *model, names []string) string {
 	kind := map[pictures.Form]string{pictures.Line: "Line chart", pictures.Area: "Area chart", pictures.Bar: "Bar chart"}[m.form]
 	said := make([]string, len(m.series))
 	for i, s := range m.series {
-		if said[i] = oneLine([]byte(s.label)); s.asLine {
+		if said[i] = inBrief(s.label); s.asLine {
 			said[i] += " (a line)"
 		}
 		if s.right {
 			said[i] += " (on the right axis)"
 		}
 	}
-	text := kind + " of " + strings.Join(said, ", ") + " by " + oneLine([]byte(t.columns[t.plan.x].Heading())) + ", with " + plural(len(names), "point", "points") + "."
+	text := kind + " of " + strings.Join(said, ", ") + " by " + inBrief(t.columns[t.plan.x].Heading()) + ", with " + plural(len(names), "point", "points") + "."
 	for _, s := range m.series {
 		first, last, least, most := -1, -1, -1, -1
 		for place, number := range s.numbers {
@@ -405,10 +424,10 @@ func (t *table) describe(m *model, names []string) string {
 		if first < 0 {
 			continue
 		}
-		at := func(place int) string { return t.writeValue(s, place) + " (" + names[place] + ")" }
+		at := func(place int) string { return inBrief(t.writeValue(s, place)) + " (" + inBrief(names[place]) + ")" }
 		text += " "
 		if len(m.series) > 1 {
-			text += oneLine([]byte(s.label)) + ": "
+			text += inBrief(s.label) + ": "
 		}
 		if m.at != nil || m.period != "" {
 			text += "from " + at(first) + " to " + at(last) + ", lowest " + at(least) + ", highest " + at(most) + "."
@@ -417,8 +436,9 @@ func (t *table) describe(m *model, names []string) string {
 		}
 	}
 	for _, g := range m.goals {
+		style := styleOfAxis(t.plan.v, g.RightAxis)
 		if g.constant != nil {
-			text += " " + g.name(t.plan.v) + "."
+			text += " " + inBrief(g.label) + ": " + inBrief(style.write(*g.constant)) + "."
 			continue
 		}
 		least, most := -1, -1
@@ -434,8 +454,7 @@ func (t *table) describe(m *model, names []string) string {
 			}
 		}
 		if least >= 0 {
-			style := styleOfAxis(t.plan.v, g.RightAxis)
-			text += " " + g.name(t.plan.v) + ": from " + style.write(*g.texts[least]) + " to " + style.write(*g.texts[most]) + "."
+			text += " " + inBrief(g.label) + ": from " + inBrief(style.write(*g.texts[least])) + " to " + inBrief(style.write(*g.texts[most])) + "."
 		}
 	}
 	return text

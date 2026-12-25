@@ -555,10 +555,6 @@ func (c *collection) omit(card dashboards.ShownCard, why, detail string) {
 
 func (c *collection) include(card dashboards.ShownCard, connectionID string, section delivery.Section, file *delivery.File) {
 	size := sizeOf(section)
-	if c.texts+size > maxTexts && section.Picture != nil { // The numbers matter more.
-		section.Picture = nil
-		size = sizeOf(section)
-	}
 	if c.texts+size > maxTexts {
 		c.omit(card, whyTooLong, whyTooLong)
 		return
@@ -568,7 +564,7 @@ func (c *collection) include(card dashboards.ShownCard, connectionID string, sec
 		c.files += len(file.Content)
 	}
 	if section.Picture != nil {
-		c.pictures += len(section.Picture.PNG)
+		c.pictures += weightOf(section.Picture)
 	}
 	from := origin{connectionID: connectionID}
 	if card.Question != nil {
@@ -577,6 +573,7 @@ func (c *collection) include(card dashboards.ShownCard, connectionID string, sec
 	c.parts, c.origins = append(c.parts, part{Section: section, File: file}), append(c.origins, from)
 }
 
+// sizeOf leaves out the picture, which has a limit of its own: it must never take the room of another card.
 func sizeOf(section delivery.Section) int {
 	size := len(section.Title) + len(section.Text)
 	for _, f := range section.Figures {
@@ -596,9 +593,6 @@ func sizeOf(section delivery.Section) int {
 				size += len(look.Address)
 			}
 		}
-	}
-	if section.Picture != nil {
-		size += len(section.Picture.Alt) + len(section.Picture.Note)
 	}
 	return size
 }

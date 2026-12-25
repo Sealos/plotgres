@@ -34,7 +34,7 @@ Measured on 25 December 2026, for amd64, without the web app:
 The last four have 143 KB together, which was measured. Their code was divided by the size of their functions.
 
 - There is one more dependency, `golang.org/x/image`, by the authors of Go. It fills outlines and reads fonts, and brings the font. `golang.org/x/text`, which was there already, joins letters with their accents.
-- **Next to nothing while no report runs.** The font is read when the first picture is drawn. A new, idle server had 27.1 MiB with 0.5.0 and 27.6 MiB with this, measured once.
+- **Next to nothing while no report runs.** The font is read when the first picture is drawn. Two new, idle servers without the web app had 20.3 and 11.5 MiB without pictures, and 20.8 and 10.2 MiB with them, so the difference is less than what chance makes.
 - **About 10 MB for a usual picture, for less than 0.1 seconds**, on a computer with an Apple processor. The largest chart that is drawn, 8 lines with 10,000 points each, takes 0.12 seconds, and a map with every country 0.2. An instance draws one picture at a time.
 - **Our own code is the real cost**: about 5,000 lines, without the tests. We looked for a library for charts in Go. It would not know our rules, such as which groups are drawn, in which order and in which colour, and these are half of the code.
 
@@ -61,7 +61,7 @@ The last four have 143 KB together, which was measured. Their code was divided b
 - **Without colours.** Each colour has a shape on lines and a pattern in bars and slices, and the legend shows both. A period that is not over is dashed.
 - **In light and dark.** A picture has a white ground of its own. Two pictures, one for each, would be twice the size, and many mail programs do not know how to choose.
 - **On a phone.** The picture gets as narrow as the screen. Its letters are large enough for that.
-- **Without the picture.** The alternative text says what the chart is, with the first, last, lowest and highest value of each series, the share of each slice, the steps of a funnel, the boxes with their quartiles, or the countries with the largest first. The table stays, and the sentence below a line. The plain text has the line made of characters, as before. In the HTML, the bars and the line made of table cells are only where there is no picture.
+- **Without the picture.** The alternative text says what the chart is, with the first, last, lowest and highest value of each series, the share of each slice, the steps of a funnel, the boxes with their quartiles, or the countries with the largest first. No series and no goal is left out: long names are shortened there, and a long list says how many are missing at its end. The table stays, and the sentence below a line. The plain text has the line made of characters, as before. In the HTML, the bars and the line made of table cells are only where there is no picture.
 
 ### Letters
 
@@ -78,7 +78,7 @@ The font is Go Regular by Bigelow & Holmes, with the Latin, Greek and Cyrillic a
 ### Limits
 
 - A chart has at most 10,000 rows, 500 places with bars, and 4 MB of values, each with at most 2,000 bytes, and numbers with at most 1,000 digits.
-- A picture takes at most 10 seconds and has at most 400 KB. All of a message have at most 1.5 MB, in the order of the cards. With files and texts, a message still stays below 10 MB.
+- A picture takes at most 10 seconds and has at most 400 KB. All of a message have at most 1.5 MB with their texts, in the order of the cards. That is a limit of its own, so a picture never takes the room of a card. With files and texts, a message still stays below 10 MB.
 - A chart whose numbers are too long for an axis or beside a bar has no picture.
 - **What goes over a limit has no picture, and the report is sent.** This is also so if drawing fails. The log then says which card it was, without any value.
 
