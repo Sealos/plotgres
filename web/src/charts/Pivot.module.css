@@ -96,6 +96,16 @@
   z-index: 2;
 }
 
+/* A number of which more can come. It has no shade, so the text can be read. */
+.table .pale {
+  color: var(--color-text-muted);
+  font-style: italic;
+}
+
+.table .beside {
+  color: var(--color-text-muted);
+}
+
 .table .null {
   color: var(--color-text-muted);
   font-weight: 400;

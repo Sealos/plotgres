@@ -5,6 +5,7 @@ import { Chart } from "../charts/Chart";
 import { haveSameUnits } from "../charts/axes";
 import { colorNames, type ColorSlot, colorSlots } from "../charts/colors";
 import { combineOf, type Combine } from "../charts/decimal";
+import { hasCohorts } from "../charts/cohorts";
 import { chartTypes, kindOf } from "../charts/kinds";
 import { canCombine, hasOneSeries } from "../charts/model";
 import { headingOf, isNumeric, isTemporal, type ResultColumn, type ResultSet } from "../results/resultSet";
@@ -115,7 +116,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
     <>
       <fieldset className={styles.types}>
         <legend className={styles.heading}>Chart</legend>
-        {chartTypes.map((next) => (
+        {chartTypes.filter((next) => next !== "cohort" || type === next || hasCohorts(result)).map((next) => (
           <label key={next} title={kindOf(next).name}>
             <input
               type="radio"
@@ -161,7 +162,15 @@ function Data({ result, spec, onChange }: SettingsProps) {
           onChange={(event) => { choose("size", event.target.value); }}
         />
       )}
-      {isSingle ? (
+      {type === "cohort" ? (
+        <Select
+          name="chart-value"
+          label="Show"
+          value={chosen[0] ?? ""}
+          options={[{ value: "percent", label: "Percent of the cohort" }, { value: "people", label: "Number of people" }]}
+          onChange={(event) => { change({ series: [{ column: event.target.value }] }); }}
+        />
+      ) : isSingle ? (
         <Select
           name="chart-value"
           label="Value"
@@ -454,9 +463,11 @@ function Details({ result, spec, onChange }: SettingsProps) {
           {kindOf(type).fromZero && <p className={styles.hint}>Zero is always on the axis, so that sizes can be compared.</p>}
         </Fold>
       )}
-      <Fold title={hasDates ? "Numbers and dates" : "Numbers"}>
-        <FormatFields name="chart" format={format} hasNumbers hasDates={hasDates} onChange={(next) => { change({ format: next }); }} />
-      </Fold>
+      {type !== "cohort" && (
+        <Fold title={hasDates ? "Numbers and dates" : "Numbers"}>
+          <FormatFields name="chart" format={format} hasNumbers hasDates={hasDates} onChange={(next) => { change({ format: next }); }} />
+        </Fold>
+      )}
     </>
   );
 }

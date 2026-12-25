@@ -64,22 +64,23 @@ func TestVisitorsGetOnlyTheColumnsThatAreDrawn(t *testing.T) {
 		v    questions.Visualization
 		want []int // nil if the chart does not fit
 	}{
-		"line":                         {drawn(questions.Line, "x", "", "", "n2", "n1"), []int{1, 2, 3}},
-		"groups show one series":       {drawn(questions.Bar, "x", "group", "", "n2", "n1"), []int{2, 3, 4}},
-		"a chart draws eight series":   {drawn(questions.Area, "x", "", "", many...), []int{2, 7, 8, 9, 10, 11, 12, 13, 14}},
-		"a pivot table has all":        {drawn(questions.Pivot, "x", "group", "", many...), []int{2, 4, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}},
-		"a pie has one and no groups":  {drawn(questions.Pie, "x", "group", "", "n1", "n2"), []int{1, 2}},
-		"a key figure":                 {drawn(questions.KPI, "x", "group", "n2", "n1", "m1"), []int{1, 3}},
-		"a column twice":               {drawn(questions.Scatter, "n1", "", "", "n1"), []int{1}},
-		"only a key figure compares":   {drawn(questions.Line, "x", "", "secret", "n1"), []int{1, 2}},
-		"no axis":                      {drawn(questions.Line, "", "", "", "n1"), nil},
-		"no series":                    {drawn(questions.KPI, "", "", ""), nil},
-		"a column that is gone":        {drawn(questions.Line, "gone", "", "", "n1"), nil},
-		"a group that is gone":         {drawn(questions.Line, "x", "gone", "", "n1"), nil},
-		"a series that is gone":        {drawn(questions.Line, "x", "", "", "n1", "gone"), nil},
-		"a series of texts":            {drawn(questions.Line, "x", "", "", "secret"), nil},
-		"compared with a text":         {drawn(questions.KPI, "", "", "secret", "n1"), nil},
-		"a name that two columns have": {drawn(questions.Line, "x", "", "", "twice"), nil},
+		"line":                          {drawn(questions.Line, "x", "", "", "n2", "n1"), []int{1, 2, 3}},
+		"groups show one series":        {drawn(questions.Bar, "x", "group", "", "n2", "n1"), []int{2, 3, 4}},
+		"a chart draws eight series":    {drawn(questions.Area, "x", "", "", many...), []int{2, 7, 8, 9, 10, 11, 12, 13, 14}},
+		"a pivot table has all":         {drawn(questions.Pivot, "x", "group", "", many...), []int{2, 4, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}},
+		"a pie has one and no groups":   {drawn(questions.Pie, "x", "group", "", "n1", "n2"), []int{1, 2}},
+		"cohorts without their columns": {drawn(questions.Cohort, "", "", "", "n1"), nil},
+		"a key figure":                  {drawn(questions.KPI, "x", "group", "n2", "n1", "m1"), []int{1, 3}},
+		"a column twice":                {drawn(questions.Scatter, "n1", "", "", "n1"), []int{1}},
+		"only a key figure compares":    {drawn(questions.Line, "x", "", "secret", "n1"), []int{1, 2}},
+		"no axis":                       {drawn(questions.Line, "", "", "", "n1"), nil},
+		"no series":                     {drawn(questions.KPI, "", "", ""), nil},
+		"a column that is gone":         {drawn(questions.Line, "gone", "", "", "n1"), nil},
+		"a group that is gone":          {drawn(questions.Line, "x", "gone", "", "n1"), nil},
+		"a series that is gone":         {drawn(questions.Line, "x", "", "", "n1", "gone"), nil},
+		"a series of texts":             {drawn(questions.Line, "x", "", "", "secret"), nil},
+		"compared with a text":          {drawn(questions.KPI, "", "", "secret", "n1"), nil},
+		"a name that two columns have":  {drawn(questions.Line, "x", "", "", "twice"), nil},
 	} {
 		if got, fits := drawnColumns(test.v, columns); fits != (test.want != nil) || fits && !slices.Equal(got, test.want) {
 			t.Errorf("%s: %v, %t", name, got, fits)
@@ -139,7 +140,7 @@ func TestVisitorsGetWhatThePageDraws(t *testing.T) {
 	}
 	var columns []query.Column
 	var row [][]byte
-	for _, name := range strings.Fields("secret day city orders returns target m1 m2 m3 m4 m5 m6 m7 m8 m9 twice twice place north east") {
+	for _, name := range strings.Fields("secret day city orders returns target m1 m2 m3 m4 m5 m6 m7 m8 m9 twice twice place north east cohort people_in_cohort periods_later people percent is_over") {
 		kind := map[string]string{"secret": "text", "day": "date", "city": "text", "place": "geometry"}[name]
 		if kind == "" {
 			kind = "integer"

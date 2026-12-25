@@ -181,7 +181,7 @@ func cohortHeadings(period TimeBucket) []Heading {
 	name := string(period)
 	return []Heading{
 		{Name: CohortStart, Title: "First " + name, Period: period},
-		{Name: CohortSize, Title: "People in the cohort"},
+		{Name: CohortSize, Title: "People"},
 		{Name: CohortLater, Title: strings.ToUpper(name[:min(len(name), 1)]) + name[min(len(name), 1):] + "s later"},
 		{Name: CohortPeople, Title: "People who came"},
 		{Name: CohortPercent, Title: "Percent of the cohort"},

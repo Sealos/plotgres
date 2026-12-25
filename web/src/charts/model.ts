@@ -9,6 +9,7 @@ import { type ChartType, kindOf } from "./kinds";
 import { type MapChart, prepareMap } from "./mapModel";
 import type { ChartPart } from "./part";
 import { periodOf, periodToSummarize } from "./periods";
+import { hasCohorts, prepareCohorts } from "./cohorts";
 import { type Cells, crossTable, type Heading, inOrder, nameOf, sharedCells } from "./table";
 
 export type { ChartType } from "./kinds";
@@ -171,16 +172,22 @@ export interface PivotTable {
   values: readonly string[];
   /** Undefined if no row of the result belongs there. */
   cell: (row: Heading, column: Heading, value: number) => Value | undefined;
+  /** How a number is written, if not as `format` does. */
+  write?: (text: string) => string;
   partAt: (row: Heading, column: Heading, value: number) => ChartPart | undefined;
   /** How far a value is from the least to the most of its column, from 0 to 1, or from zero if some are below it. Undefined without shading. */
-  shade: ((text: Value | undefined, value: number) => { share: number; isBelow: boolean } | undefined) | undefined;
-  /** Undefined if they would be missing something, or are not wanted. */
+  shade: ((text: Value | undefined, value: number, row: Heading, column: Heading) => { share: number; isBelow: boolean } | undefined) | undefined;
+  /** Why a cell counts less than the others, if it does. It is drawn pale. */
+  pale?: (row: Heading, column: Heading) => string | undefined;
+  /** A column right after the headings of the rows, already written, that is no part of the numbers. */
+  beside?: { label: string; ofRow: (row: Heading) => string; total: string };
+  /** Undefined if they would be missing something, or are not wanted. Without `ofRow`, only the columns have some. */
   totals:
     | {
         label: string;
-        ofRow: (row: Heading, value: number) => Value;
-        ofColumn: (column: Heading, value: number) => Value;
-        ofAll: (value: number) => Value;
+        ofRow?: (row: Heading, value: number) => Value;
+        ofColumn: (column: Heading, value: number) => Value | undefined;
+        ofAll?: (value: number) => Value;
       }
     | undefined;
   format: Format;
@@ -368,6 +375,9 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   // A column that is not shown may be missing.
   const shown = spec.series.slice(0, hasOneSeries(spec) ? 1 : kind.series);
   const goals = kind.axes ? (spec.goals ?? []).filter(isWholeGoal) : [];
+  if (type === "cohort") {
+    return result.partial === true ? { state: "waiting" } : result.rowCount === 0 && !result.truncated && hasCohorts(result) ? { state: "empty" } : prepareCohorts(result, String(shown[0]?.column ?? ""), spec.format);
+  }
   const problem = missingColumn(result, [x, group, compare, ...shown.map(({ column }) => column), ...goals.map(({ column }) => column)]);
   if (problem !== undefined) {
     return incompatible(problem);
@@ -416,8 +426,8 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   return prepare[type](result, located);
 }
 
-/** How each kind gets from a result to what is drawn. A map has prepareMapChart, because its columns are others. */
-const prepare: Record<Exclude<ChartType, "map">, (result: ResultSet, located: Located) => PreparedChart> = {
+/** How each kind gets from a result to what is drawn. A map has prepareMapChart and cohorts have prepareCohorts, because their columns are others. */
+const prepare: Record<Exclude<ChartType, "map" | "cohort">, (result: ResultSet, located: Located) => PreparedChart> = {
   line: (result, located) => prepareSeries(result, located, "line"),
   area: (result, located) => prepareSeries(result, located, "area"),
   bar: (result, located) => prepareSeries(result, located, "bar"),

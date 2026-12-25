@@ -108,9 +108,11 @@ func TestRandomCohorts(t *testing.T) {
 	conn, c := database(t, `
 		CREATE TABLE visits (id integer PRIMARY KEY, person text, at timestamptz, plain timestamp, day date, country text);
 		CREATE TABLE items (visit_id integer NOT NULL REFERENCES visits, name text)`)
+	// Governments change when clocks do, and Go and PostgreSQL do not learn it on the same day. So what is near today has a zone
+	// where they never change.
 	zones := []struct{ name, near string }{
 		{"UTC", "2020-12-28 00:00"}, {"UTC", "2026-01-01 00:00"}, {"Europe/Rome", "2025-03-30 02:30"}, {"Europe/Rome", "2024-12-30 00:30"},
-		{"America/Havana", "2026-03-08 00:30"}, {"America/Havana", "2026-11-01 00:30"}, {"Australia/Lord_Howe", "2026-04-05 01:45"}, {"America/Los_Angeles", ""}, {"Asia/Tokyo", ""}, {"UTC", ""},
+		{"America/Havana", "2025-03-09 00:30"}, {"America/Havana", "2025-11-02 00:30"}, {"Australia/Lord_Howe", "2026-04-05 01:45"}, {"Asia/Kolkata", ""}, {"Asia/Tokyo", ""}, {"UTC", ""},
 	}
 	cells, returned, unfinished := 0, 0, 0
 	for round := range rounds {

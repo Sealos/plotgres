@@ -9,15 +9,15 @@ import { prepareChart } from "./model";
 // TestKindsAreThoseOfTheWebApp in internal/questions checks the same file.
 it("are the same as on the server", () => {
   expect(visualizationTypes.map((type) => {
-    const { places, located, groups, compares, axes, stacks, lines, secondAxis, shades, inOrder, series } = kindOf(type);
-    return { type, places: places !== undefined, located, groups: groups !== undefined, compares, axes, stacks, lines, second_axis: secondAxis, shades, in_order: inOrder, series: series === Infinity ? 0 : series };
+    const { places, located, groups, compares, axes, stacks, lines, secondAxis, shades, inOrder, series, reads } = kindOf(type);
+    return { type, places: places !== undefined, located, groups: groups !== undefined, compares, axes, stacks, lines, second_axis: secondAxis, shades, in_order: inOrder, series: series === Infinity ? 0 : series, ...(reads === undefined ? {} : { reads }) };
   })).toEqual(shared);
 });
 
 describe.each(chartTypes)("a %s", (type) => {
   const result = resultFromColumns([{ name: "day", type: "date" }, { name: "orders", type: "integer" }, { name: "place", type: "geometry" }], [["2026-01-01", "2026-01-02"], ["1", "2"], [`{"type":"Point","coordinates":[4,52]}`, null]]);
 
-  it("can be drawn", () => {
+  it.skipIf(kindOf(type).reads !== undefined)("can be drawn", () => {
     expect(prepareChart(result, { type, x: kindOf(type).located ? "place" : "day", series: [{ column: "orders" }] }).state).toBe("ready");
   });
 
