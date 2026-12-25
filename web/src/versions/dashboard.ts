@@ -77,6 +77,7 @@ const dashboardWords: Words<DashboardContent> = {
   name: setting("Name"),
   description: longText("Description"),
   refresh_seconds: setting("Automatic refresh", (seconds: number) => `every ${String(seconds)} seconds`),
+  hide_events: (_, after) => [after === true ? "Events hidden" : "Events shown again"],
   tags: tagWords,
   filters: (before, after) => compareItems(before, after, {
     keyOf: ({ id, name }) => id ?? name,

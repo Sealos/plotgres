@@ -1,0 +1,46 @@
+.notes {
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}
+
+.notes p {
+  max-width: none;
+  margin: 0;
+}
+
+.detail {
+  /* Above the link of the whole line, so that it can be copied. */
+  position: relative;
+  z-index: 1;
+  display: block;
+  color: var(--color-text-muted);
+  font-weight: 400;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.section {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+
+.when {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+/* Up to two hundred, which have to be read before visitors get them. */
+.chosen {
+  display: grid;
+  gap: var(--space-1);
+  max-height: 40vh;
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-panel);
+  background: var(--color-warning-soft);
+  list-style: none;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}

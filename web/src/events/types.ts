@@ -1,0 +1,44 @@
+import type { Named } from "../api/types";
+import type { ChartEvent } from "../charts/events";
+
+/** An event that somebody wrote. */
+export interface WrittenEvent extends Pick<ChartEvent, "name" | "description" | "day" | "at"> {
+  id: string;
+  /** personalFolder if only its author and administrators may know about it. */
+  folder_id: string;
+  author: Named;
+  /** Whether a public link or another site can show it. Only editors learn that. */
+  outside: boolean;
+}
+
+/** A question whose rows are events. */
+export interface EventQuestion {
+  id: string;
+  question: Named;
+  time_column: string;
+  name_column: string;
+  folder_id: string;
+  author: Named;
+}
+
+export interface EventList {
+  events: readonly WrittenEvent[];
+  /** Whether there are earlier ones, which are left out. */
+  more: boolean;
+  questions: readonly EventQuestion[];
+  /** The same for questions. Only for one folder. */
+  more_questions: boolean;
+}
+
+/** What a question gives. */
+export interface FoundEvents {
+  events: readonly ChartEvent[];
+  more: boolean;
+  /** How many rows have no name, or no time that a chart could show. */
+  skipped: number;
+}
+
+export const eventsPath = "/api/events";
+export const eventQuestionsPath = "/api/event-questions";
+/** What is drawn on the charts of a question or a dashboard in this folder. */
+export const drawnEventsPath = (folderId: string) => `${eventsPath}?folder=${encodeURIComponent(folderId)}`;

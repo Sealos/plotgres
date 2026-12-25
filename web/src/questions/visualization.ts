@@ -50,6 +50,7 @@ export const tableVisualization: Visualization = {
   right_number_prefix: "",
   right_number_suffix: "",
   show_shading: false,
+  hide_events: false,
   columns: [],
 };
 
@@ -117,6 +118,7 @@ export function toVisualization(spec: NamedChartSpec | undefined, before: Visual
     right_number_prefix: right?.format?.prefix ?? "",
     right_number_suffix: right?.format?.suffix ?? "",
     show_shading: kindOf(type).shades && spec.shading === true,
+    hide_events: axes && spec.events === false,
     columns: before.columns,
   };
 }

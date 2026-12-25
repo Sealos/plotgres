@@ -566,7 +566,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
       />
       <DashboardDetailsDialog
         open={dialog === "details"}
-        title="Name and refresh"
+        title="Name, refresh and events"
         confirmLabel="Apply"
         details={details}
         onClose={close}
@@ -610,5 +610,5 @@ function withNewest(card: EditedCard, { cards }: Dashboard): EditedCard {
 
 const contentOf = (details: EditedDetails, cards: readonly EditedCard[]) => JSON.stringify(toDashboardInput({ ...details, knownTags: undefined }, cards, 0));
 
-const detailsOf = ({ name, description, refresh_seconds, tags, filters, tabs }: Dashboard): EditedDetails =>
-  ({ name, description, refresh_seconds, tags, knownTags: tags, filters, tabs: toEditedTabs(tabs), known: idsOf(filters) });
+const detailsOf = ({ name, description, refresh_seconds, hide_events = false, tags, filters, tabs }: Dashboard): EditedDetails =>
+  ({ name, description, refresh_seconds, hide_events, tags, knownTags: tags, filters, tabs: toEditedTabs(tabs), known: idsOf(filters) });

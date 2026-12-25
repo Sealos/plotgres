@@ -118,6 +118,7 @@ const visualizationWords: Words<Visualization> = {
   right_number_prefix: setting("Text before numbers on the right axis"),
   right_number_suffix: setting("Text after numbers on the right axis"),
   show_shading: toggle("Shading of the cells"),
+  hide_events: (_, after) => [after ? "Events hidden" : "Events shown again"],
   columns: (before, after) => {
     // One without settings looks like one that is not there.
     const all = (columns: readonly TableColumn[], others: readonly TableColumn[]) =>

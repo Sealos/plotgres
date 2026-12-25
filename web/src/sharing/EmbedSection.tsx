@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Link } from "react-router";
 
-import { describeError, toFormErrors } from "../api/failures";
+import { describeError, toApiError, toFormErrors } from "../api/failures";
 import type { Card, Dashboard } from "../api/types";
 import { useResource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
 import { TimeAgo } from "../app/TimeAgo";
 import { nameOf } from "../dashboards/CardFrame";
+import { EventsForVisitors, useEventsForVisitors } from "../events/EventsForVisitors";
 import { useSession } from "../session/session";
 import { Button, ConfirmDialog, Form, type FormErrors, FormFields, Icon, Select, textOf, useToast } from "../ui";
 import { CopyField } from "./CopyField";
@@ -122,6 +123,7 @@ function Present({ dashboard, data, embed, onEdit, onChanged }: { dashboard: Das
           <dt>Signed by the other site</dt>
           <dd>{signed.map((filter, index) => <span key={index} className={styles.detail}><SignedFilter filter={filter} title={titleOf(filter.filter_id)} /></span>)}</dd>
         </div>
+        {(embed.events?.length ?? 0) > 0 && <div><dt>Visitors see these events</dt><dd>{embed.events?.map(({ name }) => name).join(", ")}</dd></div>}
         <div><dt>Visitors can change</dt><dd>{open.length === 0 ? "Nothing" : list.format(open)}</dd></div>
         <div>
           <dt>Runs with the access of</dt>
@@ -203,6 +205,8 @@ function Choices({ dashboard, data: { filters, embed }, onSaved, onCancel }: {
   const tables = useResource<ShownTablesAnswer>(dashboardTablesPath(dashboard.id));
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
+  const [showsEvents, setShowsEvents] = useState((embed?.events?.length ?? 0) > 0);
+  const offered = useEventsForVisitors(dashboard);
   const presentUse = (id: string): Use => {
     const chosen = embed?.filters.find((filter) => filter.filter_id === id);
     return chosen === undefined ? "hidden" : chosen.signed ? "signed" : "open";
@@ -212,10 +216,13 @@ function Choices({ dashboard, data: { filters, embed }, onSaved, onCancel }: {
     const chosen = (use: Use) => filters.map(({ id }) => id).filter((id) => textOf(values, `use-${id}`) === use);
     setPending(true);
     try {
-      const saved = await api.request<DashboardEmbedding>(dashboardEmbedPath(dashboard.id), { method: "PUT", body: { signed: chosen("signed"), open: chosen("open") } });
+      const saved = await api.request<DashboardEmbedding>(dashboardEmbedPath(dashboard.id), { method: "PUT", body: { signed: chosen("signed"), open: chosen("open"), ...(values.has("showEvents") ? { event_ids: offered.events.map(({ id }) => id) } : {}) } });
       toast("success", "Saved. Other sites can show it with a token.");
       onSaved(saved);
     } catch (error) {
+      if (toApiError(error).code === "events_changed") {
+        offered.reload();
+      }
       setErrors(toFormErrors(error));
       setPending(false);
     }
@@ -231,6 +238,7 @@ function Choices({ dashboard, data: { filters, embed }, onSaved, onCancel }: {
         <div className={styles.choices}>
           {filters.map(({ id, title }) => <Select key={id} name={`use-${id}`} label={`Filter ${title}`} defaultValue={presentUse(id)} options={uses} />)}
         </div>
+        <EventsForVisitors offered={offered} checked={showsEvents} onChange={setShowsEvents} />
       </FormFields>
       <p>
         It runs with your access and stops when you lose it. Of a table, visitors can read all columns. A list of values is shown only if it depends on every signed filter,

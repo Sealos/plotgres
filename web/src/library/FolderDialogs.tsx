@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router";
 
 import { describeError, toFormErrors } from "../api/failures";
 import { toApiError } from "../api/failures";
@@ -140,7 +141,7 @@ function DeleteFolder({ folder, open, onClose, onLeave }: Omit<FolderDialogsProp
         </label>
       </fieldset>
       {contents === "archive" && <ArchiveNote questions={2} dashboards={2} />}
-      <p>The folder can have questions that you may not see or change. They move to {nameOfFolder(folders, parent)} in any case.</p>
+      <p>The folder can have questions that you may not see or change. They move to {nameOfFolder(folders, parent)} in any case, and so do <Link to="/events">events</Link>.</p>
     </ConfirmDialog>
   );
 }

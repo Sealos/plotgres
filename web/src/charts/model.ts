@@ -5,6 +5,7 @@ import { axisTitles, describeGoals, type Goal, goalLabel, type GoalSpec, isWhole
 import { assignColors, type ColorSlot, colorSlots, colorsInOrder } from "./colors";
 import { averageDigits, combineOf, type Combine, combineValues, compareNumbers, decimalsOf } from "./decimal";
 import { areDatesTooShort, areDays, browserLanguage, categoryLabels, createFormat, type Format, type FormatSpec, nullLabel, parseTime } from "./format";
+import { type AxisDates, axisDates } from "./events";
 import { type ChartType, kindOf } from "./kinds";
 import { type MapChart, prepareMap } from "./mapModel";
 import { periodOf, periodToSummarize } from "./periods";
@@ -66,6 +67,8 @@ export interface ChartSpec {
   right?: RightAxisSpec;
   /** Colours the cells of a pivot table by their value. */
   shading?: boolean;
+  /** Shown on a chart over time unless it is false. */
+  events?: boolean;
 }
 
 /** Whether only the first of its series is shown. */
@@ -112,6 +115,8 @@ export interface SeriesChart {
   x: readonly (number | string)[];
   /** Whether the names of the positions are wrong if a part of them is missing, as those of dates and numbers. */
   keepWhole: boolean;
+  /** There if the positions are dates or times. */
+  dates: AxisDates | undefined;
   /** Whether each position is later than the one before, so that a change between them says something. */
   overTime: boolean;
   /** Whether the positions are dates, or times that are all midnight. */
@@ -1062,6 +1067,7 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
       x,
       keepWhole: isTemporal(xType) || isNumeric(xType),
       areDays: xAxis === "time" && areDays(rows.map((row) => result.value(row, xColumn)), xType),
+      dates: axisDates(result, xType, order.map((point) => texts[point] ?? null), period),
       overTime: isTemporal(xType) && isAscending(order.map((point) => texts[point] ?? null)),
       xText: (index) => {
         const point = order[index] ?? -1;
