@@ -586,6 +586,15 @@ func TestUsageNamesTheEventsOfVisitors(t *testing.T) {
 	if got := seen(editor, "/api/folders/"+editor.folder("Beside", nil)); got != "" {
 		t.Errorf("another folder names %s", got)
 	}
+	// One request for as many as somebody can move, some of them without events.
+	items := []object{ref("dashboard", board)}
+	for range 30 {
+		items = append(items, ref("dashboard", editor.send("POST", "/api/dashboards", object{"name": "Plain", "cards": []object{}}).want(http.StatusCreated).id()))
+	}
+	preview := editor.send("POST", "/api/library/move/preview", these(items...)).want(http.StatusOK).decode()["visitor_events"].([]any)
+	if len(preview) != 1 || preview[0].(object)["name"] != "Release" || preview[0].(object)["folder_id"] != outer {
+		t.Errorf("before a move of many, the server names %v", preview)
+	}
 	a.exec("UPDATE plotgres.share_links SET created_at = now() - interval '2 days', expires_at = now() - interval '1 day'")
 	want("after the link ended", "")
 

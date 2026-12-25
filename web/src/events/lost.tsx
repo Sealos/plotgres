@@ -1,41 +1,47 @@
-import { useMemo } from "react";
-
 import type { ApiClient } from "../api/client";
-import type { DashboardUsage, Folder, VisitorEvent } from "../api/types";
+import type { Folder, VisitorEvent } from "../api/types";
 import { useResource } from "../api/useResource";
-import { isWithin } from "../app/folders";
+import { isWithin, topFolder } from "../app/folders";
 import type { ItemReference } from "../app/moving";
-
-/** More dashboards at once are not asked for one by one. */
-const mostAsked = 20;
 
 const namesOf = (events: readonly VisitorEvent[]) => [...new Map(events.map(({ id, name }) => [id, name])).values()].join(", ");
 
 /** The events that a dashboard loses in a folder. In a personal one, it has none for visitors. */
-export const lostIn = (folders: readonly Folder[], events: readonly VisitorEvent[] | null | undefined, folderId: string) =>
-  (events ?? []).filter((event) => !isWithin(folders, event.folder_id, folderId));
+export const lostIn = (folders: readonly Folder[], events: SeenEvents, folderId: string): SeenEvents =>
+  // Without the folders, nobody can say which ones stay.
+  events === "unknown" || (events.length > 0 && folders.length === 0) ? "unknown" : events.filter((event) => !isWithin(folders, event.folder_id, folderId));
 
-/** Names what visitors stop to see, or is an empty text. */
-export const describeLost = (events: readonly VisitorEvent[]) =>
-  events.length === 0 ? "" : `Visitors of public links and other sites do not see ${events.length === 1 ? "this event" : "these events"} any more: ${namesOf(events)}.`;
+/** The events that visitors see on what somebody moves, or that Plotgres could not find out. */
+export type SeenEvents = readonly VisitorEvent[] | "unknown";
 
-/** What the server knows about the dashboards among some items. If it does not answer, nothing is said. */
-export async function eventsOnDashboards(api: ApiClient, items: readonly ItemReference[]): Promise<readonly VisitorEvent[]> {
-  const dashboards = items.filter(({ kind }) => kind === "dashboard");
-  if (dashboards.length > mostAsked) {
+const unknown = "Plotgres could not find out which events visitors see there. Visitors of public links and other sites may stop to see some of them for good.";
+
+/** Names what visitors stop to see, or is an empty text if that is nothing. */
+export const describeLost = (events: SeenEvents) =>
+  events === "unknown" ? unknown : events.length === 0 ? "" : `Visitors of public links and other sites do not see ${events.length === 1 ? "this event" : "these events"} any more: ${namesOf(events)}.`;
+
+/** The events that visitors see on the dashboards among some items, with one request for all of them. */
+export async function eventsOnDashboards(api: ApiClient, items: readonly ItemReference[]): Promise<SeenEvents> {
+  const dashboards = items.flatMap(({ kind, id }) => (kind === "dashboard" ? [{ kind, id }] : []));
+  if (dashboards.length === 0) {
     return [];
   }
-  const all = await Promise.all(dashboards.map(({ id }) => api.request<DashboardUsage>(`/api/dashboards/${id}/usage`).catch(() => undefined)));
-  return all.flatMap((usage) => usage?.visitor_events ?? []);
+  try {
+    return (await api.request<{ visitor_events: readonly VisitorEvent[] }>("/api/library/move/preview", { method: "POST", body: { items: dashboards } })).visitor_events;
+  } catch {
+    return "unknown";
+  }
 }
 
-/** Says before a folder moves what visitors stop to see on its dashboards. What is inside of it goes along. */
+/** Says before a folder moves what visitors stop to see on its dashboards. */
 export function LostWithFolder({ folder, folders, to }: { folder: Folder; folders: readonly Folder[]; to: string }) {
-  const { data } = useResource<{ visitor_events: readonly VisitorEvent[] }>(`/api/folders/${folder.id}/usage`);
-  const lost = useMemo(() => lostIn(folders, data?.visitor_events, to).filter((event) => !isWithin(folders, folder.id, event.folder_id)), [folders, data, to, folder]);
-  return <LostEvents events={lost} />;
+  const { data, error } = useResource<{ visitor_events: readonly VisitorEvent[] }>(`/api/folders/${folder.id}/usage`);
+  // What is inside of the folder goes along.
+  const seen: SeenEvents = error !== undefined ? "unknown" : (data?.visitor_events ?? []).filter((event) => !isWithin(folders, folder.id, event.folder_id));
+  const isThere = to === (folder.parent_id ?? topFolder);
+  return isThere ? null : <LostEvents events={lostIn(folders, seen, to)} />;
 }
 
-export const LostEvents = ({ events }: { events: readonly VisitorEvent[] }) => events.length === 0 ? null : (
+export const LostEvents = ({ events }: { events: SeenEvents }) => describeLost(events) === "" ? null : (
   <p><strong>{describeLost(events)}</strong> Moving it back does not show them again. Choose them anew then, under Share.</p>
 );

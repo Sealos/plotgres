@@ -471,6 +471,7 @@ var lateRequests = map[string]lateRequest{
 	"POST /api/library/transfer": {needs: access.SQL, make: func(l *lateScene, who *person) request {
 		return request{"/api/library/transfer", with(these(ref("question", who.questionIn("", l.connection))), "owner_id", l.other.id)}
 	}},
+	"POST /api/library/move/preview":     {private: true, make: onItem("/api/library/move/preview", object{})},
 	"POST /api/library/transfer/preview": {needs: access.SQL, make: func(l *lateScene, who *person) request {
 		return request{"/api/library/transfer/preview", these(ref("question", who.questionIn("", l.connection)))}
 	}},

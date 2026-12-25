@@ -255,6 +255,7 @@ var policies = map[string]policy{
 	"GET /api/dashboards/{id}/usage":     {server.SignedIn, "", 200, at("/api/dashboards/{dashboard}/usage", nil)},
 	"GET /api/library/archive":           {server.Editor, "", 200, at("/api/library/archive", nil)},
 	"POST /api/library/archive":          {server.Editor, access.SQL, 204, withQuestion("/api/library/archive", object{})},
+	"POST /api/library/move/preview":     {server.Editor, "", 422, at("/api/library/move/preview", object{"items": []object{}})},
 	"POST /api/library/transfer/preview": {server.Editor, "", 422, at("/api/library/transfer/preview", object{"items": []object{}})},
 	// It is not in the archive.
 	"POST /api/library/restore": {server.Editor, "", 404, withQuestion("/api/library/restore", object{})},

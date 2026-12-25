@@ -186,6 +186,7 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodGet, Path: "/api/folders/{id}/usage", Access: server.Editor, Handler: http.HandlerFunc(s.usageOfFolder)},
 		{Method: http.MethodDelete, Path: "/api/folders/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.deleteFolder)},
 		{Method: http.MethodPost, Path: "/api/library/move", Access: server.Editor, Handler: http.HandlerFunc(s.move)},
+		{Method: http.MethodPost, Path: "/api/library/move/preview", Access: server.Editor, Handler: http.HandlerFunc(s.previewMove)},
 		{Method: http.MethodPost, Path: "/api/library/transfer", Access: server.Editor, Handler: http.HandlerFunc(s.transfer)},
 		{Method: http.MethodPost, Path: "/api/library/transfer/preview", Access: server.Editor, Handler: http.HandlerFunc(s.previewTransfer)},
 		{Method: http.MethodGet, Path: "/api/library/owners", Access: server.Editor, Handler: http.HandlerFunc(s.listOwners)},

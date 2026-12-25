@@ -182,6 +182,7 @@ var quietRoutes = map[string]quiet{
 	"POST /api/library/restore":          {hidden: both("/api/library/restore", object{})},
 	"POST /api/library/delete":           {hidden: both("/api/library/delete", object{})},
 	"POST /api/library/transfer":         {hidden: both("/api/library/transfer", object{"owner_id": "{colleague}"})},
+	"POST /api/library/move/preview":     {hidden: both("/api/library/move/preview", object{})},
 	"POST /api/library/transfer/preview": {hidden: both("/api/library/transfer/preview", object{})},
 	"POST /api/library/favourite": {hidden: []naming{
 		{"question", "/api/library/favourite", with(ref("question", "ID"), "favourite", true)},
