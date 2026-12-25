@@ -249,7 +249,7 @@ func BenchmarkUsual(b *testing.B) {
 
 // A dash that ends almost where a line bends once kept a loop going for ever, whatever the time for it.
 func TestDashesEnd(t *testing.T) {
-	random := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // It has to be the same each time.
+	random := rand.New(rand.NewPCG(1, 2)) // The same each time.
 	c := newCanvas(t.Context(), 200, 200)
 	for range 2000 {
 		points := make([]point, 30)
