@@ -34,6 +34,7 @@ SQL and definitions have the name, and not an identifier. So SQL can be written 
 
 - **A question of the team** reads only lists of the team.
 - **A private question**, and SQL that is not saved, also read the private lists of the person who runs it.
+- **What starts from a question** means the lists that this question means: changes of it that are not saved, the [rows behind a value and the next steps](0046-going-deeper-with-a-click.md). If it is one of the team, private lists do not count, also if they have the same name.
 - **If both have the name**, the query is refused, and the owner of the private list has to decide. Taking one of them would give other rows than somebody expects. When a list is saved, only names are refused that this person can know of. A message about the private list of somebody else would say that there is one.
 - It is looked up for each run, with the present rights. A list that is private to somebody else and one that does not exist give the same answer.
 
@@ -46,7 +47,7 @@ Whoever may explore a connection may make lists there, and use those of the team
 **A list of the team can be replaced and deleted by its owner, by administrators, and by people with the level SQL on its connection.** A question in SQL, a public link or a dashboard in another site can rely on a list. So whoever replaces it changes what others see, and exploring is not enough for that. **Whoever uses a list trusts these people.** For a list that nobody else should change, make one of your own, and give the level SQL to few.
 
 - If dashboards that people outside see use a list, the page names them before it is replaced or deleted. The audit log has an event for each of them, with the name of the list, for public links and for [other sites](0040-signed-embedding.md).
-- A list that is gone cannot be made again by somebody who could not have replaced it, as long as questions of the team have its name. **A private list is only for its owner.** Not even administrators see it, unlike private questions: it can be data that somebody has only for themselves. The audit log has that there was one, without its name.
+- A list that is gone cannot be made again by somebody who could not have replaced it, as long as questions of others have its name. Private ones count too, because they can have alerts, and the message is the same for all. **A private list is only for its owner.** Not even administrators see it, unlike private questions: it can be data that somebody has only for themselves. The audit log has that there was one, without its name.
 
 A private list can be shared by its owner, but not the other way, because questions of others could use it by then. Saving, moving, sharing or giving away a question, also with another [import](0041-import-from-other-products.md), is refused if others would then read a private list of the person who does it. If an administrator does so with a question of somebody else, it loses the list, and its stored result is not shown any more.
 

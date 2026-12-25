@@ -297,6 +297,26 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO plotgres_rea
 
 If you want to use tables of another database too, see [Combine databases](combine-databases.md). It needs a role of its own on the other server.
 
+### Backslashes in strings
+
+PostgreSQL has a setting, `standard_conforming_strings`, that says whether a backslash in `'…'` is an ordinary character. It is on by default since version 9.1. **Plotgres turns it on for each of its queries**, whatever the server or the role says, because it has to know where strings end. Otherwise something that people chose could get out of a string.
+
+This concerns you only if your database has it off, usually because of an old application. Ask it, as the role that Plotgres uses:
+
+```sql
+SHOW standard_conforming_strings;
+```
+
+In Plotgres itself, the answer is always `on`. If the answer in another program is `off`, look at the questions that have a backslash in a string. **They can find other rows, without an error**, and so an alert can fire or stay silent. For example, `LIKE '%a\\nb%'` looked for a line break and now looks for a backslash and an n. Write an `E` in front of such a string, which means the same everywhere:
+
+| Before | Now |
+|---|---|
+| `'a\nb'`, with a line break | `E'a\nb'` |
+| `'it\'s'` | `'it''s'` or `E'it\'s'` |
+| `'C:\\data'` | `'C:\data'` or `E'C:\\data'` |
+
+Views are not concerned, but functions can be: one in PL/pgSQL, or in SQL between `$$`, reads its strings when it runs. `ALTER FUNCTION … SET standard_conforming_strings = off` keeps the old meaning for one of them.
+
 ### Hide a table or a column
 
 Privileges add up. The commands above let the role read every table, so granting less afterwards hides nothing. Take the privilege away first, then give back the columns that may be seen:

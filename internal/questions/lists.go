@@ -84,9 +84,9 @@ func (s *Service) ListChanged(ctx context.Context, tx pgx.Tx, connectionID, name
 }
 
 // FindLists gives SQL that is not saved the lists that it names, with their values, as the user may use them now. The caller has
-// checked the access to the connection.
-func (c *Compiler) FindLists(r *http.Request, connectionID string, template parameters.Template) (parameters.Template, error) {
-	known, err := lists.Find(r.Context(), c.db, server.CurrentUser(r.Context()), connectionID, template.ListNames)
+// checked the access to the connection. questionID is the saved question that it is a change of, or empty.
+func (c *Compiler) FindLists(r *http.Request, connectionID string, template parameters.Template, questionID string) (parameters.Template, error) {
+	known, err := lists.Find(r.Context(), c.db, server.CurrentUser(r.Context()), connectionID, template.ListNames, questionID)
 	if err != nil {
 		return template, err
 	}

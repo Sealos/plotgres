@@ -67,7 +67,7 @@ On a Mac, use ⌘ in place of Ctrl, except for the list of suggestions. Hold Ctr
 
 Tables group the digits of numbers with five or more digits before the point, such as 1,234,567, and all numbers have the decimal point or comma of the browser's language. Digits stay together if the name of the column ends in `id`, `zip`, `code` or `year`, such as `customer_id`, `orderid` or `zipcode`. What you copy or export has the number as PostgreSQL wrote it.
 
-A query is one SQL statement. Plotgres runs it in a read-only transaction, in which PostgreSQL refuses `INSERT`, `UPDATE`, `DELETE` and `CREATE TABLE`. Some functions have effects outside of a transaction, so this is not a full protection. What the role of the connection may do is [the real limit](security.md#a-read-only-role-for-your-data).
+A query is one SQL statement. Plotgres runs it in a read-only transaction, in which PostgreSQL refuses `INSERT`, `UPDATE`, `DELETE` and `CREATE TABLE`. A backslash in `'…'` is an ordinary character. For a line break or a tab, write `E'a\\nb'`, also if [your database does it in another way](security.md#backslashes-in-strings). Some functions have effects outside of a transaction, so this is not a full protection. What the role of the connection may do is [the real limit](security.md#a-read-only-role-for-your-data).
 
 Questions and changes to a dashboard that you did not save stay in the browser tab, also after a reload. Values in the fields of parameters do not. All of it is gone when you close the tab. Signing out removes it in every tab of the browser. A session that only expired does not: sign in again and go on.
 

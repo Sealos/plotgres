@@ -255,7 +255,7 @@ func (s *Service) builderRoutes() []server.Route {
 						if err := CheckDefinition(in.Definition, in.Parameters); err != nil {
 							return err
 						}
-						if err := s.compiler.Nest(r, id, in.Definition, in.QuestionID); err != nil {
+						if err := s.compiler.Nest(r, id, in.Definition, in.QuestionID, in.StartsFrom); err != nil {
 							return err
 						}
 						body, err = answer(r, id, in)
@@ -277,6 +277,8 @@ type builderInput struct {
 	Parameters []parameters.Parameter `json:"parameters"`
 	// QuestionID is the saved question that this is a change of, if there is one. It cannot read itself.
 	QuestionID string `json:"question_id"`
+	// StartsFrom is the saved question from whose answer somebody goes on, if there is one. See lists.Find.
+	StartsFrom string `json:"starts_from"`
 	// Behind is the part of the result that the next steps go on from.
 	Behind builder.Part `json:"behind"`
 }
@@ -372,7 +374,7 @@ func (s *Service) choices(r *http.Request, connectionID string, in builderInput)
 	if err != nil {
 		return nil, err
 	}
-	usable, err := lists.All(r.Context(), s.db, server.CurrentUser(r.Context()), connectionID)
+	usable, err := lists.All(r.Context(), s.db, server.CurrentUser(r.Context()), connectionID, in.QuestionID, in.StartsFrom)
 	if err != nil {
 		return nil, err
 	}
@@ -387,7 +389,7 @@ func (s *Service) choices(r *http.Request, connectionID string, in builderInput)
 		answer.Source = &sourceQuestion{in.Definition.Source.Nested.Name, *table, types}
 	}
 	for _, list := range usable {
-		if table, types := builder.ListTable(list); !list.Ambiguous {
+		if table, types := builder.ListTable(list); list.Problem() == "" {
 			answer.Lists = append(answer.Lists, sourceQuestion{list.Name, table, types})
 		}
 	}

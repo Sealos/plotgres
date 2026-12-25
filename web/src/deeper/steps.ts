@@ -10,6 +10,8 @@ import { valueText } from "../charts/partValues";
 
 /** A question made without SQL whose result is on the screen, with the values that it was asked with. */
 export interface AskedQuestion {
+  /** The saved question that it is, or from which it started. Its lists are those of the team, if it is one of the team. */
+  startsFrom?: string | undefined;
   connectionId: string;
   definition: Definition;
   parameters: readonly Parameter[];
@@ -25,6 +27,7 @@ export interface AskedQuestion {
 /** A question as the server has it, with the values of its answer. Undefined if this person may not know how it was built. */
 export const askedQuestion = (question: Question, values: AskedQuestion["values"], { periods, storedAt }: Pick<AskedQuestion, "periods" | "storedAt"> = {}): AskedQuestion | undefined =>
   question.definition === undefined ? undefined : {
+    startsFrom: question.id,
     connectionId: question.connection.id,
     definition: fromSent(question.definition),
     parameters: question.parameters,
@@ -34,6 +37,9 @@ export const askedQuestion = (question: Question, values: AskedQuestion["values"
     chart: toChartSpec(question.visualization),
     columns: question.visualization.columns,
   };
+
+/** What a request says about where it starts. */
+export const originOf = (startsFrom: string | undefined) => (startsFrom === undefined ? {} : { starts_from: startsFrom });
 
 /** What the server offers, see internal/builder/steps.go. */
 export interface NextStep {
@@ -75,6 +81,7 @@ export function draftOf(step: NextStep, asked: AskedQuestion, measure: number | 
     columns: asked.columns,
     showAs: asked.chart === undefined ? "table" : "chart",
     isJustMade: true,
+    startsFrom: asked.startsFrom,
   };
   if (step.kind === "only") {
     return { ...start, ...redefine(start, definition) };

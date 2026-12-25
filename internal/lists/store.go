@@ -39,12 +39,17 @@ type Known struct {
 	Columns   []parameters.ListColumn
 	// Ambiguous is whether the person has a private list with the name of one of the team, so that nobody knows which is meant.
 	Ambiguous bool
+	// OnlyPrivate is whether it is a private list of the person, asked for by what starts from a question of the team.
+	OnlyPrivate bool
 }
 
 // Problem says why the list cannot be used, as the end of a sentence, or is empty.
 func (k Known) Problem() string {
 	if k.Ambiguous {
 		return "is the name of a list of yours and of one of the team, so nobody knows which is meant. Delete yours, or save it with another name"
+	}
+	if k.OnlyPrivate {
+		return "is a private list of yours, and this starts from a question of the team, which cannot read it. Share the list with the team first, or save the question as one of your own"
 	}
 	return ""
 }
@@ -94,19 +99,47 @@ func add(known []Known, k Known) []Known {
 
 // Find returns the lists with these names that a person may use in a query that is not saved: those of the team, and their
 // own. The caller has checked the access to the connection.
-func Find(ctx context.Context, db access.DB, user server.User, connectionID string, names []string) ([]Known, error) {
+//
+// from are the questions from which the query starts, such as the one that it changes, or empty. What starts from a question
+// that others have means the same lists as that one does: those of the team.
+func Find(ctx context.Context, db access.DB, user server.User, connectionID string, names []string, from ...string) ([]Known, error) {
 	if len(names) == 0 {
 		return nil, nil
 	}
-	return findKnown(ctx, db, user, connectionID, names)
+	return findKnown(ctx, db, user, connectionID, names, from)
 }
 
-// All is Find for every list that a person may use on a connection.
-func All(ctx context.Context, db access.DB, user server.User, connectionID string) ([]Known, error) {
-	return findKnown(ctx, db, user, connectionID, nil)
+// All is Find for every list that a person may use on a connection. Those that cannot be used have a Problem.
+func All(ctx context.Context, db access.DB, user server.User, connectionID string, from ...string) ([]Known, error) {
+	return findKnown(ctx, db, user, connectionID, nil, from)
 }
 
-func findKnown(ctx context.Context, db access.DB, user server.User, connectionID string, names []string) ([]Known, error) {
+// isTeams reports whether one of the questions belongs to others. A question that this user cannot see changes nothing, so that
+// nobody learns that there is one.
+func isTeams(ctx context.Context, db access.DB, user server.User, connectionID string, from []string) (found bool, err error) {
+	ids := []string{}
+	for _, id := range from {
+		if parsed, err := access.ParseID(id); err == nil {
+			ids = append(ids, parsed)
+		}
+	}
+	if len(ids) == 0 {
+		return false, nil
+	}
+	rows, _ := db.Query(ctx, `SELECT EXISTS (SELECT FROM plotgres.questions q WHERE q.id = ANY ($1::uuid[]) AND q.connection_id = $2
+		AND (q.folder_id IS NOT NULL OR $3 AND `+library.OwnerOf("q")+`::text <> $4))`,
+		ids, connectionID, user.Role == server.RoleAdministrator, ownerOf(user))
+	if found, err = pgx.CollectExactlyOneRow(rows, pgx.RowTo[bool]); err != nil {
+		return false, fmt.Errorf("find whose question something starts from: %w", err)
+	}
+	return found, nil
+}
+
+func findKnown(ctx context.Context, db access.DB, user server.User, connectionID string, names, from []string) ([]Known, error) {
+	onlyTeam, err := isTeams(ctx, db, user, connectionID, from)
+	if err != nil {
+		return nil, err
+	}
 	rows, _ := db.Query(ctx, `
 		SELECT `+knownColumns+` FROM plotgres.lists l JOIN plotgres.list_columns c ON c.list_id = l.id
 		WHERE l.connection_id = $1 AND ($2::text[] IS NULL OR l.name = ANY ($2)) AND (NOT l.is_private OR l.owner_id::text = $3)
@@ -116,8 +149,13 @@ func findKnown(ctx context.Context, db access.DB, user server.User, connectionID
 		return nil, fmt.Errorf("find lists: %w", err)
 	}
 	var known []Known
-	for _, k := range found {
-		known = add(known, k)
+	for _, k := range found { // Those of the team come first.
+		if !onlyTeam || !k.IsPrivate {
+			known = add(known, k)
+		} else if _, isTeams := ByName(known, k.Name); !isTeams {
+			k.OnlyPrivate = true
+			known = append(known, k)
+		}
 	}
 	return known, nil
 }

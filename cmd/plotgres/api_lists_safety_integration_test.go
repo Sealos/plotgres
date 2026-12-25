@@ -185,6 +185,24 @@ func TestWhoChangesLists(t *testing.T) {
 	mine := explorer.paste(id, "chosen", "id\n1", "private", true)
 	explorer.send("POST", "/api/lists/"+mine+"/share", nil).wantError(http.StatusConflict, "name_used")
 	explorer.paste(id, "unused", "1")
+	// The private question of a colleague counts too, and the message does not tell.
+	hidden := owner.send("POST", "/api/questions", builtOn(id, inList("chosen", "id"), "folder_id", library.Personal))
+	if hidden.status == http.StatusCreated {
+		t.Error("a question without its list was saved")
+	}
+	temporary := writer.paste(id, "secret", "id\n1")
+	owner.send("POST", "/api/questions", builtOn(id, inList("secret", "id"), "folder_id", library.Personal)).want(http.StatusCreated)
+	writer.send("DELETE", "/api/lists/"+temporary, nil).want(http.StatusNoContent)
+	explorer.send("DELETE", "/api/lists/"+mine, nil).want(http.StatusNoContent)
+	message := func(p *person, name string) string {
+		got := p.send("POST", "/api/lists", listOf(id, name, "id\n1"))
+		got.wantError(http.StatusConflict, "name_used")
+		return strings.ReplaceAll(got.decode()["error"].(object)["message"].(string), name, "NAME")
+	}
+	if one, other := message(explorer, "chosen"), message(explorer, "secret"); one != other {
+		t.Errorf("%q and %q", one, other)
+	}
+	owner.paste(id, "secret", "id\n1") // Only the own question has the name.
 	writer.paste(id, "chosen", "id\n1")
 }
 
@@ -226,5 +244,75 @@ func TestImportDoesNotShareAPrivateList(t *testing.T) {
 	a.admin.send("POST", "/api/lists/"+list+"/share", nil).want(http.StatusOK)
 	if item := itemOf(t, o.run(a.admin, object{"folder_id": library.Top}), "questions", "States"); item["moves"] != true || !isShared() {
 		t.Errorf("it is not shared: %v", item)
+	}
+}
+
+// What starts from a question of the team means the lists of the team, whatever private ones somebody has.
+func TestGoingOnFromATeamQuestion(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.createItems()
+	id := a.connection()
+	editor, writer := a.person("Editor", server.RoleEditor), a.person("Writer", server.RoleEditor)
+	a.grant(id, editor, access.SQL)
+	a.grant(id, writer, access.SQL)
+	mine := editor.paste(id, "regions", "id\tregion\n5\tmine", "private", true)
+	shared := writer.paste(id, "regions", "id\tregion\n1\tnorth\n2\tnorth\n3\tsouth")
+	definition := joinList("regions", "id", "region")
+	definition["columns"] = []object{column("chosen", "region"), {"aggregate": "count"}}
+	definition["filters"] = inList("regions", "id")["filters"]
+	question := writer.build(id, definition)
+	written := writer.send("POST", "/api/questions", questionOn(id, "SELECT count(*) FROM {{list:regions}}")).want(http.StatusCreated).id()
+	path := "/api/connections/" + id + "/builder/"
+	body := object{"definition": definition, "behind": object{"groups": []object{{"column": 0, "values": []string{"north"}}}}}
+
+	editor.send("POST", path+"run", body).wantError(http.StatusUnprocessableEntity, "invalid_definition") // It starts from nothing.
+	from := with(body, "starts_from", question)
+	if got := parse(t, editor.send("POST", path+"run", from).want(http.StatusOK).body); got.failure() != nil || len(got.rows) != 2 {
+		t.Errorf("the rows behind: %s %v", rowsOf(got), got.last)
+	}
+	steps := editor.send("POST", path+"steps", from).want(http.StatusOK).decode()["steps"].([]any)
+	if len(steps) == 0 {
+		t.Error("nothing goes on")
+	}
+	for _, step := range steps {
+		next := object{"definition": step.(object)["definition"], "starts_from": question}
+		if got := parse(t, editor.send("POST", path+"run", next).want(http.StatusOK).body); got.failure() != nil {
+			t.Errorf("a step: %v", got.last)
+		}
+		if sql := editor.send("POST", path+"compile", next).want(http.StatusOK).decode()["sql"]; sql == nil {
+			t.Error("a step has no SQL")
+		}
+	}
+	// So do changes that are not saved.
+	if got := parse(t, editor.send("POST", path+"run", object{"definition": definition, "question_id": question}).want(http.StatusOK).body); len(got.rows) != 2 {
+		t.Errorf("a change: %s", rowsOf(got))
+	}
+	if got := rowsOf(parse(t, editor.send("POST", "/api/connections/"+id+"/run", object{"sql": "SELECT count(*) + 0 FROM {{list:regions}}", "question_id": written}).want(http.StatusOK).body)); got != "3" {
+		t.Errorf("a change of SQL: %s", got)
+	}
+	if got := editor.send("POST", path+"choices", object{"definition": definition, "question_id": question}).want(http.StatusOK).decode()["lists"].([]any); len(got) != 1 {
+		t.Errorf("%d lists can be chosen", len(got))
+	}
+
+	// Without the list of the team, the private one does not take its place.
+	writer.send("DELETE", "/api/lists/"+shared, nil).want(http.StatusNoContent)
+	for what, got := range map[string]answer{
+		"the rows behind": editor.send("POST", path+"run", from), "the steps": editor.send("POST", path+"steps", from),
+		"SQL": editor.send("POST", "/api/connections/"+id+"/run", object{"sql": "SELECT count(*) FROM {{list:regions}}", "question_id": written}),
+	} {
+		if got.status != http.StatusUnprocessableEntity || !strings.Contains(got.body, "is a private list of yours") {
+			t.Errorf("%s: %s", what, got.body)
+		}
+	}
+	// Somebody else does not hear of it, and a question that is hidden says nothing.
+	if got := writer.send("POST", path+"run", from); !strings.Contains(got.body, "does not exist on this connection, or you cannot see it") {
+		t.Errorf("a colleague reads %s", got.body)
+	}
+	hidden := writer.send("POST", "/api/questions", questionOn(id, "SELECT 1", "folder_id", library.Personal)).want(http.StatusCreated).id()
+	for _, other := range []string{hidden, mine, "x"} {
+		if got := parse(t, editor.send("POST", path+"run", with(body, "starts_from", other, "behind", nil)).want(http.StatusOK).body); got.failure() != nil || len(got.rows) != 1 {
+			t.Errorf("from something hidden: %v", got.last)
+		}
 	}
 }

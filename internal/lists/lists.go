@@ -322,7 +322,8 @@ func checkFree(ctx context.Context, tx pgx.Tx, user server.User, connectionID, n
 }
 
 // checkUnused refuses that somebody who could not replace a list of the team brings one back that is gone, whose name questions
-// of the team still have: that would change them as well.
+// still have: that would change them as well, and their alerts. The private questions of others count too. What it says is the
+// same for all, and does not say whose they are.
 func checkUnused(ctx context.Context, tx pgx.Tx, user server.User, connectionID, name string) error {
 	level, err := access.On(ctx, tx, user, connectionID)
 	if err != nil || level.Allows(access.SQL) {
@@ -330,13 +331,13 @@ func checkUnused(ctx context.Context, tx pgx.Tx, user server.User, connectionID,
 	}
 	var isUsed bool
 	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM plotgres.question_lists u JOIN plotgres.questions q ON q.id = u.question_id
-		WHERE q.connection_id = $1 AND u.name = $2 AND q.folder_id IS NOT NULL)`, connectionID, name).Scan(&isUsed)
+		WHERE q.connection_id = $1 AND u.name = $2 AND (q.folder_id IS NOT NULL OR `+library.OwnerOf("q")+` <> $3))`, connectionID, name, user.ID).Scan(&isUsed)
 	if err != nil {
 		return fmt.Errorf("look for questions with the name of a list: %w", err)
 	}
 	if isUsed {
 		return &server.APIError{Status: http.StatusConflict, Code: "name_used",
-			Message: fmt.Sprintf("Questions of the team use a list called %s, which is not there any more. Choose another name, or ask somebody with the access SQL to make it.", name)}
+			Message: fmt.Sprintf("The name %s cannot be used for a new list of the team, because it can still have a meaning in questions. Choose another name, or ask somebody with the access SQL to make the list.", name)}
 	}
 	return nil
 }

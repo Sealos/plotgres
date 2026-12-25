@@ -119,15 +119,16 @@ func uses(d builder.Definition, parameter string) bool {
 	return slices.ContainsFunc(d.Filters, func(f builder.Filter) bool { return f.Parameter == parameter })
 }
 
-// Nest adds to a definition that is not saved the lists and the question that it reads. It is findNested for a definition that is not saved. questionID is the question that it is a change of, or empty. The
-// caller has checked the access to the connection.
-func (c *Compiler) Nest(r *http.Request, connectionID string, d *builder.Definition, questionID string) error {
+// Nest adds to a definition that is not saved the lists and the question that it reads. questionID is the question that it is a
+// change of, and startsFrom the one from whose answer somebody goes on, or empty. The caller has checked the access to the
+// connection.
+func (c *Compiler) Nest(r *http.Request, connectionID string, d *builder.Definition, questionID, startsFrom string) error {
 	names := d.ListNames()
 	if d.Source.QuestionID == "" && len(names) == 0 {
 		return nil
 	}
 	return store.InSnapshot(r.Context(), c.db, func(tx pgx.Tx) (err error) {
-		if d.Lists, err = lists.Find(r.Context(), tx, server.CurrentUser(r.Context()), connectionID, names); err != nil {
+		if d.Lists, err = lists.Find(r.Context(), tx, server.CurrentUser(r.Context()), connectionID, names, questionID, startsFrom); err != nil {
 			return err
 		}
 		return findNested(r.Context(), tx, server.CurrentUser(r.Context()), connectionID, d, above(questionID)...)

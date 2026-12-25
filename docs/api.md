@@ -508,7 +508,7 @@ SQL contains `{{name}}`. Strings, quoted identifiers, dollar quoting and comment
 - `may_change` of a list says whether this person may replace, share and delete it. `.../usage` has the `questions` that use it, and the `dashboards` that people outside see, with `public_link` and `embedded`.
 - `unknown_list`: there is no such list, or this person cannot see it. `ambiguous_list`: they have a private one with the name of one of the team.
 - `list_key_missing`: this server does not have the encryption key of the list, for example while the key is replaced.
-- `name_used`: questions of the team have the name of a list that is gone, and this person could not have replaced it.
+- `name_used`: the name can still have a meaning in questions, and this person could not have replaced the list that had it.
 - `name_taken`, `invalid_list`, `list_unreadable` and `list_changed` are the other codes. The last one says that somebody replaced the list between two moments of a run.
 
 ### Lists of values

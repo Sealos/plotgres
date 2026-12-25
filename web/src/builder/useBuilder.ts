@@ -93,6 +93,12 @@ function questionFor(connectionId: string | undefined, what: "compile" | "choice
     : { path: `/api/connections/${connectionId}/builder/${what}`, body: JSON.stringify(body), loadedAt };
 }
 
+/** Which saved questions a definition belongs to. */
+const from = (questionId: string | undefined, startsFrom: string | undefined) => ({
+  ...(questionId === undefined ? {} : { question_id: questionId }),
+  ...(startsFrom === undefined ? {} : { starts_from: startsFrom }),
+});
+
 /** Whether the parts of two definitions have the same places, so that a notice about one is at the right place in the other. */
 const haveSamePlaces = (a: Definition, b: Definition) =>
   (["joins", "formulas", "columns", "filters", "sorts"] as const).every((name) => a[name].length === b[name].length);
@@ -105,8 +111,10 @@ export function useCompiled(
   loadedAt: string | undefined,
   /** The saved question that it is a change of. It cannot read itself. */
   questionId?: string,
+  /** The saved question from whose answer somebody went on. */
+  startsFrom?: string,
 ) {
-  const asked = useAsked<Compiled>(questionFor(connectionId, "compile", definition && { definition, parameters, ...(questionId === undefined ? {} : { question_id: questionId }) }, loadedAt), pause);
+  const asked = useAsked<Compiled>(questionFor(connectionId, "compile", definition && { definition, parameters, ...from(questionId, startsFrom) }, loadedAt), pause);
   const { body } = asked;
   const about = useMemo(() => (body === undefined ? undefined : (JSON.parse(body) as { definition: Definition }).definition), [body]);
   return {
@@ -117,9 +125,9 @@ export function useCompiled(
 }
 
 /** What can be added to a definition, which depends only on its tables. */
-export function useChoices(connectionId: string | undefined, definition: Definition | undefined, loadedAt: string | undefined) {
+export function useChoices(connectionId: string | undefined, definition: Definition | undefined, loadedAt: string | undefined, questionId?: string, startsFrom?: string) {
   const tables = useMemo(() => definition && { source: definition.source, joins: definition.joins, columns: [] }, [definition]);
-  return useAsked<Choices>(questionFor(connectionId, "choices", tables && { definition: tables }, loadedAt), 0);
+  return useAsked<Choices>(questionFor(connectionId, "choices", tables && { definition: tables, ...from(questionId, startsFrom) }, loadedAt), 0);
 }
 
 /** Asks for the columns of a question before another one reads it. It says why if that is not possible. */
