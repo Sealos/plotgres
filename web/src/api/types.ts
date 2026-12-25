@@ -241,6 +241,8 @@ export interface Filed {
 /** What everyone who may use a connection sees. */
 export interface ConnectionSummary extends Named {
   access: AccessLevel;
+  /** Whether this person can get help with SQL on it. Absent if not. */
+  sql_help?: boolean;
 }
 
 /** What an administrator chooses. */
@@ -265,6 +267,7 @@ export interface ConnectionSettings {
   /** Absent from servers that do not have it. */
   forbid_public_links?: boolean;
   forbid_value_suggestions?: boolean;
+  allow_sql_help?: boolean;
   allow_server_programs?: boolean;
   client_certificate?: string;
   /** Empty without an SSH tunnel, as the others about it. */

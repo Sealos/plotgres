@@ -13,6 +13,7 @@ export const eventKinds = [
   { value: "report", label: "Reports" },
   { value: "connection", label: "Connections" },
   { value: "slack", label: "Slack" },
+  { value: "sql_help", label: "Help with SQL" },
   { value: "webhook", label: "Teams and webhooks" },
   { value: "sharing", label: "Public links" },
   { value: "api", label: "API and access tokens" },
@@ -91,6 +92,9 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   slack_connected: () => "Connected Slack",
   slack_changed: () => "Changed the settings for Slack",
   slack_disconnected: () => "Disconnected Slack",
+  sql_help_connected: () => "Turned on the help with SQL",
+  sql_help_changed: () => "Changed the settings for the help with SQL",
+  sql_help_disconnected: () => "Turned off the help with SQL",
   webhook_created: (target) => `Added the address ${target ?? ""} for messages`,
   webhook_changed: (target) => `Changed the address ${target ?? ""} for messages`,
   webhook_deleted: (target) => `Removed the address ${target ?? ""} for messages`,
@@ -187,12 +191,17 @@ const fieldNames: Record<string, string> = {
   application: "Application of",
   scopes: "Used for",
   expires_at: "End",
+  allow_sql_help: "Help with SQL may send its schema",
   allow_server_programs: "Allowing a user that can control the database server",
   include_files: "CSV files",
   slack_method: "Connected with",
   slack_default_channel: "Default channel",
   slack_channels: "Channels that may be used",
   slack_secret: "Token or address of the webhook",
+  sql_help_provider: "Provider",
+  sql_help_address: "Address",
+  sql_help_model: "Model",
+  sql_help_key: "Key",
   webhook_channel: "Channel",
   webhook_address: "Address",
   webhook_secret: "Signing secret",
@@ -213,7 +222,7 @@ function nameOfValue(field: string, value: string): string {
   if (field === "identity_key") {
     return value === "" ? "none" : value;
   }
-  if (["product", "address", "questions_created", "questions_updated", "dashboards_created", "dashboards_updated", "group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "list", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "share_events", "expires_at", "application", "application_hosts", "embed_key", "embed_key_id", "embed", "signed_filters"].includes(field)) {
+  if (["product", "address", "questions_created", "questions_updated", "dashboards_created", "dashboards_updated", "group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "list", "slack_default_channel", "slack_channels", "sql_help_provider", "sql_help_address", "sql_help_model", "share_link", "share_link_maker", "share_card", "share_events", "expires_at", "application", "application_hosts", "embed_key", "embed_key_id", "embed", "signed_filters"].includes(field)) {
     return value; // A name, whatever it is.
   }
   if (field === "scopes") {
@@ -225,7 +234,7 @@ function nameOfValue(field: string, value: string): string {
   if (field === "slack_method") {
     return value === "webhook" ? "a webhook" : "a bot token";
   }
-  if (["active", "connect_by_email", "allow_server_programs", "forbid_public_links", "forbid_value_suggestions", "public_links", "signed_embedding", "share_lists", "api_tokens", "mcp"].includes(field)) {
+  if (["active", "connect_by_email", "allow_server_programs", "allow_sql_help", "forbid_public_links", "forbid_value_suggestions", "public_links", "signed_embedding", "share_lists", "api_tokens", "mcp"].includes(field)) {
     return value === "true" ? "yes" : "no";
   }
   // Values of a newer version stay as they are.

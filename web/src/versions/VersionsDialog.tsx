@@ -6,7 +6,7 @@ import { TimeAgo } from "../app/TimeAgo";
 import { useSession } from "../session/session";
 import { Badge, Button, ConfirmDialog, Dialog, Select, useToast } from "../ui";
 import { Effects, Sentences } from "./Effects";
-import { compareLines, shorten } from "./lines";
+import { ChangedLines } from "./ChangedLines";
 import type { RestoreEffects, Version, VersionPage } from "./types";
 import styles from "./VersionsDialog.module.css";
 
@@ -301,34 +301,10 @@ function Comparison<Content>({ kind, version, all, onBack, onRestore }: Comparis
             <h3 className={styles.title}>{`From version ${String(older.version)} to version ${String(newer?.version ?? "")}`}</h3>
             {changes.length === 0 ? <p>They are the same.</p> : <Changes changes={changes} />}
           </div>
-          {before !== undefined && after !== undefined && before.text !== after.text && <Lines name={after.name} before={before.text} after={after.text} />}
+          {before !== undefined && after !== undefined && before.text !== after.text && <ChangedLines name={after.name} before={before.text} after={after.text} />}
         </>
       )}
       {onRestore !== undefined && <div><Button variant="primary" onClick={onRestore}>{`Restore version ${String(version.version)}`}</Button></div>}
     </section>
-  );
-}
-
-const marks = { same: " ", removed: "−", added: "+" };
-
-/** The lines of a text that changed, with some around them. */
-function Lines({ name, before, after }: { name: string; before: string; after: string }) {
-  const lines = useMemo(() => shorten(compareLines(before, after)), [before, after]);
-  return (
-    <div>
-      <h3 className={styles.title}>{name}</h3>
-      <div className={styles.lines} role="region" aria-label={`Changed lines of the ${name}`} tabIndex={0}>
-        {lines.map((line, index) =>
-          typeof line === "number" ? (
-            <div key={index} className={styles.gap}>{line === 1 ? "1 equal line" : `${String(line)} equal lines`}</div>
-          ) : (
-            <div key={index} data-kind={line.kind}>
-              <span aria-hidden="true">{marks[line.kind]}</span>
-              {line.kind !== "same" && <span className="visually-hidden">{line.kind === "added" ? "Added: " : "Removed: "}</span>}
-              <code>{line.text === "" ? " " : line.text}</code>
-            </div>
-          ))}
-      </div>
-    </div>
   );
 }

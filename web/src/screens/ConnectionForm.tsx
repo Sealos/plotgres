@@ -119,6 +119,7 @@ function readValues(values: FormData, initial: ConnectionValues, isNew: boolean)
     forbidStoredResults: values.has("forbidStoredResults"),
     forbidPublicLinks: values.has("forbidPublicLinks"),
     forbidValueSuggestions: values.has("forbidValueSuggestions"),
+    allowSqlHelp: values.has("sqlHelpOffered") ? values.has("allowSqlHelp") : initial.allowSqlHelp,
     allowServerPrograms: values.has("allowServerPrograms"),
   };
 }
@@ -204,6 +205,8 @@ interface ConnectionFormProps {
   onCancel: () => void;
   /** Makes a key and the SQL with which the database checks who runs a query. */
   onPrepareIdentity: PrepareIdentity;
+  /** The model that helps with SQL. Without one, nothing is said about it. */
+  sqlHelp?: { host: string; model: string } | undefined;
   test?: ConnectionTest | undefined;
   saving?: boolean;
   errors?: FormErrors | undefined;
@@ -211,6 +214,7 @@ interface ConnectionFormProps {
 
 export function ConnectionForm({
   initial,
+  sqlHelp,
   editing,
   certificateExpires,
   hostKeyFingerprint,
@@ -408,6 +412,17 @@ export function ConnectionForm({
                 defaultChecked={initial.forbidValueSuggestions}
                 hint="People who may write SQL here otherwise see the values of columns that have only a few, such as countries, while they write. Values that the schema fixes are suggested anyway."
               />
+              {sqlHelp !== undefined && (
+                <>
+                  <input type="hidden" name="sqlHelpOffered" value="yes" />
+                  <Checkbox
+                    name="allowSqlHelp"
+                    label="Let the help with SQL send its schema"
+                    defaultChecked={initial.allowSqlHelp}
+                    hint={`When somebody who may write SQL here asks for help, the names, types, keys and comments of the tables go to the model ${sqlHelp.model} at ${sqlHelp.host}, with their words and the SQL in the editor. Rows and results never do.`}
+                  />
+                </>
+              )}
               <Checkbox
                 name="allowServerPrograms"
                 label="Allow a user that can control the database server"
@@ -464,7 +479,7 @@ export function ConnectionForm({
 const differs = (names: readonly (keyof ConnectionValues)[]) => (values: ConnectionValues) => names.some((name) => values[name] !== newConnection[name]);
 
 /** Whether something is set that a new connection does not have, so that it is not hidden. */
-const hasRules = differs(["exposeUserIdentity", "forbidStoredResults", "forbidPublicLinks", "forbidValueSuggestions", "allowServerPrograms"]);
+const hasRules = differs(["exposeUserIdentity", "forbidStoredResults", "forbidPublicLinks", "forbidValueSuggestions", "allowSqlHelp", "allowServerPrograms"]);
 const hasLimits = differs(["statementTimeoutSeconds", "maxConnections", "rowLimit", "byteLimitMegabytes"]);
 
 /** What few connections need. The form opens it if something in it is wrong. */

@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Question } from "../api/types";
 import { useColumnValues } from "../connections/useColumnValues";
 import { useSchema } from "../connections/useSchema";
+import { inDemo } from "../demo";
 import { useSettling } from "../editor/settling";
 import { useCatalogWithLists } from "../pasted/usePastedLists";
 import { ListSettings } from "../lists/ListSettings";
@@ -227,6 +228,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
         changed={changed}
         actions={<QuestionMenu editing={editing} onStartAgain={() => { setValues({}); }} />}
         tools={<Button variant="quiet" onClick={() => { setDialog("history"); }}>Recent queries</Button>}
+        offersHelp={connection?.sql_help === true && !inDemo}
         resultActions={
           <ResultButtons
             exporting={exporting}

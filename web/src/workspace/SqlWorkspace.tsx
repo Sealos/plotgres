@@ -1,4 +1,5 @@
-import { type ReactNode, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { ParameterInputs, ParameterPanel } from "../editor/Parameters";
 import { type Settling, useSettling } from "../editor/settling";
@@ -22,10 +23,14 @@ import {
 } from "../sql/parameters";
 import type { SentValue } from "../sql/several";
 import { charactersBefore } from "../sql/tokens";
+import type { WantedHelp } from "../sqlhelp/types";
 import { Button, Dialog, Icon, Menu, MenuItem, useToast } from "../ui";
 import type { Execution } from "./execution";
 import { QuestionWorkspace, type ResultView } from "./QuestionWorkspace";
 import styles from "./SqlWorkspace.module.css";
+
+// Loaded only when somebody asks for it.
+const SqlHelp = lazy(async () => ({ default: (await import("../sqlhelp/SqlHelp")).SqlHelp }));
 
 /** A run whose parameters are complete and valid. */
 export interface SqlRequest extends SqlRun {
@@ -79,6 +84,8 @@ export interface SqlWorkspaceProps {
   actions?: ReactNode;
   /** More buttons beside those of the editor. */
   tools?: ReactNode;
+  /** Whether a language model helps with SQL on this connection. */
+  offersHelp?: boolean;
   /** Buttons that act on the rows. */
   resultActions?: ReactNode;
   /** Whether something is not saved. */
@@ -112,6 +119,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
   const toast = useToast();
   const [hasSelection, setHasSelection] = useState(false);
   const [declaring, setDeclaring] = useState(false);
+  const [wanted, setWanted] = useState<WantedHelp>();
   /** The SQL of the last attempt, which its error is about. */
   const [sent, setSent] = useState<SqlRun>();
   /** The error to mark. The same object is marked only once, so that it cannot return to corrected SQL. */
@@ -143,6 +151,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
     setLastFailure(failure);
     setMarked(failure && { error: { ...(sent ?? { sql, from: 0 }), ...failure }, malformed: false });
   }
+  const stateToHelp = props.offersHelp !== true || sql.trim() === "" ? undefined : failure?.sqlState;
   const clearMalformed = () => { setMarked((current) => (current?.malformed === true ? undefined : current)); };
 
   const own = useSettling();
@@ -191,6 +200,12 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
     const what = editor.current?.current() ?? { sql, from: 0 };
     settling.settle("plan", (counted) => { latest.current.check(what, counted, (request) => latest.current.props.onExplain?.(request, analyze)); });
   };
+  /** Only its code and its place, counted in all of the editor. The text of an error can have values of the data. */
+  const errorToSend = (state: string): NonNullable<WantedHelp["error"]> => {
+    const { sql: ran = "", from = 0, position } = marked?.error ?? {};
+    const isThere = position !== undefined && ran !== "" && sql.startsWith(ran, from);
+    return { sqlstate: state, position: isThere ? charactersBefore(sql, from) + position : 0 };
+  };
   const reportFormat = (message: string) => { toast("error", message); };
 
   return (
@@ -214,15 +229,20 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
         onViewChange={props.onViewChange}
         plan={plan === undefined ? undefined : <PlanView plan={plan} tableRows={tableRows} />}
         errorAction={
-          failure?.position === undefined ? undefined : (reveal) => (
-            <Button
-              onClick={() => {
-                reveal();
-                editor.current?.goToProblem();
-              }}
-            >
-              Go to the error
-            </Button>
+          failure?.position === undefined && stateToHelp === undefined ? undefined : (reveal) => (
+            <>
+              {failure?.position !== undefined && (
+                <Button
+                  onClick={() => {
+                    reveal();
+                    editor.current?.goToProblem();
+                  }}
+                >
+                  Go to the error
+                </Button>
+              )}
+              {stateToHelp !== undefined && <Button onClick={() => { setWanted({ kind: "correct", sql, error: errorToSend(stateToHelp) }); }}>Help with this error</Button>}
+            </>
           )
         }
         browser={(done) => (
@@ -267,6 +287,24 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
                     <small>Runs the query to measure each step. This takes as long as the query.</small>
                   </span>
                 </MenuItem>
+              </Menu>
+            )}
+            {props.offersHelp === true && (
+              <Menu label="Help with SQL" trigger={(trigger) => <Button {...trigger} variant="quiet">Help with SQL</Button>}>
+                <MenuItem onSelect={() => { setWanted({ kind: "describe", sql }); }}>
+                  <span className={styles.choice}>
+                    Describe what you want
+                    <small>Gets a proposal for the SQL, to take or to discard.</small>
+                  </span>
+                </MenuItem>
+                {sql.trim() !== "" && (
+                  <MenuItem onSelect={() => { setWanted({ kind: "explain", sql }); }}>
+                    <span className={styles.choice}>
+                      Explain this SQL
+                      <small>Says in words what the query returns.</small>
+                    </span>
+                  </MenuItem>
+                )}
               </Menu>
             )}
             {props.tools}
@@ -348,6 +386,19 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
           onChange={declare}
         />
       </Dialog>
+      {wanted !== undefined && schema.connectionId !== undefined && (
+        <Suspense fallback={null}>
+          <SqlHelp
+            connectionId={schema.connectionId}
+            wanted={wanted}
+            onTake={(proposed) => {
+              flushSync(() => { setWanted(undefined); });
+              editor.current?.replace(proposed);
+            }}
+            onClose={() => { setWanted(undefined); }}
+          />
+        </Suspense>
+      )}
     </SettlingContext>
   );
 }
