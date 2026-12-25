@@ -95,7 +95,11 @@ func compareCards(before, after audience) (effects versions.Effects) {
 			effects.Outside = append(effects.Outside, fmt.Sprintf("%s has %s %s after this, and not %d as now.", name, plural(count, "a public link that shows", "%d public links that show"), cardCount(c.is), c.was))
 		}
 	}
-	if stays := func(v visit) bool { return before.shown[v] > 0 && after.shown[v] > 0 }; slices.ContainsFunc(slices.Collect(maps.Keys(seen)), stays) {
+	// A link that showed nothing before had no filters to compare with.
+	works := func(v visit) bool { return before.shown[v] > 0 && after.shown[v] > 0 }
+	if slices.ContainsFunc(slices.Collect(maps.Keys(seen)), works) {
+		after.fixed = maps.Clone(after.fixed)
+		maps.DeleteFunc(after.fixed, func(f seenFilter, _ bool) bool { return !works(f.visit) })
 		effects.Outside = append(effects.Outside, compareChoices(before, after, lowerFirst(name))...)
 	}
 	switch was, is := before.embedCards, after.embedCards; {
