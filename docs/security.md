@@ -16,7 +16,7 @@ Plotgres stands between people and your databases. These are the borders that it
 
 It does not protect against these. Plan for them:
 
-- **Administrators of Plotgres.** They can use every connection, read every query in the history, see what is in the personal folders of others, and connect to every host that [you allow](configuration.md#allowed-hosts).
+- **Administrators of Plotgres.** They can use every connection, read every query in the history, see what is in the personal folders of others, see [as somebody else](#see-plotgres-as-somebody-else) the rows that row-level security shows to that person, and connect to every host that [you allow](configuration.md#allowed-hosts).
 - **Whoever controls the server of Plotgres, or has both its database and the key.** They can read the passwords and keys of your databases.
 - **People with the level SQL, against each other.** Everyone who writes SQL on a connection uses the same database role. They can see the queries of the others on this connection while they run, with the values in them, in `pg_stat_activity`. They can also stop them with `pg_cancel_backend` and `pg_terminate_backend`. For people who must not see each other's work, make separate connections with separate roles.
 - **People with the level SQL, where you use [row-level security](#tell-the-database-who-runs-a-query).** They can pretend to be someone else, unless you let the database [check who asks](#let-the-database-check-it). Also then, a question that somebody wrote can pass the rows of whoever opens it on to its author.
@@ -351,7 +351,17 @@ SELECT has_column_privilege('plotgres_reader', 'customers', 'email', 'SELECT');
 
 ### Check what the role can do
 
-This query lists what the role may do besides reading, itself or through another role. It only reads the system catalogs, so it changes nothing, even if the role can do too much. Run it as an administrator, in the same database:
+**Plotgres does this for a connection that you saved.** Open the connection, then **Database user**. It says in words what the role may do besides reading, where each right comes from, and the SQL that takes it away. That depends on where the right is from:
+
+| The right comes from | What helps |
+|---|---|
+| The role itself | Take it from the role |
+| A group that the role belongs to | Take the role out of the group, or take the right from the group. Taking it from the role alone changes nothing |
+| `PUBLIC` | Take it from everybody, and give it to the roles that need it before. [See below](#what-everybody-may-do) |
+
+Plotgres never runs this SQL. Read it, and give it to whoever administers the database. The page says which role can run it. Then press **Look again**. It also works for a connection that Plotgres refuses. It reads only the system catalogs, and cannot know what a function does.
+
+To check a role before you enter it, use the query below. This query lists what the role may do besides reading, itself or through another role. It only reads the system catalogs, so it changes nothing, even if the role can do too much. Run it as an administrator, in the same database:
 
 ```sql
 WITH role AS (
@@ -548,7 +558,7 @@ What it does not cover:
 - **Estimates.** With `EXPLAIN`, somebody can find out whether a frequent value exists in rows that they do not see. All row-level security in PostgreSQL is like that.
 - Views and functions that have the rights of the owner of a table, who is exempt from its policies. From PostgreSQL 15 on, create such views with `security_invoker`.
 
-Schedules, alerts, reports, stored results, public links, dashboards on other sites and service tokens stay impossible on such a connection, because they have no person to name. Personal access tokens and AI applications act as their person.
+Schedules, alerts, reports, stored results, public links, dashboards on other sites and service tokens stay impossible on such a connection, because they have no person to name, or would show the rows of one person to others. [ADR 53](adr/0053-jobs-as-their-owner.md) compares the ways. If a report should have the same rows for everybody, make another connection to this database: with a role whose policies show just these rows, and without telling the database who asks. Personal access tokens and AI applications act as their person.
 
 [ADR 44](adr/0044-firm-row-level-security.md) has what was tried, and the reasons.
 
@@ -603,6 +613,19 @@ Administrators decide who is in [these groups](getting-started.md#groups), and o
 
 **An exception for one person does not limit what a group gives.** If you choose None for somebody who is in a group with SQL on this connection, they still have SQL. The page of the person says which group it is.
 
+### See Plotgres as somebody else
+
+An administrator can see the library, dashboards and questions as another person does: open the user, then **See as this user**. [Getting started](getting-started.md#see-what-somebody-sees) shows it. The database gets the email of that person, so [row-level security](#tell-the-database-who-runs-a-query) shows their rows.
+
+- **It only looks.** The server refuses everything else, also what the page does not offer: changes, exports, messages, access tokens, links and signing in as somebody else. It does so for all tabs of this browser.
+- **What is private to the person is not shown**: nothing from their personal folder, and none of their private [lists](#pasted-lists) and [events](daily-use.md#events). The page does not say whether there are some.
+- It ends after 15 minutes, and at once if one of the two signs out in any browser, gets another role or is deactivated. A query that runs then is stopped.
+- The audit log has the beginning and the end, with both names. The history of queries has the administrator, and as whom they looked.
+- It is not possible as another administrator, and not with an access token or an AI application.
+- **The person is not told.** If your company has rules about this, tell your people that it is possible.
+
+**So administrators of Plotgres can read the rows of everybody.** They could before, by giving somebody else's email to a user. Choose them accordingly, and look at the audit log. [ADR 52](adr/0052-see-as-somebody-else.md) has the reasons.
+
 ### Links by email
 
 With email, everyone can ask for a link for a forgotten password at the sign-in.
@@ -655,11 +678,11 @@ Every editor can change and delete every dashboard that is not private. With the
 
 ## What is recorded
 
-Plotgres records each query: who ran it, when, the SQL and the outcome, but not the result or the values of parameters. Queries of schedules are there too, with the owner of the schedule. A stored result that is shown is not, because no query runs. Neither is the short look at one column with which the SQL editor [suggests values](daily-use.md#values-while-you-write). People who write SQL find their own queries in the editor. Administrators see those of everybody under **Activity**, and can cancel the ones that run. A badge there marks the queries that read a [list of values](daily-use.md#lists-to-choose-from) for a filter or a parameter. People do not find those among their own.
+Plotgres records each query: who ran it, when, the SQL and the outcome, but not the result or the values of parameters. Queries of schedules are there too, with the owner of the schedule. A stored result that is shown is not, because no query runs. Neither is the short look at one column with which the SQL editor [suggests values](daily-use.md#values-while-you-write). People who write SQL find their own queries in the editor. Administrators see those of everybody under **Activity**, and can cancel the ones that run. A query that an administrator ran while they saw Plotgres as somebody else is one of the administrator, with the name of that person beside it. A badge there marks the queries that read a [list of values](daily-use.md#lists-to-choose-from) for a filter or a parameter. People do not find those among their own.
 
 The values of the filters of a dashboard are in the address of the page. Plotgres does not log addresses with their values, but browsers keep them, and your reverse proxy probably logs them. See [Daily use](daily-use.md#filters-of-a-dashboard).
 
-The audit log, also under **Activity**, says who signed in or failed to, who set up or lost a second factor, who asked for a new password, who changed users, connections, access, groups and who is in them, schedules, alerts, reports, public links, dashboards in other sites and their keys, access tokens, addresses for events, the settings for Slack and the API, and the addresses for Microsoft Teams and webhooks, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access, and for whether public links, suggested values and a user that can control the server are allowed. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
+The audit log, also under **Activity**, says who signed in or failed to, who set up or lost a second factor, who asked for a new password, who saw Plotgres [as somebody else](#see-plotgres-as-somebody-else), who changed users, connections, access, groups and who is in them, schedules, alerts, reports, public links, dashboards in other sites and their keys, access tokens, addresses for events, the settings for Slack and the API, and the addresses for Microsoft Teams and webhooks, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access, and for whether public links, suggested values and a user that can control the server are allowed. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
 
 These are not in the audit log: a new or changed question or dashboard, unless the dashboard is public or in another site, or the question gives a card or the list of a filter on one, a new event, or a changed one that no visitor can see, and a query that someone cancelled. The history shows that a query was cancelled, and the server log says by whom.
 

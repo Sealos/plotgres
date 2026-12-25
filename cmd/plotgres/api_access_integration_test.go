@@ -173,6 +173,8 @@ var policies = map[string]policy{
 	"POST /api/password-link":            {server.Public, "", 422, at("/api/password-link", object{})},
 	"POST /api/password-reset":           {server.Public, "", 409, at("/api/password-reset", object{"email": "a@example.com"})},
 	"PUT /api/account/password":          {server.SignedIn, "", 422, at("/api/account/password", object{})},
+	"POST /api/look":                     {server.Administrator, "", 404, at("/api/look", object{"user_id": missingID})},
+	"DELETE /api/look":                   {server.SignedIn, "", 204, at("/api/look", nil)},
 	"GET /api/people":                    {server.SignedIn, "", 200, at("/api/people", nil)},
 	"GET /api/users":                     {server.Administrator, "", 200, at("/api/users", nil)},
 	"POST /api/users":                    {server.Administrator, "", 422, at("/api/users", object{})},
@@ -192,6 +194,7 @@ var policies = map[string]policy{
 	"POST /api/connections/test":         {server.Administrator, "", 200, func(a *api, _ scene) request { return request{"/api/connections/test", a.settings} }},
 	"POST /api/connections/ssh-host-key": {server.Administrator, "", 422, at("/api/connections/ssh-host-key", object{"host": "127.0.0.1", "port": 1})},
 	"DELETE /api/connections/{id}":       {server.Administrator, "", 409, at("/api/connections/{connection}", nil)},
+	"GET /api/connections/{id}/rights":   {server.Administrator, "", 200, at("/api/connections/{connection}/rights", nil)},
 	"GET /api/connections/{id}/grants":   {server.Administrator, "", 200, at("/api/connections/{connection}/grants", nil)},
 	"PUT /api/connections/{id}": {server.Administrator, "", 200, func(a *api, s scene) request {
 		return request{"/api/connections/" + s.connection, a.settings}

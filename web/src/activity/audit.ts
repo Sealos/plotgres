@@ -8,6 +8,7 @@ export const eventKinds = [
   { value: "sign_in", label: "Signing in and out" },
   { value: "user", label: "Users and passwords" },
   { value: "access", label: "Access" },
+  { value: "look", label: "Seeing as somebody else" },
   { value: "schedule", label: "Schedules" },
   { value: "alert", label: "Alerts" },
   { value: "report", label: "Reports" },
@@ -32,6 +33,8 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   second_factor_asked: (target) => `Someone entered the right password of ${target ?? ""}, and was asked for a second factor`,
   signed_out: () => "Signed out",
   sessions_ended: (target) => (target === undefined ? "Ended their own sessions" : `Ended the sessions of ${target}`),
+  look_started: (target) => `Started to see Plotgres as ${target ?? ""}`,
+  look_ended: (target) => `Stopped seeing Plotgres as ${target ?? ""}`,
   setup_completed: () => "Completed the setup",
   user_created: (target) => `Added the user ${target ?? ""}`,
   user_changed: (target) => (target === undefined ? "Changed their own account" : `Changed the user ${target}`),
@@ -203,6 +206,14 @@ const fieldNames: Record<string, string> = {
   webhook_secret: "Signing secret",
 };
 
+/** Why somebody did not see Plotgres as somebody else any more. */
+const lookEnds: Record<string, string> = {
+  ended: "stopped by hand",
+  signed_out: "one of them signed out",
+  time: "the time was over",
+  access: "one of them got another role or was deactivated",
+};
+
 const nameOfField = (field: string) => {
   const words = field.replaceAll("_", " ");
   return fieldNames[field] ?? words.charAt(0).toUpperCase() + words.slice(1);
@@ -232,6 +243,9 @@ function nameOfValue(field: string, value: string): string {
   }
   if (["active", "connect_by_email", "allow_server_programs", "forbid_public_links", "forbid_value_suggestions", "public_links", "signed_embedding", "share_lists", "api_tokens", "mcp"].includes(field)) {
     return value === "true" ? "yes" : "no";
+  }
+  if (field === "reason") {
+    return lookEnds[value] ?? value;
   }
   // Values of a newer version stay as they are.
   const names: Record<string, string> = field === "role" ? (roleNames satisfies Record<Role, string>) : (accessNames satisfies Record<AccessLevel, string>);

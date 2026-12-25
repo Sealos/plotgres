@@ -67,6 +67,9 @@ func RequestAttrs(ctx context.Context) []slog.Attr {
 	if token := CurrentToken(ctx); token != nil {
 		attrs = append(attrs, slog.String("token_id", token.ID))
 	}
+	if user, _ := ctx.Value(userKey).(User); user.Look != nil {
+		attrs = append(attrs, slog.String("looked_by", user.Look.ByID))
+	}
 	return attrs
 }
 

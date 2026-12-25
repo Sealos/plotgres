@@ -78,6 +78,12 @@ test("a theme follows the person, and nobody else sees it", async ({ page, brows
   await expectAccent(page, accents.butter);
 });
 
+/** Opens the menu of an own theme. Until it is there, a click on an item can scroll the page, and close it by that. */
+async function openMenu(page: Page, name: string) {
+  await themes(page).getByRole("button", { name: `More about ${name}` }).click();
+  await expect(page.getByRole("menuitem", { name: "Change", exact: true })).toBeFocused();
+}
+
 test("somebody makes a theme, and another person imports it", async ({ page, browser, library }, testInfo) => {
   const name = "Sea & <b>land</b>";
   await open(page, await library.user("editor"));
@@ -98,7 +104,7 @@ test("somebody makes a theme, and another person imports it", async ({ page, bro
   await expect(themes(page).getByRole("button", { name, pressed: true })).toBeVisible();
   await expectAccent(page, "#0c7a8a");
 
-  await themes(page).getByRole("button", { name: `More about ${name}` }).click();
+  await openMenu(page, name);
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "Save as file" }).click()]);
   expect(download.suggestedFilename()).toBe("sea-b-land-b.plotgres-theme.json");
   const file = testInfo.outputPath("theme.json");
@@ -120,7 +126,7 @@ test("somebody makes a theme, and another person imports it", async ({ page, bro
   await importing.getByRole("button", { name: "Save theme" }).click();
   await expect(themes(other.page).getByRole("button", { name, pressed: true })).toBeVisible();
 
-  await themes(other.page).getByRole("button", { name: `More about ${name}` }).click();
+  await openMenu(other.page, name);
   await other.page.getByRole("menuitem", { name: "Delete" }).click();
   await other.page.getByRole("button", { name: "Delete theme" }).click();
   await expect(themes(other.page).getByRole("button", { name: "Butter", pressed: true })).toBeVisible();

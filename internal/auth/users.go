@@ -189,7 +189,7 @@ func lockUser(ctx context.Context, tx pgx.Tx, id string) error {
 // administrators are the identifiers of those who can sign in.
 func (s *Service) asAdministrator(r *http.Request, change func(tx pgx.Tx, administrators []string) error) error {
 	ctx := r.Context()
-	if user := server.CurrentUser(ctx); user.Link != nil || user.Token != nil { // A visitor is not the maker of their link.
+	if user := server.CurrentUser(ctx); user.Link != nil || user.Token != nil || user.Look != nil { // A visitor is not the maker of their link.
 		return server.ErrRoleTooLow
 	}
 	actor := server.CurrentUser(ctx).ID
@@ -474,6 +474,11 @@ func (s *Service) changeUser(r *http.Request, change userChange) (user userBody,
 		}
 		if changes := changesOf(before, user); len(changes) > 0 {
 			if err := recordOn(ctx, tx, audit.UserChanged, id, user.Name, changes...); err != nil {
+				return err
+			}
+		}
+		if user.Role != before.Role || user.Active != before.Active {
+			if err := endBrokenLooks(ctx, tx, id); err != nil {
 				return err
 			}
 		}

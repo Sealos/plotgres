@@ -318,6 +318,12 @@ func closeSession(pg *pgconn.PgConn) {
 
 // connect opens a session and refuses it if its role can do too much.
 func (p *pools) connect(ctx context.Context, c Connection) (*conn, error) {
+	return p.connectWith(ctx, c, func(ctx context.Context, in inspector) error { return in.refusal(ctx, c, p.metadataSystem) })
+}
+
+// connectWith opens a session if examine returns no error. Only Rights uses another one than refusal, for a session
+// that nobody gets.
+func (p *pools) connectWith(ctx context.Context, c Connection, examine func(context.Context, inspector) error) (*conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, openTimeout)
 	defer cancel()
 	cfg, err := p.dialer.Config(c.Target)
@@ -343,9 +349,7 @@ func (p *pools) connect(ctx context.Context, c Connection) (*conn, error) {
 			closeSession(pg)
 		}
 	}()
-	err = inspect(ctx, pg, p.metadata, func(ctx context.Context, in inspector) error {
-		return in.refusal(ctx, c, p.metadataSystem)
-	})
+	err = inspect(ctx, pg, p.metadata, examine)
 	if err == nil && canceled.Load() {
 		err = ctx.Err() // The request is on its way and would stop the first query.
 	}

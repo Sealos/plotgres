@@ -63,7 +63,7 @@ func New(db *pgxpool.Pool, logger *slog.Logger, keys *secret.Keyring, queries *q
 // Routes returns the endpoints of this package.
 func (s *Service) Routes() []server.Route {
 	return []server.Route{
-		{Method: http.MethodGet, Path: "/api/connections", Access: server.SignedIn, Handler: http.HandlerFunc(s.list)},
+		{Method: http.MethodGet, Path: "/api/connections", Access: server.SignedIn, WhileLooking: true, Handler: http.HandlerFunc(s.list)},
 		{Method: http.MethodPost, Path: "/api/connections", Access: server.Administrator, Handler: http.HandlerFunc(s.create)},
 		{Method: http.MethodPost, Path: "/api/connections/identity-setup", Access: server.Administrator, Handler: http.HandlerFunc(s.setUpIdentity)},
 		{Method: http.MethodPost, Path: "/api/connections/ssh-host-key", Access: server.Administrator, Handler: http.HandlerFunc(s.readHostKey)},
@@ -72,6 +72,7 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPut, Path: "/api/connections/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.update)},
 		{Method: http.MethodDelete, Path: "/api/connections/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.delete)},
 		{Method: http.MethodPost, Path: "/api/connections/{id}/test", Access: server.Administrator, Handler: http.HandlerFunc(s.testSaved)},
+		{Method: http.MethodGet, Path: "/api/connections/{id}/rights", Access: server.Administrator, Handler: http.HandlerFunc(s.listRights)},
 		{Method: http.MethodGet, Path: "/api/connections/{id}/grants", Access: server.Administrator, Handler: http.HandlerFunc(s.listGrants)},
 		{Method: http.MethodPut, Path: "/api/connections/{id}/grants/{user_id}", Access: server.Administrator, Handler: http.HandlerFunc(s.setGrant)},
 		{Method: http.MethodDelete, Path: "/api/connections/{id}/grants/{user_id}", Access: server.Administrator, Handler: http.HandlerFunc(s.deleteGrant)},

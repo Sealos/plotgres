@@ -239,7 +239,7 @@ func TestPublicRoutesAcceptOnlySmallBodies(t *testing.T) {
 
 func testSmallBodies(t *testing.T, access Access, announced bool) {
 	t.Helper()
-	handler := testHandler(t, testOptions(Route{Method: "POST", Path: "/api/x", Access: access,
+	handler := testHandler(t, testOptions(Route{Method: "POST", Path: "/api/x", Access: access, OnlyReads: true,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var body string
 			if ReadJSON(w, r, &body) {

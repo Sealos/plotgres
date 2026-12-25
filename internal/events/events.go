@@ -75,14 +75,14 @@ func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, run func
 // Routes returns the endpoints of this package.
 func (s *Service) Routes() []server.Route {
 	return []server.Route{
-		{Method: http.MethodGet, Path: "/api/events", Access: server.SignedIn, Handler: http.HandlerFunc(s.list)},
+		{Method: http.MethodGet, Path: "/api/events", Access: server.SignedIn, WhileLooking: true, Handler: http.HandlerFunc(s.list)},
 		{Method: http.MethodPost, Path: "/api/events", Access: server.Editor, Handler: http.HandlerFunc(s.create)},
 		{Method: http.MethodPut, Path: "/api/events/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.update)},
 		{Method: http.MethodDelete, Path: "/api/events/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.delete)},
 		{Method: http.MethodPost, Path: "/api/event-questions", Access: server.Editor, Handler: http.HandlerFunc(s.createQuestion)},
 		{Method: http.MethodPut, Path: "/api/event-questions/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.updateQuestion)},
 		{Method: http.MethodDelete, Path: "/api/event-questions/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.deleteQuestion)},
-		{Method: http.MethodPost, Path: "/api/event-questions/{id}/run", Access: server.SignedIn, OnlyReads: true, Handler: http.HandlerFunc(s.runQuestion)},
+		{Method: http.MethodPost, Path: "/api/event-questions/{id}/run", Access: server.SignedIn, OnlyReads: true, WhileLooking: true, Handler: http.HandlerFunc(s.runQuestion)},
 
 		{Method: http.MethodGet, Path: "/api/event-addresses", Access: server.Editor, Handler: server.Answer(s.logger, s.listAddresses)},
 		{Method: http.MethodPost, Path: "/api/event-addresses", Access: server.Editor, Handler: http.HandlerFunc(s.createAddress)},

@@ -25,7 +25,7 @@ func MapRoutes(tilesURL, attribution string, forVisitors, forEmbedded func(http.
 		}{tilesURL, attribution})
 	})
 	return []Route{
-		{Method: http.MethodGet, Path: "/api/map", Access: SignedIn, Handler: answer},
+		{Method: http.MethodGet, Path: "/api/map", Access: SignedIn, WhileLooking: true, Handler: answer},
 		{Method: http.MethodGet, Path: "/api/public/map", Access: PublicLink, Handler: forVisitors(answer)},
 		{Method: http.MethodGet, Path: "/api/embed/map", Access: PublicLink, Handler: forEmbedded(answer)},
 	}

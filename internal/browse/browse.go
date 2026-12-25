@@ -40,8 +40,8 @@ func New(db *pgxpool.Pool, logger *slog.Logger, library *library.Service) *Servi
 // Routes returns the endpoints of this package.
 func (s *Service) Routes() []server.Route {
 	return []server.Route{
-		{Method: http.MethodGet, Path: "/api/library/items", Access: server.SignedIn, Handler: http.HandlerFunc(s.items)},
-		{Method: http.MethodGet, Path: "/api/library/facets", Access: server.SignedIn, Handler: http.HandlerFunc(s.facets)},
+		{Method: http.MethodGet, Path: "/api/library/items", Access: server.SignedIn, WhileLooking: true, Handler: http.HandlerFunc(s.items)},
+		{Method: http.MethodGet, Path: "/api/library/facets", Access: server.SignedIn, WhileLooking: true, Handler: http.HandlerFunc(s.facets)},
 	}
 }
 

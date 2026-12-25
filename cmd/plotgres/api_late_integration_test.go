@@ -270,6 +270,8 @@ var lateRequests = map[string]lateRequest{
 	"POST /api/public/cards/{key}/run":        {not: "A link takes the place of the session: see TestVisitorsStopWithTheLink."},
 	"POST /api/public/filters/{name}/choices": {not: "The same: see TestVisitorsSeeListsOnlyIfTheMakerAllowsIt."},
 
+	"POST /api/look":     {make: func(l *lateScene, _ *person) request { return request{"/api/look", object{"user_id": l.other.id}} }},
+	"DELETE /api/look":   {not: "It ends what lets somebody see more than before. Whoever lost their role has no look any more."},
 	"PATCH /api/account": {make: ask("/api/account", object{"name": "Changed"})},
 	"PUT /api/account/password": {password: true, make: func(l *lateScene, who *person) request {
 		const password = "a long enough password"
@@ -732,6 +734,9 @@ func (request lateRequest) losses(p policy, isForTokens bool) []loss {
 			loss{name: "expired", sql: expire, statuses: []int{http.StatusUnauthorized}},
 			loss{name: "not used", sql: neglect, statuses: []int{http.StatusUnauthorized}})
 	}
+	if p.role == server.Administrator {
+		all = append(all, loss{name: "looks as somebody else", sql: beginLook, statuses: []int{http.StatusConflict}})
+	}
 	if p.role != server.SignedIn {
 		all = append(all, loss{name: "lower role", sql: demote, statuses: []int{refused}})
 	}
@@ -989,7 +994,8 @@ func (a *api) everything(conn *pgx.Conn, except ...string) string {
 	for i, table := range tables {
 		hashes[i] = "(SELECT '" + table + ":' || md5(coalesce(string_agg(i::text, ',' ORDER BY i::text), '')) FROM plotgres." + table + " i)"
 	}
-	return scan[string](a.t, conn, "SELECT concat_ws(' ', "+strings.Join(hashes, ", ")+")")
+	// There are more tables than a function can have arguments.
+	return scan[string](a.t, conn, "SELECT "+strings.Join(hashes, " || ' ' || "))
 }
 
 // A higher role in the meantime does no harm.

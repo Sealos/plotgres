@@ -78,6 +78,9 @@ export function ItemMenu({ item, onAct }: { item: LibraryItem; onAct: Act }) {
   const toast = useToast();
   const label = `Actions for ${item.name}`;
   const canChange = mayChange(item, user.role);
+  if (user.look !== undefined) {
+    return null; // Everything here is a change, or about the own work of the person.
+  }
   const duplicate = async () => {
     try {
       const { id, name } = await (await import("../library/duplicate")).duplicate(api, item.id);

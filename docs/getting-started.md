@@ -169,6 +169,16 @@ A group gives everyone in it access to connections, so that you choose it once a
 
 [Folders](daily-use.md#the-library) are for order and restrict nothing. For data that only some may see, make a connection of its own, with [a role](security.md#a-read-only-role-for-your-data) that can read only that, and give it to a group.
 
+### See what somebody sees
+
+Somebody says that a dashboard is empty? As an administrator, you can look at it as they do:
+
+1. Open **Users**, then the user, and press **See as this user**.
+2. Look at the library, the dashboards and the questions. You see what this person sees, with their access and, with [row-level security](security.md#tell-the-database-who-runs-a-query), their rows. The bar at the top says as whom you look.
+3. Press **Stop looking** in the bar. It also ends by itself after 15 minutes.
+
+You can only look, and what is private to the person is not shown. The audit log says that you did it. [What it does exactly](security.md#see-plotgres-as-somebody-else).
+
 Then **create a second administrator**. If the only one forgets the password, [nobody can set a new one](security.md#users-and-passwords).
 
 ## Remove the example
