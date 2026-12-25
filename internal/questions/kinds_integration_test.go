@@ -6,9 +6,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/Sealos/plotgres/internal/store/storetest"
+	"github.com/Sealos/plotgres/internal/testdb"
 )
 
 func TestMain(m *testing.M) { storetest.Main(m) }
@@ -16,11 +15,7 @@ func TestMain(m *testing.M) { storetest.Main(m) }
 // The constraints of the tables know the kinds too, and only a migration can change them.
 func TestTheDatabaseTakesEveryKind(t *testing.T) {
 	t.Parallel()
-	db, err := pgx.Connect(t.Context(), storetest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close(t.Context()) }()
+	db := testdb.Connect(t, storetest.New(t), testdb.Schema())
 	// Without foreign keys, so that no question is needed.
 	if _, err := db.Exec(t.Context(), "SET session_replication_role = replica"); err != nil {
 		t.Fatal(err)
