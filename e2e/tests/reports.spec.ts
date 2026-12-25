@@ -166,7 +166,7 @@ test.describe("as an administrator", () => {
       const program = await context.newPage();
       await program.setContent(html);
       await expect(program.getByRole("img", { name: "with 3 steps: Visited 2,000, Basket 500 (25% of the first step), Paid 400 (20% of the first step, 80% of the step before)." })).toBeVisible();
-      await expect(program.getByRole("img", { name: "Gauge of Score: 72, between 0 and 100. It is in the range Good: 50 to 100. Goal: 90." })).toBeVisible();
+      await expect(program.getByRole("img", { name: "Gauge of Score: 72, between 0 and 100. It is in the range Good: 50 to 100. Its ranges are Low: 0 to 50, Good: 50 to 100. Goal: 90." })).toBeVisible();
       await expect(program.getByRole("img", { name: /Box plot, Median of unit price by country\. .*: median [\d.]+, half from/ })).toBeVisible();
       await expect(program.getByRole("img", { name: /Map of regions, customers by country, the largest first\./ })).toBeVisible();
       await expect(program.getByText(/no country is called "Atlantis"/)).toBeVisible();
