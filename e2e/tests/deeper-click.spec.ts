@@ -77,6 +77,10 @@ test.describe("as an editor", () => {
     await page.keyboard.press("Enter");
     const menu = page.getByRole("menu", { name: "Next steps for Jun 2026" });
     await expect(menu.getByRole("menuitem", { name: "Show the rows behind it" })).toBeFocused();
+    // The others come with the answer of the server. Until then, there is nowhere to go.
+    await expect(menu.getByRole("menuitem", { name: "Show by day" })).toBeVisible();
+    await page.keyboard.press("ArrowDown");
+    await expect(menu.getByRole("menuitem", { name: "What changed?" })).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(menu.getByRole("menuitem", { name: "Show by day" })).toBeFocused();
     await expectAccessible(page, async () => { await expect(card(page, "Orders by month").getByRole("img")).toBeVisible(); });

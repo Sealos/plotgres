@@ -30,6 +30,8 @@ A list can have personal data, and numbers and days that mean something else in 
 
 [Cohorts](0051-cohorts.md) take lists as they take tables. A list on the time of cohorts chooses which cohorts are shown, by the first time of their people, and a list on any other column chooses the rows that count, also for the first time.
 
+[What changed between two periods](0050-what-changed-between-two-periods.md) adds up for these questions too, and a change can be split by the columns of a joined list. From a question of the team, it reads the lists of the team.
+
 ## Which list a name means
 
 SQL and definitions have the name, and not an identifier. So SQL can be written by hand, by programs and by the MCP server, and an earlier version of a question works if there is a list with its name. The name never changes, and has only small letters, digits and underscores.

@@ -4,7 +4,9 @@ package main
 
 import (
 	"fmt"
+	"math/big"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -314,5 +316,112 @@ func TestGoingOnFromATeamQuestion(t *testing.T) {
 		if got := parse(t, editor.send("POST", path+"run", with(body, "starts_from", other, "behind", nil)).want(http.StatusOK).body); got.failure() != nil || len(got.rows) != 1 {
 			t.Errorf("from something hidden: %v", got.last)
 		}
+	}
+}
+
+// What changed between two periods adds up for questions that join a list, or keep what is in one, and says nothing of its values.
+func TestWhatChangedWithLists(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.execData(`CREATE TABLE sales (id int PRIMARY KEY, person int, day date, amount numeric);
+		INSERT INTO sales SELECT i, i % 14, date '2026-05-01' + i % 61, (i * 7919) % 1009 - 300.25 FROM generate_series(1, 600) i;
+		GRANT SELECT ON sales TO PUBLIC`)
+	id := a.connection()
+	editor, writer := a.person("Editor", server.RoleEditor), a.person("Writer", server.RoleEditor)
+	a.grant(id, editor, access.SQL)
+	a.grant(id, writer, access.SQL)
+	// Person 3 is there twice, which repeats rows in a join and not in a filter. Persons from 12 on are not there.
+	pasted, values := "person\tplace\tsize", []string{}
+	for i := range 13 {
+		person := i
+		if i == 12 {
+			person = 3
+		}
+		pasted += fmt.Sprintf("\n%d\tplace%d\t%s", person, i, []string{"small", "large"}[i%2])
+		values = append(values, fmt.Sprintf("(%d, 'place%d', '%s')", person, i, []string{"small", "large"}[i%2]))
+	}
+	editor.paste(id, "people", "person\tplace\tsize\n1\tmine\tmine", "private", true)
+	writer.paste(id, "people", pasted)
+
+	path := "/api/connections/" + id + "/builder/"
+	definition := object{"source": object{"alias": "sales", "schema": "public", "table": "sales"},
+		"columns": []object{column("sales", "day", "time_bucket", "month"), column("sales", "amount", "aggregate", "sum"), {"aggregate": "count"}}}
+	join := func(kind string) []object {
+		return []object{{"type": kind, "left_alias": "sales", "alias": "p", "list": "people", "left_columns": []string{"person"}, "right_columns": []string{"person"}}}
+	}
+	filter := func(operator string) []object {
+		return []object{column("sales", "person", "operator", operator, "list", "people", "list_column", "person")}
+	}
+	people := "(VALUES " + strings.Join(values, ", ") + ") p (person, place, size)"
+	for name, test := range map[string]struct {
+		definition    object
+		by            object
+		value, source string
+		rows          int
+	}{
+		"joined, by a column with many values": {with(definition, "joins", join("inner")), column("p", "place"), "place", "sales JOIN " + people + " USING (person)", 9},
+		"joined, by a column with few values":  {with(definition, "joins", join("left")), column("p", "size"), "size", "sales LEFT JOIN " + people + " USING (person)", 3},
+		"in a list":                            {with(definition, "filters", filter("in")), column("sales", "person"), "person", "sales WHERE person IN (SELECT person FROM " + people + ")", 9},
+		"not in a list":                        {with(definition, "filters", filter("not_in")), column("sales", "person"), "person", "sales WHERE person NOT IN (SELECT person FROM " + people + ")", 2},
+		"both":                                 {with(definition, "joins", join("inner"), "filters", filter("in")), column("p", "size"), "size", "sales JOIN " + people + " USING (person) WHERE person IN (SELECT person FROM " + people + ")", 2},
+	} {
+		question := writer.build(id, test.definition)
+		part := object{"groups": []object{{"column": 0, "values": []string{"2026-06-01"}}}}
+		body := object{"definition": test.definition, "starts_from": question}
+		offered := editor.send("POST", path+"steps", with(body, "behind", part, "measure", 1)).want(http.StatusOK).decode()["compare"]
+		if offered == nil {
+			t.Errorf("%s: nothing can be compared", name)
+			continue
+		}
+		var titles []string
+		for _, each := range offered.(object)["columns"].([]any) {
+			split := each.(object)
+			titles = append(titles, split["title"].(string))
+			got := editor.runAt(path+"run", with(body, "compare", object{"part": part, "with": "2026-05-01", "measure": 1, "by": split["field"]}))
+			if got.failure() != nil {
+				t.Errorf("%s, by %s: %v", name, split["title"], got.last)
+			}
+		}
+		if test.definition["joins"] != nil && (!slices.Contains(titles, "place") || !slices.Contains(titles, "size")) {
+			t.Errorf("%s: the columns are %q, without those of the list", name, titles)
+		}
+		for measure, amount := range map[int]string{1: "amount", 2: "1"} {
+			compare := object{"part": part, "with": "2026-05-01", "measure": measure, "by": test.by}
+			got := editor.runAt(path+"run", with(body, "compare", compare))
+			if got.failure() != nil {
+				t.Errorf("%s: %v", name, got.last)
+				continue
+			}
+			// The same from plain SQL, with the rows of the list written into it.
+			want := rowsOf(a.admin.run(id, `WITH c AS (SELECT `+test.value+` AS value, sum(`+amount+`) FILTER (WHERE day >= '2026-06-01') AS now, sum(`+amount+`) FILTER (WHERE day < '2026-06-01') AS before
+					FROM (SELECT * FROM `+test.source+`) s WHERE day < '2026-07-01' GROUP BY `+test.value+`),
+				r AS (SELECT *, row_number() OVER (ORDER BY abs(coalesce(now, 0) - coalesce(before, 0)) DESC, value) > 8 AS rest FROM c)
+				SELECT CASE WHEN NOT rest THEN value END, rest, sum(now), sum(before), count(*) FROM r GROUP BY 1, 2 ORDER BY 2, abs(coalesce(sum(now), 0) - coalesce(sum(before), 0)) DESC, 1`))
+			if rowsOf(got) != want || len(got.rows) != test.rows {
+				t.Errorf("%s, measure %d: the parts are\n%s\nwant\n%s", name, measure, rowsOf(got), want)
+			}
+			// Together they are what the chart shows for the two months.
+			chart := editor.runAt(path+"run", body)
+			for month, at := range map[int]int{0: 3, 1: 2} {
+				sum := new(big.Rat)
+				for _, row := range got.rows {
+					if row[at] != nil {
+						each, _ := new(big.Rat).SetString(*row[at])
+						sum.Add(sum, each)
+					}
+				}
+				shown, _ := new(big.Rat).SetString(*chart.rows[month][measure])
+				if sum.Cmp(shown) != 0 {
+					t.Errorf("%s, measure %d: together they are %s, and the chart has %s", name, measure, sum.FloatString(2), shown.FloatString(2))
+				}
+			}
+			sql := editor.history("/api/executions")[1]["sql"].(string)
+			if !strings.Contains(sql, "WITH amounts") || !strings.Contains(sql, "{{list:people}}") || strings.Contains(sql, "place1") || strings.Contains(sql, "2026-0") {
+				t.Errorf("%s: the history has %s", name, sql)
+			}
+		}
+		// Without the question that it starts from, the name means two lists.
+		editor.send("POST", path+"run", with(object{"definition": test.definition}, "compare", object{"part": part, "with": "2026-05-01", "measure": 1, "by": test.by})).
+			wantError(http.StatusUnprocessableEntity, "invalid_definition")
 	}
 }

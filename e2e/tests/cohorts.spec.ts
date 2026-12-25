@@ -118,6 +118,8 @@ test.describe("as an editor", () => {
     await expect(page.getByText("Showing the newest 8 of 12 cohorts. The table has them all.")).toBeVisible();
     await expect(page.getByRole("radio", { name: "Pie chart" })).toHaveCount(0);
     await screenshot(page, "cohorts-lines");
+    // The same person is in several months, so a point leads to no rows and to no comparison.
+    await expect(page.getByRole("application")).toHaveCount(0);
     await page.getByRole("radio", { name: "Cohorts" }).check({ force: true });
     await expect(cohorts(page)).toBeVisible();
     await page.getByRole("tab", { name: "SQL" }).click();
@@ -128,6 +130,22 @@ test.describe("as an editor", () => {
     await expect(cohorts(page)).toBeVisible();
     // Only the builder knows that the periods are months.
     expect((await cells(page, 3)).map((text) => text.replace("this period", "this month"))).toEqual(before);
+  });
+
+  test("lines of cohorts on a dashboard lead to no rows and to no comparison", async ({ page, library }) => {
+    await using shop = await purchases();
+    const connection = await library.connection({ default_access: "explore" });
+    const dashboard = await library.dashboard([{ question: await library.built(connection, definition(shop.schema), { name: "Drawn as lines",
+      visualization: { type: "line", x_column: "periods_later", group_column: "cohort", series: [{ column: "percent", label: "" }] } }), width: 12, height: 6 }]);
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await page.getByRole("region", { name: "Drawn as lines" }).getByRole("application").focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    const menu = page.getByRole("menu", { name: /^Next steps/ });
+    await expect(menu.getByText("This question shows who comes back. There are no next steps for that yet.")).toBeVisible();
+    await expect(menu.getByRole("menuitem")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
   });
 
   test("filters of a dashboard choose cohorts by time, and people by everything else", async ({ page, library }) => {

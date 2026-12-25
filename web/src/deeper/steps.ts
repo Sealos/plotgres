@@ -1,5 +1,5 @@
 import type { Parameter, Question, TableColumn } from "../api/types";
-import { columnNames, type Definition, fromSent, type SentDefinition } from "../builder/definition";
+import { columnNames, type Definition, type Field, fromSent, newColumn, type SentDefinition } from "../builder/definition";
 import type { ChartPart } from "../charts/part";
 import { emptyBuilderDraft, type BuilderDraft, redefine, toDeclaration, withoutLists } from "../questions/draft";
 import { type NamedChartSpec, toChartSpec } from "../questions/visualization";
@@ -51,6 +51,22 @@ export interface NextStep {
   definition: SentDefinition;
 }
 
+/** How a part can be compared with another period, see internal/builder/compare.go. */
+export interface Comparable {
+  /** Positions in the columns. */
+  period: number;
+  measure: number;
+  /** The start of the period right before. */
+  with: string;
+  /** The first `tried` ones probably have few values. */
+  columns: readonly { field: Partial<Field>; title: string }[];
+  tried: number;
+  /** The measure for each period. Missing if ordinary filters cannot say the same. */
+  over_time?: SentDefinition;
+  /** The day in the time zone of the connection. */
+  today: string;
+}
+
 /** The columns of a definition that form its groups, or all if it lists rows. */
 export const groupColumns = ({ columns }: Definition): readonly number[] => [...columns.keys()].filter((index) => columns[index]?.aggregate === "");
 
@@ -98,6 +114,13 @@ export function draftOf(step: NextStep, asked: AskedQuestion, measure: number | 
     ...(group < 0 ? {} : { group: names[group] ?? "", combine: "sum" as const, stacked: true }),
   };
   return { ...start, definition, chart, columns: [], showAs: "chart" };
+}
+
+/** The question over time, split by another column. */
+export function splitOverTime(overTime: SentDefinition, by: Partial<Field>, title: string): NextStep {
+  const { columns = [], ...rest } = overTime;
+  const [period, ...others] = columns;
+  return { kind: "split", split_by: title, column: -1, definition: { ...rest, columns: [...(period === undefined ? [] : [period]), newColumn(by), ...others] } };
 }
 
 const readable = (name: string) => name.replaceAll("_", " ");

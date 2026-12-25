@@ -137,6 +137,8 @@ type Definition struct {
 
 	// Behind asks for the rows behind a part of the result in place of it. It is nil in a question that is saved.
 	Behind *Behind `json:"-"`
+	// Comparison asks how a part of the result changed, in the same way.
+	Comparison *Comparison `json:"-"`
 }
 
 // Source is the first table, or another question. An alias names one use of a table in the

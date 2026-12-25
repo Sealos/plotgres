@@ -90,6 +90,9 @@ func (b *compiler) cohort(query *Query, from []string) (*Query, error) {
 	if d.Behind != nil {
 		b.fail("cohort", "cannot show the rows behind a value")
 	}
+	if d.Comparison != nil {
+		b.fail("cohort", "cannot be compared with another period, because the same person comes in several")
+	}
 	if c.Period != Week && c.Period != Month {
 		b.fail("cohort.period", "must be week or month")
 	}

@@ -22,16 +22,18 @@ interface RowsBehindProps {
   asked: AskedQuestion;
   values: AskedQuestion["values"];
   groups: readonly PartGroup[];
+  /** Only so many days of each period, for a comparison with one that is not over. */
+  firstDays?: number;
   onClose: () => void;
 }
 
 /** The rows of the tables of which a part of a chart is made. */
-export function RowsBehind({ label, asked: { connectionId, definition, parameters, storedAt, startsFrom }, values, groups, onClose }: RowsBehindProps) {
+export function RowsBehind({ label, asked: { connectionId, definition, parameters, storedAt, startsFrom }, values, groups, firstDays = 0, onClose }: RowsBehindProps) {
   const { answer: { execution }, start } = useRun();
   const { exporting, start: startExport } = useExport();
   const requestFor = (action: "run" | "export", format?: FileFormat) => ({
     path: `/api/connections/${connectionId}/builder/${action}`,
-    body: { definition, parameters: withoutLists(parameters), values, behind: { groups }, ...originOf(startsFrom), ...(format === undefined ? {} : { format }) },
+    body: { definition, parameters: withoutLists(parameters), values, behind: { groups, ...(firstDays > 0 ? { first_days: firstDays } : {}) }, ...originOf(startsFrom), ...(format === undefined ? {} : { format }) },
   });
   useEffect(() => {
     void start(requestFor("run"), { connectionId, query: label, values: {} });
