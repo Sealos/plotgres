@@ -123,7 +123,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/results`, `web/src/charts` | Results table and charts, both drawn from a `ResultSet` |
 | `web/src/screens` | The screens for signing in and setting up, given data and callbacks as props |
 | `web/src/api` | API client, the types of its answers, errors and NDJSON streams |
-| `web/src/routes.tsx`, `web/src/app` | The addresses of the web app, and what its pages share |
+| `web/src/routes.tsx`, `web/src/SignedInLayout.tsx`, `web/src/app` | The addresses of the web app, what is around its pages, and what they share |
 | `web/src/session` | Setup, sign-in, the signed-in user and unsaved work |
 | `web/src/connections`, `web/src/questions`, `web/src/dashboards` | The pages of each area, connected to the API |
 | `web/src/versions` | Comparing and restoring earlier versions of questions and dashboards |

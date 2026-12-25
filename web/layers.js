@@ -5,7 +5,7 @@ import { readdirSync } from "node:fs";
  * a lower one can be understood, changed and tested without those above. Tests may import everything.
  */
 const layers = [
-  // They know nothing of the server.
+  // They know nothing of the API and of who is signed in.
   ["demo", "plan", "readiness", "richtext", "sql", "ui"],
   // The server, who is signed in, the frame of the pages, and how results look.
   ["api", "app", "charts", "files", "pages", "results", "screens", "secondFactor", "session", "shell", "theme"],
@@ -38,24 +38,28 @@ if (unknown.length > 0) {
  * @param {string[]} files
  * @param {number} layer
  * @param {readonly string[]} [allowed]
+ * @param {string} [src] how these files name the folder src in an import
  */
-function rules(files, layer, allowed = []) {
+function rules(files, layer, allowed = [], src = "(\\.\\./)+") {
   const above = layers.slice(layer + 1).flat().filter((part) => !allowed.includes(part));
-  const regex = `^(\\.\\./)+(${above.join("|")})(/|$)`;
+  const regex = `^${src}(${above.join("|")})([/.]|$)`;
   const message = "This part is in a layer above, see web/layers.js. Move down what both need.";
   return {
     files,
     ignores: ["**/*.test.{ts,tsx}"],
     rules: {
       "no-restricted-imports": /** @type {["error", object]} */ (["error", { patterns: [{ regex, message }] }]),
-      // The one above does not look at import().
-      "no-restricted-syntax": /** @type {["error", object]} */ (["error", { selector: `ImportExpression[source.value=/${regex.replaceAll("/", "\\/")}/]`, message }]),
+      // The one above does not look at import(), also not in a type.
+      "no-restricted-syntax": /** @type {["error", object]} */ (["error", { selector: `:matches(ImportExpression, TSImportType)[source.value=/${regex.replaceAll("/", "\\/")}/]`, message }]),
     },
   };
 }
 
 export const layerRules = [
-  ...layers.slice(0, -1).map((parts, layer) => rules(parts.flatMap((part) => [`src/${part}/**`, `src/${part}.ts`]), layer)),
+  ...layers.slice(0, -1).flatMap((parts, layer) => [
+    rules(parts.map((part) => `src/${part}/**`), layer),
+    rules(parts.map((part) => `src/${part}.{ts,tsx}`), layer, [], "\\./"),
+  ]),
   ...Object.entries(exceptions).map(([file, allowed]) =>
     rules([`src/${file}`], layers.findIndex((parts) => parts.some((part) => file.startsWith(`${part}/`))), allowed)),
 ];
