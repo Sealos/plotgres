@@ -42,6 +42,13 @@ func TestReportsHavePicturesOfCharts(t *testing.T) {
 		at0(cardFor(a.question(forbidden, pie("('Kept', 3)"), "name", "Not to be stored", "visualization", slices)), 16),
 	)
 	both := append(to("bo@example.com"), object{"channel": "slack", "recipient": "#sales"})
+	// Nothing is sent before post, so what a run found stays there until then.
+	ofReport := " FROM plotgres.report_contents p JOIN plotgres.report_runs r ON r.id = p.run_id WHERE r.report_id = $1"
+	onlySlack := owner.report(board["id"], weekly("name", "Only Slack", "destinations", both[1:]))
+	a.deliver(onlySlack)
+	if size := scan[int](t, a.metadata, "SELECT coalesce(max(length(data)), 0)"+ofReport, onlySlack); size == 0 || size > 3000 {
+		t.Errorf("a part for Slack has %d bytes, although nobody needs a picture", size)
+	}
 	id := owner.report(board["id"], weekly("destinations", both))
 
 	var preview struct{ HTML, Text string }
@@ -66,8 +73,8 @@ func TestReportsHavePicturesOfCharts(t *testing.T) {
 	}
 
 	a.deliver(id)
-	if stored := scan[string](t, a.metadata, "SELECT string_agg(encode(data, 'escape'), '') FROM plotgres.report_contents"); a.contents() != 6 || strings.Contains(stored, "PNG") || strings.Contains(stored, "IDAT") {
-		t.Errorf("%d parts, with a picture that everybody can read", a.contents())
+	if stored := scan[string](t, a.metadata, "SELECT string_agg(encode(data, 'escape'), '')"+ofReport, id); len(stored) < 3000 || strings.Contains(stored, "PNG") || strings.Contains(stored, "IDAT") {
+		t.Error("there is no picture, or everybody can read it")
 	}
 	a.post()
 	a.awaitSent()
@@ -93,14 +100,13 @@ func TestReportsHavePicturesOfCharts(t *testing.T) {
 			t.Errorf("the message does not have %s", address[1])
 		}
 	}
-	if sent := workspace.Requests(); len(sent) != 1 || strings.Contains(sent[0].Body, "png") || strings.Contains(sent[0].Body, "Line chart of") {
-		t.Errorf("Slack got %v", sent)
+	sent := workspace.Requests()
+	if len(sent) != 2 {
+		t.Errorf("Slack got %d messages", len(sent))
 	}
-
-	// Without an address of email, nothing is drawn.
-	id = owner.report(board["id"], weekly("name", "Only Slack", "destinations", both[1:]))
-	a.deliver(id)
-	if size := scan[int](t, a.metadata, "SELECT coalesce(max(length(data)), 0) FROM plotgres.report_contents p JOIN plotgres.report_runs r ON r.id = p.run_id WHERE r.report_id = $1", id); size == 0 || size > 3000 {
-		t.Errorf("a part for Slack has %d bytes", size)
+	for _, request := range sent {
+		if strings.Contains(request.Body, "png") || strings.Contains(request.Body, "Line chart of") {
+			t.Errorf("Slack got %s", request.Body)
+		}
 	}
 }
