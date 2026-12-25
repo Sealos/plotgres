@@ -1,0 +1,177 @@
+.fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.fields > * {
+  flex: 0 1 14rem;
+}
+
+.headline p,
+.notes p {
+  margin: 0;
+}
+
+.measure {
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}
+
+.total {
+  font-size: 1.125rem;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+.notes {
+  display: grid;
+  gap: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}
+
+.notes p {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.notes svg {
+  flex: none;
+  margin-top: 0.125rem;
+}
+
+.where {
+  margin: 0 0 var(--space-3);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  margin: var(--space-3) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}
+
+.parts {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.parts th,
+.parts td {
+  padding: var(--space-1) var(--space-2);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.parts th:first-child {
+  padding-left: 0;
+  font-weight: 550;
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.parts thead th {
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  font-weight: 550;
+}
+
+.parts tbody tr {
+  border-top: 1px solid var(--color-border);
+}
+
+.parts tfoot tr {
+  border-top: 2px solid var(--color-control-border);
+  font-weight: 650;
+}
+
+.parts tfoot th:first-child {
+  font-weight: 650;
+}
+
+.parts th.nothing,
+.nothing,
+.word {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+/* As wide for "up" as for "same", so that the numbers stay below each other. */
+.word {
+  display: inline-block;
+  width: 2.75em;
+  font-size: var(--text-label);
+  text-align: left;
+}
+
+.parts button {
+  min-height: var(--control-height);
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-link);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.parts button:hover {
+  background: var(--color-hover);
+}
+
+.parts .track {
+  position: relative;
+  width: 30%;
+  padding: 0;
+}
+
+/* Where nothing changed, between less and more. */
+.parts tbody .track::before {
+  position: absolute;
+  inset: 0 auto 0 50%;
+  border-left: 1px solid var(--color-control-border);
+  content: "";
+}
+
+.bar {
+  position: absolute;
+  top: calc(50% - 0.3125rem);
+  height: 0.625rem;
+  border-radius: 2px;
+  background: var(--chart-1);
+}
+
+.progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}
+
+@media (width < 40rem) {
+  .fields > * {
+    flex: 1 1 100%;
+  }
+
+  .parts .track {
+    display: none;
+  }
+
+  .parts th,
+  .parts td {
+    padding-inline: var(--space-1);
+  }
+
+  .parts td:last-of-type {
+    padding-right: 0;
+  }
+}
