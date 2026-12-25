@@ -16,14 +16,18 @@ func TestRightsOfTheDatabaseUser(t *testing.T) {
 	connection := a.connection()
 	path := "/api/connections/" + connection + "/rights"
 	read := func() string { return a.admin.send("GET", path, nil).want(http.StatusOK).body }
+	given := func() string {
+		return scan[string](t, a.data, "SELECT relacl::text || (SELECT string_agg(rolname || rolsuper::text, ',') FROM pg_roles WHERE rolname = $1) FROM pg_class WHERE oid = 'orders'::regclass", a.reader)
+	}
+	before := given()
 	first := read()
 	for _, want := range []string{`"role":"` + a.reader + `"`, `REVOKE INSERT ON TABLE public.orders FROM \"` + a.reader + `\"`, "REVOKE DELETE ON TABLE public.orders FROM PUBLIC", `"refusal":null`} {
 		if !strings.Contains(first, want) {
 			t.Errorf("%s is not in %s", want, first)
 		}
 	}
-	if second := read(); second != first {
-		t.Errorf("reading them changed them: %s", second)
+	if after := given(); after != before {
+		t.Errorf("reading them changed them from %s to %s", before, after)
 	}
 	if strings.Contains(first, readerPassword) {
 		t.Error("it has the password")

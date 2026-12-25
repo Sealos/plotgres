@@ -122,9 +122,9 @@ test("the page of a connection shows what its user may do too much", async ({ pa
   await page.goto(`/connections/${connection.id}`);
   await page.getByRole("tab", { name: "Database user" }).click();
   const own = page.getByRole("region", { name: "More than reading" });
-  await expect(own.getByRole("heading", { name: /add rows/ })).toBeVisible();
+  await expect(own.getByRole("heading", { name: /add rows/i })).toBeVisible();
   await own.getByText(/^SQL that takes it away/).first().click();
   await expect(own.getByLabel("SQL").first()).toHaveValue(/^REVOKE /);
   await screenshot(page, "database-user");
-  await expectAccessible(page, async () => { await expect(own.getByRole("heading", { name: /add rows/ })).toBeVisible(); });
+  await expectAccessible(page, async () => { await expect(own.getByRole("heading", { name: /add rows/i })).toBeVisible(); });
 });
