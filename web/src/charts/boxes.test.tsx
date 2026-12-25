@@ -62,6 +62,7 @@ it("has a scale also for numbers that are all the same, tiny or below zero", () 
     expect(high).toBeGreaterThan(low);
     expect(ticks.length).toBeGreaterThan(1);
   }
+  expect(scaleOf(10, 100, { yMax: 5 })).toMatchObject({ low: 0, high: 5 });
 });
 
 it("is saved without series, with or without groups, and is suggested for its columns", () => {

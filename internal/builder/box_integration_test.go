@@ -167,7 +167,7 @@ func TestBoxesOfCitextAndManyOutliers(t *testing.T) {
 		t.Errorf("Rome has %v", rows[1])
 	}
 
-	equal(t, "rows behind", idsBehind(t, conn, c, d, Part{Groups: []PartGroup{{Column: 0, Values: []string{"Bern"}}}}, nil), []string{"3000", "3001", "3002", "3003"})
+	equal(t, "rows behind", idsBehind(t, conn, c, d, Part{Groups: []PartGroup{{Column: 0, Values: []string{"Bern"}}}}, nil), []string{"3000", "3001", "3002"}) // Without the one that is no number.
 	if steps, err := Steps(c, d, Part{Groups: []PartGroup{{Column: 0, Values: []string{"Bern"}}}}); err != nil {
 		t.Error(err)
 	} else {

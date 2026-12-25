@@ -591,7 +591,7 @@ SELECT country, count(*) AS orders FROM customers JOIN orders ON customer_id = c
 
 - **Codes and names** both work: `DE`, `DEU`, `276`, `Germany`, `Deutschland` or `Allemagne`. The codes are those of ISO 3166. Names are found in English, Czech, Danish, Dutch, Finnish, French, German, Italian, Norwegian, Polish, Portuguese, Spanish, Swedish and Turkish. Capitals and accents do not matter.
 - **What is no country is named** below the map, with how many rows have it. It is never left out in silence.
-- **Five shades** go from the lowest to the highest numbers, with about as many countries in each. The legend has the numbers of each shade, and grey has none. Point at a country, or go through them with the arrow button, to read its number. On paper, all numbers are below the map.
+- **Five shades** go from the lowest to the highest numbers, with about as many countries in each. The legend has the numbers of each shade, and grey has none. Point at a country, or go through them with the arrow button, to read its number. On paper, the numbers are below the map, the largest 60 of them.
 - **Several rows for one country** are added up. Under **Rows for the same place** you can take the average, the smallest or the largest. `DE` and `Germany` are the same country.
 - **Small countries**, such as Malta, have a point too.
 
@@ -636,7 +636,7 @@ A box plot shows how numbers spread, for each group. Without SQL, choose [How va
 
 The numbers are also written below each box, with how many values it has. Up to 60 boxes are drawn. If a few outliers make the boxes too small, choose the ends of the scale. The chart says what is beyond them.
 
-**PostgreSQL works all of this out**, so no large number of rows goes to your browser. A quartile that falls between two values is worked out from both, as the function `percentile_cont` does. Rows without a number do not count, and nor do `NaN` and infinity.
+**PostgreSQL works all of this out**, so no large number of rows goes to your browser. A quartile that falls between two values is worked out from both, as the function `percentile_cont` does. Rows without a number do not count, and nor do `NaN` and infinity. They are not in the rows behind a box either.
 
 In SQL, return these columns, and one with the names of the boxes if there are several: `low`, `q1`, `median`, `q3`, `high`, `outliers` (an array of numbers), `outlier_count` and `value_count`. The easiest way is to make the question without SQL and choose **Continue in SQL**. Or put your query into the first lines of this one:
 

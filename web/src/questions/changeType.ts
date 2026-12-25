@@ -25,7 +25,7 @@ function whole(result: ResultSet, spec: NamedChartSpec, before: NamedChartSpec |
     return spec;
   }
   const { lines, secondAxis } = kindOf(spec.type);
-  const hides = hasOneSeries(spec);
+  const hides = hasOneSeries(spec) || kindOf(spec.type).series === 0;
   const [now, then] = [spec, before].map(({ series }) => new Map(series.map((each) => [each.column, each])));
   const present = new Set(namedColumns(result.columns).filter(({ type }) => isNumeric(type)).map(({ name }) => name));
   // With another value in its place, the earlier ones are not wanted any more.
@@ -57,7 +57,8 @@ function changeChart(result: ResultSet, spec: NamedChartSpec, type: ChartType): 
   // What is on the right among bars has to be a line.
   const series = kindOf(type).lines ? shown.map((item) => (item.rightAxis === true ? { ...item, asLine: true } : item)) : shown;
   const next = withoutHidden({ ...full, type, x, series, stacked: full.stacked === true && canStack(type) });
-  if (start !== undefined && start.x !== "" && fits(result, now) && !fits(result, next)) {
+  // A box plot reads columns that few results have, and people try it all the same. Nothing of the chart before may be lost.
+  if (type !== "boxplot" && start !== undefined && start.x !== "" && fits(result, now) && !fits(result, next)) {
     return { ...start, ...look(now), type }; // What comes to light belongs to columns that are gone.
   }
   const isLess = next.stacked !== (full.stacked === true) ||

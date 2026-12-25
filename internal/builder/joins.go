@@ -276,14 +276,22 @@ func (b *compiler) warnings() []Warning {
 		}
 		reads = "by " + nested.Name
 	}
-	for i, c := range b.definition.Columns {
+	columns := slices.Clone(b.definition.Columns)
+	if b.definition.Box != nil { // A row that is there twice moves quartiles as it does an average.
+		columns = append(columns, Column{Field: b.definition.Box.Field, Aggregate: Average})
+	}
+	for i, c := range columns {
+		part := fmt.Sprintf("columns[%d]", i)
+		if i == len(b.definition.Columns) {
+			part = "box"
+		}
 		if c.Aggregate != Count && c.Aggregate != Sum && c.Aggregate != Average {
 			continue
 		}
 		if at := slices.IndexFunc(b.definition.Columns, func(c Column) bool { return c.EachElement }); at >= 0 &&
 			(c.WindowFunction == PercentOfTotal || c.WindowFunction == PercentOfPeriod) {
 			warnings = append(warnings, Warning{
-				Part: fmt.Sprintf("columns[%d]", i),
+				Part: part,
 				Message: fmt.Sprintf("A row with several values in %s counts for each of them, also in the total that this is a percentage of.",
 					b.definition.Columns[at].Column),
 			})
@@ -291,7 +299,7 @@ func (b *compiler) warnings() []Warning {
 		for _, tables := range b.addedUp(c) {
 			if start, other := b.multipliedBy(tables); other != "" {
 				warnings = append(warnings, Warning{
-					Part: fmt.Sprintf("columns[%d]", i),
+					Part: part,
 					Message: fmt.Sprintf("Rows of %s can count more than once, because several rows of %s can match each of them.",
 						start, other),
 				})

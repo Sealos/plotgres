@@ -838,6 +838,7 @@ export function changeFormula(definition: Definition, at: number, changes: Parti
     formulas: definition.formulas.map((each, index) => (index === at ? next : { ...each, operands: each.operands.map(renamed) })),
     columns: definition.columns.map(renamed),
     filters: definition.filters.map(renamed),
+    ...(definition.box === undefined ? {} : { box: renamed(definition.box) }),
   };
 }
 

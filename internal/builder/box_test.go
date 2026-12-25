@@ -55,3 +55,13 @@ func TestInvalidBoxes(t *testing.T) {
 		t.Errorf("the name is not quoted:\n%s", sql)
 	}
 }
+
+func TestBoxesOfRepeatedRows(t *testing.T) {
+	t.Parallel()
+	d := Definition{Source: orders, Joins: []Join{withItems},
+		Box: &Box{field("orders", "total")}}
+	warnings := mustCompile(t, shop(), d).Warnings
+	if len(warnings) != 1 || warnings[0].Part != "box" {
+		t.Errorf("the warnings are %+v", warnings)
+	}
+}

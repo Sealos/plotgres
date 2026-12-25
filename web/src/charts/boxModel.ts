@@ -68,7 +68,9 @@ const tidy = (number: number) => String(Number(number.toPrecision(12)));
 
 /** Ends and steps that people would write on a scale. */
 export function scaleOf(least: number, most: number, { yMin, yMax }: Pick<ChartSpec, "yMin" | "yMax">): { low: number; high: number; ticks: readonly number[] } {
-  const [from, to] = [yMin ?? least, yMax ?? most];
+  const to = yMax ?? most;
+  // An end that was chosen can be below everything there is.
+  const from = yMin ?? (yMax !== undefined && least >= yMax ? yMax - Math.max(Math.abs(yMax), 1) : least);
   const span = to > from ? to - from : Math.max(Math.abs(from), 1);
   const power = 10 ** Math.floor(Math.log10(span / 4));
   const step = ([1, 2, 5, 10].find((digit) => span / 4 <= digit * power * (1 + 1e-9)) ?? 10) * power;

@@ -939,7 +939,7 @@
         "properties": {
           "box": {
             "$ref": "#/components/schemas/box",
-            "description": "Asks how the numbers of a column or a formula spread, in place of calculations, sorts and a limit. The result has a row for each group, with the columns low, q1, median, q3, high, outliers, outlier_count and value_count. Draw it with the visualization boxplot, with the column of the groups as x_column."
+            "description": "Asks how the numbers of a column or a formula spread, one of which it needs, in place of calculations, sorts and a limit. The result has a row for each group, with the columns low, q1, median, q3, high, outliers, outlier_count and value_count. Draw it with the visualization boxplot, with the column of the groups as x_column."
           },
           "cohort": {
             "$ref": "#/components/schemas/cohort",

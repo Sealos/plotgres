@@ -96,7 +96,7 @@ type definition struct {
 	RowLimit    int             `json:"row_limit,omitempty"`
 	FillPeriods bool            `json:"fill_periods,omitempty" doc:"Adds the periods without rows. It needs exactly one time_bucket, and an aggregate."`
 	Cohort      *cohort         `json:"cohort,omitempty" doc:"Asks who comes back, in place of columns, sorts and a limit. The result has a row for each cohort and each period after it, with the columns cohort, people_in_cohort, periods_later, people, percent and is_over. Draw it with the visualization type cohort."`
-	Box         *box            `json:"box,omitempty" doc:"Asks how the numbers of a column or a formula spread, in place of calculations, sorts and a limit. The result has a row for each group, with the columns low, q1, median, q3, high, outliers, outlier_count and value_count. Draw it with the visualization boxplot, with the column of the groups as x_column."`
+	Box         *box            `json:"box,omitempty" doc:"Asks how the numbers of a column or a formula spread, one of which it needs, in place of calculations, sorts and a limit. The result has a row for each group, with the columns low, q1, median, q3, high, outliers, outlier_count and value_count. Draw it with the visualization boxplot, with the column of the groups as x_column."`
 }
 
 type cohort struct {

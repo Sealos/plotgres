@@ -364,3 +364,19 @@ it("divides a gauge into ranges, with one goal", () => {
   choose("KPI card");
   expect(saved()).toMatchObject({ type: "kpi", y_max: null, ranges: [], goals: [] });
 });
+
+it("lets the start of a range be typed anew", () => {
+  const saved = show(orders, { type: "gauge", x: "", series: [{ column: "orders" }], ranges: [{ from: 50, color: "red" }] });
+  set("Start of range 1", "");
+  expect(screen.getByLabelText<HTMLInputElement>("Start of range 1").value).toBe("");
+  set("Start of range 1", "7");
+  expect(saved().ranges).toEqual([{ from: 7, label: "", color: "red" }]);
+});
+
+it("keeps a chart while somebody tries a box plot, which does not fit", () => {
+  const saved = show(orders, { type: "bar", x: "day", group: "channel", combine: "max", series: [{ column: "costs", label: "Spent", color: 5 }], goals: [{ value: 3 }] });
+  choose("Box plot");
+  expect(screen.getByText(/A box plot draws what PostgreSQL worked out/)).toBeDefined();
+  choose("Bar chart");
+  expect(saved()).toMatchObject({ type: "bar", x_column: "day", group_column: "channel", combine: "max", series: [{ column: "costs", label: "Spent", color: 5 }], goals: [{ value: 3 }] });
+});

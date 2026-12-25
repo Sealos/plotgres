@@ -34,7 +34,9 @@ export function prepareRegions(result: ResultSet, { place, value, combine, forma
       unknown.add(text);
       lost++;
     } else {
-      found.set(country, [...(found.get(country) ?? []), row]);
+      const rows = found.get(country) ?? [];
+      rows.push(row);
+      found.set(country, rows);
     }
   }
   const notes: string[] = [];

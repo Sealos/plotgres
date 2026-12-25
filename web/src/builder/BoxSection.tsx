@@ -38,7 +38,7 @@ const periods: readonly TimeBucket[] = ["year", "quarter", "month", "week", "day
 
 /** Everything that somebody chooses for boxes, in place of columns, calculations and groups. */
 export function BoxSection({ box }: { box: Box }) {
-  const { definition, onChange, tables, choices, problems, sectionId, focusSection } = useBuilding();
+  const { definition, onChange, tables, choices, problems, warnings, sectionId, focusSection } = useBuilding();
   const id = sectionId("box");
   const [by] = definition.columns;
   const hasJoins = definition.joins.length > 0;
@@ -101,6 +101,7 @@ export function BoxSection({ box }: { box: Box }) {
           />
         )}
         {said.map((message) => <p key={message} className={styles.problem}><Icon name="error" size={14} />{message}</p>)}
+        {noticesAt(warnings, "box").map(({ message }) => <p key={message} className={styles.warning}><Icon name="warning" size={14} />{message}</p>)}
         <p className={styles.note}>
           A box has half of the values, with a line at the median. The whiskers end at the last value within one and a half lengths of the box. What is further away is an outlier.
         </p>

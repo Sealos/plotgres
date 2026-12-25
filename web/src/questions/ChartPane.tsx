@@ -403,6 +403,24 @@ function Ends({ spec, onChange }: Pick<SettingsProps, "spec" | "onChange">) {
   );
 }
 
+/** A number that is always there. While its field is empty, or has only a minus, it is on its way to another one. */
+function RangeStart({ value, onChange, ...props }: { name: string; label: string; value: number; error: string | undefined; onChange: (value: number) => void }) {
+  const [isEmpty, setIsEmpty] = useState(false);
+  return (
+    <NumberField
+      {...props}
+      value={isEmpty ? undefined : value}
+      onBlur={() => { setIsEmpty(false); }}
+      onChange={(next) => {
+        setIsEmpty(next === undefined);
+        if (next !== undefined) {
+          onChange(next);
+        }
+      }}
+    />
+  );
+}
+
 /** The ends of a gauge, and its parts between them. */
 function Ranges({ spec, onChange }: Pick<SettingsProps, "spec" | "onChange">) {
   const { ranges = [], yMin, yMax } = spec;
@@ -418,13 +436,12 @@ function Ranges({ spec, onChange }: Pick<SettingsProps, "spec" | "onChange">) {
           const which = `range ${String(index + 1)}`;
           return (
             <div key={index} className={styles.item}>
-              <NumberField
+              <RangeStart
                 name={`range-${String(index)}-from`}
                 label={`Start of ${which}`}
                 value={range.from}
                 error={before !== undefined && range.from <= before ? "Must be above the start of the range before." : yMax !== undefined && range.from >= yMax ? "Must be below the highest value." : undefined}
-                // An empty field is on its way to another number.
-                onChange={(from) => { if (from !== undefined) { change({ from }); } }}
+                onChange={(from) => { change({ from }); }}
               />
               <TextField name={`range-${String(index)}-label`} label={`Name of ${which}`} autoComplete="off" maxLength={100} placeholder="Good" value={range.label ?? ""} onChange={(event) => { change({ label: event.target.value }); }} />
               <Select
