@@ -118,6 +118,7 @@ describe("declarationsFor", () => {
 it.each(required)("requires no parameter that is only in optional parts: $sql", ({ sql, required: names }) => {
   const declared = declarationsFor(sql, ["a", "b"].map((name) => declaration(name, { required: true })));
   expect(declared.filter((each) => each.required).map(({ name }) => name)).toEqual(names);
+  expect(declared).toEqual(declared.map(({ name }) => declaration(name, { required: names.includes(name) })));
 });
 
 it("takes a parameter with two sides for a period", () => {

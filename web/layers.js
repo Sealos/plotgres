@@ -41,7 +41,7 @@ if (unknown.length > 0) {
 function rules(files, layer, allowed = [], src = "(\\.\\./)+") {
   const above = layers.slice(layer + 1).flat().filter((part) => !allowed.includes(part));
   // A path that goes in and out of a folder again could lead anywhere.
-  const regex = `^${src}(${above.join("|")})([/.]|$)|^\\./\\.|[^.]/\\.\\./`;
+  const regex = `^${src}(${above.join("|")})([/.]|$)|^\\./\\.|/\\.?/|[^.]/\\.\\./`;
   const message = "This part is in a layer above, or its path has a detour, see web/layers.js. Move down what both need.";
   return {
     files,
