@@ -47,7 +47,7 @@ type eventBody struct {
 	Token *Named `json:"token"`
 }
 
-// filter turns the query of the address into conditions.
+// filter turns the query of the address into conditions, of which there is at least one.
 func filter(r *http.Request) (conditions []string, args []any, err error) {
 	query := r.URL.Query()
 	add := func(condition string, value any) {
