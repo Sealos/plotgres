@@ -163,8 +163,7 @@ function NewLink({ dashboard, sharing, onCreated }: { dashboard: Dashboard; shar
   const [errors, setErrors] = useState<FormErrors>();
   const [chosen, setChosen] = useState("");
   const [showsLists, setShowsLists] = useState(false);
-  const [showsEvents, setShowsEvents] = useState(false);
-  const offered = useEventsForVisitors(dashboard);
+  const events = useEventsForVisitors(dashboard);
   const shown = { card: chosen === "" ? undefined : chosen, withLists: showsLists };
   const { tables, isKnown, isWaiting } = useTablesToShow(dashboard.id, shown);
   /** What was entered, while it is asked whether to go on without knowing the tables. */
@@ -187,11 +186,11 @@ function NewLink({ dashboard, sharing, onCreated }: { dashboard: Dashboard; shar
     try {
       onCreated(await api.request<CreatedLink>(dashboardLinksPath(dashboard.id), {
         method: "POST",
-        body: { card_id: card === "" ? null : card, expires_in_days: days === "" ? null : Number(days), ...(values.has("showLists") ? { show_lists: true } : {}), ...(values.has("showEvents") ? { event_ids: offered.events.map(({ id }) => id) } : {}) },
+        body: { card_id: card === "" ? null : card, expires_in_days: days === "" ? null : Number(days), ...(values.has("showLists") ? { show_lists: true } : {}), ...(events.isOn ? { events: events.sent() } : {}) },
       }));
     } catch (error) {
       if (toApiError(error).code === "events_changed") {
-        offered.reload();
+        events.reload();
       }
       setErrors(toFormErrors(error, { invalid_card: "card" }));
       setPending(false);
@@ -232,7 +231,7 @@ function NewLink({ dashboard, sharing, onCreated }: { dashboard: Dashboard; shar
             hint="A list shows all of its values, also those that no card shows, such as the names of all customers. Without it, visitors type a value, except where only the values of a list are accepted."
           />
         )}
-        <EventsForVisitors offered={offered} checked={showsEvents} onChange={setShowsEvents} />
+        <EventsForVisitors choice={events} />
       </FormFields>
       {fixed.length > 0 && (
         <p>

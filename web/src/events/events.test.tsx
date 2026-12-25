@@ -17,7 +17,7 @@ vi.mock("../charts/ChartCanvas", () => ({ default: ({ events }: { events: readon
 const ada = { id: "u1", name: "Ada" };
 const top = "00000000-0000-4000-8000-000000000001";
 const drawn = `GET /api/events?folder=${top}`;
-const release: WrittenEvent = { id: "e1", name: "Release", description: "The new shop", day: "2026-03-12", folder_id: top, author: ada, outside: false };
+const release: WrittenEvent = { id: "e1", name: "Release", description: "The new shop", day: "2026-03-12", folder_id: top, author: ada, outside: false, updated_at: "2026-03-13T08:00:00.123456Z" };
 const secret: WrittenEvent = { ...release, id: "e2", name: "Secret", description: "", folder_id: "personal" };
 const list: EventList = {
   events: [release, secret], more: false, more_questions: false,
@@ -152,7 +152,7 @@ it("changes which columns of a question are events", async () => {
 
 it("shows visitors nothing unless somebody chooses it, and names what they will see", async () => {
   const { sent } = open("/dashboards/d1", {
-    "POST /api/dashboards/d1/share-links": () => Response.json({ error: { code: "events_changed", message: "One of these events was moved or deleted meanwhile. Look at the list again." } }, { status: 409 }),
+    "POST /api/dashboards/d1/share-links": () => Response.json({ error: { code: "events_changed", message: "One of these events was changed, moved or deleted meanwhile. Look at the list again." } }, { status: 409 }),
   });
   fireEvent.click(await screen.findByRole("button", { name: "Share" }));
   const choice = await screen.findByLabelText<HTMLInputElement>("Visitors may see events");
@@ -171,7 +171,57 @@ it("shows visitors nothing unless somebody chooses it, and names what they will 
   const shown = screen.getByRole("list", { name: "Events that visitors see" });
   expect(shown.textContent).toMatch(/2026: Release, The new shop$/);
   await make();
-  await waitFor(() => { expect(sent("POST /api/dashboards/d1/share-links")[1]).toEqual({ card_id: null, expires_in_days: 30, event_ids: ["e1"] }); });
+  await waitFor(() => { expect(sent("POST /api/dashboards/d1/share-links")[1]).toEqual({ card_id: null, expires_in_days: 30, events: [{ id: "e1", updated_at: "2026-03-13T08:00:00.123456Z" }] }); });
+});
+
+/** Opens the form of an embed whose visitors see these events, on a dashboard with these events. */
+async function changeEmbed(chosen: readonly { id: string; name: string }[], written: readonly WrittenEvent[]) {
+  const embed = {
+    id: "m1", saved_by: ada, saved_at: "2026-03-13T08:00:00Z", works: true, left_out: [], removable: true, filters: [{ filter_id: "f1", signed: true, name: "customer" }],
+    events: chosen.map((event) => ({ ...event, description: "", day: "2026-03-12" })),
+  };
+  const answer = { enabled: true, embed_origins: ["https://portal.example"], private: false, filters: [{ id: "f1", name: "customer", title: "Customer" }], embed };
+  const server = open("/dashboards/d1", {
+    "GET /api/dashboards/d1/embed": () => Response.json(answer),
+    "PUT /api/dashboards/d1/embed": () => Response.json(answer),
+    [drawn]: () => Response.json({ ...list, events: written }),
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Share" }));
+  const section = within(await screen.findByRole("region", { name: "People who sign in at another site" }));
+  fireEvent.click(await section.findByRole("button", { name: "Change" }));
+  const save = async () => {
+    fireEvent.click(section.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(server.sent("PUT /api/dashboards/d1/embed")).toHaveLength(1); });
+    return (server.sent("PUT /api/dashboards/d1/embed")[0] as { events: unknown }).events;
+  };
+  return { section, save };
+}
+
+it("adds no event to an embed that somebody changes for another reason", async () => {
+  const { section, save } = await changeEmbed([{ id: "e1", name: "Release" }], [{ ...release, id: "e3", name: "Acme leaves" }, release]);
+  expect((await section.findByRole("list", { name: "Events that visitors do not see" })).textContent).toContain("Acme leaves");
+  expect(section.getByRole("list", { name: "Events that visitors see" }).textContent).not.toContain("Acme leaves");
+  expect(await save()).toEqual([{ id: "e1" }]);
+});
+
+it("adds the new events of an embed on request, as they were read", async () => {
+  const { section, save } = await changeEmbed([{ id: "e1", name: "Release" }], [{ ...release, id: "e3", name: "Campaign" }, release]);
+  fireEvent.click(await section.findByLabelText("Show 1 event more"));
+  expect(await save()).toEqual([{ id: "e1" }, { id: "e3", updated_at: release.updated_at }]);
+});
+
+it("keeps every chosen event when there are too many", async () => {
+  const chosen = Array.from({ length: 199 }, (_, index) => ({ id: `old ${String(index)}`, name: `Old ${String(index)}` }));
+  const { section, save } = await changeEmbed(chosen, [{ ...release, id: "n1", name: "Newest" }, { ...release, id: "n2", name: "Second" }]);
+  fireEvent.click(await section.findByLabelText("Show 1 event more"));
+  const sent = await save() as readonly { id: string }[];
+  expect(sent.map(({ id }) => id)).toEqual([...chosen.map(({ id }) => id), "n1"]);
+});
+
+it("keeps the events of an embed while it is not known which others there are", async () => {
+  const { section, save } = await changeEmbed([{ id: "e1", name: "Release" }], []);
+  expect(section.getByLabelText<HTMLInputElement>("Visitors may see events").checked).toBe(true);
+  expect(await save()).toEqual([{ id: "e1" }]);
 });
 
 it("reads a time where the reader is", () => {

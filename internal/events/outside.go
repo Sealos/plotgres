@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/server"
 )
 
@@ -26,54 +27,62 @@ var (
 const MaxOutside = 200
 
 var errChanged = &server.APIError{Status: http.StatusConflict, Code: "events_changed",
-	Message: "One of these events was moved or deleted meanwhile. Look at the list again."}
+	Message: "One of these events was changed, moved or deleted meanwhile. Look at the list again."}
 
 // drawnOutside is SQL for whether the chosen event e can still be shown on the dashboard d: it is private now, or in a
 // folder whose events are not drawn there, if not.
-var drawnOutside = "e.folder_id IS NOT NULL AND " + coveredBy("e.folder_id", "d.folder_id")
+var drawnOutside = "e.folder_id IS NOT NULL AND " + library.CoveredBy("e.folder_id", "d.folder_id")
 
-// Choose makes these the only events that a link or an embed shows. Each has to be one that everybody sees on the
-// dashboard, so nobody can publish what is private to somebody, also not what is private to them.
-func (o Outside) Choose(ctx context.Context, tx pgx.Tx, id, dashboardID string, eventIDs []string) error {
-	if _, err := tx.Exec(ctx, "DELETE FROM "+o.table+" WHERE "+o.column+" = $1", id); err != nil {
-		return fmt.Errorf("forget the events for visitors: %w", err)
-	}
-	if len(eventIDs) == 0 {
-		return nil
-	}
-	if len(eventIDs) > MaxOutside {
+// Read is an event as somebody read it before they chose it.
+type Read struct {
+	ID string `json:"id"`
+	// UpdatedAt is that of the text on the screen. It is not needed for one that visitors see already.
+	UpdatedAt *time.Time `json:"updated_at"`
+}
+
+// Chosen is an event that visitors see, for whoever shares it.
+type Chosen struct {
+	ID string `json:"id"`
+	Shown
+}
+
+// Choose makes these the only events that a link or an embed shows. Each new one has to be one that everybody sees on the
+// dashboard, so nobody can publish what is private to somebody, also not what is private to them, and it must still say
+// what they read. Those that visitors see already stay. The caller has called library.KeepFolders before.
+func (o Outside) Choose(ctx context.Context, tx pgx.Tx, id, dashboardID string, read []Read) error {
+	if len(read) > MaxOutside {
 		return server.Invalid("too_many_events", fmt.Sprintf("Visitors can see at most %d events.", MaxOutside))
 	}
-	chosen := make([]string, len(eventIDs))
-	for i, given := range eventIDs {
-		var err error
-		if chosen[i], err = access.ParseID(given); err != nil {
+	ids, times := []string{}, []*time.Time{}
+	for _, one := range read {
+		eventID, err := access.ParseID(one.ID)
+		if err != nil {
 			return errChanged
 		}
+		if !slices.Contains(ids, eventID) {
+			ids, times = append(ids, eventID), append(times, one.UpdatedAt)
+		}
 	}
-	slices.Sort(chosen)
-	chosen = slices.Compact(chosen)
-	tag, err := tx.Exec(ctx, `
+	if _, err := tx.Exec(ctx, "DELETE FROM "+o.table+" WHERE "+o.column+" = $1 AND event_id <> ALL ($2::uuid[])", id, ids); err != nil {
+		return fmt.Errorf("forget the events for visitors: %w", err)
+	}
+	// The lock waits for whoever changes one, and then compares it with what it says now.
+	_, err := tx.Exec(ctx, `
 		INSERT INTO `+o.table+` (`+o.column+`, event_id)
-		SELECT $1::uuid, e.id FROM plotgres.chart_events e JOIN plotgres.dashboards d ON d.id = $2 WHERE e.id = ANY ($3::uuid[]) AND `+drawnOutside+` FOR KEY SHARE OF e`,
-		id, dashboardID, chosen)
+		SELECT $1::uuid, e.id FROM unnest($3::uuid[], $4::timestamptz[]) AS read (id, updated_at)
+		JOIN plotgres.chart_events e ON e.id = read.id JOIN plotgres.dashboards d ON d.id = $2
+		WHERE e.updated_at = read.updated_at AND `+drawnOutside+`
+			AND NOT EXISTS (SELECT FROM `+o.table+` known WHERE known.`+o.column+` = $1 AND known.event_id = e.id) FOR KEY SHARE OF e`,
+		id, dashboardID, ids, times)
 	if err != nil {
 		return fmt.Errorf("choose the events for visitors: %w", err)
 	}
-	if int(tag.RowsAffected()) != len(chosen) {
-		return errChanged
+	var count int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+o.table+" WHERE "+o.column+" = $1", id).Scan(&count); err != nil {
+		return fmt.Errorf("count the events for visitors: %w", err)
 	}
-	return nil
-}
-
-// leaveOutside takes an event from the links and embeds that do not show it any more, after it moved.
-func leaveOutside(ctx context.Context, tx pgx.Tx, eventID string) error {
-	for _, o := range []Outside{Links, Embeds} {
-		_, err := tx.Exec(ctx, `DELETE FROM `+o.table+` c USING `+o.owner()+` o, plotgres.dashboards d, plotgres.chart_events e
-			WHERE c.event_id = $1 AND e.id = c.event_id AND o.id = c.`+o.column+` AND d.id = o.dashboard_id AND (`+drawnOutside+`) IS NOT TRUE`, eventID)
-		if err != nil {
-			return fmt.Errorf("take an event from visitors: %w", err)
-		}
+	if count != len(ids) {
+		return errChanged
 	}
 	return nil
 }
@@ -87,17 +96,17 @@ func (o Outside) owner() string {
 }
 
 // Of returns what each of these links or embeds shows now, by its identifier. Those without events are missing.
-func (o Outside) Of(ctx context.Context, tx pgx.Tx, ids ...string) (map[string][]Shown, error) {
-	rows, _ := tx.Query(ctx, "SELECT o.id::text, "+shownColumns+" FROM "+o.table+" c JOIN "+o.owner()+" o ON o.id = c."+o.column+`
+func (o Outside) Of(ctx context.Context, tx pgx.Tx, ids ...string) (map[string][]Chosen, error) {
+	rows, _ := tx.Query(ctx, "SELECT o.id::text, e.id::text, "+shownColumns+" FROM "+o.table+" c JOIN "+o.owner()+" o ON o.id = c."+o.column+`
 		JOIN plotgres.dashboards d ON d.id = o.dashboard_id JOIN plotgres.chart_events e ON e.id = c.event_id
 		WHERE o.id = ANY ($1::uuid[]) AND `+drawnOutside+latestFirst, ids)
-	found := map[string][]Shown{}
+	found := map[string][]Chosen{}
 	_, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
 		var (
 			id  string
-			one Shown
+			one Chosen
 		)
-		err := row.Scan(append([]any{&id}, one.fields(&pgDay{&one.Day})...)...)
+		err := row.Scan(append([]any{&id, &one.ID}, one.fields(&pgDay{&one.Day})...)...)
 		found[id] = append(found[id], one)
 		return struct{}{}, err
 	})
@@ -131,7 +140,7 @@ func ForVisitor(ctx context.Context, tx pgx.Tx, link server.Link) (in func(timeZ
 				local := one.At.In(zone).Format(localFormat)
 				one.At, one.Local = nil, &local
 			}
-			found = append(found, one)
+			found = append(found, one.Shown)
 		}
 		return found
 	}, err

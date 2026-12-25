@@ -66,6 +66,14 @@ test.describe("as an editor", () => {
     await expect(card(page, "Customers").getByRole("toolbar")).toHaveCount(0);
     expect(runs).toHaveLength(1);
 
+    // The line lies on the middle of a bar, which still answers.
+    const mark = await marks(page, "Revenue").nth(0).boundingBox();
+    const [x, y] = [(mark?.x ?? 0) + 12, (mark?.y ?? 0) + 120];
+    expect(await page.evaluate(([left, top]) => document.elementFromPoint(left, top)?.tagName, [x, y] as const)).toBe("CANVAS");
+    await page.mouse.move(x, y);
+    await expect(card(page, "Revenue").getByText(/^Mar (1, )?2026/)).toBeVisible();
+    await page.mouse.move(5, 5);
+
     // Each day has the same width, also the one with 23 hours, so the mark is at its place.
     const [first, second, third] = await Promise.all([0, 1, 2].map(async (index) => (await names.nth(index).boundingBox())?.x ?? 0)) as [number, number, number];
     expect((second - first) / (third - first)).toBeCloseTo(6 / 10, 2);

@@ -13,6 +13,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/testdb"
 )
 
 // releases is a question whose rows are events.
@@ -26,6 +27,17 @@ func (p *person) event(name, folder string, changes ...any) string {
 func (p *person) eventQuestion(question, folder string) string {
 	p.a.t.Helper()
 	return p.send("POST", "/api/event-questions", object{"question_id": question, "time_column": "day", "name_column": "name", "folder_id": folder}).want(http.StatusCreated).id()
+}
+
+// onScreen is an event as somebody has it on the screen.
+func (p *person) onScreen(id string) object {
+	p.a.t.Helper()
+	for _, e := range p.send("GET", "/api/events", nil).want(http.StatusOK).decode()["events"].([]any) {
+		if e.(object)["id"] == id {
+			return object{"id": id, "updated_at": e.(object)["updated_at"]}
+		}
+	}
+	return object{"id": id, "updated_at": time.Now()}
 }
 
 // seesEvents returns the names of the events and of the questions with events that somebody gets, sorted. query is "", or
@@ -250,7 +262,6 @@ func TestVisitorsSeeOnlyChosenEvents(t *testing.T) {
 	question := a.question(connection, perDay, "visualization", timeChart)
 	board := editor.send("POST", "/api/dashboards", object{"name": "Board", "folder_id": sales, "cards": []object{cardFor(question)}}).want(http.StatusCreated).id()
 	path := "/api/dashboards/" + board
-
 	release, launch := editor.event("Release", library.Top, "description", "The new shop"), editor.event("Launch", sales, "day", nil, "at", "2026-03-10T08:00:00Z")
 	audit, secret, ofOthers := editor.event("Audit", finance), editor.event("Secret", library.Personal), a.admin.event("Of the administrator", library.Personal)
 	source := editor.eventQuestion(a.question(connection, "SELECT DATE '2026-03-05' AS day, 'Zebra from a question' AS name"), library.Top)
@@ -261,9 +272,9 @@ func TestVisitorsSeeOnlyChosenEvents(t *testing.T) {
 	}
 	// What the page would not draw, what is private and what is no written event cannot be chosen, and all look alike.
 	for _, id := range []string{audit, secret, ofOthers, source, missingID, "x"} {
-		editor.send("POST", path+"/share-links", object{"event_ids": []string{release, id}}).wantError(http.StatusConflict, "events_changed")
+		editor.send("POST", path+"/share-links", object{"events": []object{editor.onScreen(release), {"id": id, "updated_at": time.Now()}}}).wantError(http.StatusConflict, "events_changed")
 	}
-	link, linkID := editor.share(board, object{"event_ids": []string{release, launch, release}})
+	link, linkID := editor.share(board, object{"events": []object{editor.onScreen(release), editor.onScreen(launch), editor.onScreen(release)}})
 	_, cards := link.cards()
 	if want := "[map[day:2026-03-12 description:The new shop name:Release] map[description: local:2026-03-10T09:00:00 name:Launch]]"; fmt.Sprint(cards[0]["events"]) != want {
 		t.Errorf("visitors get %v", cards[0]["events"])
@@ -368,16 +379,137 @@ func TestEmbedsShowOnlyChosenEvents(t *testing.T) {
 		}
 	}
 	see("without a choice", "")
-	body := object{"signed": []string{p.customer}, "event_ids": []string{secret}}
+	body := object{"signed": []string{p.customer}, "events": []object{p.editor.onScreen(secret)}}
 	p.save(p.editor, body).wantError(http.StatusConflict, "events_changed")
 	see("after a private one was refused", "")
-	saved := p.save(p.editor, with(body, "event_ids", []string{release})).want(http.StatusOK).decode()["embed"].(object)
+	saved := p.save(p.editor, with(body, "events", []object{p.editor.onScreen(release)})).want(http.StatusOK).decode()["embed"].(object)
 	if eventsOf(saved) != "Release" {
 		t.Errorf("the embed has %v", saved["events"])
 	}
 	see("after somebody chose one", "Release")
 	p.save(p.editor, object{"signed": []string{p.customer}}).want(http.StatusOK)
 	see("after it was saved without a word about events", "Release")
-	p.save(p.editor, with(body, "event_ids", []string{})).want(http.StatusOK)
+	p.save(p.editor, with(body, "events", []object{})).want(http.StatusOK)
 	see("after somebody chose none", "")
+}
+
+// A name that changed after somebody read it is never published because of them. One that visitors see already is.
+func TestOnlyWhatSomebodyReadIsPublished(t *testing.T) {
+	t.Parallel()
+	p := newPortal(t)
+	p.allowLinks()
+	question := p.api.question(p.orders, "SELECT DATE '2026-03-01' AS day, 1 AS n WHERE {{customer}} <> ''", "parameters", textParameters("customer"), "visualization", timeChart)
+	p.make(with(cardFor(question), "mappings", p.mappings[:1]))
+	first, second := p.editor.event("First", library.Top), p.editor.event("Second", library.Top)
+	rename := func(id, name string) {
+		t.Helper()
+		p.editor.send("PUT", "/api/events/"+id, object{"name": name, "day": "2026-03-12"}).want(http.StatusOK)
+	}
+	links, embed := "/api/dashboards/"+p.board+"/share-links", object{"signed": []string{p.customer}}
+	read := []object{p.editor.onScreen(first), p.editor.onScreen(second)}
+	rename(second, "Acme leaves")
+	p.editor.send("POST", links, object{"events": read}).wantError(http.StatusConflict, "events_changed")
+	p.save(p.editor, with(embed, "events", read)).wantError(http.StatusConflict, "events_changed")
+	// Nor without saying what was read.
+	p.editor.send("POST", links, object{"events": []object{{"id": first}}}).wantError(http.StatusConflict, "events_changed")
+
+	saved := p.save(p.editor, with(embed, "events", read[:1])).want(http.StatusOK).decode()["embed"].(object)
+	kept := saved["events"].([]any)[0].(object)
+	if kept["id"] != first || kept["name"] != "First" {
+		t.Errorf("the embed has %v", kept)
+	}
+	rename(first, "First again")
+	// It is public already, so it stays with whoever changes something else, and a new one still has to be read.
+	p.save(p.editor, with(embed, "events", []object{{"id": first}})).want(http.StatusOK)
+	p.save(p.editor, with(embed, "events", []object{{"id": first}, read[1]})).wantError(http.StatusConflict, "events_changed")
+	p.save(p.editor, with(embed, "events", []object{{"id": first}, p.editor.onScreen(second)})).want(http.StatusOK)
+	if got := eventsOf(p.ada().open().want(http.StatusOK).decode()); got != "Acme leaves, First again" {
+		t.Errorf("visitors see %s", got)
+	}
+}
+
+// A choice ends with the move after which its event is not drawn, whatever moved. Otherwise it would come back later.
+func TestChosenEventsDoNotComeBack(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, publicLinksOn)
+	connection := a.connection()
+	question := a.question(connection, perDay, "visualization", timeChart)
+	editor := a.person("Editor", server.RoleEditor)
+	a.grant(connection, editor, access.SQL)
+	move := func(folder, dashboard string) {
+		t.Helper()
+		editor.send("POST", "/api/library/move", moveTo(folder, ref("dashboard", dashboard))).want(http.StatusNoContent)
+	}
+	into := func(folder string, parent any) {
+		t.Helper()
+		editor.send("PATCH", "/api/folders/"+folder, object{"parent_id": parent}).want(http.StatusOK)
+	}
+	for _, test := range []struct {
+		name string
+		// there and back move something, and the event gets another name between them.
+		there, back func(board, outer, inner, event string)
+		want        string
+	}{
+		{"the dashboard moves", func(board, _, _, _ string) { move(library.Top, board) }, func(board, _, inner, _ string) { move(inner, board) }, "Everywhere"},
+		{"the dashboard becomes private", func(board, _, _, _ string) { move(library.Personal, board) }, func(board, _, inner, _ string) { move(inner, board) }, ""},
+		{"the folder moves", func(_, _, inner, _ string) { into(inner, library.Top) }, func(_, outer, inner, _ string) { into(inner, outer) }, "Everywhere"},
+		{"the event moves", func(_, _, _, event string) {
+			editor.send("PUT", "/api/events/"+event, object{"name": "Chosen", "day": "2026-03-12", "folder_id": library.Personal}).want(http.StatusOK)
+		}, func(_, outer, _, event string) {
+			editor.send("PUT", "/api/events/"+event, object{"name": "Unread", "day": "2026-03-12", "folder_id": outer}).want(http.StatusOK)
+		}, "Everywhere"},
+		{"the folder is moved to where it is drawn too", func(_, outer, _, _ string) { into(outer, editor.folder("Above "+outer, nil)) }, func(string, string, string, string) {}, "Everywhere, Unread"},
+	} {
+		outer := editor.folder("Outer "+test.name, nil)
+		inner := editor.folder("Inner "+test.name, outer)
+		event, everywhere := editor.event("Chosen", outer), editor.event("Everywhere", library.Top)
+		board := editor.send("POST", "/api/dashboards", object{"name": "Board", "folder_id": inner, "cards": []object{cardFor(question)}}).want(http.StatusCreated).id()
+		link, _ := editor.share(board, object{"events": []object{editor.onScreen(event), editor.onScreen(everywhere)}})
+		if got := eventsOf(link.open().want(http.StatusOK).decode()); got != "Chosen, Everywhere" {
+			t.Fatalf("before %s: %s", test.name, got)
+		}
+		test.there(board, outer, inner, event)
+		editor.send("PUT", "/api/events/"+event, object{"name": "Unread", "day": "2026-03-12", "folder_id": outer}).want(http.StatusOK)
+		test.back(board, outer, inner, event)
+		if got := eventsOf(link.open().want(http.StatusOK).decode()); got != test.want {
+			t.Errorf("after %s and back, visitors see %q, want %q", test.name, got, test.want)
+		}
+		editor.send("DELETE", "/api/events/"+everywhere, nil).want(http.StatusNoContent)
+	}
+}
+
+// Whoever changes an event while somebody makes it public waits for them, and the audit log has the change then.
+func TestChangesToAnEventThatBecomesPublicAreRecorded(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, publicLinksOn)
+	connection := a.connection()
+	board := a.dashboard(cardFor(a.question(connection, perDay, "visualization", timeChart)))["id"].(string)
+	_, link := a.admin.share(board, object{})
+	for _, method := range []string{"PUT", "DELETE"} {
+		event := a.admin.event("Release", library.Top)
+		other := testdb.Connect(t, a.metadataURL, a.config.DatabaseSchema)
+		tx, err := other.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(t.Context(), "INSERT INTO plotgres.share_link_events (link_id, event_id) VALUES ($1, $2)", link, event); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan int, 1)
+		go func() {
+			done <- a.admin.send(method, "/api/events/"+event, object{"name": "Changed", "day": "2026-03-12"}).status
+		}()
+		a.await("waiting for the event", func() bool {
+			return scan[int](t, a.metadata, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") > 0
+		})
+		if err := tx.Commit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if status := <-done; status >= 300 {
+			t.Fatalf("%s: %d", method, status)
+		}
+		if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.audit_events WHERE action = 'public_event_changed' AND target_id = $1", event); n != 1 {
+			t.Errorf("%s of an event that became public is recorded %d times", method, n)
+		}
+	}
 }

@@ -46,7 +46,7 @@ An editor who has access to all cards opens the dashboard, presses **Share**, an
 
 Then copy the **Identifier for the token**.
 
-Visitors see no [events](daily-use.md#events) on the charts, unless you turn on **Visitors may see events**. The dialog lists those that they will see. All customers see the same ones, so read whether a name says something about one of them. To show later ones too, press **Change** and save again.
+Visitors see no [events](daily-use.md#events) on the charts, unless you turn on **Visitors may see events**. The dialog lists those that they will see. All customers see the same ones, so read whether a name says something about one of them. What somebody writes later is not added, also if you save the embed for another reason: press **Change**, read the new events, which are listed apart, and turn on **Show … more**. Events that visitors see already stay.
 
 The embed runs with your access from now on, and stops when you lose it. If you leave the company, somebody else has to save it again. It goes on with their access then, and your site has to change nothing.
 

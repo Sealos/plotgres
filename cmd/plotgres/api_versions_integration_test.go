@@ -1227,7 +1227,16 @@ func TestVersionsOfWhatWasImported(t *testing.T) {
 
 	// Whoever wants it anyway can say so, and loses nothing.
 	overwrite := []object{{"kind": "question", "id": itemOf(t, report, "questions", "Total")["id"]}, {"kind": "dashboard", "id": itemOf(t, report, "dashboards", "Shop today")["id"]}}
+	// The other product knows no events, so whether they are hidden stays.
+	a.exec("UPDATE plotgres.dashboards SET hide_events = true")
+	a.exec("UPDATE plotgres.visualizations SET hide_events = true")
 	o.run(importer, object{"overwrite": overwrite})
+	if a.admin.send("GET", board, nil).want(http.StatusOK).decode()["hide_events"] != true {
+		t.Error("an import shows the events on a dashboard again")
+	}
+	if a.admin.send("GET", question, nil).want(http.StatusOK).decode()["visualization"].(object)["hide_events"] != true {
+		t.Error("an import shows the events of a question again")
+	}
 	for _, path := range []string{question, board} {
 		if all, _ := a.admin.versions(path + "/versions"); describeVersions(all) != "5 Importer; 4 Admin from 2; 3 Admin from 1; 2 Importer; 1 Admin" {
 			t.Errorf("%s has the versions %s", path, describeVersions(all))

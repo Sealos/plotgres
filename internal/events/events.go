@@ -105,21 +105,13 @@ type event struct {
 	Author   named  `json:"author"`
 	// Outside is whether a public link or another site can show it. Only editors learn that.
 	Outside bool `json:"outside"`
-}
-
-// coveredBy is SQL for whether something with this folder is drawn on what is in another folder: in the same one, or in
-// one above it. Both arguments are expressions with a uuid. It is never true for what is personal.
-func coveredBy(folder, on string) string {
-	return "(" + folder + ` IN (
-		WITH RECURSIVE up (id, parent_id) AS (
-			SELECT f.id, f.parent_id FROM plotgres.folders f WHERE f.id = ` + on + `
-			UNION ALL SELECT f.id, f.parent_id FROM up JOIN plotgres.folders f ON f.id = up.parent_id)
-		SELECT id FROM up))`
+	// UpdatedAt says which text somebody has read, see Read.
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // listed is SQL for whether something with the alias e belongs to a user, whose identifier is $1, in the folder $2, or
 // anywhere if that is null. It is library.Listed for what has no archive.
-var listed = "((e.folder_id IS NULL AND e.owner_id = $1) OR (e.folder_id IS NOT NULL AND ($2::uuid IS NULL OR " + coveredBy("e.folder_id", "$2") + ")))"
+var listed = "((e.folder_id IS NULL AND e.owner_id = $1) OR (e.folder_id IS NOT NULL AND ($2::uuid IS NULL OR " + library.CoveredBy("e.folder_id", "$2") + ")))"
 
 const (
 	shownColumns = "e.name, e.description, e.happened_on, e.happened_at"
@@ -144,10 +136,10 @@ func (d *pgDay) Scan(value any) error {
 }
 
 func scanEvent(row pgx.CollectableRow) (e event, err error) {
-	return e, row.Scan(append(append([]any{&e.ID}, e.fields(&pgDay{&e.Day})...), &e.FolderID, &e.Author.ID, &e.Author.Name, &e.Outside)...)
+	return e, row.Scan(append(append([]any{&e.ID}, e.fields(&pgDay{&e.Day})...), &e.FolderID, &e.Author.ID, &e.Author.Name, &e.Outside, &e.UpdatedAt)...)
 }
 
-const selectEvents = "SELECT e.id::text, " + shownColumns + ", coalesce(e.folder_id::text, '" + library.Personal + "'), u.id::text, u.name, " + outside + `
+const selectEvents = "SELECT e.id::text, " + shownColumns + ", coalesce(e.folder_id::text, '" + library.Personal + "'), u.id::text, u.name, " + outside + `, e.updated_at
 	FROM plotgres.chart_events e JOIN plotgres.users u ON u.id = e.owner_id WHERE `
 
 // list answers with all events that the user may see, or with folder=… only with those that are drawn on what is in it.
@@ -286,6 +278,10 @@ func checkOwn(ctx context.Context, tx pgx.Tx, table string, most int, tooMany er
 
 func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 	s.save(w, r, http.StatusOK, func(ctx context.Context, tx pgx.Tx, in eventInput) (string, error) {
+		// Nobody moves a dashboard or chooses events meanwhile, so that a choice cannot stay for what is not drawn.
+		if err := library.LockFolders(ctx, tx); err != nil {
+			return "", err
+		}
 		before, err := lockEvent(ctx, tx, r)
 		if err != nil {
 			return "", err
@@ -299,7 +295,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 			before.ID, folder, in.Name, in.Description, in.Day, in.At)
 		if err == nil && before.FolderID != folderID(folder) {
 			// Otherwise it would come back to visitors with its folder, and nobody would have read what it says by then.
-			err = leaveOutside(ctx, tx, before.ID)
+			err = library.EndChoices(ctx, tx, nil)
 		}
 		if err == nil && before.Outside {
 			name := in.Name
@@ -365,7 +361,11 @@ func lockEvent(ctx context.Context, tx pgx.Tx, r *http.Request) (event, error) {
 	if err != nil {
 		return event{}, err
 	}
-	rows, _ := tx.Query(ctx, selectEvents+"e.id = $1 FOR UPDATE OF e", id)
+	// Whether visitors see it is only asked after the lock: somebody could have made a link while this waited.
+	if _, err := tx.Exec(ctx, "SELECT FROM plotgres.chart_events WHERE id = $1 FOR UPDATE", id); err != nil {
+		return event{}, fmt.Errorf("lock an event: %w", err)
+	}
+	rows, _ := tx.Query(ctx, selectEvents+"e.id = $1", id)
 	found, err := pgx.CollectExactlyOneRow(rows, scanEvent)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && !library.MaySee(server.CurrentUser(ctx), found.FolderID, found.Author.ID) {
 		return event{}, access.ErrNotFound

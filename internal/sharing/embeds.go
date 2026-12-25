@@ -34,7 +34,7 @@ type embed struct {
 	// LeftOut are the cards that nobody gets.
 	LeftOut []dashboards.Unfiltered `json:"left_out"`
 	// Events are those that visitors see on charts over time.
-	Events []events.Shown `json:"events"`
+	Events []events.Chosen `json:"events"`
 	// Removable is whether the person who asks may stop it.
 	Removable bool `json:"removable"`
 
@@ -110,7 +110,7 @@ func readDashboardEmbed(ctx context.Context, tx pgx.Tx, dashboardID string) (*em
 	}
 	chosen, err := events.Embeds.Of(ctx, tx, e.ID)
 	if e.Events = chosen[e.ID]; e.Events == nil {
-		e.Events = []events.Shown{}
+		e.Events = []events.Chosen{}
 	}
 	return e, err
 }
@@ -208,8 +208,8 @@ type embedInput struct {
 	// Signed and Open are identifiers of filters.
 	Signed []string `json:"signed"`
 	Open   []string `json:"open"`
-	// EventIDs are the events that visitors see. They stay as they are if it is left out.
-	EventIDs *[]string `json:"event_ids"`
+	// Events are those that visitors see. They stay as they are if it is left out.
+	Events *[]events.Read `json:"events"`
 }
 
 // putEmbed makes the embed of a dashboard, or changes it. From then on it runs with the access of whoever asked.
@@ -251,6 +251,9 @@ func (s *Service) saveEmbed(ctx context.Context, tx pgx.Tx, dashboardID string, 
 	}
 	if !enabled {
 		return errEmbeddingOff
+	}
+	if err := library.KeepFolders(ctx, tx); err != nil {
+		return err
 	}
 	// The lock keeps its cards and filters as they are, and others from saving at the same time.
 	name, isPrivate, err := lockDashboard(ctx, tx, dashboardID)
@@ -368,15 +371,15 @@ func writeEmbed(ctx context.Context, tx pgx.Tx, dashboard audit.Target, in embed
 	if err != nil {
 		return err
 	}
-	if in.EventIDs != nil {
-		if err := events.Embeds.Choose(ctx, tx, id, dashboard.ID, *in.EventIDs); err != nil {
+	if in.Events != nil {
+		if err := events.Embeds.Choose(ctx, tx, id, dashboard.ID, *in.Events); err != nil {
 			return err
 		}
 	}
 	signed := strings.Join(names, ", ")
 	changes := []audit.Change{{Field: "embed", New: &id}, {Field: "signed_filters", New: &signed}}
-	if in.EventIDs != nil {
-		count := strconv.Itoa(len(*in.EventIDs))
+	if in.Events != nil {
+		count := strconv.Itoa(len(*in.Events))
 		changes = append(changes, audit.Change{Field: "share_events", New: &count})
 	}
 	return audit.Record(ctx, tx, audit.Event{Action: audit.EmbedSaved, Actor: audit.CurrentUser(ctx), Target: &dashboard, Changes: changes})

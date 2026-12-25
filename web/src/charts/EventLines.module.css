@@ -57,14 +57,15 @@
   background: var(--color-text);
 }
 
-/* Thin and dotted from the mark to the axis. Wider than it looks, so that it can be pointed at. */
+/* Thin and dotted from the mark to the axis. What is below it stays within reach: a line often lies on the middle of a bar. */
 .line {
   position: absolute;
   top: 18px;
-  left: 9px;
-  width: 6px;
+  left: 11.5px;
+  width: 1px;
   height: var(--line);
   background: repeating-linear-gradient(to bottom, var(--color-text-muted) 0 2px, transparent 2px 5px) center / 1px 100% no-repeat;
+  pointer-events: none;
 }
 
 .list {

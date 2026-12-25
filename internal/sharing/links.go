@@ -68,7 +68,7 @@ type link struct {
 	// ShowLists is whether visitors see the values of the lists of the filters.
 	ShowLists bool `json:"show_lists"`
 	// Events are those that visitors see on charts over time.
-	Events []events.Shown `json:"events"`
+	Events []events.Chosen `json:"events"`
 	// Works is false if it is too old, or its maker may not share any more. It says nothing
 	// about whether there are public links at all.
 	Works bool `json:"works"`
@@ -113,7 +113,7 @@ func readLinks(ctx context.Context, tx pgx.Tx, condition string, args ...any) ([
 	chosen, err := events.Links.Of(ctx, tx, ids...)
 	for i, l := range links {
 		if links[i].Events = chosen[l.ID]; links[i].Events == nil {
-			links[i].Events = []events.Shown{}
+			links[i].Events = []events.Chosen{}
 		}
 	}
 	return links, err
@@ -245,8 +245,8 @@ type linkInput struct {
 	ExpiresInDays *int `json:"expires_in_days"`
 	// ShowLists lets visitors see all values of the lists of the filters.
 	ShowLists bool `json:"show_lists"`
-	// EventIDs are the events that visitors see: those that whoever makes the link has read, and no later ones.
-	EventIDs []string `json:"event_ids"`
+	// Events are those that visitors see: what whoever makes the link has read, and no later ones.
+	Events []events.Read `json:"events"`
 }
 
 func (s *Service) create(w http.ResponseWriter, r *http.Request) {
@@ -302,6 +302,9 @@ func (s *Service) insert(ctx context.Context, tx pgx.Tx, dashboardID string, in 
 	if !now.Enabled {
 		return link{}, errOff
 	}
+	if err := library.KeepFolders(ctx, tx); err != nil {
+		return link{}, err
+	}
 	// The lock keeps its cards as they are, and others from making links at the same time.
 	var isPrivate bool
 	err = tx.QueryRow(ctx, "SELECT folder_id IS NULL FROM plotgres.dashboards WHERE id = $1 FOR NO KEY UPDATE", dashboardID).Scan(&isPrivate)
@@ -331,7 +334,7 @@ func (s *Service) insert(ctx context.Context, tx pgx.Tx, dashboardID string, in 
 	if err != nil {
 		return link{}, err
 	}
-	if err := events.Links.Choose(ctx, tx, id, dashboardID, in.EventIDs); err != nil {
+	if err := events.Links.Choose(ctx, tx, id, dashboardID, in.Events); err != nil {
 		return link{}, err
 	}
 	made, err := readLinks(ctx, tx, "WHERE l.id = $1", id)

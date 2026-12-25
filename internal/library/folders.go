@@ -239,7 +239,10 @@ func (s *Service) changeFolder(w http.ResponseWriter, r *http.Request) {
 			}
 			changed = f
 			_, err := tx.Exec(ctx, "UPDATE plotgres.folders SET name = $2, parent_id = $3 WHERE id = $1", id, f.Name, f.ParentID)
-			return err
+			if err != nil || in.ParentID == nil {
+				return err
+			}
+			return EndChoices(ctx, tx, nil)
 		})
 	}
 	if err != nil {
@@ -305,6 +308,9 @@ func (s *Service) deleteFolder(w http.ResponseWriter, r *http.Request) {
 			}
 			if _, err := tx.Exec(ctx, "DELETE FROM plotgres.folders WHERE id = $1", id); err != nil {
 				return fmt.Errorf("delete a folder: %w", err)
+			}
+			if err := EndChoices(ctx, tx, nil); err != nil {
+				return err
 			}
 			return audit.Record(ctx, tx, audit.Event{Action: audit.FolderDeleted, Actor: audit.CurrentUser(ctx), Target: audit.Folder(id, f.Name)})
 		})

@@ -9,6 +9,17 @@ export interface WrittenEvent extends Pick<ChartEvent, "name" | "description" | 
   author: Named;
   /** Whether a public link or another site can show it. Only editors learn that. */
   outside: boolean;
+  /** Says which text somebody has read, see ReadEvent. */
+  updated_at: string;
+}
+
+/** An event that visitors see. */
+export type ChosenEvent = Pick<WrittenEvent, "id" | "name" | "description" | "day" | "at">;
+
+/** An event for visitors, as it was on the screen. One that they see already needs only its identifier. */
+export interface ReadEvent {
+  id: string;
+  updated_at?: string;
 }
 
 /** A question whose rows are events. */
