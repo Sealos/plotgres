@@ -53,7 +53,7 @@ A list is replaced as a whole, by pasting again. If a column is gone, the page s
 
 The server reads the text, for the preview and again when it is saved, so there is one place with the rules. **A value is never read in a way that is only likely.**
 
-- A column is read in one way, which has to follow from its values or from what a person chose. `1.234,50` shows that a comma has the decimals, for the other columns too. If nothing does, `1.234` can be two numbers, and `03/04/2026` two days. Then the page asks, and nothing can be saved before.
+- A column is read in one way, which has to follow from its values or from what a person chose. `1.234,50` shows that a comma has the decimals, for the other columns too. If nothing does, `1.234` can be two numbers, and `03/04/2026` two days. Then the page asks, and nothing can be saved before. It also asks if two columns contradict each other, such as `12.2026` beside `1,5`: a spreadsheet writes all numbers in one way, so one of them is something else.
 - `24.12.2026` and `2026-12-24` have only one meaning.
 - **Numbers that begin with a zero are text**, such as postal codes. Making a number of them is refused. So are values like `1.23E+05`, of which a spreadsheet has hidden the digits, years with two digits, and times with a time zone.
 - What does not fit the type of its column is named with its row, its column and the reason.

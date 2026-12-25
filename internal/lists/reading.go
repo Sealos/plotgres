@@ -228,7 +228,7 @@ func (f *Reading) fill(rows []row) error {
 			}
 		}
 		if f.Columns[i].Type == "" {
-			f.Columns[i].Type = typeOf(texts[i], ways{f.Numbers, f.Days})
+			f.Columns[i].Type = typeOf(texts[i], ways{numbers: f.Numbers, days: f.Days})
 		}
 	}
 	by := f.waysOf(texts)
@@ -342,8 +342,8 @@ func evidence(t parameters.Type, texts []string) (way int, clear bool) {
 func isNumber(t parameters.Type) bool { return t == parameters.Integer || t == parameters.Number }
 func isDay(t parameters.Type) bool    { return t == parameters.Date || t == parameters.Timestamp }
 
-// waysOf decides for each column how it is written: as somebody said, as its own values show, or as all other columns do. It
-// notes what is used, and whether it matters.
+// waysOf decides how the columns are written: as somebody said, or as the values show that have only one meaning. It notes
+// what is used, and whether it matters.
 func (f *Reading) waysOf(texts [][]string) []ways {
 	by := make([]ways, len(texts))
 	decide := func(is func(parameters.Type) bool, chosen int) (used int, asks bool) {
@@ -367,10 +367,8 @@ func (f *Reading) waysOf(texts [][]string) []ways {
 			if !is(c.Type) {
 				continue
 			}
+			by[i].contradicts = chosen == 0 && len(all) > 1
 			way := used
-			if chosen == 0 && own[i] != 0 {
-				way = own[i]
-			}
 			if way != 0 && isNumber(c.Type) {
 				by[i].numbers = []Numbers{WithPoint, WithComma}[way-1]
 			} else if way != 0 {

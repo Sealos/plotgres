@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -304,7 +305,7 @@ func (s *Service) finish(ctx context.Context, tx pgx.Tx, id string, reading *Rea
 	batch.Queue("DELETE FROM plotgres.list_columns WHERE list_id = $1", id)
 	for i, c := range reading.Columns {
 		batch.Queue("INSERT INTO plotgres.list_columns (list_id, position, name, type, is_unique) VALUES ($1, $2, $3, $4, $5)",
-			id, i+1, c.Name, c.Type, isUnique(reading.cells[i]))
+			id, i+1, c.Name, c.Type, isUnique(c.Type, reading.cells[i]))
 	}
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 		return List{}, fmt.Errorf("store the columns of a list: %w", err)
@@ -316,16 +317,24 @@ func (s *Service) finish(ctx context.Context, tx pgx.Tx, id string, reading *Rea
 	return saved, err
 }
 
-func isUnique(cells []*string) bool {
+// isUnique reports whether no two rows have the same value, as PostgreSQL compares them.
+func isUnique(t parameters.Type, cells []*string) bool {
 	seen := make(map[string]bool, len(cells))
 	for _, cell := range cells {
 		if cell == nil {
 			continue // It is equal to nothing.
 		}
-		if seen[*cell] {
+		value := *cell
+		if t == parameters.Number && strings.Contains(value, ".") { // 1.50 and 1.5 are equal.
+			value = strings.TrimSuffix(strings.TrimRight(value, "0"), ".")
+		}
+		if isNumber(t) && value == "-0" {
+			value = "0"
+		}
+		if seen[value] {
 			return false
 		}
-		seen[*cell] = true
+		seen[value] = true
 	}
 	return true
 }

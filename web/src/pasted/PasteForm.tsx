@@ -60,7 +60,8 @@ export function PasteForm({ list, onCancel, onSaved }: { list: PastedList | unde
       };
       read().then(
         (found) => {
-          setReading(found);
+          // Whoever empties the field of a name is about to type another one. Saved like this, the column keeps the name it had.
+          setReading({ ...found, columns: found.columns.map((column, index) => (pasted.columns?.[index]?.name === "" ? { ...column, name: "" } : column)) });
           setFailure(undefined);
         },
         (error: unknown) => {

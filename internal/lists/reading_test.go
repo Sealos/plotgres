@@ -64,6 +64,8 @@ func TestRead(t *testing.T) {
 		"a number that is unclear": {Pasted{Text: "n\n1.234\n5"}, "n number / - / 5 ! 2 n: 1.234 can mean 1.234 or 1234. Choose how numbers are written"},
 		"which somebody clears up": {Pasted{Text: "n\n1.234\n5", Numbers: WithComma}, "n integer / 1234 / 5"},
 		"or in the other way":      {Pasted{Text: "n\n1.234\n5", Numbers: WithPoint}, "n number / 1.234 / 5"},
+		"two ways in two columns":  {Pasted{Text: "m\tn\tx\n12.2026\t1,5\t7"}, "m number, n number, x integer / -|-|7 ! 2 m: 12.2026 is written in another way than numbers in another column. Choose how numbers are written ! 2 n: 1,5 is written in another way than numbers in another column. Choose how numbers are written"},
+		"of which one is chosen":   {Pasted{Text: "m\tn\n12.2026\t1,5", Numbers: WithComma}, "m text, n number / 12.2026|1.5"},
 		"which another one shows":  {Pasted{Text: "a\tb\n1.234\t0,5"}, "a number, b number / 1234|0.5"},
 		"two ways in one column":   {Pasted{Text: "n\n1.5\n1,5"}, "n text / 1.5 / 1,5"},
 		"two ways as numbers":      {Pasted{Text: "n\n1.5\n1,5", Columns: column(parameters.Number), Numbers: WithPoint}, "n number / 1.5 / - ! 3 n: 1,5 is no number"},
@@ -80,6 +82,7 @@ func TestRead(t *testing.T) {
 		"days that show it":       {Pasted{Text: "d\n03/04/2026\n24/12/2026"}, "d date / 2026-04-03 / 2026-12-24"},
 		"months that show it":     {Pasted{Text: "d\n03/04/2026\n12/24/2026"}, "d date / 2026-03-04 / 2026-12-24"},
 		"a day that is unclear":   {Pasted{Text: "d\n03/04/2026\n05/05/2026"}, "d date / - / 2026-05-05 ! 2 d: 03/04/2026 can mean 2026-04-03 or 2026-03-04. Choose how days are written"},
+		"days in two ways":        {Pasted{Text: "a\tb\n24/12/2026\t12/24/2026"}, "a date, b date / -|- ! 2 a: 24/12/2026 is written in another way than days in another column. Choose how days are written ! 2 b: 12/24/2026 is written in another way than days in another column. Choose how days are written"},
 		"which is cleared up":     {Pasted{Text: "d\n03/04/2026", Days: MonthFirst}, "d date / 2026-03-04"},
 		"a day that is not there": {Pasted{Text: "d\n31.02.2026"}, "d text / 31.02.2026"},
 		"a year of two digits":    {Pasted{Text: "d\n24.12.26", Columns: column(parameters.Date)}, "d date / - ! 2 d: 24.12.26 is no day, such as 2026-12-24 or 24.12.2026"},
@@ -151,5 +154,30 @@ func TestErrorHasNoValue(t *testing.T) {
 	}
 	if err := found.Err(); err == nil || strings.Contains(err.Error(), "secret") || !strings.Contains(err.Error(), "row 3 of the column n") {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestIsUnique(t *testing.T) {
+	column := func(values ...string) (cells []*string) {
+		for _, value := range values {
+			if value == "" {
+				cells = append(cells, nil)
+				continue
+			}
+			cells = append(cells, &value)
+		}
+		return cells
+	}
+	for _, test := range []struct {
+		t    parameters.Type
+		of   []*string
+		want bool
+	}{
+		{parameters.Number, column("1", "1.5", "10", "100"), true}, {parameters.Number, column("1.50", "1.5"), false}, {parameters.Number, column("1.0", "1"), false},
+		{parameters.Number, column("-0.0", "0"), false}, {parameters.Text, column("1.0", "1", "", ""), true}, {parameters.Text, column("a", "a"), false},
+	} {
+		if got := isUnique(test.t, test.of); got != test.want {
+			t.Errorf("%s %d: %t", test.t, len(test.of), got)
+		}
 	}
 }

@@ -149,6 +149,9 @@ func readBoolean(text string) (string, bool) {
 type ways struct {
 	numbers Numbers
 	days    Days
+	// contradicts is whether the columns of the list are written in different ways. A spreadsheet has one, so some of them mean
+	// something else than it seems, such as 12.2026 beside 1,5.
+	contradicts bool
 }
 
 // both returns what a text means in either way. One of them is empty if it is no such value there.
@@ -174,6 +177,13 @@ func only(value string, ok bool) string {
 
 // read returns a cell as PostgreSQL gets it, or what is wrong with it, as the end of a sentence that begins with the value.
 func read(t parameters.Type, text string, by ways) (value, problem string) {
+	if first, second := both(t, text); by.contradicts && first != second {
+		what := "numbers"
+		if isDay(t) {
+			what = "days"
+		}
+		return "", "is written in another way than " + what + " in another column. Choose how " + what + " are written"
+	}
 	switch t { //nolint:exhaustive // Everything else is text.
 	case parameters.Integer, parameters.Number:
 		first, second := both(t, text)
