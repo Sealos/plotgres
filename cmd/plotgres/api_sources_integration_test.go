@@ -384,3 +384,43 @@ func TestProgramsUseFormulasAndSources(t *testing.T) {
 		t.Errorf("got %s, want %s", got.body, want)
 	}
 }
+
+// The filter of a dashboard can leave a single value of a column, and then a split by it has one group.
+func TestNextStepsLeaveOutWhatAFilterHolds(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.execData("CREATE TABLE sales (id int PRIMARY KEY, day date, country text, channel text); GRANT SELECT ON sales TO PUBLIC")
+	path := "/api/connections/" + a.connection() + "/builder/steps"
+	body := object{
+		"definition": object{"source": object{"alias": "sales", "schema": "public", "table": "sales"},
+			"columns": []object{column("sales", "day", "time_bucket", "month"), {"aggregate": "count"}},
+			"filters": []object{column("sales", "country", "operator", "in", "parameter", "land")}},
+		"parameters": []object{{"name": "land", "label": "", "type": "text", "multiple": true, "default_value": nil, "default_values": []string{"IT"}, "required": false}},
+		"behind":     object{"groups": []object{{"column": 0, "values": []string{"2026-06-01"}}}},
+	}
+	for name, test := range map[string]struct {
+		values any
+		want   string
+	}{
+		"one":         {object{"land": "IT"}, "channel; channel"},
+		"two":         {object{"land": []string{"IT", "SE"}}, "country channel; country channel"},
+		"none":        {object{"land": nil}, "country channel; country channel"},
+		"the default": {nil, "channel; channel"},
+	} {
+		answer := a.admin.send("POST", path, with(body, "values", test.values)).want(http.StatusOK).decode()
+		steps, columns := []string{}, []string{}
+		for _, s := range answer["steps"].([]any) {
+			if step := s.(object); step["kind"] == "split" {
+				steps = append(steps, fmt.Sprint(step["split_by"]))
+			}
+		}
+		for _, c := range answer["compare"].(object)["columns"].([]any) {
+			if title := fmt.Sprint(c.(object)["title"]); title != "day" {
+				columns = append(columns, title)
+			}
+		}
+		if got := strings.Join(steps, " ") + "; " + strings.Join(columns, " "); got != test.want {
+			t.Errorf("%s: %s, want %s", name, got, test.want)
+		}
+	}
+}

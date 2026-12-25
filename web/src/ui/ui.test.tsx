@@ -526,3 +526,33 @@ describe("ListTable", () => {
     expect(screen.getByRole("table").getAttribute("aria-rowcount")).toBe("151");
   });
 });
+
+it("Dialog does not open the hint of the control that it gives the focus, and one that somebody opened takes Escape first", () => {
+  vi.useFakeTimers();
+  // As browsers do, which jsdom does not.
+  const focusFirst = vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(function (this: HTMLDialogElement) {
+    this.setAttribute("open", "");
+    this.querySelector("button")?.focus();
+  });
+  // eslint-disable-next-line @typescript-eslint/unbound-method -- It is called with an element.
+  const original = Element.prototype.matches;
+  const matches = vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector) {
+    return selector === ":focus-visible" ? this === document.activeElement : original.call(this, selector);
+  });
+  render(<Dialog open title="Rows" onClose={() => undefined}><Button>Export</Button></Dialog>);
+  act(() => { vi.advanceTimersByTime(1000); });
+  const close = screen.getByRole("button", { name: "Close" });
+  expect(document.activeElement).toBe(close);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  // The browser closes the dialog on Escape, unless the default is prevented.
+  expect(fireEvent.keyDown(close, { key: "Escape" })).toBe(true);
+  // Whoever goes there with the keyboard reads it.
+  screen.getByRole("button", { name: "Export" }).focus();
+  close.focus();
+  act(() => { vi.advanceTimersByTime(1000); });
+  expect(fireEvent.keyDown(close, { key: "Escape" })).toBe(false);
+  expect(fireEvent.keyDown(close, { key: "Escape" })).toBe(true);
+  focusFirst.mockRestore();
+  matches.mockRestore();
+  vi.useRealTimers();
+});

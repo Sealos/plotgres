@@ -20,12 +20,14 @@ export interface AskedQuestion {
   periods?: Readonly<Record<string, PeriodDays>> | undefined;
   /** When its query ran, if the result was stored. The rows behind it are those of now. */
   storedAt?: string | undefined;
+  /** The folder whose events its chart shows. */
+  eventsFrom?: string | undefined;
   chart: NamedChartSpec | undefined;
   columns: readonly TableColumn[];
 }
 
 /** A question as the server has it, with the values of its answer. Undefined if this person may not know how it was built. */
-export const askedQuestion = (question: Question, values: AskedQuestion["values"], { periods, storedAt }: Pick<AskedQuestion, "periods" | "storedAt"> = {}): AskedQuestion | undefined =>
+export const askedQuestion = (question: Question, values: AskedQuestion["values"], { periods, storedAt, eventsFrom }: Pick<AskedQuestion, "periods" | "storedAt" | "eventsFrom"> = {}): AskedQuestion | undefined =>
   question.definition === undefined ? undefined : {
     startsFrom: question.id,
     connectionId: question.connection.id,
@@ -34,6 +36,7 @@ export const askedQuestion = (question: Question, values: AskedQuestion["values"
     values,
     periods,
     storedAt,
+    eventsFrom,
     chart: toChartSpec(question.visualization),
     columns: question.visualization.columns,
   };
@@ -98,6 +101,7 @@ export function draftOf(step: NextStep, asked: AskedQuestion, measure: number | 
     showAs: asked.chart === undefined ? "table" : "chart",
     isJustMade: true,
     startsFrom: asked.startsFrom,
+    eventsFrom: asked.eventsFrom,
   };
   if (step.kind === "only") {
     return { ...start, ...redefine(start, definition) };

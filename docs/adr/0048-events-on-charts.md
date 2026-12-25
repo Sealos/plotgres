@@ -21,7 +21,7 @@ A name, an optional description, an author, a place, and either a day or a momen
 An event question names a question, its column with the time and its column with the name. Nothing of its rows is stored.
 
 - **It runs with the access of whoever looks**, through `runs.Collect`, the same path as a run from a program. So limits, row-level security, the history and the end of access hold without code of their own. The answer has only the two columns.
-- Whoever may not see the question, or has no access to its connection, does not learn that it gives events.
+- Whoever may not see the question, or has no access to its connection, does not learn that it gives events. If a question that they could see is in the archive, a note says that its events are missing. Viewers do not see the archive, so they do not read its name.
 - **It runs once for a page and not for each card**, and only if a chart over time is on the screen. While a dashboard refreshes by itself, the answer stays for five minutes. Several questions run one after the other.
 - It gives at most 500 events, the first rows, and one place has at most ten questions. The page says if there are more, and how many rows have no name or no date.
 - A column without a time zone, `timestamp`, is what the clock of the chart shows. Nobody can say more about it.

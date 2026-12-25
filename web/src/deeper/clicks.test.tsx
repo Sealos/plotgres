@@ -93,10 +93,12 @@ describe("a card of a question made without SQL", () => {
     fireEvent.click(screen.getByRole("button", { name: "Go deeper" }));
     const menu = await screen.findByRole("menu", { name: "Next steps for IT", hidden: true });
     fireEvent.click(await within(menu).findByRole("menuitem", { name: "Split by sales channel", hidden: true }));
-    expect(sent(steps)).toMatchObject([{ behind: { groups: [{ column: 0, values: ["IT"] }] } }]);
+    expect(sent(steps)).toMatchObject([{ values: { state: "new" }, behind: { groups: [{ column: 0, values: ["IT"] }] } }]);
     await waitFor(() => { expect(router.state.location.pathname).toBe("/questions/build"); });
     const [name = ""] = draftNames("u1");
     const draft = readDraft("u1", name) as BuilderDraft;
+    // The events are those of the dashboard, until it is saved in a folder. It is not saved there on its own.
+    expect([draft.eventsFrom, draft.folderId]).toEqual(["f", undefined]);
     // The value that the filter had is what the new question starts with.
     expect(draft.declarations).toMatchObject([{ name: "state", defaultValue: "new" }]);
     expect(draft.definition?.filters.map(({ column, operands, parameter }) => [column, operands, parameter])).toEqual([["state", [], "state"], ["land", ["IT"], ""]]);

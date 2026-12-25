@@ -4,7 +4,7 @@ What helps when you work with Plotgres every day. [Getting started](getting-star
 
 ## Finding your way
 
-The rail at the left leads to dashboards, questions and the other pages. In a window of at least 1440 pixels it has words beside its icons. **Hide the words** below them makes room, for you in this browser. Beside it is a list: what else there is of the same kind, or what narrows the list on the page.
+The rail at the left leads to dashboards, questions and the other pages. In a window of at least 1440 pixels it has words beside its icons. **Hide the words** below them makes room, for you in this browser. In a low window, its entries stand closer together, and scroll if they still do not fit. Beside it is a list: what else there is of the same kind, or what narrows the list on the page.
 
 - **What you opened stays in the line of tabs**, also after a reload. The current tab is the title of the page, and the buttons of the page are at the end of the line. If there is no room for all of them, a menu after them has every open tab. After twelve, the one that you opened first gives way.
 - **Go to**, with Ctrl+K, finds dashboards, questions, folders, pages and what you can create. It starts with what you opened last, and so do the lists. Only this browser knows what that was.
@@ -50,7 +50,7 @@ All fields are required, and there can be no others. The name has 1 to 60 charac
 
 **Library** has questions and dashboards together, in folders. Folders only keep things in order: who may see the data of a question is decided by its connection, in whatever folder it is.
 
-- **Folders** can be up to four levels deep. Editors create them, and rename, move or delete the open one with the menu at the top. When you delete a folder, you choose what happens to its contents: they move to the folder above, or go to the archive.
+- **Folders** can be up to four levels deep. Editors create them, and rename, move or delete the open one with the menu at the top. When you delete a folder, you choose what happens to its contents: they move to the folder above, or go to the archive. Its [events](#events) always move to the folder above. If that is the first folder, they then stand on every chart.
 - **To move something**, drag it onto a folder, or use **Move to a folder** in the menu of its line. For several at once, choose them with the boxes before their names.
 - **When you save something new**, Plotgres asks for the folder and suggests the one that you chose last.
 - **Personal** is a folder that only you and administrators can see. Nobody else finds what is in it, also not in the history or on a dashboard. Move something to a folder of the team to share it. Public links and reports from before it was private then work again. A dashboard that others see cannot have a private question, so Plotgres asks whether to share the question first.
@@ -276,7 +276,7 @@ Names cannot have an apostrophe or a backslash: in the first row that you paste,
 - **Deleting** says which questions use the list. They stop until there is a list with the same name. Only administrators and people with the access **SQL** can give a new list of the team the name of one that was deleted, because it changes what these questions show. A list only for you can have any name that you do not use yet, and that no list of the team has now.
 - **To share a question**, share its lists first. Plotgres refuses to move it to a folder of the team if it uses a list that the team does not have.
 - A list belongs to one connection. Everybody who may explore it can use the lists of the team there. Only the owner of a list, administrators and people with the access **SQL** can replace, share or delete it. **If you use a list of somebody else, you trust them**: what your question shows changes with it. The page says who that is, and names the dashboards that people outside see before a list is replaced.
-- Whoever can open a question sees what it makes of a list. **Public links** never offer the list itself.
+- Whoever can open a question sees what it makes of a list. **Public links** never offer the list itself, and [name it](sharing.md#see-which-tables-are-public) to whoever makes the link.
 - A list has at most 2,000 rows, 20 columns and about 490 kB. For more, ask for a table in your database.
 
 ## Parameters
@@ -603,6 +603,7 @@ SELECT released_at, 'Version ' || version AS name FROM releases ORDER BY release
 - The question runs with the access of whoever looks at a chart. Whoever may not see it does not learn that there are such events.
 - It runs once for a dashboard, however many charts it has. Its parameters have their defaults.
 - The first 500 rows are used, or fewer if the rows are very long, so begin with the newest. A note says if there are more, or if rows have no name or no date.
+- If the question is in the archive, its events are missing until somebody restores it. A note on the charts and under **Events** says so.
 
 **Where the line stands:** in a chart by month, an event is at the month that it was in, because the point or the bar stands for all of it. In a chart with single times, it is at its time, as the clocks in the time zone of the connection show it.
 
@@ -635,10 +636,10 @@ For a question made without SQL, a click opens a menu. Nothing changes until you
 - **Show the rows behind it** lists the rows of the tables of which the number is made, with all of their columns. You see up to 1,000, the newest first if the question has a date. The files have more, up to the [limit of an export](#export-as-csv).
 - **What changed?** compares a period with the one before. See [below](#what-changed).
 - **Show by day** cuts a month into days. A year becomes months, and a day hours.
-- **Split by status** shows the same rows by another column. Plotgres offers up to three that probably have few values.
+- **Split by status** shows the same rows by another column. Plotgres offers up to three that probably have few values, and none that a filter keeps at a single value.
 - **Only Italy** keeps the question and fixes one of its groups, if it has several.
 
-**Show by**, **Split by** and **Only** open a new question that is not saved, with ordinary filters that you can change. What the filters were set to is its default. The value of such a filter is in the SQL of [your recent queries](#your-recent-queries) and of the activity log, as with a filter that you set by hand. The list of rows leaves the value out there. Back leads to the dashboard. The menu is also on the page of a question.
+**Show by**, **Split by** and **Only** open a new question that is not saved, with ordinary filters that you can change. What the filters were set to is its default. The value of such a filter is in the SQL of [your recent queries](#your-recent-queries) and of the activity log, as with a filter that you set by hand. The list of rows leaves the value out there. Back leads to the dashboard. The chart keeps the events of the dashboard until you save the question: then those of its own folder count. The menu is also on the page of a question.
 
 - **The rows are exactly those of the part**: a value that is missing is not an empty text, a month begins in the time zone of the connection, and "Other" has the rows of all groups in it. Each row counts once, also if a column with several values has the value twice.
 - **They are the rows of the group.** For a running total or a share, these are the rows of that month, and not of all months before it.
