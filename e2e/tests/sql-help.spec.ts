@@ -52,7 +52,9 @@ test.describe("as an editor", () => {
     expect(queries).toEqual([]);
     await page.keyboard.press("ControlOrMeta+z");
     await expect(editorOf(page)).toHaveText("select 1");
-    await page.keyboard.press("ControlOrMeta+Shift+z");
+    // A capital letter, as a keyboard sends it: with a small one, the editor takes it for undo on Linux.
+    await page.keyboard.press("ControlOrMeta+Shift+Z");
+    await expect(editorOf(page)).toContainText("group by c.country");
     await page.keyboard.press("ControlOrMeta+Enter");
     await expect(page.getByText(/^\d+ rows in/)).toBeVisible();
     expect(queries).toHaveLength(1);
