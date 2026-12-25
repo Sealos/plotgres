@@ -25,6 +25,7 @@ import (
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/email"
 	"github.com/Sealos/plotgres/internal/events"
+	"github.com/Sealos/plotgres/internal/files"
 	"github.com/Sealos/plotgres/internal/foreign"
 	"github.com/Sealos/plotgres/internal/groups"
 	"github.com/Sealos/plotgres/internal/importing"
@@ -89,6 +90,7 @@ type modules struct {
 	publicAPI      *publicapi.Service
 	mcp            *mcp.Service
 	importing      *importing.Service
+	files          *files.Service
 	themes         *themes.Service
 	maps           config.Maps
 }
@@ -246,6 +248,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	m.publicAPI = publicapi.New(logger, cfg.PublicOrigin, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs, m.results, m.alerts)
 	m.mcp = mcp.New(logger, m.tokens.ForMCP, m.tokens.ResourceMetadata, m.publicAPI, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs)
 	m.importing = importing.New(db, logger, authentication.Recheck, dialer.Dial, m.connections, m.questions, m.dashboards)
+	m.files = files.New(db, logger, authentication.Recheck, files.Secrets{Getenv: config.Getenv, Directory: cfg.SecretsDirectory}, authentication, m.connections, m.questions, m.dashboards, m.library)
 	m.themes = themes.New(db, logger, authentication.CheckOwnSession)
 	// The kinds of jobs go here.
 	m.jobs = jobs.New(db, logger, authentication.CheckOwnSession, stored.Job(m.runs), m.alerts, m.reports)
@@ -257,7 +260,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 func (m *modules) routes() []server.Route {
 	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.saml.Routes(), m.connections.Routes(), m.groups.Routes(), m.questions.Routes(), m.lists.Routes(), m.dashboards.Routes(), m.library.Routes(), m.browse.Routes(), m.runs.Routes(), m.events.Routes(),
 		m.catalog.Routes(), m.foreign.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.alerts.Routes(), m.reports.Routes(), m.email.Routes(), m.slack.Routes(), m.webhooks.Routes(), m.outbox.Routes(), m.sharing.Routes(),
-		m.tokens.Routes(), m.publicAPI.Routes(), m.mcp.Routes(), m.importing.Routes(), m.themes.Routes(), server.MapRoutes(m.maps.TilesURL, m.maps.Attribution, m.sharing.ForVisitors, m.sharing.ForEmbedded))
+		m.tokens.Routes(), m.publicAPI.Routes(), m.mcp.Routes(), m.importing.Routes(), m.files.Routes(), m.themes.Routes(), server.MapRoutes(m.maps.TilesURL, m.maps.Attribution, m.sharing.ForVisitors, m.sharing.ForEmbedded))
 }
 
 // background does the regular work of the modules until ctx ends. Queries are watched, and

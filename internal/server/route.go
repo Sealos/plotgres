@@ -66,6 +66,9 @@ type Route struct {
 	// MaxBody replaces the limit for the body of a Public route. The handler has to limit
 	// how many such bodies are read at once.
 	MaxBody int64
+	// MaxTokenBody replaces the limit for the body of a route with Scopes. It counts once the token was checked. The handler
+	// has to limit how many such bodies are read at once.
+	MaxTokenBody int64
 }
 
 func (r Route) pattern() string { return strings.TrimSpace(r.Method + " " + r.Path) }
@@ -88,6 +91,8 @@ func (r Route) validate() error {
 		return fmt.Errorf("route %q has an unknown scope", r.pattern())
 	case r.ForApplications != nil && len(r.Scopes) == 0:
 		return fmt.Errorf("route %q is for tokens of applications, but accepts no tokens", r.pattern())
+	case r.MaxTokenBody > 0 && len(r.Scopes) == 0:
+		return fmt.Errorf("route %q has a limit for tokens, but accepts none", r.pattern())
 	case r.Form && (r.Access != Public || r.FormFromAnySite):
 		return fmt.Errorf("route %q takes the form of a program, so it must be public, and not for any site", r.pattern())
 	case r.ErrorPage != nil && !r.FormFromAnySite:

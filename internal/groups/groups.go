@@ -346,33 +346,38 @@ func (s *Service) addMembers(w http.ResponseWriter, r *http.Request) {
 	var id string
 	if err == nil {
 		id, err = s.changeOne(r, func(ctx context.Context, tx pgx.Tx, id, name string) error {
-			// Who is in the group already stays, and is no event.
-			rows, _ := tx.Query(ctx, "SELECT id::text, name FROM plotgres.users WHERE id = ANY ($1::uuid[]) ORDER BY id FOR KEY SHARE", ids)
-			people, err := pgx.CollectRows(rows, pgx.RowToStructByPos[audit.Named])
-			if err != nil {
-				return fmt.Errorf("find the people for a group: %w", err)
-			}
-			if len(people) < len(ids) {
-				return access.ErrNotFound
-			}
-			rows, _ = tx.Query(ctx, `INSERT INTO plotgres.people_group_members (group_id, user_id) SELECT $1, unnest($2::uuid[])
-				ON CONFLICT DO NOTHING RETURNING user_id::text`, id, ids)
-			added, err := pgx.CollectRows(rows, pgx.RowTo[string])
-			if err != nil {
-				return fmt.Errorf("add people to a group: %w", err)
-			}
-			for _, one := range people {
-				if !slices.Contains(added, one.ID) {
-					continue
-				}
-				if err := record(ctx, tx, audit.PeopleGroupMemberAdded, audit.User(one.ID, one.Name), nil, audit.Change{Field: "group", New: &name}); err != nil {
-					return err
-				}
-			}
-			return nil
+			return add(ctx, tx, id, name, ids)
 		})
 	}
 	s.done(w, r, "people added to a group", id, err)
+}
+
+// add puts people into a group, whose row is locked.
+func add(ctx context.Context, tx pgx.Tx, id, name string, ids []string) error {
+	// Who is in the group already stays, and is no event.
+	rows, _ := tx.Query(ctx, "SELECT id::text, name FROM plotgres.users WHERE id = ANY ($1::uuid[]) ORDER BY id FOR KEY SHARE", ids)
+	people, err := pgx.CollectRows(rows, pgx.RowToStructByPos[audit.Named])
+	if err != nil {
+		return fmt.Errorf("find the people for a group: %w", err)
+	}
+	if len(people) < len(ids) {
+		return access.ErrNotFound
+	}
+	rows, _ = tx.Query(ctx, `INSERT INTO plotgres.people_group_members (group_id, user_id) SELECT $1, unnest($2::uuid[])
+		ON CONFLICT DO NOTHING RETURNING user_id::text`, id, ids)
+	added, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("add people to a group: %w", err)
+	}
+	for _, one := range people {
+		if !slices.Contains(added, one.ID) {
+			continue
+		}
+		if err := record(ctx, tx, audit.PeopleGroupMemberAdded, audit.User(one.ID, one.Name), nil, audit.Change{Field: "group", New: &name}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func parseIDs(given []string) ([]string, error) {
@@ -395,22 +400,27 @@ func (s *Service) removeMember(w http.ResponseWriter, r *http.Request) {
 	var id string
 	if err == nil {
 		id, err = s.changeOne(r, func(ctx context.Context, tx pgx.Tx, id, name string) error {
-			if err := lockLosers(ctx, tx, id, &userID, nil); err != nil {
-				return err
-			}
-			var person string
-			err := tx.QueryRow(ctx, `DELETE FROM plotgres.people_group_members m USING plotgres.users u
-				WHERE m.group_id = $1 AND m.user_id = $2 AND u.id = m.user_id RETURNING u.name`, id, userID).Scan(&person)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return access.ErrNotFound
-			}
-			if err != nil {
-				return fmt.Errorf("take somebody out of a group: %w", err)
-			}
-			return record(ctx, tx, audit.PeopleGroupMemberRemoved, audit.User(userID, person), nil, audit.Change{Field: "group", Old: &name})
+			return remove(ctx, tx, id, name, userID)
 		})
 	}
 	s.done(w, r, "person taken out of a group", id, err)
+}
+
+// remove takes somebody out of a group, whose row is locked.
+func remove(ctx context.Context, tx pgx.Tx, id, name, userID string) error {
+	if err := lockLosers(ctx, tx, id, &userID, nil); err != nil {
+		return err
+	}
+	var person string
+	err := tx.QueryRow(ctx, `DELETE FROM plotgres.people_group_members m USING plotgres.users u
+		WHERE m.group_id = $1 AND m.user_id = $2 AND u.id = m.user_id RETURNING u.name`, id, userID).Scan(&person)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return access.ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("take somebody out of a group: %w", err)
+	}
+	return record(ctx, tx, audit.PeopleGroupMemberRemoved, audit.User(userID, person), nil, audit.Change{Field: "group", Old: &name})
 }
 
 func (s *Service) setAccess(w http.ResponseWriter, r *http.Request) {
@@ -435,41 +445,46 @@ func (s *Service) changeAccess(w http.ResponseWriter, r *http.Request, level *ac
 	var id string
 	if err == nil {
 		id, err = s.changeOne(r, func(ctx context.Context, tx pgx.Tx, id, name string) error {
-			connection := audit.Named{ID: connectionID}
-			err := tx.QueryRow(ctx, "SELECT name FROM plotgres.connections WHERE id = $1 FOR KEY SHARE", connectionID).Scan(&connection.Name)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return access.ErrNotFound
-			}
-			if err != nil {
-				return fmt.Errorf("find a connection: %w", err)
-			}
-			var before *access.Level
-			if err := tx.QueryRow(ctx, "SELECT (SELECT access FROM plotgres.people_group_access WHERE group_id = $1 AND connection_id = $2)", id, connectionID).Scan(&before); err != nil {
-				return fmt.Errorf("read the access of a group: %w", err)
-			}
-			if before != nil {
-				if err := lockLosers(ctx, tx, id, nil, &connectionID); err != nil {
-					return err
-				}
-			}
-			switch {
-			case level == nil && before == nil:
-				return access.ErrNotFound
-			case level == nil:
-				_, err = tx.Exec(ctx, "DELETE FROM plotgres.people_group_access WHERE group_id = $1 AND connection_id = $2", id, connectionID)
-			case before != nil && *before == *level:
-				return nil
-			default:
-				_, err = tx.Exec(ctx, `INSERT INTO plotgres.people_group_access (group_id, connection_id, access) VALUES ($1, $2, $3)
-					ON CONFLICT (group_id, connection_id) DO UPDATE SET access = excluded.access`, id, connectionID, *level)
-			}
-			if err != nil {
-				return fmt.Errorf("change the access of a group: %w", err)
-			}
-			return recordAccess(ctx, tx, id, name, connection, before, level)
+			return give(ctx, tx, id, name, connectionID, level)
 		})
 	}
 	s.done(w, r, "access of a group changed", id, err, slog.String("connection_id", connectionID))
+}
+
+// give makes the level of a group on a connection another one, or removes it if it is nil. The row of the group is locked.
+func give(ctx context.Context, tx pgx.Tx, id, name, connectionID string, level *access.Level) error {
+	connection := audit.Named{ID: connectionID}
+	err := tx.QueryRow(ctx, "SELECT name FROM plotgres.connections WHERE id = $1 FOR KEY SHARE", connectionID).Scan(&connection.Name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return access.ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("find a connection: %w", err)
+	}
+	var before *access.Level
+	if err := tx.QueryRow(ctx, "SELECT (SELECT access FROM plotgres.people_group_access WHERE group_id = $1 AND connection_id = $2)", id, connectionID).Scan(&before); err != nil {
+		return fmt.Errorf("read the access of a group: %w", err)
+	}
+	if before != nil {
+		if err := lockLosers(ctx, tx, id, nil, &connectionID); err != nil {
+			return err
+		}
+	}
+	switch {
+	case level == nil && before == nil:
+		return access.ErrNotFound
+	case level == nil:
+		_, err = tx.Exec(ctx, "DELETE FROM plotgres.people_group_access WHERE group_id = $1 AND connection_id = $2", id, connectionID)
+	case before != nil && *before == *level:
+		return nil
+	default:
+		_, err = tx.Exec(ctx, `INSERT INTO plotgres.people_group_access (group_id, connection_id, access) VALUES ($1, $2, $3)
+			ON CONFLICT (group_id, connection_id) DO UPDATE SET access = excluded.access`, id, connectionID, *level)
+	}
+	if err != nil {
+		return fmt.Errorf("change the access of a group: %w", err)
+	}
+	return recordAccess(ctx, tx, id, name, connection, before, level)
 }
 
 func record(ctx context.Context, tx pgx.Tx, action audit.Action, target *audit.Target, connection *audit.Named, changes ...audit.Change) error {

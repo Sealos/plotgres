@@ -123,6 +123,7 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   library_shared: (target) => `Shared ${target ?? ""}, which was private`,
   library_made_private: (target) => `Moved ${target ?? ""} to their personal folder`,
   library_transferred: (target) => `Gave ${target ?? ""} to another owner`,
+  files_applied: () => "Applied files",
   library_imported: () => "Imported questions and dashboards from another product",
   folder_deleted: (target) => `Deleted the folder ${target ?? ""}`,
   tag_renamed: () => "Renamed a tag",

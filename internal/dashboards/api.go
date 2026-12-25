@@ -148,6 +148,10 @@ type Draft struct {
 	// FolderID has to be there, and can be library.Personal.
 	FolderID string
 	Tags     []string
+	// Whole is whether it has everything that people save, so that Put takes over also the tags, HideEvents, what clicks do
+	// and the exact places. Otherwise HideEvents is ignored.
+	Whole      bool
+	HideEvents bool
 }
 
 // Edit is what changes about a dashboard. What is nil stays.
@@ -513,6 +517,52 @@ func lockVersion(ctx context.Context, tx pgx.Tx, id string, expected int) error 
 type PlacedCard struct {
 	ID string
 	CardDraft
+	// Click is what a click does, or nil for what every card does to begin with. It is only for a draft that is Whole.
+	Click *Click
+}
+
+// Click and ClickValue are what a click on a part of a card does.
+type (
+	Click      = click
+	ClickValue = clickValue
+)
+
+// Clean gives a draft the form in which it is saved, and says what is wrong with it as far as that can be known without the
+// questions.
+func (d *Draft) Clean(cards []PlacedCard) error {
+	filters, tabs := slices.Clone(d.Filters), make([]tab, len(d.Tabs))
+	for i, name := range d.Tabs {
+		tabs[i].Name = strings.TrimSpace(name)
+	}
+	in := input{Name: d.Name, Description: d.Description, RefreshSeconds: d.RefreshSeconds, Filters: &filters, Tabs: &tabs, Tags: &d.Tags, tabs: tabs}
+	for i, c := range cards {
+		if c.Size.Place == nil {
+			return invalidCard("Each card needs a place.")
+		}
+		if _, err := in.knownTab(c.Tab); err != nil {
+			return err
+		}
+		if c.Text != nil && len(c.Parameters) > 0 {
+			return invalidCard("Only a question can have filters.")
+		}
+		for _, name := range c.Parameters {
+			if !slices.ContainsFunc(filters, func(f filter) bool { return f.Name == name }) {
+				return invalidCard(fmt.Sprintf("Card %d names the filter %.63q, which this dashboard does not have.", i+1, name))
+			}
+		}
+		in.Cards = append(in.Cards, cardInput{ID: nil, Kind: textCard, Title: &cards[i].Title, Body: new(string), Format: c.Format, place: *c.Size.Place})
+		if c.Text != nil {
+			in.Cards[i].Body = c.Text
+		}
+	}
+	if err := in.validate(); err != nil {
+		return err
+	}
+	d.Name, d.Tags = in.Name, *in.Tags
+	for i, t := range tabs {
+		d.Tabs[i] = t.Name
+	}
+	return nil
 }
 
 // Saved is what Put made.
@@ -524,8 +574,8 @@ type Saved struct {
 }
 
 // Put saves a complete dashboard within a larger change, for the person of the request. id is empty for a new one. The one
-// with an id must still have this version, and keeps its folder, its owner, its tags and whether it
-// hides events. A tab that has the name of an earlier
+// with an id must still have this version, and keeps its folder and its owner. Unless the draft is Whole, it also keeps its
+// tags, whether it hides events, and what clicks do. A tab that has the name of an earlier
 // one stays the same, and so does a filter, see keepIdentity: known has those that are certain, by their names in the draft.
 // Every card needs a place.
 func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, version int, d Draft, cards []PlacedCard, known map[string]string) (saved Saved, err error) {
@@ -542,6 +592,12 @@ func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, version int, d 
 		}
 		if c.QuestionID != nil {
 			next.Kind, next.QuestionID, next.Mappings = questionCard, c.QuestionID, mappingsOf(c.Parameters)
+			if d.Whole {
+				next.Click = &click{Kind: clickSteps}
+			}
+			if d.Whole && c.Click != nil {
+				next.Click = c.Click
+			}
 		}
 		if c.ID != "" {
 			next.ID, next.QuestionID = &c.ID, nil // A card keeps its question.
@@ -552,18 +608,26 @@ func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, version int, d 
 		next.place = *c.Size.Place
 		in.Cards = append(in.Cards, next)
 	}
-	for _, page := range in.pages() {
-		compact(page, func(*place) bool { return false })
+	if d.Whole {
+		in.HideEvents = d.HideEvents
+	} else {
+		for _, page := range in.pages() {
+			compact(page, func(*place) bool { return false })
+		}
 	}
 	write := insert
 	if id != "" {
-		in.Tags = nil
 		if err := lockVersion(ctx, tx, id, version); err != nil {
 			return Saved{}, err
 		}
+	}
+	if id != "" && !d.Whole {
+		in.Tags = nil
 		if err := tx.QueryRow(ctx, "SELECT hide_events FROM plotgres.dashboards WHERE id = $1", id).Scan(&in.HideEvents); err != nil {
 			return Saved{}, fmt.Errorf("find the settings of a dashboard: %w", err)
 		}
+	}
+	if id != "" {
 		before, err := findFilters(ctx, tx, id)
 		if err != nil {
 			return Saved{}, err

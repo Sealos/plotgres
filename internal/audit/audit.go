@@ -154,6 +154,8 @@ const (
 
 	// LibraryImported is for what came from another product. Its connections have events of their own.
 	LibraryImported Action = "library_imported"
+	// FilesApplied is for what came from files. Connections, groups and people have events of their own.
+	FilesApplied Action = "files_applied"
 
 	// These are about a list that somebody pasted. Nothing of its values is here.
 	ListCreated  Action = "list_created"
@@ -186,7 +188,7 @@ var kinds = map[string][]Action{
 	"export":   {ResultExported},
 	"deletion": {ConnectionDeleted, QuestionArchived, DashboardArchived, QuestionDeleted, DashboardDeleted, ScheduleDeleted, AlertDeleted, ReportDeleted, FolderDeleted, ListDeleted},
 	"list":     {ListCreated, ListReplaced, ListShared, ListDeleted},
-	"library":  {QuestionArchived, QuestionRestored, DashboardArchived, DashboardRestored, LibraryShared, LibraryMadePrivate, LibraryTransferred, LibraryImported, FolderDeleted, TagRenamed},
+	"library":  {QuestionArchived, QuestionRestored, DashboardArchived, DashboardRestored, LibraryShared, LibraryMadePrivate, LibraryTransferred, LibraryImported, FilesApplied, FolderDeleted, TagRenamed},
 }
 
 // Named is something at the time of the event.

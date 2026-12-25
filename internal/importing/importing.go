@@ -85,7 +85,7 @@ type sourceBody struct {
 }
 
 func (s *Service) listSources(w http.ResponseWriter, r *http.Request) {
-	rows, _ := s.db.Query(r.Context(), "SELECT id::text, product, address, last_imported_at FROM plotgres.import_sources ORDER BY last_imported_at DESC, id")
+	rows, _ := s.db.Query(r.Context(), "SELECT id::text, product, address, last_imported_at FROM plotgres.import_sources WHERE product IN ('metabase', 'redash') ORDER BY last_imported_at DESC, id")
 	sources, err := pgx.CollectRows(rows, pgx.RowToStructByPos[sourceBody])
 	if err != nil {
 		server.WriteFailure(w, r, s.logger, fmt.Errorf("list the sources of imports: %w", err))

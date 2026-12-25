@@ -681,44 +681,9 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 		if err := s.validate(ctx, &in); err != nil {
 			return updated, err
 		}
-		err = s.asAdministrator(r, func(tx pgx.Tx) error {
-			c, err := find(ctx, tx, id, "FOR UPDATE")
-			if err != nil {
-				return err
-			}
-			if err := readIdentityKey(ctx, tx, &c); err != nil {
-				return err
-			}
-			if err := in.reusable(c); err != nil {
-				return err
-			}
-			if c.place() != in.place() && !s.tests.allowSaving(server.CurrentUser(ctx).ID, in.place()) {
-				return errTooManyTests
-			}
-			in.complete(c.settings)
-			before := c
-			c.Name, c.settings = in.Name, in.settings
-			if err := s.setSecrets(&c, in); err != nil {
-				return err
-			}
-			if err := s.saveIdentityKey(ctx, tx, c, &in); err != nil {
-				return err
-			}
-			err = s.write(ctx, tx, c, &updated, "UPDATE plotgres.connections SET (updated_at, "+writtenColumns+") = (now(), "+placeholders+") WHERE id = $1")
-			if err != nil {
-				return fmt.Errorf("update connection: %w", err)
-			}
-			if err := in.checkSigning(updated.identityKeyID); err != nil {
-				return err
-			}
-			if err := s.forgetResults(ctx, tx, before, updated); err != nil {
-				return err
-			}
-			changes := append(changesOf(before, updated, in), identityChanges(before, updated)...)
-			if len(changes) == 0 {
-				return nil
-			}
-			return recordEvent(ctx, tx, audit.ConnectionChanged, updated, changes...)
+		err = s.asAdministrator(r, func(tx pgx.Tx) (err error) {
+			updated, _, err = s.replace(ctx, tx, id, in)
+			return err
 		})
 		return updated, err
 	}()
@@ -729,6 +694,48 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 	s.queries.CloseConnection(updated.ID)
 	s.info(r, "connection updated", slog.String("connection_id", updated.ID))
 	server.WriteJSON(w, http.StatusOK, describe(server.CurrentUser(ctx), updated, access.SQL))
+}
+
+// replace writes a valid input over a connection, and returns what changed, for an administrator who was checked. The caller
+// closes its queries once the transaction is done.
+func (s *Service) replace(ctx context.Context, tx pgx.Tx, id string, in input) (updated record, changes []audit.Change, err error) {
+	c, err := find(ctx, tx, id, "FOR UPDATE")
+	if err != nil {
+		return updated, nil, err
+	}
+	if err := readIdentityKey(ctx, tx, &c); err != nil {
+		return updated, nil, err
+	}
+	if err := in.reusable(c); err != nil {
+		return updated, nil, err
+	}
+	if c.place() != in.place() && !s.tests.allowSaving(server.CurrentUser(ctx).ID, in.place()) {
+		return updated, nil, errTooManyTests
+	}
+	in.complete(c.settings)
+	before := c
+	c.Name, c.settings = in.Name, in.settings
+	if err := s.setSecrets(&c, in); err != nil {
+		return updated, nil, err
+	}
+	if err := s.saveIdentityKey(ctx, tx, c, &in); err != nil {
+		return updated, nil, err
+	}
+	err = s.write(ctx, tx, c, &updated, "UPDATE plotgres.connections SET (updated_at, "+writtenColumns+") = (now(), "+placeholders+") WHERE id = $1")
+	if err != nil {
+		return updated, nil, fmt.Errorf("update connection: %w", err)
+	}
+	if err := in.checkSigning(updated.identityKeyID); err != nil {
+		return updated, nil, err
+	}
+	if err := s.forgetResults(ctx, tx, before, updated); err != nil {
+		return updated, nil, err
+	}
+	changes = append(changesOf(before, updated, in), identityChanges(before, updated)...)
+	if len(changes) == 0 {
+		return updated, nil, nil
+	}
+	return updated, changes, recordEvent(ctx, tx, audit.ConnectionChanged, updated, changes...)
 }
 
 // forgetResults deletes what is stored if the connection can lead to other data now, or if

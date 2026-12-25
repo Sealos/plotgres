@@ -1,0 +1,400 @@
+package files
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/auth"
+	"github.com/Sealos/plotgres/internal/config"
+	"github.com/Sealos/plotgres/internal/connections"
+	"github.com/Sealos/plotgres/internal/groups"
+	"github.com/Sealos/plotgres/internal/server"
+)
+
+// preparedConnection is a connection that was checked before the transaction.
+type preparedConnection struct {
+	*connections.Prepared
+	err error
+	// missing are the places without a secret.
+	missing []string
+}
+
+// prepare checks the connections of the files, and reads their secrets.
+func (s *Service) prepare(ctx context.Context, files *set) (map[string]preparedConnection, error) {
+	all := map[string]preparedConnection{}
+	for _, w := range files.of(Connection) {
+		f := w.content.(*connectionFile) //nolint:forcetypeassert // The kind says it.
+		var p preparedConnection
+		found := map[string]*config.Secret{}
+		places := f.secretsOf()
+		for _, name := range sortedKeys(places) {
+			if *places[name] == nil {
+				continue
+			}
+			value, err := s.secrets.read(**places[name])
+			if err != nil {
+				p.missing = append(p.missing, (*places[name]).String())
+				continue
+			}
+			found[name] = &value
+		}
+		p.Prepared, p.err = s.connections.Prepare(ctx, f.Name, f.Settings, connections.Secrets{
+			Password: found["password"], ClientKey: found["client_key"], SSHKey: found["ssh_key"], SSHKeyPassphrase: found["ssh_key_passphrase"], IdentityKey: found["identity_key"],
+		})
+		if known := new(server.APIError); p.err != nil && !errors.As(p.err, &known) {
+			return nil, p.err
+		}
+		if p.err == nil {
+			f.Name, f.Settings = p.Name(), p.Settings()
+		}
+		all[f.ID] = p
+	}
+	return all, nil
+}
+
+func (a *applying) applyAdministration(ctx context.Context) error {
+	people, err := a.applyPeople(ctx)
+	if err != nil {
+		return err
+	}
+	teams, err := groups.All(ctx, a.tx)
+	if err != nil {
+		return err
+	}
+	if err := a.applyGroups(ctx, people, teams); err != nil {
+		return err
+	}
+	return a.applyConnections(ctx, people, teams)
+}
+
+func (a *applying) applyPeople(ctx context.Context) (map[string]auth.Account, error) {
+	people, err := auth.People(ctx, a.tx)
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range a.files.of(User) {
+		f := w.content.(*userFile) //nolint:forcetypeassert // The kind says it.
+		now, exists := people[f.Email]
+		c, err := a.begin(w, func(id string) (bool, error) { return exists && now.ID == id, nil }, func() (string, error) { return now.ID, nil })
+		if err != nil {
+			return nil, err
+		}
+		if c.Action != create {
+			c.Notes = slices.DeleteFunc(c.Notes, func(string) bool { return c.Problem == "" && a.others[User][now.ID] == "" }) // The email says who it is.
+			c.Fields = differing(&userFile{User, now.Email, now.Name, now.Role}, f)
+		}
+		switch {
+		case !exists && f.Role == server.RoleAdministrator:
+			f.Role = server.RoleEditor
+			c.note("Files make no administrators, so this person becomes an editor. Give them the role in Plotgres.")
+		case !exists:
+		case !now.Active:
+			c.Action, c.Fields = stays, []string{}
+			c.note("The account is deactivated, and stays so.")
+		case len(c.Fields) > 0 && (now.Role == server.RoleAdministrator || f.Role == server.RoleAdministrator):
+			c.Action, c.Fields = stays, []string{}
+			c.note("Files neither make nor change administrators. Change this person in Plotgres.")
+		case slices.Contains(c.Fields, "role") && now.FromGroup:
+			c.Action, c.Fields = stays, []string{}
+			c.note("A group at a provider decides about the role of this person.")
+		case len(c.Fields) > 0:
+			c.Action = update
+		}
+		if c.Action == update && slices.Contains(c.Fields, "role") {
+			c.note("The role becomes %s instead of %s.", f.Role, now.Role)
+		}
+		err = a.try(ctx, c, func() error {
+			id := now.ID
+			switch c.Action {
+			case create:
+				added, err := a.service.auth.AddPerson(ctx, a.tx, auth.Account{Email: f.Email, Name: f.Name, Role: f.Role})
+				if err != nil {
+					return err
+				}
+				id = added
+				c.note("The account has no password. Make a password link for the person in Plotgres, unless they sign in with a provider.")
+				people[f.Email] = auth.Account{ID: id, Email: f.Email, Name: f.Name, Role: f.Role, Active: true}
+			case update:
+				if err := a.service.auth.ChangePerson(ctx, a.tx, id, f.Name, f.Role); err != nil {
+					return err
+				}
+			case unchanged, stays, gone, toArchive:
+			}
+			return a.remember(ctx, w, id, nil)
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return people, nil
+}
+
+// person returns somebody who has an account that works.
+func person(people map[string]auth.Account, email string) (string, error) {
+	p, ok := people[email]
+	if !ok {
+		return "", wrongf("nobody here has the email %.200s. Add a file for them, or make the account in Plotgres", email)
+	}
+	return p.ID, nil
+}
+
+func (a *applying) applyGroups(ctx context.Context, people map[string]auth.Account, teams []groups.Whole) error {
+	here := map[string]groups.Whole{}
+	for _, g := range teams {
+		here[g.ID] = g
+	}
+	for _, w := range a.files.of(Group) {
+		f := w.content.(*groupFile) //nolint:forcetypeassert // The kind says it.
+		c, err := a.begin(w, func(id string) (bool, error) { _, ok := here[id]; return ok, nil }, func() (string, error) {
+			for _, g := range teams {
+				if strings.EqualFold(g.Name, f.Name) {
+					return g.ID, nil
+				}
+			}
+			return "", nil
+		})
+		if err != nil {
+			return err
+		}
+		now := here[c.local]
+		if c.local != "" {
+			current := a.groupOf(now)
+			if f.Members == nil {
+				current.Members = nil
+			}
+			if c.Fields = differing(current, f); len(c.Fields) > 0 {
+				c.Action = update
+			}
+		}
+		err = a.try(ctx, c, func() error {
+			id, err := groups.Put(ctx, a.tx, c.local, f.Name)
+			if err != nil {
+				return err
+			}
+			if f.Members != nil {
+				added, removed := []string{}, []string{}
+				for _, email := range *f.Members {
+					userID, err := person(people, email)
+					if err != nil {
+						return err
+					}
+					if !slices.Contains(now.Members, email) && !slices.Contains(now.Inactive, email) {
+						added = append(added, userID)
+						c.note("%s joins the group.", email)
+					}
+				}
+				for _, email := range now.Members {
+					if !slices.Contains(*f.Members, email) {
+						removed = append(removed, people[email].ID)
+						c.note("%s leaves the group, and loses what it gives.", email)
+					}
+				}
+				if err := groups.ChangeMembers(ctx, a.tx, id, added, removed); err != nil {
+					return err
+				}
+			}
+			return a.remember(ctx, w, id, nil)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a *applying) applyConnections(ctx context.Context, people map[string]auth.Account, teams []groups.Whole) error {
+	all, err := connections.All(ctx, a.tx)
+	if err != nil {
+		return err
+	}
+	places, err := readPlaces(ctx, a.tx)
+	if err != nil {
+		return err
+	}
+	here := map[string]connections.Whole{}
+	for _, one := range all {
+		here[one.ID] = one
+	}
+	for _, w := range a.files.of(Connection) {
+		f := w.content.(*connectionFile) //nolint:forcetypeassert // The kind says it.
+		prepared := a.prepared[f.ID]
+		c, err := a.begin(w, func(id string) (bool, error) { _, ok := here[id]; return ok, nil }, func() (string, error) {
+			for _, one := range all {
+				is, wants := one.Settings, f.Settings
+				// The same place, as in the import from other products.
+				if one.Name == f.Name && is.Host == wants.Host && is.Port == wants.Port && is.Database == wants.Database && is.Username == wants.Username && is.SSHHost == wants.SSHHost {
+					return one.ID, nil
+				}
+			}
+			return "", nil
+		})
+		if err != nil {
+			return err
+		}
+		now := here[c.local]
+		if c.local != "" {
+			current := a.connectionOf(now, places[c.local], teams)
+			for name, place := range f.secretsOf() {
+				if *place == nil {
+					*current.secretsOf()[name] = nil // It stays as it is.
+				}
+			}
+			if f.Groups == nil {
+				current.Groups = nil
+			}
+			if f.People == nil {
+				current.People = nil
+			}
+			c.Fields = differing(current, f)
+		}
+		err = a.try(ctx, c, func() error {
+			if prepared.err != nil {
+				return prepared.err
+			}
+			if len(prepared.missing) > 0 && c.local == "" {
+				return wrongf("the server has no secret in %s. Set it there, and restart Plotgres if it is a variable", strings.Join(prepared.missing, " and "))
+			}
+			for _, place := range prepared.missing {
+				c.note("The server has no secret in %s. The stored one stays.", place)
+			}
+			id, changed, err := a.service.connections.Put(ctx, a.tx, c.local, prepared.Prepared)
+			if err != nil {
+				return err
+			}
+			for _, name := range changed {
+				if !slices.Contains(c.Fields, name) && f.secretsOf()[name] != nil {
+					c.Fields = append(c.Fields, name)
+					c.note("The secret %s is another one than the stored one.", name)
+				}
+			}
+			if err := a.rememberSecrets(ctx, id, f); err != nil {
+				return err
+			}
+			if err := a.giveAccess(ctx, c, id, f, now, people, teams); err != nil {
+				return err
+			}
+			if c.Action != create && len(c.Fields) > 0 {
+				c.Action = update
+				a.changedConnections = append(a.changedConnections, id)
+			}
+			return a.remember(ctx, w, id, nil)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a *applying) rememberSecrets(ctx context.Context, id string, f *connectionFile) error {
+	places := f.secretsOf()
+	for _, name := range sortedKeys(places) {
+		place := *places[name]
+		if place == nil {
+			continue
+		}
+		where, value := "env", place.Env
+		if place.File != "" {
+			where, value = "file", place.File
+		}
+		_, err := a.tx.Exec(ctx, `INSERT INTO plotgres.connection_secret_places (connection_id, secret, place, name) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (connection_id, secret) DO UPDATE SET place = excluded.place, name = excluded.name`, id, name, where, value)
+		if err != nil {
+			return fmt.Errorf("remember the place of a secret: %w", err)
+		}
+	}
+	return nil
+}
+
+// giveAccess makes the levels of groups and people those of the file, and names each one that changes.
+func (a *applying) giveAccess(ctx context.Context, c *change, id string, f *connectionFile, now connections.Whole, people map[string]auth.Account, teams []groups.Whole) error {
+	if f.Groups != nil {
+		before, names := map[string]access.Level{}, map[string]string{}
+		for _, g := range teams {
+			names[g.ID] = g.Name
+			if level, ok := g.Access[id]; ok {
+				before[g.ID] = level
+			}
+		}
+		wants := map[string]access.Level{}
+		for _, ref := range sortedKeys(*f.Groups) {
+			groupID, err := a.group(ref, names)
+			if err != nil {
+				return err
+			}
+			wants[groupID] = (*f.Groups)[ref]
+			if names[groupID] == "" {
+				names[groupID] = a.files.items[Group][ref].title() // It is a new one.
+			}
+		}
+		if err := eachDifference(before, wants, func(groupID string, level *access.Level) error {
+			c.note("The group %s %s.", names[groupID], says(before, groupID, level))
+			return groups.Give(ctx, a.tx, groupID, id, level)
+		}); err != nil {
+			return err
+		}
+	}
+	if f.People == nil {
+		return nil
+	}
+	return eachDifference(now.Grants, *f.People, func(email string, level *access.Level) error {
+		userID, err := person(people, email)
+		if err != nil {
+			return err
+		}
+		c.note("%s %s.", email, says(now.Grants, email, level))
+		return connections.Grant(ctx, a.tx, id, userID, level)
+	})
+}
+
+func says(before map[string]access.Level, who string, level *access.Level) string {
+	old, had := before[who]
+	switch {
+	case level == nil:
+		return fmt.Sprintf("loses the access level %s", old)
+	case had:
+		return fmt.Sprintf("gets the access level %s instead of %s", *level, old)
+	}
+	return fmt.Sprintf("gets the access level %s", *level)
+}
+
+// eachDifference calls change for each level that is another one or gone, in an order that is always the same.
+func eachDifference(before, after map[string]access.Level, change func(who string, level *access.Level) error) error {
+	who := append(sortedKeys(before), sortedKeys(after)...)
+	slices.Sort(who)
+	for _, one := range slices.Compact(who) {
+		old, had := before[one]
+		level, has := after[one]
+		var err error
+		switch {
+		case !has:
+			err = change(one, nil)
+		case !had || old != level:
+			err = change(one, &level)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a *applying) group(ref string, names map[string]string) (string, error) {
+	if w := a.files.items[Group][ref]; w != nil {
+		if id, ok := a.here[Group][ref]; ok && a.changes[w].Problem == "" {
+			return id, nil
+		}
+		return "", wrongf("it needs the group %s, which could not be saved", ref)
+	}
+	if k := a.known[Group][ref]; k.id != nil {
+		return *k.id, nil
+	}
+	if id, err := access.ParseID(ref); err == nil && names[id] != "" {
+		return id, nil
+	}
+	return "", wrongf("there is no group %s in the files or here", ref)
+}

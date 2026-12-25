@@ -26,13 +26,29 @@ const (
 	// ScopeSchedule is for schedules of questions and one's own alerts. They go on when the token has ended, which
 	// nothing else does that a token makes.
 	ScopeSchedule Scope = "schedule:write"
+
+	// ScopeWriteFiles is for applying files with questions, dashboards, folders and events. Unlike ScopeWriteLibrary, it
+	// also changes what people outside see. ADR 55 has the reasons.
+	ScopeWriteFiles Scope = "files:write"
+	// ScopeReadAdministration and ScopeWriteAdministration are for files with connections, groups and users. Only
+	// administrators can make a token with one. See access.RequireAdministratorFor.
+	ScopeReadAdministration  Scope = "admin:read"
+	ScopeWriteAdministration Scope = "admin:write"
 )
 
-// Scopes are all of them.
+// Scopes are those of the public API and the MCP server.
 var Scopes = []Scope{ScopeReadLibrary, ScopeWriteLibrary, ScopeReadSchema, ScopeRunSQL, ScopeSchedule}
 
+// FileScopes are only for the commands that export and apply files. Neither a service token nor an application gets one.
+var FileScopes = []Scope{ScopeWriteFiles, ScopeReadAdministration, ScopeWriteAdministration}
+
 // Valid reports whether s is one of the scopes.
-func (s Scope) Valid() bool { return slices.Contains(Scopes, s) }
+func (s Scope) Valid() bool { return slices.Contains(Scopes, s) || slices.Contains(FileScopes, s) }
+
+// Administers reports whether only an administrator can give a token this scope.
+func (s Scope) Administers() bool {
+	return s == ScopeReadAdministration || s == ScopeWriteAdministration
+}
 
 // Token is an access token for the public API.
 type Token struct {
