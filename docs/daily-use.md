@@ -448,7 +448,7 @@ Editors and administrators write them under **Events**, with a name, a day and, 
 
 **The folder decides two things:**
 
-- **Who sees the event.** Everybody sees what is in a folder of the team. An event in your personal folder is only for you, and administrators can open it.
+- **Who sees the event.** Everybody sees what is in a folder of the team. An event in your personal folder is only in your list and on your charts.
 - **Which charts show it:** those of questions and dashboards in the same folder, or in one inside. An event in the first folder is on every chart, and a personal one on every chart that you look at.
 
 **Events can come from a question**, for example one about a table of releases. Press **From a question**, and choose the column with the time and the one with the name:
@@ -459,7 +459,7 @@ SELECT released_at, 'Version ' || version AS name FROM releases ORDER BY release
 
 - The question runs with the access of whoever looks at a chart. Whoever may not see it does not learn that there are such events.
 - It runs once for a dashboard, however many charts it has. Its parameters have their defaults.
-- The first 500 rows are used, so begin with the newest. A note says if there are more, or if rows have no name or no date.
+- The first 500 rows are used, or fewer if the rows are very long, so begin with the newest. A note says if there are more, or if rows have no name or no date.
 
 **Where the line stands:** in a chart by month, an event is at the month that it was in, because the point or the bar stands for all of it. In a chart with single times, it is at its time, as the clocks in the time zone of the connection show it.
 

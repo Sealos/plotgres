@@ -73,10 +73,10 @@ test.describe("as an editor", () => {
     await names.nth(0).focus();
     await page.keyboard.press("ArrowRight");
     await expect(names.nth(1)).toBeFocused();
-    await expect(card(page, "Orders").getByRole("tooltip").filter({ hasText: launch, visible: true })).toContainText("With a new checkout");
+    await expect(card(page, "Orders").getByRole("tooltip", { includeHidden: true }).filter({ hasText: launch, visible: true })).toContainText("With a new checkout");
     await screenshot(page, "events-dashboard");
     await page.keyboard.press("Escape");
-    await expect(card(page, "Orders").getByRole("tooltip").filter({ hasText: launch, visible: true })).toHaveCount(0);
+    await expect(card(page, "Orders").getByRole("tooltip", { includeHidden: true }).filter({ hasText: launch, visible: true })).toHaveCount(0);
 
     await page.goto(`/dashboards/${dashboard.id}/edit`);
     await page.getByRole("button", { name: "Name and refresh" }).click();

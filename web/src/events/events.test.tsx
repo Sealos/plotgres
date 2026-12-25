@@ -178,6 +178,8 @@ it("reads a time where the reader is", () => {
   const at = new Date(2026, 2, 12, 9, 5).toISOString();
   expect(toFields({ at })).toEqual({ day: "2026-03-12", time: "09:05" });
   expect(fromFields("2026-03-12", "09:05")).toEqual({ at });
+  // The form has no seconds, and the event keeps them.
+  expect(fromFields("2026-03-12", "09:05", { at: at.replace(":00.000Z", ":30.000Z") })).toEqual({ at: at.replace(":00.000Z", ":30.000Z") });
   expect(toFields({ day: "2026-03-12" })).toEqual({ day: "2026-03-12", time: "" });
   expect(fromFields("2026-03-12", "")).toEqual({ day: "2026-03-12" });
 });

@@ -15,7 +15,7 @@ export function useEventsForVisitors({ folder_id: folderId, hide_events: hidden 
   // What is private, or comes from a question, never gets to visitors.
   const all = (list.data?.events ?? []).filter((event) => event.folder_id !== personalFolder);
   const events = all.slice(0, mostOutside);
-  return { events, isCut: all.length > events.length, hasQuestions: (list.data?.questions.length ?? 0) > 0, reload: list.reload };
+  return { /** Whether it is known which ones there are. */ isKnown: list.data !== undefined, events, isCut: all.length > events.length, hasQuestions: (list.data?.questions.length ?? 0) > 0, reload: list.reload };
 }
 
 /** Asks whether visitors see events, and names exactly those. The form sends the identifiers of those, so that nobody shows what they could not read. */

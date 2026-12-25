@@ -52,11 +52,20 @@ export function useChartEvents(folderId: string, { hidden = false, loaded, repea
   useEffect(() => { mayRepeat.current = repeats; });
   const isOn = isWanted && !hidden;
 
+  const running = useRef<AbortController>(undefined);
+  // Before the one below, which starts anew then.
+  useEffect(() => () => {
+    running.current?.abort();
+    running.current = undefined;
+  }, [api, folderId, isOn]);
   useEffect(() => {
-    if (!isOn) {
+    // Questions can take longer than a dashboard waits until it refreshes, and would never end if each time began anew.
+    if (!isOn || (running.current !== undefined && mayRepeat.current?.() === true)) {
       return;
     }
+    running.current?.abort();
     const controller = new AbortController();
+    running.current = controller;
     const { signal } = controller;
     const kept = mayRepeat.current?.() === true && known.current !== undefined && performance.now() - known.current.at < stays ? known.current : undefined;
     const load = async () => {
@@ -81,7 +90,11 @@ export function useChartEvents(folderId: string, { hidden = false, loaded, repea
       show();
       for (const question of list.questions) {
         const answer = kept?.answers.get(question.id) ?? await ask(api, question, signal);
+        if (signal.aborted) {
+          return;
+        }
         answers.set(question.id, answer);
+        show();
       }
       known.current = { at: kept?.at ?? performance.now(), answers };
       show();
@@ -90,8 +103,11 @@ export function useChartEvents(folderId: string, { hidden = false, loaded, repea
       if (!isAborted(error, signal)) {
         throw error;
       }
+    }).finally(() => {
+      if (running.current === controller) {
+        running.current = undefined;
+      }
     });
-    return () => { controller.abort(); };
   }, [api, folderId, isOn, loaded]);
 
   const context = useMemo<ChartEvents | undefined>(() => (hidden ? undefined : { events: found.events, ask: askForEvents }), [hidden, found, askForEvents]);

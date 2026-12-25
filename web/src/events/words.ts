@@ -23,9 +23,14 @@ export function toFields({ day, at }: Pick<ChartEvent, "day" | "at">): { day: st
   };
 }
 
-/** What the server gets, from the fields of the form. */
-export const fromFields = (day: string, time: string): { day: string } | { at: string } =>
-  (time === "" ? { day } : { at: new Date(`${day}T${time}`).toISOString() });
+/** What the server gets, from the fields of the form. A moment whose fields did not change stays exactly as it is. */
+export function fromFields(day: string, time: string, before: Pick<ChartEvent, "day" | "at"> = {}): { day: string } | { at: string } {
+  if (time === "") {
+    return { day };
+  }
+  const known = toFields(before);
+  return { at: before.at !== undefined && known.day === day && known.time === time ? before.at : new Date(`${day}T${time}`).toISOString() };
+}
 
 /** Names the events that visitors see, for the list of what is shared. */
 export const describeEvents = (events: readonly ChartEvent[] = []) =>

@@ -35,7 +35,7 @@ function EventForm({ event, onClose, onSaved }: { event: WrittenEvent | undefine
       const folder = textOf(values, "folder");
       await api.request(event === undefined ? eventsPath : `${eventsPath}/${event.id}`, {
         method: event === undefined ? "POST" : "PUT",
-        body: { name, description: textOf(values, "description").trim(), ...fromFields(textOf(values, "day"), textOf(values, "time")), folder_id: folder },
+        body: { name, description: textOf(values, "description").trim(), ...fromFields(textOf(values, "day"), textOf(values, "time"), event), folder_id: folder },
       });
       if (event === undefined) {
         noteFolder(user.id, folder);

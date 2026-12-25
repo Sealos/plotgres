@@ -268,11 +268,14 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// checkOwn refuses one more row of a table if the user has too many. Recheck has locked the user, so two requests of
-// theirs come one after the other.
+// checkOwn refuses one more row of a table if the user has too many. Their requests come one after the other from then on.
 func checkOwn(ctx context.Context, tx pgx.Tx, table string, most int, tooMany error) error {
+	user := server.CurrentUser(ctx).ID
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('plotgres events of ' || $1::text, 0))", user); err != nil {
+		return fmt.Errorf("wait for other events: %w", err)
+	}
 	var count int
-	if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+table+" WHERE owner_id = $1", server.CurrentUser(ctx).ID).Scan(&count); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+table+" WHERE owner_id = $1", user).Scan(&count); err != nil {
 		return fmt.Errorf("count events: %w", err)
 	}
 	if count >= most {
@@ -294,11 +297,26 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 		_, err = tx.Exec(ctx, `
 			UPDATE plotgres.chart_events SET folder_id = $2, name = $3, description = $4, happened_on = $5::text::date, happened_at = $6, updated_at = now() WHERE id = $1`,
 			before.ID, folder, in.Name, in.Description, in.Day, in.At)
+		if err == nil && before.FolderID != folderID(folder) {
+			// Otherwise it would come back to visitors with its folder, and nobody would have read what it says by then.
+			err = leaveOutside(ctx, tx, before.ID)
+		}
 		if err == nil && before.Outside {
-			err = record(ctx, tx, in.Name, before.ID)
+			name := in.Name
+			if folder == nil {
+				name = before.Name // The new one is private.
+			}
+			err = record(ctx, tx, name, before.ID)
 		}
 		return before.ID, err
 	})
+}
+
+func folderID(folder *string) string {
+	if folder == nil {
+		return library.Personal
+	}
+	return *folder
 }
 
 // movedTo returns the folder for something that has one already. As in the library, only the owner and administrators

@@ -54,6 +54,8 @@ type observed struct {
 	frame, link string
 	// home is a dashboard in the personal folder of the owner of a question, which has it too.
 	home string
+	// events makes a question one whose rows are events, for everybody who may see it.
+	events string
 }
 
 func (o observed) String() string {
@@ -209,6 +211,7 @@ func (c *comparison) build() {
 						o.id = c.question(c.connection, "SELECT 1 AS n", "name", o.name)
 						o.frame = insert("INSERT INTO plotgres.dashboards (name, created_by, owner_id) VALUES ('Frame', $1::uuid, $1::uuid) RETURNING id::text", stranger.id)
 						c.exec("INSERT INTO plotgres.cards (dashboard_id, kind, question_id, title, x, y, width, height) VALUES ($1, 'question', $2, '', 0, 0, 6, 4)", o.frame, o.id)
+						o.events = insert("INSERT INTO plotgres.event_questions (question_id, folder_id, owner_id, time_column, name_column) VALUES ($1, $2, $3, 'n', 'n') RETURNING id::text", o.id, library.Top, stranger.id)
 						c.exec("INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, kind, sql, status) VALUES (gen_random_uuid(), $1, $2, $3, 'sql', 'SELECT 1', 'interrupted')",
 							p.id, c.connection, o.id)
 					} else {
@@ -309,6 +312,8 @@ func (c *comparison) askOpen() {
 			c.say("a card about the archive", o, card["status"] == "question_archived", o.archived && o.mayKnow())
 			run := o.of.send("POST", "/api/dashboards/"+o.frame+"/cards/"+card["id"].(string)+"/run", object{})
 			c.say("running a card", o, c.found(o, run), o.seen())
+			// Its only column has no dates, which nobody learns who may not see it.
+			c.say("the events of a question", o, o.of.send("POST", "/api/event-questions/"+o.events+"/run", object{}).status != http.StatusNotFound, o.seen())
 			c.say("running a question", o, c.found(o, o.of.send("POST", path+"/run", object{})), o.seen())
 		}
 	}
@@ -334,6 +339,7 @@ func (c *comparison) askLists() {
 		}
 		lists := map[string]map[any]bool{"question": ids("/api/questions", "questions", byID), "dashboard": ids("/api/dashboards", "dashboards", byID)}
 		scheduled := map[string]map[any]bool{"question": ids("/api/alerts", "alerts", inside("question")), "dashboard": ids("/api/reports", "reports", inside("dashboard"))}
+		events := ids("/api/events", "questions", inside("question"))
 		history := ids("/api/executions", "executions", inside("question"))
 		var private, archive map[any]bool
 		if p.role != server.RoleViewer {
@@ -351,6 +357,7 @@ func (c *comparison) askLists() {
 			c.say("the list of what is scheduled about a "+o.kind, o, scheduled[o.kind][o.id], o.seen())
 			if o.kind == "question" {
 				c.say("the history", o, history[o.id], o.seen())
+				c.say("the list of questions with events", o, events[o.id], o.listed())
 				c.say("the search in the history", o, len(p.history("/api/executions?q="+o.name)) > 0, o.seen())
 			}
 			if archive != nil {

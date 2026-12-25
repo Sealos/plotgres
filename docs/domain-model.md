@@ -258,7 +258,7 @@ The effective access level of a user on a connection is the grant if there is on
 | Create, rename and delete dashboards; arrange, retitle and remove cards; edit text cards | editor |
 | See the folders | any user |
 | Create, rename, move and delete folders | editor |
-| See events, on charts and in the list | any user. A private one only its author, and an administrator who has its address. Those of a question need what the question needs |
+| See events, on charts and in the list | any user. A private one only its author. An administrator can change or delete it with its identifier. Those of a question need what the question needs |
 | Write, change and delete events, let them come from a question | editor who may see them. Only the author and administrators make one private |
 | Move something to another folder, which can share it, and change its tags | whoever may edit it |
 | Move something to the own personal folder, give it to another owner | its owner or an administrator, who may also edit it |

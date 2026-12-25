@@ -297,6 +297,8 @@ func TestVisitorsSeeOnlyChosenEvents(t *testing.T) {
 	see("after one went to a folder that is not drawn there", "Release")
 	change(launch, "Launch", library.Personal)
 	see("after it became private", "Release")
+	change(launch, "Unread", sales)
+	see("after it came back with another name", "Release")
 	change(release, "Release 2.0", library.Top)
 	see("after it got another name", "Release 2.0")
 	if got := a.admin.events("?kind=sharing"); got[0]["action"] != "public_event_changed" || got[0]["target"].(object)["name"] != "Release 2.0" {
@@ -375,5 +377,7 @@ func TestEmbedsShowOnlyChosenEvents(t *testing.T) {
 	}
 	see("after somebody chose one", "Release")
 	p.save(p.editor, object{"signed": []string{p.customer}}).want(http.StatusOK)
-	see("after it was saved without", "")
+	see("after it was saved without a word about events", "Release")
+	p.save(p.editor, with(body, "event_ids", []string{})).want(http.StatusOK)
+	see("after somebody chose none", "")
 }

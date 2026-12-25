@@ -158,7 +158,7 @@ test.describe("as an editor", () => {
     const make = async () => {
       await dialog.getByRole("button", { name: "Make public link" }).click();
       const address = await dialog.getByLabel("Public link", { exact: true }).inputValue();
-      await dialog.getByRole("button", { name: "Done" }).click();
+      await dialog.getByRole("button", { name: "Make another link" }).click();
       return address;
     };
     const plain = await make();

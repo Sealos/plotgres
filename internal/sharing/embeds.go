@@ -208,8 +208,8 @@ type embedInput struct {
 	// Signed and Open are identifiers of filters.
 	Signed []string `json:"signed"`
 	Open   []string `json:"open"`
-	// EventIDs are the events that visitors see. There are none if it is left out.
-	EventIDs []string `json:"event_ids"`
+	// EventIDs are the events that visitors see. They stay as they are if it is left out.
+	EventIDs *[]string `json:"event_ids"`
 }
 
 // putEmbed makes the embed of a dashboard, or changes it. From then on it runs with the access of whoever asked.
@@ -368,13 +368,15 @@ func writeEmbed(ctx context.Context, tx pgx.Tx, dashboard audit.Target, in embed
 	if err != nil {
 		return err
 	}
-	if err := events.Embeds.Choose(ctx, tx, id, dashboard.ID, in.EventIDs); err != nil {
-		return err
+	if in.EventIDs != nil {
+		if err := events.Embeds.Choose(ctx, tx, id, dashboard.ID, *in.EventIDs); err != nil {
+			return err
+		}
 	}
 	signed := strings.Join(names, ", ")
 	changes := []audit.Change{{Field: "embed", New: &id}, {Field: "signed_filters", New: &signed}}
-	if len(in.EventIDs) > 0 {
-		count := strconv.Itoa(len(in.EventIDs))
+	if in.EventIDs != nil {
+		count := strconv.Itoa(len(*in.EventIDs))
 		changes = append(changes, audit.Change{Field: "share_events", New: &count})
 	}
 	return audit.Record(ctx, tx, audit.Event{Action: audit.EmbedSaved, Actor: audit.CurrentUser(ctx), Target: &dashboard, Changes: changes})

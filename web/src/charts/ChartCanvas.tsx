@@ -86,7 +86,7 @@ function linesOf(created: EChartsType, placed: readonly PlacedEvent[], width: nu
     const left = (leftOf(Math.floor(each.at)) + leftOf(Math.ceil(each.at))) / 2;
     return Number.isFinite(left) ? [{ left, placed: each }] : [];
   });
-  return { groups: groupEvents(found, markSize), area: areaOf(created, found[0]?.left ?? width / 2, height) };
+  return { groups: groupEvents(found, markSize), area: areaOf(created, width / 2, height) };
 }
 
 /** The top and the bottom of the axes. The middle of the canvas is always between them. */

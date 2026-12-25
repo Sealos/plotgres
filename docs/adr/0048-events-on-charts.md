@@ -42,7 +42,7 @@ An event question names a question, its column with the time and its column with
 
 - An event that somebody writes later is not there. With "all events of the folder", every note in that folder would be public from then on, and its author would not know it.
 - The web app sends the identifiers of what was on the screen. The server takes only events that everybody sees and that are drawn on the dashboard, and refuses all others alike. So nobody can publish what is personal, not even their own.
-- An event that becomes personal, or goes to a folder that is not drawn there, disappears for visitors at once. One that gets another name has it there too: the form says before that people without an account see it, and the audit log has the change.
+- An event that becomes personal, or goes to a folder that is not drawn there, disappears for visitors at once, and does not come back by itself: by then it can say something that nobody read. One that gets another name has it there too: the form says before that people without an account see it, and the audit log has the change.
 - **Events from questions never go to visitors.** Nobody could read them before, because the rows change.
 - A visitor gets the name, the description and the time of an event, no identifier, no author and no folder. If there are none, nothing says so. A moment comes as the clock of the connection shows it, because visitors do not learn its time zone.
 

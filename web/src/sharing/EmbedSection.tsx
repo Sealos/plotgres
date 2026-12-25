@@ -216,7 +216,7 @@ function Choices({ dashboard, data: { filters, embed }, onSaved, onCancel }: {
     const chosen = (use: Use) => filters.map(({ id }) => id).filter((id) => textOf(values, `use-${id}`) === use);
     setPending(true);
     try {
-      const saved = await api.request<DashboardEmbedding>(dashboardEmbedPath(dashboard.id), { method: "PUT", body: { signed: chosen("signed"), open: chosen("open"), ...(values.has("showEvents") ? { event_ids: offered.events.map(({ id }) => id) } : {}) } });
+      const saved = await api.request<DashboardEmbedding>(dashboardEmbedPath(dashboard.id), { method: "PUT", body: { signed: chosen("signed"), open: chosen("open"), ...(offered.isKnown ? { event_ids: values.has("showEvents") ? offered.events.map(({ id }) => id) : [] } : {}) } });
       toast("success", "Saved. Other sites can show it with a token.");
       onSaved(saved);
     } catch (error) {
