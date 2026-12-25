@@ -15,7 +15,6 @@ import (
 	"net/url"
 	"os"
 	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -179,9 +178,6 @@ func readFiles(directory string) ([]files.File, error) {
 		if err != nil {
 			return err
 		}
-		if len(found) >= files.MaxFiles {
-			return fmt.Errorf("there are more than %d files", files.MaxFiles)
-		}
 		found = append(found, files.File{Path: name, Content: string(content)})
 		return nil
 	})
@@ -232,6 +228,9 @@ func exportFiles(ctx context.Context, args []string, getenv func(string) string,
 		return err
 	}
 	_, _ = fmt.Fprintf(output, "Exported %s into %s. %s changed.\n", counted(len(answer.Files), "file"), command.directory, counted(changed, "file"))
+	if len(answer.Files) > files.MaxFiles {
+		_, _ = fmt.Fprintf(output, "\nThese are more than the %d files that one run of apply takes.\n", files.MaxFiles)
+	}
 	if len(answer.LeftOut) > 0 {
 		_, _ = fmt.Fprintln(output, "\nNot in the files:")
 		for _, text := range answer.LeftOut {
@@ -249,42 +248,75 @@ func counted(n int, what string) string {
 	return fmt.Sprintf("%d %ss", n, what)
 }
 
-// writeFiles returns how many files are others than before.
+// writeFiles returns how many files are others than before. What a server says is not trusted: whoever can apply files decides
+// about names there. So a file never gets a name that something else than people reads, and only one that this command has read,
+// and that has the same item, is overwritten.
 func writeFiles(directory string, present []files.File, places map[string]string, exported []files.Exported) (changed int, err error) {
-	root, err := os.OpenRoot(directory) // The server decides about names, and cannot leave the directory.
+	root, err := os.OpenRoot(directory) // Nothing leaves the directory, also not through a link in it.
 	if err != nil {
 		return 0, fmt.Errorf("open the directory: %w", err)
 	}
 	defer func() { _ = root.Close() }()
+	for _, f := range exported { // Before anything is written.
+		if kind, id, _ := files.Identify(f.File); !files.ValidPath(f.Path) || kind != string(f.Kind) || id != f.ID {
+			return 0, fmt.Errorf("the server sends a file that this command does not write, with the path %.100q. Nothing was written", f.Path)
+		}
+	}
 	before := map[string]string{}
 	for _, f := range present {
 		before[f.Path] = f.Content
 	}
-	taken := map[string]bool{}
-	for _, at := range places {
-		taken[at] = true
-	}
 	for _, f := range exported {
 		at, known := places[string(f.Kind)+" "+f.ID]
-		if !known {
-			at = f.Path
-			for n := 2; taken[at] || before[at] != ""; n++ {
-				at = fmt.Sprintf("%s-%d.yaml", strings.TrimSuffix(f.Path, ".yaml"), n)
-			}
-			taken[at] = true
-		}
-		if before[at] == f.Content {
+		if known && before[at] == f.Content {
 			continue
 		}
-		if err := root.MkdirAll(filepath.Dir(at), 0o755); err != nil {
-			return changed, fmt.Errorf("make a directory: %w", err)
+		if known {
+			err = replaceFile(root, at, before[at], f.Content)
+		} else {
+			at, err = addFile(root, f.File)
 		}
-		if err := root.WriteFile(at, []byte(f.Content), 0o644); err != nil {
+		if err != nil {
 			return changed, fmt.Errorf("write a file: %w", err)
 		}
+		places[string(f.Kind)+" "+f.ID] = at // If the server sends it twice, the second one is no new file.
+		before[at] = f.Content
 		changed++
 	}
 	return changed, nil
+}
+
+// replaceFile writes over a file that still has what was read.
+func replaceFile(root *os.Root, name, before, content string) error {
+	now, err := root.ReadFile(name)
+	if err != nil {
+		return err
+	}
+	if string(now) != before {
+		return fmt.Errorf("%s changed meanwhile. Run the command again", name)
+	}
+	return root.WriteFile(name, []byte(content), 0o644)
+}
+
+// addFile writes a new file, and gives it another name if there is something with this one.
+func addFile(root *os.Root, f files.File) (string, error) {
+	if err := root.MkdirAll(path.Dir(f.Path), 0o755); err != nil {
+		return "", err
+	}
+	extension := path.Ext(f.Path)
+	name := f.Path
+	for n := 2; ; n++ {
+		file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if errors.Is(err, fs.ErrExist) {
+			name = fmt.Sprintf("%s-%d%s", strings.TrimSuffix(f.Path, extension), n, extension)
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		_, err = file.WriteString(f.Content)
+		return name, errors.Join(err, file.Close())
+	}
 }
 
 func applyFiles(ctx context.Context, args []string, getenv func(string) string, input io.Reader, output io.Writer) error {
@@ -299,6 +331,9 @@ func applyFiles(ctx context.Context, args []string, getenv func(string) string, 
 	found, err := readFiles(command.directory)
 	if err != nil {
 		return err
+	}
+	if len(found) > files.MaxFiles {
+		return fmt.Errorf("there are %d files, and one run can apply %d. Apply them in several directories, each with a source of its own", len(found), files.MaxFiles)
 	}
 	ask := func(plan string) (files.Report, error) {
 		var report files.Report

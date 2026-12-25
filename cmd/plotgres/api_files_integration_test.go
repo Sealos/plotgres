@@ -5,7 +5,9 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -572,9 +574,20 @@ func TestFilesForTheAdministration(t *testing.T) {
 	put(t, directory, "shop.yaml", shop("PLOTGRES_SECRET_NOT_THERE", "groups: {team: explore}\npeople: {"+ben.email+": view}\n"))
 	wantLines(t, files.mustFail("apply", directory, "-yes"), "The server has no secret in the variable PLOTGRES_SECRET_NOT_THERE.")
 	put(t, directory, "shop.yaml", shop("PLOTGRES_SECRET_SHOP_PASSWORD", "groups: {team: explore}\npeople: {"+ben.email+": view}\n"))
-	wantLines(t, files.must("apply", directory, "-yes"), `+ user "New"`, "Files make no administrators", "The account has no password", "new@example.com joins the group.", "The group Team gets the access level explore.", ben.email+" gets the access level view.")
+	wantLines(t, files.must("apply", directory, "-yes"), `+ user "New"`, "Files make no administrators", "The person cannot sign in with a password until an administrator invites them", "new@example.com joins the group.", "The group Team gets the access level explore.", ben.email+" gets the access level view.")
 	if role := scan[string](t, a.metadata, "SELECT role FROM plotgres.users WHERE email = 'new@example.com'"); role != "editor" {
 		t.Errorf("a file made a person with the role %s", role)
+	}
+	// They cannot let themselves in: see TestAccountsFromFilesWaitForAnInvitation. An administrator does it.
+	waits := func() string {
+		return scan[string](t, a.metadata, "SELECT string_agg(email, ' ') FROM plotgres.users WHERE needs_invitation")
+	}
+	if got := waits(); got != "new@example.com" {
+		t.Errorf("%s wait for an invitation", got)
+	}
+	a.admin.send("POST", "/api/users/"+scan[string](t, a.metadata, "SELECT id::text FROM plotgres.users WHERE email = 'new@example.com'")+"/password-link", object{"has_password": false}).want(http.StatusCreated)
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.users WHERE needs_invitation"); n != 0 {
+		t.Error("the invitation of an administrator does not count")
 	}
 	shopID := a.named("connections", "Shop")
 	if got := ana.send("GET", "/api/connections/"+shopID, nil).want(http.StatusOK).decode()["access"]; got != "explore" {
@@ -791,4 +804,141 @@ func TestFilesAndDeactivatedPeople(t *testing.T) {
 	if n := scan[int](t, a.metadata, "SELECT (SELECT count(*) FROM plotgres.connection_grants) + (SELECT count(*) FROM plotgres.people_group_members)"); n != 2 {
 		t.Errorf("%d of 2 are left", n)
 	}
+}
+
+// Which parts count must not depend on whether it is a dry run, or the real one always finds that something changed.
+func TestPartsThatATokenOnlyReads(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, tokensOn)
+	a.connection("default_access", "sql")
+	administration := t.TempDir()
+	put(t, administration, "plotgres.yaml", "kind: plotgres\nformat: 1\nsource: one\n")
+	put(t, administration, "team.yaml", "kind: group\nid: team\nname: Team\n")
+	mixed := map[string]*person{}
+	for _, scopes := range []string{"library:read admin:write", "library:read admin:read admin:write", "files:write admin:read", "library:read files:write admin:read"} {
+		mixed[scopes] = a.admin.issue("Mixed", strings.Fields(scopes)...)
+	}
+	readsLibrary, readsAdministration := mixed["library:read admin:write"], mixed["files:write admin:read"]
+	wantLines(t, readsLibrary.must("apply", administration, "-yes"), `+ group "Team"`, "Applied.")
+	edit(t, administration, "name: Team", "name: Others")
+	wantLines(t, mixed["library:read admin:read admin:write"].must("apply", administration, "-yes"), `~ group "Others"`, "Applied.")
+	directory := written(t)
+	wantLines(t, readsAdministration.must("apply", directory, "-yes"), "4 to make", "Applied.")
+	edit(t, directory, "name: Board\n", "name: Board 2\n")
+	wantLines(t, mixed["library:read files:write admin:read"].must("apply", directory, "-yes"), `~ dashboard "Board 2"`, "Applied.")
+
+	// What it may only read is still refused, and not left out, if something of it is gone.
+	wantLines(t, readsAdministration.mustFail("apply", administration, "-yes"), "admin:write")
+	put(t, directory, "team.yaml", "kind: group\nid: second\nname: Second\n")
+	a.admin.issue("All", fileScopes...).must("apply", directory, "-yes")
+	for _, name := range []string{"folder.yaml", "one.yaml", "two.yaml", "board.yaml"} {
+		if err := os.Remove(filepath.Join(directory, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantLines(t, readsLibrary.must("apply", directory, "-dry-run"), `? dashboard "Board 2"`)
+	wantLines(t, readsLibrary.mustFail("apply", directory, "-yes"), "files:write")
+	wantLines(t, readsLibrary.mustFail("apply", directory, "-yes", "-archive-missing"), "files:write")
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.imported_items WHERE NOT present") + scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.questions WHERE archived_at IS NOT NULL"); n != 0 {
+		t.Errorf("a token that only reads the library changed %d things of it", n)
+	}
+	wantLines(t, readsLibrary.must("apply", directory, "-yes", "-part", "administration"), "Everything is like the files already.")
+}
+
+func TestEventsThatSomebodyKeepsToThemselves(t *testing.T) {
+	t.Parallel()
+	a, directory := newAPI(t, tokensOn), t.TempDir()
+	editor := a.person("Editor", server.RoleEditor)
+	files := editor.issue("Files", "files:write", "library:read")
+	put(t, directory, "plotgres.yaml", aboutFiles)
+	put(t, directory, "event.yaml", "kind: event\nid: launch\nname: Launch\nday: \"2026-03-12\"\n")
+	files.must("apply", directory, "-yes")
+	event := a.named("chart_events", "Launch")
+	editor.send("PUT", "/api/events/"+event, object{"name": "Launch", "description": "", "day": "2026-03-12", "folder_id": library.Personal}).want(http.StatusOK)
+	for range 2 {
+		wantLines(t, files.must("apply", directory, "-yes"), `= event "Launch"`, "It is in your personal folder here, and stays there.")
+	}
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.chart_events"); n != 1 {
+		t.Errorf("there are %d events", n)
+	}
+	// For everybody else, it looks like one that is gone.
+	other := a.person("Other", server.RoleEditor).issue("Files", "files:write", "library:read")
+	if output := other.must("apply", directory, "-dry-run"); strings.Contains(output, "personal") || !strings.Contains(output, `+ event "Launch"`) {
+		t.Errorf("somebody else reads\n%s", output)
+	}
+}
+
+// Attack: whoever can apply files stores a path that a later export of somebody else writes into a repository.
+func TestExportWritesOnlyItsFiles(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, tokensOn)
+	files := a.person("Editor", server.RoleEditor).issue("Files", "files:write", "library:read")
+	for _, path := range []string{".git/hooks/post-checkout", ".git/config", "Makefile", ".github/workflows/a.yml"} {
+		sent := []object{{"path": "plotgres.yaml", "content": aboutFiles}, {"path": path, "content": "kind: folder\nid: a\nname: A\n"}}
+		if got := files.send("POST", "/api/files/apply", object{"files": sent}).want(http.StatusOK).body; !strings.Contains(got, "cannot be used") {
+			t.Errorf("%s: %s", path, got)
+		}
+	}
+	directory := t.TempDir()
+	put(t, directory, "plotgres.yaml", aboutFiles)
+	put(t, directory, "folder.yaml", "kind: folder\nid: a\nname: A\n")
+	files.must("apply", directory, "-yes")
+
+	// Files of somebody else with the same name stay, also empty and broken ones, and one that changes while it is written.
+	foreign := t.TempDir()
+	for path, content := range map[string]string{"plotgres.yaml": "", "folder.yaml": "services: {}\n", "folder-2.yaml": "a: [\n"} {
+		put(t, foreign, path, content)
+	}
+	files.must("export", foreign, "-source", "words")
+	got := contentsOf(t, foreign)
+	if got["plotgres.yaml"] != "" || got["folder.yaml"] != "services: {}\n" || got["folder-2.yaml"] != "a: [\n" || !strings.Contains(got["folder-3.yaml"], "name: A") || !strings.Contains(got["plotgres-2.yaml"], "source: words") {
+		t.Errorf("the directory has %v", got)
+	}
+	files.must("export", foreign)
+	if again := contentsOf(t, foreign); len(again) != len(got) {
+		t.Errorf("another export made more files: %v", again)
+	}
+}
+
+// What a server says is not trusted. A good one could also have paths from before.
+func TestExportDoesNotTrustTheServer(t *testing.T) {
+	t.Parallel()
+	const folder = "kind: folder\nid: a\nname: A\n"
+	for name, file := range map[string]object{
+		"a hook":           {"kind": "folder", "id": "a", "path": ".git/hooks/post-checkout", "content": folder},
+		"a makefile":       {"kind": "folder", "id": "a", "path": "Makefile", "content": folder},
+		"a parent":         {"kind": "folder", "id": "a", "path": "../a.yaml", "content": folder},
+		"no item":          {"kind": "folder", "id": "a", "path": "compose.yaml", "content": "services: {}\n"},
+		"another item":     {"kind": "folder", "id": "a", "path": "a.yaml", "content": strings.Replace(folder, "id: a", "id: b", 1)},
+		"over what is not": {"kind": "services", "id": "", "path": "compose.yaml", "content": "x: 1\n"},
+	} {
+		web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			server.WriteJSON(w, http.StatusOK, object{"files": []object{{"kind": "folder", "id": "first", "path": "first.yaml", "content": "kind: folder\nid: first\nname: F\n"}, file}, "left_out": []string{}})
+		}))
+		directory := t.TempDir()
+		put(t, directory, "compose.yaml", "services: {}\n")
+		getenv := func(name string) string {
+			return map[string]string{"PLOTGRES_URL": web.URL, "PLOTGRES_TOKEN": "x"}[name]
+		}
+		err := exportFiles(t.Context(), []string{directory}, getenv, io.Discard)
+		web.Close()
+		entries, readErr := os.ReadDir(directory)
+		if err == nil || readErr != nil || len(entries) != 1 {
+			t.Errorf("%s: %v, and the directory has %v (%v)", name, err, entries, readErr)
+		}
+	}
+}
+
+func TestAsManyFilesAsAllowed(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, tokensOn)
+	files := a.person("Editor", server.RoleEditor).issue("Files", "files:write", "library:read")
+	sent := []object{{"path": "plotgres.yaml", "content": aboutFiles}}
+	for i := len(sent); i < 5000; i++ {
+		sent = append(sent, object{"path": fmt.Sprintf("%d.yaml", i), "content": "kind: folder\n"}) // Without an id, so that nothing is written.
+	}
+	if got := files.send("POST", "/api/files/apply", object{"files": sent}).want(http.StatusOK).decode()["problems"].([]any); len(got) != 4999 {
+		t.Errorf("%d files were read", len(got))
+	}
+	files.send("POST", "/api/files/apply", object{"files": append(sent, object{"path": "x.yaml", "content": ""})}).wantError(http.StatusUnprocessableEntity, "too_many_files")
 }

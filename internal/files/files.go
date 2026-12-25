@@ -41,6 +41,8 @@ const (
 const (
 	MaxFiles = 5000
 	MaxBytes = 20 << 20
+	// tokensOfFile are the brackets, names and values of a File in JSON.
+	tokensOfFile = 6
 	// bodyTime is how long the files can take to arrive.
 	bodyTime = time.Minute
 )
@@ -83,46 +85,50 @@ var (
 	errNothing = errors.New("there are problems")
 )
 
-// partsOf returns the kinds that a request is about, once the token has the scopes for them. hasLibrary and administers say
-// which parts have files. The token needs the scopes for these: nothing may be left out without a word. Without files, a part
-// still counts if the token has its scope, because all of its files can be gone.
-func partsOf(ctx context.Context, part string, hasLibrary, administers, writes bool) ([]Kind, error) {
-	allowed := func(write, read server.Scope) error {
-		err := server.RequireScope(ctx, write)
-		if err != nil && !writes && server.RequireScope(ctx, read) == nil {
-			return nil
-		}
-		return err
-	}
-	kinds := []Kind{}
-	for _, one := range []struct {
-		name        string
-		hasFiles    bool
-		write, read server.Scope
-		kinds       []Kind
-	}{
-		{Library, hasLibrary || !administers, server.ScopeWriteFiles, server.ScopeReadLibrary, []Kind{Folder, Question, Dashboard, Event}},
-		{Administration, administers, server.ScopeWriteAdministration, server.ScopeReadAdministration, []Kind{User, Group, Connection}},
-	} {
+// aPart is one of the two parts of the files, with the scopes for it.
+type aPart struct {
+	name        string
+	write, read server.Scope
+	kinds       []Kind
+}
+
+var bothParts = []aPart{
+	{Library, server.ScopeWriteFiles, server.ScopeReadLibrary, []Kind{Folder, Question, Dashboard, Event}},
+	{Administration, server.ScopeWriteAdministration, server.ScopeReadAdministration, []Kind{User, Group, Connection}},
+}
+
+// partsOf returns the kinds that a request is about. has says which parts have files, and the token needs the scopes for these:
+// nothing may be left out without a word. A part without files counts as soon as the token may read it, because all of its files
+// can be gone. That does not depend on whether this is a dry run, or the report of the real one would be another one. What may
+// not be written is refused where it would be, see applying.settleMissing.
+func partsOf(ctx context.Context, part string, has func(name string) bool, writes bool) ([]Kind, error) {
+	kinds, needed := []Kind{}, []server.Scope{}
+	for _, one := range bothParts {
 		if part != "" && part != one.name {
 			continue
 		}
-		err := allowed(one.write, one.read)
-		if err != nil && (part != "" || one.hasFiles) {
-			return nil, err
+		needed = append(needed, one.write)
+		canWrite := server.RequireScope(ctx, one.write)
+		canRead := canWrite == nil || server.RequireScope(ctx, one.read) == nil
+		if (part != "" || has(one.name)) && (!canRead || writes && canWrite != nil) {
+			return nil, canWrite
 		}
-		if err == nil {
+		if canRead {
 			kinds = append(kinds, one.kinds...)
 		}
 	}
-	if part != "" && part != Library && part != Administration {
+	switch {
+	case len(needed) == 0:
 		return nil, errPart
+	case len(kinds) == 0:
+		return nil, server.ErrScope(needed...)
 	}
 	return kinds, nil
 }
 
-// inTx runs f as the person of a token, who must administer Plotgres if this is about connections, groups or people.
-func (s *Service) inTx(r *http.Request, parts []Kind, writes bool, f func(ctx context.Context, tx pgx.Tx) error) error {
+// inTx runs f as the person of a token, who must administer Plotgres if this is about connections, groups or people. partsOf has
+// checked whether the scopes are enough.
+func (s *Service) inTx(r *http.Request, parts []Kind, f func(ctx context.Context, tx pgx.Tx) error) error {
 	return store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
 		ctx, err := s.recheck(tx, r)
 		if err != nil {
@@ -134,7 +140,7 @@ func (s *Service) inTx(r *http.Request, parts []Kind, writes bool, f func(ctx co
 		}
 		if isPart(parts, Connection) {
 			scope := server.ScopeWriteAdministration
-			if !writes && !user.Token.Has(scope) {
+			if !user.Token.Has(scope) {
 				scope = server.ScopeReadAdministration
 			}
 			if err := access.RequireAdministratorFor(ctx, tx, user, scope); err != nil {
@@ -164,13 +170,11 @@ func (s *Service) export(w http.ResponseWriter, r *http.Request) {
 		if err := checkRepository(in.Repository); err != nil {
 			return server.Invalid("invalid_repository", sentence(err))
 		}
-		token := server.CurrentToken(r.Context())
-		reads, administers := token.Has(server.ScopeReadLibrary) || token.Has(server.ScopeWriteFiles), token.Has(server.ScopeReadAdministration) || token.Has(server.ScopeWriteAdministration)
-		parts, err := partsOf(r.Context(), in.Part, reads, administers, false)
+		parts, err := partsOf(r.Context(), in.Part, func(string) bool { return false }, false)
 		if err != nil {
 			return err
 		}
-		err = s.inTx(r, parts, false, func(ctx context.Context, tx pgx.Tx) error {
+		err = s.inTx(r, parts, func(ctx context.Context, tx pgx.Tx) error {
 			// It takes several statements to read an item, so nobody changes one meanwhile that is half read.
 			state, err := readState(ctx, tx, server.CurrentUser(ctx), in.Source)
 			if err != nil {
@@ -217,7 +221,7 @@ func (s *Service) apply(w http.ResponseWriter, r *http.Request) {
 	}
 	// A body that never ends would keep all others waiting. Test recorders do not support deadlines.
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(bodyTime))
-	if !server.ReadJSON(w, r, &in) {
+	if !server.ReadLargeJSON(w, r, tokensOfFile*MaxFiles+1000, &in) {
 		return
 	}
 	_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
@@ -226,7 +230,7 @@ func (s *Service) apply(w http.ResponseWriter, r *http.Request) {
 			return nil, errMany
 		}
 		files, problems := parseAll(in.Files)
-		parts, err := partsOf(r.Context(), in.Part, files.hasLibrary(), files.administers(), in.Plan != "")
+		parts, err := partsOf(r.Context(), in.Part, files.has, in.Plan != "")
 		if err != nil {
 			return nil, err
 		}
@@ -250,7 +254,7 @@ func (s *Service) work(r *http.Request, files *set, given []File, parts []Kind, 
 	prepared := map[string]preparedConnection{}
 	if isPart(parts, Connection) {
 		// Nobody else learns whether the server has a secret at some place.
-		err := s.inTx(r, parts, plan != "", func(context.Context, pgx.Tx) error { return nil })
+		err := s.inTx(r, parts, func(context.Context, pgx.Tx) error { return nil })
 		if err == nil {
 			prepared, err = s.prepare(r.Context(), files)
 		}
@@ -259,7 +263,7 @@ func (s *Service) work(r *http.Request, files *set, given []File, parts []Kind, 
 		}
 	}
 	var a *applying
-	err := s.inTx(r, parts, plan != "", func(ctx context.Context, tx pgx.Tx) error {
+	err := s.inTx(r, parts, func(ctx context.Context, tx pgx.Tx) error {
 		// One run after the other. The second one then sees what the first one did.
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('plotgres files', 0))"); err != nil {
 			return fmt.Errorf("wait for other files: %w", err)
@@ -282,7 +286,7 @@ func (s *Service) work(r *http.Request, files *set, given []File, parts []Kind, 
 				f.Name, f.Settings = p.Name(), p.Settings()
 			}
 		}
-		a = &applying{state: state, service: s, files: again, parts: parts, options: chosen, prepared: prepared,
+		a = &applying{state: state, service: s, writes: plan != "", files: again, parts: parts, options: chosen, prepared: prepared,
 			report:  &Report{Source: files.source.Source, Changes: []*change{}, Problems: []problem{}},
 			changes: map[*wanted]*change{}, here: map[Kind]map[string]string{}, taken: map[string]*wanted{}, written: map[string]bool{}}
 		for _, kind := range kinds {

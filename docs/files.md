@@ -25,7 +25,7 @@ docker run --rm --user "$(id -u)" --env PLOTGRES_URL --env PLOTGRES_TOKEN \
 
 With [the program without Docker](installation.md#without-docker), it is `plotgres export plotgres`.
 
-Commit the directory. When you export again later, each item keeps its file, and only what changed is another one.
+Commit the directory. When you export again later, each item keeps its file, and only what changed is another one. Files that are not from Plotgres are never overwritten.
 
 If the server is in the same Docker network, or on your computer, give the container that network, for example with `--network host` on Linux.
 
@@ -169,7 +169,7 @@ The second command shows the same, and asks before it begins.
 
 ```
 + user "Ana" (people/ana.yaml)
-    The account has no password. Make a password link for the person in Plotgres, unless they sign in with a provider.
+    The person cannot sign in with a password until an administrator invites them in Plotgres, or gives them a password link.
 + connection "Shop" (connections/shop.yaml)
     The group Sales gets the access level view.
     ana@example.com gets the access level sql.
@@ -236,7 +236,7 @@ jobs:
 
 ## What is in a file
 
-- **`kind`** says what it is. The directories and the names of the files are up to you. All files that end in `.yaml` or `.yml` count, except in directories that begin with a point.
+- **`kind`** says what it is. The directories and the names of the files are up to you. All files that end in `.yaml` or `.yml` count, except those whose name, or that of a directory, begins with a point.
 - **`id`** never changes. With it, an item stays the same when it gets another name, another file or another folder. It has letters, digits, hyphens, points and underscores. Exported items have the identifier that they have in Plotgres. People have none, because their email says who they are.
 - **Files name each other by `id`**: a card names its question, and a question its folder and its connection. A connection can also be named by its name. So the same files work for a test server and for the real one, each with a connection of its own.
 - **Cards** need an `id` too, which counts only on their dashboard. Public links to a single card stay with it. A **filter** can have one, so that it can get another name.
@@ -268,9 +268,10 @@ In Plotgres, a question, dashboard, connection or group from files says so, with
 
 - **People who are not in the files stay as they are.** Files never delete or deactivate anybody.
 - **Files make no administrators, and do not change them.** Do that in Plotgres. A new person with the role administrator in a file becomes an editor.
-- A new person has no password. Make a password link for them under **Users**, unless they sign in with a [provider](sign-in.md).
+- **A new person from a file cannot sign in with a password yet**, and gets none by asking for one at the sign-in. An administrator has to send them an invitation or a password link under **Users**. Otherwise whoever has the token could let anybody in. With a [provider](sign-in.md), they can sign in at once.
 - **`members`, `groups` and `people` are complete lists.** Whoever is missing in one loses what it gives, and the report names them. If you leave the field out, nothing about it changes. So you can declare a connection, and still give access to it in Plotgres.
 - **Deactivated accounts do not count in these lists.** What such a person had stays with the account, and works again if you activate it.
+- One run takes up to 5,000 files with 20 MB together. For more, use several directories, each with another `source`.
 - One run can add databases on about 20 new servers. For more, wait a minute and run it again with the others.
 
 ### Secrets

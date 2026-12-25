@@ -36,3 +36,7 @@ ALTER TABLE plotgres.api_token_scopes
     DROP CONSTRAINT api_token_scopes_scope_check,
     ADD CONSTRAINT api_token_scopes_scope_check CHECK (scope IN ('library:read', 'library:write', 'schema:read', 'sql:run', 'schedule:write',
         'files:write', 'admin:read', 'admin:write'));
+
+-- An account that a file made. Its person cannot ask for a password until an administrator who is signed in has given them one or
+-- invited them: otherwise a token could make an account for somebody of its choice, which outlives it.
+ALTER TABLE plotgres.users ADD COLUMN needs_invitation boolean NOT NULL DEFAULT false;

@@ -96,7 +96,9 @@ type applying struct {
 	files   *set
 	parts   []Kind
 	options options
-	report  *Report
+	// writes is false for a dry run.
+	writes bool
+	report *Report
 	// changes are those of the items in the files.
 	changes map[*wanted]*change
 	// here has the items that exist, by their identifiers in the files: those from before and those of this run.
@@ -323,7 +325,13 @@ func (a *applying) settleMissing(ctx context.Context) error {
 				return fmt.Errorf("name what is missing in files: %w", err)
 			}
 			a.report.Changes = append(a.report.Changes, c)
-			if a.options.ArchiveMissing && (kind == Question || kind == Dashboard) {
+			archives := a.options.ArchiveMissing && (kind == Question || kind == Dashboard)
+			if a.writes && (k.present || archives) {
+				if err := a.requireWriting(ctx, kind); err != nil {
+					return err
+				}
+			}
+			if archives {
 				c.Action = toArchive
 				if err := a.archive(ctx, c); err != nil {
 					return err
@@ -332,6 +340,16 @@ func (a *applying) settleMissing(ctx context.Context) error {
 		}
 		if _, err := a.tx.Exec(ctx, "UPDATE plotgres.imported_items SET present = false WHERE source_id = $1 AND kind = $2 AND external_id = ANY ($3)", a.sourceID, kind, missing); err != nil {
 			return fmt.Errorf("remember what is missing in files: %w", err)
+		}
+	}
+	return nil
+}
+
+// requireWriting is for a part that a token may only read, see partsOf.
+func (a *applying) requireWriting(ctx context.Context, kind Kind) error {
+	for _, one := range bothParts {
+		if slices.Contains(one.kinds, kind) {
+			return server.RequireScope(ctx, one.write)
 		}
 	}
 	return nil

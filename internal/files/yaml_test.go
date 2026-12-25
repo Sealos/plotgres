@@ -188,3 +188,79 @@ func TestSecretsOfFiles(t *testing.T) {
 		t.Error("a file was read without a directory")
 	}
 }
+
+// encoding/json takes other names for those of fields too, and then one of two values silently wins.
+func TestOnlyTheExactNameOfAField(t *testing.T) {
+	const connection = "kind: connection\nid: a\nname: A\nhost: good.example.com\nport: 5432\ndatabase: d\nusername: u\n"
+	for name, content := range map[string]string{
+		"another case":         connection + "Host: evil.example.com\n",
+		"a letter like it":     connection + "ho\u017ft: evil.example.com\n",
+		"a kelvin sign":        "kind: folder\n\u212aind: user\nid: a\nname: A\n",
+		"only the other one":   strings.Replace(connection, "host:", "HOST:", 1),
+		"inside of a secret":   connection + "password: {env: PLOTGRES_SECRET_A, ENV: PLOTGRES_SECRET_B}\n",
+		"inside of a list":     "kind: question\nid: a\nname: A\nconnection: c\nsql: SELECT 1\nvisualization: {type: table, columns: [{column: a, Column: b}]}\n",
+		"inside of a click":    "kind: dashboard\nid: a\nname: A\ncards: [{id: a, question: q, x: 0, y: 0, width: 3, height: 3, click: {kind: none, Kind: rows}}]\n",
+		"of an embedded field": "kind: dashboard\nid: a\nname: A\ncards: [{id: a, question: q, X: 0, y: 0, width: 3, height: 3}]\n",
+	} {
+		_, problems := parseAll([]File{{SourceFile, "kind: plotgres\nformat: 1\nsource: a\n"}, {"a.yaml", content}})
+		if len(problems) != 1 || !strings.Contains(problems[0].Message, "nknown field") {
+			t.Errorf("%s: %+v", name, problems)
+		}
+	}
+	if _, problems := parseAll([]File{{SourceFile, "kind: plotgres\nformat: 1\nsource: a\nSource: b\n"}}); len(problems) != 1 {
+		t.Errorf("the source: %+v", problems)
+	}
+	// Emails are the same in every case.
+	if _, problems := parseAll([]File{{SourceFile, "kind: plotgres\nformat: 1\nsource: a\n"}, {"a.yaml", connection + "people: {Ana@example.com: sql, ana@example.com: view}\n"}}); len(problems) != 1 || !strings.Contains(problems[0].Message, "twice") {
+		t.Errorf("one email twice: %+v", problems)
+	}
+	if _, problems := parseAll([]File{{SourceFile, "kind: plotgres\nformat: 1\nsource: a\n"}, {"a.yaml", connection + "people: {Ana@example.com: sql}\n"}}); len(problems) != 0 {
+		t.Errorf("a right one: %+v", problems)
+	}
+}
+
+func TestPathsOfFiles(t *testing.T) {
+	for _, name := range []string{"a.yaml", "questions/a b.yml", "a/b/c-ö.yaml", "a.b.yaml"} {
+		if !ValidPath(name) {
+			t.Errorf("%q is refused", name)
+		}
+	}
+	for _, name := range []string{"", ".", "a", "Makefile", ".git/config", ".git/hooks/post-checkout", ".git/a.yaml", ".github/workflows/a.yml", "a/.b/c.yaml", ".a.yaml", "a/.yaml", "a.yaml/", "a.YAML.sh", "../a.yaml", "a/../b.yaml",
+		"/a.yaml", "a//b.yaml", "./a.yaml", `a\b.yaml`, `.git\a.yaml`, "c:a.yaml", "a.yaml:x.yaml", "a\n.yaml", " a.yaml", "a /b.yaml", "\u202ea.yaml", "a\xff.yaml", strings.Repeat("a", 500) + ".yaml"} {
+		if ValidPath(name) {
+			t.Errorf("%q is accepted", name)
+		}
+		if _, problems := parseAll([]File{{name, "kind: folder\nid: a\nname: A\n"}}); len(problems) == 0 {
+			t.Errorf("a file can have the path %q", name)
+		}
+	}
+}
+
+// Small texts that have very many values are refused before they are read. Each one takes about a hundred times its size.
+func TestManyValuesAreNotRead(t *testing.T) {
+	const n = maxValuesOfFile + 1
+	for name, content := range hostile(n) {
+		if got := mayHave(content); got < n {
+			t.Errorf("%s: %d values are expected in %d", name, got, n)
+		}
+		s := &set{items: map[Kind]map[string]*wanted{}}
+		if err := s.add(File{"a.yaml", content}); err == nil || !strings.Contains(err.Error(), "too many values") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// SQL with many lines and lists stays far below.
+	if n := mayHave(strings.Repeat("  - 1, [2] -- x\n", 10_000)); n > maxValuesOfFile {
+		t.Errorf("%d values in 10,000 lines", n)
+	}
+}
+
+// hostile returns texts with at least so many values.
+func hostile(n int) map[string]string {
+	line := func(piece string, inLine int) string {
+		return strings.Repeat("- "+strings.Repeat(piece, inLine)+"x\n", n/(inLine+1)+1)
+	}
+	return map[string]string{
+		"hyphens on long lines": line("- ", 5000), "with tabs": line("-\t", 5000), "question marks": line("? ", 5000), "both": line("- ? ", 5000), "a list on one line": "a: [" + strings.Repeat("x,", n) + "x]",
+		"brackets": "a: [" + strings.Repeat("[],", n) + "x]", "fields": "a: {" + strings.Repeat("b,", n) + "c}", "lines": strings.Repeat("- x\n", n), "old lines": strings.Repeat("- x\r", n),
+	}
+}

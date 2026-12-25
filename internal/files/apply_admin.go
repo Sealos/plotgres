@@ -117,7 +117,7 @@ func (a *applying) applyPeople(ctx context.Context) (map[string]auth.Account, er
 					return err
 				}
 				id = added
-				c.note("The account has no password. Make a password link for the person in Plotgres, unless they sign in with a provider.")
+				c.note("The person cannot sign in with a password until an administrator invites them in Plotgres, or gives them a password link.")
 				people[f.Email] = auth.Account{ID: id, Email: f.Email, Name: f.Name, Role: f.Role, Active: true}
 			case update:
 				if err := a.service.auth.ChangePerson(ctx, a.tx, id, f.Name, f.Role); err != nil {

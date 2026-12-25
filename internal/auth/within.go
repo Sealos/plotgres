@@ -12,7 +12,7 @@ import (
 )
 
 // This is for files that declare people. A file neither makes nor changes an administrator, because a token that got lost could
-// make an account that stays, and it never ends an account. ADR 55 has the reasons.
+// make an account that opens everything, and it never ends an account. ADR 55 has the reasons.
 
 // Account is that of a person.
 type Account struct {
@@ -45,7 +45,8 @@ func CheckPerson(email, name string, role server.Role) (Account, error) {
 
 var errAdministrators = errors.New("files do not make or change administrators")
 
-// AddPerson makes an account without a password, for an administrator whom the caller has checked.
+// AddPerson makes an account without a password, for an administrator whom the caller has checked. Its person cannot ask for one
+// either until an administrator invites them, see hasNoPasswordToForget.
 func (s *Service) AddPerson(ctx context.Context, tx pgx.Tx, p Account) (id string, err error) {
 	if p.Role == server.RoleAdministrator {
 		return "", errAdministrators
@@ -56,6 +57,9 @@ func (s *Service) AddPerson(ctx context.Context, tx pgx.Tx, p Account) (id strin
 	created, err := s.insertUser(ctx, tx, account{p.Email, p.Name, p.Role}, nil)
 	if err != nil {
 		return "", err
+	}
+	if _, err := tx.Exec(ctx, "UPDATE plotgres.users SET needs_invitation = true WHERE id = $1", created.ID); err != nil {
+		return "", fmt.Errorf("note that an account waits for an invitation: %w", err)
 	}
 	role := string(created.Role)
 	return created.ID, recordOn(ctx, tx, audit.UserCreated, created.ID, created.Name, audit.Change{Field: "role", New: &role})

@@ -61,7 +61,20 @@ func fieldsOf(v reflect.Value) []field {
 	return all
 }
 
-// namesOf returns what fieldsOf can have.
+// typesOf adds the types of the fields that a file can have, by their names.
+func typesOf(t reflect.Type, types map[string]reflect.Type) {
+	for i := range t.NumField() {
+		declared := t.Field(i)
+		name, _, _ := strings.Cut(declared.Tag.Get("json"), ",")
+		if declared.Anonymous && name == "" {
+			typesOf(declared.Type, types)
+		} else if declared.IsExported() && name != "-" && name != "" {
+			types[name] = declared.Type
+		}
+	}
+}
+
+// namesOf returns what fieldsOf can have, in the order of the type.
 func namesOf(t reflect.Type) (names []string) {
 	for i := range t.NumField() {
 		declared := t.Field(i)
@@ -358,9 +371,56 @@ func count(value any) int {
 	return n
 }
 
+var ownText = reflect.TypeFor[encoding.TextUnmarshaler]()
+
+// checkNames makes sure that each name is exactly that of a field.
+func checkNames(value any, t reflect.Type) error {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if reflect.PointerTo(t).Implements(ownText) { // It is written as one text, such as a time.
+		return nil
+	}
+	switch v := value.(type) {
+	case map[string]any:
+		types := map[string]reflect.Type{}
+		if t.Kind() == reflect.Struct {
+			typesOf(t, types)
+		}
+		for _, name := range sortedKeys(v) {
+			next, known := types[name]
+			if t.Kind() == reflect.Map {
+				next, known = t.Elem(), true
+			}
+			if !known && t.Kind() == reflect.Struct {
+				return fmt.Errorf("unknown field %.63q", name)
+			}
+			if known {
+				if err := checkNames(v[name], next); err != nil {
+					return err
+				}
+			}
+		}
+	case []any:
+		if t.Kind() != reflect.Slice {
+			return nil // Reading it says what is wrong.
+		}
+		for _, item := range v {
+			if err := checkNames(item, t.Elem()); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // read fills target with the fields of a file. A field that does not exist is an error: it would else be a setting that
 // silently does nothing.
 func read(fields map[string]any, target any) error {
+	// encoding/json also takes a name with other letters for that of a field, such as Host, and then the last one wins.
+	if err := checkNames(fields, reflect.TypeOf(target)); err != nil {
+		return err
+	}
 	document, err := json.Marshal(fields)
 	if err != nil {
 		return fmt.Errorf("read a file: %w", err)

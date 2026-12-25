@@ -52,7 +52,11 @@ The command `plotgres` talks to a server with an access token of a person. A ser
 - In the library, such a token still has the rights of an editor. What is private to others does not exist for it. If a file names such a thing, the answer is the same as for something that was deleted.
 - Applications that people connect by signing in cannot get these scopes.
 
-**Files never make or change an administrator, and never deactivate or delete anybody.** Otherwise a token that got lost could make an account that stays. A new person in a file gets an account without a password, and a role of at most editor. People who are not in the files stay as they are.
+**Files never make or change an administrator, and never deactivate or delete anybody.** Otherwise a token that got lost could make somebody who opens everything, or lock everybody out. A new person in a file has a role of at most editor. People who are not in the files stay as they are.
+
+**A new account from a file does not let anybody in with a password.** Its email is one that the file chose. If the person could ask for a password at the sign-in, whoever has a token could let themselves in, and stay when the token has ended. So the account waits (`users.needs_invitation`) until an administrator who is signed in invites the person or gives them a password. Until then, a request for a password sends nothing, and the answer does not say so, as for an address without an account. A sign-in through a provider works at once: there, the company says who somebody is, and only for the domains that an administrator listed.
+
+**Access that files give to somebody who has an account already does stay** when the token has ended, as every change does. That is what `admin:write` is for, and why it is a scope of its own that only an administrator can give, with their password. The change is in the activity log with the name of the token, and in the access of the connection. It opens nothing for somebody who could not sign in before.
 
 A list of members or of grants that is in a file is complete: whoever is missing in it loses the access, and the dry run names them. If the list is left out, nothing about it changes.
 
@@ -74,6 +78,7 @@ A lock would be in the way when something is wrong on a Sunday, and whoever can 
 
 - **Two sources for one item:** the second one is refused, unless it runs with `--take-over`.
 - **Another name or folder:** the same item, because of its `id`. Another `id` is another item.
+- **Names of files:** an export writes them into a repository, so a stored one could otherwise be `.git/hooks/post-checkout`. Only `.yaml` and `.yml` are possible, without a part that begins with a point. The command checks that again, because it does not trust what a server says, and never overwrites a file that it did not read as the same item.
 - **Gone from the files:** it stays and is no longer marked, and each run names it. With `--archive-missing`, questions and dashboards go to the archive. Nothing else is ever removed.
 - **Things that need each other:** a question that reads another one is written after it. If a link leads to something that is only made later, it is set at the end.
 - **A connection that was deleted:** it is made again from its file. If there is no file, the questions on it are an error.

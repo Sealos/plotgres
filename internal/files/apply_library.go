@@ -713,9 +713,15 @@ func (a *applying) applyEvents(ctx context.Context) error {
 	}
 	for _, w := range a.files.of(Event) {
 		f := w.content.(*eventFile) //nolint:forcetypeassert // The kind says it.
-		c, err := a.begin(w, func(id string) (bool, error) { _, ok := here[id]; return ok, nil }, nil)
+		at := absent
+		c, err := a.begin(w, func(id string) (_ bool, err error) { at, err = a.look(ctx, Event, id); return at != absent, err }, nil)
 		if err != nil {
 			return err
+		}
+		if at == personal {
+			c.Action = stays
+			c.note("It is in your personal folder here, and stays there. Move it to a folder of the team in Plotgres, or remove the file.")
+			continue
 		}
 		if c.local != "" {
 			now := a.eventOf(here[c.local])

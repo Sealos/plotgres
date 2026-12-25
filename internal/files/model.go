@@ -9,12 +9,14 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"path"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/Sealos/plotgres/internal/access"
@@ -231,18 +233,39 @@ const (
 	maxFile = 4 << 20
 	// maxValues keeps the memory small: a value of one letter takes a hundred times as much there.
 	maxValues = 500_000
+	// maxValuesOfFile is for one file, whose values take more memory while it is read.
+	maxValuesOfFile = 200_000
 )
+
+// mayHave returns how many values a text has at most as YAML, without reading it. Each one needs a new line, a comma, a bracket
+// or, for one inside of another on the same line, a hyphen or a question mark with a space behind it.
+func mayHave(text string) int {
+	n := 1
+	for i := range len(text) {
+		switch text[i] {
+		case '\n', '\r', ',', '[', '{':
+			n++
+		case '-', '?':
+			if i+1 < len(text) && (text[i+1] == ' ' || text[i+1] == '\t') {
+				n++
+			}
+		}
+	}
+	return n
+}
 
 func (s *set) of(kind Kind) []*wanted {
 	return slices.SortedFunc(maps.Values(s.items[kind]), func(a, b *wanted) int { return cmp.Compare(a.key(), b.key()) })
 }
 
-func (s *set) administers() bool {
-	return len(s.items[User])+len(s.items[Group])+len(s.items[Connection]) > 0
-}
-
-func (s *set) hasLibrary() bool {
-	return len(s.items[Folder])+len(s.items[Question])+len(s.items[Dashboard])+len(s.items[Event]) > 0
+// has reports whether there are files of a part.
+func (s *set) has(part string) bool {
+	for _, one := range bothParts {
+		if one.name == part {
+			return slices.ContainsFunc(one.kinds, func(kind Kind) bool { return len(s.items[kind]) > 0 })
+		}
+	}
+	return false
 }
 
 // validID has room for the identifier of a card behind that of its dashboard.
@@ -287,9 +310,18 @@ func sentence(err error) string {
 	return message
 }
 
+// ValidPath reports whether a file can have this path, which an export writes into a repository. So it leads nowhere where
+// something else than people reads files, such as .git or .github.
+func ValidPath(name string) bool {
+	if len(name) > 500 || !fs.ValidPath(name) || path.Ext(name) != ".yaml" && path.Ext(name) != ".yml" || strings.ContainsFunc(name, func(c rune) bool { return c == '\\' || c == ':' || !unicode.IsPrint(c) }) {
+		return false
+	}
+	return !slices.ContainsFunc(strings.Split(name, "/"), func(part string) bool { return strings.HasPrefix(part, ".") || strings.TrimSpace(part) != part })
+}
+
 func (s *set) add(f File) error {
-	if len(f.Path) == 0 || len(f.Path) > 500 || path.IsAbs(f.Path) || path.Clean(f.Path) != f.Path || strings.HasPrefix(f.Path, "../") || strings.ContainsFunc(f.Path, func(c rune) bool { return c < ' ' }) || !utf8.ValidString(f.Path) {
-		return errors.New("the path of the file cannot be used")
+	if !ValidPath(f.Path) {
+		return errors.New("the path of the file cannot be used. It ends in .yaml or .yml, and no part of it begins with a point or has a colon or a backslash")
 	}
 	if len(f.Content) > maxFile {
 		return errors.New("the file is larger than 4 MB")
@@ -300,9 +332,8 @@ func (s *set) add(f File) error {
 	if privateKey.MatchString(f.Content) {
 		return errors.New("it has a private key. Take it out of the file and out of the repository, make another one, and name only the place where the server finds it")
 	}
-	// Each value needs one of these, so this keeps the memory for a file small.
-	if strings.Count(f.Content, "\n")+strings.Count(f.Content, ",")+strings.Count(f.Content, "[")+strings.Count(f.Content, "{") > maxValues {
-		return errors.New("the file has too many values")
+	if mayHave(f.Content) > maxValuesOfFile {
+		return errors.New("the file has too many values. Divide what it has")
 	}
 	fields, err := parse([]byte(f.Content))
 	if err != nil {
@@ -457,7 +488,11 @@ func cleanConnection(f *connectionFile) error {
 			if !level.Valid() {
 				return fmt.Errorf("%.254s needs one of the levels none, view, explore and sql", email)
 			}
-			people[strings.ToLower(strings.TrimSpace(email))] = level
+			email = strings.ToLower(strings.TrimSpace(email))
+			if _, twice := people[email]; twice {
+				return fmt.Errorf("%.254s is there twice", email)
+			}
+			people[email] = level
 		}
 		f.People = &people
 	}
