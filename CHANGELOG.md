@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/Sealos/plotgres/compare/v0.6.0...v0.6.1) (2026-12-25)
+
+
+### Fixed
+
+* say what visitors lose when files change a connection ([#223](https://github.com/Sealos/plotgres/issues/223)) ([74ab171](https://github.com/Sealos/plotgres/commit/74ab171f86f38ab8a5541ecdbe69eb48f5fbc4cf))
+
 ## [0.6.0](https://github.com/Sealos/plotgres/compare/v0.5.0...v0.6.0) (2026-12-25)
 
 
