@@ -99,3 +99,26 @@ func (s *Service) usageOfFolder(w http.ResponseWriter, r *http.Request) {
 	}
 	server.WriteJSON(w, http.StatusOK, answer)
 }
+
+// previewMove answers with the events that visitors see on dashboards which the user may move, so that they can read which
+// ones end in another folder.
+func (s *Service) previewMove(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Items []Reference `json:"items"`
+	}
+	if !server.ReadJSON(w, r, &in) {
+		return
+	}
+	var answer struct {
+		VisitorEvents []VisitorEvent `json:"visitor_events"`
+	}
+	err := s.changeItems(r, together{Items: in.Items}, nil, func(ctx context.Context, tx pgx.Tx, items []item) (err error) {
+		answer.VisitorEvents, err = EventsOf(ctx, tx, "d.id = ANY ($1::uuid[])", idsOf(items)[Dashboard])
+		return err
+	})
+	if err != nil {
+		s.fail(w, r, fmt.Errorf("preview a move: %w", err))
+		return
+	}
+	server.WriteJSON(w, http.StatusOK, answer)
+}

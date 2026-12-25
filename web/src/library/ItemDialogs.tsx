@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { describeError, toApiError, toFormErrors } from "../api/failures";
-import type { Named, VisitorEvent } from "../api/types";
+import type { Named } from "../api/types";
 import { useResource } from "../api/useResource";
 import { ArchiveNote } from "../app/ArchiveNote";
 import { DeleteDialog } from "../app/DeleteDialog";
@@ -14,7 +14,7 @@ import { Dependents } from "../app/Dependents";
 import { useUndoDelete } from "../app/restoring";
 import { ResourceView } from "../app/ResourceView";
 import { dashboardDraftName } from "../dashboards/draft";
-import { eventsOnDashboards, LostEvents, lostIn } from "../events/lost";
+import { eventsOnDashboards, LostEvents, lostIn, type SeenEvents } from "../events/lost";
 import { writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { CopyForm } from "./CopyForm";
@@ -90,7 +90,7 @@ function MoveForm({ items, onChanged, onClose }: Omit<ItemDialogsProps, "action"
   const along = useTransferPreview(items, folder === personalFolder ? user.id : undefined);
   const { api } = useSession();
   /** What visitors see on the dashboards now. */
-  const [shown, setShown] = useState<readonly VisitorEvent[]>([]);
+  const [shown, setShown] = useState<SeenEvents>([]);
   useEffect(() => {
     let isGone = false;
     void eventsOnDashboards(api, items).then((events) => { if (!isGone) { setShown(events); } });

@@ -201,11 +201,18 @@ func number(t *testing.T, text string) *big.Rat {
 // of a division to about 16 digits.
 func near(t *testing.T, got string, want *big.Rat) bool {
 	t.Helper()
+	return within(t, got, want, new(big.Rat))
+}
+
+// within is near, but the number may be off by more.
+func within(t *testing.T, got string, want, more *big.Rat) bool {
+	t.Helper()
 	if got == "NULL" || want == nil {
 		return got == "NULL" && want == nil
 	}
 	difference := new(big.Rat).Sub(number(t, got), want)
 	allowed := new(big.Rat).Add(big.NewRat(1, 1), new(big.Rat).Abs(want))
 	allowed.Mul(allowed, big.NewRat(1, 1_000_000_000_000))
+	allowed.Add(allowed, more)
 	return difference.Abs(difference).Cmp(allowed) < 0
 }
