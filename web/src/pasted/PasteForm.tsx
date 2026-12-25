@@ -8,8 +8,9 @@ import { mayExplore } from "../connections/access";
 import { useSession } from "../session/session";
 import { Button, Checkbox, Form, type FormErrors, FormFields, FormProblems, Icon, LoadingState, Select, TextArea, TextField, useToast } from "../ui";
 import styles from "./pasted.module.css";
-import { lostColumns, mostCharacters, nameFrom, textOfFile, typesLike } from "./reading";
+import { lostColumns, mostCharacters, nameFrom, problemWithName, textOfFile, typesLike } from "./reading";
 import { RowsTable } from "./RowsTable";
+import { SeenOutside } from "./Usage";
 import { inSql, type ListType, type Pasted, type PastedList, type Reading, type Separator, typeNames } from "./types";
 
 /** Typing goes on for a moment, and only its end is worth asking about. */
@@ -53,7 +54,12 @@ export function PasteForm({ list, onCancel, onSaved }: { list: PastedList | unde
       return;
     }
     const signal = requests.begin();
+    const wrong = (pasted.columns ?? []).map(({ name: column }) => problemWithName(column)).find((problem) => problem !== undefined);
     const timer = window.setTimeout(() => {
+      if (wrong !== undefined) {
+        setFailure(wrong);
+        return;
+      }
       const ask = (body: Pasted) => api.request<Reading>("/api/lists/read", { method: "POST", body, signal });
       const read = async () => {
         const found = await ask(pasted);
@@ -148,6 +154,7 @@ export function PasteForm({ list, onCancel, onSaved }: { list: PastedList | unde
       onSubmit={() => { void save(); }}
     >
       <FormFields saving={pending}>
+        {list !== undefined && <SeenOutside id={list.id} />}
         <div className={styles.source}>
           <TextArea
             name="text"
@@ -235,7 +242,7 @@ export function PasteForm({ list, onCancel, onSaved }: { list: PastedList | unde
               />
             </div>
             <Checkbox name="private" label="Only for me" checked={isPrivate}
-              hint={isPrivate ? "Nobody else sees it, not even administrators. Only your private questions can use it." : "Everybody who may explore the connection can use, replace and delete it."}
+              hint={isPrivate ? "Nobody else sees it, not even administrators. Only your private questions can use it." : "Everybody who may explore the connection can use it. You, administrators and people with the access SQL can change it."}
               onChange={(event) => { setPrivate(event.target.checked); }}
             />
           </>

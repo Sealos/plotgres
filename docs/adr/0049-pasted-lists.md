@@ -13,10 +13,14 @@ A list can have personal data, and numbers and days that mean something else in 
 **The rows are bound values.** `{{list:vip}}` in SQL stands where a table can stand, and becomes
 
 ```sql
-((SELECT) AS "plotgres_vip" CROSS JOIN unnest($1::bigint[], $2::text[]) AS "vip" ("customer", "note"))
+((SELECT) AS "plotgres_vip" CROSS JOIN ROWS FROM (
+   pg_catalog.unnest($1::pg_catalog.int8[]), pg_catalog.unnest($2::pg_catalog.text[])
+ ) AS "vip" ("customer", "note"))
 ```
 
 - Each column is one array, however many rows there are. No value is ever a part of the SQL. The names of the columns are, because PostgreSQL has no other way, and they are quoted.
+- **Everything has its schema.** The search path belongs to the role. Whoever may create a function `unnest` or a type `text` in a schema of it could otherwise get all values, or give other rows.
+- **The names of columns are the only part of a list in the SQL that people choose.** In quotes, a name cannot do anything, as long as Plotgres and PostgreSQL agree where strings and comments are. They always do, because [each transaction](0005-query-execution.md) has `standard_conforming_strings` on. With it off, a name with `*/` or `$$` could end a comment or a string that only PostgreSQL saw, and the rest of it ran. As a second barrier, names cannot have an apostrophe, a backslash or a control character. In the first row of what is pasted, `'` becomes `’` and `\` becomes `/`. Names are checked again when a stored list is read.
 - **It is a join in parentheses**, because it needs no alias, can have one, and gives the columns their names. A subquery in `FROM` without an alias is an error before version 16. The side that is joined has one row and no column, so it adds nothing.
 - **One list is sent once**, however many places read it. The cast says its type, so all places can share it, unlike [parameters](0005-query-execution.md).
 - **Errors still point to the right place.** The positions are converted as for parameters. An error inside of what replaces the list is shown at the list.
@@ -37,9 +41,14 @@ SQL and definitions have the name, and not an identifier. So SQL can be written 
 
 ## Who may do what
 
-Whoever may explore a connection may make lists there, and use, replace and delete those of the team, as with questions. **A private list is only for its owner.** Not even administrators see it, unlike private questions: it can be data that somebody has only for themselves. The audit log has that there was one, without its name.
+Whoever may explore a connection may make lists there, and use those of the team.
 
-A private list can be shared, but not the other way, because questions of others could use it by then. Saving, moving, sharing or giving away a question is refused if others would then read a private list of the person who does it. If an administrator does so with a question of somebody else, it loses the list, and its stored result is not shown any more.
+**A list of the team can be replaced and deleted by its owner, by administrators, and by people with the level SQL on its connection.** A question in SQL, a public link or a dashboard in another site can rely on a list. So whoever replaces it changes what others see, and exploring is not enough for that. **Whoever uses a list trusts these people.** For a list that nobody else should change, make one of your own, and give the level SQL to few.
+
+- If dashboards that people outside see use a list, the page names them before it is replaced or deleted. The audit log has an event for each of them, with the name of the list, for public links and for [other sites](0040-signed-embedding.md).
+- A list that is gone cannot be made again by somebody who could not have replaced it, as long as questions of the team have its name. **A private list is only for its owner.** Not even administrators see it, unlike private questions: it can be data that somebody has only for themselves. The audit log has that there was one, without its name.
+
+A private list can be shared by its owner, but not the other way, because questions of others could use it by then. Saving, moving, sharing or giving away a question, also with another [import](0041-import-from-other-products.md), is refused if others would then read a private list of the person who does it. If an administrator does so with a question of somebody else, it loses the list, and its stored result is not shown any more.
 
 ## Replacing and deleting
 
@@ -70,7 +79,7 @@ There is no library for this. Reading CSV is a page of code, and the clipboard o
 
 The cells are compressed and encrypted like [stored results](0014-stored-results.md), with a key that is made from that of the server, the list, its connection and its version. So nobody who can write to the database can give a question the values of another list, or earlier ones. The names of lists and columns are not encrypted, because they are searched and are in the SQL.
 
-After the encryption key was replaced, the server encrypts all lists with the new one when it starts. Nobody has to paste them again.
+After the encryption key was replaced, the server encrypts all lists with the new one when it starts. Nobody has to paste them again. A server that still runs with only one of the keys says that somebody should try again in a few minutes.
 
 ## Considered
 

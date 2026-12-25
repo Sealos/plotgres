@@ -98,6 +98,16 @@ func (s *Service) carryOut(ctx context.Context, tx pgx.Tx, p *plan, sourceID str
 			}
 		}
 	}
+	moved := []string{}
+	for _, r := range p.Questions {
+		if r.Moves && r.LocalID != "" {
+			moved = append(moved, r.LocalID)
+		}
+	}
+	// The plan leaves out what cannot be shared. This holds also if somebody changed something since.
+	if err := library.CheckReaders(ctx, tx, server.CurrentUser(ctx), moved...); err != nil {
+		return err
+	}
 	for _, r := range p.Dashboards {
 		if only != nil && r.Action != Update {
 			continue

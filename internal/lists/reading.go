@@ -212,6 +212,7 @@ func hasNames(rows []row, width int, isFile bool) bool {
 // column has it. Names that a person chooses are refused instead.
 func nameOf(cell string, others []string) string {
 	name := strings.Join(strings.FieldsFunc(cell, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
+	name = strings.NewReplacer("'", "’", `\`, "/").Replace(name) // See parameters.ValidListColumn.
 	cut := func(most int) string {
 		short := name[:min(len(name), most)]
 		for !utf8.ValidString(short) {
@@ -233,8 +234,8 @@ func checkNames(columns []Column) error {
 		switch {
 		case len(c.Name) > maxNameBytes:
 			return invalid("The name of the column %s is too long. PostgreSQL allows %d bytes.", shorten(c.Name), maxNameBytes)
-		case strings.ContainsFunc(c.Name, unicode.IsControl):
-			return invalid("The name of a column must be one line of text.")
+		case !parameters.ValidListColumn(c.Name):
+			return invalid("The name of the column %s cannot have an apostrophe, a backslash or a line break.", shorten(c.Name))
 		case seen[c.Name]:
 			return invalid("Two columns are called %s. Give them different names.", c.Name)
 		}

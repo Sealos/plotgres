@@ -11,7 +11,7 @@ const ada = { id: "u1", name: "Ada" };
 const shop = { id: "c1", name: "Shop" };
 const vip: PastedList = {
   id: "l1", name: "vip", connection: shop, private: true, owner: ada, columns: [{ name: "kunde", type: "integer" }, { name: "ziel", type: "number" }],
-  row_count: 200, version: 3, updated_at: "2026-01-31T09:00:00Z", updated_by: ada,
+  row_count: 200, version: 3, updated_at: "2026-01-31T09:00:00Z", updated_by: ada, may_change: true,
 };
 const reading: Reading = {
   separator: "tab", header: true, columns: [{ name: "kunde", type: "integer" }, { name: "ziel", type: "number" }],
@@ -81,10 +81,14 @@ describe("a new list", () => {
     fill("Column 2", "kunde");
     expect(await screen.findByText(/Two columns are called kunde/)).toBeDefined();
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save list" }).disabled).toBe(true);
+    const asked = server.sent("POST /api/lists/read").length;
+    fill("Column 2", "Kunde's");
+    expect(await screen.findByText(/The name of the column Kunde's cannot have an apostrophe/)).toBeDefined();
+    expect(server.sent("POST /api/lists/read")).toHaveLength(asked);
     server.routes["POST /api/lists/read"] = (body) => Response.json({ ...reading, columns: (body as { columns: unknown }).columns });
     fill("Column 2", "kunde_2");
     await waitFor(() => { expect(screen.queryByText(/Two columns are called kunde/)).toBeNull(); });
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save list" }).disabled).toBe(false);
+    await waitFor(() => { expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save list" }).disabled).toBe(false); });
   });
 
   it("opens a file, whose name it takes, and says why something cannot be read", async () => {
@@ -130,19 +134,29 @@ describe("a list that is there", () => {
       "GET /api/lists": () => Response.json({ lists: [vip] }),
       "POST /api/lists/read": (body) => Response.json({ ...reading, columns: (body as { columns?: unknown }).columns ?? [{ name: "kunde", type: "text" }], rows: [["1"]] }),
       "PUT /api/lists/l1": () => Response.json(vip),
+      "GET /api/lists/l1/usage": () => Response.json({ questions: [], dashboards: [{ id: "d1", name: "For partners", public_link: true, embedded: true }] }),
     });
     await act("Replace");
     expect(screen.queryByLabelText("Name")).toBeNull();
+    expect(await screen.findByText("For partners, with a public link and in another site")).toBeDefined();
     fill("Cells", "kunde\n1");
     expect(await screen.findByText(/ziel is not there any more/)).toBeDefined();
     press("Replace list");
     await waitFor(() => { expect(bodies(server, "PUT /api/lists/l1")[0]).toMatchObject({ version: 3, columns: [{ name: "kunde", type: "integer" }] }); });
   });
 
+  it("can only be used by whoever may not change it", async () => {
+    open({ "GET /api/lists": () => Response.json({ lists: [{ ...vip, private: false, may_change: false, owner: { id: "u2", name: "Bo" } }] }), "GET /api/lists/l1": () => Response.json({ ...vip, rows: [] }) });
+    fireEvent.click(await screen.findByRole("button", { name: "Actions for vip" }));
+    expect(screen.getAllByRole("menuitem").map(({ textContent }) => textContent)).toEqual(["Copy for SQL"]);
+    press("vip");
+    expect(await screen.findByText(/It belongs to Bo\. Bo, administrators and people with the access SQL to Shop can change it/)).toBeDefined();
+  });
+
   it("names what uses it before it is deleted", async () => {
     const server = open({
       "GET /api/lists": () => Response.json({ lists: [vip] }),
-      "GET /api/lists/l1/usage": () => Response.json({ questions: [{ id: "q1", name: "Orders of VIPs" }] }),
+      "GET /api/lists/l1/usage": () => Response.json({ questions: [{ id: "q1", name: "Orders of VIPs" }], dashboards: [] }),
       "DELETE /api/lists/l1": () => new Response(null, { status: 204 }),
       "POST /api/lists/l1/share": () => Response.json({ ...vip, private: false }),
     });

@@ -59,7 +59,7 @@ On Kubernetes, the guides for [the chart](kubernetes.md#replace-the-encryption-k
    | Passwords, client keys and SSH keys of connections, and the keys with which a database [checks who runs a query](#let-the-database-check-it) | Open each connection and save it. The database needs no new SQL |
    | Slack, and the addresses for Microsoft Teams and webhooks, if they were entered in Plotgres | Save Slack under **Settings**. For each address, choose **Change** and **Save** |
    | [Second factors](#a-second-factor) | Each person signs in with a code from the app. Nobody can do it for them, and a recovery code does not count |
-   | [Pasted lists](daily-use.md#pasted-lists) | Nothing: the server does it when it starts with the new key |
+   | [Pasted lists](daily-use.md#pasted-lists) | Nothing: the server does it when it starts with the new key. If several servers run, those that have only the old key cannot read the lists until they are replaced too, and say so. **Do not paste anything again because of that** |
    | [Keys of other sites](embedding.md) | They stay with the old key, so [replace them](embedding.md#stop-it): make a new one, give it to the site, and delete the old one |
 
 4. **Run the query again, until only the new key is left.** That is the row with the connections that you just saved. [Some second factors](#second-factors-that-stay-with-the-old-key) may stay with an older key.
@@ -149,8 +149,9 @@ The key also encrypts the results of questions [with a schedule](daily-use.md#sc
 People can paste [lists](daily-use.md#pasted-lists) from a spreadsheet, such as names and addresses of customers. Tell them what they may put there.
 
 - **The values are encrypted** in the database of Plotgres with the encryption key, and backups contain them like that. The names of lists and columns are not encrypted. To leave the lists out of a backup, add `--exclude-table-data='plotgres.lists' --exclude-table-data='plotgres.list_columns'` to `pg_dump`.
-- **They go to your database as bound values** with each query that uses them, and are never written there. No value becomes a part of the SQL. The names of the columns do, in quotes. If your PostgreSQL logs the parameters of statements, for example of slow ones with `log_min_duration_statement`, the values are in that log. `log_parameter_max_length = 0` prevents it.
+- **They go to your database as bound values** with each query that uses them, and are never written there. No value becomes a part of the SQL. The names of the columns do, in quotes, and without apostrophes and backslashes. If your PostgreSQL logs the parameters of statements, for example of slow ones with `log_min_duration_statement`, the values are in that log. `log_parameter_max_length = 0` prevents it.
 - **They are not in the log of Plotgres, the history of queries or the audit log.** The audit log has who made, replaced, shared and deleted a list. Of a private one it does not have the name.
+- **Who changes them**: the owner of a list, administrators, and everybody with the access SQL to the connection. Whoever uses a list in a question, a public link or a dashboard for another site trusts these people, because they can change what it shows. The page names such dashboards before a list is replaced, and the audit log has the change for each of them.
 - **Who sees them**: everybody who may explore the connection sees the lists of the team there. A private list is only for its owner, and administrators do not see it either. It is deleted with its connection. When somebody leaves, their private lists stay encrypted in the database, and nobody can use them: `DELETE FROM plotgres.lists WHERE is_private AND owner_id = (SELECT id FROM plotgres.users WHERE email = 'name@example.com');` removes them.
 - **Whoever may open a question sees what it makes of a list**, also through a public link if it is on a shared dashboard. A question that shows a whole list shows it to all of them.
 

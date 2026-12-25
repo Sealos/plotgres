@@ -162,13 +162,13 @@ FROM customers c JOIN {{list:goals}} g ON g.customer = c.id
 SELECT * FROM orders WHERE customer_id IN (SELECT customer FROM {{list:goals}})
 ```
 
-A name with capital letters or spaces needs double quotes, as every name in PostgreSQL: `g."Customer"`.
+Names cannot have an apostrophe or a backslash: in the first row that you paste, others take their place. A name with capital letters or spaces needs double quotes, as every name in PostgreSQL: `g."Customer"`.
 
 **Without SQL**, **Add a table** has the lists, and a filter has the conditions **is in a list** and **is not in a list**.
 
 - **To change a list, replace it**: paste all of it again. Its columns keep their types. The page says if a column is gone that was there before.
 - **Deleting** says which questions use the list. They stop until there is a list with the same name.
-- A list belongs to one connection. Everybody who may explore it can use, replace and delete the lists of the team there.
+- A list belongs to one connection. Everybody who may explore it can use the lists of the team there. Only the owner of a list, administrators and people with the access **SQL** can replace, share or delete it. **If you use a list of somebody else, you trust them**: what your question shows changes with it. The page says who that is, and names the dashboards that people outside see before a list is replaced.
 - Whoever can open a question sees what it makes of a list. **Public links** never offer the list itself.
 - A list has at most 2,000 rows, 20 columns and about 490 kB. For more, ask for a table in your database.
 

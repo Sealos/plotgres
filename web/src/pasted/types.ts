@@ -29,6 +29,15 @@ export interface PastedList {
   version: number;
   updated_at: string;
   updated_by: Named;
+  /** Whether this person may replace, share and delete it. */
+  may_change: boolean;
+}
+
+/** Where a list is used, as far as this person may know. */
+export interface ListUsage {
+  questions: readonly Named[];
+  /** Those that people outside see. */
+  dashboards: readonly (Named & { public_link: boolean; embedded: boolean })[];
 }
 
 export type Row = readonly (string | null)[];

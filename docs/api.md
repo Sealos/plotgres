@@ -53,7 +53,8 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `PUT /api/questions/{id}/schedule`, `DELETE /api/questions/{id}/schedule` | editor | the level to edit the question |
 | `GET` and `POST /api/questions/{id}/alerts`, `POST /api/questions/{id}/alerts/test` | any | `view` |
 | `GET /api/lists`, `POST /api/lists`, `POST /api/lists/read` | editor | `explore` to make one. The list has those of connections with `explore` |
-| `GET /api/lists/{id}`, `PUT`, `DELETE`, `GET /api/lists/{id}/usage`, `POST /api/lists/{id}/share` | editor | `explore`. A private one only its owner |
+| `GET /api/lists/{id}`, `GET /api/lists/{id}/usage` | editor | `explore`. A private one only its owner |
+| `PUT /api/lists/{id}`, `DELETE /api/lists/{id}`, `POST /api/lists/{id}/share` | editor | `sql`, or `explore` as the owner. A private one only its owner |
 | `GET /api/alerts` (one's own), `GET /api/alerts/{id}`, `GET /api/alerts/{id}/checks`, `DELETE /api/alerts/{id}` | any, for their own. Administrators for all | |
 | `PUT /api/alerts/{id}` | the owner | `view` |
 | `POST /api/alerts/{id}/mute`, `.../pause`, `.../resume` | the owner | |
@@ -487,8 +488,11 @@ SQL contains `{{name}}`. Strings, quoted identifiers, dollar quoting and comment
 
 `POST /api/lists` takes the same with `connection_id`, `name` and `private`, and `PUT /api/lists/{id}` with the `version` that is replaced. Both refuse a text with problems. `GET /api/lists/{id}` has the first 100 `rows`, or `null` if the server does not have the key for them.
 
+- `may_change` of a list says whether this person may replace, share and delete it. `.../usage` has the `questions` that use it, and the `dashboards` that people outside see, with `public_link` and `embedded`.
 - `unknown_list`: there is no such list, or this person cannot see it. `ambiguous_list`: they have a private one with the name of one of the team.
-- `name_taken`, `invalid_list` and `list_changed` are the other codes. The last one says that somebody replaced the list between two moments of a run.
+- `list_key_missing`: this server does not have the encryption key of the list, for example while the key is replaced.
+- `name_used`: questions of the team have the name of a list that is gone, and this person could not have replaced it.
+- `name_taken`, `invalid_list`, `list_unreadable` and `list_changed` are the other codes. The last one says that somebody replaced the list between two moments of a run.
 
 ### Lists of values
 

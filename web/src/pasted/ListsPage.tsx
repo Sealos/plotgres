@@ -1,7 +1,6 @@
 import { useState } from "react";
 
 import { describeError } from "../api/failures";
-import type { Named } from "../api/types";
 import { useResource } from "../api/useResource";
 import { useConnections } from "../app/connections";
 import { DeleteDialog } from "../app/DeleteDialog";
@@ -13,12 +12,13 @@ import { TimeAgo } from "../app/TimeAgo";
 import { mayExplore } from "../connections/access";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
-import { Badge, Button, ConfirmDialog, Dialog, EmptyState, ErrorState, IconButton, ListTable, LoadingState, Menu, MenuItem, useToast } from "../ui";
+import { Badge, Button, ConfirmDialog, Dialog, EmptyState, ErrorState, IconButton, ListTable, Menu, MenuItem, useToast } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import styles from "./pasted.module.css";
 import { PasteForm } from "./PasteForm";
 import { RowsTable } from "./RowsTable";
 import { inSql, type PastedList, type Row, typeNames } from "./types";
+import { UsedBy } from "./Usage";
 import { usePastedLists } from "./usePastedLists";
 
 /** The lists that people pasted, to use them like tables. */
@@ -86,9 +86,9 @@ export function ListsPage() {
                   cell: (list) => (
                     <Menu label={`Actions for ${list.name}`} trigger={(props) => <IconButton {...props} icon="more" label={`Actions for ${list.name}`} />}>
                       <MenuItem onSelect={() => { void copy(list.name); }}>Copy for SQL</MenuItem>
-                      <MenuItem onSelect={() => { setOpen({ what: "replace", list }); }}>Replace</MenuItem>
-                      {list.private && <MenuItem onSelect={() => { setOpen({ what: "share", list }); }}>Share with the team</MenuItem>}
-                      <MenuItem danger onSelect={() => { setOpen({ what: "delete", list }); }}>Delete</MenuItem>
+                      {list.may_change && <MenuItem onSelect={() => { setOpen({ what: "replace", list }); }}>Replace</MenuItem>}
+                      {list.private && list.may_change && <MenuItem onSelect={() => { setOpen({ what: "share", list }); }}>Share with the team</MenuItem>}
+                      {list.may_change && <MenuItem danger onSelect={() => { setOpen({ what: "delete", list }); }}>Delete</MenuItem>}
                     </Menu>
                   ),
                 },
@@ -128,9 +128,10 @@ function Contents({ list }: { list: PastedList }) {
   return (
     <div className={styles.form}>
       <p>In SQL, <code className={styles.code}>{inSql(list.name)}</code> is read like a table. Questions without SQL can add it as a table, or filter by it.</p>
+      <p>{list.private ? "Only you see it." : `It belongs to ${list.owner.name}. ${list.owner.name}, administrators and people with the access SQL to ${list.connection.name} can change it, and so what the questions show that use it.`}</p>
       <ResourceView resource={contents} loading="Loading the rows" failed="The rows could not be loaded">
         {({ columns, rows, row_count: count }) => rows === null ? (
-          <ErrorState title="The rows cannot be read">The server does not have the encryption key for this list. Replace it by pasting the cells again.</ErrorState>
+          <ErrorState title="The rows cannot be read">This server does not have the encryption key of the list. If the key is being replaced just now, try again in a few minutes. Otherwise ask an administrator.</ErrorState>
         ) : (
           <>
             <p className={styles.note}>{rows.length < count ? `The first ${String(rows.length)} of ${count.toLocaleString("en")} rows` : count === 1 ? "1 row" : `${String(count)} rows`}</p>
@@ -139,23 +140,6 @@ function Contents({ list }: { list: PastedList }) {
         )}
       </ResourceView>
     </div>
-  );
-}
-
-/** What stops without the list, by name. The server names only what this person may see. */
-function UsedBy({ id }: { id: string }) {
-  const { data, error } = useResource<{ questions: readonly Named[] }>(`/api/lists/${id}/usage`);
-  if (error !== undefined) {
-    return <p>{`Plotgres could not find out which questions use it. ${error.message}`}</p>;
-  }
-  if (data === undefined) {
-    return <LoadingState>Looking for questions that use it</LoadingState>;
-  }
-  return data.questions.length === 0 ? <p>No question that you can see uses it.</p> : (
-    <>
-      <p>These questions use it, and will stop:</p>
-      <ul>{data.questions.map(({ id: question, name }) => <li key={question}>{name}</li>)}</ul>
-    </>
   );
 }
 
@@ -190,7 +174,7 @@ function ShareDialog({ list, onClose, onShared }: { list: PastedList | undefined
       onCancel={close}
       onConfirm={() => { if (list !== undefined) { void share(list); } }}
     >
-      {`Everybody who may explore ${list?.connection.name ?? "the connection"} can then see, use, replace and delete it. It cannot become private again.`}
+      {`Everybody who may explore ${list?.connection.name ?? "the connection"} can then see and use it. You, administrators and people with the access SQL can change it. It cannot become private again.`}
     </ConfirmDialog>
   );
 }

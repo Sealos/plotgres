@@ -218,8 +218,13 @@ func (s *Store) Load(ctx context.Context, known []Known) (parameters.Lists, erro
 	return loaded, nil
 }
 
-var errUnreadable = &server.APIError{Status: http.StatusConflict, Code: "list_unreadable",
-	Message: "The server does not have the encryption key for this list. Replace the list by pasting it again."}
+var (
+	errUnreadable = &server.APIError{Status: http.StatusConflict, Code: "list_unreadable",
+		Message: "What is stored for this list is damaged. Replace the list by pasting it again."}
+	// errNoKey also happens for a moment while the key is replaced and servers with only one of the keys still run.
+	errNoKey = &server.APIError{Status: http.StatusConflict, Code: "list_key_missing",
+		Message: "This server does not have the encryption key of the list. If the key is being replaced just now, try again in a few minutes. Otherwise an administrator can add the earlier key again. If it is lost, the list has to be pasted again."}
+)
 
 // purpose says what the values belong to, for their key. So nobody who can write to the database can give a question the values
 // of another list, or older ones.
@@ -244,7 +249,7 @@ func (s *Store) seal(id, connectionID string, version int, cells [][]*string) (k
 func (s *Store) open(id, connectionID string, version int, keyID string, data []byte) (cells [][]*string, err error) {
 	pieces, err := s.keys.OpenPieces(keyID, purpose(id, connectionID, version))
 	if err != nil {
-		return nil, errUnreadable
+		return nil, errNoKey
 	}
 	packed, err := pieces.Open(0, true, data)
 	if err != nil {

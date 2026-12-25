@@ -248,7 +248,8 @@ The effective access level of a user on a connection is the grant if there is on
 | Duplicate a question | editor with the level needed to edit it |
 | Find a question by its SQL | editor with `sql` |
 | Mark favourites, see where something is used | whoever may open it. Of alerts and reports only one's own, or all as an administrator |
-| Make a pasted list. See, use, replace, share and delete one | editor with `explore`. A private one only its owner, not even administrators |
+| Make a pasted list, see and use those of the team | editor with `explore` |
+| Replace, share and delete a pasted list | editor with `explore` who owns it. One of the team also an editor with `sql`, and administrators. A private one only its owner, for this and everything else |
 | Run a question that reads a list | the same as without it. If the list is private, only its owner, and only if the question is private too |
 | Schedule a question, change or remove its schedule | editor with the level needed to edit it. Whoever saves the schedule becomes its owner |
 | See a stored result, and when the question runs | `view` on the connection, each time |

@@ -932,8 +932,8 @@ func ListError(err error) error {
 
 // recordPublicChange records the change of a question for each dashboard with a public link or an embed that
 // shows it, or gives the list of a filter there, also through another question that reads it, because people without an account
-// see what it returns from now on.
-func recordPublicChange(ctx context.Context, tx pgx.Tx, id, name string) error {
+// see what it returns from now on. because says what else changed, such as a list.
+func recordPublicChange(ctx context.Context, tx pgx.Tx, id, name string, because ...audit.Change) error {
 	readers, err := library.ReadersOf(ctx, tx, id)
 	if err != nil {
 		return err
@@ -959,7 +959,7 @@ func recordPublicChange(ctx context.Context, tx pgx.Tx, id, name string) error {
 		for _, d := range found {
 			err := audit.Record(ctx, tx, audit.Event{
 				Action: way.action, Actor: audit.CurrentUser(ctx), Target: audit.Dashboard(d.ID, d.Name),
-				Changes: []audit.Change{{Field: "question", New: &name}},
+				Changes: append([]audit.Change{{Field: "question", New: &name}}, because...),
 			})
 			if err != nil {
 				return err

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -33,6 +35,25 @@ func (c ListColumn) PostgreSQL() string {
 	return map[Type]string{Text: "text", Integer: "bigint", Number: "numeric", Date: "date", Timestamp: "timestamp without time zone", Boolean: "boolean"}[c.Type]
 }
 
+// bound is what the array of a column is cast to. It has the schema, because somebody else can have a type or a domain with the
+// same name in the search path of the role.
+func (c ListColumn) bound() string {
+	return "pg_catalog." + map[Type]string{Text: "text", Integer: "int8", Number: "numeric", Date: "date", Timestamp: "timestamp", Boolean: "bool"}[c.Type] + "[]"
+}
+
+// ValidListColumn reports whether a column of a list can have this name. It is the only part of a list that people choose and
+// that is in the text of SQL. In quotes, everything would be fine there. Without what could end a string, a mistake about where
+// strings begin does no harm either.
+func ValidListColumn(name string) bool {
+	return name != "" && len(name) <= maxNameLength && utf8.ValidString(name) &&
+		!strings.ContainsFunc(name, func(r rune) bool { return r == '\'' || r == '\\' || unicode.IsControl(r) })
+}
+
+// isSafe is for a list from the database of Plotgres, which somebody could have changed.
+func (l List) isSafe() bool {
+	return validName.MatchString(l.Name) && !slices.ContainsFunc(l.Columns, func(c ListColumn) bool { return !ValidListColumn(c.Name) || c.PostgreSQL() == "" })
+}
+
 // ListValues writes the cells of a column as PostgreSQL gets them. nil is NULL.
 func ListValues(cells []*string) string {
 	var out strings.Builder
@@ -57,13 +78,15 @@ func ListValues(cells []*string) string {
 //
 // It is a join in parentheses, because that is the only one that has names for its columns and can have an alias behind it but
 // needs none: a subquery without one is an error before version 16. What it joins has one row and no column.
+//
+// Everything has its schema: the search path belongs to the role, and whoever may create a function there would get the values.
 func (l List) relation(before int) string {
 	arrays, names := make([]string, len(l.Columns)), make([]string, len(l.Columns))
 	for i, c := range l.Columns {
-		arrays[i] = fmt.Sprintf("$%d::%s[]", before+i+1, c.PostgreSQL())
+		arrays[i] = fmt.Sprintf("pg_catalog.unnest($%d::%s)", before+i+1, c.bound())
 		names[i] = pgx.Identifier{c.Name}.Sanitize()
 	}
-	return fmt.Sprintf("((SELECT) AS %s CROSS JOIN unnest(%s) AS %s (%s))",
+	return fmt.Sprintf("((SELECT) AS %s CROSS JOIN ROWS FROM (%s) AS %s (%s))",
 		pgx.Identifier{"plotgres_" + l.Name}.Sanitize(), strings.Join(arrays, ", "), pgx.Identifier{l.Name}.Sanitize(), strings.Join(names, ", "))
 }
 
@@ -89,8 +112,12 @@ func (l Lists) bytes(names []string) (sum int) {
 // check makes sure that these can be read.
 func (l Lists) check(names []string) error {
 	for _, name := range names {
-		if list, known := l[name]; !known || len(list.Values) != len(list.Columns) {
+		list, known := l[name]
+		if !known || len(list.Values) != len(list.Columns) {
 			return UnknownList(name)
+		}
+		if !list.isSafe() {
+			return server.Invalid("invalid_list", fmt.Sprintf("The list %s has a column whose name cannot be used. Replace the list by pasting it again.", name))
 		}
 	}
 	return nil

@@ -34,8 +34,8 @@ type Questions interface {
 	ListChanged(ctx context.Context, tx pgx.Tx, connectionID, name, privateTo string) error
 }
 
-// Service manages the lists. Whoever may explore a connection may make lists there, use, replace and delete those of the team
-// and their own. Private ones are only for their owner, and nobody else learns that they exist.
+// Service manages the lists. Whoever may explore a connection may make lists there, and use those of the team and their own. Who
+// may change them is in List.judge. Private ones are only for their owner, and nobody else learns that they exist.
 type Service struct {
 	*Store
 	logger    *slog.Logger
@@ -100,7 +100,19 @@ type List struct {
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
 	UpdatedBy  named     `json:"updated_by"`
+	// MayChange is whether the user may replace, share and delete it.
+	MayChange bool `json:"may_change"`
 }
+
+// judge notes what the user may do. Questions in SQL, public links and other sites rely on a list of the team, so exploring the
+// connection is not enough to change what they show: it takes the owner, an administrator, or somebody who could change the SQL.
+func (l List) judge(user server.User, level access.Level) List {
+	l.MayChange = l.Owner.ID == user.ID || !l.Private && (user.Role == server.RoleAdministrator || level.Allows(access.SQL))
+	return l
+}
+
+var errNotYours = &server.APIError{Status: http.StatusForbidden, Code: "forbidden",
+	Message: "Only the owner of this list, administrators and people with the access SQL to its connection can change it. You can make a list of your own."}
 
 // find returns the lists of these connections that a user may know about, or only one of them.
 func find(ctx context.Context, db access.DB, user server.User, connections []string, only *string) ([]List, error) {
@@ -142,7 +154,8 @@ func one(ctx context.Context, db access.DB, user server.User, id string) (List, 
 	if len(found) == 0 {
 		return List{}, access.ErrNotFound
 	}
-	return found[0], levels.Of(found[0].Connection.ID).Check(access.Explore)
+	level := levels.Of(found[0].Connection.ID)
+	return found[0].judge(user, level), level.Check(access.Explore)
 }
 
 func (s *Service) list(_ http.ResponseWriter, r *http.Request) (any, error) {
@@ -152,6 +165,9 @@ func (s *Service) list(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	found, err := find(r.Context(), s.db, user, levels.Allowing(access.Explore), nil)
+	for i, l := range found {
+		found[i] = l.judge(user, levels.Of(l.Connection.ID))
+	}
 	return struct {
 		Lists []List `json:"lists"`
 	}{append([]List{}, found...)}, err
@@ -182,7 +198,7 @@ func (s *Service) get(_ http.ResponseWriter, r *http.Request) (any, error) {
 		Rows [][]*string `json:"rows"`
 	}{List: found}
 	cells, err := s.open(found.ID, found.Connection.ID, found.Version, keyID, data)
-	if errors.Is(err, errUnreadable) {
+	if errors.Is(err, errUnreadable) || errors.Is(err, errNoKey) {
 		return answer, nil
 	}
 	if err != nil {
@@ -245,6 +261,11 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) (any, error) {
 		if err := checkFree(ctx, tx, user, connectionID, in.Name); err != nil {
 			return err
 		}
+		if !in.Private {
+			if err := checkUnused(ctx, tx, user, connectionID, in.Name); err != nil {
+				return err
+			}
+		}
 		var id string
 		if err := tx.QueryRow(ctx, "SELECT gen_random_uuid()::text").Scan(&id); err != nil {
 			return err
@@ -296,6 +317,26 @@ func checkFree(ctx context.Context, tx pgx.Tx, user server.User, connectionID, n
 		return &server.APIError{Status: http.StatusConflict, Code: "name_taken", Message: fmt.Sprintf("There is a list called %s on this connection already. Replace that one, or choose another name.", name)}
 	case owned >= maxOwned:
 		return server.Invalid("too_many_lists", fmt.Sprintf("You have %d lists, which is the most that one person can have. Delete some first.", owned))
+	}
+	return nil
+}
+
+// checkUnused refuses that somebody who could not replace a list of the team brings one back that is gone, whose name questions
+// of the team still have: that would change them as well.
+func checkUnused(ctx context.Context, tx pgx.Tx, user server.User, connectionID, name string) error {
+	level, err := access.On(ctx, tx, user, connectionID)
+	if err != nil || level.Allows(access.SQL) {
+		return err
+	}
+	var isUsed bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM plotgres.question_lists u JOIN plotgres.questions q ON q.id = u.question_id
+		WHERE q.connection_id = $1 AND u.name = $2 AND q.folder_id IS NOT NULL)`, connectionID, name).Scan(&isUsed)
+	if err != nil {
+		return fmt.Errorf("look for questions with the name of a list: %w", err)
+	}
+	if isUsed {
+		return &server.APIError{Status: http.StatusConflict, Code: "name_used",
+			Message: fmt.Sprintf("Questions of the team use a list called %s, which is not there any more. Choose another name, or ask somebody with the access SQL to make it.", name)}
 	}
 	return nil
 }
@@ -376,6 +417,9 @@ func (s *Service) change(r *http.Request, event string, f func(ctx context.Conte
 		if err != nil {
 			return err
 		}
+		if !found.MayChange {
+			return errNotYours
+		}
 		return f(ctx, tx, found)
 	})
 	if err == nil {
@@ -445,6 +489,9 @@ func (s *Service) share(_ http.ResponseWriter, r *http.Request) (any, error) {
 		if isTaken {
 			return &server.APIError{Status: http.StatusConflict, Code: "name_taken", Message: fmt.Sprintf("The team has a list called %s on this connection already.", l.Name)}
 		}
+		if err := checkUnused(ctx, tx, server.CurrentUser(ctx), l.Connection.ID, l.Name); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, "UPDATE plotgres.lists SET is_private = false WHERE id = $1", l.ID); err != nil {
 			return fmt.Errorf("share a list: %w", err)
 		}
@@ -456,16 +503,24 @@ func (s *Service) share(_ http.ResponseWriter, r *http.Request) (any, error) {
 	return saved, err
 }
 
+// outsideUse is a dashboard that people outside see, and that shows something of a list.
+type outsideUse struct {
+	named
+	PublicLink bool `json:"public_link"`
+	Embedded   bool `json:"embedded"`
+}
+
 // usage answers with the questions that read a list, also through others, of those that the user may know about. That others
-// have some is not told, as everywhere.
+// have some is not told, as everywhere. It also has the dashboards that show them to people outside, which are all of the team.
 func (s *Service) usage(_ http.ResponseWriter, r *http.Request) (any, error) {
 	id, err := access.PathID(r, "id")
 	if err != nil {
 		return nil, err
 	}
 	answer := struct {
-		Questions []named `json:"questions"`
-	}{[]named{}}
+		Questions  []named      `json:"questions"`
+		Dashboards []outsideUse `json:"dashboards"`
+	}{[]named{}, []outsideUse{}}
 	err = store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) error {
 		ctx, user := r.Context(), server.CurrentUser(r.Context())
 		l, err := one(ctx, tx, user, id)
@@ -493,6 +548,22 @@ func (s *Service) usage(_ http.ResponseWriter, r *http.Request) (any, error) {
 			return fmt.Errorf("find the questions that read a list: %w", err)
 		}
 		answer.Questions = append(answer.Questions, found...)
+		rows, _ = tx.Query(ctx, `
+			SELECT * FROM (
+				SELECT d.id::text, d.name, EXISTS (SELECT FROM plotgres.share_links l WHERE l.dashboard_id = d.id) AS linked, EXISTS (SELECT FROM plotgres.embeds e WHERE e.dashboard_id = d.id) AS embedded
+				FROM plotgres.dashboards d
+				WHERE d.folder_id IS NOT NULL AND d.archived_at IS NULL AND (
+					EXISTS (SELECT FROM plotgres.cards c WHERE c.dashboard_id = d.id AND c.question_id = ANY ($1::uuid[]))
+					OR EXISTS (SELECT FROM plotgres.choice_lists cl JOIN plotgres.dashboard_filters f ON f.id = cl.filter_id WHERE f.dashboard_id = d.id AND cl.list_question_id = ANY ($1::uuid[])))
+			) AS shown WHERE linked OR embedded ORDER BY lower(name), id`, slices.Concat(using, readers))
+		outside, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (o outsideUse, err error) {
+			err = row.Scan(&o.ID, &o.Name, &o.PublicLink, &o.Embedded)
+			return o, err
+		})
+		if err != nil {
+			return fmt.Errorf("find who outside sees a list: %w", err)
+		}
+		answer.Dashboards = append(answer.Dashboards, outside...)
 		return nil
 	})
 	return answer, err

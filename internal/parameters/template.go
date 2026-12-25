@@ -89,8 +89,10 @@ var listStart = regexp.MustCompile(`^\{\{[ \t]*list:`)
 // quoting and comments, where PostgreSQL could not replace a parameter either.
 //
 // It assumes standard_conforming_strings, the default since 2010. Without it, it
-// could take a string for longer or shorter than PostgreSQL does. That can only
-// cause an error, because the values are bound in any case.
+// would take a string for longer or shorter than PostgreSQL does, and put a list into
+// the middle of a string or a comment. So the package query turns it on for each
+// transaction, whatever the server or the role says, and so does everything else
+// that lets PostgreSQL parse such SQL.
 func Parse(sql string) (Template, error) {
 	t := Template{sql: sql}
 	mistakes, numbered := t.read()
@@ -368,7 +370,7 @@ func (t Template) editOf(p place) edit {
 	e := edit{start: p.start, end: p.end}
 	if !p.isList {
 		e.key = p.key()
-	} else if list, known := t.lists[p.name]; known {
+	} else if list, known := t.lists[p.name]; known && list.isSafe() {
 		e.list = &list
 	} else { // It stays, for what does not run. PostgreSQL would refuse it.
 		e.text = t.sql[p.start:p.end]

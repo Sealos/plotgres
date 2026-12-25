@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/lists"
 	"github.com/Sealos/plotgres/internal/parameters"
@@ -77,7 +78,7 @@ func (s *Service) ListChanged(ctx context.Context, tx pgx.Tx, connectionID, name
 		return fmt.Errorf("change the questions that read a list: %w", err)
 	}
 	for _, q := range changed {
-		err = errors.Join(err, s.results.QuestionChanged(ctx, tx, q.ID), s.settleReaders(ctx, tx, q.ID), recordPublicChange(ctx, tx, q.ID, q.Name))
+		err = errors.Join(err, s.results.QuestionChanged(ctx, tx, q.ID), s.settleReaders(ctx, tx, q.ID), recordPublicChange(ctx, tx, q.ID, q.Name, audit.Change{Field: "list", New: &name}))
 	}
 	return err
 }
