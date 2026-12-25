@@ -548,6 +548,14 @@ var lateRequests = map[string]lateRequest{
 	}},
 	"POST /api/email/test": {make: ask("/api/email/test", nil)},
 
+	"POST /api/account/themes":       {make: ask("/api/account/themes", themeDocument("Late"))},
+	"PUT /api/account/themes/chosen": {make: ask("/api/account/themes/chosen", object{"ready": "fjord"})},
+	"PUT /api/account/themes/{id}": {make: func(_ *lateScene, who *person) request {
+		return request{"/api/account/themes/" + who.theme("Early"), themeDocument("Late")}
+	}},
+	"DELETE /api/account/themes/{id}": {make: func(_ *lateScene, who *person) request {
+		return request{"/api/account/themes/" + who.theme("Early"), nil}
+	}},
 	"POST /api/account/tokens": {make: newToken("/api/account/tokens", object{})},
 	"POST /api/oauth/agree": {change: applicationsPossible, make: func(l *lateScene, who *person) request {
 		app := l.application()

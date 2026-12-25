@@ -181,6 +181,11 @@ var quietRoutes = map[string]quiet{
 		"/api/library/items?folder=personal", "/api/library/items?tag=stripes", "/api/library/items?tag=savanna"}},
 	"GET /api/library/facets": {lists: []string{"/api/library/facets", "/api/library/facets?kind=question", "/api/library/facets?kind=dashboard"}},
 
+	"GET /api/account/themes":         {not: oneself},
+	"POST /api/account/themes":        {not: oneself},
+	"PUT /api/account/themes/chosen":  {not: oneself},
+	"PUT /api/account/themes/{id}":    {not: oneself},
+	"DELETE /api/account/themes/{id}": {not: oneself},
 	"GET /api/account/tokens":         {not: oneself},
 	"POST /api/account/tokens":        {not: oneself},
 	"DELETE /api/account/tokens/{id}": {not: oneself},

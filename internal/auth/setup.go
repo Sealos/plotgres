@@ -13,6 +13,7 @@ import (
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
+	"github.com/Sealos/plotgres/internal/themes"
 )
 
 // PrepareSetup logs a new setup token if there is no user yet. It replaces the
@@ -126,10 +127,10 @@ func (s *Service) postSetup(w http.ResponseWriter, r *http.Request) {
 		s.setSession(w, session)
 	}
 	server.WriteJSON(w, http.StatusCreated, struct {
-		accountBody
+		ownAccount
 		// SignedIn is false if they need a second factor, which they set up when they sign in.
 		SignedIn bool `json:"signed_in"`
-	}{accountBody{user.ID, user.Email, user.Name, user.Role}, session != ""})
+	}{ownAccount{accountBody{user.ID, user.Email, user.Name, user.Role}, themes.Default()}, session != ""})
 }
 
 func (s *Service) setUp(ctx context.Context, input setupInput) (user userBody, session string, err error) {

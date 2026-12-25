@@ -19,6 +19,7 @@ import (
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
+	"github.com/Sealos/plotgres/internal/themes"
 )
 
 // Service implements authentication on the metadata database.
@@ -156,6 +157,7 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 		ended    bool
 		passed   bool
 		recovery []string
+		theme    themes.Chosen
 	)
 	codeRefused := false
 	if err == nil {
@@ -203,6 +205,9 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 			if err := limitSessions(ctx, tx, &user.ID); err != nil {
 				return err
 			}
+			if theme, err = themes.ChosenBy(ctx, tx, user.ID); err != nil {
+				return err
+			}
 			return audit.Record(ctx, tx, audit.Event{Action: audit.SignedIn, Actor: &audit.Named{ID: user.ID, Name: user.Name}})
 		})
 	}
@@ -234,10 +239,10 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 	s.info(r, "signed in", slog.String("user_id", user.ID))
 	s.setSession(w, session)
 	server.WriteJSON(w, http.StatusOK, struct {
-		accountBody
+		ownAccount
 		// RecoveryCodes are there only once, after a second factor was set up.
 		RecoveryCodes []string `json:"recovery_codes,omitempty"`
-	}{user, recovery})
+	}{ownAccount{user, theme}, recovery})
 }
 
 // endReplacedSession is for a browser that is about to forget its old session.
