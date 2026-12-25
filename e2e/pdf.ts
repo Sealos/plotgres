@@ -10,8 +10,8 @@ export interface PdfPage {
   text: string;
 }
 
-/** The form in which texts are compared. */
-export const squeezed = (text: string) => text.replace(/\s+/g, "");
+/** The form in which texts are compared. Some fonts have one glyph for two letters, and then the PDF can name the other one. */
+export const squeezed = (text: string) => text.replace(/\s+/g, "").normalize("NFKC").replaceAll("\u0138", "\u043a");
 
 interface Entry {
   dictionary: string;

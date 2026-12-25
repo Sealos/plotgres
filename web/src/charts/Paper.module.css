@@ -103,6 +103,20 @@
   white-space: normal;
 }
 
+/* A long value takes several lines, and is never cut. The browser makes it narrower if the other columns need the room. */
+.long {
+  min-width: 6rem;
+  max-width: 228px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* Once the columns have their widths, it takes all of its own. */
+.table colgroup ~ tbody .long {
+  min-width: 0;
+  max-width: none;
+}
+
 .table .right {
   text-align: right;
 }

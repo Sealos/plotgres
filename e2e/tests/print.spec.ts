@@ -142,6 +142,44 @@ test.describe("as a viewer", () => {
     }
   });
 
+  test("long values are whole on paper, and no column goes for them", async ({ page, library }) => {
+    const connection = await library.connection();
+    const [uuid, office, email] = ["7f1c2a34-9b1d-4e0f-8a55-0d9c1b2e3f4a", "Санкт-Петербургское отделение", "a.very.long.address.of.somebody@example.com"];
+    const story = "Every word of this story counts. ".repeat(8).trim();
+    const all = await library.question(connection, `select '${uuid}'::uuid as id, '${office}' as office, '${email}' as email, null::text as fax, null::text as pager, null::text as telex, 1234 as amount from generate_series(1, 3)`, { name: "Offices" });
+    const ids = await library.question(connection, `select '${uuid}'::uuid as id, 5678 as amount`, { name: "Ids" });
+    const emails = await library.question(connection, `select '${email}' as email, 9012 as amount`, { name: "Emails" });
+    const stories = await library.question(connection, `select n, '${story}' as story from generate_series(1, 40) as n`, { name: "Stories" });
+    const dashboard = await library.dashboard([
+      { question: all, width: 12 }, { question: ids, y: 4, width: 6 }, { question: emails, x: 6, y: 4, width: 6 }, { question: stories, y: 8, width: 12, height: 8 },
+    ], { name: unique("Long") });
+    await watchPrinting(page);
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await expect(page.getByRole("region", { name: "Stories" }).getByRole("gridcell").first()).toBeVisible();
+    await choosePrint(page);
+    await expect.poll(() => timesPrinted(page)).toBe(1);
+    const headings = (name: string) => page.getByRole("table", { name, includeHidden: true }).getByRole("columnheader", { includeHidden: true });
+    await expect(headings("Offices")).toHaveText(["id", "office", "email", "fax", "pager", "telex", "amount"]);
+    // These two share a line.
+    const tops = await Promise.all(["Ids", "Emails"].map((name) => headings(name).first().evaluate((heading) => heading.getBoundingClientRect().top)));
+    expect(tops[0]).toBe(tops[1]);
+    for (const format of ["A4", "A5"] as const) {
+      const pages = await savedPdf(page, { format });
+      const text = allText(pages);
+      for (const [part, times] of [[uuid, 4], [office, 3], [email, 4], ["1,234", 0], ["1234", 3], ["5678", 1], ["9012", 1]] as const) {
+        expect(text.split(squeezed(part)).length - 1, `${part} on ${format}`).toBe(times);
+      }
+      expect(text).toContain(squeezed(story));
+      if (format === "A4") {
+        // As many rows as fit with several lines each, and not a table that goes on.
+        const [, shown = ""] = /Onlythefirst(\d+)of40rowsarehere/.exec(text) ?? [];
+        expect(Number(shown)).toBeGreaterThan(5);
+        expect(Number(shown)).toBeLessThan(32);
+        expect(pageOf(pages, `${shown} ${story}`)).toBe(pageOf(pages, `1 ${story}`));
+      }
+    }
+  });
+
   test("nothing is beyond the right side of narrow paper", async ({ page, library }) => {
     const connection = await library.connection();
     // Both fill the width of A4 to the last column.
@@ -178,6 +216,9 @@ test.describe("as a viewer", () => {
           count: cells.length,
           /** Numbers of tables that go on in a second line. */
           broken: [...(sheet?.querySelectorAll("td") ?? [])].filter((cell) => {
+            if (!/^[\d,]+$/.test(cell.textContent)) {
+              return false;
+            }
             const range = document.createRange();
             range.selectNodeContents(cell);
             return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size > 1;

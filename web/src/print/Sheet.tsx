@@ -4,15 +4,15 @@ import type { TableColumn } from "../api/types";
 import { type ChartEvents, EventsContext } from "../charts/events";
 import { MapMemoryContext } from "../charts/mapMemory";
 import type { ChartSpec } from "../charts/model";
-import { type Paper, PaperContext } from "../charts/paper";
-import { cellWidth } from "../charts/PaperTable";
+import { type Paper, PaperContext, paperLine } from "../charts/paper";
+import { paperCells } from "../charts/paperCells";
 import { PartContext } from "../charts/part";
 import { ShownContext, type ShownMemory } from "../charts/shown";
 import { CardResult } from "../dashboards/CardResult";
 import { isFigures } from "../dashboards/Figures";
 import { gap, gridColumns, rowHeight } from "../dashboards/grid";
-import { arrangement, viewOf, writerFor } from "../results/looks";
-import { headingOf, type ResultSet } from "../results/resultSet";
+import { arrangement, viewOf } from "../results/looks";
+import type { ResultSet } from "../results/resultSet";
 import { FormattedText } from "../richtext/FormattedText";
 import { ErrorBoundary } from "../ui";
 import { bandsOf, type LaidCard } from "./layout";
@@ -65,27 +65,12 @@ export const noAnswerYet = "This card had no answer yet when it was printed.";
 
 /** Pixels of one of the 12 columns. The sheet has 650, see Sheet.module.css. */
 const columnWidth = 650 / gridColumns;
-const lineHeight = 22;
 /** How many rows of a table fit on a page, below the name of the dashboard. */
 const rowsOfPage = 32;
 /** What a card has around its content: its title and the space to the next one. */
 const around = 44;
 
 const between = (value: number, least: number, most: number) => Math.round(Math.min(Math.max(value, least), most));
-
-/** About how wide a table has to be, to show all of its columns. */
-function widthOfTable(result: ResultSet, settings: readonly TableColumn[] | undefined): number {
-  const view = viewOf(result, arrangement(result.columns, settings));
-  return view.columns.reduce((sum, column, index) => {
-    const write = writerFor(column, view.placed[index]?.settings, true);
-    let widest = cellWidth(headingOf(column));
-    for (let row = 0; row < Math.min(view.rowCount, rowsOfPage); row++) {
-      const value = view.value(row, index) ?? "";
-      widest = Math.max(widest, cellWidth(value.length > 200 ? value.slice(0, 200) : write(value)));
-    }
-    return sum + widest;
-  }, 0);
-}
 
 /** About how wide a pivot table or cohorts have to be, with a column for each value of their groups. */
 function widthOfPivot(result: ResultSet, { type, group, series }: ChartSpec): number {
@@ -117,7 +102,7 @@ function measure(card: PaperCard): LaidCard & { shape: Shape; drawing: number; r
   const inner = place.height * (rowHeight + gap) - gap - 60;
   // A sheet is about half as wide as a screen.
   const drawing = shape === "kpi" ? between(inner * 0.75, 64, 150) : between(inner * 0.75, 180, 400);
-  const rows = Math.max(Math.floor(inner / lineHeight) - 1, 5);
+  const rows = Math.max(Math.floor(inner / paperLine) - 1, 5);
   const inColumns = (pixels: number) => between(Math.ceil(pixels / columnWidth), 3, gridColumns);
   let needs = 3;
   let height = drawing + around;
@@ -130,11 +115,12 @@ function measure(card: PaperCard): LaidCard & { shape: Shape; drawing: number; r
     needs = Math.min(Math.ceil(1.6 * content.result.columns.length), gridColumns);
     height = around + 50;
   } else if (content.kind === "rows" && shape === "table") {
-    needs = inColumns(widthOfTable(content.result, content.columns));
-    height = around + (Math.min(content.result.rowCount, rows) + 2) * lineHeight;
+    const cells = paperCells(viewOf(content.result, arrangement(content.result.columns, content.columns)));
+    needs = inColumns(cells.width(rowsOfPage));
+    height = around + (Math.min(cells.lines(rowsOfPage), rows) + 2) * paperLine;
   } else if (content.kind === "rows" && content.spec !== undefined && shape === "pivot") {
     needs = inColumns(widthOfPivot(content.result, content.spec));
-    height = around + (rows + 3) * lineHeight;
+    height = around + (rows + 3) * paperLine;
   } else if (content.kind !== "rows") {
     height = around + Math.ceil(content.text.length / (place.width * 8)) * 18;
   }

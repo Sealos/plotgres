@@ -33,6 +33,9 @@ export function usePaperWidth(element: RefObject<HTMLElement | null>): number | 
 /** More columns than this never fit on a sheet, so they are not even measured. */
 export const mostPaperColumns = 24;
 
+/** How high a row with a single line is, in pixels: 1.83 em in Paper.module.css. */
+export const paperLine = 22;
+
 /** In percent: the width of a table in its frame, and that of each column in the table. */
 export interface ColumnShares {
   table: number;
@@ -47,16 +50,24 @@ export const fixedTable = (shares: ColumnShares | undefined): CSSProperties | un
  * Finds out how many columns of a table fit into its frame. The headings of those that can go have `data-fits`, in their
  * order. Without a frame that has a width, all of them do. `isCut` is whether what has to stay is still too wide.
  * `shares` are the widths that were measured, in percent, for FixedColumns: otherwise the browser divides the table anew when it
- * prints, and a number that had room breaks into two lines.
+ * prints, and a number that had room breaks into two lines. `rows` is how many of its rows are together no higher than `lines`
+ * single ones: a long value takes several.
  */
-export function useFittingColumns(count: number) {
+export function useFittingColumns(count: number, lines = Infinity) {
   const isPaper = use(PaperContext) !== undefined;
   const frame = useRef<HTMLDivElement>(null);
-  const [{ shown, isCut, shares }, setFitting] = useState<{ shown: number; isCut: boolean; shares?: ColumnShares }>({ shown: Math.min(count, mostPaperColumns), isCut: false });
+  const [{ shown, isCut, shares, rows }, setFitting] = useState<{ shown: number; isCut: boolean; shares?: ColumnShares; rows?: number }>({ shown: Math.min(count, mostPaperColumns), isCut: false });
   useLayoutEffect(() => {
     const element = frame.current;
     const table = element?.querySelector("table");
-    if (!isPaper || shares !== undefined || element == null || table == null) {
+    if (!isPaper || rows !== undefined || element == null || table == null) {
+      return;
+    }
+    if (shares !== undefined) {
+      // Only now, because a wider column needs fewer lines.
+      const top = table.querySelector("tbody")?.getBoundingClientRect().top ?? 0;
+      const fitting = [...table.querySelectorAll("tbody tr")].filter((row) => row.getBoundingClientRect().bottom - top <= (lines + 0.5) * paperLine).length;
+      setFitting({ shown, isCut, shares, rows: Math.max(fitting, 1) });
       return;
     }
     let over = table.offsetWidth - element.clientWidth;
@@ -78,8 +89,8 @@ export function useFittingColumns(count: number) {
         shares: { table: Math.min((100 * width) / element.clientWidth, 100), columns: cells.map((cell) => (100 * cell.getBoundingClientRect().width) / width) },
       });
     }
-  }, [isPaper, shown, shares]);
-  return { frame, shown, isCut, shares };
+  }, [isPaper, shown, isCut, shares, rows, lines]);
+  return { frame, shown, isCut, shares, rows: rows ?? lines };
 }
 
 const count = (n: number) => n.toLocaleString("en");

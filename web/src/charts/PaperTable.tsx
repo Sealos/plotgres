@@ -1,21 +1,16 @@
 import { use, useMemo } from "react";
 
 import type { TableColumn } from "../api/types";
-import { arrangement, colorOf, viewOf, writerFor } from "../results/looks";
+import { arrangement, colorOf, viewOf } from "../results/looks";
 import { gapsText, headingOf, isRightAligned, type ResultSet } from "../results/resultSet";
 import { cx } from "../ui";
-import { nullLabel } from "./format";
 import { FixedColumns } from "./FixedColumns";
-import { shortNames, textWidth } from "./names";
 import { fixedTable, missingFrom, PaperContext, useFittingColumns } from "./paper";
+import { paperCells } from "./paperCells";
 import styles from "./Paper.module.css";
 import { ShownContext } from "./shown";
 
 const noSettings: readonly TableColumn[] = [];
-/** In pixels, without the space around it. A wider value would leave no room for other columns, so it ends with dots. */
-const mostCellWidth = 228;
-/** About how wide a value is at most. The sheet decides with it which tables need its whole width. */
-export const cellWidth = (text: string) => Math.min(textWidth(text), mostCellWidth) + 12;
 
 /** A table for a sheet of paper: as many rows and columns as fit, and what is missing in words. */
 export function PaperTable({ result, label, settings = noSettings }: { result: ResultSet; label: string; settings?: readonly TableColumn[] | undefined }) {
@@ -28,20 +23,20 @@ export function PaperTable({ result, label, settings = noSettings }: { result: R
     return { view: viewOf(result, arrangement(result.columns, settings), own), isSorted: own !== undefined };
   }, [result, settings, shown]);
   const { columns, placed } = view;
-  const { frame, shown: fitting, isCut, shares } = useFittingColumns(columns.length);
-  const writers = columns.map((column, index) => writerFor(column, placed[index]?.settings, true));
+  const { frame, shown: fitting, isCut, shares, rows: fittingRows } = useFittingColumns(columns.length, paper?.rows);
+  const cells = useMemo(() => paperCells(view), [view]);
   if (columns.length === 0 && result.columns.length > 0) {
     return <p className={styles.note}>Every column is hidden.</p>;
   }
-  const rows = Math.min(paper?.rows ?? Infinity, view.rowCount);
+  const rows = Math.min(fittingRows, view.rowCount);
   const missing = missingFrom({ rows, allRows: view.rowCount, more: view.truncated, columns: fitting, allColumns: columns.length, isCut });
   const cell = (row: number, column: number) => {
     const value = view.value(row, column);
-    const text = value === null ? nullLabel : (writers[column]?.(value) ?? value).replace(/\s+/g, " ");
+    const text = cells.text(row, column);
     const type = columns[column]?.type ?? "";
     return (
       <td key={column} data-color={colorOf(placed[column]?.settings, { text: value, type })} className={cx(isRightAligned(type) && styles.right, value === null && styles.null)}>
-        {shortNames([text.slice(0, 200)], mostCellWidth)[0]}
+        {cells.isLong(text) ? <div className={styles.long}>{text}</div> : text}
       </td>
     );
   };
