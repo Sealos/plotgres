@@ -121,6 +121,10 @@
   background: var(--color-accent-soft);
 }
 
+.list tbody tr[data-marked] > :first-child {
+  box-shadow: inset 3px 0 0 var(--color-selected-mark);
+}
+
 .list td:last-child > :has(> [aria-haspopup="menu"]) {
   opacity: var(--tools);
   transition: opacity var(--quick);

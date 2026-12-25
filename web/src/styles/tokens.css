@@ -2,10 +2,16 @@
  * Components use these variables, never literal colours. Each colour has a light
  * and a dark value; `color-scheme` picks one. src/styles/tokens.test.ts checks the
  * contrast of the pairs in use and how well the chart colours can be told apart.
+ *
+ * These are the colours of Butter, the default. src/theme/derive.ts replaces some of them
+ * for the other themes. `data-theme-colors` gives a part of a page those of Butter again.
  */
 :root {
   color-scheme: light dark;
+}
 
+:root,
+[data-theme-colors] {
   /*
    * Four grounds, each lighter than the one below it, so that nothing needs a line around it:
    * the frame with the list and the tabs, a quiet sheet with cards on it, the cards or a white
@@ -27,6 +33,9 @@
   --color-rail-hover: light-dark(#38352d, #25231f);
   --color-rail-text: light-dark(#b9b4a8, #a9a59a);
   --color-on-rail: light-dark(#ffffff, #f0ede6);
+  /* The accent on the rail. A theme whose accent is dark has a lighter one there. */
+  --color-rail-accent: light-dark(#fbe38e, #fbe38e);
+  --color-on-rail-accent: light-dark(#2b2618, #2b2618);
 
   /* Fills of buttons that are not the main one: seen without a border around them */
   --color-control: light-dark(#e6e3db, #38342e);
@@ -52,6 +61,8 @@
   --color-on-accent: light-dark(#2b2618, #2b2618);
   --color-link: light-dark(#6b5200, #fbe38e);
   --color-emphasis: light-dark(#2b2618, #fbe38e);
+  /* Beside what is selected, for themes whose accent is only a grey and cannot say it alone. */
+  --color-selected-mark: transparent;
 
   /* Never without an icon or a text. Warnings are orange, to differ from the accent. */
   --color-success: light-dark(#1d6b38, #74cf93);
@@ -96,7 +107,9 @@
   --syntax-string: light-dark(#1d6b38, #8fd3a5);
   --syntax-number: light-dark(#0850ab, #8fbcf7);
   --syntax-type: light-dark(#04676b, #63c9ce);
+}
 
+:root {
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;

@@ -2,14 +2,16 @@ import { describe, expect, it } from "vitest";
 
 import { alike } from "../charts/colors";
 import shell from "../shell/AppShell.module.css?raw";
+import { derive, fixed, type Mode, neutrals, variablesOf } from "../theme/derive";
+import { defaultTheme, readyThemes, type Theme } from "../theme/themes";
 import css from "./tokens.css?raw";
 
-type Theme = "light" | "dark";
 type Vector = [number, number, number];
 
-function token(name: string, theme: Theme): string {
+/** A colour as tokens.css has it, which is that of Butter. */
+function original(name: string, mode: Mode): string {
   const match = new RegExp(`--${name}: light-dark\\((#\\w{6}), (#\\w{6})\\)`).exec(css);
-  const value = match?.[theme === "light" ? 1 : 2];
+  const value = match?.[mode === "light" ? 1 : 2];
   if (value === undefined) {
     throw new Error(`tokens.css has no colour --${name}`);
   }
@@ -60,70 +62,102 @@ function distance(a: string, b: string, vision: [Vector, Vector, Vector]): numbe
   return Math.hypot(l1 - l2, a1 - a2, b1 - b2) * 100;
 }
 
-describe.each<Theme>(["light", "dark"])("%s theme", (theme) => {
-  const onSurfaces = ["background", "frame", "sunken", "surface", "raised"];
+/** The colours on the screen with a theme. What it does not change is as in tokens.css. */
+function tokensOf(theme: Theme, mode: Mode): (name: string) => string {
+  const derived: Record<string, string> = theme === readyThemes[defaultTheme] ? {} : derive(theme, mode);
+  return (name) => derived[name.replace(/^color-/, "")] ?? original(name, mode);
+}
 
-  it.each([
-    ...["text", "text-muted", "link", "danger", "success", "warning"].flatMap((text) =>
-      [...onSurfaces, "hover", "accent-soft"].map((surface): [string, string] => [text, surface]),
-    ),
-    ["rail-text", "rail"],
-    ["rail-text", "rail-hover"],
-    ["text", "control-hover"],
-    // The grounds of cells in a table, also for links.
-    ...["danger-soft", "warning-soft", "success-soft", "info-soft", "control"].flatMap((ground): [string, string][] => [["text", ground], ["link", ground]]),
-    ["text-muted", "control"],
-    ["on-accent", "accent"],
-    ["on-accent", "accent-hover"],
-    ["on-danger", "danger"],
-    ["on-danger", "danger-hover"],
-    ...["success", "warning", "danger"].flatMap((tone): [string, string][] => [
-      [tone, `${tone}-soft`],
-      ["text", `${tone}-soft`],
-      ["text-muted", `${tone}-soft`],
-    ]),
-  ])("%s is readable on %s", (text, surface) => {
-    expect(contrast(token(`color-${text}`, theme), token(`color-${surface}`, theme))).toBeGreaterThanOrEqual(4.5);
-  });
+const onSurfaces = ["background", "frame", "sunken", "surface", "raised"];
+/** Texts and the grounds that they are on. */
+const texts: readonly (readonly [text: string, ground: string])[] = [
+  ...["text", "text-muted", "link", "danger", "success", "warning"].flatMap((text) =>
+    [...onSurfaces, "hover", "accent-soft"].map((surface): [string, string] => [text, surface]),
+  ),
+  ["rail-text", "rail"],
+  ["rail-text", "rail-hover"],
+  ["on-rail", "rail-hover"],
+  ["rail-accent", "rail"],
+  ["rail-accent", "rail-hover"],
+  ["on-rail-accent", "rail-accent"],
+  ["text", "control-hover"],
+  ["text", "field"],
+  ["text", "frame-hover"],
+  // The grounds of cells in a table, also for links.
+  ...["danger-soft", "warning-soft", "success-soft", "info-soft", "control"].flatMap((ground): [string, string][] => [["text", ground], ["link", ground]]),
+  ["text-muted", "control"],
+  ["on-accent", "accent"],
+  ["on-accent", "accent-hover"],
+  ["on-danger", "danger"],
+  ["on-danger", "danger-hover"],
+  ...["success", "warning", "danger"].flatMap((tone): [string, string][] => [
+    [tone, `${tone}-soft`],
+    ["text", `${tone}-soft`],
+    ["text-muted", `${tone}-soft`],
+  ]),
+];
+const syntax = ["keyword", "string", "number", "type"].flatMap((part) => ["surface", "sunken", "accent-soft"].map((ground) => [part, ground] as const));
+const series = Array.from({ length: 8 }, (_, index) => `chart-${String(index + 1)}`);
 
-  it.each(["keyword", "string", "number", "type"])("%s in SQL is readable, also when selected", (part) => {
-    for (const surface of ["surface", "sunken", "accent-soft"]) {
-      expect(contrast(token(`syntax-${part}`, theme), token(`color-${surface}`, theme))).toBeGreaterThanOrEqual(4.5);
+/** Every pair that is not told apart well enough, for all rules that depend on the theme. */
+function problemsOf(theme: Theme, mode: Mode): string[] {
+  const token = tokensOf(theme, mode);
+  const problems: string[] = [];
+  const need = (one: string, other: string, least: number) => {
+    const found = contrast(token(one), token(other));
+    if (!(found >= least)) {
+      problems.push(`${mode}: ${one} on ${other} has ${found.toFixed(2)}, not ${String(least)}`);
     }
-  });
-
-  // The accent itself is not here: pastel yellow does not stand out on white, so
-  // what is filled with it has the edge around it.
-  it.each(["control-border", "emphasis", "accent-edge"])("%s is visible on every surface", (part) => {
-    for (const surface of onSurfaces) {
-      expect(contrast(token(`color-${part}`, theme), token(`color-${surface}`, theme))).toBeGreaterThanOrEqual(3);
+  };
+  for (const [text, ground] of texts) {
+    need(`color-${text}`, `color-${ground}`, 4.5);
+  }
+  for (const [part, ground] of syntax) {
+    need(`syntax-${part}`, `color-${ground}`, 4.5);
+  }
+  for (const surface of onSurfaces) {
+    for (const part of ["control-border", "emphasis", "accent-edge"]) {
+      need(`color-${part}`, `color-${surface}`, 3);
     }
+  }
+  for (const color of series) {
+    need(color, "color-surface", 3);
+  }
+  // A map: the land on its ground, which is the sheet, never less than in Butter.
+  need("map-land", "color-surface", contrast(original("map-land", mode), original("color-surface", mode)) - 0.01);
+  return problems;
+}
+
+const themes = Object.values(readyThemes).flatMap((theme) => (["light", "dark"] as const).map((mode) => ({ name: theme.name, mode, theme })));
+
+describe.each(themes)("$name, $mode", ({ theme, mode }) => {
+  const token = tokensOf(theme, mode);
+
+  it("has texts that can be read, and marks that can be seen", () => {
+    expect(problemsOf(theme, mode)).toEqual([]);
   });
 
   // The ring is drawn inside the item, on its background.
   it("shows the focus on the current navigation item", () => {
     const rule = /\.item:focus-visible \{[^}]*outline-color: var\(--([\w-]+)\)/.exec(shell);
-    const ring = token(rule?.[1] ?? "color-emphasis", theme);
-    expect(contrast(ring, token("color-rail-hover", theme))).toBeGreaterThanOrEqual(3);
+    const ring = token(rule?.[1] ?? "color-emphasis");
+    expect(contrast(ring, token("color-rail-hover"))).toBeGreaterThanOrEqual(3);
   });
 
   it("does not let a warning look like the accent", () => {
     for (const vision of Object.values(visions)) {
-      expect(distance(token("color-warning", theme), token("color-accent", theme), vision)).toBeGreaterThanOrEqual(8);
+      expect(distance(token("color-warning"), token("color-accent"), vision)).toBeGreaterThanOrEqual(8);
     }
   });
+});
 
-  const series = Array.from({ length: 8 }, (_, index) => token(`chart-${String(index + 1)}`, theme));
-
-  it("draws every series visibly", () => {
-    for (const color of series) {
-      expect(contrast(color, token("color-surface", theme))).toBeGreaterThanOrEqual(3);
-    }
-  });
+// The same in every theme.
+describe.each<Mode>(["light", "dark"])("charts, %s", (mode) => {
+  const colors = series.map((name) => original(name, mode));
 
   it("keeps neighbouring series apart for every type of colour vision", () => {
-    for (const [index, color] of series.slice(1).entries()) {
-      const previous = series[index] ?? "";
+    for (const [index, color] of colors.slice(1).entries()) {
+      const previous = colors[index] ?? "";
       for (const [name, vision] of Object.entries(visions)) {
         expect(distance(previous, color, vision), `${previous} and ${color}, ${name}`).toBeGreaterThanOrEqual(
           name === "full" ? 15 : 8,
@@ -135,8 +169,8 @@ describe.each<Theme>(["light", "dark"])("%s theme", (theme) => {
   // Groups get their colours by name, so any two of them can meet.
   it("keeps all others apart, except for those that are never given together", () => {
     const isKnown = (a: number, b: number) => alike.some(([one, other]) => one === a + 1 && other === b + 1);
-    for (const [a, color] of series.entries()) {
-      for (const [b, other] of series.entries()) {
+    for (const [a, color] of colors.entries()) {
+      for (const [b, other] of colors.entries()) {
         if (a < b && !isKnown(a, b)) {
           for (const [name, vision] of Object.entries(visions)) {
             expect(distance(color, other, vision), `${color} and ${other}, ${name}`).toBeGreaterThanOrEqual(name === "full" ? 15 : 8);
@@ -144,5 +178,61 @@ describe.each<Theme>(["light", "dark"])("%s theme", (theme) => {
         }
       }
     }
+  });
+});
+
+describe("themes", () => {
+  it.each<Mode>(["light", "dark"])("start from the colours of tokens.css, %s", (mode) => {
+    const at = mode === "light" ? 0 : 1;
+    for (const [name, pair] of Object.entries(neutrals)) {
+      expect([name, pair[at]]).toEqual([name, original(`color-${name}`, mode)]);
+    }
+    for (const [name, pair] of Object.entries(fixed)) {
+      expect([name, pair[at]]).toEqual([name, original(name.startsWith("syntax-") ? name : `color-${name}`, mode)]);
+    }
+  });
+
+  it("change only variables that exist, and none that means something", () => {
+    for (const theme of Object.values(readyThemes)) {
+      for (const name of Object.keys(variablesOf(theme))) {
+        expect(css).toContain(`  ${name}: `);
+        expect(name).not.toMatch(/success|warning|danger|info|chart|map|syntax/);
+      }
+    }
+  });
+
+  it("have values that public/theme.js accepts", () => {
+    for (const value of Object.values(variablesOf(readyThemes.ink))) {
+      expect(value).toMatch(/^light-dark\((#[0-9a-f]{6}|transparent), (#[0-9a-f]{6}|transparent)\)$/);
+    }
+  });
+
+  it.each(Object.values(readyThemes).filter(({ contrast: kind }) => kind === "normal"))("have their own accent on the rail too: $name", (theme) => {
+    expect(derive(theme, "light")["rail-accent"]).toBe(theme.accent);
+  });
+
+  it("mark what is selected if their accent is only a grey", () => {
+    const marks = (theme: Theme) => derive(theme, "light")["selected-mark"] !== "transparent";
+    expect(Object.entries(readyThemes).filter(([, theme]) => marks(theme)).map(([name]) => name)).toEqual(["ink"]);
+    expect(marks({ ...readyThemes.fjord, accent: "#808080" })).toBe(true);
+  });
+
+  it("can be read whatever somebody chooses", () => {
+    let state = 184;
+    const random = () => { // mulberry32, always from the same start
+      state = (state + 0x6d2b79f5) | 0;
+      let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+      mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+      return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
+    };
+    const color = () => `#${Math.floor(random() * 2 ** 24).toString(16).padStart(6, "0")}`;
+    const edges = ["#000000", "#ffffff", "#ff0000", "#00ff00", "#0000ff", "#ffff00", "#808080"];
+    const chosen: Theme[] = [
+      ...edges.flatMap((accent) => edges.map((ground) => ({ name: "", accent, ground, rail: ground, contrast: "normal" as const }))),
+      ...Array.from({ length: 500 }, () => ({ name: "", accent: color(), ground: color(), rail: color(), contrast: random() < 0.25 ? "high" as const : "normal" as const })),
+    ];
+    const problems = chosen.flatMap((theme) => (["light", "dark"] as const).flatMap((mode) =>
+      problemsOf(theme, mode).map((problem) => `${theme.accent} ${theme.ground} ${theme.rail} ${theme.contrast}, ${problem}`)));
+    expect(problems).toEqual([]);
   });
 });
