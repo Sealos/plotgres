@@ -2,7 +2,7 @@ import type { Named, Parameter, RuleOperator, TableColumn, TableLink, TableRule,
 import { visualizationNames } from "../app/library";
 import { type Column, type Definition, type Field, type Filter, fromSent, filterUnits, type Formula, type Join, type Source, type TableUse } from "../builder/definition";
 import { fieldKey } from "../builder/fields";
-import { columnName, fieldName, filterValue, formulaWords, operatorName } from "../builder/words";
+import { cohortWords, columnName, fieldName, filterValue, formulaWords, operatorName } from "../builder/words";
 import { colorNames, type ColorSlot } from "../charts/colors";
 import type { Combine } from "../charts/decimal";
 import type { DateStyle, NumberStyle } from "../charts/format";
@@ -254,6 +254,10 @@ const definitionWords = ({ labelOf, sources }: DefinitionNames): Words<Definitio
   },
   row_limit: (before, after) => [after === 0 ? "Limit of rows removed" : before === 0 ? `Limited to ${after.toLocaleString("en")} rows` : `Limit of rows changed from ${before.toLocaleString("en")} to ${after.toLocaleString("en")}`],
   fill_periods: (_, after) => [after ? "Periods without rows are shown" : "Periods without rows are not shown any more"],
+  cohort: (before, after, contents) => [
+    before === undefined ? "Shows who comes back now" : after === undefined ? "Does not show who comes back any more"
+      : `Who comes back changed from ${quote(cohortWords(before, contents.before))} to ${quote(cohortWords(after, contents.after))}`,
+  ],
 });
 
 const questionWords: Words<QuestionContent> = {

@@ -62,6 +62,9 @@ func ready(c *catalog.Catalog, d Definition, part Part) (*compiler, error) {
 // are true for exactly the rows of the part: where there are none, there is no such step. The error is of type Errors if the
 // definition or the part is at fault.
 func Steps(c *catalog.Catalog, d Definition, part Part) ([]Step, error) {
+	if d.Cohort != nil {
+		return []Step{}, nil // Its cells do not lead further yet.
+	}
 	b, err := ready(c, d, part)
 	if err != nil {
 		return nil, err

@@ -18,11 +18,12 @@ interface Case {
 const cases = saved as unknown as readonly Case[];
 
 /** The result has these columns, with whole numbers in those that have no type here. */
-const whole = ["secret", "day", "city", "orders", "returns", "target", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "twice", "twice", "place", "north", "east"];
-const types: Record<string, string> = { secret: "text", day: "date", city: "text", place: "geometry" };
+const whole = ["secret", "day", "city", "orders", "returns", "target", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "twice", "twice", "place", "north", "east", "cohort", "people_in_cohort", "periods_later", "people", "percent", "is_over"];
+const types: Record<string, string> = { secret: "text", day: "date", city: "text", place: "geometry", cohort: "date", is_over: "boolean" };
 const texts: Record<string, readonly Value[]> = {
   target: ["7", "7", "8", "8"], secret: ["a", "b", "c", "d"], day: ["2026-01-01", "2026-01-01", "2026-01-02", "2026-01-02"], city: ["Rome", "Bern", "Rome", "Bern"],
   place: [1, 2, 3, 4].map((n) => `{"type":"Point","coordinates":[${String(n)},50]}`), north: ["51", "52", "53", "54"], east: ["1", "2", "3", "4"],
+  cohort: ["2026-01-01", "2026-01-01", "2026-02-01", "2026-02-01"], periods_later: ["0", "1", "0", "1"], is_over: ["t", "t", "t", "f"],
 };
 
 function resultOf(names: readonly string[], rows: number): ResultSet {
@@ -63,7 +64,8 @@ it.each(cases)("knows what is drawn of $name", ({ visualization: { series, goals
   if (spec === undefined) {
     throw new Error("A table is not a chart");
   }
-  const all = prepareChart(resultOf(whole, 4), spec);
+  // Other kinds draw no result that has all columns of cohorts, see fitsCohorts.
+  const all = prepareChart(resultOf(spec.type === "cohort" ? whole : whole.filter((name) => name !== "is_over"), 4), spec);
   if (columns === null) {
     expect(all.state).toBe("incompatible");
     return;

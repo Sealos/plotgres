@@ -14,6 +14,7 @@ Such an answer can mislead in three ways. The parts can fail to add up to the ch
 
 - The question is made without SQL, and has exactly one date that forms groups. The part has one period of it.
 - The number is a count or a sum of numbers, without a comparison such as a share or a running total.
+- It does not ask who comes back. A [cohort](0051-cohorts.md) has the same person in several periods, so its parts do not add up either.
 - There is no column that makes a group for each value of a list, because a row can be in several of these groups.
 
 Averages, different values, the smallest and the largest value and shares do not add up. The average of all countries is not the sum of their averages. So the menu does not have it there, and [the guide](../daily-use.md#what-changed) says why. For SQL, Plotgres would have to understand the query, as for the rows behind a value.

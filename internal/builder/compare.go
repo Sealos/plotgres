@@ -158,6 +158,9 @@ type Split struct {
 // pressed, or any other for the first one that adds up. The answer is nil if there is nothing to compare. The error is of type
 // Errors if the definition or the part is at fault.
 func Compare(c *catalog.Catalog, d Definition, part Part, measure int) (*Comparable, error) {
+	if d.Cohort != nil {
+		return nil, nil //nolint:nilnil // The same person comes in several periods, so nothing adds up.
+	}
 	b, err := ready(c, d, part)
 	if err != nil {
 		return nil, err

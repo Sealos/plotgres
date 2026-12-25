@@ -2,6 +2,7 @@ import type { Visualization } from "../api/types";
 import { type Column, columnNames, newPlaces } from "../builder/definition";
 import { isWholeGoal, placeSeries } from "../charts/axes";
 import { colorSlots } from "../charts/colors";
+import { hasCohorts } from "../charts/cohorts";
 import { combineOf, defaultCombine } from "../charts/decimal";
 import { kindOf } from "../charts/kinds";
 import { readPlace } from "../charts/geometry";
@@ -181,6 +182,9 @@ export function hasColumnsOf(result: ResultSet, spec: NamedChartSpec): boolean {
   const named = namedColumns(result.columns);
   const has = (name: string | undefined, isRight: (type: string) => boolean = () => true) =>
     name === undefined || named.some((column) => column.name === name && isRight(column.type));
+  if (type === "cohort") {
+    return hasCohorts(result);
+  }
   return (
     (!hasPlaces(type) || isPair || has(x)) &&
     (!isPair || (has(latitude, isNumeric) && has(longitude, isNumeric))) &&
@@ -191,6 +195,14 @@ export function hasColumnsOf(result: ResultSet, spec: NamedChartSpec): boolean {
     (hasOneSeries(spec) ? series.slice(0, 1) : series).every(({ column }) => has(column, located ? undefined : isNumeric))
   );
 }
+
+/** How cohorts are shown at first. */
+export const cohortChart: NamedChartSpec = { type: "cohort", x: "", series: [{ column: "percent" }] };
+
+/** The same as another chart: a line for each cohort, for example. */
+export const cohortsAs = (type: Type): NamedChartSpec => (type === "pivot"
+  ? { type, x: "cohort", group: "periods_later", combine: "sum", totals: false, series: [{ column: "percent" }] } // The sum of shares says nothing.
+  : { type, x: "periods_later", group: "cohort", combine: "sum", series: [{ column: "percent" }] });
 
 const isIdentifier = (name: string) => /(^|_)id$/i.test(name);
 
@@ -258,7 +270,7 @@ function isFewNames(result: ResultSet, column: ResultColumn): boolean {
  * A chart to start from: numbers over time as lines, over anything else as bars, and a number
  * alone as a card. Undefined if the result has no numbers to draw.
  */
-export const suggestChart = (result: ResultSet): NamedChartSpec | undefined => suggestMap(result) ?? suggestSeries(result);
+export const suggestChart = (result: ResultSet): NamedChartSpec | undefined => (hasCohorts(result) ? cohortChart : suggestMap(result) ?? suggestSeries(result));
 
 /** The same without maps. */
 export function suggestSeries(result: ResultSet): NamedChartSpec | undefined {

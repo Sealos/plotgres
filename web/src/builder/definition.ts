@@ -3,6 +3,7 @@
  * describes the parts in internal/builder/definition.go. Here every part is present and
  * empty if it is not used, so that two definitions can be compared as text.
  */
+import { cohortColumns } from "../charts/kinds";
 import type { Catalog, CatalogColumn, CatalogTable, TypeCategory } from "../sql/catalog";
 
 export interface TableUse {
@@ -87,6 +88,22 @@ export interface Sort {
   descending: boolean;
 }
 
+export type CohortPeriod = "week" | "month";
+
+/** A column of a table. */
+export type CohortColumn = Pick<Field, "alias" | "column">;
+
+/** Asks who comes back, see internal/builder/cohort.go. */
+export interface Cohort {
+  /** Tells people apart. */
+  who: CohortColumn;
+  /** When they came. */
+  time: CohortColumn;
+  period: CohortPeriod;
+  /** How many of the newest cohorts are shown, and how many periods of each. */
+  periods: number;
+}
+
 export interface Definition {
   source: Source;
   joins: readonly Join[];
@@ -101,6 +118,8 @@ export interface Definition {
   row_limit: number;
   /** Also shows the periods of the only time group that have no rows. Without exactly one such group it does nothing, and stays for when there is one again. */
   fill_periods: boolean;
+  /** There in place of columns, sorts and a limit. */
+  cohort?: Cohort | undefined;
 }
 
 /** As the API sends it: what is empty is left out. */
@@ -114,6 +133,7 @@ export interface SentDefinition {
   sorts?: readonly (Partial<Sort> & Pick<Sort, "column">)[];
   row_limit?: number;
   fill_periods?: boolean;
+  cohort?: Cohort | undefined;
 }
 
 export const maxColumns = 50;
@@ -134,7 +154,7 @@ export const newOperand = (changes: Partial<FormulaOperand>): FormulaOperand => 
 
 /** The same for a whole definition, which can also be one of the API. */
 
-export function fromSent({ source, joins = [], formulas = [], columns = [], filters = [], match_any = false, sorts = [], row_limit = 0, fill_periods = false }: SentDefinition): Definition {
+export function fromSent({ source, joins = [], formulas = [], columns = [], filters = [], match_any = false, sorts = [], row_limit = 0, fill_periods = false, cohort }: SentDefinition): Definition {
   return {
     source: { alias: source.alias, schema: source.schema ?? "", table: source.table ?? "", question_id: source.question_id ?? "" },
     joins: joins.map(({ alias, schema, table, type, left_alias, left_columns, right_columns }) =>
@@ -146,6 +166,9 @@ export function fromSent({ source, joins = [], formulas = [], columns = [], filt
     sorts: sorts.map(({ column, descending = false }) => ({ column, descending })),
     row_limit,
     fill_periods,
+    ...(cohort === undefined ? {} : { cohort: {
+      who: { alias: cohort.who.alias, column: cohort.who.column }, time: { alias: cohort.time.alias, column: cohort.time.column }, period: cohort.period, periods: cohort.periods,
+    } }),
   };
 }
 
@@ -325,6 +348,35 @@ function listRows(definition: Definition, tables: Tables): Definition {
   const { alias } = definition.source;
   const columns = rowColumns(alias, tables.table(alias)?.columns ?? []).slice(0, maxColumns);
   return { ...definition, columns, sorts: [], row_limit: definition.row_limit === 0 ? firstRows : definition.row_limit, fill_periods: false };
+}
+
+/** What can be done with a field, as far as cohorts need it. */
+type CohortOptions = (field: Field) => { sortable?: boolean; time_buckets?: readonly TimeBucket[] } | undefined;
+
+const personName = /(customer|client|user|account|member|person|visitor|patient|buyer|subscriber|contact|company)/i;
+
+/** The columns that most likely say who came and when. Undefined if no table has a time. */
+export function guessCohort(definition: Definition, tables: Tables, optionsFor: CohortOptions): Cohort | undefined {
+  const fields = usesOf(definition).flatMap(({ alias }) => (tables.table(alias)?.columns ?? []).map(({ name }) => ({ ...emptyField, alias, column: name })));
+  const times = fields.filter((field) => optionsFor(field)?.time_buckets?.includes("month") === true);
+  const others = fields.filter((field) => optionsFor(field)?.sortable === true && !times.includes(field));
+  const isKey = ({ alias, column }: Field) => tables.table(alias)?.foreign_keys?.some(({ columns }) => columns.length === 1 && columns[0] === column) === true;
+  const who = others.find((field) => personName.test(field.column) && (isKey(field) || /_?id$/i.test(field.column))) ??
+    others.find(({ column }) => personName.test(column) || /e?mail/i.test(column)) ?? others.find(isKey) ?? others[0];
+  const [time] = times;
+  return who === undefined || time === undefined ? undefined : {
+    who: { alias: who.alias, column: who.column }, time: { alias: time.alias, column: time.column }, period: "month", periods: 12,
+  };
+}
+
+/** Asks who comes back, of the same rows. */
+export const startCohort = (definition: Definition, cohort: Cohort): Definition => ({ ...definition, columns: [], sorts: [], row_limit: 0, fill_periods: false, cohort });
+
+/** Lists the rows again. */
+export function stopCohort(definition: Definition, tables: Tables): Definition {
+  const next = listRows(definition, tables);
+  delete next.cohort;
+  return next;
 }
 
 /** Puts columns in place of the present ones. `from` has the earlier position of each, or -1, which moves the sorts. */
@@ -526,10 +578,13 @@ export function guessPair(left: CatalogTable, right: CatalogTable): [left: strin
   return same === undefined ? ["", ""] : [same.name, same.name];
 }
 
+/** The names of the columns of the result. */
+export const resultNames = ({ cohort, columns }: Pick<Definition, "cohort" | "columns">): readonly string[] => (cohort === undefined ? columnNames(columns) : cohortColumns);
+
 /** Adds a table. A list of rows also gets its columns, except those that repeat the other side. */
 export function addJoin(definition: Definition, join: Join, table: CatalogTable | undefined): Definition {
   const next = { ...definition, joins: [...definition.joins, join] };
-  if (isSummary(definition) || table === undefined) {
+  if (isSummary(definition) || definition.cohort !== undefined || table === undefined) {
     return next;
   }
   const names = new Set(columnNames(definition.columns));
@@ -568,7 +623,9 @@ export function removeJoin(definition: Definition, at: number, tables: Tables): 
   });
   const next = withoutFormulas({ ...definition, joins }, ({ operands }) => operands.some(({ alias }) => gone.has(alias)), tables);
   const filters = tidyGroups(next.filters.filter(({ alias }) => !gone.has(alias)));
-  return removeColumns({ ...next, filters }, ({ alias }) => gone.has(alias), tables);
+  const rest = removeColumns({ ...next, filters }, ({ alias }) => gone.has(alias), tables);
+  // Without who or when, there is no question about who comes back.
+  return rest.cohort !== undefined && [rest.cohort.who, rest.cohort.time].some(({ alias }) => gone.has(alias)) ? stopCohort(rest, tables) : rest;
 }
 
 export function changeJoin(definition: Definition, at: number, changes: Partial<Join>): Definition {
@@ -576,10 +633,10 @@ export function changeJoin(definition: Definition, at: number, changes: Partial<
 }
 
 /** How much of what the definition uses of an alias is also in another table, from 0 to 1. */
-export function fit({ joins, formulas, columns, filters }: Definition, alias: string, table: CatalogTable): number {
+export function fit({ joins, formulas, columns, filters, cohort }: Definition, alias: string, table: CatalogTable): number {
   const has = new Set(table.columns.map(({ name }) => name));
   const used = [
-    ...[...columns, ...filters, ...formulas.flatMap(({ operands }) => operands)].filter((field) => field.alias === alias && field.column !== "").map(({ column }) => column),
+    ...[...(cohort === undefined ? [] : [cohort.who, cohort.time]), ...columns, ...filters, ...formulas.flatMap(({ operands }) => operands)].filter((field) => field.alias === alias && field.column !== "").map(({ column }) => column),
     ...joins.flatMap((join) => [
       ...(join.left_alias === alias ? join.left_columns : []),
       ...(join.alias === alias ? join.right_columns : []),
@@ -594,7 +651,7 @@ export function fit({ joins, formulas, columns, filters }: Definition, alias: st
  * Otherwise it starts again. The alias follows the table, because people read it.
  */
 export function changeSource(definition: Definition, schema: string, table: CatalogTable, tables: Tables, question?: string): Definition {
-  const { source: { alias: before }, joins, formulas, columns, filters } = definition;
+  const { source: { alias: before }, joins, formulas, columns, filters, cohort } = definition;
   if (fit(definition, before, table) < (tables.table(before) === undefined ? 0.5 : 1)) {
     return startWith(schema, table, question);
   }
@@ -610,6 +667,7 @@ export function changeSource(definition: Definition, schema: string, table: Cata
     formulas: formulas.map((formula) => ({ ...formula, operands: formula.operands.map(renamed) })),
     columns: columns.map(renamed),
     filters: filters.map(renamed),
+    ...(cohort === undefined ? {} : { cohort: { ...cohort, who: renamed(cohort.who), time: renamed(cohort.time) } }),
   };
 }
 

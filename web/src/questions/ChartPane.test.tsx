@@ -323,3 +323,21 @@ it.each<[string, NamedChartSpec, ChartType, Partial<NamedChartSpec>]>([
   expect(next.latitude).toBeUndefined();
   expect(next.goals).toBeUndefined();
 });
+
+it("offers only what draws cohorts rightly, and says why", () => {
+  const cohorts = result({ cohort: "date", people_in_cohort: "bigint", periods_later: "integer", people: "bigint", percent: "numeric", is_over: "boolean" }, ["2026-01-01", "2", "0", "2", "100.00", "t"], ["2026-01-01", "2", "1", "1", "50.00", "t"]);
+  const saved = show(cohorts);
+  expect(screen.getAllByRole("radio").map((radio) => radio.getAttribute("aria-label"))).toEqual(["Line chart", "Area chart", "Bar chart", "Scatter chart", "Pivot table", "Cohorts"]);
+  expect(screen.getByText(/percents of different cohorts cannot be added up/)).toBeDefined();
+  set("Show", "people");
+  choose("Bar chart");
+  expect(saved()).toMatchObject({ type: "bar", x_column: "periods_later", group_column: "cohort", stacked: false, series: [{ column: "people" }] });
+  for (const label of ["Stacked", "Group by", "Horizontal axis"]) {
+    expect(screen.queryByLabelText(label)).toBeNull();
+  }
+  choose("Pivot table");
+  expect(saved()).toMatchObject({ type: "pivot", x_column: "cohort", group_column: "periods_later", show_totals: false, series: [{ column: "people" }] });
+  expect(screen.queryByLabelText("Totals")).toBeNull();
+  choose("Cohorts");
+  expect(saved()).toMatchObject({ type: "cohort", x_column: null, series: [{ column: "people" }] });
+});

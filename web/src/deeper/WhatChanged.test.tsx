@@ -34,7 +34,7 @@ const answers: Handler = (body) => {
   return asked === undefined ? ndjson([{ columns: [{ name: "id", type: "integer" }] }, ["41"], lastLine]) : asked.by.column === "country" ? byCountry() : byChannel();
 };
 
-async function open(changes: { compare?: object | undefined; more?: Record<string, Handler> } = {}) {
+async function open(changes: { compare?: object | undefined; hasNothing?: boolean; more?: Record<string, Handler> } = {}) {
   const server = serve({
     "GET /api/account": () => Response.json({ id: "u1", name: "Ada", email: "ada@example.com", role: "editor" }),
     "GET /api/connections": () => Response.json({ connections: [{ id: "c1", name: "Shop", access: "explore" }] }),
@@ -56,7 +56,9 @@ async function open(changes: { compare?: object | undefined; more?: Record<strin
   fireEvent.focus(await within(card).findByRole("gridcell", { name: "1108" }));
   fireEvent.click(screen.getByRole("button", { name: "Go deeper" }));
   const menu = await screen.findByRole("menu", { name: /^Next steps/, hidden: true });
-  await within(menu).findByRole("menuitem", { name: "Show the rows behind it", hidden: true });
+  if (changes.hasNothing !== true) {
+    await within(menu).findByRole("menuitem", { name: "Show the rows behind it", hidden: true });
+  }
   return { ...server, router, menu };
 }
 const start = async (changes: Parameters<typeof open>[0] = {}) => {
@@ -79,6 +81,18 @@ describe("what changed between two periods", () => {
   it("is offered only if the server says that it can be compared", async () => {
     const { menu } = await open({ compare: undefined });
     expect(within(menu).queryByRole("menuitem", { name: "What changed?", hidden: true })).toBeNull();
+  });
+
+  it("is not offered for a question about who comes back, also if it is drawn as lines", async () => {
+    const cohort = { who: { alias: "orders", column: "customer_id" }, time: { alias: "orders", column: "at" }, period: "month", periods: 12 };
+    const lines = { ...tableVisualization, type: "line", x_column: "periods_later", group_column: "cohort", series: [{ column: "people", label: "", color: null }] };
+    const { menu, sent } = await open({ hasNothing: true, more: {
+      "GET /api/questions/q1": () => Response.json({ ...question, visualization: lines, definition: { ...definition, columns: [], cohort } }),
+      "POST /api/dashboards/d1/cards/a/run": () => ndjson([sourceLine(3), { columns: [{ name: "cohort", type: "date", period: "month" }, { name: "people", type: "bigint" }] }, ["2026-06-01", "1108"], { ...lastLine, row_count: 1 }]),
+    } });
+    expect(await within(menu).findByText("This question shows who comes back. There are no next steps for that yet.")).toBeDefined();
+    expect(within(menu).queryByRole("menuitem", { hidden: true })).toBeNull();
+    expect(sent("POST /api/connections/c1/builder/steps")).toEqual([]);
   });
 
   it("tries a few columns one after another, and shows the one that says the most", async () => {
