@@ -129,9 +129,6 @@ func (s *Service) endOwnSession(w http.ResponseWriter, r *http.Request) {
 			if valid == 0 {
 				return nil
 			}
-			if err := s.endLooksAs(ctx, tx, user.ID); err != nil {
-				return err
-			}
 			return recordOn(ctx, tx, audit.SessionsEnded, user.ID, user.Name)
 		})
 	}
@@ -149,9 +146,6 @@ func (s *Service) endOtherSessions(w http.ResponseWriter, r *http.Request) {
 	err := s.asOneself(r, func(tx pgx.Tx) error {
 		_, valid, err := deleteSessions(ctx, tx, "user_id = $1 AND id <> $2", user.ID, user.SessionID)
 		if err != nil || valid == 0 {
-			return err
-		}
-		if err := s.endLooksAs(ctx, tx, user.ID); err != nil {
 			return err
 		}
 		return recordOn(ctx, tx, audit.SessionsEnded, user.ID, user.Name)

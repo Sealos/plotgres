@@ -77,6 +77,9 @@ func TestTheSQLTakesTheRightAway(t *testing.T) {
 		"role of PostgreSQL":           {[]string{"GRANT pg_write_all_data TO %r"}, []string{"member pg_write_all_data from itself"}, false},
 		"role of PostgreSQL, by group": {[]string{"GRANT pg_monitor TO %g", "GRANT %g TO %r"}, []string{"member pg_monitor from group"}, true},
 		"files":                        {[]string{"GRANT EXECUTE ON FUNCTION pg_read_file(text) TO %r"}, []string{"file_function EXECUTE on pg_read_file(text) from itself"}, false},
+		"given by somebody else":       {[]string{"GRANT INSERT ON sales TO %h WITH GRANT OPTION", "SET ROLE %h", "GRANT INSERT ON sales TO %r", "RESET ROLE"}, []string{"table INSERT on public.sales from itself"}, false},
+		"may give it on":               {[]string{"GRANT INSERT ON sales TO %r WITH GRANT OPTION"}, []string{"table INSERT on public.sales from itself"}, false},
+		"owner of a stored view":       {[]string{"ALTER TABLE stored OWNER TO %r"}, []string{"owner TABLE on public.stored from itself"}, false},
 		"a group that only reads":      {[]string{"GRANT SELECT ON sales TO %g", "GRANT %g TO %r"}, nil, false},
 	}
 	for name, test := range tests {
@@ -86,7 +89,7 @@ func TestTheSQLTakesTheRightAway(t *testing.T) {
 			d.closed()
 			group, above, owner := d.role("group", ""), d.role("above", ""), d.role("owner", "")
 			fill := strings.NewReplacer("%r", d.reader, "%g", group, "%h", above, "%d", d.name).Replace
-			d.exec(`CREATE TABLE sales (a int, b int); CREATE TABLE "Odd ""name""" (a int); CREATE SEQUENCE numbers;
+			d.exec(`CREATE TABLE sales (a int, b int); CREATE TABLE "Odd ""name""" (a int); CREATE SEQUENCE numbers; CREATE MATERIALIZED VIEW stored AS SELECT 1 AS a;
 				CREATE FUNCTION risky(integer) RETURNS integer LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'; REVOKE EXECUTE ON FUNCTION risky FROM PUBLIC`)
 			for _, sql := range test.setup {
 				d.exec(fill(sql))
@@ -116,6 +119,33 @@ func TestTheSQLTakesTheRightAway(t *testing.T) {
 				t.Errorf("after the SQL, it still has %q", left)
 			}
 		})
+	}
+}
+
+// From version 16 on, a role can inherit from a group without being able to switch to it.
+func TestRightsThatAreOnlyInherited(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	if d.version() < 160000 {
+		t.Skip("memberships have no such option")
+	}
+	d.closed()
+	group := d.role("group", "BYPASSRLS")
+	d.exec("CREATE TABLE sales (a int)", "GRANT INSERT ON sales TO "+group, "GRANT "+group+" TO "+d.reader+" WITH INHERIT TRUE, SET FALSE",
+		"GRANT pg_write_all_data TO "+d.reader+" WITH INHERIT TRUE, SET FALSE")
+	m := newManager(t, nil)
+	report := d.rights(m)
+	if got, want := d.without(report.Rights), []string{"member pg_write_all_data from itself", "table INSERT on public.sales from group"}; !slices.Equal(got, want) {
+		t.Fatalf("rights = %q, want %q", got, want)
+	}
+	for _, r := range report.Rights {
+		if r.Kind != RightDatabase {
+			either, _, _ := strings.Cut(r.SQL, "\n\n")
+			d.exec(either)
+		}
+	}
+	if left := d.without(d.rights(m).Rights); len(left) > 0 {
+		t.Errorf("it still has %q", left)
 	}
 }
 

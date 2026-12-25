@@ -60,6 +60,10 @@ type Right struct {
 	RunAs string
 	// SQL takes it away.
 	SQL string
+	// byOther is whether somebody else than the owner gave it. Then only that role can take it back.
+	byOther bool
+	// passesOn is whether the role may give it to others.
+	passesOn bool
 }
 
 // RightsReport is what Rights finds.
@@ -80,8 +84,8 @@ var privilegeOrder = []string{"INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFEREN
 // mostRights is how many privileges on objects are looked at.
 const mostRights = 2000
 
-// rightsSQL lists what the role has, one line for each object and place that it comes from. Every condition uses the same
-// roles as the check of a connection. Names that become a part of SQL are quoted here.
+// rightsSQL lists what the role has, one line for each object and place that it comes from. The roles are those that
+// it can switch to and those that it inherits from: from version 16 on, a membership can allow only one of the two. Names that become a part of SQL are quoted here.
 const rightsSQL = reachableRoles + `, grantee (oid, name, source) AS (
 	SELECT oid, rolname, CASE WHEN other THEN 'group' ELSE 'itself' END FROM reachable
 	UNION ALL SELECT 0, '', 'public'
@@ -89,7 +93,7 @@ const rightsSQL = reachableRoles + `, grantee (oid, name, source) AS (
 	SELECT c.oid, format('%%I.%%I', n.nspname, c.relname) AS name, c.relowner AS owner, c.relkind = 'S' AS is_sequence,
 		coalesce(c.relacl, acldefault(CASE WHEN c.relkind = 'S' THEN 's' ELSE 'r' END::"char", c.relowner)) AS acl
 	FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-	WHERE c.relkind IN ('r', 'p', 'v', 'f', 'S') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+	WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
 ), given (kind, object, owner, acl, wanted) AS (
 	SELECT 'database', quote_ident(datname), datdba, coalesce(datacl, acldefault('d', datdba)),
 		CASE WHEN datname = current_database() THEN ARRAY['CREATE', 'TEMPORARY'] ELSE ARRAY['CONNECT'] END
@@ -111,29 +115,29 @@ const rightsSQL = reachableRoles + `, grantee (oid, name, source) AS (
 	WHERE CASE WHEN n.nspname = 'pg_catalog' THEN p.proname IN ('pg_read_file', 'pg_read_binary_file', 'lo_export', 'pg_file_write', 'pg_file_rename')
 		ELSE p.prosecdef AND p.prorettype NOT IN ('trigger'::regtype, 'event_trigger'::regtype) AND n.nspname <> 'plotgres_identity'
 			AND EXISTS (SELECT FROM reachable r WHERE has_schema_privilege(r.oid, n.oid, 'USAGE')) END
-), found (kind, can, object, source, holder, run_as) AS (
-	SELECT 'attribute', attribute, '', g.source, g.name, ''
+), found (kind, can, object, source, holder, run_as, by_other, passes_on) AS (
+	SELECT 'attribute', attribute, '', g.source, g.name, '', '', ''
 	FROM reachable r JOIN grantee g ON g.oid = r.oid, LATERAL (VALUES
 		('SUPERUSER', r.rolsuper), ('CREATEROLE', r.rolcreaterole), ('REPLICATION', r.rolreplication), ('BYPASSRLS', r.rolbypassrls),
 		('CREATEDB', (SELECT rolcreatedb FROM pg_roles d WHERE d.oid = r.oid))) AS a (attribute, has)
-	WHERE has
+	WHERE has AND (NOT r.other OR pg_has_role(session_user, r.oid, '%[2]s')) -- Nobody inherits an attribute.
 	UNION ALL
-	SELECT 'member', p.rolname, '', g.source, g.name, CASE WHEN m.grantor = 10 THEN '' ELSE pg_get_userbyid(m.grantor) END
+	SELECT 'member', p.rolname, '', g.source, g.name, CASE WHEN m.grantor = 10 THEN '' ELSE pg_get_userbyid(m.grantor) END, '', ''
 	FROM pg_auth_members m JOIN grantee g ON g.oid = m.member JOIN reachable p ON p.oid = m.roleid
 	WHERE g.name !~ '^pg_' AND p.rolname IN ('pg_write_all_data', 'pg_read_all_data', 'pg_execute_server_program', 'pg_read_server_files', 'pg_write_server_files',
 		'pg_monitor', 'pg_read_all_stats', 'pg_signal_backend', 'pg_signal_autovacuum_worker', 'pg_maintain', 'pg_checkpoint', 'pg_create_subscription', 'pg_use_reserved_connections')
 	UNION ALL
-	SELECT 'owner', o.what, o.object, g.source, g.name, g.name
+	SELECT 'owner', o.what, o.object, g.source, g.name, g.name, '', ''
 	FROM grantee g JOIN (
 		SELECT 'DATABASE', quote_ident(datname), datdba FROM pg_database
 		UNION ALL SELECT 'SCHEMA', quote_ident(nspname), nspowner FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname <> 'information_schema'
 		UNION ALL SELECT 'TABLE', name, owner FROM relation) o (what, object, owner) ON o.owner = g.oid
 	UNION ALL
-	SELECT v.kind, a.privilege_type, v.object, g.source, g.name, pg_get_userbyid(a.grantor)
+	SELECT v.kind, a.privilege_type, v.object, g.source, g.name, pg_get_userbyid(a.grantor), CASE WHEN a.grantor <> v.owner THEN 'yes' ELSE '' END, CASE WHEN a.is_grantable THEN 'yes' ELSE '' END
 	FROM given v, LATERAL aclexplode(v.acl) a JOIN grantee g ON g.oid = a.grantee
 	WHERE a.privilege_type = ANY (v.wanted) AND a.grantee <> v.owner
 )
-SELECT DISTINCT kind, can, object, source, holder, run_as FROM found ORDER BY kind, object, source, holder, run_as, can LIMIT ` // mostRights follows.
+SELECT DISTINCT kind, can, object, source, holder, run_as, by_other, passes_on FROM found ORDER BY kind, object, source, holder, run_as, can LIMIT ` // mostRights follows.
 
 // waysSQL says through which memberships of its own the role reaches each group.
 const waysSQL = reachableRoles + `
@@ -147,16 +151,16 @@ type membership struct{ role, grantor string }
 
 // rights reads what the role has.
 func (in inspector) rights(ctx context.Context) (role string, rights []Right, cut bool, err error) {
-	privilege := "MEMBER"
+	switches, reaches := "MEMBER", "MEMBER"
 	if in.version >= 160000 {
-		privilege = "SET"
+		switches, reaches = "SET", "SET, USAGE" // One of the two.
 	}
 	name, err := in.row(ctx, "SELECT session_user::text", 1)
 	if err != nil {
 		return "", nil, false, err
 	}
 	role = name[0]
-	lines, err := ownQuery(ctx, in.pg, fmt.Sprintf(waysSQL, privilege), 3, 500)
+	lines, err := ownQuery(ctx, in.pg, fmt.Sprintf(waysSQL, reaches), 3, 500)
 	if err != nil {
 		return "", nil, false, err
 	}
@@ -164,7 +168,7 @@ func (in inspector) rights(ctx context.Context) (role string, rights []Right, cu
 	for _, line := range lines {
 		ways[line[0]] = append(ways[line[0]], membership{line[1], line[2]})
 	}
-	lines, err = ownQuery(ctx, in.pg, fmt.Sprintf(rightsSQL, privilege)+fmt.Sprint(mostRights+1), 6, mostRights+1)
+	lines, err = ownQuery(ctx, in.pg, fmt.Sprintf(rightsSQL, reaches, switches)+fmt.Sprint(mostRights+1), 8, mostRights+1)
 	if err != nil {
 		return "", nil, false, err
 	}
@@ -172,11 +176,11 @@ func (in inspector) rights(ctx context.Context) (role string, rights []Right, cu
 		lines = lines[:mostRights]
 	}
 	// First what may be done with one object, and then the objects for which that is the same.
-	type place struct{ kind, object, source, holder, runAs string }
+	type place struct{ kind, object, source, holder, runAs, byOther, passesOn string }
 	var places []place
 	can := map[place][]string{}
 	for _, line := range lines {
-		at := place{line[0], line[2], line[3], line[4], line[5]}
+		at := place{line[0], line[2], line[3], line[4], line[5], line[6], line[7]}
 		one := []string{"attribute", "member", "owner"}
 		if slices.Contains(one, at.kind) { // Each of these is a right of its own.
 			at.object = line[1] + " " + at.object
@@ -193,11 +197,11 @@ func (in inspector) rights(ctx context.Context) (role string, rights []Right, cu
 		if !slices.Contains([]string{"attribute", "member", "owner"}, at.kind) {
 			object, isOne = at.object, false
 		}
-		right := Right{Kind: RightKind(at.kind), Can: can[at], Source: Source(at.source), RunAs: at.runAs}
+		right := Right{Kind: RightKind(at.kind), Can: can[at], Source: Source(at.source), RunAs: at.runAs, byOther: at.byOther != "", passesOn: at.passesOn != ""}
 		if right.Source == FromGroup {
 			right.Group = at.holder
 		}
-		key := fmt.Sprintf("%q", []string{at.kind, strings.Join(right.Can, " "), at.source, at.holder, at.runAs})
+		key := fmt.Sprintf("%q", []string{at.kind, strings.Join(right.Can, " "), at.source, at.holder, at.runAs, at.byOther, at.passesOn})
 		i, isKnown := known[key]
 		if !isKnown {
 			i = len(rights)
@@ -265,6 +269,12 @@ func (r Right) takeAway(role string, ways []membership, namesGrantor bool) strin
 		sql = "REVOKE EXECUTE ON ROUTINE " + objects + " FROM " + holder + ";"
 	case RightDatabase, RightSchema, RightTable, RightSequence:
 		sql = "REVOKE " + strings.Join(r.Can, ", ") + " ON " + strings.ToUpper(string(r.Kind)) + " " + objects + " FROM " + holder + ";"
+	}
+	if r.byOther { // A superuser acts as the owner, and would take away nothing.
+		sql = "SET ROLE " + quoteName(r.RunAs) + ";\n" + sql + "\nRESET ROLE;"
+	}
+	if r.passesOn {
+		sql = "-- It may be given on to others. If PostgreSQL says that dependent privileges exist, add CASCADE to take those away too.\n" + sql
 	}
 	switch r.Source {
 	case FromPublic:

@@ -324,6 +324,10 @@ func (s *Service) signOut(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie(s.cookieName()); err == nil {
 		ctx, user, valid := r.Context(), audit.Named{}, false
 		err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+			// First, so that nobody begins to look as them meanwhile.
+			if _, err := tx.Exec(ctx, "SELECT FROM plotgres.users WHERE id = (SELECT user_id FROM plotgres.sessions WHERE token_hash = $1) FOR UPDATE", hashToken(cookie.Value)); err != nil {
+				return err
+			}
 			err := tx.QueryRow(ctx, `
 				DELETE FROM plotgres.sessions s USING plotgres.users u
 				WHERE s.token_hash = $1 AND u.id = s.user_id
@@ -331,8 +335,7 @@ func (s *Service) signOut(w http.ResponseWriter, r *http.Request) {
 			if err != nil || !valid {
 				return err
 			}
-			// Those of this session, and those of administrators who look as this user.
-			if err := s.endLooks(ctx, tx, lookSignedOut, "l.session_id IS NULL AND l.looker_id = $1 OR l.user_id = $1", user.ID); err != nil {
+			if err := endLooksOf(ctx, tx, user.ID); err != nil {
 				return err
 			}
 			return audit.Record(ctx, tx, audit.Event{Action: audit.SignedOut, Actor: &user})

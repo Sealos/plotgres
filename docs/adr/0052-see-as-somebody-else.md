@@ -53,7 +53,7 @@ As every active editor or viewer. Not as another administrator: they see the sam
 
 `access.ValidLook` is the only condition for all of this. It is asked with each request, in each transaction and, for a query that runs, every second. So a look does not go on because something failed to delete a row.
 
-"Signs out" of the person means that they did it on purpose, or that an administrator ended their sessions. That one of their sessions expires ends nothing: the person needs no session to be looked at.
+"Signs out" of the person means everything that ends sessions of theirs on purpose: signing out, a new password, or an administrator who ends them. That one of their sessions expires ends nothing: the person needs no session to be looked at. A change of a role ends the look in the same transaction, so it does not go on if somebody takes the change back.
 
 ### What is recorded
 

@@ -228,6 +228,9 @@ func (s *Service) settleRole(ctx context.Context, tx pgx.Tx, before, after stand
 	if err != nil {
 		return fmt.Errorf("change the role because of groups: %w", err)
 	}
+	if err := endBrokenLooks(ctx, tx, after.ID); err != nil {
+		return err
+	}
 	var because []audit.Change
 	if by != nil {
 		because = []audit.Change{{Field: "group", New: &by.Group}, {Field: "provider", New: s.methods.providerName(by.Provider)}}

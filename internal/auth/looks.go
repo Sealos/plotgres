@@ -79,7 +79,7 @@ func (s *Service) beginLook(w http.ResponseWriter, r *http.Request) {
 			return errLookAsAdministrator
 		}
 		// What is left of an earlier one is over, or asAdministrator would have refused this.
-		if err := s.endLooks(ctx, tx, "", "l.session_id = $1", looker.SessionID); err != nil {
+		if err := endLooks(ctx, tx, "", "l.session_id = $1", looker.SessionID); err != nil {
 			return err
 		}
 		err = tx.QueryRow(ctx, `
@@ -104,18 +104,21 @@ func (s *Service) beginLook(w http.ResponseWriter, r *http.Request) {
 func (s *Service) endLook(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
-		return s.endLooks(ctx, tx, lookEnded, "l.session_id = $1", server.CurrentUser(ctx).SessionID)
+		return endLooks(ctx, tx, lookEnded, "l.session_id = $1", server.CurrentUser(ctx).SessionID)
 	})
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	if user := server.CurrentUser(ctx); user.Look != nil {
+		s.info(r, "an administrator stopped to look as somebody else", slog.String("user_id", user.ID))
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
 // endLooks deletes the looks that fit a condition about l, and records their ends. reason is for those that still worked.
 // Why the others ended can be seen, because everything else that ends one leaves the row.
-func (s *Service) endLooks(ctx context.Context, tx pgx.Tx, reason, condition string, args ...any) error {
+func endLooks(ctx context.Context, tx pgx.Tx, reason, condition string, args ...any) error {
 	type ended struct {
 		Looker, Person audit.Named
 		Reason         string
@@ -145,8 +148,6 @@ func (s *Service) endLooks(ctx context.Context, tx pgx.Tx, reason, condition str
 		return fmt.Errorf("end looks: %w", err)
 	}
 	for _, e := range all {
-		s.logger.LogAttrs(ctx, slog.LevelInfo, "a look as somebody else ended", append(server.RequestAttrs(ctx),
-			slog.String("actor_id", e.Looker.ID), slog.String("user_id", e.Person.ID), slog.String("reason", e.Reason))...)
 		if err := audit.Record(ctx, tx, audit.Event{Action: audit.LookEnded, Actor: &e.Looker, Target: audit.User(e.Person.ID, e.Person.Name),
 			Changes: []audit.Change{{Field: "reason", New: &e.Reason}}}); err != nil {
 			return err
@@ -155,14 +156,21 @@ func (s *Service) endLooks(ctx context.Context, tx pgx.Tx, reason, condition str
 	return nil
 }
 
-// endLooksAs ends the looks as somebody who signs out, or whom somebody signs out.
-func (s *Service) endLooksAs(ctx context.Context, tx pgx.Tx, userID string) error {
-	return s.endLooks(ctx, tx, lookSignedOut, "l.user_id = $1", userID)
+// endLooksOf ends the looks as somebody who signs out or whom somebody signs out, and those in sessions of theirs that are
+// gone. It comes after the statement that ends the sessions.
+func endLooksOf(ctx context.Context, tx pgx.Tx, userIDs ...string) error {
+	return endLooks(ctx, tx, lookSignedOut, "l.user_id = ANY ($1::uuid[]) OR l.session_id IS NULL AND l.looker_id = ANY ($1::uuid[])", userIDs)
+}
+
+// endBrokenLooks ends those that a change of somebody's role, or of whether they are active, has stopped. Otherwise they would
+// work again if the change is taken back.
+func endBrokenLooks(ctx context.Context, tx pgx.Tx, userID string) error {
+	return endLooks(ctx, tx, "", "(l.user_id = $1 OR l.looker_id = $1) AND NOT "+access.ValidLook, userID)
 }
 
 // EndLooks records the ends of looks that nobody recorded yet, such as those whose time is over. They have not worked since.
 func (s *Service) EndLooks(ctx context.Context) {
-	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error { return s.endLooks(ctx, tx, "", "NOT "+access.ValidLook) })
+	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error { return endLooks(ctx, tx, "", "NOT "+access.ValidLook) })
 	if err != nil && ctx.Err() == nil {
 		s.logger.LogAttrs(ctx, slog.LevelError, "the ends of looks could not be recorded", slog.Any("error", err))
 	}

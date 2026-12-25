@@ -130,6 +130,9 @@ func (s *Service) renewSession(tx pgx.Tx, r *http.Request) (token string, err er
 	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.sessions WHERE user_id = $1 AND id <> $2", user.ID, user.SessionID); err != nil {
 		return "", fmt.Errorf("end other sessions: %w", err)
 	}
+	if err := endLooksOf(ctx, tx, user.ID); err != nil {
+		return "", err
+	}
 	return token, tokens.RevokeAllOf(ctx, tx, user.ID)
 }
 
@@ -140,19 +143,26 @@ func revokeSessions(ctx context.Context, tx pgx.Tx, userID string) error {
 	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.sessions WHERE user_id = $1", userID); err != nil {
 		return fmt.Errorf("revoke sessions: %w", err)
 	}
+	if err := endLooksOf(ctx, tx, userID); err != nil {
+		return err
+	}
 	return tokens.RevokeAllOf(ctx, tx, userID)
 }
 
 // deleteSessions deletes the sessions that fit the condition. valid is how many of them
 // had not expired yet: only those end by it, the others are waiting for the cleanup.
 func deleteSessions(ctx context.Context, tx pgx.Tx, condition string, args ...any) (deleted, valid int, err error) {
+	var people []string
 	err = tx.QueryRow(ctx, fmt.Sprintf(`
-		WITH deleted AS (DELETE FROM plotgres.sessions s WHERE %s RETURNING %s AS valid)
-		SELECT count(*), count(*) FILTER (WHERE valid) FROM deleted`, condition, access.ValidSession), args...).Scan(&deleted, &valid)
+		WITH deleted AS (DELETE FROM plotgres.sessions s WHERE %s RETURNING s.user_id::text, %s AS valid)
+		SELECT count(*), count(*) FILTER (WHERE valid), coalesce(array_agg(DISTINCT user_id) FILTER (WHERE valid), '{}') FROM deleted`, condition, access.ValidSession), args...).Scan(&deleted, &valid, &people)
 	if err != nil {
 		return 0, 0, fmt.Errorf("end sessions: %w", err)
 	}
-	return deleted, valid, nil
+	if valid == 0 {
+		return deleted, valid, nil
+	}
+	return deleted, valid, endLooksOf(ctx, tx, people...)
 }
 
 // CheckOwnSession refuses a request whose session ended after it was accepted.

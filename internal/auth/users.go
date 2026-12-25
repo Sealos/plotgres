@@ -477,6 +477,11 @@ func (s *Service) changeUser(r *http.Request, change userChange) (user userBody,
 				return err
 			}
 		}
+		if user.Role != before.Role || user.Active != before.Active {
+			if err := endBrokenLooks(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 		if change.deactivates() {
 			if err := revokeAccess(ctx, tx, id); err != nil {
 				return err
@@ -710,9 +715,6 @@ func (s *Service) endUserSessions(w http.ResponseWriter, r *http.Request) {
 			}
 			_, valid, err := deleteSessions(ctx, tx, "user_id = $1", id)
 			if err != nil || valid == 0 {
-				return err
-			}
-			if err := s.endLooksAs(ctx, tx, id); err != nil {
 				return err
 			}
 			return recordOn(ctx, tx, audit.SessionsEnded, id, name)

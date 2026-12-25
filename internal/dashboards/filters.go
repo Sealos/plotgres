@@ -753,7 +753,7 @@ func IsWrittenDefault(ctx context.Context, db access.DB, user server.User, quest
 		SELECT f.type, f.default_value, f.multiple, f.default_values
 		FROM plotgres.cards c JOIN plotgres.dashboards d ON d.id = c.dashboard_id
 		JOIN plotgres.filter_mappings m ON m.card_id = c.id JOIN plotgres.dashboard_filters f ON f.id = m.filter_id
-		WHERE c.question_id = $2 AND m.parameter_name = $3 AND `+library.Listed("d", "$1"), user.ID, questionID, p.Name)
+		WHERE c.question_id = $2 AND m.parameter_name = $3 AND `+library.Listed("d", "$1"), user.PrivateID(), questionID, p.Name)
 	filters, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (f filter, err error) {
 		return f, row.Scan(&f.Type, &f.DefaultValue, &f.Multiple, &f.DefaultValues)
 	})

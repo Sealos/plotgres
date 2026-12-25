@@ -243,6 +243,22 @@ func TestLookingHidesWhatIsPrivate(t *testing.T) {
 	owner.send("GET", "/api/questions/"+secrets["question"][0], nil).want(http.StatusOK)
 }
 
+// Whoever may open a dashboard may run its question with the defaults of its filters, also if a list does not have them. So a
+// private dashboard of the person must not count.
+func TestLookingDoesNotTellOfDefaults(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection()
+	owner := a.sql(connection, "Owner")
+	list := object{"from": "values", "values": []object{{"value": "listed"}}, "only": true}
+	question := a.question(connection, "SELECT {{city}} AS city", "parameters", []object{parameter("city", "text", "choices", list)})
+	owner.send("POST", "/api/dashboards", object{"name": "Diary", "folder_id": library.Personal, "cards": []object{with(cardFor(question), "mappings", feeds("city", "city"))},
+		"filters": []object{with(filter("city", "text"), "default_value", "written")}}).want(http.StatusCreated)
+	path, body := "/api/questions/"+question+"/run", object{"values": object{"city": "written"}}
+	owner.send("POST", path, body).want(http.StatusOK)
+	a.admin.lookAs(owner).send("POST", path, body).wantError(http.StatusUnprocessableEntity, "value_not_listed")
+}
+
 func TestWhoMayLookAsWhom(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t, tokensOn)
@@ -352,6 +368,24 @@ func TestLooksEnd(t *testing.T) {
 		"the person is deactivated by somebody": {func(a *api, _, viewer *person) {
 			a.second().send("PATCH", "/api/users/"+viewer.id, object{"active": false}).want(http.StatusOK)
 		}, "Admin", "access"},
+		"the role is changed and changed back": {func(a *api, _, viewer *person) {
+			for _, role := range []string{"editor", "viewer"} {
+				a.second().send("PATCH", "/api/users/"+viewer.id, object{"role": role}).want(http.StatusOK)
+			}
+		}, "Admin", "access"},
+		"the person is deactivated and activated": {func(a *api, _, viewer *person) {
+			for _, active := range []bool{false, true} {
+				a.second().send("PATCH", "/api/users/"+viewer.id, object{"active": active}).want(http.StatusOK)
+			}
+		}, "Admin", "access"},
+		"the administrator is demoted and promoted": {func(a *api, _, _ *person) {
+			for _, role := range []string{"editor", "administrator"} {
+				a.second().send("PATCH", "/api/users/"+a.admin.id, object{"role": role}).want(http.StatusOK)
+			}
+		}, "Admin", "access"},
+		"the password of the person is set": {func(a *api, _, viewer *person) {
+			a.second().send("PUT", "/api/users/"+viewer.id+"/password", object{"password": "a new password for them"}).want(http.StatusNoContent)
+		}, "Admin", "signed_out"},
 		"somebody ends the sessions of the person": {func(a *api, _, viewer *person) {
 			a.second().send("DELETE", "/api/users/"+viewer.id+"/sessions", nil).want(http.StatusNoContent)
 		}, "Admin", "signed_out"},

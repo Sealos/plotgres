@@ -364,7 +364,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
           </Dialog>
           <Dialog open={status.ended} title="Your session has ended" dismissible={false} onClose={() => undefined}>
             <p>Sign in again to continue. Nothing on this page was lost.</p>
-            <SignInAgain api={anyone} email={status.user.email} onSignedIn={signIn} onSettingUp={settingUp.turn} />
+            <SignInAgain api={anyone} email={status.user.look === undefined ? status.user.email : "" /* It is not theirs. */} onSignedIn={signIn} onSettingUp={settingUp.turn} />
           </Dialog>
         </SessionContext>
       );
