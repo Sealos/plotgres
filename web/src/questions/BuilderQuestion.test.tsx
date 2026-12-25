@@ -117,12 +117,12 @@ it("joins a pasted list, and keeps only what is in one", async () => {
   expect(screen.getByLabelText<HTMLSelectElement>("Column of the list").value).toBe("town");
   await waitFor(() => { expect(ran().at(-1)?.filters).toMatchObject([{ column: "city", operator: "in", list: "vip", list_column: "town" }]); });
   expect(screen.getByRole("button", { name: /^city is in the list vip \(town\)/ })).toBeDefined();
-  await pick("Add a table", /^vip pasted list/);
+  await pick("Add a table", /^vip.*pasted list/);
   fireEvent.change(await screen.findByLabelText("Where orders"), { target: { value: "city" } });
   fireEvent.change(screen.getByLabelText("is the same as vip"), { target: { value: "town" } });
   await waitFor(() => { expect(ran().at(-1)?.joins).toEqual([{ alias: "vip", schema: "", table: "", list: "vip", type: "left", left_alias: "orders", left_columns: ["city"], right_columns: ["town"] }]); });
 
-  press(/^city is in the list vip/);
+  press(/^orders\.city is in the list vip/);
   fireEvent.change(await screen.findByLabelText("Condition"), { target: { value: "contains" } });
   expect(screen.queryByLabelText("List")).toBeNull();
 });
