@@ -657,12 +657,13 @@ func TestAnswersFitTheirDescription(t *testing.T) {
 	description := token.send("GET", "/api/v1/openapi.json", nil).want(200).decode()
 	schemas := description["components"].(object)["schemas"].(object)
 	replace := strings.NewReplacer("{connection}", s.connection, "{question}", s.question, "{dashboard}", s.dashboard, "{card}", s.card, "{execution}", s.execution)
-	checked := 0
+	checked, public := 0, 0
 	for name := range tokenPolicies {
 		method, path, _ := strings.Cut(name, " ")
-		if path == "/api/mcp" {
+		if !strings.HasPrefix(path, "/api/v1/") { // The others are not a part of the public API.
 			continue
 		}
+		public++
 		methods, _ := description["paths"].(object)[strings.TrimPrefix(path, "/api/v1")].(object)
 		described, found := methods[strings.ToLower(method)].(object)
 		if !found {
@@ -701,7 +702,7 @@ func TestAnswersFitTheirDescription(t *testing.T) {
 		}
 		checked++
 	}
-	if checked != len(tokenPolicies)-1 {
+	if checked != public || public < 20 {
 		t.Errorf("only %d answers were compared", checked)
 	}
 }

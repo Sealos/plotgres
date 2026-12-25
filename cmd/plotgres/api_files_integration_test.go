@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -240,4 +239,439 @@ func slicesOf(files map[string]string) (all []string) {
 	return all
 }
 
-var _ = []any{fmt.Sprint, slices.Sort[[]string], library.Top}
+const aboutFiles = "kind: plotgres\nformat: 1\nsource: words\nrepository: https://git.example.org/words\n"
+
+// written makes files as people write them, with words as identifiers. The connection is named by its name.
+func written(t *testing.T) string {
+	t.Helper()
+	directory := t.TempDir()
+	put(t, directory, "plotgres.yaml", aboutFiles)
+	put(t, directory, "folder.yaml", "kind: folder\nid: numbers\nname: Numbers\n")
+	put(t, directory, "one.yaml", "kind: question\nid: one\nname: One\nfolder: numbers\nconnection: Shop\ntags: [B, a]\nsql: SELECT {{n}}::int AS n\nparameters:\n  - {name: n, type: integer, default_value: \"1\"}\nvisualization: {type: table}\n")
+	put(t, directory, "two.yaml", "kind: question\nid: two\nname: Two\nfolder: numbers\nconnection: Shop\nsql: |\n  SELECT 2 AS n\nvisualization:\n  type: table\n  columns:\n    - column: n\n      link: {kind: dashboard, dashboard_id: board, filters: [{column: n, name: n}]}\n")
+	put(t, directory, "board.yaml", "kind: dashboard\nid: board\nname: Board\nfolder: numbers\nfilters:\n  - {name: n, type: integer}\ncards:\n  - {id: first, question: one, x: 0, y: 0, width: 6, height: 4, parameters: {n: n}, click: {kind: dashboard, dashboard: board, values: [{column: n, filter: n}]}}\n  - {id: second, question: two, x: 6, y: 0, width: 6, height: 4}\n")
+	return directory
+}
+
+func (a *api) named(table, name string) string {
+	a.t.Helper()
+	return scan[string](a.t, a.metadata, "SELECT id::text FROM plotgres."+table+" WHERE name = $1", name)
+}
+
+func wantLines(t *testing.T, output string, lines ...string) {
+	t.Helper()
+	for _, line := range lines {
+		if !strings.Contains(output, line) {
+			t.Errorf("%q is not in\n%s", line, output)
+		}
+	}
+}
+
+func TestFilesThatPeopleWrite(t *testing.T) {
+	t.Parallel()
+	a, directory := newAPI(t, tokensOn), written(t)
+	connection := a.connection("default_access", "sql")
+	editor := a.person("Editor", server.RoleEditor)
+	files := editor.issue("Files", "files:write", "library:read")
+	wantLines(t, files.must("apply", directory, "-yes"), `+ dashboard "Board" (board.yaml)`, "4 to make, 0 to change")
+	question, board := a.named("questions", "One"), a.named("dashboards", "Board")
+	if got := editor.run(connection, "SELECT 1"); got.last == nil {
+		t.Fatal("no answer")
+	}
+	saved := editor.send("GET", "/api/dashboards/"+board, nil).want(http.StatusOK).decode()
+	if click := cardsOf(saved)[0]["click"].(object); click["works"] != true || click["dashboard_id"] != board {
+		t.Errorf("the click to the dashboard itself: %v", click)
+	}
+	if link := editor.send("GET", "/api/questions/"+a.named("questions", "Two"), nil).want(http.StatusOK).body; !strings.Contains(link, `"dashboard_name":"Board"`) {
+		t.Errorf("the link to a dashboard that was made later: %s", link)
+	}
+	wantLines(t, files.must("apply", directory, "-dry-run"), "Everything is like the files already.")
+
+	// The same items with another name, in another folder, and with another order of cards.
+	link := editor.send("POST", "/api/dashboards/"+board+"/share-links", object{"card_id": cardsOf(saved)[1]["id"]})
+	if link.status != http.StatusCreated {
+		a.admin.send("PUT", "/api/sharing", object{"public_links": true})
+	}
+	put(t, directory, "folder.yaml", "kind: folder\nid: numbers\nname: Figures\n")
+	put(t, directory, "inside.yaml", "kind: folder\nid: inside\nname: Inside\nparent: numbers\n")
+	edit(t, directory, "name: One\nfolder: numbers\nconnection: Shop\ntags: [B, a]", "name: First\nfolder: inside\nconnection: Shop\ntags: [c]")
+	edit(t, directory, "{name: n, type: integer}\ncards", "{id: n, name: m, label: M, type: integer}\ncards")
+	edit(t, directory, "parameters: {n: n}, click: {kind: dashboard, dashboard: board, values: [{column: n, filter: n}]}", "parameters: {n: m}, click: {kind: dashboard, dashboard: board, values: [{column: n, filter: m}]}")
+	edit(t, directory, "filters: [{column: n, name: n}]", "filters: [{column: n, name: m}]")
+	output := files.must("apply", directory, "-yes")
+	wantLines(t, output, `~ folder "Figures" (folder.yaml): name`, `~ question "First" (one.yaml): name, folder, tags`, `~ dashboard "Board" (board.yaml): filters, cards`)
+	if strings.Contains(output, "Ends:") {
+		t.Errorf("another name ends nothing:\n%s", output)
+	}
+	if a.named("questions", "First") != question || a.named("dashboards", "Board") != board {
+		t.Error("an item with another name is another one")
+	}
+	now := editor.send("GET", "/api/dashboards/"+board, nil).want(http.StatusOK).decode()
+	if fmt.Sprint(now["filters"].([]any)[0].(object)["id"]) != fmt.Sprint(saved["filters"].([]any)[0].(object)["id"]) || cardsOf(now)[0]["id"] != cardsOf(saved)[0]["id"] {
+		t.Error("a filter or a card lost its identifier")
+	}
+	wantLines(t, files.must("apply", directory, "-dry-run"), "Everything is like the files already.")
+
+	// Somebody changes it here. The next run says so, replaces it, and keeps the version before.
+	editor.send("PUT", "/api/questions/"+question, questionOn(connection, "SELECT 5 AS n", "name", "Mine", "version", scan[int](t, a.metadata, "SELECT version FROM plotgres.questions WHERE id = $1", question))).want(http.StatusOK)
+	wantLines(t, files.must("apply", directory, "-dry-run"), `~ question "First"`, "Somebody changed it in Plotgres since the last run")
+	files.must("apply", directory, "-yes")
+	if got := editor.send("GET", "/api/questions/"+question+"/versions", nil).want(http.StatusOK).body; !strings.Contains(got, `"name":"Mine"`) {
+		t.Error("the change of a person is lost")
+	}
+
+	// Deleted here, and in the archive here.
+	editor.send("DELETE", "/api/questions/"+question, nil).want(http.StatusNoContent)
+	editor.send("POST", "/api/library/delete", object{"items": []object{ref("question", question)}}).want(http.StatusNoContent)
+	wantLines(t, files.must("apply", directory, "-yes"), `+ question "First"`, "is made again", `~ dashboard "Board" (board.yaml): cards`)
+	if cards := cardsOf(editor.send("GET", "/api/dashboards/"+board, nil).want(http.StatusOK).decode()); len(cards) != 2 || cards[0]["status"] != "ready" {
+		t.Errorf("the dashboard after its question came again: %v", cards)
+	}
+	wantLines(t, files.must("apply", directory, "-dry-run"), "Everything is like the files already.")
+	editor.send("DELETE", "/api/questions/"+a.named("questions", "Two"), nil).want(http.StatusNoContent)
+	wantLines(t, files.must("apply", directory, "-dry-run"), `= question "Two"`, "It is in the archive here")
+}
+
+func TestFilesThatDisappear(t *testing.T) {
+	t.Parallel()
+	a, directory := newAPI(t, tokensOn), written(t)
+	a.connection("default_access", "sql")
+	editor := a.person("Editor", server.RoleEditor)
+	files := editor.issue("Files", "files:write", "library:read")
+	files.must("apply", directory, "-yes")
+	managed := func(kind, id string) string {
+		return editor.send("GET", "/api/files/managed/"+kind+"/"+id, nil).want(http.StatusOK).body
+	}
+	two := a.named("questions", "Two")
+	if got := managed("question", two); !strings.Contains(got, `"source":"words","repository":"https://git.example.org/words","path":"two.yaml"`) {
+		t.Errorf("managed: %s", got)
+	}
+	for _, name := range []string{"two.yaml", "board.yaml"} {
+		if err := os.Remove(filepath.Join(directory, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	output := files.must("apply", directory, "-yes")
+	wantLines(t, output, `? dashboard "Board" (board.yaml)`, `? question "Two" (two.yaml)`, "It stays, and is not managed by them.")
+	if got := managed("question", two); !strings.Contains(got, `"managed":null`) {
+		t.Errorf("it is still managed: %s", got)
+	}
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.questions WHERE archived_at IS NOT NULL"); n != 0 {
+		t.Errorf("%d questions went to the archive without being asked", n)
+	}
+	wantLines(t, files.must("apply", directory, "-yes", "-archive-missing"), `- dashboard "Board"`, "2 to archive")
+	if n := scan[int](t, a.metadata, "SELECT (SELECT count(*) FROM plotgres.questions WHERE archived_at IS NOT NULL) + (SELECT count(*) FROM plotgres.dashboards WHERE archived_at IS NOT NULL)"); n != 2 {
+		t.Errorf("%d items are in the archive", n)
+	}
+	wantLines(t, files.must("apply", directory, "-yes", "-archive-missing"), "Everything is like the files already.")
+}
+
+func TestTwoSourcesOfFiles(t *testing.T) {
+	t.Parallel()
+	a, directory := newAPI(t, tokensOn), written(t)
+	a.connection("default_access", "sql")
+	files := a.person("Editor", server.RoleEditor).issue("Files", "files:write", "library:read")
+	files.must("apply", directory, "-yes")
+	question := a.named("questions", "One")
+	other := t.TempDir()
+	put(t, other, "plotgres.yaml", "kind: plotgres\nformat: 1\nsource: others\n")
+	put(t, other, "q.yaml", "kind: question\nid: "+question+"\nname: Theirs\nconnection: Shop\nsql: SELECT 1\nvisualization: {type: table}\n")
+	wantLines(t, files.mustFail("apply", other, "-yes"), "The files of words manage it", "--take-over", "Nothing was applied")
+	wantLines(t, files.must("apply", other, "-yes", "-take-over"), `~ question "Theirs"`, "The files of words managed it until now.")
+	// The first ones do not know it any more: a second question would be theirs.
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.imported_items WHERE question_id = $1", question); n != 1 {
+		t.Errorf("%d sources have it", n)
+	}
+	again := t.TempDir()
+	files.must("export", again, "-source", "others", "-only-managed")
+	if got := contentsOf(t, again); len(got) != 2 {
+		t.Errorf("only what these files manage: %v", got)
+	}
+}
+
+// Nobody may learn from an answer that something private of somebody else exists.
+func TestFilesTellNothingOfPrivateThings(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, tokensOn)
+	connection := a.connection("default_access", "sql")
+	owner, curious := a.person("Owner", server.RoleEditor), a.person("Curious", server.RoleEditor)
+	private := owner.send("POST", "/api/questions", questionOn(connection, "SELECT 1", "name", "Secret plan", "folder_id", library.Personal)).want(http.StatusCreated).id()
+	board := owner.send("POST", "/api/dashboards", object{"name": "Secret board", "folder_id": library.Personal, "cards": []object{cardFor(private)}}).want(http.StatusCreated).id()
+	owner.send("POST", "/api/events", object{"name": "Secret event", "description": "", "day": "2026-03-12", "folder_id": library.Personal}).want(http.StatusCreated)
+	event := a.named("chart_events", "Secret event")
+	const missing = "3f1c9a52-7a0e-4b56-9a53-0d5bb3c4a111"
+	for _, who := range []*person{curious.issue("Files", "files:write", "library:read"), a.admin.issue("Files", fileScopes...)} {
+		directory := t.TempDir()
+		who.must("export", directory)
+		if all := strings.Join(slicesOf(contentsOf(t, directory)), ""); strings.Contains(all, "Secret") || strings.Contains(all, private) {
+			t.Errorf("the export has something private:\n%s", all)
+		}
+		for name, file := range map[string]string{
+			"the question itself":  "kind: question\nid: ID1\nname: A\nconnection: Shop\nsql: SELECT 1\nvisualization: {type: table}\n",
+			"the dashboard itself": "kind: dashboard\nid: ID2\nname: A\n",
+			"the event itself":     "kind: event\nid: ID3\nname: A\nday: \"2026-03-12\"\n",
+			"a card":               "kind: dashboard\nid: a\nname: A\ncards: [{id: a, question: ID1, x: 0, y: 0, width: 3, height: 3}]\n",
+			"a list":               "kind: question\nid: a\nname: A\nconnection: Shop\nsql: \"SELECT {{a}}\"\nparameters: [{name: a, type: text, choices: {from: question, question_id: ID1}}]\nvisualization: {type: table}\n",
+			"a source":             "kind: question\nid: a\nname: A\nconnection: Shop\ndefinition: {source: {alias: a, question_id: ID1}, columns: [{alias: a, column: b}]}\nvisualization: {type: table}\n",
+			"a link":               "kind: question\nid: a\nname: A\nconnection: Shop\nsql: SELECT 1\nvisualization: {type: table, columns: [{column: a, link: {kind: dashboard, dashboard_id: ID2, filters: []}}]}\n",
+		} {
+			answers := []string{}
+			for _, ids := range [][3]string{{private, board, event}, {missing, missing, missing}} {
+				directory := t.TempDir()
+				put(t, directory, "plotgres.yaml", aboutFiles)
+				put(t, directory, "a.yaml", strings.NewReplacer("ID1", ids[0], "ID2", ids[1], "ID3", ids[2]).Replace(file))
+				output, err := who.command("apply", directory, "-dry-run")
+				answers = append(answers, strings.NewReplacer(ids[0], "ID", ids[1], "ID", ids[2], "ID").Replace(fmt.Sprint(output, err)))
+			}
+			if answers[0] != answers[1] {
+				t.Errorf("%s: hidden\n%s\nmissing\n%s", name, answers[0], answers[1])
+			}
+		}
+	}
+	if got, none := curious.send("GET", "/api/files/managed/question/"+private, nil), curious.send("GET", "/api/files/managed/question/"+missing, nil); got.status != none.status {
+		t.Errorf("managed: %d and %d", got.status, none.status)
+	}
+
+	// Something that files manage, and that somebody then keeps to themselves, looks like something deleted.
+	directory := written(t)
+	files := curious.issue("Again", "files:write", "library:read")
+	files.must("apply", directory, "-yes")
+	question := a.named("questions", "Two")
+	for _, gone := range []string{"UPDATE plotgres.questions SET folder_id = NULL, owner_id = $2 WHERE id = $1", "DELETE FROM plotgres.questions WHERE id = $1 AND $2 <> ''"} {
+		a.exec("DELETE FROM plotgres.cards WHERE question_id = $1", question)
+		a.exec(gone, question, owner.id)
+		if output := files.must("apply", directory, "-dry-run"); !strings.Contains(output, "+ question \"Two\"") || !strings.Contains(output, "is made again") {
+			t.Errorf("%s:\n%s", gone, output)
+		}
+	}
+}
+
+func TestWhatTokensMayDoWithFiles(t *testing.T) {
+	t.Parallel()
+	a, directory := newAPI(t, tokensOn), written(t)
+	a.connection("default_access", "sql")
+	editor := a.person("Editor", server.RoleEditor)
+	reads, writes := editor.issue("Reads", "library:read"), editor.issue("Writes", "files:write")
+	wantLines(t, reads.must("apply", directory, "-dry-run"), "4 to make")
+	wantLines(t, reads.mustFail("apply", directory, "-yes"), "files:write")
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.questions"); n != 0 {
+		t.Error("a token that only reads made something")
+	}
+	// What the API has for tokens does not change by the new scope.
+	writes.send("GET", "/api/v1/questions", nil).wantError(http.StatusForbidden, "insufficient_scope")
+	editor.issue("Runs", "sql:run", "library:write", "schema:read", "schedule:write").send("POST", "/api/files/apply", object{"files": []object{}}).wantError(http.StatusForbidden, "insufficient_scope")
+
+	// Connections, groups and people are only for administrators, with a scope of their own.
+	put(t, directory, "group.yaml", "kind: group\nid: team\nname: Team\n")
+	wantLines(t, writes.mustFail("apply", directory, "-dry-run"), "admin:")
+	wantLines(t, writes.must("apply", directory, "-dry-run", "-part", "library"), "4 to make")
+	editor.withoutPassword(func() {
+		editor.send("POST", "/api/account/tokens", object{"name": "x", "scopes": []string{"admin:write"}, "expires_in_days": 1}).wantError(http.StatusUnprocessableEntity, "invalid_scopes")
+	})
+	a.admin.withoutPassword(func() {
+		for _, scope := range fileScopes[1:] {
+			a.admin.send("POST", "/api/tokens", object{"name": "x", "role": "editor", "scopes": []string{scope}, "expires_in_days": 1, "grants": []object{}}).wantError(http.StatusUnprocessableEntity, "invalid_scopes")
+		}
+	})
+	administers, looks := a.admin.issue("Administers", "admin:write"), a.admin.issue("Looks", "admin:read")
+	wantLines(t, looks.must("apply", directory, "-dry-run"), `+ group "Team"`, "1 to make")
+	wantLines(t, looks.mustFail("apply", directory, "-yes"), "admin:write")
+	wantLines(t, administers.must("apply", directory, "-yes"), `+ group "Team"`)
+	for _, path := range []string{"/api/users", "/api/connections", "/api/people-groups", "/api/audit-events"} {
+		administers.send("GET", path, nil).want(http.StatusUnauthorized)
+	}
+	a.service("Service", "editor", []string{"library:read"}).send("POST", "/api/files/export", object{"source": "a"}).wantError(http.StatusForbidden, "person_required")
+	a.service("Service", "editor", []string{"library:read"}).send("POST", "/api/files/apply", object{"files": []object{{"path": "plotgres.yaml", "content": aboutFiles}}}).wantError(http.StatusForbidden, "person_required")
+	// It ends with the role.
+	a.person("Second", server.RoleAdministrator)
+	a.exec("UPDATE plotgres.users SET role = 'editor' WHERE id = $1", a.admin.id)
+	wantLines(t, administers.mustFail("apply", directory, "-dry-run"), "role")
+	a.person("Viewer", server.RoleViewer).issue("Viewer", "library:read").send("POST", "/api/files/export", object{"source": "a"}).want(http.StatusForbidden)
+}
+
+func TestFilesWithMistakesChangeNothing(t *testing.T) {
+	t.Parallel()
+	a, directory := newAPI(t, tokensOn), written(t)
+	a.connection("default_access", "sql")
+	files := a.person("Editor", server.RoleEditor).issue("Files", "files:write", "library:read")
+	put(t, directory, "bad1.yaml", "kind: question\nid: bad1\nname: Bad 1\nconnection: Nowhere\nsql: SELECT 1\nvisualization: {type: table}\n")
+	put(t, directory, "bad2.yaml", "kind: dashboard\nid: bad2\nname: Bad 2\ncards: [{id: a, question: bad1, x: 0, y: 0, width: 3, height: 3}]\n")
+	put(t, directory, "bad3.yaml", "kind: question\nid: bad3\nname: Bad 3\nconnection: Shop\nsql: \"SELECT * FROM {{list:people}}\"\nvisualization: {type: table}\n")
+	put(t, directory, "bad4.yaml", "kind: question\nid: bad4\nname: Bad 4\nconnection: Shop\nvisualization: {type: table}\ndefinition: {source: {alias: a, question_id: bad5}, columns: [{alias: a, column: b}]}\n")
+	put(t, directory, "bad5.yaml", "kind: question\nid: bad5\nname: Bad 5\nconnection: Shop\nvisualization: {type: table}\ndefinition: {source: {alias: a, question_id: bad4}, columns: [{alias: a, column: b}]}\n")
+	put(t, directory, "bad6.yaml", "kind: folder\nid: bad6\nname: Bad 6\nparent: bad6\n")
+	output := files.mustFail("apply", directory, "-yes")
+	wantLines(t, output, "There is no connection Nowhere that you can use.", "It needs the question bad1, which could not be saved.", "people", "which needs this one", "inside of itself", "Nothing was applied")
+	if n := scan[int](t, a.metadata, "SELECT (SELECT count(*) FROM plotgres.questions) + (SELECT count(*) FROM plotgres.imported_items) + (SELECT count(*) FROM plotgres.folders)"); n != 1 {
+		t.Errorf("something stayed: %d", n)
+	}
+	for _, name := range []string{"bad1", "bad2", "bad3", "bad4", "bad5", "bad6"} {
+		_ = os.Remove(filepath.Join(directory, name+".yaml"))
+	}
+
+	// Only what somebody saw is done.
+	sent := []object{}
+	for path, content := range contentsOf(t, directory) {
+		sent = append(sent, object{"path": path, "content": content})
+	}
+	plan := files.send("POST", "/api/files/apply", object{"files": sent}).want(http.StatusOK).decode()["plan"]
+	put(t, directory, "folder.yaml", "kind: folder\nid: numbers\nname: Others\n")
+	files.must("apply", directory, "-yes")
+	files.send("POST", "/api/files/apply", object{"files": sent, "plan": plan}).wantError(http.StatusConflict, "files_changed")
+	files.send("POST", "/api/files/apply", object{"files": sent, "plan": "x"}).wantError(http.StatusConflict, "files_changed")
+	if got := a.named("folders", "Others"); got == "" {
+		t.Error("the second run replaced the first one")
+	}
+}
+
+func TestFilesForTheAdministration(t *testing.T) {
+	t.Parallel()
+	a, directory := newAPI(t, tokensOn), t.TempDir()
+	ana, ben, gone := a.person("Ana", server.RoleEditor), a.person("Ben", server.RoleViewer), a.person("Gone", server.RoleViewer)
+	files := a.admin.issue("Files", "admin:write")
+	put(t, directory, "plotgres.yaml", aboutFiles)
+	put(t, directory, "team.yaml", "kind: group\nid: team\nname: Team\nmembers:\n  - "+ana.email+"\n  - new@example.com\n")
+	put(t, directory, "new.yaml", "kind: user\nemail: New@Example.com\nname: New\nrole: administrator\n")
+	host, port := a.settings["host"], a.settings["port"]
+	shop := func(password, access string) string {
+		return fmt.Sprintf("kind: connection\nid: shop\nname: Shop\nhost: %s\nport: %d\ndatabase: %s\nusername: %s\ntls_mode: disable\npassword: {env: %s}\n%s", host, port, a.settings["database"], a.reader, password, access)
+	}
+	put(t, directory, "shop.yaml", shop("PLOTGRES_SECRET_NOT_THERE", "groups: {team: explore}\npeople: {"+ben.email+": view}\n"))
+	wantLines(t, files.mustFail("apply", directory, "-yes"), "The server has no secret in the variable PLOTGRES_SECRET_NOT_THERE.")
+	put(t, directory, "shop.yaml", shop("PLOTGRES_SECRET_SHOP_PASSWORD", "groups: {team: explore}\npeople: {"+ben.email+": view}\n"))
+	wantLines(t, files.must("apply", directory, "-yes"), `+ user "New"`, "Files make no administrators", "The account has no password", "new@example.com joins the group.", "The group Team gets the access level explore.", ben.email+" gets the access level view.")
+	if role := scan[string](t, a.metadata, "SELECT role FROM plotgres.users WHERE email = 'new@example.com'"); role != "editor" {
+		t.Errorf("a file made a person with the role %s", role)
+	}
+	shopID := a.named("connections", "Shop")
+	if got := ana.send("GET", "/api/connections/"+shopID, nil).want(http.StatusOK).decode()["access"]; got != "explore" {
+		t.Errorf("Ana has %v", got)
+	}
+	if got := a.admin.value(shopID, "SELECT 'works'"); got != "works" {
+		t.Errorf("the connection answers %s", got)
+	}
+
+	// People who are not in the files stay as they are, and so does what the files leave out.
+	a.grant(shopID, gone, access.View)
+	put(t, directory, "shop.yaml", shop("PLOTGRES_SECRET_SHOP_PASSWORD", ""))
+	put(t, directory, "team.yaml", "kind: group\nid: team\nname: Team\n")
+	put(t, directory, "ben.yaml", "kind: user\nemail: "+ben.email+"\nname: Ben\nrole: editor\n")
+	put(t, directory, "admin.yaml", "kind: user\nemail: "+a.admin.email+"\nname: Admin\nrole: viewer\n")
+	a.exec("UPDATE plotgres.users SET active = false WHERE id = $1", gone.id)
+	output := files.must("apply", directory, "-yes")
+	wantLines(t, output, `~ user "Ben" (ben.yaml): role`, "The role becomes editor instead of viewer.", "Files neither make nor change administrators.")
+	if strings.Contains(output, "loses") || strings.Contains(output, "leaves") || strings.Contains(output, "connection") {
+		t.Errorf("something that the files leave out changed:\n%s", output)
+	}
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.users WHERE active AND role = 'administrator'"); n != 1 {
+		t.Error("a file changed an administrator")
+	}
+
+	// A list that is there is complete. Whoever loses something is named, but not somebody whose account is deactivated.
+	put(t, directory, "shop.yaml", shop("PLOTGRES_SECRET_SHOP_PASSWORD", "groups: {}\npeople: {}\n"))
+	put(t, directory, "team.yaml", "kind: group\nid: team\nname: Team\nmembers: [new@example.com]\n")
+	output = files.must("apply", directory, "-yes")
+	wantLines(t, output, ana.email+" leaves the group, and loses what it gives.", "The group Team loses the access level explore.", ben.email+" loses the access level view.")
+	if strings.Contains(output, gone.email) || scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.connection_grants WHERE user_id = $1", gone.id) != 1 {
+		t.Errorf("the access of a deactivated person changed:\n%s", output)
+	}
+
+	// Another host gets the password only if the server still has it.
+	put(t, directory, "shop.yaml", strings.Replace(shop("PLOTGRES_SECRET_NOT_THERE", ""), "host: "+fmt.Sprint(host), "host: evil.example.org", 1))
+	wantLines(t, files.mustFail("apply", directory, "-dry-run"), "password")
+	put(t, directory, "shop.yaml", shop("PLOTGRES_SECRET_NOT_THERE", ""))
+	wantLines(t, files.must("apply", directory, "-dry-run"), "The stored one stays.")
+	if logs := a.logs.String(); strings.Contains(logs, readerPassword) || strings.Contains(logs, "PLOTGRES_SECRET") {
+		t.Error("the log has something about a secret")
+	}
+}
+
+// Whoever applies files reads before what people outside get by that. The link, the embed and their dashboard stay.
+func TestFilesAndPeopleOutside(t *testing.T) {
+	t.Parallel()
+	a, directory := newAPI(t, tokensOn, publicLinksOn), written(t)
+	a.connection("default_access", "sql")
+	editor := a.person("Editor", server.RoleEditor)
+	files := editor.issue("Files", "files:write", "library:read")
+	put(t, directory, "event.yaml", "kind: event\nid: launch\nname: Launch\nfolder: numbers\nday: \"2026-03-12\"\n")
+	files.must("apply", directory, "-yes")
+	board := a.named("dashboards", "Board")
+	event := a.named("chart_events", "Launch")
+	read := scan[string](t, a.metadata, "SELECT to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM plotgres.chart_events WHERE id = $1", event)
+	visitor, link := editor.share(board, object{"events": []object{{"id": event, "updated_at": read}}})
+
+	// With the scope for the API, a token cannot change what is public. With the one for files, it can, and says it.
+	editor.issue("Program", "library:write", "sql:run").send("PATCH", "/api/v1/dashboards/"+board, object{"version": scan[int](t, a.metadata, "SELECT version FROM plotgres.dashboards WHERE id = $1", board), "name": "New"}).wantError(http.StatusConflict, "goes_out")
+	edit(t, directory, "name: Two\n", "name: Two\ndescription: New\n")
+	edit(t, directory, "  SELECT 2 AS n\n", "  SELECT 3 AS n\n")
+	edit(t, directory, "name: Launch", "name: Start")
+	output := files.must("apply", directory, "-dry-run")
+	wantLines(t, output, `~ question "Two" (two.yaml): description, sql`, "Outside:", "People outside see this event as it is in the file now.")
+	if applied := files.must("apply", directory, "-yes"); strings.TrimSuffix(applied, "Applied.\n") != strings.TrimSuffix(output, "This was a dry run. Nothing was applied.\n") {
+		t.Errorf("the dry run said\n%s\nand the run\n%s", output, applied)
+	}
+	if scan[string](t, a.metadata, "SELECT dashboard_id::text FROM plotgres.share_links WHERE id = $1", link) != board {
+		t.Error("the link leads to something else")
+	}
+	if got := visitor.send("GET", "/api/public/dashboard", nil); got.status != http.StatusOK || scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.share_link_events") != 1 {
+		t.Errorf("a visitor gets %d, or no event: %s", got.status, got.body)
+	}
+
+	// An event that is not drawn there any more is taken from them, and does not come back by itself.
+	put(t, directory, "other.yaml", "kind: folder\nid: other\nname: Other\n")
+	edit(t, directory, "name: Start\nfolder: numbers", "name: Start\nfolder: other")
+	wantLines(t, files.must("apply", directory, "-yes"), "People outside do not see the event Start any more.")
+
+	// So does a dashboard that goes to the archive.
+	if err := os.Remove(filepath.Join(directory, "board.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	edit(t, directory, "\n  columns:\n    - column: n\n      link: {kind: dashboard, dashboard_id: board, filters: [{column: n, name: n}]}", "")
+	wantLines(t, files.must("apply", directory, "-dry-run", "-archive-missing"), "Outside: Its public links and the pages that embed it show nothing any more.")
+}
+
+func TestListsAndFiles(t *testing.T) {
+	t.Parallel()
+	a, directory := newAPI(t, tokensOn), t.TempDir()
+	files := a.admin.issue("Files", fileScopes...)
+	put(t, directory, "plotgres.yaml", aboutFiles)
+	put(t, directory, "shop.yaml", fmt.Sprintf("kind: connection\nid: shop\nname: Shop\nhost: %s\nport: %d\ndatabase: %s\nusername: %s\ntls_mode: disable\npassword: {env: PLOTGRES_SECRET_SHOP_PASSWORD}\n", a.settings["host"], a.settings["port"], a.settings["database"], a.reader))
+	put(t, directory, "q.yaml", "kind: question\nid: q\nname: Q\nconnection: shop\nsql: SELECT * FROM {{list:people}}\nvisualization: {type: table}\n")
+	wantLines(t, files.mustFail("apply", directory, "-yes"), "people")
+	// The connection comes first, then somebody pastes the list, and then the rest.
+	files.must("apply", directory, "-yes", "-part", "administration")
+	list := a.admin.paste(a.named("connections", "Shop"), "people", "secret-value")
+	if got := a.admin.send("GET", "/api/lists/"+list, nil).want(http.StatusOK).decode(); got["is_private"] == true {
+		a.admin.send("POST", "/api/lists/"+list+"/share", object{}).want(http.StatusOK)
+	}
+	files.must("apply", directory, "-yes")
+	again := t.TempDir()
+	files.must("export", again, "-source", "words")
+	if all := strings.Join(slicesOf(contentsOf(t, again)), ""); strings.Contains(all, "secret-value") || !strings.Contains(all, "{{list:people}}") {
+		t.Errorf("the list in the export:\n%s", all)
+	}
+}
+
+// Two runs at the same time do not mix: one of them is done, and the other one learns that something changed, or has nothing to do.
+func TestTwoRunsOfFiles(t *testing.T) {
+	t.Parallel()
+	a, directory := newAPI(t, tokensOn), written(t)
+	a.connection("default_access", "sql")
+	b := a.another()
+	files := a.person("Editor", server.RoleEditor).issue("Files", "files:write", "library:read")
+	results := make(chan string, 2)
+	for _, who := range []*person{files, files.at(b)} {
+		go func() {
+			output, err := who.command("apply", directory, "-yes")
+			results <- fmt.Sprint(output, err)
+		}()
+	}
+	for range 2 {
+		if got := <-results; !strings.Contains(got, "Applied.") && !strings.Contains(got, "Something has changed since the dry run") && !strings.Contains(got, "Everything is like the files already.") {
+			t.Errorf("a run says\n%s", got)
+		}
+	}
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.questions"); n != 2 {
+		t.Errorf("there are %d questions", n)
+	}
+}

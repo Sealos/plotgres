@@ -33,7 +33,8 @@ func OpenWhole(ctx context.Context, tx pgx.Tx, user server.User, id string) (w W
 		return w, err
 	}
 	w = Whole{Version: b.Version, Draft: Draft{Whole: true, Name: b.Name, Description: b.Description, RefreshSeconds: b.RefreshSeconds, HideEvents: b.HideEvents, FolderID: b.FolderID, Tags: b.Tags}}
-	w.Hides = len(b.Filters) != len(stored.Filters)
+	// If no card is hidden, a filter is missing only because the questions of all its cards were deleted.
+	w.Broken = len(b.Filters) != len(stored.Filters)
 	for _, f := range b.Filters {
 		w.Hides = w.Hides || f.Locked || f.Choices != nil && f.Choices.Hidden
 		w.Filters = append(w.Filters, f.filter)

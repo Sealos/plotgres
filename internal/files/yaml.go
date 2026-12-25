@@ -61,6 +61,20 @@ func fieldsOf(v reflect.Value) []field {
 	return all
 }
 
+// namesOf returns what fieldsOf can have.
+func namesOf(t reflect.Type) (names []string) {
+	for i := range t.NumField() {
+		declared := t.Field(i)
+		name, _, _ := strings.Cut(declared.Tag.Get("json"), ",")
+		if declared.Anonymous && name == "" {
+			names = append(names, namesOf(declared.Type)...)
+		} else if declared.IsExported() && name != "-" && name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 func isLeftOut(name string, v reflect.Value) bool {
 	if always[name] && v.Kind() == reflect.Int {
 		return false

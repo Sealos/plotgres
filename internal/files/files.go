@@ -314,8 +314,12 @@ func (s *Service) managed(w http.ResponseWriter, r *http.Request) {
 				if err != nil {
 					return err
 				}
-				if at == absent || at == archived {
+				switch at {
+				case absent, archived:
 					return access.ErrNotFound
+				case closed: // Only somebody who can change it needs to know.
+					return access.View.Check(access.SQL)
+				case there, personal:
 				}
 			}
 			rows, _ := tx.Query(ctx, `SELECT s.instance, CASE WHEN s.address <> s.instance THEN s.address ELSE '' END, coalesce(i.path, '')

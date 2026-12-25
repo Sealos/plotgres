@@ -73,6 +73,9 @@ func (a *applying) applyLibrary(ctx context.Context) error {
 			return err
 		}
 	}
+	if err := a.settle(ctx); err != nil {
+		return err
+	}
 	if err := look(); err != nil {
 		return err
 	}
@@ -255,7 +258,6 @@ func (a *applying) compare(ctx context.Context, w *wanted) (*change, error) {
 	if err != nil {
 		return nil, err
 	}
-	var now content
 	switch at {
 	case absent:
 		return c, nil
@@ -274,41 +276,75 @@ func (a *applying) compare(ctx context.Context, w *wanted) (*change, error) {
 	}
 	k := a.known[w.kind][w.key()]
 	a.outside[w.kind][c.local] = w.key() // Also for what files get now.
-	if w.kind == Question {
-		q, err := questions.OpenWhole(ctx, a.tx, a.user, c.local)
-		if err != nil {
-			return nil, err
+	now, version, err := a.current(ctx, w.kind, c.local)
+	if err != nil {
+		if said := wrong(""); errors.As(err, &said) {
+			c.Problem = sentence(said)
+			return c, nil
 		}
-		c.version, now = q.Version, a.questionOf(q)
-		f := w.content.(*questionFile) //nolint:forcetypeassert // The kind says it.
+		return nil, err
+	}
+	c.version = version
+	if f, ok := w.content.(*questionFile); ok {
 		if id, err := a.connection(f.Connection); err == nil {
 			f.Connection = a.outsideOf(Connection, id) // The file can have its name.
 		}
-		if (f.SQL != nil) != (q.SQL != nil) {
+		if (f.SQL != nil) != (now.(*questionFile).SQL != nil) { //nolint:forcetypeassert // Of the same kind.
 			c.Problem = "A question in SQL cannot become one without SQL, or the other way round. Give the new one another id."
 			return c, nil
 		}
-	} else {
-		d, err := dashboards.OpenWhole(ctx, a.tx, a.user, c.local)
-		if err != nil {
-			return nil, err
-		}
-		if d.Hides {
-			c.Problem = "It has something here that you cannot see, which this would remove. Somebody with access to all of it has to apply the files."
-			return c, nil
-		}
-		c.version, now = d.Version, a.dashboardOf(c.local, d)
 	}
-	c.Fields = differing(now, w.content)
-	isSame := k.version != nil && *k.version == c.version && slices.Equal(k.hash, hashOf(string(write(w.content))))
-	if isSame { // It was written in another form than it is stored. Folders and tags have no version.
-		c.Fields = slices.DeleteFunc(c.Fields, func(name string) bool { return name != "folder" && name != "tags" })
+	// What was written in another form than it is stored is the same as long as neither of them changed.
+	if c.Fields = differing(now, w.content); len(c.Fields) > 0 && slices.Equal(k.hash, bothOf(w, now)) {
+		c.Fields = []string{}
 	}
 	if len(c.Fields) > 0 {
 		c.Action = update
 		c.ChangedHere = k.version != nil && *k.version != c.version
 	}
 	return c, nil
+}
+
+// bothOf is the fingerprint of a file and of what it became.
+func bothOf(w *wanted, now content) []byte {
+	return hashOf(string(write(w.content)), string(write(now)))
+}
+
+// current returns a question or a dashboard as a file would have it, and its version.
+func (a *applying) current(ctx context.Context, kind Kind, id string) (content, int, error) {
+	if kind == Question {
+		q, err := questions.OpenWhole(ctx, a.tx, a.user, id)
+		if err != nil {
+			return nil, 0, err
+		}
+		return a.questionOf(q), q.Version, nil
+	}
+	d, err := dashboards.OpenWhole(ctx, a.tx, a.user, id)
+	if err != nil {
+		return nil, 0, err
+	}
+	if d.Hides {
+		return nil, 0, wrong("it has something here that you cannot see, which this would remove. Somebody with access to all of it has to apply the files")
+	}
+	return a.dashboardOf(id, d), d.Version, nil
+}
+
+// settle remembers what the files became, once all of them are written.
+func (a *applying) settle(ctx context.Context) error {
+	for _, w := range append(a.files.of(Question), a.files.of(Dashboard)...) {
+		c := a.changes[w]
+		if c.Problem != "" || c.Action != create && c.Action != update {
+			continue
+		}
+		now, _, err := a.current(ctx, w.kind, a.here[w.kind][w.key()])
+		if err != nil {
+			return err
+		}
+		if _, err := a.tx.Exec(ctx, "UPDATE plotgres.imported_items SET content_hash = $4 WHERE source_id = $1 AND kind = $2 AND external_id = $3", a.sourceID, w.kind, w.key(), bothOf(w, now)); err != nil {
+			return fmt.Errorf("remember what a file became: %w", err)
+		}
+	}
+	return nil
 }
 
 // orderOfQuestions puts each one after those that it reads, or whose rows are its lists of values.

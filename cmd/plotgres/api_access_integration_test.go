@@ -200,6 +200,7 @@ var policies = map[string]policy{
 	"GET /api/connections/{id}/foreign-servers":        {server.Administrator, "", 200, at("/api/connections/{connection}/foreign-servers", nil)},
 	"POST /api/connections/{id}/foreign-servers/sql":   {server.Administrator, "", 422, at("/api/connections/{connection}/foreign-servers/sql", object{})},
 	"POST /api/connections/{id}/foreign-servers/check": {server.Administrator, "", 200, at("/api/connections/{connection}/foreign-servers/check", object{"server": "x"})},
+	"GET /api/files/managed/{kind}/{id}":               {server.Editor, access.SQL, 200, at("/api/files/managed/question/{question}", nil)},
 	"GET /api/imports/sources":                         {server.Administrator, "", 200, at("/api/imports/sources", nil)},
 	"POST /api/imports/preview":                        {server.Administrator, "", 422, at("/api/imports/preview", object{})},
 	"POST /api/imports":                                {server.Administrator, "", 422, at("/api/imports", object{})},

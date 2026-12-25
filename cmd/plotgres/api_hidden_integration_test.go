@@ -101,6 +101,9 @@ var quietRoutes = map[string]quiet{
 	"GET /api/folders/{id}/usage": {lists: []string{"/api/folders/" + library.Top + "/usage"}},
 	"GET /api/folders":            {lists: []string{"/api/folders"}},
 
+	"POST /api/files/export":               {not: "TestFilesTellNothingOfPrivateThings looks for each kind in it."},
+	"POST /api/files/apply":                {not: "Its answer has a fingerprint of the files. TestFilesTellNothingOfPrivateThings compares the rest."},
+	"GET /api/files/managed/{kind}/{id}":   {hidden: append(one("question", "/api/files/managed/question/ID", nil), one("dashboard", "/api/files/managed/dashboard/ID", nil)...)},
 	"GET /api/events":         {lists: []string{"/api/events", "/api/events?folder=" + library.Top, "/api/events?folder=personal"}, own: []string{"/api/events"}},
 	"POST /api/events":        {not: "It answers with what was sent."},
 	"PUT /api/events/{id}":    {hidden: one("event", "/api/events/ID", object{"name": "New", "day": "2026-03-12"})},

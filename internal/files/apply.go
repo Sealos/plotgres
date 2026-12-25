@@ -229,28 +229,19 @@ func (a *applying) begin(w *wanted, exists func(id string) (bool, error), find f
 	return c, nil
 }
 
-// differing returns the names of the fields that two files have with other values.
+// differing returns the names of the fields that two files of the same kind have with other values, in the order of the type.
 func differing(a, b content) []string {
-	names := []string{}
-	all := map[string][2]string{}
-	order := []string{}
+	texts := [2]map[string]string{{}, {}}
 	for i, one := range []content{a, b} {
 		for _, f := range fieldsOf(reflect.ValueOf(one).Elem()) {
-			if f.name == "kind" || f.name == "id" {
-				continue
-			}
 			var text bytes.Buffer
 			writeValue(&text, f.value, 0)
-			pair, known := all[f.name]
-			if !known {
-				order = append(order, f.name)
-			}
-			pair[i] = text.String()
-			all[f.name] = pair
+			texts[i][f.name] = text.String()
 		}
 	}
-	for _, name := range order {
-		if all[name][0] != all[name][1] {
+	names := []string{}
+	for _, name := range namesOf(reflect.TypeOf(a).Elem()) {
+		if name != "kind" && name != "id" && texts[0][name] != texts[1][name] {
 			names = append(names, name)
 		}
 	}
@@ -268,11 +259,11 @@ func (a *applying) remember(ctx context.Context, w *wanted, id string, version *
 	}
 	var hash []byte
 	if version != nil {
-		hash = hashOf(string(write(w.content)))
+		hash = []byte{} // See settle.
 	}
 	_, err = a.tx.Exec(ctx, `
 		INSERT INTO plotgres.imported_items (source_id, kind, external_id, `+reference+`, version, content_hash, path, present) VALUES ($1, $2, $3, $4, $5, $6, $7, true)
-		ON CONFLICT (source_id, kind, external_id) DO UPDATE SET `+reference+` = excluded.`+reference+`, version = excluded.version, content_hash = excluded.content_hash, path = excluded.path, present = true`,
+		ON CONFLICT (source_id, kind, external_id) DO UPDATE SET `+reference+` = excluded.`+reference+`, version = excluded.version, path = excluded.path, present = true`,
 		a.sourceID, w.kind, w.key(), id, version, hash, w.path)
 	if err != nil {
 		return fmt.Errorf("remember an item of a file: %w", err)
