@@ -28,6 +28,9 @@ export const closest = { outlines: 6, tiles: 14 };
 /** So many numbers of countries are written on paper. More are a table, which people can print too. */
 export const mostWords = 60;
 
+/** A text that is no country can be of any length. */
+export const cutName = (name: string) => (name.length > 40 ? `${name.slice(0, 40)}…` : name);
+
 export const smallestRadius = 4;
 export const largestRadius = 22;
 

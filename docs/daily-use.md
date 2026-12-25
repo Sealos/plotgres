@@ -650,13 +650,13 @@ WITH numbers AS (
 ), boxes AS (
   SELECT *, q[1] - 1.5 * (q[3] - q[1]) AS least, q[3] + 1.5 * (q[3] - q[1]) AS most FROM quartiles
 )
-SELECT part AS country,
+SELECT numbers.part AS country,
   least(min(value) FILTER (WHERE value >= least), q[1]) AS low, q[1] AS q1, q[2] AS median, q[3] AS q3,
   greatest(max(value) FILTER (WHERE value <= most), q[3]) AS high,
   coalesce(array_agg(value ORDER BY value) FILTER (WHERE value < least OR value > most), '{}') AS outliers,
   count(*) FILTER (WHERE value < least OR value > most) AS outlier_count, value_count
-FROM numbers JOIN boxes USING (part)
-GROUP BY part, q, least, most, value_count ORDER BY part
+FROM numbers JOIN boxes ON numbers.part IS NOT DISTINCT FROM boxes.part -- Also those without a country.
+GROUP BY numbers.part, q, least, most, value_count ORDER BY numbers.part
 ```
 
 ### Group by a column

@@ -72,9 +72,12 @@ export function scaleOf(least: number, most: number, { yMin, yMax }: Pick<ChartS
   const power = 10 ** Math.floor(Math.log10(span / 4));
   const step = ([1, 2, 5, 10].find((digit) => span / 4 <= digit * power * (1 + 1e-9)) ?? 10) * power;
   const [first, last] = [Math.floor(from / step + 1e-9), Math.ceil((to > from ? to : from + span) / step - 1e-9)];
-  const low = yMin ?? first * step;
-  const high = Math.max(yMax ?? last * step, low + step * 1e-6);
-  const ticks = Array.from({ length: Math.min(last - first + 1, 12) }, (_, index) => Number(((first + index) * step).toPrecision(12))).filter((tick) => tick >= low && tick <= high);
+  // 3 times 0.1 is a little more than 0.3.
+  const tickAt = (index: number) => Number((index * step).toPrecision(12));
+  // An end that nobody chose is never inside of what is drawn, however it is rounded.
+  const low = yMin ?? Math.min(tickAt(first), from);
+  const high = Math.max(yMax ?? Math.max(tickAt(last), to), low + step * 1e-6);
+  const ticks = Array.from({ length: Math.min(last - first + 1, 12) }, (_, index) => tickAt(first + index)).filter((tick) => tick >= low && tick <= high);
   return { low, high, ticks };
 }
 
