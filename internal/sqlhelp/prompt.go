@@ -92,7 +92,7 @@ var tasks = map[kind]string{
 }
 
 // compose writes the message for a model, and says which tables are in it.
-func compose(in input, c *catalog.Catalog, bytes int) (prompt, selection) {
+func compose(in input, c *catalog.Catalog, bytes int) (prompt, selection, error) {
 	var b strings.Builder
 	part := func(tag, text string) { fmt.Fprintf(&b, "<%s>\n%s\n</%s>\n", tag, text, tag) }
 	part("task", tasks[in.Kind])
@@ -106,9 +106,12 @@ func compose(in input, c *catalog.Catalog, bytes int) (prompt, selection) {
 		part("error", describeError(in.SQL, in.Error.SQLState, in.Error.Position))
 	}
 	const tags = len("<schema>\n\n</schema>\n")
+	if b.Len()+tags > bytes {
+		return prompt{}, selection{}, server.Invalid("too_long", fmt.Sprintf("Your text and the SQL are too long together. One request can have %d kB.", bytes/1000))
+	}
 	schema, chosen := describeSchema(c, in.Question+"\n"+in.SQL, bytes-b.Len()-tags)
 	part("schema", schema)
-	return prompt{instructions, b.String()}, chosen
+	return prompt{instructions, b.String()}, chosen, nil
 }
 
 // conditions are the names of PostgreSQL for the errors that a query usually has. A function can raise an error with any
@@ -153,8 +156,10 @@ type proposal struct {
 var block = regexp.MustCompile("(?s)(?:^|\n)[ \t]*```[A-Za-z]*[ \t]*\n(.*?)\n?[ \t]*```[ \t]*(?:\n|$)")
 
 // read takes the first block of SQL out of an answer. The rest stays text.
-func read(k kind, answer string) proposal {
-	answer = visible(strings.ReplaceAll(answer, "\r\n", "\n"))
+// Characters that nobody can see are removed, unless the SQL of the person has them too: a proposal must not change a string
+// without showing it.
+func read(k kind, answer, sql string) proposal {
+	answer = visible(strings.ReplaceAll(answer, "\r\n", "\n"), sql)
 	found := block.FindStringSubmatchIndex(answer)
 	if k == explain || found == nil {
 		return proposal{Text: strings.TrimSpace(answer)}
@@ -165,9 +170,9 @@ func read(k kind, answer string) proposal {
 
 // visible removes what a person cannot see, such as characters that change the direction of a text: SQL would look
 // like something else than it is. Two of them stay, because some languages and symbols need them.
-func visible(text string) string {
+func visible(text, known string) string {
 	return strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\t' || r == '\u200c' || r == '\u200d' || !unicode.In(r, unicode.Cc, unicode.Cf, unicode.Co, unicode.Zl, unicode.Zp) {
+		if r == '\n' || r == '\t' || r == '\u200c' || r == '\u200d' || strings.ContainsRune(known, r) || !unicode.In(r, unicode.Cc, unicode.Cf, unicode.Co, unicode.Zl, unicode.Zp) {
 			return r
 		}
 		return -1
@@ -180,45 +185,87 @@ var listPlace = regexp.MustCompile(`\{\{\s*list:\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}
 // tables.
 type disguise struct{ names, others []string }
 
-// hideLists replaces the names of lists wherever they are in the SQL and the question.
-func hideLists(in *input) disguise {
-	var d disguise
-	for _, match := range listPlace.FindAllStringSubmatch(in.SQL+"\n"+in.Question, -1) {
-		if !slices.Contains(d.names, match[1]) {
-			d.names = append(d.names, match[1])
-		}
-	}
+// hideLists replaces the names of lists wherever the SQL and the question use them. If the schema has the same name for
+// something else, only the places of the list change: the word is sent anyway, and has to keep its meaning.
+func hideLists(in *input, c *catalog.Catalog) disguise {
 	all := in.SQL + "\n" + in.Question
+	var d disguise
 	number := 0
-	for range d.names {
+	for _, match := range listPlace.FindAllStringSubmatch(all, -1) {
+		if slices.Contains(d.names, match[1]) {
+			continue
+		}
 		for number++; strings.Contains(all, "list_"+strconv.Itoa(number)); number++ {
 		}
-		d.others = append(d.others, "list_"+strconv.Itoa(number))
+		d.names, d.others = append(d.names, match[1]), append(d.others, "list_"+strconv.Itoa(number))
 	}
-	if in.Error != nil {
-		if characters := []rune(in.SQL); in.Error.Position > 1 && in.Error.Position <= len(characters) {
-			before := replaceWords(string(characters[:in.Error.Position-1]), d.names, d.others)
-			in.Error.Position = utf8.RuneCountInString(before) + 1
-		}
+	if len(d.names) == 0 {
+		return d
 	}
-	in.SQL, in.Question = replaceWords(in.SQL, d.names, d.others), replaceWords(in.Question, d.names, d.others)
+	known := namesIn(c)
+	hide := func(text string) string {
+		text = listPlace.ReplaceAllStringFunc(text, func(place string) string {
+			return "{{list:" + d.others[slices.Index(d.names, listPlace.FindStringSubmatch(place)[1])] + "}}"
+		})
+		return replaceWords(text, func(word, before, after string) string {
+			i := slices.IndexFunc(d.names, func(name string) bool { return strings.EqualFold(name, word) })
+			if i < 0 || known[strings.ToLower(word)] || isKeyword(word, before, after) {
+				return word
+			}
+			return d.others[i]
+		})
+	}
+	if characters := []rune(in.SQL); in.Error != nil && in.Error.Position > 1 && in.Error.Position <= len(characters) {
+		in.Error.Position = utf8.RuneCountInString(hide(string(characters[:in.Error.Position-1]))) + 1
+	}
+	in.SQL, in.Question = hide(in.SQL), hide(in.Question)
 	return d
 }
 
+// isKeyword is whether a word is a part of SQL, as far as its neighbours tell: count(, ::date or date '2024-01-01'.
+func isKeyword(word, before, after string) bool {
+	after = strings.TrimLeft(after, " \t\n")
+	return reserved[strings.ToLower(word)] || word == "list" && strings.HasSuffix(before, "{{") ||
+		strings.HasSuffix(before, "::") || strings.HasPrefix(after, "(") || strings.HasPrefix(after, "'")
+}
+
+// namesIn are the names of schemas, tables and columns, in small letters.
+func namesIn(c *catalog.Catalog) map[string]bool {
+	names := map[string]bool{}
+	for _, schema := range c.Schemas {
+		names[strings.ToLower(schema.Name)] = true
+		for _, table := range schema.Tables {
+			names[strings.ToLower(table.Name)] = true
+			for _, column := range table.Columns {
+				names[strings.ToLower(column.Name)] = true
+			}
+		}
+	}
+	return names
+}
+
 func (d disguise) reveal(p proposal) proposal {
-	return proposal{replaceWords(p.SQL, d.others, d.names), replaceWords(p.Text, d.others, d.names)}
+	show := func(text string) string {
+		return replaceWords(text, func(word, _, _ string) string {
+			if i := slices.Index(d.others, word); i >= 0 {
+				return d.names[i]
+			}
+			return word
+		})
+	}
+	return proposal{show(p.SQL), show(p.Text)}
 }
 
 var word = regexp.MustCompile(`[\pL_][\pL\pN_$]*`)
 
-func replaceWords(text string, from, to []string) string {
-	if len(from) == 0 {
-		return text
+// replaceWords gives each word to replace, with the text before and after it.
+func replaceWords(text string, replace func(word, before, after string) string) string {
+	var b strings.Builder
+	end := 0
+	for _, at := range word.FindAllStringIndex(text, -1) {
+		b.WriteString(text[end:at[0]])
+		b.WriteString(replace(text[at[0]:at[1]], text[:at[0]], text[at[1]:]))
+		end = at[1]
 	}
-	return word.ReplaceAllStringFunc(text, func(found string) string {
-		if i := slices.Index(from, found); i >= 0 {
-			return to[i]
-		}
-		return found
-	})
+	return b.String() + text[end:]
 }

@@ -53,6 +53,7 @@ export function SqlHelp({ connectionId, wanted, onTake, onClose }: SqlHelpProps)
     try {
       const sending = await api.request<Sending>(`${path}/preview`, { method: "POST", body: body(asked), signal: controller.signal });
       setPreview({ sending, question: asked });
+      setFailure(undefined);
       setShowsSent(show(sending));
     } catch (error) {
       if (!isAborted(error, controller.signal)) {
@@ -96,10 +97,10 @@ export function SqlHelp({ connectionId, wanted, onTake, onClose }: SqlHelpProps)
       setShowsSent(false);
     } catch (error) {
       if (!isAborted(error, controller.signal)) {
-        setFailure(describeError(error));
         if (error instanceof ApiError && error.code === "receiver_changed") {
           await look(asked, () => true);
         }
+        setFailure(describeError(error));
       }
     }
     setWaiting(false);
@@ -173,7 +174,7 @@ export function SqlHelp({ connectionId, wanted, onTake, onClose }: SqlHelpProps)
             {answer?.sent !== undefined && (showsSent ? <Sent sending={answer.sent} /> : <div><Button variant="quiet" onClick={() => { setShowsSent(true); }}>Show what was sent</Button></div>)}
           </>
         )}
-        {failure !== undefined && <ErrorState title="No help this time">{failure}</ErrorState>}
+        {failure !== undefined && <ErrorState title="No help this time" action={preview === undefined && <Button onClick={() => { setFailure(undefined); void look(asked, () => false); }}>Try again</Button>}>{failure}</ErrorState>}
       </div>
     </Dialog>
   );

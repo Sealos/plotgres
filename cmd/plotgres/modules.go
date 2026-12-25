@@ -249,7 +249,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	m.mcp = mcp.New(logger, m.tokens.ForMCP, m.tokens.ResourceMetadata, m.publicAPI, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs)
 	m.importing = importing.New(db, logger, authentication.Recheck, dialer.Dial, m.connections, m.questions, m.dashboards)
 	m.themes = themes.New(db, logger, authentication.CheckOwnSession)
-	m.sqlHelp = sqlhelp.New(db, logger, authentication.Recheck, keys, dialer, m.catalog, cfg.SQLHelp, cfg.SQLHelpLimits)
+	m.sqlHelp = sqlhelp.New(db, logger, authentication.Recheck, keys, dialer, m.catalog, cfg.SQLHelp, cfg.SQLHelpLimits, cfg.HistoryDays)
 	m.connections.UseSQLHelp(m.sqlHelp.IsOn)
 	// The kinds of jobs go here.
 	m.jobs = jobs.New(db, logger, authentication.CheckOwnSession, stored.Job(m.runs), m.alerts, m.reports)

@@ -134,7 +134,7 @@ If an administrator [set up a language model](configuration.md#help-with-sql) an
 
 **You can read exactly what is sent.** The first time on a connection you have to, and later **Show what is sent** has it. After an answer, **Show what was sent** does. It goes to the model that the dialog names:
 
-- what you write, and all the SQL in the editor. **If your SQL has a name, an email or another value in it, that is sent too.** Names of [pasted lists](#pasted-lists) are replaced, such as by `list_1`
+- what you write, and all the SQL in the editor. **If your SQL has a name, an email or another value in it, that is sent too.** Names of [pasted lists](#pasted-lists) are replaced, such as by `list_1`, unless a table or a column has the same name
 - the names, types, keys and comments of tables that the connection can read
 - of an error, only its code and its place, because its text can quote your data
 

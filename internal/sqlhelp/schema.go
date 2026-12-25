@@ -3,6 +3,7 @@ package sqlhelp
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -134,7 +135,7 @@ func describeTable(c candidate) string {
 	var b strings.Builder
 	b.WriteString(strings.ReplaceAll(string(c.table.Kind), "_", " ") + " " + c.name() + comment(c.table.Comment) + "\n")
 	for _, column := range c.table.Columns {
-		b.WriteString("  " + identifier(column.Name) + " " + column.Type)
+		b.WriteString("  " + identifier(column.Name) + " " + unmarked.Replace(column.Type))
 		if !column.Nullable {
 			b.WriteString(" not null")
 		}
@@ -162,7 +163,7 @@ func comment(text string) string {
 	if letters := []rune(text); len(letters) > maxComment {
 		text = string(letters[:maxComment]) + "…"
 	}
-	quoted, _ := json.Marshal(visible(text)) // A string can always be written.
+	quoted, _ := json.Marshal(visible(text, "")) // A string can always be written.
 	return " -- " + string(quoted)
 }
 
@@ -173,14 +174,26 @@ func identifier(name string) string {
 	if plainName.MatchString(name) && !reserved[name] {
 		return name
 	}
-	// A line break in a name would end the line. Such a name does not work in the answer, which PostgreSQL then says.
-	return pgx.Identifier{strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
+	quoted := pgx.Identifier{name}.Sanitize()
+	hides := func(r rune) bool { return r == '<' || r == '>' || unicode.IsControl(r) }
+	if !strings.ContainsFunc(name, hides) {
+		return quoted
+	}
+	// These could look like the end of the schema, or end the line. PostgreSQL also reads them as numbers.
+	var b strings.Builder
+	b.WriteString("U&")
+	for _, r := range strings.ReplaceAll(quoted, `\`, `\\`) {
+		if hides(r) {
+			fmt.Fprintf(&b, `\%04X`, r)
+		} else {
+			b.WriteRune(r)
 		}
-		return r
-	}, name)}.Sanitize()
+	}
+	return b.String()
 }
+
+// unmarked is for the types, whose names PostgreSQL has quoted already.
+var unmarked = strings.NewReplacer("<", " ", ">", " ", "\n", " ", "\r", " ")
 
 func identifiers(names []string) string {
 	quoted := make([]string, len(names))

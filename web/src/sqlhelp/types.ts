@@ -38,8 +38,8 @@ export interface SqlHelpAnswer {
   limits: { per_user: number; total: number; kilobytes: number; seconds: number };
   /** The names of the connections whose schema may be sent. */
   connections: readonly string[];
-  /** Of the last 30 days. */
-  usage: { requests: number; people: number; input_tokens: number; output_tokens: number };
+  /** Of the last 30 days, or fewer if they are kept for less. */
+  usage: { days: number; requests: number; people: number; input_tokens: number; output_tokens: number };
 }
 
 export interface SqlHelpSettings extends Receiver {

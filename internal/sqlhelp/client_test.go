@@ -44,7 +44,7 @@ func TestBothInterfaces(t *testing.T) {
 	m := &model{status: 200, answer: `{"type": "message", "content": [{"type": "thinking", "thinking": "hm", "text": "hm"}, {"type": "text", "text": "Two "}, {"type": "text", "text": "parts"}],
 		"stop_reason": "end_turn", "usage": {"input_tokens": 12, "output_tokens": 3}}`}
 	s, to := m.start(t, config.SQLHelpAnthropic)
-	got, err := s.ask(t.Context(), to, prompt{"Rules", "Question"})
+	got, err := s.ask(t.Context(), to, prompt{"Rules", "Question"}, s.limits.Time)
 	if err != nil || got.text != "Two parts" || *got.input != 12 || *got.output != 3 {
 		t.Errorf("Anthropic: %+v, %v", got, err)
 	}
@@ -58,7 +58,7 @@ func TestBothInterfaces(t *testing.T) {
 	m = &model{status: 200, answer: `{"choices": [{"message": {"role": "assistant", "content": "<think>hm</think>\nAn answer"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 7, "completion_tokens": 2}}`}
 	s, to = m.start(t, config.SQLHelpChatCompletions)
 	to.Key = config.Secret{}
-	got, err = s.ask(t.Context(), to, prompt{"Rules", "Question"})
+	got, err = s.ask(t.Context(), to, prompt{"Rules", "Question"}, s.limits.Time)
 	if err != nil || strings.TrimSpace(got.text) != "An answer" || *got.input != 7 || *got.output != 2 {
 		t.Errorf("chat completions: %+v, %v", got, err)
 	}
@@ -95,7 +95,7 @@ func TestFailuresOfAModel(t *testing.T) {
 	} {
 		m := &model{status: test.status, answer: test.answer}
 		s, to := m.start(t, test.provider)
-		if _, err := s.ask(t.Context(), to, prompt{}); err == nil || !strings.Contains(err.Error(), test.want) || strings.Contains(err.Error(), "zebra") {
+		if _, err := s.ask(t.Context(), to, prompt{}, s.limits.Time); err == nil || !strings.Contains(err.Error(), test.want) || strings.Contains(err.Error(), "zebra") {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -109,13 +109,13 @@ func TestAModelThatDoesNotAnswer(t *testing.T) {
 	defer web.Close()
 	to := config.SQLHelp{Provider: config.SQLHelpChatCompletions, Address: web.URL, Model: "made-up"}
 	s := &Service{fixed: &to, dialer: pgdial.NewDialer(nil, nil), limits: config.SQLHelpLimits{Time: time.Second}}
-	if _, err := s.ask(t.Context(), to, prompt{}); err == nil || !strings.Contains(err.Error(), "within 1 seconds") {
+	if _, err := s.ask(t.Context(), to, prompt{}, s.limits.Time); err == nil || !strings.Contains(err.Error(), "within 1 seconds") {
 		t.Errorf("too late: %v", err)
 	}
 	s.limits.Time = time.Minute
 	ctx, cancel := context.WithCancel(t.Context())
 	time.AfterFunc(100*time.Millisecond, cancel)
-	if _, err := s.ask(ctx, to, prompt{}); !errors.Is(err, context.Canceled) {
+	if _, err := s.ask(ctx, to, prompt{}, s.limits.Time); !errors.Is(err, context.Canceled) {
 		t.Errorf("stopped: %v", err)
 	}
 }
@@ -125,21 +125,21 @@ func TestAddressesFollowThePolicy(t *testing.T) {
 	s, to := m.start(t, config.SQLHelpChatCompletions)
 	// The host of the environment counts as listed.
 	s.dialer = pgdial.NewDialer([]string{"db.example.com"}, nil)
-	if _, err := s.ask(t.Context(), to, prompt{}); err == nil || !strings.Contains(err.Error(), "does not understand") {
+	if _, err := s.ask(t.Context(), to, prompt{}, s.limits.Time); err == nil || !strings.Contains(err.Error(), "does not understand") {
 		t.Errorf("of the environment: %v", err)
 	}
 	// One of the app does not, and needs TLS.
 	s.fixed, m.path = nil, ""
-	if _, err := s.ask(t.Context(), to, prompt{}); err == nil || !strings.Contains(err.Error(), "cannot reach") {
+	if _, err := s.ask(t.Context(), to, prompt{}, s.limits.Time); err == nil || !strings.Contains(err.Error(), "cannot reach") {
 		t.Errorf("without TLS: %v", err)
 	}
 	to.Address = strings.Replace(to.Address, "http:", "https:", 1)
-	if _, err := s.ask(t.Context(), to, prompt{}); err == nil || !strings.Contains(err.Error(), "PLOTGRES_ALLOWED_HOSTS") {
+	if _, err := s.ask(t.Context(), to, prompt{}, s.limits.Time); err == nil || !strings.Contains(err.Error(), "PLOTGRES_ALLOWED_HOSTS") {
 		t.Errorf("not listed: %v", err)
 	}
 	to.Address = "https://169.254.169.254/latest"
 	s.dialer = pgdial.NewDialer(nil, nil)
-	if _, err := s.ask(t.Context(), to, prompt{}); err == nil || !strings.Contains(err.Error(), "may not contact") {
+	if _, err := s.ask(t.Context(), to, prompt{}, s.limits.Time); err == nil || !strings.Contains(err.Error(), "may not contact") {
 		t.Errorf("metadata of a cloud: %v", err)
 	}
 	if m.path != "" {

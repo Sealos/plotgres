@@ -42,7 +42,7 @@ func failed(message string) *server.APIError { return server.Invalid("sql_help_f
 
 // ask sends one request and waits for the answer. An expected error is an APIError, and has neither the key, the address nor
 // what the other side wrote, which could repeat what was sent.
-func (s *Service) ask(ctx context.Context, to config.SQLHelp, p prompt) (reply, error) {
+func (s *Service) ask(ctx context.Context, to config.SQLHelp, p prompt, most time.Duration) (reply, error) {
 	path, body := "/chat/completions", any(struct {
 		Model    string        `json:"model"`
 		Messages []chatMessage `json:"messages"`
@@ -59,7 +59,7 @@ func (s *Service) ask(ctx context.Context, to config.SQLHelp, p prompt) (reply, 
 	if err != nil {
 		return reply{}, fmt.Errorf("write a request for the model: %w", err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, s.limits.Time)
+	ctx, cancel := context.WithTimeout(ctx, most)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, to.Address+path, bytes.NewReader(encoded))
 	if err != nil {
@@ -73,17 +73,18 @@ func (s *Service) ask(ctx context.Context, to config.SQLHelp, p prompt) (reply, 
 	if to.Provider == config.SQLHelpAnthropic {
 		request.Header.Set("Anthropic-Version", anthropicVersion)
 	}
-	client := outbound.NewClient(s.networkFor(request.URL), s.limits.Time, func(address *url.URL) bool { return address.String() == request.URL.String() })
+	// The context ends first, so that there is one place that says why.
+	client := outbound.NewClient(s.networkFor(request.URL), most+time.Minute, func(address *url.URL) bool { return address.String() == request.URL.String() })
 	// Each request has a connection of its own, so that the address is checked each time.
 	defer client.CloseIdleConnections()
 	response, err := client.Do(request)
 	if err != nil {
-		return reply{}, s.unreachable(ctx, err)
+		return reply{}, unreachable(ctx, most, err)
 	}
 	defer func() { _ = response.Body.Close() }()
 	answer, err := io.ReadAll(io.LimitReader(response.Body, maxAnswerSize+1))
 	if err != nil {
-		return reply{}, s.unreachable(ctx, err)
+		return reply{}, unreachable(ctx, most, err)
 	}
 	if response.StatusCode != http.StatusOK {
 		return reply{}, refusal(response.StatusCode, answer)
@@ -102,9 +103,9 @@ type chatMessage struct {
 	Content string `json:"content"`
 }
 
-func (s *Service) unreachable(ctx context.Context, err error) error {
+func unreachable(ctx context.Context, most time.Duration, err error) error {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return failed(fmt.Sprintf("The model did not answer within %d seconds.", s.limits.Time/time.Second))
+		return failed(fmt.Sprintf("The model did not answer within %d seconds.", most/time.Second))
 	}
 	if ctx.Err() != nil {
 		return ctx.Err() // Somebody stopped it.

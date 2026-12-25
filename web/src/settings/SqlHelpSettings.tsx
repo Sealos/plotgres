@@ -3,11 +3,12 @@ import { flushSync } from "react-dom";
 
 import { describeError, toFormErrors } from "../api/failures";
 import { useResource } from "../api/useResource";
+import { useConnections } from "../app/connections";
 import { PageSection } from "../app/PageSection";
 import { ResourceView } from "../app/ResourceView";
 import { useSession } from "../session/session";
 import { type SqlHelpAnswer, sqlHelpPath, type SqlHelpSettings as Settings } from "../sqlhelp/types";
-import { Button, ConfirmDialog, Form, type FormErrors, FormFields, PasswordField, Select, TextField, textOf, useToast } from "../ui";
+import { Button, Checkbox, ConfirmDialog, Form, type FormErrors, FormFields, PasswordField, Select, TextField, textOf, useToast } from "../ui";
 import styles from "./settings.module.css";
 
 const providerNames: Record<Settings["provider"], string> = {
@@ -31,12 +32,14 @@ export function SqlHelpSettings() {
   const [changes, setChanges] = useState(0);
   const [asking, setAsking] = useState(false);
   const region = useRef<HTMLElement>(null);
+  const connections = useConnections();
   const changed = () => {
     // The button that had the focus goes away. Someone who is elsewhere by now stays there.
     if (document.activeElement === document.body || region.current?.contains(document.activeElement) === true) {
       region.current?.focus();
     }
     setChanges((count) => count + 1);
+    connections.reload(); // They say whether there is help.
   };
   return (
     <ResourceView resource={help} loading="Loading the settings for the help with SQL" failed="The settings for the help with SQL could not be loaded">
@@ -78,7 +81,7 @@ function Facts({ settings: { source, provider, address, model, has_key: hasKey }
     ...own.map(([name, value, variable]): [string, string, string | undefined] => [name, value, source === "environment" ? variable : undefined]),
     ["Limits", `${counted(limits.per_user, "request", "requests")} of one person in an hour and ${limits.total.toLocaleString("en")} of all people in a day, each with at most ${String(limits.kilobytes)} kB. An answer can take ${counted(limits.seconds, "second", "seconds")}.`, undefined],
     ["Connections", connections.length === 0 ? "None. Allow it in the settings of a connection, under More rules." : connections.join(", "), undefined],
-    ["Last 30 days", usage.requests === 0 ? "No requests" : `${counted(usage.requests, "request", "requests")} of ${counted(usage.people, "person", "people")}, with ${usage.input_tokens.toLocaleString("en")} tokens sent and ${usage.output_tokens.toLocaleString("en")} answered, as the model counts them`, undefined],
+    [usage.days === 1 ? "Last day" : `Last ${String(usage.days)} days`, usage.requests === 0 ? "No requests" : `${counted(usage.requests, "request", "requests")} of ${counted(usage.people, "person", "people")}, with ${usage.input_tokens.toLocaleString("en")} tokens sent and ${usage.output_tokens.toLocaleString("en")} answered, as the model counts them`, undefined],
   ];
   return (
     <dl className={styles.facts}>
@@ -131,7 +134,7 @@ function Setup({ settings, onChange, onTurnOff }: { settings: Settings | null; o
     try {
       const answer = await api.request<SqlHelpAnswer>(sqlHelpPath, {
         method: "PUT",
-        body: { provider, address: textOf(values, "address"), model: textOf(values, "model"), key: key === "" ? null : key },
+        body: { provider, address: textOf(values, "address"), model: textOf(values, "model"), key: values.has("noKey") ? "" : key === "" ? null : key },
       });
       setErrors(undefined);
       toast("success", "Saved. Ask the model for one word to see whether it works.");
@@ -169,6 +172,9 @@ function Setup({ settings, onChange, onTurnOff }: { settings: Settings | null; o
           autoComplete="new-password"
           hint={isStored && settings.has_key ? "Leave it empty to keep the one that is stored." : "It is stored encrypted, and never shown."}
         />
+        {isStored && settings.has_key && provider === "chat_completions" && (
+          <Checkbox name="noKey" label="The server wants no key" hint="Removes the one that is stored." />
+        )}
       </FormFields>
       <div className={styles.buttons}>
         <Button type="submit" variant="primary" pending={pending}>{settings === null ? "Turn on" : "Save"}</Button>

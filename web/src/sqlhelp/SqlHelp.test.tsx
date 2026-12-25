@@ -115,3 +115,12 @@ it("says which tables are left out", async () => {
   expect(document.body.textContent).toContain("comments of 2 of 6 tables");
   expect(document.body.textContent).toContain("Tables that your text or SQL names come first");
 });
+
+it("tries again if the schema could not be read", async () => {
+  const { server } = open({ kind: "describe", sql: "" }, { [`${path}/preview`]: () => Response.json({ error: { code: "query_timed_out", message: "Too slow." } }, { status: 422 }) });
+  expect(await screen.findByText("Too slow.")).toBeDefined();
+  server.routes[`${path}/preview`] = () => Response.json(sending());
+  press("Try again");
+  expect(await screen.findByText("models.example.com")).toBeDefined();
+  expect(screen.queryByText("Too slow.")).toBeNull();
+});

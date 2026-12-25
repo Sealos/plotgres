@@ -90,6 +90,7 @@ func tokens(n *int) *int {
 
 // usage is about the last 30 days, or as many as are kept.
 type usage struct {
+	Days         int   `json:"days"`
 	Requests     int   `json:"requests"`
 	People       int   `json:"people"`
 	InputTokens  int64 `json:"input_tokens"`
@@ -97,9 +98,10 @@ type usage struct {
 }
 
 func (s *Service) recentUsage(ctx context.Context) (u usage, err error) {
+	u.Days = min(30, s.keptDays)
 	err = s.db.QueryRow(ctx, `
 		SELECT count(*), count(DISTINCT user_id), coalesce(sum(input_tokens), 0), coalesce(sum(output_tokens), 0)
-		FROM plotgres.sql_help_uses WHERE asked_at > now() - interval '30 days'`).Scan(&u.Requests, &u.People, &u.InputTokens, &u.OutputTokens)
+		FROM plotgres.sql_help_uses WHERE asked_at > now() - make_interval(days => $1)`, u.Days).Scan(&u.Requests, &u.People, &u.InputTokens, &u.OutputTokens)
 	if err != nil {
 		return u, fmt.Errorf("sum up the requests for help: %w", err)
 	}

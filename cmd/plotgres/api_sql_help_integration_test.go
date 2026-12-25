@@ -312,7 +312,7 @@ func TestLimitsOfTheHelp(t *testing.T) {
 		}
 	}
 	usage := a.admin.send("GET", "/api/sql-help", nil).want(http.StatusOK).decode()
-	if got := fmt.Sprint(usage["usage"], usage["connections"], usage["limits"]); got != "map[input_tokens:100 output_tokens:20 people:2 requests:3] [Shop] map[kilobytes:2 per_user:2 seconds:20 total:3]" {
+	if got := fmt.Sprint(usage["usage"], usage["connections"], usage["limits"]); got != "map[days:30 input_tokens:100 output_tokens:20 people:2 requests:3] [Shop] map[kilobytes:2 per_user:2 seconds:20 total:3]" {
 		t.Errorf("usage = %s", got)
 	}
 	a.exec("UPDATE plotgres.sql_help_uses SET asked_at = asked_at - interval '61 minutes'")

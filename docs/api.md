@@ -255,14 +255,14 @@ A table has `some_columns` if the role may not read all of it. A foreign table h
 - `POST /api/connections/{id}/sql-help/preview` answers with what would be sent, and to whom. It sends nothing. `POST /api/connections/{id}/sql-help` sends it. Both take:
   - `kind`, which is `describe`, `explain` or `correct`
   - `question`, at most 2,000 characters. `describe` needs one, except for a preview
-  - `sql`, which is all that is in the editor. The other two kinds need it. At most half of the size of a request, otherwise 422 `sql_too_long`
+  - `sql`, which is all that is in the editor. The other two kinds need it. At most half of the size of a request, otherwise 422 `sql_too_long`. All of it together can also be too much: 422 `too_long`
   - `error`, for `correct`: the `sqlstate` and the `position` in `sql`, as a character from 1, or 0
   - `receiver`, for sending: that of the preview. If it is another one by now, the answer is 409 `receiver_changed`, so nothing goes to somebody whom the person did not agree to
 - **Any other field is refused** with 400, so that no data gets there by mistake.
 - A preview has the `receiver` with its `host` and `model`, the `instructions` and the `message`, which is all that the model gets, `tables_sent`, `tables_total`, `left_out` with at most 200 names, and `incomplete` if the database has more tables than Plotgres reads.
 - The answer to the other one is NDJSON. `{"state": "waiting"}` comes at once and every 10 seconds. The last line has either `answer`, with `sql`, which is empty if there is none, and `text`, and `sent`, which is as a preview, or `error`, as in other answers. Closing the connection ends the request to the model. So does losing the access.
 - It is 409 `sql_help_not_allowed` if the connection does not allow it, 409 `sql_help_off` without a model, and 429 `too_many_requests` above a limit.
-- `GET /api/sql-help` answers with `settings`, which is null without a model, and has `source` (`environment` or `app`), `provider`, `address`, `host`, `model` and `has_key`. `limits`, the names of the `connections` that allow it, and the `usage` of the last 30 days are there in any case.
+- `GET /api/sql-help` answers with `settings`, which is null without a model, and has `source` (`environment` or `app`), `provider`, `address`, `host`, `model` and `has_key`. `limits`, the names of the `connections` that allow it, and the `usage` of the last `days`, which are 30 or as many as the history is kept, are there in any case.
 - `PUT /api/sql-help` takes `provider`, `address`, `model` and `key`, and answers as `GET`. Without a `key`, the stored one stays, but only for the same provider and address: otherwise 422 `key_required`. An empty one means that the server wants none. `DELETE` removes everything. Both are 409 `sql_help_set_by_server` if environment variables set it.
 - `POST /api/sql-help/test` takes `{}` and asks the model for one word. If it fails, 422 `sql_help_failed` says why. All administrators together can do this 5 times a minute on each instance.
 

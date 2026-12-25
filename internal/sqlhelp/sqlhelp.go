@@ -31,6 +31,9 @@ import (
 // signOfLife is how often somebody who waits hears that it goes on, so that no proxy takes the connection for dead.
 const signOfLife = 10 * time.Second
 
+// testTime is less than a proxy usually waits, because the test has no sign of life.
+const testTime = 50 * time.Second
+
 var (
 	errOff         = &server.APIError{Status: http.StatusConflict, Code: "sql_help_off", Message: "Help with SQL is not set up."}
 	errNotAllowed  = &server.APIError{Status: http.StatusConflict, Code: "sql_help_not_allowed", Message: "The schema of this connection may not be sent. An administrator can allow it in the settings of the connection."}
@@ -52,14 +55,16 @@ type Service struct {
 	// fixed is the model of the environment. nil means that the app decides.
 	fixed  *config.SQLHelp
 	limits config.SQLHelpLimits
+	// keptDays is how long requests are counted, see Retention.
+	keptDays int
 	// network replaces dialer in tests.
 	network *outbound.Network
 	tests   delivery.TestLimit
 }
 
 // New returns a Service. fixed is nil if the environment does not set a model.
-func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, keys *secret.Keyring, dialer *pgdial.Dialer, schemas *catalog.Service, fixed *config.SQLHelp, limits config.SQLHelpLimits) *Service {
-	return &Service{db: db, logger: logger, recheck: recheck, keys: keys, dialer: dialer, catalog: schemas, fixed: fixed, limits: limits}
+func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, keys *secret.Keyring, dialer *pgdial.Dialer, schemas *catalog.Service, fixed *config.SQLHelp, limits config.SQLHelpLimits, keptDays int) *Service {
+	return &Service{db: db, logger: logger, recheck: recheck, keys: keys, dialer: dialer, catalog: schemas, fixed: fixed, limits: limits, keptDays: keptDays}
 }
 
 // UseNetwork replaces the way to the model, for tests.
@@ -131,8 +136,10 @@ func (s *Service) prepare(r *http.Request, connectionID string, in input) (sendi
 		return sending{}, err
 	}
 	var out sending
-	out.names = hideLists(&in)
-	out.prompt, out.selection = compose(in, schema.ForEveryone(), s.limits.Bytes)
+	out.names = hideLists(&in, schema)
+	if out.prompt, out.selection, err = compose(in, schema.ForEveryone(), s.limits.Bytes); err != nil {
+		return sending{}, err
+	}
 	// Loading can take long, so this is as late as it can be.
 	if out.to, err = s.withKey(r.Context()); err != nil {
 		return sending{}, err
@@ -195,7 +202,7 @@ func (s *Service) help(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		return s.stream(w, r, use, in.Kind, out)
+		return s.stream(w, r, use, in.Kind, in.SQL, out)
 	})
 }
 
@@ -237,7 +244,7 @@ func (w *lines) fail(r *http.Request, err error) {
 	w.write(line{Error: &lineError{known.Code, known.Message, server.RequestID(r.Context())}})
 }
 
-func (s *Service) stream(w *lines, r *http.Request, use string, k kind, out sending) error {
+func (s *Service) stream(w *lines, r *http.Request, use string, k kind, sql string, out sending) error {
 	type outcome struct {
 		reply reply
 		err   error
@@ -246,7 +253,7 @@ func (s *Service) stream(w *lines, r *http.Request, use string, k kind, out send
 	defer cancel()
 	done := make(chan outcome, 1)
 	go func() {
-		answer, err := s.ask(ctx, out.to, out.prompt)
+		answer, err := s.ask(ctx, out.to, out.prompt, s.limits.Time)
 		done <- outcome{answer, err}
 	}()
 	w.write(line{State: "waiting"})
@@ -265,7 +272,7 @@ func (s *Service) stream(w *lines, r *http.Request, use string, k kind, out send
 			if o.err != nil {
 				return o.err
 			}
-			answer := out.names.reveal(read(k, o.reply.text))
+			answer := out.names.reveal(read(k, o.reply.text, sql))
 			w.write(line{Answer: &answer, Sent: &out})
 			return nil
 		}
@@ -298,7 +305,7 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request) {
 		err = errTooManyTest
 	}
 	if err == nil {
-		_, err = s.ask(now.Context(), to, prompt{"You are being tested.", "Answer with the word ready."})
+		_, err = s.ask(now.Context(), to, prompt{"You are being tested.", "Answer with the word ready."}, min(s.limits.Time, testTime))
 	}
 	if err != nil {
 		if errors.As(err, new(*server.APIError)) {

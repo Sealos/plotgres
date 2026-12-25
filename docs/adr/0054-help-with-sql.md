@@ -16,14 +16,14 @@ People who know their data but little SQL want help from a language model, in th
 
 - **The text of an error is not sent.** It can quote a value, as in `invalid input syntax for type integer: "Ada"`, and a function can raise any text with any code. The code, its name from a list of our own, and the place in the SQL say enough: the model has the SQL and the schema.
 - **The values of an enum and of a `CHECK` are not sent**, although they belong to the schema and would help. They are values, and some name customers or illnesses.
-- **The names of pasted lists are replaced**, because a list can be private. They come back in the answer.
+- **The names of pasted lists are replaced**, because a list can be private. They come back in the answer. If a table or a column has the same name, or SQL uses the word for something else, only the places of the list change, so that the SQL keeps its meaning.
 - **Values that somebody writes into their SQL are sent.** Finding them reliably needs a parser, and SQL without them is hard to correct. The dialog and the guide say so.
 
 **People read it before.** The preview and the request come from the same function. The first time on a connection, the text is shown and has to be sent from there. The browser remembers to which model somebody agreed. A request names that model, and the server refuses it if there is another one by now.
 
 **An answer is a proposal.** It is shown as text, with the difference to the present SQL. Taking it puts it into the editor, where undo works. It never runs by itself, and is then ordinary SQL with the rights and limits of the person.
 
-**Names and comments in a database are not trusted.** A comment is written as one string of JSON, so it cannot look like the end of the schema, and the instructions say that it is no order. Neither is a protection: a model can still follow it. What protects is that an answer has no effect. Links and pictures are text, because loading a picture could tell somebody what was asked. Characters that nobody can see, or that change the direction of a text, are removed, because the SQL would not be what it looks like.
+**Names and comments in a database are not trusted.** A comment is written as one string of JSON, so it cannot look like the end of the schema, and the instructions say that it is no order. Neither is a protection: a model can still follow it. What protects is that an answer has no effect. Links and pictures are text, because loading a picture could tell somebody what was asked. Characters that nobody can see, or that change the direction of a text, are removed, because the SQL would not be what it looks like. Those that the SQL of the person has already stay, or a proposal would change a string without showing it.
 
 **Large schemas are cut in an order that people can understand**: tables that the text or the SQL names, those with a key to or from them, those with a similar name, then the others by name. A table is sent as a whole or not at all. The dialog says how many there are and names those left out.
 

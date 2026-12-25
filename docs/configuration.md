@@ -405,12 +405,12 @@ A model on a server of your own, so that nothing leaves your network. Programs s
       PLOTGRES_SQL_HELP_MODEL: qwen3-coder:30b
 ```
 
-Then press **Ask the model for one word** under **Settings**. It sends nothing of any database.
+Then press **Ask the model for one word** under **Settings**. It sends nothing of any database. The test waits for at most 50 seconds, so a model that has to be loaded first can need a second one.
 
 - **The environment variables win.** While they are set, the page shows them without the key, and nothing can be changed there. A key that an administrator enters is stored encrypted with [the encryption key](security.md#the-encryption-key). Another address needs the key again.
 - **An address without HTTPS** works only in the environment variables, where its host also counts as an [allowed host](#allowed-hosts). Use it only in a network that you trust: the key and the schema are not encrypted on the way. An address that an administrator enters needs HTTPS with a valid certificate, and follows the allowed hosts. Redirects are not followed, and a proxy for outgoing requests is not supported.
 - **The size** has to fit the model. 40 kB are about 10,000 to 15,000 tokens. Some programs for models of your own read less unless you tell them, and leave the rest out without an error. Ollama has the setting `num_ctx` for that.
-- **The costs** are between you and the provider. The limits count requests, also those that failed or were stopped, in all instances together. **Settings** shows how many there were in the last 30 days, and how many tokens the model counted.
+- **The costs** are between you and the provider. The limits count requests, also those that failed or were stopped, in all instances together. **Settings** shows how many there were in the last 30 days, or as long as [the history](#history-and-audit-log) is kept, and how many tokens the model counted.
 - **A slow model**: a reverse proxy does not end the wait, because Plotgres sends a sign of life every 10 seconds.
 
 ## Trusted proxies
