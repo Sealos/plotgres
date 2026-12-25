@@ -141,6 +141,9 @@ function problemsOf(theme: Theme, mode: Mode): string[] {
       need("color-selected-mark", `color-${surface}`, surface === "accent-soft" ? 2.5 : 3);
     }
   }
+  if (theme !== readyThemes[defaultTheme] || mode === "light") {
+    need("color-selected-code", "color-accent-soft", 4.5);
+  }
   // A map: the land on its ground, which is the sheet, never less than in Butter.
   need("map-land", "color-surface", contrast(original("map-land", mode), original("color-surface", mode)) - 0.01);
   return problems;

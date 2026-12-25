@@ -33,6 +33,7 @@ const appearance = EditorView.theme({
   ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--color-text)", fontWeight: "600" },
   "& > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground":
     { backgroundColor: "var(--color-accent-soft)", boxShadow: "inset 0 0 0 1px var(--color-selected-mark)" },
+  ".cm-line ::selection, .cm-line::selection": { color: "var(--color-selected-code)" },
   ".cm-selectionMatch": { backgroundColor: "transparent", outline: "1px solid var(--color-border)" },
   ".cm-matchingBracket, &.cm-focused .cm-matchingBracket": {
     backgroundColor: "transparent",

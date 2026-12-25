@@ -44,7 +44,7 @@ export type Palette = Record<
   | Neutral
   | "rail" | "rail-hover" | "rail-text" | "on-rail" | "rail-accent" | "on-rail-accent"
   | "accent" | "accent-hover" | "accent-edge" | "accent-line" | "accent-soft" | "on-accent"
-  | "link" | "emphasis" | "selected-mark" | "accent-outline" | "selection" | "on-selection",
+  | "link" | "emphasis" | "selected-mark" | "accent-outline" | "selection" | "on-selection" | "selected-code",
   string
 >;
 
@@ -159,6 +159,7 @@ export function derive(theme: Theme, mode: Mode): Palette {
     "accent-outline": isHidden ? accentEdge : "transparent",
     selection: isHidden ? accentEdge : theme.accent,
     "on-selection": isHidden ? blackOrWhite(accentEdge) : onAccent,
+    "selected-code": text,
   };
 }
 
