@@ -320,13 +320,22 @@ func (e *expression) percentOf(partition string, aggregate Aggregate) {
 func (b *compiler) names(expressions []expression) []string {
 	names := make([]string, len(expressions))
 	used := map[string]bool{}
+	if b.definition.Box != nil { // A column that is called median gets a number, as the second one of a name does.
+		for _, name := range BoxColumns() {
+			used[name] = true
+		}
+	}
 	for i, c := range b.definition.Columns {
 		if c.Label == "" {
 			continue
 		}
 		part := fmt.Sprintf("columns[%d].label", i)
 		if b.checkName(part, c.Label) && used[c.Label] {
-			b.fail(part, "is already used")
+			if b.definition.Box != nil {
+				b.fail(part, "is that of a column that every box has: %s. Choose another one, or leave it out", strings.Join(BoxColumns(), ", "))
+			} else {
+				b.fail(part, "is already used")
+			}
 		}
 		used[c.Label] = true
 		names[i] = c.Label

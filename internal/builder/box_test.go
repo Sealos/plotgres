@@ -26,6 +26,20 @@ func TestBoxSQL(t *testing.T) {
 	}
 }
 
+// The page has no field for the name of the group, so a column called median must work by itself.
+func TestBoxesByAColumnWithATakenName(t *testing.T) {
+	t.Parallel()
+	d := Definition{Source: orders, Box: &Box{field("orders", "total")}, Columns: []Column{{Field: field("orders", "gift")}},
+		Formulas: []Formula{{Name: BoxMedian, Operands: []FormulaOperand{{Field: field("orders", "total")}, {Operator: "plus", Number: "1"}}}}}
+	d.Columns[0].Field = Field{Formula: BoxMedian}
+	query := mustCompile(t, shop(), d)
+	equal(t, "columns", query.Columns, append([]string{"median_2"}, BoxColumns()...))
+	if !strings.Contains(query.SQL(), "part AS median_2,") {
+		t.Errorf("the SQL is\n%s", query.SQL())
+	}
+	equal(t, "heading", Headings(d)[0], Heading{Name: "median_2", Title: "median"})
+}
+
 func TestInvalidBoxes(t *testing.T) {
 	t.Parallel()
 	for name, test := range map[string]struct {

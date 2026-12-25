@@ -2,7 +2,6 @@ package builder
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/Sealos/plotgres/internal/catalog"
@@ -66,9 +65,7 @@ func (b *compiler) box(query *Query, from []string) (*Query, error) {
 			continue
 		}
 		group = b.column(fmt.Sprintf("columns[%d]", i), c, true)
-		if name = b.names([]expression{group})[0]; slices.Contains(BoxColumns(), name) {
-			b.fail(fmt.Sprintf("columns[%d].label", i), "is that of another column of the result. Give the column another one")
-		}
+		name = b.names([]expression{group})[0]
 	}
 	query.conditions, query.matchAny = b.filters(), d.MatchAny
 	if len(b.errors) > 0 {

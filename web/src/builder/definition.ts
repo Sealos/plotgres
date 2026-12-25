@@ -562,8 +562,8 @@ function plainName({ column, formula, json_path: path, time_bucket: bucket, aggr
  * twice, and here the second one gets a number: so each name always stands for one column,
  * also while somebody types.
  */
-export function columnNames(columns: readonly Column[]): readonly string[] {
-  const used = new Set<string>();
+export function columnNames(columns: readonly Column[], taken: readonly string[] = []): readonly string[] {
+  const used = new Set<string>(taken);
   const take = (name: string) => {
     const free = freeName(name === "" ? "value" : name, used);
     used.add(free);
@@ -641,7 +641,10 @@ export function guessPair(left: CatalogTable, right: CatalogTable): [left: strin
 
 /** The names of the columns of the result. */
 export const resultNames = ({ cohort, box, columns }: Pick<Definition, "cohort" | "box" | "columns">): readonly string[] =>
-  (cohort !== undefined ? cohortColumns : [...columnNames(columns), ...(box === undefined ? [] : boxColumns)]);
+  (cohort !== undefined ? cohortColumns : box !== undefined ? [...columnNames(columns, boxColumns), ...boxColumns] : columnNames(columns));
+
+/** What the column is called that names the boxes, if there is one. A box has columns of its own, so another one with such a name gets a number. */
+export const nameOfBoxes = ({ columns }: Pick<Definition, "columns">): string | undefined => columnNames(columns, boxColumns)[0];
 
 /** Adds a table. A list of rows also gets its columns, except those that repeat the other side. */
 export function addJoin(definition: Definition, join: Join, table: CatalogTable | undefined): Definition {

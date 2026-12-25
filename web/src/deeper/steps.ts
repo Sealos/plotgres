@@ -1,5 +1,5 @@
 import type { Parameter, Question, TableColumn } from "../api/types";
-import { columnNames, type Definition, type Field, fromSent, newColumn, type SentDefinition } from "../builder/definition";
+import { columnNames, type Definition, type Field, fromSent, nameOfBoxes, newColumn, type SentDefinition } from "../builder/definition";
 import type { ChartPart } from "../charts/part";
 import { emptyBuilderDraft, type BuilderDraft, redefine, toDeclaration, withoutLists } from "../questions/draft";
 import { boxesOf, type NamedChartSpec, toChartSpec } from "../questions/visualization";
@@ -108,7 +108,7 @@ export function draftOf(step: NextStep, asked: AskedQuestion, measure: number | 
   }
   const names = columnNames(definition.columns);
   if (definition.box !== undefined) {
-    return { ...start, definition, chart: boxesOf(names[0]), columns: [], showAs: "chart" };
+    return { ...start, definition, chart: boxesOf(nameOfBoxes(definition)), columns: [], showAs: "chart" };
   }
   const own = measure === undefined ? undefined : asked.definition.columns[measure];
   const isOwn = ({ aggregate, column, formula }: Definition["columns"][number]) => aggregate !== "" && aggregate === own?.aggregate && column === own.column && formula === own.formula;
