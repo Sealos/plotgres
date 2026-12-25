@@ -467,11 +467,12 @@ Press a bar, a point, a slice or a cell to go on from it. What happens depends o
 For a question made without SQL, a click opens a menu. Nothing changes until you choose. You need the access level Explore on the connection, so viewers do not have it.
 
 - **Show the rows behind it** lists the rows of the tables of which the number is made, with all of their columns. You see up to 1,000, the newest first if the question has a date. The files have more, up to the [limit of an export](#export-as-csv).
+- **What changed?** compares a period with the one before. See [below](#what-changed).
 - **Show by day** cuts a month into days. A year becomes months, and a day hours.
 - **Split by status** shows the same rows by another column. Plotgres offers up to three that probably have few values.
 - **Only Italy** keeps the question and fixes one of its groups, if it has several.
 
-The last three open a new question that is not saved, with ordinary filters that you can change. What the filters were set to is its default. The value of such a filter is in the SQL of [your recent queries](#your-recent-queries) and of the activity log, as with a filter that you set by hand. The list of rows leaves the value out there. Back leads to the dashboard. The menu is also on the page of a question.
+**Show by**, **Split by** and **Only** open a new question that is not saved, with ordinary filters that you can change. What the filters were set to is its default. The value of such a filter is in the SQL of [your recent queries](#your-recent-queries) and of the activity log, as with a filter that you set by hand. The list of rows leaves the value out there. Back leads to the dashboard. The menu is also on the page of a question.
 
 - **The rows are exactly those of the part**: a value that is missing is not an empty text, a month begins in the time zone of the connection, and "Other" has the rows of all groups in it. Each row counts once, also if a column with several values has the value twice.
 - **They are the rows of the group.** For a running total or a share, these are the rows of that month, and not of all months before it.
@@ -479,6 +480,19 @@ The last three open a new question that is not saved, with ordinary filters that
 - **If the result was cut at a limit**, a bar that adds up several rows has only those that arrived, and so has the list behind it. If nobody can say what belongs to it, the menu says that. Choose a single row in the table then.
 - **In a table**, press a cell, and then **Go deeper** below the table. If the question lists rows, only the rows with the same value are offered.
 - **On a map**, press a place, and then **Go deeper** in its details.
+
+### What changed?
+
+A number went down. Which part of it did? Press the period in a chart over time, and choose **What changed?**. It compares June with May, and lists which countries, channels or other groups the difference comes from.
+
+- **Plotgres tries up to four columns** that probably have few values, one after another. The one that says the most is first. Choose others below **Another column**, and another period below **Compare with**.
+- **The parts add up to the whole change.** The eight largest have a line of their own, and the others share one. The last line has all of them together.
+- **Press a number** to see its rows. **Show all periods by country** opens the question over time, split by that column.
+- **It shows where the change is, and not why it happened.** That Italy has fewer orders does not say what happened in Italy.
+- **A period that is not over** is marked. Then only its days up to today are compared, with as many of the other period.
+- **All filters count for both periods.** With a filter on the same date, such as the last 30 days, one of the periods can be there only in part. The page says so.
+
+It is there for counts and sums in questions made without SQL, and needs the access level Explore. Averages, shares, running totals and numbers of different values do not add up: the average of all countries is not the sum of their averages. So they do not have it. Neither does a question that makes a group for each value of a list.
 
 ### Choose what a click does
 
