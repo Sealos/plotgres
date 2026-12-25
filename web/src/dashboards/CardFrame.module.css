@@ -179,6 +179,12 @@
   padding: 0.25rem var(--card-x) var(--space-3);
 }
 
+/* Queries of containers are in rem, and paper does not depend on the size of letters in the browser. */
+[data-paper] .chart {
+  container-type: normal;
+  padding-top: var(--space-1);
+}
+
 /* The old answer stays readable below it. */
 .refreshing {
   position: absolute;

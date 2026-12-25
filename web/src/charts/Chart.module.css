@@ -323,6 +323,45 @@
   white-space: normal;
 }
 
+/* In pixels, see print/sizes.module.css. */
+.chart[data-paper] .legend button,
+.chart[data-paper] .scale {
+  min-height: 24px;
+  line-height: 24px;
+}
+
+.chart[data-paper] .latest strong {
+  font-size: 18px;
+}
+
+.chart[data-paper] .key {
+  width: 8px;
+  height: 8px;
+}
+
+.chart[data-paper] .key:is([data-mark="line"], [data-mark="dotted"]) {
+  width: 16px;
+  height: 0;
+}
+
+/* The same as below, where paper does not ask the browser how wide its container is: Firefox does not know it when it prints. */
+.chart[data-paper][data-narrow] {
+  grid-template: auto auto auto / minmax(0, 1fr);
+}
+
+.chart[data-paper][data-narrow] .legend {
+  grid-area: 2 / 1;
+  flex-flow: row wrap;
+}
+
+.chart[data-paper][data-narrow] .legend li {
+  flex: 1 0 120px;
+}
+
+.chart[data-paper][data-narrow] .caption {
+  grid-area: 3 / 1;
+}
+
 /* No room beside a pie: its names go below. */
 @container (width < 14rem) {
   .chart[data-pie] {

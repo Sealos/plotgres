@@ -14,9 +14,10 @@ import { gap, gridColumns, rowHeight } from "../dashboards/grid";
 import { arrangement, viewOf } from "../results/looks";
 import type { ResultSet } from "../results/resultSet";
 import { FormattedText } from "../richtext/FormattedText";
-import { ErrorBoundary } from "../ui";
+import { cx, ErrorBoundary } from "../ui";
 import { bandsOf, type LaidCard } from "./layout";
 import styles from "./Sheet.module.css";
+import sizes from "./sizes.module.css";
 
 export interface RowsContent {
   kind: "rows";
@@ -225,5 +226,5 @@ export function OnPaper({ paper, shown, children }: { paper: Paper; shown: Shown
 
 /** The sheet itself, in the colours of paper. The browser prints it, and nothing else of the page. */
 export function Sheet({ ref, children }: { ref: Ref<HTMLDivElement>; children: ReactNode }) {
-  return <div ref={ref} aria-hidden="true" inert data-sheet-of-paper data-theme-colors data-paper className={styles.sheet}>{children}</div>;
+  return <div ref={ref} aria-hidden="true" inert data-sheet-of-paper data-theme-colors data-paper className={cx(sizes.sizes, styles.sheet)}>{children}</div>;
 }

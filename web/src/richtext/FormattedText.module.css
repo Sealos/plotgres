@@ -62,3 +62,11 @@
   background: var(--color-sunken);
   font-size: 0.9em;
 }
+
+[data-paper] .text [data-level="1"] {
+  font-size: 22px;
+}
+
+[data-paper] .text [data-level="2"] {
+  font-size: 18px;
+}

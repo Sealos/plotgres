@@ -9,9 +9,11 @@ import type { Paper } from "../charts/paper";
 import { pictureRatio } from "../charts/PaperCanvas";
 import type { ShownMemory } from "../charts/shown";
 import type { ResultSet } from "../results/resultSet";
+import { cx } from "../ui";
 import styles from "./ChartPicture.module.css";
 import { whenDrawn } from "./drawn";
 import { OnPaper } from "./Sheet";
+import sizes from "./sizes.module.css";
 import { toCanvas } from "./toCanvas";
 
 /** A name that every system takes for a file. */
@@ -67,7 +69,7 @@ export default function ChartPicture({ result, spec, title, columns, shown, onDo
   }, [title]);
   const chart = useMemo(() => <Chart result={result} spec={spec} label={title} columns={columns} />, [result, spec, title, columns]);
   return createPortal(
-    <div ref={element} aria-hidden="true" inert className={styles.picture}>
+    <div ref={element} aria-hidden="true" inert className={cx(sizes.sizes, styles.picture)}>
       {title !== "" && <h2>{title}</h2>}
       <OnPaper paper={spec.type === "kpi" ? drawnNumber : drawn} shown={shown}>{chart}</OnPaper>
     </div>,

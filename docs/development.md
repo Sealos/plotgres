@@ -295,6 +295,7 @@ A kind, such as `bar` or `pivot`, is described once on the server and once in th
 - What somebody chose on the screen, such as a series that is switched off, goes into the `ShownMemory` of the card, and paper reads it there.
 - `print/layout.ts` decides which cards stay beside each other. A new kind of chart says in `measure` of `print/Sheet.tsx` how much room it needs.
 - Units of containers, such as `cqi`, do not work on paper in Firefox. `usePaperWidth` has the width. WebKit takes `vw` from the window and not from the paper. So no size of letters follows the paper: what is too wide for a narrow one breaks into lines.
+- Paper does not depend on the device. `print/sizes.module.css` has the sizes of the tokens in pixels. A rule in `rem` that paper uses needs one in pixels under `[data-paper]`, and queries of containers do not count there.
 - `print/toCanvas.ts` draws the elements of a chart on a canvas for a picture. It knows grounds, borders, texts, canvases and the shapes of maps. If a chart uses something else, such as a gradient, add it there.
 - `savedPdf` in `e2e/printing.ts` returns the texts of each page of the PDF that Chromium makes. `print.spec.ts` has a card of every kind: add new ones. Look at the pages yourself too: a text can be there and be covered.
 

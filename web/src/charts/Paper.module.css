@@ -96,7 +96,7 @@
 .table th {
   border-bottom-color: var(--color-control-border);
   color: var(--color-text-muted);
-  max-width: 15rem;
+  max-width: 240px;
   font-weight: 600;
   /* A long name without spaces breaks anywhere, so that it takes no room from other columns. */
   overflow-wrap: break-word;
@@ -105,7 +105,7 @@
 
 /* A long value takes several lines, and is never cut. The browser makes it narrower if the other columns need the room. */
 .long {
-  min-width: 6rem;
+  min-width: 96px;
   max-width: 228px;
   overflow-wrap: anywhere;
   white-space: normal;

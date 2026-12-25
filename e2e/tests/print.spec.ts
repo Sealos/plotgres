@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 
-import type { Page } from "@playwright/test";
+import type { BrowserContextOptions, Page } from "@playwright/test";
 
+import { url } from "../environment.ts";
 import { expect, test } from "../fixtures.ts";
 import { chart, type CardOptions, type Library, unique } from "../library.ts";
 import { squeezed } from "../pdf.ts";
@@ -140,6 +141,41 @@ test.describe("as a viewer", () => {
       // The sheet is there until somebody uses the page again. Some browsers read it a second time for other paper.
       await page.evaluate(() => { window.dispatchEvent(new Event("focus")); });
     }
+  });
+
+  test("paper is the same for a mouse, for a finger and with larger letters in the browser", async ({ browser, library, sessionOf }) => {
+    const dashboard = await everyKind(library);
+    const rows = await library.question(await library.connection(), "select n, 'Customer ' || n as customer from generate_series(1, 700) as n", { name: unique("Rows") });
+    /** How high the sheets of a dashboard and of a question are, with the texts of the question. */
+    const sheets = async (options: BrowserContextOptions, letters = "") => {
+      const context = await browser.newContext({ baseURL: url, storageState: await sessionOf("viewer"), locale: "en-US", timezoneId: "UTC", viewport: { width: 1280, height: 800 }, ...options });
+      const page = await context.newPage();
+      await watchPrinting(page);
+      const sheetOf = async (path: string, last: string) => {
+        await page.goto(path);
+        if (letters !== "") {
+          await page.addStyleTag({ content: `html { font-size: ${letters}; }` });
+        }
+        await expect(page.getByText(last, { exact: true }).first()).toBeVisible();
+        await page.keyboard.press("ControlOrMeta+p");
+        await expect.poll(() => timesPrinted(page)).toBe(1);
+        return page.evaluate(() => {
+          const sheet = document.querySelector("[data-sheet-of-paper]");
+          return { height: Math.round(sheet?.getBoundingClientRect().height ?? 0), rows: sheet?.querySelectorAll("tbody tr").length, isCoarse: matchMedia("(pointer: coarse)").matches };
+        });
+      };
+      const found = { dashboard: await sheetOf(`/dashboards/${dashboard.id}`, "Customer 0001"), question: await sheetOf(`/questions/${rows.id}`, "Customer 1") };
+      await context.close();
+      return found;
+    };
+    const mouse = await sheets({});
+    expect(mouse.question.rows).toBe(500);
+    const finger = await sheets({ hasTouch: true, isMobile: true });
+    expect(finger.dashboard.isCoarse).toBe(true);
+    const heights = ({ dashboard: one, question: two }: typeof mouse) => [one.height, one.rows, two.height, two.rows];
+    expect(heights(finger)).toEqual(heights(mouse));
+    expect(heights(await sheets({}, "125%"))).toEqual(heights(mouse));
+    expect(heights(await sheets({}, "150%"))).toEqual(heights(mouse));
   });
 
   test("long values are whole on paper, and no column goes for them", async ({ page, library }) => {

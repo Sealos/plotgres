@@ -173,13 +173,14 @@
 
 /* A long name without spaces breaks anywhere, so that it takes no room from the numbers. */
 [data-paper] .table th {
-  max-width: 14rem;
+  max-width: 224px;
   overflow-wrap: break-word;
   white-space: normal;
 }
 
 [data-paper] .table .short {
   min-width: 0;
+  max-width: 152px;
 }
 
 [data-paper] .table thead tr:first-child th {

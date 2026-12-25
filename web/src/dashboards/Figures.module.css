@@ -135,5 +135,5 @@
 
 /* In WebKit, the width of the window decides about the rules above, also on paper. */
 [data-paper] .figures dd {
-  font-size: clamp(0.75rem, var(--fitting), 1.5rem);
+  font-size: clamp(12px, var(--fitting), 24px);
 }

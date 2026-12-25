@@ -1,0 +1,18 @@
+/* Paper and pictures do not depend on the device: a finger needs larger letters on a screen, and some people choose them in
+   their browser, but a page of A4 stays one. These are the sizes of tokens.css for a mouse, with a letter of 16 pixels. What is
+   measured and estimated for paper relies on them. So no rule that paper uses may have rem: give it pixels under [data-paper]. */
+.sizes {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --text-small: 11px;
+  --text-label: 12px;
+  --text-body: 13px;
+  --text-heading: 14px;
+  --text-title: 15px;
+  --control-height: 28px;
+}

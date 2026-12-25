@@ -178,7 +178,7 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
   ];
 
   return (
-    <figure ref={figure} className={styles.chart} data-pie={pie !== undefined || undefined} data-paper={paper?.kind} aria-label={label}>
+    <figure ref={figure} className={styles.chart} data-pie={pie !== undefined || undefined} data-paper={paper?.kind} data-narrow={(paper !== undefined && pie !== undefined && width > 0 && width < 224) || undefined} aria-label={label}>
       {latest !== undefined && (
         <p className={styles.latest}>
           <strong>{latest.value}</strong>{" "}

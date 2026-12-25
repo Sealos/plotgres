@@ -5,7 +5,7 @@
 
   position: absolute;
   top: 0;
-  left: -400rem;
+  left: -6400px;
   width: 650px;
   background: var(--color-surface);
   color: var(--color-text);
@@ -22,7 +22,7 @@
 }
 
 .heading h1 {
-  font-size: 1.25rem;
+  font-size: 20px;
 }
 
 .heading p {

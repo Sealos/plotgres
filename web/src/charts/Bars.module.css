@@ -109,3 +109,13 @@ li[data-part] button.name {
   overflow-wrap: anywhere;
   white-space: normal;
 }
+
+[data-paper] .bars {
+  grid-template-columns: fit-content(40%) minmax(24px, 1fr) auto;
+  grid-auto-rows: minmax(22px, 40px);
+  column-gap: var(--space-3);
+}
+
+[data-paper] .track {
+  height: 10px;
+}

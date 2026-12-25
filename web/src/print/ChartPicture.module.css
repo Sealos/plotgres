@@ -2,7 +2,7 @@
 .picture {
   position: absolute;
   top: 0;
-  left: -400rem;
+  left: -6400px;
   width: 960px;
   padding: 24px 28px;
   background: var(--color-surface);
@@ -13,6 +13,6 @@
 
 .picture h2 {
   margin-bottom: var(--space-2);
-  font-size: 1.25rem;
+  font-size: 20px;
   overflow-wrap: anywhere;
 }
