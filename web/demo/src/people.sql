@@ -1,5 +1,5 @@
 -- Who visits which customers. The database shows everybody only their own visits: this is row-level security, as in
--- docs/security.md. The connection "Sales team" says who asks with the setting plotgres.user.
+-- docs/security.md. The connection "Visits" says who asks with the setting plotgres.user.
 CREATE TABLE visits (
   id integer PRIMARY KEY,
   salesperson text NOT NULL,
@@ -8,7 +8,7 @@ CREATE TABLE visits (
   planned_on date NOT NULL,
   expected numeric(8, 2) NOT NULL
 );
-COMMENT ON TABLE visits IS 'Each person sees only their own visits. Use the connection Sales team, which tells the database who asks.';
+COMMENT ON TABLE visits IS 'Each person sees only their own visits. Use the connection Visits, which tells the database who asks.';
 
 INSERT INTO visits
 SELECT row_number() OVER (ORDER BY day, customer)::int, salesperson, customer, country, current_date + day, expected

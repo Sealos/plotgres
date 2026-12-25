@@ -5,7 +5,7 @@ import type { Call } from "./example";
 type Request = (method: string, path: string, body?: object) => Promise<{ id: string }>;
 interface Account { email: string; password: string }
 
-const text = `Everybody sees other numbers here. Each salesperson has their own visits, and a policy in the database decides which rows somebody sees. The connection "Sales team" tells it who asks.
+const text = `Everybody sees other numbers here. Each salesperson has their own visits, and a policy in the database decides which rows somebody sees. The connection "Visits" tells it who asks.
 See it as ${demoPeople.map(({ name }) => name).join(" or ")}: open your account in the navigation, and choose one of them.`;
 
 /** Everything of this example, made by the operator. `connection` has the settings of one to the shop. */
@@ -13,7 +13,7 @@ export async function addPeople(request: Request, connection: object) {
   for (const { name, email } of demoPeople) {
     await request("POST", "/api/users", { name, email, role: "viewer", password: "nobody signs in with it" });
   }
-  const { id: connectionId } = await request("POST", "/api/connections", { ...connection, name: "Sales team", default_access: "view", expose_user_identity: true });
+  const { id: connectionId } = await request("POST", "/api/connections", { ...connection, name: "Visits", default_access: "view", expose_user_identity: true });
   const looks = { x_column: null, group_column: null, stacked: false, show_legend: false, show_labels: false, series: [] as object[] };
   const { id: visits } = await request("POST", "/api/questions", {
     connection_id: connectionId, name: "My next visits", description: "Only your own", kind: "sql", parameters: [],
