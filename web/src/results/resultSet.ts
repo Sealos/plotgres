@@ -117,7 +117,8 @@ const noReference = /(^|[^a-z])(bid|aid|valid|invalid|void|solid|liquid|fluid|gr
 
 /**
  * Numbers that name something, such as an order or a year, are no amounts. The short words only
- * count on their own, because many others end like them: "casino", "phone_version".
+ * count on their own, because many others end like them: "casino", "phone_version". IsReference in
+ * internal/timeline/timeline.go does the same.
  */
 export function isReference(name: string): boolean {
   // "highestBid" has two words, and "orderID" ends with one in capitals.

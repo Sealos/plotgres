@@ -203,7 +203,7 @@ server.Route{
 
 ## A rule in Go and in TypeScript
 
-Some rules exist twice, because the server and the browser both need them, such as how a period is read or how a chart is drawn. Each has one file with examples, `*Cases.json` or `*-cases.json` beside the TypeScript, and the tests of both sides read it. When you write such a rule a second time, make a file like this, and name the other side in the comments of both.
+Some rules exist twice, because the server and the browser both need them, such as how a period is read or how a chart is drawn. Most have one JSON file with examples beside the TypeScript, such as `web/src/results/formulaCases.json`, and the tests of both sides read it. When you write such a rule a second time, make a file like this, and name the other side in the comments of both.
 
 ## Add a setting to a question or a dashboard
 
