@@ -32,3 +32,11 @@
 .names {
   overflow-wrap: anywhere;
 }
+
+.content summary {
+  cursor: pointer;
+}
+
+.content details > :not(summary) {
+  margin-top: var(--space-2);
+}

@@ -34,7 +34,8 @@ it("shows what is sent before the first time, and proposes SQL to take", async (
   expect(server.sent(`${path}/preview`)).toHaveLength(1);
   describeIt(" Two of them ");
   press("Read what is sent");
-  expect((await screen.findByRole("region", { name: "What is sent" })).textContent).toBe("The rules\n\n<schema>table public.orders</schema>");
+  expect((await screen.findByRole("region", { name: "What is sent" })).textContent).toBe("<schema>table public.orders</schema>");
+  expect(screen.getByText("The rules")).toBeDefined();
   expect(server.sent(`${path}/preview`)[1]).toEqual({ kind: "describe", question: "Two of them", sql: "select 1\nfrom a" });
   expect(server.sent(path)).toEqual([]);
 

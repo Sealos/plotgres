@@ -69,7 +69,8 @@ type restricted struct {
 var errOtherAddress = errors.New("the address is not one that may get this request")
 
 func (t restricted) RoundTrip(r *http.Request) (*http.Response, error) {
-	if (r.URL.Scheme != "https" && !(t.plain && r.URL.Scheme == "http")) || !t.allowed(r.URL) {
+	isEncrypted, isPlain := r.URL.Scheme == "https", r.URL.Scheme == "http"
+	if !isEncrypted && (!isPlain || !t.plain) || !t.allowed(r.URL) {
 		return nil, errOtherAddress
 	}
 	return t.next.RoundTrip(r)

@@ -138,7 +138,7 @@ export function SqlHelp({ connectionId, wanted, onTake, onClose }: SqlHelpProps)
           <Button icon="stop" onClick={() => { request.current?.abort(); }}>Stop</Button>
         ) : (
           <>
-            {preview !== undefined && !reads && <Button onClick={() => { void look(asked, () => true); }}>Show what is sent</Button>}
+            {preview !== undefined && !mustRead(preview.sending) && !reads && <Button onClick={() => { void look(asked, () => true); }}>Show what is sent</Button>}
             <Button variant="primary" aria-disabled={!mayAsk} onClick={press}>{preview !== undefined && mustRead(preview.sending) && !reads ? "Read what is sent" : "Send"}</Button>
           </>
         )
@@ -204,7 +204,11 @@ function Sent({ sending: { instructions, message, left_out: leftOut, tables_sent
   const more = total - sent - leftOut.length;
   return (
     <>
-      <pre className={styles.sent} tabIndex={0} role="region" aria-label="What is sent">{`${instructions}\n\n${message}`}</pre>
+      <pre className={styles.sent} tabIndex={0} role="region" aria-label="What is sent">{message}</pre>
+      <details>
+        <summary>With these rules for the model, which are always the same</summary>
+        <pre className={styles.sent} tabIndex={0} role="region" aria-label="Rules for the model">{instructions}</pre>
+      </details>
       {leftOut.length > 0 && (
         <details>
           <summary>{total - sent === 1 ? "1 table is left out" : `${String(total - sent)} tables are left out`}</summary>
