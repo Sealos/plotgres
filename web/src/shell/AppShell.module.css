@@ -1,5 +1,5 @@
 .shell {
-  min-height: 100dvh;
+  min-height: calc(100dvh - var(--look-bar));
 }
 
 .skip {
@@ -151,7 +151,7 @@
   .bar {
     position: sticky;
     z-index: 5;
-    top: 0;
+    top: var(--look-bar);
     grid-area: bar;
     display: flex;
     align-items: center;
@@ -264,13 +264,13 @@
   .rail {
     position: sticky;
     z-index: 6;
-    top: 0;
+    top: var(--look-bar);
     grid-area: rail;
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: var(--space-1);
-    height: 100dvh;
+    height: calc(100dvh - var(--look-bar));
     padding-bottom: var(--space-2);
     background: var(--color-rail);
   }
@@ -443,7 +443,7 @@
   .bar {
     position: sticky;
     z-index: 5;
-    top: 0;
+    top: var(--look-bar);
     grid-area: bar;
     display: flex;
     gap: var(--space-3);
@@ -464,11 +464,11 @@
 
   .side {
     position: sticky;
-    top: 0;
+    top: var(--look-bar);
     grid-area: side;
     display: flex;
     width: var(--side);
-    height: 100dvh;
+    height: calc(100dvh - var(--look-bar));
     min-width: 0;
   }
 
@@ -489,7 +489,7 @@
 }
 
 .shell[data-layout="workspace"] {
-  height: 100dvh;
+  height: calc(100dvh - var(--look-bar));
   min-height: 0;
 
   .content {

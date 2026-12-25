@@ -36,15 +36,17 @@ const (
 
 // lookBody is what the web app shows all the time.
 type lookBody struct {
-	By     audit.Named `json:"by"`
-	EndsAt time.Time   `json:"ends_at"`
+	ID string      `json:"id"`
+	By audit.Named `json:"by"`
+	// SecondsLeft, because the clock of a browser can be wrong.
+	SecondsLeft int `json:"seconds_left"`
 }
 
 func lookOf(user server.User) *lookBody {
 	if user.Look == nil {
 		return nil
 	}
-	return &lookBody{audit.Named{ID: user.Look.ByID, Name: user.Look.ByName}, user.Look.EndsAt}
+	return &lookBody{user.Look.ID, audit.Named{ID: user.Look.ByID, Name: user.Look.ByName}, int(max(0, time.Until(user.Look.EndsAt)).Seconds())}
 }
 
 func (s *Service) beginLook(w http.ResponseWriter, r *http.Request) {

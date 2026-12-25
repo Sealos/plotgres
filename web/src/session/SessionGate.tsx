@@ -17,6 +17,7 @@ import { showColors } from "../theme/colors";
 import { usePageTitle } from "../ui/usePageTitle";
 import { announceSignOut, clearDrafts, endSession, noticeSignOut, seeSession, signOutKey } from "./drafts";
 import { ProviderLinks, ProvidersFailed } from "./ProviderLinks";
+import { type AccountAnswer, accountFrom, ownerOf } from "./look";
 import { type Session, SessionContext } from "./session";
 import { SecondFactorStep, stepTitles } from "./SecondFactorStep";
 import { usePasswordSignIn } from "./usePasswordSignIn";
@@ -31,7 +32,7 @@ type Status =
   /**
    * `ended` while the user has to sign in again. What they were doing stays behind the form.
    */
-  | { state: "signed-in"; user: Account; renewals: number; ended: boolean };
+  | { state: "signed-in"; user: Account; renewals: number; ended: boolean; /** As whom somebody looked until just now. */ lookedAs?: string | undefined };
 
 /** What the server says to people who are not signed in. */
 interface SetupState {
@@ -108,14 +109,15 @@ export function SessionGate({ children }: { children: ReactNode }) {
     }
     const signal = checks.begin();
     const sentAt = performance.now();
-    anyone.request<Account>("/api/account", { signal }).then(
-      (current) => {
+    anyone.request<AccountAnswer>("/api/account", { signal }).then(
+      (answer) => {
         if (signal.aborted || followSignOut()) {
           return;
         }
+        const current = accountFrom(answer);
         clock.worksSince(sentAt);
-        seeSession(current.id);
-        clearDrafts(current.id);
+        seeSession(ownerOf(current));
+        clearDrafts(ownerOf(current));
         setStatus((before) => {
           if (before.state !== "signed-in") {
             return before;
@@ -123,13 +125,15 @@ export function SessionGate({ children }: { children: ReactNode }) {
           const { user } = before;
           const same =
             current.id === user.id && current.role === user.role && current.name === user.name && current.email === user.email &&
+            current.look?.id === user.look?.id &&
             JSON.stringify(current.theme) === JSON.stringify(user.theme);
           if (same && !before.ended) {
             return before;
           }
           // Someone signed in again in another tab, so what failed is worth repeating here too.
           const renewals = before.renewals + (before.ended ? 1 : 0);
-          return { ...before, user: same ? user : current, renewals, ended: false };
+          const lookedAs = user.look !== undefined && current.look?.id !== user.look.id ? user.name : before.lookedAs;
+          return { ...before, user: same ? user : current, renewals, ended: false, lookedAs };
         });
       },
       () => {
@@ -160,15 +164,15 @@ export function SessionGate({ children }: { children: ReactNode }) {
     noticeSignOut();
     const find = async (): Promise<Status> => {
       try {
-        const user = await anyone.request<Account>("/api/account", options);
+        const user = accountFrom(await anyone.request<AccountAnswer>("/api/account", options));
         signal.throwIfAborted();
         if (noticeSignOut()) {
           return await find(); // The answer can be about the session that ended.
         }
         clock.worksSince(sentAt);
-        seeSession(user.id);
+        seeSession(ownerOf(user));
         // Someone else may have signed in from another tab.
-        clearDrafts(user.id);
+        clearDrafts(ownerOf(user));
         return { state: "signed-in", user, renewals: 0, ended: false };
       } catch (error) {
         signal.throwIfAborted();
@@ -233,6 +237,32 @@ export function SessionGate({ children }: { children: ReactNode }) {
     await navigate("/", { replace: true });
   }, [api, checks, navigate]);
 
+  /** Starts the page again after the server gave the session to somebody else to see, or back. */
+  const startAgain = useCallback((path: string) => {
+    checks.stop();
+    // At once, so that no page with unsaved changes can stop the navigation, and nothing of it stays.
+    flushSync(() => { setStatus({ state: "loading" }); });
+    void navigate(path, { replace: true });
+    setAttempt((count) => count + 1);
+  }, [checks, navigate]);
+  const beginLook = useCallback(async (id: string) => {
+    await api.request("/api/look", { method: "POST", body: { user_id: id } });
+    startAgain("/");
+  }, [api, startAgain]);
+  const endLook = useCallback(async () => {
+    await anyone.request("/api/look", { method: "DELETE" });
+    startAgain(userId === undefined ? "/" : `/users/${userId}`);
+  }, [anyone, startAgain, userId]);
+  // The server ends it by itself. This tab then shows that, also if nobody touches it.
+  const lookEndsAt = user?.look?.endsAt;
+  useEffect(() => {
+    if (lookEndsAt === undefined) {
+      return;
+    }
+    const timer = window.setTimeout(check, Math.max(0, lookEndsAt - performance.now()) + 1000);
+    return () => { window.clearTimeout(timer); };
+  }, [lookEndsAt, check]);
+
   const userChanged = useCallback(({ id, email, name, role, theme }: Account) => {
     if (id !== userId) {
       return;
@@ -284,8 +314,8 @@ export function SessionGate({ children }: { children: ReactNode }) {
 
   const ended = status.state === "signed-in" && status.ended;
   const session = useMemo<Session | undefined>(
-    () => user && { user, api, renewals, ended, signOut, userChanged },
-    [user, api, renewals, ended, signOut, userChanged],
+    () => user && { user, api, renewals, ended, signOut, beginLook, endLook, userChanged },
+    [user, api, renewals, ended, signOut, beginLook, endLook, userChanged],
   );
 
   const setUp = async (values: object) => {
@@ -327,6 +357,10 @@ export function SessionGate({ children }: { children: ReactNode }) {
           {/* Another user must not find what the previous one left on the screen, nor a message
               about it that arrives late. */}
           <div key={status.user.id} style={{ display: "contents" }}><ToastProvider>{children}</ToastProvider></div>
+          <Dialog open={status.lookedAs !== undefined && !status.ended} title="You see Plotgres as yourself again" onClose={() => { setStatus({ ...status, lookedAs: undefined }); }}>
+            <p>You do not look as {status.lookedAs} any more. It ends after 15 minutes, when somebody ends it in another tab, and when one of you signs out or gets another role.</p>
+            <div><Button variant="primary" onClick={() => { setStatus({ ...status, lookedAs: undefined }); }}>OK</Button></div>
+          </Dialog>
           <Dialog open={status.ended} title="Your session has ended" dismissible={false} onClose={() => undefined}>
             <p>Sign in again to continue. Nothing on this page was lost.</p>
             <SignInAgain api={anyone} email={status.user.email} onSignedIn={signIn} onSettingUp={settingUp.turn} />

@@ -95,11 +95,11 @@ export function AppShell({
   onSignOut,
   children,
 }: AppShellProps) {
-  const [items, setItems] = useState(() => navigationFor(user.role));
+  const [items, setItems] = useState(() => navigationFor(user.role, user.look !== undefined));
   const [role, setRole] = useState(user.role);
   if (role !== user.role) {
     setRole(user.role);
-    setItems(navigationFor(user.role));
+    setItems(navigationFor(user.role, user.look !== undefined));
   }
   const going = useGoing(items);
   const wide = useWide();
@@ -245,7 +245,7 @@ function AccountItems({ user, onOpenAccount, onOpenThemes, onSignOut }: Pick<App
       <div className={styles.identity}>
         <strong>{user.name}</strong>
         <span>{user.email}</span>
-        <span>{roleNames[user.role]}</span>
+        <span>{roleNames[user.look?.role ?? user.role]}</span>
       </div>
       <MenuGroup label="Theme">
         {themeChoices.map(({ value, label }) => (
@@ -254,8 +254,8 @@ function AccountItems({ user, onOpenAccount, onOpenThemes, onSignOut }: Pick<App
           </MenuChoice>
         ))}
       </MenuGroup>
-      {onOpenThemes !== undefined && <MenuItem onSelect={onOpenThemes}>Colour themes</MenuItem>}
-      <MenuItem onSelect={onOpenAccount}>Your account</MenuItem>
+      {onOpenThemes !== undefined && user.look === undefined && <MenuItem onSelect={onOpenThemes}>Colour themes</MenuItem>}
+      {user.look === undefined && <MenuItem onSelect={onOpenAccount}>Your account</MenuItem>}
       {!inDemo && <MenuItem onSelect={onSignOut}>Sign out</MenuItem>}
     </>
   );

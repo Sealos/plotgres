@@ -8,6 +8,8 @@ export interface User {
   name: string;
   email: string;
   role: Role;
+  /** There while somebody else sees Plotgres as this user. */
+  look?: { role: Role };
 }
 
 export const roleNames: Record<Role, string> = {
@@ -46,9 +48,12 @@ const items: readonly (NavigationItem & { roles: readonly Role[] })[] = [
 ];
 
 /** Only hides what a role cannot use. The server decides what it may do. */
-export function navigationFor(role: Role): readonly NavigationItem[] {
-  return items.filter((item) => item.roles.includes(role));
+export function navigationFor(role: Role, isLooking = false): readonly NavigationItem[] {
+  return items.filter((item) => item.roles.includes(role) && (!isLooking || whileLooking.has(item.path)));
 }
+
+/** What there is to see as somebody else. The other pages are about their own work. */
+const whileLooking: ReadonlySet<string> = new Set(["/dashboards", "/questions", "/library"]);
 
 /** The key that leads to a page after G, which no other page has: the first letter of its name, if that is free. */
 export const letterOf = ({ label, letter }: NavigationItem) => letter ?? label.charAt(0);

@@ -156,6 +156,7 @@ function OpenDashboard({
   const [comparing, setComparing] = useState<boolean>();
   const refresh = useRef<HTMLButtonElement>(null);
   const canEdit = user.role !== "viewer";
+  const isLooking = user.look !== undefined;
   const sharing = useResource<DashboardSharing>(canEdit ? dashboardLinksPath(dashboard.id) : undefined);
   const { act, dialogs } = useItemActions(() => {
     resource.reload();
@@ -384,21 +385,21 @@ function OpenDashboard({
             ) : (
               <IconButton ref={refresh} icon="refresh" label="Refresh" pending={resource.loading} onClick={resource.reload} />
             )}
-            {wide ? (
+            {!isLooking && (wide ? (
               <Button variant="quiet" onClick={() => { setIsSharing(true); }}>Share</Button>
             ) : (
               <IconButton icon="link" label="Share" onClick={() => { setIsSharing(true); }} />
-            )}
-            {wide && <IconButton icon="mail" label="Reports" onClick={() => { setReporting(true); }} />}
+            ))}
+            {wide && !isLooking && <IconButton icon="mail" label="Reports" onClick={() => { setReporting(true); }} />}
             {canEdit && wide && <LinkButton to={`${path}/edit${search}`} keys="E">Edit</LinkButton>}
             <Menu
               label="Dashboard"
               trigger={(props) => <IconButton {...props} icon="more" label="More for this dashboard" />}
             >
               {canEdit && !wide && <MenuItem onSelect={() => { void navigate(`${path}/edit${search}`); }}>Edit</MenuItem>}
-              <FilingItems item={{ kind: "dashboard", id: dashboard.id, name: dashboard.name, owner: dashboard.owner, folder_id: dashboard.folder_id }} canChange={canEdit} onAct={act} />
+              {!isLooking && <FilingItems item={{ kind: "dashboard", id: dashboard.id, name: dashboard.name, owner: dashboard.owner, folder_id: dashboard.folder_id }} canChange={canEdit} onAct={act} />}
               {dashboard.cards.length > 0 && <MenuItem onSelect={showFullScreen}>Full screen</MenuItem>}
-              <MenuItem onSelect={() => { setReporting(true); }}>Reports</MenuItem>
+              {!isLooking && <MenuItem onSelect={() => { setReporting(true); }}>Reports</MenuItem>}
               {canEdit && <MenuItem onSelect={() => { setComparing(true); }}>Versions</MenuItem>}
               {canEdit && <MenuItem danger onSelect={() => { setDeleting(true); }}>Delete</MenuItem>}
             </Menu>

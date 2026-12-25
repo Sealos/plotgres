@@ -27,7 +27,7 @@ interface CardClicksProps {
 
 /** Makes the parts of a card do what an editor chose, or offers next steps. */
 export function CardClicks({ card: { question, click }, run, onFilter, children }: CardClicksProps) {
-  const { api } = useSession();
+  const { api, user } = useSession();
   const toast = useToast();
   const navigate = usePageNavigate();
   const [chosen, setChosen] = useState<Chosen & { key: number }>();
@@ -35,7 +35,7 @@ export function CardClicks({ card: { question, click }, run, onFilter, children 
   const { beside, follow } = useFollowingFocus(run?.execution, run?.refreshing === true);
   const kind = click?.kind ?? "steps";
   // Only a courtesy: the server decides who may see the rows of a table.
-  const canExplore = question?.kind === "builder" && canEdit("builder", question.access);
+  const canExplore = user.look === undefined && question?.kind === "builder" && canEdit("builder", question.access);
   // Also while a newer answer is on its way: the values belong to the one on the screen, and whoever uses the keyboard keeps their place.
   const isThere = question !== undefined && (kind === "steps" || kind === "rows" ? canExplore : kind !== "none" && click?.works === true);
 
