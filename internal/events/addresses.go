@@ -25,7 +25,7 @@ import (
 
 const (
 	// secretPrefix says what a secret is, for people and for programs that look for secrets in code. It never changes.
-	secretPrefix = "plotgres_evt_"
+	secretPrefix = "plotgres_evt_" //nolint:gosec // It is no secret by itself.
 	// maxAddresses is how many one person can have.
 	maxAddresses   = 20
 	maxAddressName = 100

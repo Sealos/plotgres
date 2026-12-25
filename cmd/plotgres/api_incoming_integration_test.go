@@ -316,6 +316,8 @@ func TestLimitsOfIncomingEvents(t *testing.T) {
 		{object{"name": "Two\nlines"}, "invalid_name"},
 		{object{"name": "\u202etxt.exe"}, "invalid_name"},
 		{object{"name": "A\x1b[31m"}, "invalid_name"},
+		{object{"name": "Rele\u200base"}, "invalid_name"},
+		{object{"name": "Release\U000e0041"}, "invalid_name"},
 		{object{"name": "A", "description": "\u2066hidden"}, "invalid_description"},
 		{object{"name": "A", "description": "a\x00b"}, "invalid_description"},
 		{object{"name": "A", "description": strings.Repeat("x", 2001)}, "invalid_description"},
@@ -338,31 +340,46 @@ func TestLimitsOfIncomingEvents(t *testing.T) {
 	// So many new ones in a day. Changes go on, and those that somebody deleted meanwhile are only room for as many.
 	daily, secret := editor.eventAddress("Daily", library.Top)
 	program = a.program(secret)
-	fill(daily, 199, "1 hour")
+	fill(daily, 99, "1 hour")
 	program.tell(object{"name": "The last", "id": "last"}).want(http.StatusNoContent)
 	got := program.tell(object{"name": "Too many"})
 	if got.wantError(http.StatusTooManyRequests, "too_many_events"); got.header.Get("Retry-After") == "" {
 		t.Error("it does not say when to come back")
 	}
 	program.tell(object{"name": "Changed", "id": "last"}).want(http.StatusNoContent)
-	if n := count(daily); n != 200 {
+	if n := count(daily); n != 100 {
 		t.Errorf("the address has %d events", n)
 	}
 
 	// The oldest make room.
 	full, secret := editor.eventAddress("Full", library.Top)
-	fill(full, 1000, "2 days")
+	fill(full, 500, "2 days")
+	// What somebody moved elsewhere is not in the way, and stays.
+	kept := scan[string](t, a.metadata, "SELECT id::text FROM plotgres.chart_events WHERE address_id = $1 AND address_key = 'old 499'", full)
+	editor.send("PUT", "/api/events/"+kept, object{"name": "Kept", "day": "2026-03-12", "folder_id": a.folder("Elsewhere", library.Top)}).want(http.StatusOK)
+	program = a.program(secret)
+	program.tell(object{"name": "In its place"}).want(http.StatusNoContent)
 	program = a.program(secret)
 	program.tell(object{"name": "Newest"}).want(http.StatusNoContent)
 	program.tell(object{"name": "Changed", "id": "old 1"}).want(http.StatusNoContent)
-	if n := count(full); n != 1000 {
+	if n := count(full); n != 501 {
 		t.Errorf("the address keeps %d events", n)
 	}
-	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.chart_events WHERE address_id = $1 AND address_key = 'old 1000'", full); n != 0 {
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.chart_events WHERE address_id = $1 AND address_key = 'old 500'", full); n != 0 {
 		t.Error("the oldest is still there")
+	}
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.chart_events WHERE id = $1 AND name = 'Kept'", kept); n != 1 {
+		t.Error("what somebody moved elsewhere is gone")
 	}
 
 	// However many there are, they hide nothing that people wrote, and take nothing of what these may write.
+	for _, name := range []string{"Flood 1", "Flood 2", "Flood 3"} {
+		flood, _ := editor.eventAddress(name, library.Top)
+		fill(flood, 500, "2 days")
+	}
+	_, quiet := editor.eventAddress("Quiet", library.Top)
+	a.program(quiet).tell(object{"name": "Release of others", "day": "2026-03-12"}).want(http.StatusNoContent)
+	exec("INSERT INTO plotgres.chart_events (folder_id, owner_id, name, happened_on) SELECT $1, $2, 'Of people ' || n, DATE '2020-01-01' FROM generate_series(1, 5) n", library.Top, editor.id)
 	editor.send("POST", "/api/events", object{"name": "By hand", "day": "1999-01-01"}).want(http.StatusCreated)
 	for _, query := range []string{"", "?folder=" + library.Top} {
 		got := editor.send("GET", "/api/events"+query, nil).want(http.StatusOK).decode()
@@ -370,7 +387,7 @@ func TestLimitsOfIncomingEvents(t *testing.T) {
 		for _, e := range got["events"].([]any) {
 			names = append(names, e.(object)["name"].(string))
 		}
-		if len(names) != 1001 || !slices.Contains(names, "By hand") || got["more"] != true {
+		if len(names) != 2006 || !slices.Contains(names, "By hand") || got["more"] != true {
 			t.Errorf("%q has %d events, more is %v", query, len(names), got["more"])
 		}
 	}
@@ -408,7 +425,7 @@ func TestLimitsOfIncomingEvents(t *testing.T) {
 	place.tell(object{"name": "A"}).want(http.StatusTooManyRequests)
 	(&person{a: a, address: place.address}).send("POST", "/api/session", object{"email": "nobody@example.com", "password": "wrong"}).want(http.StatusUnauthorized)
 
-	for range 20 - 4 {
+	for range 20 - 8 {
 		editor.eventAddress("Another", library.Top)
 	}
 	editor.send("POST", "/api/event-addresses", object{"name": "One more"}).wantError(http.StatusConflict, "too_many_event_addresses")

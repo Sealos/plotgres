@@ -24,8 +24,10 @@ import (
 )
 
 const (
-	// MaxShown is how many written events a list or a chart gets, the latest first, and how many of programs.
+	// MaxShown is how many written events a list or a chart gets, the latest first.
 	MaxShown = 1000
+	// maxFromPrograms is the same for what programs sent. An address keeps fewer, so that a single one cannot hide those of the others.
+	maxFromPrograms = 2000
 	// maxQuestions is how many questions with events one place draws, because each of them runs.
 	maxQuestions = 10
 	// maxOwn is how many events one person can write. It counts nothing of others, so that it says nothing about them.
@@ -159,8 +161,8 @@ const selectEvents = "SELECT e.id::text, " + shownColumns + ", coalesce(e.folder
 
 // latest is SQL for the latest events that somebody wrote, if address is NULL, or that programs sent, if it is NOT NULL. Each
 // have their own limit, so that whatever a program sends hides nothing that a person wrote.
-func latest(address string) string {
-	return "SELECT e.id FROM plotgres.chart_events e WHERE " + listed + " AND e.address_id IS " + address + latestFirst + fmt.Sprintf(" LIMIT %d", MaxShown+1)
+func latest(address string, most int) string {
+	return "SELECT e.id FROM plotgres.chart_events e WHERE " + listed + " AND e.address_id IS " + address + latestFirst + fmt.Sprintf(" LIMIT %d", most+1)
 }
 
 // list answers with all events that the user may see, or with folder=… only with those that are drawn on what is in it.
@@ -179,16 +181,16 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 	folder, err := folderOf(r)
 	if err == nil {
 		err = store.InSnapshot(ctx, s.db, func(tx pgx.Tx) error {
-			rows, _ := tx.Query(ctx, selectEvents+"e.id IN ("+latest("NULL")+") OR e.id IN ("+latest("NOT NULL")+")"+latestFirst, user.ID, folder)
+			rows, _ := tx.Query(ctx, selectEvents+"e.id IN (("+latest("NULL", MaxShown)+") UNION ALL ("+latest("NOT NULL", maxFromPrograms)+"))"+latestFirst, user.ID, folder)
 			found, err := pgx.CollectRows(rows, scanEvent)
 			if err != nil {
 				return fmt.Errorf("list events: %w", err)
 			}
-			count := map[bool]int{}
+			left := map[bool]int{false: MaxShown, true: maxFromPrograms}
 			found = slices.DeleteFunc(found, func(e event) bool {
-				count[e.ByProgram]++
-				answer.More = answer.More || count[e.ByProgram] > MaxShown
-				return count[e.ByProgram] > MaxShown
+				left[e.ByProgram]--
+				answer.More = answer.More || left[e.ByProgram] < 0
+				return left[e.ByProgram] < 0
 			})
 			if user.Role == server.RoleViewer {
 				for i := range found {

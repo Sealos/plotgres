@@ -26,7 +26,9 @@ export function useEventsForVisitors({ folder_id: folderId, hide_events: hidden 
   /** What visitors saw when the form was opened. */
   const [before] = useState(chosen);
   // What is private, or comes from a question, never gets to visitors.
-  const all = (list.data?.events ?? []).filter((event) => event.folder_id !== personalFolder && !chosen.some(({ id }) => id === event.id));
+  const open = (list.data?.events ?? []).filter((event) => event.folder_id !== personalFolder && !chosen.some(({ id }) => id === event.id));
+  // Whatever a program sends, it takes no place from what people wrote.
+  const all = [...open.filter((event) => event.by_program !== true), ...open.filter((event) => event.by_program === true)];
   // One that is chosen never makes room for a new one.
   const fresh = all.slice(0, Math.max(mostOutside - chosen.length, 0));
   const hasChosen = chosen.length > 0;

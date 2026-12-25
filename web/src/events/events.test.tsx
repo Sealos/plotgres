@@ -163,6 +163,16 @@ it("changes which columns of a question are events", async () => {
   await waitFor(() => { expect(sent("PUT /api/event-questions/s1")).toEqual([{ question_id: "q8", time_column: "day", name_column: "title", folder_id: top }]); });
 });
 
+it("offers what people wrote for visitors, however much programs sent", async () => {
+  const flood = Array.from({ length: 300 }, (_, n): WrittenEvent => ({ ...release, id: `p${String(n)}`, name: `Sent ${String(n)}`, day: "2090-01-01", by_program: true }));
+  open("/dashboards/d1", { [drawn]: () => Response.json({ ...list, events: [...flood, release], questions: [] }) });
+  fireEvent.click(await screen.findByRole("button", { name: /^Share/ }));
+  fireEvent.click(await screen.findByLabelText("Visitors may see events"));
+  const shown = within(screen.getByRole("list", { name: "Events that visitors see" })).getAllByRole("listitem");
+  expect(shown).toHaveLength(200);
+  expect(shown[0]?.textContent).toContain("Release");
+});
+
 it("shows visitors nothing unless somebody chooses it, and names what they will see", async () => {
   const { sent } = open("/dashboards/d1", {
     "POST /api/dashboards/d1/share-links": () => Response.json({ error: { code: "events_changed", message: "One of these events was changed, moved or deleted meanwhile. Look at the list again." } }, { status: 409 }),

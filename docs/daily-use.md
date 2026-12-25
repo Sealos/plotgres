@@ -591,11 +591,13 @@ In GitHub Actions, save the secret as `PLOTGRES_EVENTS` under the secrets of the
   env:
     PLOTGRES_EVENTS: ${{ secrets.PLOTGRES_EVENTS }}
   run: |
-    jq --null-input --arg name "Release $GITHUB_REF_NAME" --arg id "$GITHUB_REPOSITORY $GITHUB_REF_NAME" '{name: $name, id: $id}' |
-      curl --fail-with-body --silent --show-error --max-time 10 --retry 3 \
+    jq --null-input --arg name "$GITHUB_REPOSITORY $GITHUB_REF_NAME" --arg id "$GITHUB_REPOSITORY $GITHUB_RUN_ID" '{name: $name, id: $id}' |
+      curl --fail-with-body --silent --show-error --max-time 10 --retry 3 --retry-max-time 60 \
         --header "Authorization: Bearer $PLOTGRES_EVENTS" --json @- \
         https://plotgres.example.com/api/incoming-events
 ```
+
+Each run of the workflow is one event, also if you run it again. Its name has the branch or the tag. To let a problem here not fail the deployment, add `continue-on-error: true` to the step.
 
 | Field | |
 |---|---|
@@ -608,13 +610,13 @@ In GitHub Actions, save the secret as `PLOTGRES_EVENTS` under the secrets of the
 - **If your program cannot send a header**, put the secret at the end of the address: `https://plotgres.example.com/api/incoming-events/plotgres_evt_…`. It still has to send this JSON. Addresses end up in logs, so read [what your proxy may log](security.md#addresses-for-events).
 - The address stops when the person who made it is deactivated or may not write events any more, and when its folder is deleted. The list says so. The program then gets the status 401, as with a wrong secret.
 - **New secret**, in the menu of the address, replaces the one before at once. **Withdraw** ends the address, and can delete what it sent. Administrators see the addresses of everybody and can withdraw them.
-- An address sends at most 200 new events in 24 hours, and keeps the latest 1,000. Charts show the latest 1,000 of all programs, besides those of people.
+- An address sends at most 100 new events in 24 hours, and keeps the 500 that it sent last. Charts show the latest 2,000 of all programs, besides those of people.
 - You can correct such an event, but the program replaces that if it sends the same `id` again. If you move it to another folder, the program does not change it any more.
 - Visitors see such an event only if [somebody chose it](sharing.md#make-a-public-link). If the program changes it afterwards, they stop to see it until somebody chooses it again.
 
 **Where the line stands:** in a chart by month, an event is at the month that it was in, because the point or the bar stands for all of it. In a chart with single times, it is at its time, as the clocks in the time zone of the connection show it.
 
-To leave events out, turn off **Events** in the settings of a chart, or for all charts of a dashboard while you edit it, under **Name and refresh**. The latest 1,000 events that people wrote are shown, and as many of programs. Events are only on charts: tables, pivot tables, maps, exported files, reports and alerts have none. Visitors of a public link see none, [unless you choose it](sharing.md#make-a-public-link).
+To leave events out, turn off **Events** in the settings of a chart, or for all charts of a dashboard while you edit it, under **Name and refresh**. The latest 1,000 events that people wrote are shown, and the latest 2,000 of programs. Events are only on charts: tables, pivot tables, maps, exported files, reports and alerts have none. Visitors of a public link see none, [unless you choose it](sharing.md#make-a-public-link).
 
 ### Totals and incomplete results
 

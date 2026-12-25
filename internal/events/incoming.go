@@ -22,11 +22,11 @@ import (
 const (
 	// maxIncoming is the size of a body in bytes. The longest event needs less, also if every letter is escaped.
 	maxIncoming = 32 << 10
-	// maxOfAddress is how many events an address keeps. The oldest make room, because a program that sends releases should not
+	// maxOfAddress is how many events an address keeps in its folder. The oldest make room, because a program that sends releases should not
 	// stop one day without anybody noticing.
-	maxOfAddress = 1000
+	maxOfAddress = 500
 	// maxEachDay is how many new ones it can send in 24 hours. So nobody with its secret can push out the earlier ones quickly.
-	maxEachDay = 200
+	maxEachDay = 100
 	maxKey     = 200
 	// usedPrecision avoids a write for every request.
 	usedPrecision = time.Minute
@@ -68,11 +68,21 @@ func (in *incoming) validate() error {
 	return err
 }
 
+// unseen are signs that have no width and no meaning on their own. Those that join letters are not here, because some languages and
+// emoji need them.
+var unseen = &unicode.RangeTable{
+	R16: []unicode.Range16{{Lo: 0x00ad, Hi: 0x00ad, Stride: 1}, {Lo: 0x180e, Hi: 0x180e, Stride: 1}, {Lo: 0x200b, Hi: 0x200b, Stride: 1}, {Lo: 0x2060, Hi: 0x2064, Stride: 1}, {Lo: 0xfeff, Hi: 0xfeff, Stride: 1}},
+	R32: []unicode.Range32{{Lo: 0xe0000, Hi: 0xe007f, Stride: 1}},
+}
+
 // checkOutside checks a text of a program. It refuses what is not seen and could make a text look like another one, such as
 // signs that turn the direction of writing.
 func checkOutside(field, value string, least, most int, severalLines bool) error {
 	isHidden := func(c rune) bool {
-		return unicode.IsControl(c) && !(severalLines && (c == '\n' || c == '\r' || c == '\t')) || unicode.Is(unicode.Bidi_Control, c)
+		if severalLines && (c == '\n' || c == '\r' || c == '\t') {
+			return false
+		}
+		return unicode.IsControl(c) || unicode.In(c, unicode.Bidi_Control, unseen)
 	}
 	if strings.ContainsFunc(value, isHidden) {
 		return server.Invalid("invalid_"+field, "The "+field+" has characters that nobody can see. Send plain text.")
@@ -175,10 +185,14 @@ func take(ctx context.Context, tx pgx.Tx, from sender, hash []byte, in incoming)
 			return fmt.Errorf("lock for an event of a program: %w", err)
 		}
 	}
-	if now, err := findSender(ctx, tx, hash); err != nil || now != from {
-		return errors.Join(err, errSecret)
+	now, err := findSender(ctx, tx, hash)
+	if err != nil {
+		return err
 	}
-	_, err := tx.Exec(ctx, "UPDATE plotgres.event_addresses SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - $2::interval)", from.id, usedPrecision)
+	if now != from {
+		return errSecret
+	}
+	_, err = tx.Exec(ctx, "UPDATE plotgres.event_addresses SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - $2::interval)", from.id, usedPrecision)
 	if err != nil {
 		return fmt.Errorf("record the use of an address for events: %w", err)
 	}
@@ -194,7 +208,8 @@ func take(ctx context.Context, tx pgx.Tx, from sender, hash []byte, in incoming)
 	if today >= maxEachDay {
 		return errManyToday
 	}
-	err = deleteOf(ctx, tx, `e.id IN (SELECT o.id FROM plotgres.chart_events o WHERE o.address_id = $1 ORDER BY o.created_at DESC, o.id OFFSET $2)`, from.id, maxOfAddress-1)
+	// What somebody moved to another folder is not its own any more.
+	err = deleteOf(ctx, tx, `e.id IN (SELECT o.id FROM plotgres.chart_events o WHERE o.address_id = $1 AND o.folder_id = $2 ORDER BY o.created_at DESC, o.id OFFSET $3)`, from.id, from.folderID, maxOfAddress-1)
 	if err != nil {
 		return err
 	}
