@@ -4,12 +4,13 @@ import { describeError } from "../api/failures";
 import { useResource } from "../api/useResource";
 import { useConnections } from "../app/connections";
 import { DeleteDialog } from "../app/DeleteDialog";
+import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { RowName } from "../app/RowName";
 import { matches } from "../app/search";
 import { SearchField } from "../app/SearchField";
 import { TimeAgo } from "../app/TimeAgo";
-import { mayExplore } from "../connections/access";
+import { canEdit, mayExplore } from "../connections/access";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
 import { Badge, Button, ConfirmDialog, Dialog, EmptyState, ErrorState, IconButton, ListTable, Menu, MenuItem, useToast } from "../ui";
@@ -24,6 +25,7 @@ import { usePastedLists } from "./usePastedLists";
 /** The lists that people pasted, to use them like tables. */
 export function ListsPage() {
   usePageTitle("Lists");
+  const { user } = useSession();
   const lists = usePastedLists();
   const connections = useConnections().data?.connections;
   const mayPaste = connections?.some(({ access }) => mayExplore(access)) === true;
@@ -32,8 +34,13 @@ export function ListsPage() {
   const [open, setOpen] = useState<{ what: "show" | "replace" | "share" | "delete"; list: PastedList } | { what: "new" }>();
   const close = () => { setOpen(undefined); };
   const toast = useToast();
+  /** Whether there is no database at all, and this person can change that. */
+  const mayConnect = !mayPaste && connections !== undefined && user.role === "administrator";
   const create = mayPaste && <Button variant="primary" icon="plus" onClick={() => { setOpen({ what: "new" }); }}>New list</Button>;
   const about = open === undefined || open.what === "new" ? undefined : open.list;
+
+  /** Whether SQL is of any use to them there. */
+  const mayWrite = ({ connection }: PastedList) => connections?.some(({ id, access }) => id === connection.id && canEdit("sql", access)) === true;
 
   async function copy(name: string) {
     try {
@@ -53,9 +60,10 @@ export function ListsPage() {
         {({ lists: items }) => {
           if (items.length === 0) {
             return (
-              <EmptyState title="No lists yet" action={create}>
+              <EmptyState title="No lists yet" action={mayConnect ? <LinkButton to="/connections/new" variant="primary">Connect a database</LinkButton> : create}>
                 {mayPaste || connections === undefined
                   ? "Paste cells from a spreadsheet, such as customer numbers or the targets of each month, and use them like a table in your questions. The database that you query is not changed."
+                  : mayConnect ? "Lists belong to a connection. Connect a PostgreSQL database first."
                   : "Lists belong to a connection. Ask an administrator for access to explore one."}
               </EmptyState>
             );
@@ -83,9 +91,9 @@ export function ListsPage() {
                 {
                   header: "Actions",
                   headerHidden: true,
-                  cell: (list) => (
+                  cell: (list) => (mayWrite(list) || list.may_change) && (
                     <Menu label={`Actions for ${list.name}`} trigger={(props) => <IconButton {...props} icon="more" label={`Actions for ${list.name}`} />}>
-                      <MenuItem onSelect={() => { void copy(list.name); }}>Copy for SQL</MenuItem>
+                      {mayWrite(list) && <MenuItem onSelect={() => { void copy(list.name); }}>Copy for SQL</MenuItem>}
                       {list.may_change && <MenuItem onSelect={() => { setOpen({ what: "replace", list }); }}>Replace</MenuItem>}
                       {list.private && list.may_change && <MenuItem onSelect={() => { setOpen({ what: "share", list }); }}>Share with the team</MenuItem>}
                       {list.may_change && <MenuItem danger onSelect={() => { setOpen({ what: "delete", list }); }}>Delete</MenuItem>}
@@ -106,7 +114,7 @@ export function ListsPage() {
         <PasteForm list={open?.what === "replace" ? about : undefined} onCancel={close} onSaved={() => { close(); lists.reload(); }} />
       </Dialog>
       <Dialog open={open?.what === "show"} wide title={about?.name ?? ""} onClose={close}>
-        {about !== undefined && <Contents list={about} />}
+        {about !== undefined && <Contents list={about} mayWrite={mayWrite(about)} />}
       </Dialog>
       <ShareDialog list={open?.what === "share" ? about : undefined} onClose={close} onShared={lists.reload} />
       <DeleteDialog
@@ -124,11 +132,11 @@ export function ListsPage() {
 }
 
 /** The columns and the first rows. */
-function Contents({ list }: { list: PastedList }) {
+function Contents({ list, mayWrite }: { list: PastedList; mayWrite: boolean }) {
   const contents = useResource<PastedList & { rows: readonly Row[] | null }>(`/api/lists/${list.id}`);
   return (
     <div className={styles.form}>
-      <p>In SQL, <code className={styles.code}>{inSql(list.name)}</code> is read like a table. Questions without SQL can add it as a table, or filter by it.</p>
+      <p>{mayWrite && <>In SQL, <code className={styles.code}>{inSql(list.name)}</code> is read like a table. </>}Questions without SQL can add it as a table, or filter by it.</p>
       <p>{list.private ? "Only you see it." : `It belongs to ${list.owner.name}. ${list.owner.name}, administrators and people with the access SQL to ${list.connection.name} can change it, and so what the questions show that use it.`}</p>
       <ResourceView resource={contents} loading="Loading the rows" failed="The rows could not be loaded">
         {({ columns, rows, row_count: count }) => rows === null ? (

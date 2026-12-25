@@ -279,6 +279,7 @@ const themes: { value: EmbedTheme; label: string }[] = [
 
 /** The only time that a link is shown: the server has just its hash. */
 function NewestLink({ created: { token }, title, canEmbed, onDone }: { created: CreatedLink; title: string; canEmbed: boolean; onDone: () => void }) {
+  const { user } = useSession();
   const [theme, setTheme] = useState<EmbedTheme>("system");
   const { origin } = window.location;
   return (
@@ -311,7 +312,11 @@ function NewestLink({ created: { token }, title, canEmbed, onDone }: { created: 
             rows={6}
           />
         </>
-      ) : <p className={styles.muted}>To show it inside of another site, an administrator first has to list that site in the settings.</p>}
+      ) : (
+        <p className={styles.muted}>
+          To show it inside of another site, {user.role === "administrator" ? <>first list that site in the <Link to="/settings#public-links">settings</Link>.</> : "an administrator first has to list that site in the settings."}
+        </p>
+      )}
       <div><Button onClick={onDone}>Make another link</Button></div>
     </>
   );

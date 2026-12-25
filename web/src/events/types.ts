@@ -39,6 +39,8 @@ export interface EventList {
   questions: readonly EventQuestion[];
   /** The same for questions. Only for one folder. */
   more_questions: boolean;
+  /** Questions in the archive, whose events are missing. Viewers get no names. */
+  archived_questions: readonly { name?: string }[];
 }
 
 /** What a question gives. */

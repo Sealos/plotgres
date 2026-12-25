@@ -598,6 +598,13 @@ type shownConnection struct {
 	Cards  []shownCard  `json:"cards"`
 	// Lists are those of the filters. A link shows them only if its maker allows it.
 	Lists []shownList `json:"lists"`
+	// Pasted are the lists of the team that the questions read like tables, see the package lists. Visitors see their values.
+	Pasted []pastedList `json:"pasted"`
+}
+
+// pastedList has no name if the user may not know it.
+type pastedList struct {
+	Name string `json:"name,omitempty"`
 }
 
 type shownTable struct {
@@ -612,6 +619,8 @@ type shownReads struct {
 	Tables    []int         `json:"tables"`
 	Doubt     catalog.Doubt `json:"doubt"`
 	Functions []string      `json:"functions,omitempty"`
+	// Pasted are indexes too.
+	Pasted []int `json:"pasted"`
 
 	source string // see sourcesOf
 }
@@ -633,7 +642,7 @@ type shownList struct {
 
 // cardsShown returns the cards that a link of maker shows, or would show, by connection, and withLists the lists of their filters. cardID is
 // nil for the whole dashboard. What the user may not see is left out.
-func cardsShown(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *string, maker string, withLists bool) ([]*shownConnection, map[string]questions.Source, error) {
+func cardsShown(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *string, maker string, withLists bool) ([]*shownConnection, map[string]shownSource, error) {
 	user := server.CurrentUser(ctx)
 	mine, err := access.All(ctx, tx, user)
 	if err != nil {
@@ -686,8 +695,46 @@ func cardsShown(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *stri
 			}
 		}
 	}
-	sources, err := sourcesOf(ctx, tx, ids, lists)
+	reads, err := sourcesOf(ctx, tx, ids, lists)
+	if err != nil {
+		return nil, nil, err
+	}
+	pasted, err := pastedOf(ctx, tx, slices.Collect(maps.Keys(reads)))
+	sources := map[string]shownSource{}
+	for id, read := range reads {
+		sources[id] = shownSource{read, pasted[id]}
+	}
 	return found, sources, err
+}
+
+// shownSource is what a question asks, with the names of the pasted lists that it reads.
+type shownSource struct {
+	questions.Source
+	pasted []string
+}
+
+// pastedOf returns the names of the lists that questions read, also those of the questions that they read. The keys can also be those of
+// other sources. A private list is never there: a question that others see does not read it, and nobody may learn that there is one.
+func pastedOf(ctx context.Context, tx pgx.Tx, keys []string) (map[string][]string, error) {
+	rows, _ := tx.Query(ctx, `
+		WITH RECURSIVE part (question_id, id) AS (
+			SELECT id, id FROM plotgres.questions WHERE id::text = ANY ($1)
+			UNION
+			SELECT part.question_id, b.source_question_id FROM part JOIN plotgres.builder_sources b ON b.question_id = part.id WHERE b.source_question_id IS NOT NULL)
+		SELECT DISTINCT part.question_id::text, l.name
+		FROM part JOIN plotgres.questions q ON q.id = part.id JOIN plotgres.question_lists u ON u.question_id = q.id
+		JOIN plotgres.lists l ON l.connection_id = q.connection_id AND l.name = u.name AND NOT l.is_private
+		ORDER BY 1, 2`, keys)
+	var id, name string
+	found := map[string][]string{}
+	_, err := pgx.ForEachRow(rows, []any{&id, &name}, func() error {
+		found[id] = append(found[id], name)
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("find the pasted lists of a public link: %w", err)
+	}
+	return found, nil
 }
 
 // connectionShown adds a connection unless it is there.
@@ -697,13 +744,13 @@ func connectionShown(found *[]*shownConnection, on named) *shownConnection {
 			return c
 		}
 	}
-	added := &shownConnection{Connection: on, Tables: []shownTable{}, Cards: []shownCard{}, Lists: []shownList{}}
+	added := &shownConnection{Connection: on, Tables: []shownTable{}, Cards: []shownCard{}, Lists: []shownList{}, Pasted: []pastedList{}}
 	*found = append(*found, added)
 	return added
 }
 
 // fill finds the tables of the cards of a connection.
-func (s *Service) fill(r *http.Request, c *shownConnection, sources map[string]questions.Source) error {
+func (s *Service) fill(r *http.Request, c *shownConnection, sources map[string]shownSource) error {
 	return s.recheck.Read(r, s.db, access.Need{ConnectionID: c.Connection.ID, Level: access.View}, func(r *http.Request, level access.Level) error {
 		var all []*shownReads
 		for i := range c.Cards {
@@ -714,14 +761,28 @@ func (s *Service) fill(r *http.Request, c *shownConnection, sources map[string]q
 		}
 		own := map[string]questions.Source{}
 		for _, shown := range all {
-			own[shown.source] = sources[shown.source]
+			own[shown.source] = sources[shown.source].Source
 		}
 		reads, err := questions.ReadsOf(r, s.tables, c.Connection.ID, own, dialogAge)
 		if err != nil {
 			return err
 		}
-		index := map[catalog.TableName]int{}
+		index, pasted := map[catalog.TableName]int{}, map[string]int{}
 		for _, shown := range all {
+			shown.Pasted = []int{}
+			for _, name := range sources[shown.source].pasted {
+				at, known := pasted[name]
+				if !known {
+					at = len(c.Pasted)
+					pasted[name] = at
+					list := pastedList{}
+					if level.Allows(access.Explore) { // As in the lists themselves.
+						list.Name = name
+					}
+					c.Pasted = append(c.Pasted, list)
+				}
+				shown.Pasted = append(shown.Pasted, at)
+			}
 			read := reads[shown.source]
 			shown.Tables, shown.Doubt = []int{}, read.Doubt
 			if level.Allows(access.SQL) {
@@ -748,10 +809,10 @@ func (s *Service) fill(r *http.Request, c *shownConnection, sources map[string]q
 }
 
 // answerShown answers with what find returns, after it added the tables.
-func (s *Service) answerShown(w http.ResponseWriter, r *http.Request, find func(ctx context.Context, tx pgx.Tx) ([]*shownConnection, map[string]questions.Source, error)) {
+func (s *Service) answerShown(w http.ResponseWriter, r *http.Request, find func(ctx context.Context, tx pgx.Tx) ([]*shownConnection, map[string]shownSource, error)) {
 	var (
 		found   []*shownConnection
-		sources map[string]questions.Source
+		sources map[string]shownSource
 	)
 	err := store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) (err error) {
 		found, sources, err = find(r.Context(), tx)
@@ -779,7 +840,7 @@ func (s *Service) answerShown(w http.ResponseWriter, r *http.Request, find func(
 
 // tablesOfDashboard says which tables a link of the user to the dashboard, or to one of its cards, makes public.
 func (s *Service) tablesOfDashboard(w http.ResponseWriter, r *http.Request) {
-	s.answerShown(w, r, func(ctx context.Context, tx pgx.Tx) ([]*shownConnection, map[string]questions.Source, error) {
+	s.answerShown(w, r, func(ctx context.Context, tx pgx.Tx) ([]*shownConnection, map[string]shownSource, error) {
 		id, err := access.PathID(r, "id")
 		if err != nil {
 			return nil, nil, err
@@ -794,7 +855,7 @@ func (s *Service) tablesOfDashboard(w http.ResponseWriter, r *http.Request) {
 
 // tablesOfLink does so for a link that is there, for whoever sees it in a list.
 func (s *Service) tablesOfLink(w http.ResponseWriter, r *http.Request) {
-	s.answerShown(w, r, func(ctx context.Context, tx pgx.Tx) ([]*shownConnection, map[string]questions.Source, error) {
+	s.answerShown(w, r, func(ctx context.Context, tx pgx.Tx) ([]*shownConnection, map[string]shownSource, error) {
 		id, err := access.PathID(r, "id")
 		if err != nil {
 			return nil, nil, err
