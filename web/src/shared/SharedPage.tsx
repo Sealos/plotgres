@@ -201,6 +201,7 @@ function Cards({ door, title, embedded, dashboard, values, onChange, onOutdated 
           key={card.key}
           className={viewStyles.place}
           data-kind={card.kind}
+          data-card={card.key}
           style={{ "--x": card.x + 1, "--y": card.y + 1, "--width": card.width, "--height": card.height } as CSSProperties}
         >
           <Clickable card={card} state={states.get(card.key)} filters={filters} values={known} onApply={apply}>

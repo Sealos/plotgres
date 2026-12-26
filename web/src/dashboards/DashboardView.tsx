@@ -45,6 +45,7 @@ export function DashboardView({ cards, runs, filters, values, ask, onRunNow, sho
           key={card.id}
           className={styles.place}
           data-kind={card.kind}
+          data-card={card.id}
           style={{ "--x": card.x + 1, "--y": card.y + 1, "--width": card.width, "--height": card.height } as CSSProperties}
         >
           <ShownContext value={shown?.(card.id)}>

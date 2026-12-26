@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MapBackgroundContext, type Tiles } from "../charts/mapBackground";
 import { tableVisualization } from "../questions/visualization";
 import { columnsLine, ndjson } from "../test/api";
+import { placeCards } from "../test/places";
 import { serve } from "../test/server";
 import { readAddress, writeAddress } from "./address";
 import type { SharedCard, SharedDashboard } from "./api";
@@ -242,6 +243,27 @@ it("runs only the open tab, and keeps it in the address", async () => {
   expect(sent(run)).toHaveLength(1);
   fireEvent.click(screen.getByRole("tab", { name: "Orders" }));
   await waitFor(() => { expect(sent(run)).toEqual([{ version: 4, filters: { city: "Oslo" } }, { version: 4, filters: { city: "Rome" } }]); });
+});
+
+it("runs the cards on the screen first, also when the filters change", async () => {
+  const keys = ["a", "b", "c", "d", "e"];
+  const scrollTo = placeCards(keys);
+  const asked: string[] = [];
+  open({
+    "GET /api/public/dashboard": () => Response.json({ ...dashboard, cards: keys.map((key, y) => ({ ...card, key, title: key, y })) } satisfies SharedDashboard),
+    ...Object.fromEntries(keys.map((key) => [`POST /api/public/cards/${key}/run`, () => {
+      asked.push(key);
+      return rows(key.toUpperCase());
+    }])),
+  });
+  expect(await screen.findByText("E")).toBeDefined();
+  expect(asked).toEqual(keys);
+  scrollTo("d");
+  fireEvent.change(screen.getByLabelText(/^City/), { target: { value: "Rome" } });
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  await waitFor(() => { expect(asked).toHaveLength(10); });
+  expect(asked.slice(5)).toEqual(["d", "c", "e", "b", "a"]);
+  vi.restoreAllMocks();
 });
 
 it("writes and reads addresses", () => {
