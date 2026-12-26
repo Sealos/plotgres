@@ -56,6 +56,9 @@ describe("filters", () => {
     expect(describeUnfiltered(fields, { city: "Rome", since: "2026-01-31" }, cards)).toEqual(new Map([["Places", "Not filtered by City, since"]]));
     // A default is a value too.
     expect(describeUnfiltered(fields.map((field) => (field.name === "city" ? { ...field, defaultValue: "Rome" } : field)), {}, cards)).toEqual(new Map([["Places", "Not filtered by City"]]));
+    // Two with the same label are told apart.
+    const alike = [filter("city", { label: "City" }), filter("town", { label: "City" })].map(({ name, label }) => ({ name, label, type: "text" as const, defaultValue: null, required: false }));
+    expect(describeUnfiltered(alike, { town: "Rome" }, cards).get("Places")).toBe("Not filtered by City (town)");
     // Also on a tab where it acts on no card: paper and the full screen have its value at the top.
     expect(describeUnfiltered(fields, { city: "Rome" }, filteredCards(filters, [places]))).toEqual(new Map([["Places", "Not filtered by City"]]));
   });
@@ -219,6 +222,19 @@ describe("the filters of an open dashboard", () => {
     expect(region("Orders").queryByText(/^Not filtered/)).toBeNull();
     press("Reset");
     await waitFor(() => { expect(screen.queryByText("Not filtered by City", { selector: "section p" })).toBeNull(); });
+  });
+
+  it("are named on a card whose question lost their parameter since the dashboard was loaded", async () => {
+    const newer = testQuestion({ id: "q-Places", version: 4, parameters: [] });
+    const fed = { ...places, mappings: [{ parameter: "city", filter: "city" }] };
+    const { dashboard } = start("/dashboards/d1?city=Rome", {
+      "GET /api/dashboards/d1": () => Response.json({ ...dashboard, cards: [orders, fed] }),
+      [placesRun]: () => ndjson([sourceLine(4), columnsLine(["n", "text"]), ["1"], lastLine]),
+      "GET /api/questions/q-Places": () => Response.json(newer),
+    });
+    expect(await within(await screen.findByRole("region", { name: "Places" })).findByText("Not filtered by City")).toBeDefined();
+    // Below both filters: since never acted on it.
+    expect(screen.getAllByText("All cards except Places")).toHaveLength(2);
   });
 
   it("lead to the questions while none of them asks for a value", async () => {

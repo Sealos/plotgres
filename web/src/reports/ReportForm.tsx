@@ -110,7 +110,7 @@ export function ReportForm({ dashboard, report, settings, channels, values: onSc
           <fieldset className={styles.choices}>
             <legend>Filters</legend>
             {filters.map((filter) => (
-              <ValueField empty={noFilter} key={`${filter.name} ${filter.type}`} name={fieldOf(filter.name)} label={labelOf(filter)} type={filter.type} multiple={filter.multiple} source={sourceFor(filter, filters, values, loadList)} value={valueOf(filter.name)}
+              <ValueField empty={noFilter} mayBeEmpty={!filter.required || filter.defaultValue !== null} key={`${filter.name} ${filter.type}`} name={fieldOf(filter.name)} label={labelOf(filter)} type={filter.type} multiple={filter.multiple} source={sourceFor(filter, filters, values, loadList)} value={valueOf(filter.name)}
                 fallback={filter.defaultValue} optional={!filter.required && filter.defaultValue === null} onChange={(value) => { setValues({ ...values, [filter.name]: value }); }} />
             ))}
           </fieldset>

@@ -56,6 +56,7 @@ export function DashboardView({ cards, runs, filters, values, unfiltered, ask, o
                 card={card}
                 run={runs.get(card.id)}
                 showsAge={isMixed}
+                height={card.height}
                 ask={ask}
                 unfiltered={unfiltered?.get(card.id)}
                 actions={card.question?.scheduled === true ? (

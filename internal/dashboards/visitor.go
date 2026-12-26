@@ -71,6 +71,9 @@ type visitorCard struct {
 	Visualization *questions.Visualization `json:"visualization,omitempty"`
 	// Filters are the names of those that act on it.
 	Filters []string `json:"filters"`
+	// OutdatedFilters are those of Filters that fit no parameter any more, because the question changed. The card still gets
+	// their values, and refuses them rather than show rows that are not filtered.
+	OutdatedFilters []string `json:"outdated_filters,omitempty"`
 	// Events are those that whoever made the link chose, if the card can show them.
 	Events []events.Shown `json:"events,omitempty"`
 	// Click is there if it sets filters that the visitor can change too.
@@ -294,6 +297,9 @@ func forVisitor(link server.Link, c cardBody, filters []visitorFilter) visitorCa
 	for _, f := range filters {
 		if slices.ContainsFunc(c.Mappings, func(m mapping) bool { return m.Filter == f.Name }) {
 			v.Filters = append(v.Filters, f.Name)
+			if acts, _ := actsOn(filter{Name: f.Name, Type: f.Type, Multiple: f.Multiple}, []cardBody{c}); !acts {
+				v.OutdatedFilters = append(v.OutdatedFilters, f.Name)
+			}
 		}
 	}
 	v.Click = clickForVisitor(c, filters)

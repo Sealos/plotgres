@@ -133,7 +133,8 @@ export function FilterBar({ filters, values, expensive, hints = {}, reach = {}, 
                   variant="quiet"
                   aria-disabled={!canReset}
                   onFocus={() => { setOnReset(true); }}
-                  onBlur={() => { setOnReset(false); }}
+                  // Not if only the window lost the focus: this is still the active element then.
+                  onBlur={({ currentTarget }) => { setOnReset(document.activeElement === currentTarget); }}
                   // Leaving a field would apply it first.
                   onMouseDown={(event) => { event.preventDefault(); }}
                   onClick={reset}

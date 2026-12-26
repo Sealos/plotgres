@@ -522,6 +522,46 @@ func TestVisitorsSetOnlyTheFiltersOfTheirCard(t *testing.T) {
 	changed.want(http.StatusOK)
 }
 
+// The page says on each card which filters do not act on it, so a card has to say if one does not fit any more.
+func TestVisitorsLearnWhichFiltersDoNotFit(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, publicLinksOn)
+	id := a.connection()
+	kept := a.question(id, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text")})
+	changed := a.question(id, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text")})
+	dashboard := a.admin.send("POST", "/api/dashboards", object{"name": "D", "filters": []object{filter("city", "text")}, "cards": []object{
+		with(cardFor(kept), "mappings", feeds("city", "city")), with(cardFor(changed), "mappings", feeds("city", "city"), "y", 4),
+	}}).want(http.StatusCreated).decode()
+	link, _ := a.admin.share(dashboard["id"].(string), object{})
+	outdated := func() (found []any) {
+		_, cards := link.cards()
+		for _, c := range cards {
+			if fmt.Sprint(c["filters"]) != "[city]" {
+				t.Errorf("a card has the filters %v", c["filters"])
+			}
+			found = append(found, c["outdated_filters"])
+		}
+		return found
+	}
+	if got := fmt.Sprint(outdated()); got != "[<nil> <nil>]" {
+		t.Errorf("before the change: %s", got)
+	}
+	for i, change := range [][]any{
+		{"sql", "SELECT 'all'", "parameters", []object{}},
+		{"sql", "SELECT coalesce({{city}}::text, 'all')", "parameters", []object{parameter("city", "integer")}},
+	} {
+		a.admin.send("PUT", "/api/questions/"+changed, questionOn(id, "", append(change, "version", i+1)...)).want(http.StatusOK)
+		if got := fmt.Sprint(outdated()); got != "[<nil> [city]]" {
+			t.Errorf("after change %d: %s", i+1, got)
+		}
+		// It gets the value all the same, and shows no rows that are not filtered.
+		shown, cards := link.cards()
+		if got := link.run(shown, cards[1], object{"city": "7"}); strings.Contains(got.body, `["all"]`) {
+			t.Errorf("after change %d, it shows %s", i+1, got.body)
+		}
+	}
+}
+
 func TestConnectionsClosedToVisitors(t *testing.T) {
 	t.Parallel()
 	s := newShop(t)

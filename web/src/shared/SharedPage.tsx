@@ -15,7 +15,7 @@ import viewStyles from "../dashboards/DashboardView.module.css";
 import { withClicked } from "../dashboards/clicks";
 import { DashboardTabs } from "../dashboards/DashboardTabs";
 import { FilterBar } from "../dashboards/FilterBar";
-import { gap, gridColumns, rowHeight } from "../dashboards/grid";
+import { gap, gridColumns, lowest, rowHeight } from "../dashboards/grid";
 import { describeUnfiltered, noFilter, reachOf } from "../dashboards/reach";
 import { tabFor, tabParameter } from "../dashboards/tabs";
 import { useRepeat } from "../app/useRepeat";
@@ -29,7 +29,7 @@ import type { LoadList } from "../sql/choices";
 import { labelOf, type ParameterDeclaration, type ParameterInput } from "../sql/parameters";
 import { readList, toSeveral, writeList } from "../sql/several";
 import { describeValue } from "../sql/values";
-import { Button, EmptyState, ErrorBoundary, ErrorState, LoadingState } from "../ui";
+import { Button, cx, EmptyState, ErrorBoundary, ErrorState, LoadingState } from "../ui";
 import { readAddress, type SharedAddress, writeAddress } from "./address";
 import type { Door } from "./door";
 import { isExpired, isGone, listShared, loadShared, loadSharedTiles, type SharedCard, type SharedDashboard, type SharedFilter } from "./api";
@@ -172,7 +172,7 @@ function Cards({ door, title, embedded, dashboard, values, onChange, onOutdated 
   const chosen = values[tabParameter];
   const tab = tabFor(tabs, chosen?.[0])?.key;
   const onTab = useMemo(() => (tab === undefined ? dashboard.cards : dashboard.cards.filter((card) => card.tab === tab)), [dashboard, tab]);
-  const filtered = useMemo(() => onTab.filter(({ kind }) => kind === "question").map(({ key, title: name, filters: names }) => ({ key, name, filters: names })), [onTab]);
+  const filtered = useMemo(() => onTab.filter(({ kind }) => kind === "question").map(({ key, title: name, filters: names, outdated_filters: outdated = [] }) => ({ key, name, filters: names.filter((each) => !outdated.includes(each)) })), [onTab]);
   const unfiltered = useMemo(() => describeUnfiltered([...filters, ...fixed], known, filtered), [filters, fixed, known, filtered]);
   const apply = (next: ParameterInput) => {
     onChange(Object.fromEntries([...(chosen === undefined ? [] : [[tabParameter, chosen] as const]), ...Object.entries(next).map(([name, value]) =>
@@ -309,15 +309,17 @@ function Clickable({ card: { click }, state, filters, values, onApply, children 
   );
 }
 
-function Card({ card: { kind, title, body = "", format, visualization, events }, state, unfiltered }: { card: SharedCard; state: CardState | undefined; unfiltered: string | undefined }) {
+function Card({ card: { kind, title, height, body = "", format, visualization, events }, state, unfiltered }: { card: SharedCard; state: CardState | undefined; unfiltered: string | undefined }) {
   const spec = useMemo(() => (visualization === undefined ? undefined : toChartSpec(visualization)), [visualization]);
   const chartEvents = useMemo(() => (events === undefined ? undefined : { events, ask: () => undefined }), [events]);
   const answer = state?.answer;
+  const isLow = height <= lowest;
   return (
-    <section className={cardStyles.card} data-kind={kind} aria-label={title === "" ? "Text" : title} aria-busy={state?.loading === true}>
+    <section className={cardStyles.card} data-kind={kind} data-low={isLow || undefined} aria-label={title === "" ? "Text" : title} aria-busy={state?.loading === true}>
       {title !== "" && (
         <header className={cardStyles.header}>
           <h2 title={title}>{title}</h2>
+          {isLow && unfiltered !== undefined && <span title={unfiltered} className={cx(cardStyles.age, cardStyles.beside)}>{unfiltered}</span>}
           {answer?.storedAt !== undefined && <span className={cardStyles.age}>{describeAge(answer.storedAt)}</span>}
         </header>
       )}
@@ -330,7 +332,7 @@ function Card({ card: { kind, title, body = "", format, visualization, events },
           </ErrorBoundary>
         )}
       </div>
-      {unfiltered !== undefined && <p title={unfiltered} className={cardStyles.unfiltered}>{unfiltered}</p>}
+      {!isLow && unfiltered !== undefined && <p title={unfiltered} className={cardStyles.unfiltered}>{unfiltered}</p>}
     </section>
   );
 }

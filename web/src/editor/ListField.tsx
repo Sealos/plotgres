@@ -68,7 +68,7 @@ export function ListField({ name, label, type, value, multiple, source, fallback
     popover.current?.togglePopover(false);
   };
   return (
-    <Field name={name} label={label} optional={optional} error={error} hint={hint ?? (unchecked.length === 0 ? undefined : `It could not be checked whether the list has ${unchecked.slice(0, 3).join(", ")}${unchecked.length > 3 ? " and others" : ""}.`)}>
+    <Field name={name} label={label} optional={optional} error={error} hint={unchecked.length === 0 ? hint : <>{`It could not be checked whether the list has ${unchecked.slice(0, 3).join(", ")}${unchecked.length > 3 ? " and others" : ""}. `}{hint}</>}>
       {({ className, "aria-invalid": isInvalid, ...control }) => (
         <>
           <button

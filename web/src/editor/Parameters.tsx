@@ -69,6 +69,8 @@ interface ValueFieldProps {
   hint?: ReactNode;
   /** What stands there without a value. */
   empty?: string | undefined;
+  /** Whether that is a choice of its own. Otherwise it asks for a value. */
+  mayBeEmpty?: boolean;
   multiple?: boolean | undefined;
   /** The list to choose from. */
   source?: ChoiceSource | undefined;
@@ -76,7 +78,8 @@ interface ValueFieldProps {
 }
 
 /** One value in the form that suits its type. */
-export function ValueField({ name, label, type, value, fallback = null, optional = false, error, hint, empty = "No value", multiple = false, source, onChange }: ValueFieldProps) {
+export function ValueField({ name, label, type, value, fallback = null, optional = false, error, hint, empty: usual = "No value", mayBeEmpty = true, multiple = false, source, onChange }: ValueFieldProps) {
+  const empty = mayBeEmpty ? usual : "Choose a value";
   if (multiple || source !== undefined) {
     return <ListField {...{ name, label, type, value, multiple, source, fallback, optional, error, hint, empty, onChange }} />;
   }
@@ -113,6 +116,9 @@ export function ValueField({ name, label, type, value, fallback = null, optional
   );
 }
 
+/** What just happened to a value, before what always stands there. */
+const both = (note: string | undefined, hint: ReactNode): ReactNode => (note === undefined || hint === undefined ? note ?? hint : <>{note} {hint}</>);
+
 /** One field for the value of each parameter, in a line. Enter submits. */
 export function ParameterInputs({ parameters, values, onChange, onCount, round, problems, hints = {}, empty, loadList, onSubmit, label = "Parameters", actions }: ParameterInputsProps) {
   const { notes, counting, change, leave, submit } = useDependents({ parameters, values, onChange, onCount, onSubmit, loadList, round });
@@ -147,8 +153,9 @@ export function ParameterInputs({ parameters, values, onChange, onCount, round, 
             fallback={defaultValue}
             optional={!required && defaultValue === null}
             error={problems !== undefined && Object.hasOwn(problems, name) ? problems[name] : undefined}
-            hint={(Object.hasOwn(notes, name) ? notes[name] : undefined) ?? (Object.hasOwn(hints, name) ? hints[name] : undefined)}
+            hint={both(Object.hasOwn(notes, name) ? notes[name] : undefined, Object.hasOwn(hints, name) ? hints[name] : undefined)}
             empty={empty}
+            mayBeEmpty={empty === undefined || !required || defaultValue !== null}
             onChange={(value) => { change(parameter, value); }}
           />
         );

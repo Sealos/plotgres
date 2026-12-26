@@ -37,6 +37,8 @@ export interface SharedCard extends Place {
   events?: readonly ChartEvent[];
   /** The names of the filters that act on it. */
   filters: readonly string[];
+  /** Those of them that do not fit its question any more. It gets their values all the same, and refuses them. */
+  outdated_filters?: readonly string[];
   /** The filters that a click sets, all of which the visitor can change too. */
   click?: { values: readonly { column: string; filter: string; period?: ClickValue["period"] }[] };
 }

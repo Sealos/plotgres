@@ -35,6 +35,7 @@ import { Badge, Button, cx, EmptyState, IconButton, LoadingState, Menu, MenuItem
 import { usePageTitle } from "../ui/usePageTitle";
 import type { DashboardEditorProps } from "./DashboardEditor";
 import styles from "./DashboardPage.module.css";
+import { withAnswer } from "./CardFrame";
 import { withClicked } from "./clicks";
 import { DashboardTabs } from "./DashboardTabs";
 import { DashboardView } from "./DashboardView";
@@ -188,7 +189,8 @@ function OpenDashboard({
   const tabs = useMemo(() => toEditedTabs(dashboard.tabs), [dashboard]);
   const tab = tabFor(tabs, address.get(tabParameter))?.key;
   const onTab = useMemo(() => cardsOn(dashboard.cards, tab), [dashboard, tab]);
-  const filtered = useMemo(() => filteredCards(dashboard.filters, onTab), [dashboard, onTab]);
+  /** With the questions of their answers, which can be newer. */
+  const filtered = useMemo(() => filteredCards(dashboard.filters, onTab.map((card) => withAnswer(card, runs.get(card.id)))), [dashboard, onTab, runs]);
   const unfiltered = useMemo(() => describeUnfiltered(fields, values, filtered), [fields, values, filtered]);
   /** The saved cards that the editor shows, whose tab can be another one by now. */
   const [edited, setEdited] = useState<ReadonlySet<string>>();
@@ -430,7 +432,8 @@ function OpenDashboard({
               {!isLooking && <FilingItems item={{ kind: "dashboard", id: dashboard.id, name: dashboard.name, owner: dashboard.owner, folder_id: dashboard.folder_id }} canChange={canEdit} onAct={act} />}
               {dashboard.cards.length > 0 && <MenuItem onSelect={showFullScreen}>Full screen</MenuItem>}
               {printing.print !== undefined && <MenuItem onSelect={printing.print}>Print or save as PDF</MenuItem>}
-              {!isLooking && !roomy && <MenuItem onSelect={() => { setIsSharing(true); }}>Share</MenuItem>}
+              {/* A phone always has room for its button. */}
+              {!isLooking && wide && !roomy && <MenuItem onSelect={() => { setIsSharing(true); }}>Share</MenuItem>}
               {!isLooking && <MenuItem onSelect={() => { setReporting(true); }}>Reports</MenuItem>}
               {canEdit && <MenuItem onSelect={() => { setComparing(true); }}>Versions</MenuItem>}
               {canEdit && <MenuItem danger onSelect={() => { setDeleting(true); }}>Delete</MenuItem>}

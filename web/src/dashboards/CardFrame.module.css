@@ -161,12 +161,35 @@
 .unfiltered {
   flex: none;
   max-width: none;
-  padding: 0 var(--card-x) var(--space-2);
-  overflow: hidden;
+  margin: 0 var(--card-x) var(--space-2);
   color: var(--color-text-muted);
   font-size: var(--text-label);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+
+/* On two lines beside the title, where a low card has no room below its rows. The title is on one. */
+.beside {
+  display: -webkit-box;
+  align-self: center;
+  max-width: 60%;
+  font-size: var(--text-small);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* The name of the filter matters more there than the end of the title. */
+@container (width < 9rem) {
+  .beside {
+    max-width: 75%;
+    -webkit-line-clamp: 3;
+  }
+}
+
+.card[data-low] .header h2 {
+  -webkit-line-clamp: 1;
 }
 
 .note,

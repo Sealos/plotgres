@@ -34,8 +34,11 @@ export function reachOf(names: readonly string[], cards: readonly FilteredCard[]
 export function describeUnfiltered(fields: readonly ParameterDeclaration[], values: ParameterInput, cards: readonly FilteredCard[]): ReadonlyMap<string, string> {
   const hasValue = ({ name, defaultValue }: ParameterDeclaration) => defaultValue !== null || (Object.hasOwn(values, name) && values[name] !== "");
   const active = fields.filter(hasValue);
+  // Two can have the same label. Then the name in the address says which one is meant.
+  const titleOf = (field: ParameterDeclaration) =>
+    (fields.some((other) => other.name !== field.name && labelOf(other) === labelOf(field)) ? `${labelOf(field)} (${field.name})` : labelOf(field));
   return new Map(cards.flatMap(({ key, filters }) => {
-    const missing = active.filter(({ name }) => !filters.includes(name)).map(labelOf);
+    const missing = active.filter(({ name }) => !filters.includes(name)).map(titleOf);
     return missing.length === 0 ? [] : [[key, `Not filtered by ${missing.join(", ")}`] as const];
   }));
 }
