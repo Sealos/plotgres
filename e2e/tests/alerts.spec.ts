@@ -34,7 +34,7 @@ test.describe("as a viewer", () => {
     await page.getByRole("button", { name: "New alert" }).click();
     const dialog = page.getByRole("dialog", { name: "Alerts" });
     await dialog.getByLabel("Upper limit").fill("10");
-    await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue(`${question.name}: orders is above 10`);
+    await expect(dialog.getByRole("button", { name: `Use this name: ${question.name}: orders is above 10` })).toBeVisible();
     // A viewer learns no address but the own one.
     await expect(dialog.getByRole("button", { name: "Add me" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Add a person" })).toBeHidden();

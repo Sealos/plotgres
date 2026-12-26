@@ -55,8 +55,7 @@ export function AlertForm({ questionId, questionName, alert, settings, channels,
   const { api, user } = useSession();
   const toast = useToast();
   const requests = useLatest();
-  /** Until somebody writes one, a new alert has the suggested name. */
-  const [writtenName, setName] = useState(alert?.name);
+  const [name, setName] = useState(alert?.name ?? "");
   const [kind, setKind] = useState<ConditionKind>(alert?.condition.kind ?? "above");
   /** Those of the last try, or of the result on the page. */
   const [fields, setFields] = useState<readonly ResultColumn[]>(result?.columns ?? []);
@@ -82,7 +81,7 @@ export function AlertForm({ questionId, questionName, alert, settings, channels,
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
 
-  const entered = JSON.stringify([writtenName, kind, chosenColumn, row, isFirstMeant, lower, upper, repeat, pause, include, recipients.addresses, recipients.chosen, timing.times]);
+  const entered = JSON.stringify([name, kind, chosenColumn, row, isFirstMeant, lower, upper, repeat, pause, include, recipients.addresses, recipients.chosen, timing.times]);
   const [initial] = useState(entered);
   const changed = entered !== initial;
   useEffect(() => {
@@ -116,7 +115,6 @@ export function AlertForm({ questionId, questionName, alert, settings, channels,
   const isWhole = Object.keys(conditionProblems()).length === 0;
   const suggestedName = [questionName ?? "", isWhole ? describeCondition(withoutRow, titles) : ""]
     .filter((part) => part !== "").join(": ").slice(0, longestName);
-  const name = writtenName ?? suggestedName;
   const refusals = { ...timingRefusals, invalid_name: "name", invalid_column: "column", invalid_latest_by: "row", invalid_bound: hasUpper ? "upper" : "lower", ...recipients.refusals };
 
   async function save() {
@@ -163,11 +161,8 @@ export function AlertForm({ questionId, questionName, alert, settings, channels,
       </p>
       <FormFields saving={pending}>
         <TextField name="name" label="Name" data-autofocus maxLength={longestName} value={name} onChange={(event) => { setName(event.target.value); }}
-          // Typing replaces a suggestion as a whole.
-          onFocus={(event) => { if (writtenName === undefined) { event.target.select(); } }}
-          hint={writtenName === undefined && suggestedName !== ""
-            ? "Suggested from the question and the condition. Every message has it, so change it if a recipient may not know them."
-            : "Every message has it, so write nothing secret."} />
+          hint="Every message has it, so write nothing secret." />
+        {/* Only on request, because the recipients then know what the question is called. */}
         {name === "" && suggestedName !== "" && (
           <div className={styles.try}>
             <Button aria-label={`Use this name: ${suggestedName}`} onClick={() => { setName(suggestedName); }}>Use this name</Button>
