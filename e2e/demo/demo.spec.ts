@@ -947,7 +947,7 @@ for (const input of ["mouse", "finger", "keyboard"] as const) {
       };
       await page.goto(demo);
       const steps = page.getByRole("main").getByRole("listitem");
-      await expect(steps.filter({ hasText: "In Revenue by month, click last month, then What changed? Italy grew the most." })).toBeVisible();
+      await expect(steps.filter({ hasText: "In Revenue by month, click last month, then What changed? Of all countries, Italy grew the most." })).toBeVisible();
       const drawing = chart(page, "Revenue by month");
       await expect(drawing).toBeVisible();
       if (input === "mouse") {
@@ -1030,4 +1030,36 @@ test("the note fits on a small phone, and starting again asks first", async ({ p
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog", { name: "Start again?" })).toBeHidden();
   await expect(title(page, "Coffee and tea")).toBeVisible();
+});
+
+test("the shop keeps the months of its connection when somebody comes back from another time zone", async ({ page }) => {
+  await page.addInitScript(() => {
+    const own = Intl.DateTimeFormat;
+    const zone = new URLSearchParams(window.location.search).get("zone");
+    if (zone !== null) {
+      // Only a format without a zone of its own asks for that of the browser.
+      Intl.DateTimeFormat = new Proxy(own, {
+        apply: (_, __, [locales, options]: [string?, Intl.DateTimeFormatOptions?]) => own(locales, { timeZone: zone, ...options }),
+      });
+    }
+  });
+  // The shop gets it from the page with the message that starts everything, and shop.test.ts checks what it does with it.
+  await page.addInitScript(() => {
+    const post = Reflect.get(Worker.prototype, "postMessage") as (this: Worker, ...message: unknown[]) => void;
+    Worker.prototype.postMessage = function (this: Worker, ...message: unknown[]) {
+      const [data] = message as [{ type?: string; timeZone?: string }];
+      if (data.type === "start") {
+        document.documentElement.dataset.sentZone = data.timeZone;
+      }
+      post.apply(this, message);
+    };
+  });
+  for (const zone of ["Pacific/Kiritimati", "Pacific/Pago_Pago"]) {
+    await page.goto(`${demo}?zone=${zone}`);
+    await expect(title(page, "Coffee and tea")).toBeVisible();
+    const { Shop: shop = "" } = await idsOf(page, "connections");
+    const { rows } = await run(page, `/api/connections/${shop}/run`, { sql: "select current_setting('TimeZone')", parameters: [], values: {} });
+    expect(rows).toEqual([["Pacific/Kiritimati"]]);
+    expect(await page.evaluate(() => document.documentElement.dataset.sentZone)).toBe("Pacific/Kiritimati");
+  }
 });

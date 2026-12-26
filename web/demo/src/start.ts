@@ -129,6 +129,15 @@ function showLoading({ loaded, total }: { loaded: number; total: number }) {
   text.textContent = `Loading ${megabytes(loaded)} of ${megabytes(total)} MB`;
 }
 
+/** That of the first visit, because the connection to the shop keeps it, and the shop has to have the same months. */
+function keptTimeZone(): string {
+  const storage = storageOf("localStorage");
+  const name = "plotgres.demo.zone";
+  const zone = storage?.getItem(name) ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  storage?.setItem(name, zone);
+  return zone;
+}
+
 /** Runs the demo until this tab has to give it up. */
 async function run() {
   let givenUp = false;
@@ -190,7 +199,7 @@ async function run() {
   redirectFetch(server);
   // Loads the web app meanwhile.
   import("../../src/routes").catch(() => undefined);
-  const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+  const timeZone = keptTimeZone();
   server.postMessage({ type: "start", persistent, timeZone } satisfies ToServer);
 }
 

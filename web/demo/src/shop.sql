@@ -4,6 +4,17 @@
 -- What can be found in it: since the beginning of last month, Italy orders more than twice as much as before. So Italy
 -- grew the most last month, in any season. The first dashboard asks for it, and shop.test.ts checks it for many days.
 SET timezone = 'UTC';
+-- When last month began in the time zone of the connection, see shop.ts. It can be another month than in UTC.
+SELECT set_config('shop.last_month', (date_trunc('month', now()) - interval '1 month')::text, false);
+DO $$
+BEGIN
+  PERFORM set_config('timezone', coalesce(current_setting('shop.time_zone', true), 'UTC'), false);
+  PERFORM set_config('shop.last_month', (date_trunc('month', now()) - interval '1 month')::text, false);
+EXCEPTION WHEN invalid_parameter_value THEN
+  NULL; -- PostgreSQL does not know it, so the connection has UTC too.
+END
+$$;
+SET timezone = 'UTC';
 SELECT setseed(0.42); -- The same shop for everyone, apart from its dates.
 
 CREATE TABLE products (
@@ -46,8 +57,7 @@ INSERT INTO products VALUES
 -- 540 days of orders: more over time, before the holidays and at weekends.
 CREATE TEMP TABLE placed AS
 WITH growth AS MATERIALIZED (
-  -- When last month began for the visitor, whose clock can be in another month than UTC. See server.worker.ts.
-  SELECT coalesce(nullif(current_setting('shop.last_month', true), '')::timestamptz, date_trunc('month', now()) - interval '1 month') AS begins
+  SELECT current_setting('shop.last_month')::timestamptz AS begins
 ), days AS MATERIALIZED (
   SELECT day, 6 + 14 * (540 - ago) / 540.0
     * CASE WHEN extract(isodow FROM day) >= 6 THEN 1.35 ELSE 1 END

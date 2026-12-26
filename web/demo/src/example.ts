@@ -447,7 +447,7 @@ interface Dashboard { name: string; description: string; tabs?: readonly string[
 
 /** What the first dashboard is about. Each step works with a mouse, a finger and the keyboard, and e2e/demo follows them. */
 const walkthrough = ({ visits }: Others) => `### Why did revenue change, and where?
-1. In **Revenue by month**, click last month, then **What changed?** Italy grew the most.
+1. In **Revenue by month**, click last month, then **What changed?** Of all countries, Italy grew the most.
 2. In **Revenue by country**, click Italy. The other cards follow.
 3. Open [My visits](/dashboards/${visits}) and see it as another person.
 
