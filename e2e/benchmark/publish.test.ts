@@ -45,6 +45,10 @@ void test("an error of another product is only text", () => {
   const text = readFileSync(join(to, "README.md"), "utf8");
   assert.match(text, /metabase: 500 html img src/);
   assert.doesNotMatch(text, /<img|<html/);
+  const [folder = ""] = readdirSync(join(to, "runs"));
+  const kept = readFileSync(join(to, "runs", folder, "products-small.json"), "utf8");
+  assert.match(kept, /metabase: 500 html img src/);
+  assert.doesNotMatch(kept, /[<>]/);
 });
 
 const refused: [string, RegExp, Results[]][] = [
@@ -53,6 +57,7 @@ const refused: [string, RegExp, Results[]][] = [
   ["a run without one of the products' parts", /incomplete/, [results("versions", "team"), results("versions", "small"), results("products", "team")]],
   ["a trial", /trial/, [results("versions", "team"), results("versions", "small", { isTrial: true })]],
   ["a run with a problem", /problems/, [results("versions", "team"), results("versions", "small", { products: results("versions", "small").products.map((product) => ({ ...product, rounds: [] })) })]],
+  ["a field that nobody knows, with such a text", /unusual characters/, [results("versions", "team"), results("versions", "small", { more: { "<b>": 1 } } as Partial<Results>)]],
   ["text that could be more than text", /unusual characters/, [results("versions", "team"), results("versions", "small", { host: "<script>" })]],
 ];
 for (const [what, reason, parts] of refused) {

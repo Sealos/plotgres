@@ -4,11 +4,11 @@
 // usage: node e2e/benchmark/publish.ts NEW ALL
 //
 // NEW is a folder with the results of each part of the run, and ALL is the folder benchmark, with the results of all runs.
-import { cpSync, existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { median, metrics, names, type Name } from "./metrics.ts";
-import { report, versionOf, type Results } from "./report.ts";
+import { plain, report, versionOf, type Results } from "./report.ts";
 
 const parts = ["versions-team", "versions-small", "products-team", "products-small"] as const;
 type Part = (typeof parts)[number];
@@ -20,6 +20,13 @@ const history: Partial<Record<Name, string>> = {
   disk: "Image, on the disk", start: "Start", idleResident: "Idle, in use by processes", workMemory: "Team, highest", throughputMemory: "Without pauses, highest", card: "Team, a card", throughput: "Without pauses",
 };
 
+/** What is kept of a run. A problem can have the answer of another product in it. */
+const cleaned = (results: Results): Results => ({ ...results, products: results.products.map((product) => ({ ...product, problems: product.problems.map(plain) })) });
+
+/** Every text in it, also the names of the fields. */
+const textsIn = (value: unknown): string[] =>
+  typeof value === "string" ? [value] : typeof value === "object" && value !== null ? Object.entries(value).flatMap(([name, content]) => [name, ...textsIn(content)]) : [];
+
 /** Why these results must not be published, or nothing. */
 export function objection(file: string, results: Results): string | undefined {
   if (basename(file) !== `${results.set}-${results.machine}.json` || !parts.includes(basename(file, ".json") as Part)) {
@@ -28,9 +35,8 @@ export function objection(file: string, results: Results): string | undefined {
   if (results.isTrial) {
     return "is a trial";
   }
-  // They become a part of the website, so there is nothing in them but names and numbers.
-  const texts = [results.description, results.host, results.started, results.commit, results.ref, results.checksum, ...results.products.flatMap(({ name, image, containers }) => [name, image, ...containers.flatMap((container) => Object.values(container))])];
-  if (!texts.every((text) => /^[\w .,:;@/()+%®™-]*$/.test(text))) {
+  // They become a part of the repository and the website without a review, so there is nothing in them but simple texts and numbers.
+  if (!textsIn(results).every((text) => /^[\w .,:;@/()+%®™-]*$/.test(text))) {
     return "has a text with unusual characters";
   }
   const values = results.products.flatMap(({ rounds, idle }) => [...rounds.flatMap((round) => Object.entries(round)), ...Object.entries(idle ?? {}).map(([, value]) => ["idleMemory", value] as const)]);
@@ -74,7 +80,7 @@ export function publish(from: string, to: string) {
     throw new Error(`The run is incomplete: it has ${found.join(", ") || "nothing"}`);
   }
   for (const file of files) {
-    const reason = objection(file, read(file));
+    const reason = objection(file, cleaned(read(file)));
     if (reason !== undefined) {
       throw new Error(`${basename(file)} ${reason}`);
     }
@@ -83,7 +89,7 @@ export function publish(from: string, to: string) {
   const folder = `${started.slice(0, 16).replaceAll(":", "")}-${commit.slice(0, 7)}`;
   mkdirSync(join(to, "runs", folder), { recursive: true });
   for (const file of files) {
-    cpSync(file, join(to, "runs", folder, basename(file)));
+    writeFileSync(join(to, "runs", folder, basename(file)), `${JSON.stringify(cleaned(read(file)), null, 1)}\n`);
   }
   const runs = globSync("*", { cwd: join(to, "runs") }).map((name) => ({
     folder: name, parts: Object.fromEntries(parts.map((part) => [part, join(to, "runs", name, `${part}.json`)] as const).filter(([, file]) => existsSync(file)).map(([part, file]) => [part, read(file)])),

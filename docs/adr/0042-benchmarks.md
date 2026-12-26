@@ -69,9 +69,9 @@ Metabase and Redash are measured after a release and by hand. Their versions are
 
 Until 26 December 2026, the results were on a branch of their own, `benchmark-results`. Then the branch was deleted, probably while old branches were cleared, and the links on the start page led nowhere until it was restored. It stays, because the guides of 0.6.1 and 0.7.0 link to it, and gets nothing new after 0.7.0.
 
-- One job writes, after all measurements, and has only the right to write to the repository. Its commits reach `master` without a review, so its script adds nothing but this folder. It runs nothing that was built or downloaded: it reads numbers, and `publish.ts` accepts only numbers and simple names. Another job, with only the right to start a workflow, then starts the one of the website, because a push with the token of a workflow starts nothing.
+- One job writes, after all measurements, and has only the right to write to the repository. Its commits reach `master` without a review, so its script adds nothing but this folder. It runs nothing that was built or downloaded: it reads numbers, and `publish.ts` accepts only numbers and simple texts. What another product answered when it failed is shortened, and keeps only letters, digits and simple marks. Another job, with only the right to start a workflow, then starts the one of the website, because a push with the token of a workflow starts nothing.
 - No pull request starts the workflow. By hand, only people who may write to the repository can, and it writes only for `master` and the tags of releases.
-- The commit starts no checks, because the token of a workflow made it. It has only numbers, and the next commit tests it too. If somebody merges at the same moment, the push is refused and the job begins again with the new `master`. It never overwrites anything.
+- The commit starts no checks, because the token of a workflow made it. It has only numbers and simple texts, and the next commit tests it too. If somebody merges at the same moment, the push is refused and the job begins again with the new `master`. It never overwrites anything.
 
 | | The folder | A branch of its own | A pull request for `docs/benchmarks.md` | The archives of the runs |
 |---|---|---|---|---|
