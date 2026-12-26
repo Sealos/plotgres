@@ -254,7 +254,7 @@ Where you choose a table, **Questions** at the end of the list has those that we
 
 - **It follows the other one.** If that one changes, so does what is made from it. If a column that is used gets another name, the question says which one is missing.
 - **Fields of the other question** have their defaults. If one must have a value and has no default, it cannot be used.
-- **A limit counts.** A list of rows starts with 1,000 at most, and a warning says so, also if that list is further below. Remove the limit in the other question to use all rows.
+- **A limit counts.** A list of rows starts with 1,000 at most, and a warning says so, also if that list is further below. Remove the row limit in the other question to use all rows.
 - **Everyone who runs it has to see both.** So a shared question cannot start from a private one.
 - **Details**, in the menu of a question, has the questions that read it.
 
@@ -479,7 +479,12 @@ Plotgres keeps 100 earlier versions of each question and each dashboard, for a y
 
 ## Results and their limits
 
-A result ends at 10,000 rows or 50 MB, unless an administrator changed the connection. Then the number of rows starts with "First", and the table says that more rows exist. A chart is then drawn from an incomplete result too. A query is stopped after 60 seconds, which an administrator can change too. A single row of more than 4 MB also ends the result, and an export, before that row. No setting changes that.
+A result ends at 10,000 rows or 50 MB, unless an administrator changed the connection. Then the number of rows starts with "First", with a note that more rows exist. A chart is then drawn from an incomplete result too, and says so. A query is stopped after 60 seconds, which an administrator can change too. A single row of more than 4 MB also ends the result, and an export, before that row. No setting changes that.
+
+**A question can have a limit of its own**: the row limit of a question without SQL, which starts at 1,000 for a list of rows, or a `LIMIT` in SQL. If the result has as many rows as that, more can exist, and a note beside the number of rows says so. In a question without SQL that you can change, press the note to go to **Row limit**. Remove the limit there to get every row, up to the limit of the connection.
+
+- **With an order**, such as the ten countries with the highest sales, the limit is most often what you want. The table and the chart have a short note, also on dashboards, public links and paper.
+- **Without an order**, the database decides which rows you get, and they can be others the next time. The note is then a warning. Add a sort rule, or summarize the rows. Plotgres does not see an order inside a view or a function of the database.
 
 **Press the heading of a column** to sort the rows by it, once more for the other direction, and a third time for the order of the query. Numbers, dates and durations are sorted by their value and not as text, and `NULL` comes last. This is only on your screen: nothing is saved, and files keep the order of the query. If the result ended at a limit, also at one of the question itself, only its rows are sorted, and the table says so. A question [without SQL](#questions-without-sql) can then sort all rows in the database, or keep the order. With a limit, other rows can come then, so it asks first. In SQL, write `ORDER BY`. Shift and a press select the column, to copy it.
 
@@ -516,7 +521,7 @@ A single row with up to 6 numbers is shown as large numbers on a dashboard and i
 
 ## Charts
 
-Open **Chart** above the result. Plotgres suggests one from the result: lines over time, bars over names, and a card for a number alone. You choose the type, the axis and the values beside it. In a narrower window the chart has the width, and **Chart settings** shows the settings beside it. Plotgres remembers whether you have them open. Where only one of them fits, the button changes between the two.
+Open **Chart** above the result. Plotgres suggests one from the result: lines over time, bars over names, and a card for a number alone. It draws no identifiers such as `customer_id`, and suggests nothing for rows that have to be summarized first. You can still choose any type for them. You choose the type, the axis and the values beside it. In a narrower window the chart has the width, and **Chart settings** shows the settings beside it. Plotgres remembers whether you have them open. Where only one of them fits, the button changes between the two.
 
 | Type | What it shows |
 |---|---|
@@ -782,7 +787,7 @@ To leave events out, turn off **Events** in the settings of a chart, or for all 
 
 Sums, averages and totals are exact, also for numbers with more digits than a browser can calculate with. The total of averages is the average of all rows. An average has up to four digits more than the values, unless you choose **Decimals**.
 
-If the result ended at a limit, a badge says so. Values that were combined can then be incomplete, and a pivot table has no totals. Group in the query to have fewer rows.
+If the result ended at a limit, [a note says so](#results-and-their-limits). Values that were combined can then be incomplete, and a pivot table has no totals. Group in the query to have fewer rows.
 
 ### Settings
 

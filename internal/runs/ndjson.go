@@ -164,8 +164,10 @@ func (o *ndjson) end(summary query.Summary, failed *failure) {
 		TruncationReason query.Truncation `json:"truncation_reason,omitempty"`
 		HasGaps          bool             `json:"has_gaps,omitempty"`
 		Limited          bool             `json:"limited,omitempty"`
+		SingleRow        bool             `json:"single_row,omitempty"`
+		Unsorted         bool             `json:"unsorted,omitempty"`
 		Error            *failure         `json:"error,omitempty"`
-	}{summary.Rows, milliseconds(summary.Duration), summary.Truncation != query.Complete, summary.Truncation, summary.HasGaps, summary.Limited, failed}
+	}{summary.Rows, milliseconds(summary.Duration), summary.Truncation != query.Complete, summary.Truncation, summary.HasGaps, summary.Limited, summary.SingleRow, summary.Unsorted, failed}
 	// An error means that the client is gone.
 	_ = o.line(last)
 	o.batches.finish()

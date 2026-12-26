@@ -4,7 +4,7 @@ import type { Parameter, Question } from "../api/types";
 import { usePageNavigate } from "../app/late";
 import { BuilderPanel } from "../builder/BuilderPanel";
 import { isSortable } from "../builder/choices";
-import { asAsked, type Column, columnNames, type Definition, filtersAlike, fromSent, isUnfinished, missingIn, namesBesides, parametersOf, placedIn, sortFirst, tablesOf, waitsAgain, withLists, withSource } from "../builder/definition";
+import { asAsked, type Column, columnNames, type Definition, filtersAlike, fromSent, isUnfinished, missingIn, namesBesides, parametersOf, placedIn, rowKindOf, sortFirst, tablesOf, waitsAgain, withLists, withSource } from "../builder/definition";
 import { SqlPreview } from "../builder/SqlPreview";
 import { UnfinishedFilters } from "../builder/UnfinishedFilters";
 import { useChoices, useCompiled } from "../builder/useBuilder";
@@ -150,6 +150,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     () => (typeof askedAbout === "string" ? definitionIn(askedAbout) : askedAbout !== undefined && editing.saved?.definition ? fromSent(editing.saved.definition) : undefined),
     [askedAbout, editing.saved],
   );
+  const rowKind = rowKindOf(asked);
   /** The last definition whose filters were those of the rows. It also has the ones that waited for a value then. */
   const [applied, setApplied] = useState(definition);
   if (applied !== definition && definition !== undefined && asked !== undefined && filtersAlike(definition, asked)) {
@@ -207,7 +208,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   const shownTable = useMemo(() => tableToShown(draft.columns), [tableToShown, draft.columns]);
   const shownChart = useMemo(() => toShown(draft.chart), [toShown, draft.chart]);
   useFittingView(execution, shownChart, view, setView);
-  const suggested = toDraft(result && suggestChart(result));
+  const suggested = toDraft(result && suggestChart(result, rowKind));
   const suggestion = suggested && isWhole(suggested) ? suggested : undefined;
 
   /** There while the panel has to move the focus to the open part. */
@@ -219,6 +220,11 @@ export function BuilderQuestion(props: QuestionEditorProps) {
       setOpenPart(item);
       setWanted({});
     }
+  };
+  /** Moves the focus to where the first calculation is added. */
+  const goToSummaries = () => {
+    setOpenPart("summaries");
+    setWanted({});
   };
   const problem = compiling.isCurrent && compiled?.sql === null ? compiled.problems[0] : undefined;
   /** Such as "The filter on total: The value must be a number." */
@@ -395,6 +401,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         execution={execution}
         stored={stored}
         outdated={outdated}
+        rowLimit={{ onOpen: () => { goTo("row_limit"); } }}
         given={summaryOfSent(used, answer.about?.values)}
         explanation={definition !== undefined && (
           <>
@@ -448,7 +455,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         )}
         chart={(rows) => (
           <QuestionParts asked={parts}>
-            <WithEvents folderId={eventsFolderOf(draft, editing.saved)}><ChartPane result={rows} label={title} chart={shownChart} columns={shownTable} onChange={(chart) => { change({ chart: toDraft(chart), showAs: "chart" }); }} /></WithEvents>
+            <WithEvents folderId={eventsFolderOf(draft, editing.saved)}><ChartPane result={rows} label={title} chart={shownChart} columns={shownTable} rows={rowKind} onSummarize={goToSummaries} onChange={(chart) => { change({ chart: toDraft(chart), showAs: "chart" }); }} /></WithEvents>
           </QuestionParts>
         )}
         sql={

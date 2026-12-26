@@ -1,3 +1,4 @@
+import { EditorView } from "@codemirror/view";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -558,4 +559,22 @@ describe("the help with SQL", () => {
     expect(await screen.findByRole("dialog", { name: "Help with this error" })).toBeDefined();
     expect(screen.getByRole("button", { name: "Help with SQL", hidden: true })).toBeDefined();
   });
+});
+
+it("suggests a chart by the statement that ran, and not by all of the text", async () => {
+  routes["POST /api/connections/c1/run"] = () => ndjson([columnsLine(["id", "integer"], ["total", "integer"]), ["1", "5"], ["2", "6"], { ...lastLine, row_count: 2 }]);
+  const [first, second] = ["select id, count(*) as total from a group by id;", "select id, total from b"];
+  const { container } = open(testQuestion({ sql: `${first}\n${second}` }));
+  await screen.findByText(/^2 rows in/);
+  fireEvent.click(screen.getByRole("tab", { name: "Chart" }));
+  expect(await screen.findByRole("radio", { name: "Bar chart", checked: true })).toBeDefined();
+  const content = await waitFor(() => {
+    const found = container.querySelector<HTMLElement>(".cm-content");
+    expect(found).not.toBeNull();
+    return found ?? container;
+  });
+  act(() => { EditorView.findFromDOM(content)?.dispatch({ selection: { anchor: first.length + 1, head: first.length + 1 + second.length } }); });
+  fireEvent.keyDown(content, { key: "Enter", keyCode: 13, ctrlKey: true });
+  await waitFor(() => { expect(sent("POST /api/connections/c1/run")).toMatchObject([{}, { sql: second }]); });
+  expect(await screen.findByRole("heading", { name: "Summarize the rows first" })).toBeDefined();
 });

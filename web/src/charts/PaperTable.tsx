@@ -2,7 +2,7 @@ import { use, useMemo } from "react";
 
 import type { TableColumn } from "../api/types";
 import { arrangement, colorOf, viewOf } from "../results/looks";
-import { gapsText, headingOf, isRightAligned, type ResultSet } from "../results/resultSet";
+import { gapsText, headingOf, isRightAligned, limitNote, type ResultSet } from "../results/resultSet";
 import { cx } from "../ui";
 import { FixedColumns } from "./FixedColumns";
 import { fixedTable, missingFrom, PaperContext, useFittingColumns } from "./paper";
@@ -30,6 +30,7 @@ export function PaperTable({ result, label, settings = noSettings }: { result: R
   }
   const rows = Math.min(fittingRows, view.rowCount);
   const missing = missingFrom({ rows, allRows: view.rowCount, more: view.truncated, columns: fitting, allColumns: columns.length, isCut });
+  const limit = limitNote(result, "table");
   const cell = (row: number, column: number) => {
     const value = view.value(row, column);
     const text = cells.text(row, column);
@@ -61,7 +62,8 @@ export function PaperTable({ result, label, settings = noSettings }: { result: R
       {view.rowCount === 0 && <p className={styles.note}>The query ran and returned no rows.</p>}
       {/* Otherwise the first ones would seem to be the largest of all. */}
       {isSorted && view.truncated && <p className={styles.note}>{`Only the first ${view.rowCount.toLocaleString("en")} rows of the query are sorted, and more exist.`}</p>}
-      {isSorted && !view.truncated && result.limited === true && <p className={styles.note}>{`Only these ${view.rowCount.toLocaleString("en")} rows are sorted. A limit can have left out others.`}</p>}
+      {isSorted && limit !== undefined && <p className={styles.note}>{`Only these ${view.rowCount.toLocaleString("en")} rows are sorted. A limit can have left out others.`}</p>}
+      {!isSorted && limit !== undefined && <p className={styles.note}>{limit.text}.</p>}
       {missing !== "" && <p className={styles.note}>{missing}</p>}
       {result.hasGaps === true && <p className={styles.note}>{gapsText}.</p>}
     </div>

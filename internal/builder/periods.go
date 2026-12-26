@@ -62,15 +62,25 @@ func (s steps) after(period string) string {
 	return fmt.Sprintf(s.start, period+s.clock+" + "+s.interval)
 }
 
-// isFilling tells whether periods are added. FillPeriods means nothing without exactly one
+func (b *compiler) isFilling() bool { return b.definition.AddsPeriods() }
+
+func (b *compiler) isAggregated() bool { return b.definition.IsAggregated() }
+
+// AddsPeriods tells whether periods without rows are added. FillPeriods means nothing without exactly one
 // column of periods, so that it does not have to change each time that the columns do.
-func (b *compiler) isFilling() bool {
-	buckets, _ := b.groupsOf()
-	return b.definition.FillPeriods && len(buckets) == 1 && b.isAggregated()
+func (d Definition) AddsPeriods() bool {
+	buckets := 0
+	for _, c := range d.Columns {
+		if c.TimeBucket != "" {
+			buckets++
+		}
+	}
+	return d.FillPeriods && buckets == 1 && d.IsAggregated()
 }
 
-func (b *compiler) isAggregated() bool {
-	return slices.ContainsFunc(b.definition.Columns, func(c Column) bool { return c.Aggregate != "" })
+// IsAggregated tells whether a column is worked out from several rows.
+func (d Definition) IsAggregated() bool {
+	return slices.ContainsFunc(d.Columns, func(c Column) bool { return c.Aggregate != "" })
 }
 
 // filling puts the names of the columns in place of their expressions, for what comes

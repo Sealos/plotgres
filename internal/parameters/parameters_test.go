@@ -370,6 +370,12 @@ func TestWords(t *testing.T) {
 	if got := Words(sql); !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
+	if got := Groups(sql).Groups; len(got) != 1 || !slices.Equal(got[0].Words, []string{"SELECT", "1", "LIMIT", "2"}) {
+		t.Errorf("the groups are %+v", got)
+	}
+	if got := Groups("f(a, (b)) ) (c").Groups; len(got) != 2 || !slices.Equal(got[0].Words, []string{"a", ",", "()"}) || !slices.Equal(got[0].Groups[0].Words, []string{"b"}) || !slices.Equal(got[1].Words, []string{"c"}) {
+		t.Errorf("the groups are %+v", got)
+	}
 }
 
 // A condition that decides whose rows somebody sees must not disappear with an optional part.

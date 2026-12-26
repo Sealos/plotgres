@@ -22,6 +22,10 @@ type Order struct {
 	// number from 1, which SQL can have in the place of the name.
 	column   string
 	position int
+	// unsorted is whether it certainly sorts by nothing, so that the database decides which rows a limit leaves.
+	unsorted bool
+	// single is whether SQL certainly returns one row at most, so that a limit leaves out nothing.
+	single bool
 }
 
 var unquotedName = regexp.MustCompile(`^[a-z_][a-z0-9_$]*$`)
@@ -29,7 +33,8 @@ var unquotedName = regexp.MustCompile(`^[a-z_][a-z0-9_$]*$`)
 // OrderOfSQL reads the end of a query, where a limit and an order of all of it are. It does not understand SQL: a limit in
 // a part of the query, in parentheses, belongs to what the query asks.
 func OrderOfSQL(sql string) (o Order) {
-	words := parameters.Words(sql)
+	query := parameters.Groups(sql)
+	words := query.Words
 	at := func(i int) string {
 		if i < 0 || i >= len(words) || words[i] == ";" {
 			return ""
@@ -74,6 +79,7 @@ func OrderOfSQL(sql string) (o Order) {
 		}
 	}
 	o.maySkip = o.maySkip || skips
+	o.unsorted, o.single = !sortsRows(query) && !maybeSingleRow(query), isSingleRow(query)
 	if order < 0 || skips || at(order+1) != "desc" {
 		return o
 	}
@@ -97,11 +103,42 @@ func OrderOfSQL(sql string) (o Order) {
 
 // OrderOfDefinition returns that of a built question.
 func OrderOfDefinition(d builder.Definition) Order {
-	o := Order{Limit: int64(d.RowLimit)}
+	o := Order{
+		Limit:    int64(d.RowLimit),
+		unsorted: len(d.Sorts) == 0 && !hasOwnOrder(d) && (d.IsAggregated() || !isSourceSorted(d.Source)),
+	}
+	if len(d.Columns) > 0 && !slices.ContainsFunc(d.Columns, func(c builder.Column) bool { return c.Aggregate == "" }) {
+		o.Limit, o.unsorted = 0, false // Without groups, calculations have one row, and a limit leaves out nothing.
+	}
 	if headings := builder.Headings(d); len(d.Sorts) > 0 && d.Sorts[0].Descending && d.Sorts[0].Column >= 0 && d.Sorts[0].Column < len(headings) {
 		o.column = headings[d.Sorts[0].Column].Name
 	}
 	return o
+}
+
+// OrderOfRowsBehind returns that of the rows behind a part of a built question. They have the columns of the tables, and
+// come with the newest first if the question has a period.
+func OrderOfRowsBehind(d builder.Definition) Order {
+	return Order{Limit: int64(d.Behind.Limit), unsorted: !d.SortsBehind() && !isSourceSorted(d.Source)}
+}
+
+// hasOwnOrder tells whether a definition sorts without being asked: periods without rows are put in their places, and cohorts and
+// boxes have an order of their own.
+func hasOwnOrder(d builder.Definition) bool {
+	return d.AddsPeriods() || d.Cohort != nil || d.Box != nil
+}
+
+// isSourceSorted tells whether what a definition reads can come in an order, which most often stays. That of a question
+// without a limit is left out where another one reads it.
+func isSourceSorted(source builder.Source) bool {
+	if source.QuestionID == "" {
+		return false
+	}
+	if source.Nested == nil {
+		return true // Nobody knows.
+	}
+	d := source.Nested.Definition
+	return hasOwnOrder(d) || len(d.Sorts) > 0 && d.RowLimit > 0 || !d.IsAggregated() && isSourceSorted(d.Source)
 }
 
 // Mark sets NewestFirst in the columns of the whole result, which it changes.
@@ -118,8 +155,10 @@ func (o Order) Mark(columns []query.Column) {
 	}
 }
 
-// Complete says in a summary whether the question itself can have left out rows.
+// Complete says in a summary whether the question itself can have left out rows, and whether nothing says which ones.
 func (o Order) Complete(s query.Summary) query.Summary {
 	s.Limited = (o.maySkip || o.Limit > 0 && s.Rows >= o.Limit) && s.Truncation == query.Complete
+	s.SingleRow = s.Limited && o.single && !o.maySkip
+	s.Unsorted = o.unsorted && (s.Limited || s.Truncation != query.Complete)
 	return s
 }

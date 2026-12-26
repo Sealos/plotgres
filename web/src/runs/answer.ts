@@ -8,6 +8,8 @@ export interface Asked {
   connectionId: string;
   /** All the SQL on the screen, also if only a part ran. For a saved question, the version that the server ran. */
   query: string | number;
+  /** The SQL that ran, if that is known. It can be a part of `query`. */
+  sql?: string;
   values: Readonly<Record<string, SentValue>>;
 }
 

@@ -78,6 +78,28 @@ test.describe("as an administrator", () => {
     await screenshot(page, "clear-long-names-phone");
   });
 
+  test("cards say if a limit can have left out rows, and warn only if nobody chose which", async ({ page, library }) => {
+    const connection = await library.connection();
+    const drawn = { visualization: { type: "bar", x_column: "country", series: [{ column: "n" }] } };
+    const top = await library.question(connection, "select country, count(*) as n from customers group by 1 order by 2 desc limit 3", drawn);
+    const any = await library.question(connection, "select country, count(*) as n from customers group by 1 limit 3", drawn);
+    const all = await library.question(connection, "select country, count(*) as n from customers group by 1 order by 2 desc limit 1000", drawn);
+    const one = await library.question(connection, "select id as some_order from orders limit 1");
+    const count = await library.question(connection, "select count(*) as orders from orders limit 1");
+    const dashboard = await library.dashboard([{ question: top }, { question: any, x: 6 }, { question: all, y: 4 }, { question: one, x: 6, y: 4, width: 3 }, { question: count, x: 9, y: 4, width: 3 }]);
+    await page.goto(`/dashboards/${dashboard.id}`);
+    const card = (name: string) => page.getByRole("region", { name, exact: true });
+    await expect(card(top.name).getByText("Drawn from 3 rows. A limit can have left out others.")).toBeVisible();
+    await expect(card(any.name).getByText("Drawn from 3 unsorted rows. A limit can have left out others")).toBeVisible();
+    await expect(card(all.name).getByRole("button", { name: "Show as table" })).toBeVisible();
+    await expect(card(all.name).getByText(/A limit can have/)).toBeHidden();
+    await expect(card(one.name).getByText("The database chose this row. A limit can have left out others")).toBeVisible();
+    await expect(card(count.name).getByRole("definition")).toHaveText(/^[\d,]+$/);
+    await expect(card(count.name).getByText(/A limit can have/)).toBeHidden();
+    await screenshot(page, "clear-limited-cards");
+    await onPhone(page, "clear-limited-cards-phone");
+  });
+
   test("a table is sorted by its heading, and a parameter without a value is explained", async ({ page, library }) => {
     const connection = await library.connection({ row_limit: 3 });
     const list = await library.built(connection, { source: orders, columns: [{ alias: "orders", column: "id" }, { alias: "orders", column: "status" }], sorts: [{ column: 0 }] });

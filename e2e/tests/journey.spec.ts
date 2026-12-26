@@ -94,7 +94,7 @@ test.describe("signed in", () => {
     await page.goto(`/questions/new?connection=${connection.id}`);
     const editor = page.getByRole("textbox", { name: "SQL of New question" });
     await expect(editor).toBeFocused();
-    await page.keyboard.insertText("select id, customer_id from orders where id <= {{most}} order by id");
+    await page.keyboard.insertText("select date '2026-01-01' + id::int as day, customer_id * 2 as doubled from orders where id <= {{most}} order by id");
     await page.getByRole("button", { name: "Parameters" }).click();
     await page.getByLabel("Type").selectOption("Whole number");
     await page.getByLabel("Default").fill("5");

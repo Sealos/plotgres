@@ -2,7 +2,7 @@ import { lazy, Suspense, use, useEffect, useLayoutEffect, useMemo, useRef, useSt
 
 import type { TableColumn } from "../api/types";
 import { GivesFilesContext } from "../print/context";
-import { gapsText, type ResultSet } from "../results/resultSet";
+import { gapsText, limitNote, type ResultSet } from "../results/resultSet";
 import { Badge, Button, EmptyState, ErrorBoundary, IconButton, LoadingState } from "../ui";
 import { isDotted, isMixed, withGoals } from "./axes";
 import { areLying, Bars } from "./Bars";
@@ -185,7 +185,10 @@ export function Chart({ result, spec, label, columns, onGroup, isEdited = false 
   const hasHeight = !asTable && prepared.state === "ready" && prepared.chart.type === "kpi";
 
   const advice = asTable || prepared.state !== "ready" ? undefined : prepared.advice;
+  /** A kind that shows only the first row has nothing to lose. */
+  const limit = asTable || prepared.state !== "ready" || kindOf(spec.type).rows === 1 ? undefined : limitNote(result, "chart");
   const notes = asTable || prepared.state !== "ready" ? [] : [
+    ...(limit === undefined || limit.isWarning ? [] : [`${limit.text}.`]),
     ...prepared.notes,
     ...(isEdited ? (prepared.hints ?? []) : []),
     ...(drawing === undefined || averagedNote(drawing, hidden, averaged) === "" ? [] : [averagedNote(drawing, hidden, averaged)]),
@@ -252,6 +255,7 @@ export function Chart({ result, spec, label, columns, onGroup, isEdited = false 
         {!asTable && result.truncated && kindOf(spec.type).rows !== 1 && (
           <Badge tone="warning">Drawn from the first {result.rowCount.toLocaleString("en")} rows, more exist</Badge>
         )}
+        {limit?.isWarning === true && <Badge tone="warning">{limit.text}</Badge>}
         {!asTable && result.hasGaps === true && <Badge tone="warning">{gapsText}</Badge>}
         {drawing !== undefined && isBlank(drawing, hidden) && (
           <p>Every visible slice is zero, so there is nothing to draw.</p>

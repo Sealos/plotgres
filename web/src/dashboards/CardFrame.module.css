@@ -247,6 +247,29 @@
   height: 100%;
 }
 
+/* Large numbers with a note below them. */
+.figures {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: 100%;
+}
+
+.limit {
+  padding: 0 var(--card-x) var(--space-3);
+}
+
+.limit > span {
+  white-space: normal;
+}
+
+[data-paper] .figures {
+  height: auto;
+}
+
+[data-paper] .limit {
+  padding: var(--space-1) 0 0;
+}
+
 /* What is under the pointer is a little wider than the text. */
 .table {
   padding: 0 calc(var(--card-x) - 0.5rem) var(--space-2);

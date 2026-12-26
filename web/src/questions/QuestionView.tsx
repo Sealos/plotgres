@@ -154,13 +154,14 @@ export function QuestionView({
         execution={execution}
         stored={stored}
         outdated={outdated}
+        rowLimit={question.kind === "builder" ? {} : undefined}
         given={summaryOfSent(declarations, answer.about?.values)}
         onRun={run}
         onCancel={cancel}
         view={view}
         onViewChange={setView}
         table={(result) => <TablePane result={result} label={`Result of ${question.name}`} settings={question.visualization.columns} open={false} onChange={() => undefined} />}
-        chart={(result) => <WithEvents folderId={question.folder_id}><ChartPane result={result} label={question.name} chart={chart} onChange={setChart} columns={question.visualization.columns} /></WithEvents>}
+        chart={(result) => <WithEvents folderId={question.folder_id}><ChartPane result={result} label={question.name} chart={chart} onChange={setChart} isFixed columns={question.visualization.columns} /></WithEvents>}
         actions={
           <>
             {user.role !== "viewer" && <Button icon="dashboards" onClick={() => { setAdding(true); }}>Add to dashboard</Button>}

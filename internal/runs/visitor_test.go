@@ -226,6 +226,18 @@ func TestVisitorsGetWhatThePageDraws(t *testing.T) {
 	if !strings.Contains(w.Body.String(), `"row_count":0,"truncated":true`) {
 		t.Errorf("without a row: %s", w.Body)
 	}
+	// Visitors do not learn of a limit that left out nothing.
+	for summary, want := range map[query.Summary]string{
+		{Rows: 1, Limited: true}: `"truncated":false,"limited":true}`, {Rows: 1, Limited: true, SingleRow: true}: `"truncated":false}`,
+	} {
+		w := httptest.NewRecorder()
+		out := &forVisitor{ndjson: ndjson{w: w, r: httptest.NewRequest("POST", "/", nil), batches: newBatches(w)}, visualization: questions.Visualization{Type: questions.Table}}
+		out.begin("")
+		out.end(summary, nil)
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("%+v: %s", summary, w.Body)
+		}
+	}
 }
 
 // The number of the oldest month looks like that of the latest one, also for somebody with a link. More than that they do not learn.

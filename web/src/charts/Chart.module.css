@@ -92,6 +92,11 @@
   max-width: none;
 }
 
+/* A long note takes a second line where there is little room. */
+.caption > span {
+  white-space: normal;
+}
+
 /* A long list scrolls, so that the drawing keeps its room. */
 .unplaced {
   max-width: 100%;
