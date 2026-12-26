@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"net/http"
 	"sync"
 	"time"
 
+	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/query"
+	"github.com/Sealos/plotgres/internal/server"
 )
 
 const (
@@ -26,9 +29,23 @@ const (
 // flights has the executions that can be joined, by what they ask. If a person asks the
 // same again before the first row arrived, the query runs once and both requests get its
 // rows. Later it runs again, because the rows that were already sent are not kept.
+//
+// Other people join only a query that has its place and runs. While it waits, it does so for the
+// limits of whoever asked first, and nobody else should.
 type flights struct {
-	mu    sync.Mutex
-	byKey map[string]*flight
+	mu      sync.Mutex
+	byKey   map[string]*flight
+	running map[string]*flight // by flightKeys.team
+}
+
+func newFlights() *flights {
+	return &flights{byKey: map[string]*flight{}, running: map[string]*flight{}}
+}
+
+// flightKeys say who can join. An empty one is for nobody.
+type flightKeys struct {
+	own  string // the same person
+	team string // everybody who may ask this
 }
 
 // flight is one execution. The request that came first runs it to the end, even if its own
@@ -40,8 +57,9 @@ type flights struct {
 // to the first client, as it does if nobody else waits. It is a query.Consumer.
 type flight struct {
 	flights *flights
-	id      string // of the execution
-	key     string // empty if nobody can join, or not any more
+	id      string     // of the execution
+	keys    flightKeys // empty if nobody can join, or not any more
+	own     string     // the first of the keys, which stays
 	// ctx ends when nobody waits any more.
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -81,6 +99,22 @@ type result struct {
 	bytes     int
 }
 
+// keysOf returns what a job has in common with others. Other people get its rows only if these cannot depend on who asks: the
+// connection tells the database nobody's name. Whoever joins was checked before, and is watched, as if they had run it. A visitor has
+// limits and answers of their own, a schedule has nobody who waits, and the history has to say what each token ran, and what
+// somebody saw as another person.
+func keysOf(user server.User, c query.Connection, j job) flightKeys {
+	keys := flightKeys{own: flightKey(user.Principal(), user.Email, c, j)}
+	switch {
+	case keys.own == "":
+	case user.Token != nil:
+		keys.own += " " + user.Token.ID
+	case !c.ExposeUserIdentity && user.Link == nil && user.Look == nil && !user.Scheduled && !j.visitor && !j.scheduled:
+		keys.team = flightKey("", "", c, j)
+	}
+	return keys
+}
+
 // flightKey is the same only for the same version of a question for the same person, with
 // the same values, settings of the connection and right to see errors. It has the dashboard,
 // because each has a limit of its own, and nobody should wait for that of another one.
@@ -104,31 +138,35 @@ func flightKey(principal, identity string, c query.Connection, j job) string {
 	return string(hash.Sum(nil))
 }
 
-// join returns the flight with this key, or a new one, which the caller must run. Nobody
-// can join one without a key.
-func (all *flights) join(ctx context.Context, key string, out output, b *batches) (f *flight, first bool) {
-	return all.joinWith(ctx, key, out, b, nil)
+// join returns a flight with one of these keys, or a new one, which the caller must run. Nobody
+// can join one without keys.
+func (all *flights) join(ctx context.Context, keys flightKeys, out output, b *batches) (f *flight, first bool) {
+	return all.joinWith(ctx, keys, out, b, nil)
 }
 
 // joinWith is join for visitors. start makes the answer of a new flight. Whoever joins uses it
 // too, and has to leave it at the end.
-func (all *flights) joinWith(ctx context.Context, key string, out output, b *batches, start func() *answer) (f *flight, first bool) {
+func (all *flights) joinWith(ctx context.Context, keys flightKeys, out output, b *batches, start func() *answer) (f *flight, first bool) {
 	all.mu.Lock()
 	defer all.mu.Unlock()
-	if f := all.byKey[key]; f != nil {
+	f = all.byKey[keys.own]
+	if f == nil {
+		f = all.running[keys.team]
+	}
+	if f != nil {
 		f.others++
 		if f.answer != nil {
 			f.answer.use()
 		}
 		return f, false
 	}
-	f = &flight{flights: all, id: newID(), key: key, out: out, batches: b, first: true, news: make(chan struct{}), settled: make(chan struct{})}
+	f = &flight{flights: all, id: newID(), keys: keys, own: keys.own, out: out, batches: b, first: true, news: make(chan struct{}), settled: make(chan struct{})}
 	f.ctx, f.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	if start != nil {
 		f.answer = start()
 	}
-	if key != "" {
-		all.byKey[key] = f
+	if keys.own != "" {
+		all.byKey[keys.own] = f
 	}
 	return f, true
 }
@@ -141,10 +179,25 @@ func (f *flight) land() {
 }
 
 func (f *flight) landLocked() {
-	if f.key != "" {
-		delete(f.flights.byKey, f.key)
-		f.key = ""
+	if f.keys.own != "" {
+		delete(f.flights.byKey, f.keys.own)
 	}
+	f.closeToOthersLocked()
+	f.keys = flightKeys{}
+}
+
+// closeToOthersLocked lets only the same person join.
+func (f *flight) closeToOthersLocked() {
+	if f.keys.team != "" && f.flights.running[f.keys.team] == f {
+		delete(f.flights.running, f.keys.team)
+	}
+}
+
+// failedForOne reports whether the flight ended for a reason that is only about the person who asked first: they stopped it, or have
+// too many queries. Whoever else waited, and has another key of their own, then asks again. Everything else is the same for
+// everybody, also that an administrator stopped it.
+func (f *flight) failedForOne(own string) bool {
+	return f.own != own && (errors.Is(f.err, query.ErrCanceledOwn) || errors.As(f.err, new(*query.BusyError)) || errors.Is(f.err, access.ErrNotFound))
 }
 
 // leave is for a request that does not wait any more. The last one ends the execution.
@@ -171,6 +224,11 @@ func (f *flight) stopIfAloneLocked() {
 func (f *flight) tell(now state) {
 	f.flights.mu.Lock()
 	f.now = now
+	if now != running { // It gave its place back, see execute.
+		f.closeToOthersLocked()
+	} else if f.keys.team != "" && f.flights.running[f.keys.team] == nil {
+		f.flights.running[f.keys.team] = f
+	}
 	close(f.news)
 	f.news = make(chan struct{})
 	f.flights.mu.Unlock()
@@ -179,20 +237,27 @@ func (f *flight) tell(now state) {
 }
 
 // wait tells one of the others what happens until the flight is settled. It returns false if
-// the client left before.
-func (f *flight) wait(ctx context.Context, out output) bool {
+// they left before: the client is gone, or another person's query has to wait for a place again, see flights. own is their key.
+func (f *flight) wait(ctx context.Context, out output, own string) bool {
 	out.begin(f.id)
 	settled := false
 	for told := state(""); ; {
 		f.flights.mu.Lock()
 		now, news := f.now, f.news
 		f.flights.mu.Unlock()
+		if settled {
+			if now != told {
+				out.tell(now)
+			}
+			return true
+		}
+		if f.own != own && now != running {
+			f.leave(false)
+			return false
+		}
 		if now != told {
 			told = now
 			out.tell(now)
-		}
-		if settled {
-			return true
 		}
 		select {
 		case <-news:

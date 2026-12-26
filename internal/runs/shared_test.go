@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Sealos/plotgres/internal/query"
+	"github.com/Sealos/plotgres/internal/server"
 )
 
 // recorder keeps what one client gets.
@@ -33,10 +34,10 @@ func TestSharedResults(t *testing.T) {
 		rows, size int
 		tooLarge   bool
 	}{"small": {10, 10, false}, "large": {100, maxSharedBytes / 50, true}, "one large row": {1, maxSharedBytes, true}} {
-		all := &flights{byKey: map[string]*flight{}}
+		all := newFlights()
 		direct, other := &recorder{}, &recorder{}
-		f, first := all.join(t.Context(), "key", direct, newBatches(httptest.NewRecorder()))
-		if _, again := all.join(t.Context(), "key", other, nil); !first || again {
+		f, first := all.join(t.Context(), flightKeys{own: "key"}, direct, newBatches(httptest.NewRecorder()))
+		if _, again := all.join(t.Context(), flightKeys{own: "key"}, other, nil); !first || again {
 			t.Fatal("the second request did not join the first")
 		}
 		if err := f.Columns(t.Context(), nil); err != nil {
@@ -58,7 +59,7 @@ func TestSharedResults(t *testing.T) {
 		}
 		f.ended()
 		f.finish()
-		if !f.wait(t.Context(), other) || f.tooLarge != test.tooLarge {
+		if !f.wait(t.Context(), other, "key") || f.tooLarge != test.tooLarge {
 			t.Fatalf("%s: too large is %t", name, f.tooLarge)
 		}
 		f.deliver(httptest.NewRequest("POST", "/", nil), direct)
@@ -81,9 +82,9 @@ func TestSharedResults(t *testing.T) {
 
 // A result that only gone clients would have shared is not worth running.
 func TestSharedQueryStopsWithItsLastClient(t *testing.T) {
-	all := &flights{byKey: map[string]*flight{}}
-	f, _ := all.join(t.Context(), "key", &recorder{}, newBatches(httptest.NewRecorder()))
-	all.join(t.Context(), "key", nil, nil)
+	all := newFlights()
+	f, _ := all.join(t.Context(), flightKeys{own: "key"}, &recorder{}, newBatches(httptest.NewRecorder()))
+	all.join(t.Context(), flightKeys{own: "key"}, nil, nil)
 	f.leave(true)
 	if err := f.Columns(t.Context(), nil); err != nil || f.ctx.Err() != nil {
 		t.Fatal("the query stopped although somebody waits for it")
@@ -120,16 +121,121 @@ func (l *listener) tell(now state) {
 
 func TestTheLastNewsArriveWithTheEnd(t *testing.T) {
 	for range 20 { // Which of the two is seen first is random.
-		all := &flights{byKey: map[string]*flight{}}
-		f, _ := all.join(t.Context(), "key", &recorder{}, newBatches(httptest.NewRecorder()))
-		all.join(t.Context(), "key", nil, nil)
+		all := newFlights()
+		f, _ := all.join(t.Context(), flightKeys{own: "key"}, &recorder{}, newBatches(httptest.NewRecorder()))
+		all.join(t.Context(), flightKeys{own: "key"}, nil, nil)
 		f.tell(waitingForOwn)
 		joined := &listener{onWaiting: func() {
 			f.tell(running)
 			f.finish()
 		}}
-		if !f.wait(t.Context(), joined) || !slices.Equal(joined.states, []state{waitingForOwn, running}) {
+		if !f.wait(t.Context(), joined, "key") || !slices.Equal(joined.states, []state{waitingForOwn, running}) {
 			t.Fatalf("it hears %v", joined.states)
 		}
+	}
+}
+
+// The rows of a connection that names nobody are the same for everybody who may see them. Whatever else tells people apart
+// keeps them apart here.
+func TestWhoCanJoinAQuery(t *testing.T) {
+	question := "q"
+	j := job{questionID: &question}
+	ada, grace := server.User{ID: "a", Email: "a@example.com"}, server.User{ID: "g", Email: "g@example.com"}
+	plain := query.Connection{}
+	if a, g := keysOf(ada, plain, j), keysOf(grace, plain, j); a.own == g.own || a.team == "" || a.team != g.team {
+		t.Errorf("two people have the keys %q and %q", a, g)
+	}
+	seesSQL := j
+	seesSQL.showSQL = true
+	if keysOf(ada, plain, j).team == keysOf(grace, plain, seesSQL).team {
+		t.Error("somebody would get an error with SQL that they may not see")
+	}
+	visitors, scheduled := j, j
+	visitors.visitor, scheduled.scheduled = true, true
+	with := func(change func(*server.User)) server.User {
+		user := ada
+		change(&user)
+		return user
+	}
+	for name, keys := range map[string]flightKeys{
+		"row-level security": keysOf(ada, query.Connection{ExposeUserIdentity: true}, j),
+		"a visitor":          keysOf(with(func(u *server.User) { u.Link = &server.Link{ID: "l"} }), plain, visitors),
+		"a schedule":         keysOf(with(func(u *server.User) { u.Scheduled = true }), plain, scheduled),
+		"a token":            keysOf(with(func(u *server.User) { u.Token = &server.Token{ID: "t"} }), plain, j),
+		"another person":     keysOf(with(func(u *server.User) { u.Look = &server.Look{ID: "k"} }), plain, j),
+	} {
+		if keys.team != "" {
+			t.Errorf("others can join the query of %s", name)
+		}
+	}
+	if keysOf(ada, plain, job{}).own != "" {
+		t.Error("SQL that somebody writes would be shared")
+	}
+}
+
+func TestOthersJoinOnlyWhatRuns(t *testing.T) {
+	all := newFlights()
+	ada, grace := flightKeys{"a", "team"}, flightKeys{"g", "team"}
+	join := func(keys flightKeys) (*flight, bool) {
+		return all.join(t.Context(), keys, &recorder{}, newBatches(httptest.NewRecorder()))
+	}
+	first, _ := join(ada)
+	first.tell(waitingForOwn)
+	own, isNew := join(grace)
+	if !isNew {
+		t.Fatal("somebody waits for the limits of another person")
+	}
+	own.land()
+	first.tell(running)
+	if joined, isNew := join(grace); isNew || joined != first {
+		t.Fatal("the same query runs twice")
+	}
+	first.tell(waitingForOthers) // It needs another place, after the schema was read again.
+	if other, isNew := join(grace); !isNew {
+		t.Error("somebody waits for another person again")
+	} else {
+		other.land()
+	}
+	first.tell(running)
+	if err := first.Columns(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, isNew := join(grace); !isNew {
+		t.Error("somebody joined after the first row")
+	}
+}
+
+func TestWhatEndsAQueryOnlyForOnePerson(t *testing.T) {
+	for _, test := range []struct {
+		err   error
+		again bool
+	}{
+		{nil, false}, {query.ErrCanceledOwn, true}, {&query.BusyError{}, true},
+		{query.ErrCanceled, false}, // An administrator stops it for everybody.
+		{query.ErrTimedOut, false}, {&query.SQLError{}, false}, {&query.RefusedError{}, false}, {query.ErrCopy, false}, {query.ErrClosed, false},
+	} {
+		f := &flight{own: "a", err: test.err}
+		if f.failedForOne("a") || f.failedForOne("g") != test.again {
+			t.Errorf("after %v, the others ask again: %t", test.err, f.failedForOne("g"))
+		}
+	}
+}
+
+func TestOthersLeaveAQueryThatWaitsAgain(t *testing.T) {
+	all := newFlights()
+	f, _ := all.join(t.Context(), flightKeys{"a", "team"}, &recorder{}, newBatches(httptest.NewRecorder()))
+	f.tell(running)
+	all.join(t.Context(), flightKeys{"g", "team"}, nil, nil)
+	all.join(t.Context(), flightKeys{"a", "team"}, nil, nil)
+	f.tell(waitingForOwn)
+	if f.wait(t.Context(), &recorder{}, "g") {
+		t.Error("somebody waits for the limits of another person")
+	}
+	if f.others != 1 {
+		t.Errorf("%d others wait", f.others)
+	}
+	f.finish()
+	if !f.wait(t.Context(), &recorder{}, "a") {
+		t.Error("the same person does not get the answer")
 	}
 }

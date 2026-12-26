@@ -1,5 +1,5 @@
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { GridLayout, type Layout, useContainerWidth } from "react-grid-layout";
+import { GridLayout, type Layout, type LayoutItem, useContainerWidth } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 
 import { ApiError } from "../api/errors";
@@ -428,6 +428,16 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
     );
   }
 
+  /** Says the new size of a card, after the keys or the pointer have changed it. */
+  function sayResized(before: LayoutItem | null, after: LayoutItem | null) {
+    const card = cards.find(({ key }) => key === after?.i);
+    if (card === undefined || before === null || after === null || (before.w === after.w && before.h === after.h)) {
+      return;
+    }
+    const count = (number: number, one: string) => `${String(number)} ${one}${number === 1 ? "" : "s"}`;
+    setMoved(`${nameOf(card)} is ${count(after.w, "column")} wide and ${count(after.h, "row")} high.`);
+  }
+
   const inTabs = (content: ReactNode) => (open === undefined ? content : (
     <DashboardTabs
       tabs={tabs}
@@ -504,6 +514,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
               resizeConfig={resizeConfig}
               layout={layout}
               onLayoutChange={place}
+              onResizeStop={(_, before, after) => { sayResized(before, after); }}
             >
               {onOpen.map((edited) => withAnswer(withNewest(edited, newest), runs.get(edited.key))).map((card) => (
                 <div key={card.key} data-card={card.key} role="group" aria-label={nameOf(card)} className={styles.item}>

@@ -50,6 +50,11 @@ func Change(ctx context.Context, pool *pgxpool.Pool, sql string, args ...any) er
 	})
 }
 
+// Unhurried queues that the transaction does not wait until the disk has it. Everybody sees it at once, also the other
+// instances. Only if PostgreSQL crashes, what was committed in the last moment can be gone, as a whole and never in part. It
+// is for records that nobody relies on after a crash, such as that a query runs.
+func Unhurried(batch *pgx.Batch) { batch.Queue("SET LOCAL synchronous_commit = off") }
+
 // SendLast sends what is last in a transaction of InTx or InSnapshot, and ends the transaction in the same round
 // trip. Nothing can use tx afterwards. The functions of the queued statements have run when it returns. If one of
 // the statements fails, none of the transaction stays. An error that f finds in the answers is too late to undo a

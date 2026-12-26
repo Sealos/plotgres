@@ -246,7 +246,7 @@ type Options struct {
 
 	MaxTotal        int           // executions and open connections, 20
 	MaxPerPrincipal int           // 8
-	MaxPerDashboard int           // 6
+	MaxPerDashboard int           // of one principal, 6
 	Wait            time.Duration // for a slot that others hold, 10 seconds
 	OwnWait         time.Duration // for one that queries of the same principal hold, 5 minutes
 	MaxWaiting      int           // of one principal, 50
@@ -356,22 +356,22 @@ func (m *Manager) CloseConnection(id string) { m.pools.closeConnection(id) }
 // Cancel stops an execution, also one that is waiting for a slot. It reports
 // whether there was one.
 func (m *Manager) Cancel(id string) bool {
-	return m.cancel(id, func(*execution) bool { return true })
+	return m.cancel(id, ErrCanceled, func(*execution) bool { return true })
 }
 
 // CancelOwn is Cancel for someone who may only stop their own executions.
 func (m *Manager) CancelOwn(principal, id string) bool {
-	return m.cancel(id, func(e *execution) bool { return e.principal == principal })
+	return m.cancel(id, ErrCanceledOwn, func(e *execution) bool { return e.principal == principal })
 }
 
-func (m *Manager) cancel(id string, allowed func(*execution) bool) bool {
+func (m *Manager) cancel(id string, cause error, allowed func(*execution) bool) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	e := m.running[id]
 	if e == nil || !allowed(e) {
 		return false
 	}
-	e.cancel(ErrCanceled)
+	e.cancel(cause)
 	return true
 }
 
@@ -653,7 +653,9 @@ func (e *Execution) enter(ctx context.Context, r Request) error {
 		{limitKey{LimitTotal, ""}, m.options.MaxTotal},
 	}
 	if r.Dashboard != "" {
-		demands = append(demands, demand{limitKey{LimitDashboard, r.Dashboard}, m.options.MaxPerDashboard})
+		// Of this principal, so that people with the same dashboard do not wait for each other. The other limits keep all of
+		// them together from flooding the database.
+		demands = append(demands, demand{limitKey{LimitDashboard, r.Dashboard + " " + r.Principal}, m.options.MaxPerDashboard})
 	}
 	if r.Background || r.Visitor {
 		demands = append(demands, m.backgroundDemands(r.Connection)...)

@@ -88,6 +88,26 @@ export function readFacets(search: URLSearchParams): Facets {
   };
 }
 
+/** A filter with one value at a time, and what can be chosen. */
+export interface OfferedFacet {
+  name: "type" | "connection" | "author";
+  title: string;
+  icon: IconName;
+  values: readonly (Facet & { icon?: IconName })[];
+}
+
+/** The filters beside folders and tags, in the order in which they are shown. */
+export const offeredFacets = ({ types, connections, authors }: LibraryFacets): readonly OfferedFacet[] => [
+  {
+    name: "type",
+    title: "Shown as",
+    icon: "chart",
+    values: types.map((type) => ({ ...type, name: visualizationNames[type.id as VisualizationType], icon: visualizationIcons[type.id as VisualizationType] })),
+  },
+  { name: "connection", title: "Connection", icon: "connections", values: connections },
+  { name: "author", title: "Author", icon: "user", values: authors },
+];
+
 /** The address with one choice more or less. The one of useListAddress has what was typed into the search. */
 export function withFacet(search: URLSearchParams, name: (typeof facetNames)[number] | "tag", value: string | undefined, chosen = false): string {
   const next = new URLSearchParams(search);

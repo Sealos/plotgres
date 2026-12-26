@@ -204,6 +204,7 @@ function OpenDashboard({
     const shown = (editing ? edited : undefined) ?? new Set(onTab.map(({ id }) => id));
     return allJobs.filter(({ key }) => shown.has(key));
   }, [allJobs, editing, edited, onTab]);
+  const runNow = useCallback((key: string) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }, [jobs, start]);
   const latestRuns = useRef(runs);
   useEffect(() => { latestRuns.current = runs; }, [runs]);
   /** Whether the page loads the dashboard again by itself, and nobody asked for it. */
@@ -363,7 +364,7 @@ function OpenDashboard({
   const view = onTab.length === 0 ? (
     <EmptyState title="There is nothing on this tab">{canEdit ? "Edit the dashboard to add something, or to move cards here." : "Nobody has added anything to it yet."}</EmptyState>
   ) : (
-    <EventsContext value={chartEvents}><DashboardView folderId={dashboard.folder_id} cards={onTab} runs={shownRuns} filters={dashboard.filters} values={values} unfiltered={unfiltered} ask={dashboard.ask} shown={shown} onFilter={onLeaveScreen === undefined ? filterBy : undefined} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} /></EventsContext>
+    <EventsContext value={chartEvents}><DashboardView folderId={dashboard.folder_id} cards={onTab} runs={shownRuns} filters={dashboard.filters} values={values} unfiltered={unfiltered} ask={dashboard.ask} shown={shown} onFilter={onLeaveScreen === undefined ? filterBy : undefined} onRunNow={runNow} /></EventsContext>
   );
   const content = tab === undefined ? view : (
     // Replaced, because the arrow keys open one tab after the other.

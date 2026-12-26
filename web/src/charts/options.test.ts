@@ -214,3 +214,25 @@ it("does not compare rows of the same day, or call one of them the latest", () =
   expect(prepared.state === "ready" && latestOf(prepared.chart as Drawing)).toBeUndefined();
   expect(tooltipOf(optionFor(result, spec), [{ dataIndex: 2 }]).textContent).not.toContain("%");
 });
+
+it("starts a line at zero if that leaves it at least half of the height", () => {
+  const startsAtZero = (numbers: readonly string[], changes: Partial<ChartSpec> = {}) => {
+    const result = resultFromColumns([{ name: "x", type: "integer" }, { name: "n", type: "integer" }], [numbers.map((_, index) => String(index)), numbers]);
+    const { yAxis } = optionFor(result, { type: "line", x: "x", series: [{ column: "n" }], ...changes });
+    return !(yAxis as { scale: boolean }).scale;
+  };
+  expect(startsAtZero(["50", "100"])).toBe(true);
+  expect(startsAtZero(["-50", "-100"])).toBe(true);
+  expect(startsAtZero(["51", "100"])).toBe(false);
+  expect(startsAtZero(["-5", "100"])).toBe(false);
+  expect(startsAtZero(["50", "100"], { yMin: 20 })).toBe(false);
+  expect(startsAtZero(["50", "100"], { type: "scatter" })).toBe(false);
+});
+
+it("writes the months that SQL made without their first day", () => {
+  const months = resultFromColumns([{ name: "month", type: "date" }, { name: "n", type: "integer" }], [["2025-01-01", "2025-02-01", "2025-03-01"], ["1", "2", "3"]]);
+  const option = optionFor(months, { type: "line", x: "month", series: [{ column: "n" }] });
+  const { formatter } = (option.xAxis as { axisLabel: { formatter: (value: number, index: number) => string } }).axisLabel;
+  expect([formatter(Date.UTC(2025, 0), 0), formatter(Date.UTC(2025, 1), 1)]).toEqual(["Jan 2025", "Feb 2025"]);
+  expect(tooltipOf(option, [{ dataIndex: 1 }]).textContent).toContain("Feb 2025");
+});

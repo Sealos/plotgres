@@ -24,6 +24,7 @@ const pages: readonly [RegExp, string, IconName][] = [
   [/^\/activity/, "Activity", "history"],
   [/^\/events\/addresses/, "Events from programs", "event"],
   [/^\/events/, "Events", "event"],
+  [/^\/import/, "Import", "download"],
   [/^\/settings/, "Settings", "administration"],
   [/^\/account/, "Your account", "user"],
 ];

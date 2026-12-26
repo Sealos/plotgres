@@ -10,7 +10,16 @@
   box-shadow: var(--shadow-popover);
 }
 
-/* Without anchor support the menu opens in the middle of the page. */
+/* Without anchor support, placeBeside.ts says where it is. */
+@supports not (position-area: bottom) {
+  .menu {
+    inset: var(--popover-y, 0) auto auto var(--popover-x, 0);
+    max-height: calc(100dvh - 1rem);
+    margin: 0;
+    overflow-y: auto;
+  }
+}
+
 @supports (position-area: bottom) {
   .menu {
     inset: auto;
@@ -26,7 +35,7 @@
 /* Where somebody pressed. A phone has it at the lower edge, where a thumb reaches it. */
 .at {
   position-area: none;
-  inset: var(--menu-y, 0) auto auto var(--menu-x, 0);
+  inset: var(--popover-y, 0) auto auto var(--popover-x, 0);
   max-width: min(22rem, calc(100vw - 1rem));
   max-height: calc(100dvh - 1rem);
   margin: 0;

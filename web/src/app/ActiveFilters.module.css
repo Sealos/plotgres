@@ -33,3 +33,20 @@
   gap: var(--space-3);
   padding-bottom: var(--space-2);
 }
+
+.more {
+  grid-column: 1 / -1;
+}
+
+.more summary {
+  display: list-item;
+  min-height: var(--control-height);
+  color: var(--color-text-muted);
+  line-height: var(--control-height);
+  cursor: pointer;
+}
+
+.more .fields {
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  grid-auto-flow: row;
+}

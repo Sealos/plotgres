@@ -28,3 +28,19 @@ it("can be used with the keyboard before it is drawn", () => {
   expect(failed.mock.calls.map(([event]) => (event as ErrorEvent).message)).toEqual([]);
   expect(choose).toHaveBeenCalledOnce();
 });
+
+it("tells its values to the keyboard also where a part leads nowhere", () => {
+  const result = resultFromColumns([{ name: "month", type: "date" }, { name: "sold", type: "integer" }], [["2026-05-01", "2026-06-02"], ["5", "7"]]);
+  const prepared = prepareChart(result, { type: "line", x: "month", series: [{ column: "sold" }] });
+  if (prepared.state !== "ready" || prepared.chart.type !== "line") {
+    throw new Error("cannot be drawn");
+  }
+  render(<ChartCanvas chart={prepared.chart} hidden={new Set()} averaged={new Set()} events={[]} />);
+  const parts = screen.getByRole("application", { name: "Parts of the chart. The arrow keys go through them." });
+  expect(parts.tabIndex).toBe(0);
+  fireEvent.keyDown(parts, { key: "ArrowRight" });
+  fireEvent.keyDown(parts, { key: "ArrowRight" });
+  expect(screen.getByRole("status").textContent).toBe("Jun 2, 2026: 7");
+  // There is nothing to choose, so the key is left to the page.
+  expect(fireEvent.keyDown(parts, { key: "Enter" })).toBe(true);
+});

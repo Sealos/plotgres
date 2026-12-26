@@ -168,7 +168,7 @@ func TestHostileServer(t *testing.T) {
 		}
 	}
 	// Each part of the text of a statement of Plotgres, and how many columns it has.
-	statements := map[string]int{versionPart: 1, refusalPart: 4, warningPart: len(warningCodes), "format_type": 3, "setseed": 2, "user's own": 1}
+	statements := map[string]int{versionPart: 1, refusalPart: 4, warningPart: len(warningCodes), "format_type": 3, "DISCARD ALL": 1, "setseed": 2, "user's own": 1}
 	for part, columns := range statements {
 		for name, answer := range map[string]func(func(...string) error){
 			"honest":        nil,
@@ -201,11 +201,11 @@ func TestHostileServer(t *testing.T) {
 				if name == "honest" && (checkErr != nil || executeErr != nil) {
 					t.Errorf("Check: %v, Execute: %v", checkErr, executeErr)
 				}
-				if part == "setseed" {
+				if part == "setseed" || part == "DISCARD ALL" {
 					// Nobody sees the outcome of cleaning a session, except that the next
 					// query gets another one. The check has its own.
 					want := int32(3)
-					if name == "honest" {
+					if name == "honest" || name == "no rows" && part != "setseed" { // It has none.
 						want = 2
 					}
 					if got := sessions.Load(); got != want {
