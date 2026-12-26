@@ -8,6 +8,7 @@ import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 
 import { licences } from "./licences";
+import { firstLoads, joinedFiles } from "./loading";
 
 const compressible = /\.(html|js|css|svg)$/;
 
@@ -83,11 +84,16 @@ function sharedPage(): Plugin {
 const backend = `http://127.0.0.1:${process.env.PLOTGRES_DEV_PORT ?? "8080"}`;
 
 export default defineConfig({
-  plugins: [react(), sharedPage(), precompress(), licences(`${import.meta.dirname}/../bin/web-licences.txt`)],
+  plugins: [react(), sharedPage(), precompress(), firstLoads(), licences(`${import.meta.dirname}/../bin/web-licences.txt`)],
   build: {
     // Data URLs for fonts or scripts would violate the content security policy.
     assetsInlineLimit: 0,
-    rolldownOptions: { input: ["index.html", "shared.html"] },
+    rolldownOptions: {
+      input: ["index.html", "shared.html"],
+      output: joinedFiles(),
+      // Needed to join files. Nothing imports the two entries.
+      preserveEntrySignatures: "allow-extension",
+    },
   },
   server: {
     port: Number(process.env.PLOTGRES_DEV_WEB_PORT ?? "5173"),

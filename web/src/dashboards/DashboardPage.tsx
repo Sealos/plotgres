@@ -14,6 +14,7 @@ import { LinkButton } from "../app/LinkButton";
 import { useOpened } from "../app/opening";
 import { ResourceView } from "../app/ResourceView";
 import { useRetry } from "../app/useRetry";
+import { loadAhead } from "../charts/code";
 import { EventsContext, missingEvents } from "../charts/events";
 import { rememberShown } from "../charts/shown";
 import type { FilterChange } from "../deeper/CardClicks";
@@ -229,6 +230,8 @@ function OpenDashboard({
       start(isRepeated ? due.map(asRepeated) : due);
     }
   }, [dashboard, jobs, start]);
+  // After the cards, because without HTTP/2 a browser sends only six requests at once.
+  useEffect(() => { loadAhead(jobs.map(({ question }) => question.visualization.type)); }, [jobs]);
   // Also when it could not be loaded: the next time, somebody can have asked for it.
   useEffect(() => {
     if (!resource.loading) {

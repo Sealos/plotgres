@@ -7,6 +7,7 @@ import { DashboardsPage } from "./dashboards/DashboardsPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { PlainLayout } from "./pages/PlainLayout";
 import { StatusPage } from "./pages/StatusPage";
+import { askWhoIsSignedIn } from "./session/account";
 import { ChoosePasswordPage } from "./session/ChoosePasswordPage";
 import { ForgotPasswordPage } from "./session/ForgotPasswordPage";
 import { ProviderCallbackPage, ProviderStartPage } from "./session/ProviderPages";
@@ -41,6 +42,9 @@ export const routes: RouteObject[] = [
   { path: "/sign-in/:provider/callback", element: <ProviderCallbackPage /> },
   {
     element: <Root />,
+    loader: askWhoIsSignedIn,
+    // The session gate asks again whenever it has to.
+    shouldRevalidate: () => false,
     errorElement: <LoadFailure />,
     HydrateFallback: Opening,
     children: [
