@@ -375,9 +375,17 @@ func (t *table) single(forms ...questions.ReportForm) (series, at int) {
 
 func (t *table) trendOf() (series, at int) { return t.single(questions.ReportTrend) }
 func (t *table) barsOf() (series, at int) {
-	return t.single(questions.ReportBars, questions.ReportShares)
+	return t.unlessHidden(t.single(questions.ReportBars, questions.ReportShares))
 }
-func (t *table) slicesOf() (series, at int) { return t.single(questions.ReportShares) }
+func (t *table) slicesOf() (series, at int) { return t.unlessHidden(t.single(questions.ReportShares)) }
+
+// unlessHidden leaves out a series that is hidden in the table: the length of a bar and the order of the rows would tell its values.
+func (t *table) unlessHidden(series, at int) (visible, place int) {
+	if series >= 0 && t.isHidden(series) {
+		return -1, -1
+	}
+	return series, at
+}
 
 // hiddenFigure stands in the place of a number, because hiding a column is how somebody keeps it out of messages.
 const hiddenFigure = "The number is from a column that is hidden in the table, so it is left out of messages."

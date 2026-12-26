@@ -517,6 +517,23 @@ func TestFiguresFromHiddenColumns(t *testing.T) {
 	}
 }
 
+// The bars beside a table, and the order of slices, would tell the values of a hidden column.
+func TestHiddenValuesHaveNoBarsAndNoOrder(t *testing.T) {
+	columns := []query.Column{{Name: "city", Type: "text"}, {Name: "sales", Type: "bigint"}}
+	rows := [][]string{{"Oslo", "10"}, {"Rome", "30"}, {"Bern", "20"}, {"Paris", "40"}} // One more than the table has room for.
+	for _, kind := range []questions.ChartType{questions.Bar, questions.Pie} {
+		v := drawn(kind, "city", "sales")
+		if got := sectionOf(t, v, columns, rows...); len(got.Table.Bars) != 3 {
+			t.Errorf("%s: without a hidden column, there are bars: %+v", kind, got.Table)
+		}
+		v.Columns = []questions.Column{{Column: "sales", Hidden: true}}
+		got := sectionOf(t, v, columns, rows...)
+		if want := [][]string{{"Oslo"}, {"Rome"}, {"Bern"}}; !reflect.DeepEqual(got.Table.Rows, want) || got.Table.Bars != nil {
+			t.Errorf("%s: %v with the bars %v, want %v without any", kind, got.Table.Rows, got.Table.Bars, want)
+		}
+	}
+}
+
 // The web app has the same cases.
 func TestTheRowOfAFigure(t *testing.T) {
 	content, err := os.ReadFile("../../web/src/results/firstRowCases.json")
