@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 
 import { metadata } from "../environment.ts";
 import { expect, screenshot, signedOut, signIn, test } from "../fixtures.ts";
-import { type Library, unique } from "../library.ts";
+import { type Library, listed, unique } from "../library.ts";
 import { connect } from "../sample.ts";
 
 const result = (page: Page) => page.getByRole("region", { name: "Result" });
@@ -163,7 +163,7 @@ test.describe("someone who may explore but not write SQL", () => {
       const viewer = await context.newPage();
       await viewer.goto(page.url());
       await expect(viewer.getByRole("region", { name }).getByRole("img", { name: /with 8 points/ })).toBeVisible();
-      await viewer.goto("/questions");
+      await viewer.goto(listed("questions", name));
       await viewer.getByRole("link", { name }).click();
       await expect(viewer.getByRole("img", { name: /with 8 points/ })).toBeVisible();
       await expect(viewer.getByRole("tab", { name: "SQL" })).toHaveCount(0);

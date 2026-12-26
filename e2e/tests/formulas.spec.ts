@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 
 import { expectAccessible } from "../accessibility.ts";
 import { expect, screenshot, test } from "../fixtures.ts";
-import { type Library, unique } from "../library.ts";
+import { type Library, listed, unique } from "../library.ts";
 
 const panel = (page: Page) => page.getByRole("region", { name: "Question", exact: true });
 
@@ -109,7 +109,7 @@ test.describe("someone who does not write SQL", () => {
     });
 
     await test.step("whoever changes the first one learns of the second", async () => {
-      await page.goto("/questions");
+      await page.goto(listed("questions", first));
       await page.getByRole("table", { name: "Questions" }).getByRole("link", { name: first }).click();
       await expect(page.getByText(/ rows? in /)).toBeVisible();
       await page.getByRole("button", { name: /^Remove Sum of gross/ }).click();

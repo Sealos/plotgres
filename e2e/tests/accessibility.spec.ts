@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import { expectAccessible } from "../accessibility.ts";
 import { metadata } from "../environment.ts";
 import { expect, signIn, test } from "../fixtures.ts";
-import { chart, type Library, unique } from "../library.ts";
+import { chart, type Library, listed, unique } from "../library.ts";
 import { connect } from "../sample.ts";
 
 // The setup is in first-run.ts, and the page for visitors in sharing.spec.ts.
@@ -184,11 +184,11 @@ test.describe("as an editor", () => {
 
   test("lists and the library can be used by everyone", async ({ page, library }) => {
     const { dashboard, countries } = await sales(library);
-    await page.goto("/dashboards");
+    await page.goto(listed("dashboards", dashboard.name));
     await expectAccessible(page, async () => { await expect(page.getByRole("link", { name: dashboard.name }).first()).toBeVisible(); });
-    await page.goto("/questions");
+    await page.goto(listed("questions", countries.name));
     await expectAccessible(page, async () => { await expect(page.getByRole("link", { name: countries.name }).first()).toBeVisible(); });
-    await page.goto("/library");
+    await page.goto(listed("library", countries.name));
     await expectAccessible(page, async () => { await expect(page.getByRole("link", { name: countries.name }).first()).toBeVisible(); });
   });
 
@@ -267,7 +267,7 @@ for (const theme of ["fjord", "ink"]) {
       await expect(page.getByRole("grid")).toBeVisible();
       await expect(page.getByText("Loading")).toHaveCount(0);
     });
-    await page.goto("/questions");
+    await page.goto(listed("questions", countries.name));
     await expectAccessible(page, async () => { await expect(page.getByRole("link", { name: countries.name }).first()).toBeVisible(); });
     await page.goto(`/questions/${countries.id}`);
     await expectAccessible(page, async () => { await expect(page.getByRole("list", { name: /^Bar chart/ })).toBeVisible(); });
