@@ -110,7 +110,7 @@ func startWith(ctx context.Context, t *testing.T, getenv func(string) string, si
 		if err != nil {
 			t.Fatal(err)
 		}
-		response, err := http.DefaultClient.Do(r)
+		response, err := ownClient.Do(r)
 		if err != nil {
 			t.Fatal(err)
 		}

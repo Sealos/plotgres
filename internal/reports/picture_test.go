@@ -25,6 +25,7 @@ import (
 	"github.com/Sealos/plotgres/internal/pictures"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
+	"github.com/Sealos/plotgres/internal/testrace"
 	"github.com/Sealos/plotgres/internal/timeline"
 )
 
@@ -82,6 +83,7 @@ func orNull(numbers []float64) []*float64 {
 }
 
 func TestPicturesShowWhatTheWebAppShows(t *testing.T) {
+	testrace.SkipDrawing(t)
 	content, err := os.ReadFile("../../web/src/charts/pictureCases.json")
 	if err != nil {
 		t.Fatal(err)
@@ -389,6 +391,7 @@ func TestMarksOfTime(t *testing.T) {
 
 // With PICTURES_DIR, this saves an email with a chart of every kind, to look at it.
 func TestAnEmailWithEveryKindOfPicture(t *testing.T) {
+	testrace.SkipDrawing(t)
 	message := delivery.Message{Title: "Monday numbers", Heading: "Shop", Paragraphs: []string{"Data from 25 December 2026 at 08:00 (UTC)."}, Link: &delivery.Link{Label: "Open the dashboard", URL: "https://plotgres.example.org/dashboards/1"}}
 	addOf := func(title string, v questions.Visualization, columns []query.Column, rows [][]*string) {
 		table := chartTable(t, v, columns, rows)

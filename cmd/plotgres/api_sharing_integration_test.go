@@ -70,7 +70,7 @@ func (v *visitor) start(ctx context.Context, method, path string, body any) inco
 	if v.address != "" {
 		r.Header.Set("X-Forwarded-For", v.address)
 	}
-	response, err := http.DefaultClient.Do(r)
+	response, err := ownClient.Do(r)
 	if err != nil {
 		v.a.t.Fatal(err)
 	}
