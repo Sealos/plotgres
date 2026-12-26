@@ -19,7 +19,7 @@ Plotgres is for people who have their data in PostgreSQL and want to look at it 
 
 This is missing too, and you may expect it:
 
-- **English only.** The app has no translations. Numbers and dates follow the language of your browser.
+- **English only.** The app has no translations. Numbers and dates in charts follow the language of your browser.
 - **Connections with [row-level security](security.md#tell-the-database-who-runs-a-query)** have no schedules, alerts or reports, and are not in public links or in dashboards in your own site.
 - **Access is for a whole connection**, not for single tables. To hide a table from some people, make another connection with a role that cannot read it.
 - Without SQL, you can calculate only with numbers, not with dates. A question can only start from another one that was built without SQL too.
@@ -31,7 +31,7 @@ This is missing too, and you may expect it:
 There is no paid edition, no key to enter, and no limit on people. These are included, which you may know as paid features of other products:
 
 - sign-in with Google, Microsoft, any other [OpenID Connect](sign-in.md) provider or [SAML](sign-in.md#saml), with roles and groups from there if the provider sends them, which Google does not
-- [row-level security](security.md#tell-the-database-who-runs-a-query): Plotgres tells your database who is asking, and your own policies decide which rows come back. **It has a limit:** whoever writes SQL can pretend to be somebody else, until the owner of the database runs the SQL with which [the database checks it](security.md#let-the-database-check-it). Also then, a question can pass on the rows of whoever opens it to the person who wrote it, so give the level SQL only to people you trust with that. Checked or not, such a connection [has no schedules, alerts, reports or public links](#it-does-not-fit-if).
+- [row-level security](security.md#tell-the-database-who-runs-a-query): Plotgres tells your database who is asking, and your own policies decide which rows come back. **It has a limit:** whoever writes SQL can pretend to be somebody else, until the owner of the database runs the SQL with which [the database checks it](security.md#let-the-database-check-it). Also then, a question can pass on the rows of whoever opens it to the person who wrote it, so give the level SQL only to people you trust with that. Checked or not, such a connection [has no schedules, alerts or reports, and is not in public links or in dashboards in your own site](#it-does-not-fit-if).
 - [dashboards in your own site](embedding.md), where each customer sees only their own rows: your server signs who the customer is, and the questions filter by it
 - [earlier versions](daily-use.md#earlier-versions), an [audit log](security.md#what-is-recorded) and the history of all queries
 - an [API and an MCP server](public-api.md) for other programs and AI applications

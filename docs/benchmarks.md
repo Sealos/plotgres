@@ -30,12 +30,14 @@ The same run measured Plotgres 0.6.1, Metabase 0.66.3 and Redash 26.9.0. These a
 | Start, until the first query is answered | 0.6 s | 25 s | 19 s |
 | Idle: memory of the application | 39 MB | 1,627 MB | 3,169 MB |
 | Team: highest memory of the application | 50 MB | 1,707 MB | 3,256 MB |
+| Team: highest memory of the database and the queue | 142 MB | 121 MB | 80 MB |
 | Team: a card, median | 23 ms | 57 ms | 1,206 ms |
 | Without pauses: cards and queries per second | 129 | 78 | 12 |
 | 500,000 rows as CSV, until the end | 0.5 s | 3.9 s | 14.1 s |
 
 - **Times depend on the machine, and so does the lead over Metabase.** In the nine runs from 24 to 26 December, Plotgres did between 0.8 and 1.8 times as many cards and queries per second as Metabase. On the slower machines, the two are close.
 - **The memory of Metabase is mostly our choice of its heap**, 2 GB, which follows [its own advice](#how-the-products-are-set-up).
+- **Plotgres uses more memory in its own database** than the others do.
 - [Redash is not measured in quite the same way](#what-is-not-the-same). A card there takes a second or more, however quick the server is.
 
 On the small server, Plotgres completed all rounds. Metabase ran out of memory while it was set up. Redash completed the work with failures: 23 requests failed, processes were ended for want of memory in every round, and the large result never arrived. Both ask for more memory than this server has.

@@ -215,7 +215,7 @@ Keep the answer with the backup. It starts with `ghcr.io/sealos/plotgres@sha256:
 
 **2. [Make a backup](#back-up)**, and check that it is complete.
 
-**3. Update.** Read the [release notes](https://github.com/Sealos/plotgres/releases) first. If your image has a number or `@sha256:` instead of `latest`, write the new version there, or nothing is updated. With `docker run`, do so in both commands.
+**3. Update.** Read the [release notes](https://github.com/Sealos/plotgres/releases) first, and from 0.1.0 also [what changes](security.md#update-from-version-010). If your image has a number or `@sha256:` instead of `latest`, write the new version there, or nothing is updated. With `docker run`, do so in both commands.
 
 If several instances share one PostgreSQL, stop all of them before you start the new version, or update with only one instance. An instance of the version before does not know the new tables. Beside the new one, it can show wrong results, lose settings that people save, or show what should be hidden. The commands below stop the only instance first, so there is nothing more to do.
 
@@ -343,7 +343,7 @@ Keep the encryption key for as long as you keep a backup.
 
 ## Without Docker
 
-Each [release](https://github.com/Sealos/plotgres/releases) also has Plotgres as a single program, for Linux on amd64 and arm64, and for Macs with Apple silicon. It is the same program as in the image, with the web app inside. It needs [a PostgreSQL that you already have](#with-a-postgresql-you-already-have), so first create the role and the database as described there.
+From version 0.3.0 on, each [release](https://github.com/Sealos/plotgres/releases) also has Plotgres as a single program, for Linux on amd64 and arm64, and for Macs with Apple silicon. It is the same program as in the image, with the web app inside. It needs [a PostgreSQL that you already have](#with-a-postgresql-you-already-have), so first create the role and the database as described there.
 
 This part is for a Linux with systemd, such as Debian, Ubuntu or Fedora, and asks for `curl`, `openssl` and `sudo`. For a Mac, see [macOS](#macos).
 
