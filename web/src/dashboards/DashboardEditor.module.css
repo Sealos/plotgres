@@ -18,6 +18,20 @@ p + .tools {
   font-size: var(--text-label);
 }
 
+.byTouch {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .byKeys {
+    display: none;
+  }
+
+  .byTouch {
+    display: inline;
+  }
+}
+
 .name {
   font-weight: 600;
 }

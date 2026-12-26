@@ -473,8 +473,13 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
         <Button aria-disabled={saving} onClick={() => { openUnlessSaving("details"); }}>Name and refresh</Button>
         {onOpen.length > 0 && (
           <p className={styles.help}>
-            Drag cards by their title, or use the arrow keys on <span className={styles.name}>Move</span>. The corner changes
-            the size, also with the arrow keys.
+            <span className={styles.byKeys}>
+              Drag cards by their title, or use the arrow keys on <span className={styles.name}>Move</span>. The corner changes
+              the size, also with the arrow keys.
+            </span>
+            <span className={styles.byTouch}>
+              Drag a card by its title to move it, and by its corner to change its size. On a phone, the dashboard shows one card below the other.
+            </span>
           </p>
         )}
       </div>
