@@ -99,7 +99,7 @@ test.describe("as an editor", () => {
     await question.fill("Sales slowly");
     await dialog.getByRole("button", { name: "Read what is sent" }).click();
     await dialog.getByRole("button", { name: "Send", exact: true }).click();
-    await expect(dialog.getByText("Waiting for the model. Nothing runs meanwhile.")).toBeVisible();
+    await expect(dialog.getByText("Waiting for the model. Nothing runs until it answers.")).toBeVisible();
     await dialog.getByRole("button", { name: "Stop" }).click();
     await question.fill("Sales with a picture");
     await dialog.getByRole("button", { name: "Send", exact: true }).click();

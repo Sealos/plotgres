@@ -79,7 +79,7 @@ func TestNothingVanishesFromTheHistoryOfAKind(t *testing.T) {
 			w.pass(id, "1 hour")
 			s.finish(w.t.Context(), w.claim(s), &Failure{Message: "Asleep."}, false)
 			w.pass(id, "1 hour")
-		}, "missed began: The next regular time came first. Asleep."},
+		}, "missed began: Asleep. The next regular time came first."},
 		"failed for good": {hourly, func(w *world, s *Service, id string) {
 			w.pass(id, "1 hour")
 			s.finish(w.t.Context(), w.claim(s), &Failure{Message: "Broken.", Final: true}, false)
@@ -89,7 +89,13 @@ func TestNothingVanishesFromTheHistoryOfAKind(t *testing.T) {
 			w.pass(id, "1 hour")
 			w.claim(s)
 			w.pass(id, "1 hour")
-		}, "missed began: The next regular time came first. Plotgres stopped while this ran."},
+		}, "missed began: Plotgres lost track of this run, because it stopped or could not reach its own database. The next regular time came first."},
+		"lost for the last time": {hourly, func(w *world, s *Service, id string) {
+			w.pass(id, "1 hour")
+			w.claim(s)
+			w.exec("UPDATE plotgres.schedule_runs SET failures = 4")
+			w.pass(id, "1 hour")
+		}, "began: Plotgres lost track of this run, because it stopped or could not reach its own database. It is not tried again."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

@@ -94,7 +94,7 @@ export function Schedules() {
               {
                 header: "Next run",
                 cell: ({ paused, owner, next_run_at }) =>
-                  paused !== null ? <><Badge tone="warning">Paused</Badge><span className={styles.detail}>{paused.reason}</span></> : owner.active ? describeTime(next_run_at) : "Stands still",
+                  paused !== null ? <><Badge tone="warning">Paused</Badge><span className={styles.detail}>{paused.reason}</span></> : owner.active ? describeTime(next_run_at) : "Paused: owner deactivated",
                 wideOnly: true,
               },
               {

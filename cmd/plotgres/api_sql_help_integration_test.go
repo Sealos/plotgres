@@ -322,6 +322,20 @@ func TestLimitsOfTheHelp(t *testing.T) {
 	bo.send("POST", path, askedForHelp).wantError(http.StatusTooManyRequests, "too_many_requests") // of all people
 	a.exec("UPDATE plotgres.sql_help_uses SET asked_at = asked_at - interval '1 day'")
 	bo.send("POST", path, askedForHelp).lastLine()
+
+	// More requests than the limits, as after somebody lowered them: the messages name the limits.
+	refused := func(want string) {
+		t.Helper()
+		got := bo.send("POST", path, askedForHelp)
+		got.wantError(http.StatusTooManyRequests, "too_many_requests")
+		if !strings.Contains(got.body, want) {
+			t.Errorf("%s does not say %q", got.body, want)
+		}
+	}
+	a.exec("INSERT INTO plotgres.sql_help_uses (user_id, kind, sent_bytes) SELECT $1, 'describe', 1 FROM generate_series(1, 6)", bo.id)
+	refused("the limit of 2 requests in an hour")
+	a.exec("UPDATE plotgres.sql_help_uses SET asked_at = asked_at - interval '61 minutes'")
+	refused("the limit of 3 requests in a day")
 }
 
 // Somebody who only looks sends nothing, and uses up nothing of anybody.

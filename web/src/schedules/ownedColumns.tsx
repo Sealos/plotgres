@@ -14,6 +14,6 @@ export const ownerColumn = <Item extends Owned>(): ListColumn<Item> => ({
 export const nextColumn = <Item extends Owned & { next_run_at: string }>(header: string): ListColumn<Item> => ({
   header,
   cell: ({ paused, owner, next_run_at: next }) =>
-    paused !== null ? <><Badge tone="warning">Paused</Badge><span className={styles.detail}>{paused.reason}</span></> : owner.active ? describeTime(next) : "Stands still",
+    paused !== null ? <><Badge tone="warning">Paused</Badge><span className={styles.detail}>{paused.reason}</span></> : owner.active ? describeTime(next) : "Paused: owner deactivated",
   wideOnly: true,
 });

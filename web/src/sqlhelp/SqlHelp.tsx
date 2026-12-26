@@ -163,7 +163,7 @@ export function SqlHelp({ connectionId, wanted, onTake, onClose }: SqlHelpProps)
             )}
             {preview !== undefined && <Destination sending={preview.sending} wanted={wanted} />}
             {reads && !waiting && <Sent sending={preview.sending} />}
-            {waiting && <LoadingState visible>Waiting for the model. Nothing runs meanwhile.</LoadingState>}
+            {waiting && <LoadingState visible>Waiting for the model. Nothing runs until it answers.</LoadingState>}
             {preview === undefined && failure === undefined && <LoadingState>Reading the schema</LoadingState>}
           </>
         ) : (

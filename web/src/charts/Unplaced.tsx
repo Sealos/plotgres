@@ -20,9 +20,9 @@ export function Unplaced({ names }: { names: readonly string[] }) {
   const text = `${names.slice(0, most).map((name) => `"${isPaper ? cutName(name) : name}"`).join(", ")}${left > 0 ? `, and ${count(left)} more, which the table has` : ""}`;
   return isPaper ? <p>No country either: {text}.</p> : (
     <details className={styles.unplaced}>
-      <summary>{names.length === 1 ? "Show the other name that is no country" : `Show the other ${count(names.length)} names that are no country`}</summary>
+      <summary>{names.length === 1 ? "Show the other name that is not a country" : `Show the other ${count(names.length)} names that are not countries`}</summary>
       {/* It scrolls, which the keyboard has to do too. */}
-      <p tabIndex={0} role="group" aria-label="Names that are no country">{text}</p>
+      <p tabIndex={0} role="group" aria-label="Names that are not countries">{text}</p>
     </details>
   );
 }

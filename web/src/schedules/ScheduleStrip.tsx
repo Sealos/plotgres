@@ -51,7 +51,7 @@ export function ScheduleStrip({ schedule, stored, onChange }: {
       {schedule?.paused != null
         ? <span>{`Paused. ${schedule.paused.reason}`}</span>
         : schedule?.owner?.active === false
-          ? <span>Stands still, because its owner was deactivated.</span>
+          ? <span>Paused, because its owner was deactivated.</span>
           : schedule?.schedule != null && schedule.next_run_at !== null && <span>{describeNextRun(schedule.next_run_at, schedule.schedule)}</span>}
       {lastRun !== undefined && <span>{describeLastRun(lastRun)}</span>}
       {onChange !== undefined && <Button variant="quiet" onClick={onChange}>Change schedule</Button>}

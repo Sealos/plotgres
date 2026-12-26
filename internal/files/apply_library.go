@@ -294,7 +294,7 @@ func (a *applying) compare(ctx context.Context, w *wanted) (*change, error) {
 			f.Connection = a.outsideOf(Connection, id) // The file can have its name.
 		}
 		if (f.SQL != nil) != (now.(*questionFile).SQL != nil) { //nolint:forcetypeassert // Of the same kind.
-			c.Problem = "A question in SQL cannot become one without SQL, or the other way round. Give the new one another id."
+			c.Problem = "A question written in SQL cannot become one of the query builder, or the other way round. Give the new one another id."
 			return c, nil
 		}
 	}

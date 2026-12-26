@@ -310,7 +310,7 @@
             "type": "string"
           },
           "width": {
-            "description": "How much of the width of the dashboard it takes. Cards flow from the left to the right as words do, so two of half are side by side. Without it, a key figure takes a quarter, any other question half, and a text all.",
+            "description": "How much of the width of the dashboard it takes. Cards flow from the left to the right as words do, so two of half are side by side. Without it, a KPI card takes a quarter, any other question half, and a text all.",
             "enum": [
               "quarter",
               "third",
@@ -1502,7 +1502,7 @@
             "type": "string"
           },
           "width": {
-            "description": "How much of the width of the dashboard it takes. Cards flow from the left to the right as words do, so two of half are side by side. Without it, a key figure takes a quarter, any other question half, and a text all.",
+            "description": "How much of the width of the dashboard it takes. Cards flow from the left to the right as words do, so two of half are side by side. Without it, a KPI card takes a quarter, any other question half, and a text all.",
             "enum": [
               "quarter",
               "third",

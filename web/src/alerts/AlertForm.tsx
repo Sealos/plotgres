@@ -171,7 +171,7 @@ export function AlertForm({ questionId, questionName, alert, settings, channels,
         )}
         <Select name="condition" label="Alert when" options={optionsOf(conditionNames)} value={kind}
           onChange={(event) => { setKind(event.target.value as ConditionKind); }}
-          {...(kind === "failure" ? { hint: "PostgreSQL returns an error for the query, the query takes too long, or the database cannot be reached. If anything else goes wrong, the check fails and this condition is not met." } : {})} />
+          {...(kind === "failure" ? { hint: "PostgreSQL returns an error for the query, the query takes too long, or the database cannot be reached. If anything else goes wrong, the check fails, and Plotgres cannot tell whether the condition is met." } : {})} />
         {comparesNumber(kind) && (
           <ComparedNumber questionId={questionId} readsAtOnce={alert === undefined} fields={fields} titles={titles} column={column} onColumn={setColumn} latestBy={latestBy} onLatestBy={setRow}
             oldestBy={isFirstMeant ? null : oldestBy} onKeepFirst={() => { setRow(firstRow); setFirstMeant(true); }} mayGrow={hasLower}

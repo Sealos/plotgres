@@ -19,7 +19,7 @@ export function withoutSameTags<Input extends { tags?: readonly string[]; known_
 /** For the end of a message: which tags the server left out, because nothing has them under this name any more. */
 export function noteLostTags(sent: readonly string[] | undefined, saved: readonly string[]): string {
   const lost = (sent ?? []).filter((tag) => !saved.includes(tag));
-  return lost.length === 0 ? "" : ` Without ${lost.length === 1 ? "a tag that was" : "tags that were"} renamed or removed meanwhile: ${lost.join(", ")}.`;
+  return lost.length === 0 ? "" : ` Without ${lost.length === 1 ? "a tag that was" : "tags that were"} renamed or removed in the meantime: ${lost.join(", ")}.`;
 }
 
 const clean = (text: string) => text.split(",").map((tag) => tag.trim().toLowerCase()).filter((tag) => tag !== "");

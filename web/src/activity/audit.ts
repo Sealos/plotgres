@@ -8,7 +8,7 @@ export const eventKinds = [
   { value: "sign_in", label: "Signing in and out" },
   { value: "user", label: "Users and passwords" },
   { value: "access", label: "Access" },
-  { value: "look", label: "Seeing as somebody else" },
+  { value: "look", label: "Viewing as someone else" },
   { value: "schedule", label: "Schedules" },
   { value: "alert", label: "Alerts" },
   { value: "report", label: "Reports" },

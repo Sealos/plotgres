@@ -65,7 +65,7 @@ describe("a map", () => {
     expect(notes).toEqual([
       "1 place has no reference system, so nobody knows where it is. Give it one with ST_SetSRID in the query.",
       expect.stringMatching(/^1 place is not drawn: PostGIS gave no longitude and latitude/),
-      "1 place is not on Earth: its coordinates are no degrees.",
+      "1 place is not on Earth: its coordinates are not valid degrees.",
       "2 rows have no place.",
       "1 shape is drawn with fewer points than it has.",
     ]);

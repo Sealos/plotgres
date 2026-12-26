@@ -278,7 +278,7 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
         execution={(column === current ? running : outcome) ?? { state: "idle" }}
         idle={null}
         errorAction={again("Try again")}
-        draw={() => (column === current ? null : <p className={styles.note}>These numbers cannot be added up: one of them is no finite number, or the connection returns too few rows.</p>)}
+        draw={() => (column === current ? null : <p className={styles.note}>These numbers cannot be added up: one of them is not a finite number, or the connection returns too few rows.</p>)}
       />
     );
   };

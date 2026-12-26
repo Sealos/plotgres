@@ -40,7 +40,7 @@ function Rows({ connectionId, schema, table: { name, kind } }: Previewed & { con
       <div className={styles.line}>
         {/* Not on the close button, whose tooltip would take the first Escape. */}
         <p role="status" tabIndex={-1} data-autofocus>{execution.state === "succeeded" ? factsOf(kindNames[kind], schema, execution.result) : `From the ${kindNames[kind]} ${schema}.${name}.`}</p>
-        <Button onClick={running ? cancel : ask}>{running ? "Cancel" : "Read again"}</Button>
+        <Button onClick={running ? cancel : ask}>{running ? "Cancel" : "Refresh"}</Button>
       </div>
       <div className={styles.rows}>
         {isUnfilled(kind, execution) ? (

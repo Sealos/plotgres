@@ -90,7 +90,7 @@ export const windowNames: Record<WindowFunction, string> = {
 
 /** What is added for periods without rows, as in internal/builder/periods.go. */
 export const fillHelp = (bucket: TimeBucket) =>
-  `Fills gaps of up to 1,000 ${bucketNames[bucket]}s between ${bucketNames[bucket]}s with data. Counts and sums show 0. The result says if some are still missing.`;
+  `Fills the gap between two ${bucketNames[bucket]}s with data, if they are at most 1,000 ${bucketNames[bucket]}s apart and the result stays within a million rows. Counts and sums show 0. The result says if some are still missing.`;
 
 /** What a comparison does with the order and with missing periods, in a sentence or two. */
 export function windowHelp({ aggregate, window_function: window }: Column, { columns, fill_periods: filled }: Pick<Definition, "columns" | "fill_periods">): string | undefined {

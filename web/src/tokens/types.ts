@@ -33,7 +33,7 @@ export const scopes: readonly { value: Scope; label: string; hint: string; forVi
   { value: "library:read", label: "Open and run questions and dashboards", hint: "Reads their results too, also as files.", forViewers: true },
   { value: "library:write", label: "Change questions and dashboards", hint: "Also cards, filters and folders, and new dashboards. To make a question or change what it asks, it needs Run SQL too.", forViewers: false },
   { value: "schema:read", label: "Read tables and columns", hint: "Their names, types and comments, and not what is in them.", forViewers: false },
-  { value: "sql:run", label: "Run SQL", hint: "Reads everything that the database user of a connection can read. Building questions without SQL needs it too.", forViewers: false },
+  { value: "sql:run", label: "Run SQL", hint: "Reads everything that the database user of a connection can read. Making questions in the query builder needs it too.", forViewers: false },
   { value: "schedule:write", label: "Schedule questions and make alerts", hint: "They go on when the token has ended. Alerts that a token makes tell only you.", forViewers: false, onlyForPeople: true },
   { value: "files:write", label: "Apply files with questions and dashboards", hint: "For the command plotgres apply. It also changes what people outside see through public links. A dry run needs only the first choice.", forViewers: false, onlyForPeople: true },
   { value: "admin:read", label: "Export connections, groups and people to files", hint: "For the commands plotgres export and plotgres apply --dry-run. It changes nothing.", forViewers: false, onlyForPeople: true, onlyForAdministrators: true },

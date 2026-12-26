@@ -138,7 +138,7 @@ func TestReportIsSentByEmailAndToSlack(t *testing.T) {
 	wantTexts(t, "the email", content, []string{
 		"Sales <board>\n", "Sales &lt;board&gt;", "City: Rome", "Hello <b>all</b>", "Hello &lt;b&gt;all&lt;/b&gt;", "revenue: 930,000", "(Europe/Rome)",
 		"The first 20 of 30 rows.", "All rows are in the file Orders.csv.", "https://plotgres.example.com/dashboards/" + board["id"].(string) + "?city=Rome",
-		"This report belongs to Owner in Plotgres", "prefers-color-scheme:dark",
+		"This report belongs to Owner, who decides", "prefers-color-scheme:dark",
 	}, []string{"Bern", "<b>all</b></p>"})
 	_, file, _ := strings.Cut(strings.ReplaceAll(mail.Messages()[0].Content, "\r", ""), "filename=Orders.csv")
 	_, file, _ = strings.Cut(file, "\n\n")
@@ -261,7 +261,7 @@ func TestMissedReportsAreInTheHistory(t *testing.T) {
 	// Time went by faster than for the first one, so they are not in order.
 	runs = a.admin.reportRuns(id)
 	if runs[0]["problem"] != nil || !slices.ContainsFunc(runs, func(run object) bool {
-		return run["missed"] == true && strings.HasPrefix(fmt.Sprint(run["problem"]), "The next regular time came first. ")
+		return run["missed"] == true && strings.HasSuffix(fmt.Sprint(run["problem"]), " The next regular time came first.")
 	}) {
 		t.Errorf("the runs are %v", runs)
 	}

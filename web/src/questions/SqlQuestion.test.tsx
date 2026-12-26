@@ -470,7 +470,7 @@ describe("tags of a draft", () => {
     open(testQuestion({ tags: ["money"] }));
     await screen.findByText("Not saved");
     press("Save");
-    expect((await screen.findAllByText("Orders was saved. Without a tag that was renamed or removed meanwhile: cash.")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Orders was saved. Without a tag that was renamed or removed in the meantime: cash.")).length).toBeGreaterThan(0);
     expect(sent("PUT /api/questions/q1")).toMatchObject([{ tags: ["cash", "new"], known_tags: ["cash"] }]);
     // The next change begins from the tags of now.
     changeConnection();

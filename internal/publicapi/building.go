@@ -572,7 +572,7 @@ type cardPlace struct {
 
 // cardSize is how programs place a card.
 type cardSize struct {
-	Width  dashboards.Width  `json:"width,omitempty" enum:"quarter,third,half,two_thirds,three_quarters,full" doc:"How much of the width of the dashboard it takes. Cards flow from the left to the right as words do, so two of half are side by side. Without it, a key figure takes a quarter, any other question half, and a text all."`
+	Width  dashboards.Width  `json:"width,omitempty" enum:"quarter,third,half,two_thirds,three_quarters,full" doc:"How much of the width of the dashboard it takes. Cards flow from the left to the right as words do, so two of half are side by side. Without it, a KPI card takes a quarter, any other question half, and a text all."`
 	Height dashboards.Height `json:"height,omitempty" enum:"small,medium,large"`
 	Place  *cardPlace        `json:"place,omitempty" doc:"Exactly where it is, in place of width and height. Usually these two are enough."`
 }

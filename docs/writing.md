@@ -29,7 +29,7 @@ This guide is for the texts of the app, its messages and these documents. One wo
 | **Folder** | collection | Holds questions, dashboards and folders. It gives no access to a connection. A **personal folder** is only for its owner and administrators |
 | **Event** | annotation, marker | Something that happened, shown as a line on charts over time |
 | **List** | uploaded table | Rows that someone pasted, which questions read like a table. A **list of values** is what people choose a parameter from |
-| **Public link** | share link | A link that shows a dashboard to anyone who has it, without signing in |
+| **Public link** | share link | A link that shows a dashboard, or one card of it, to anyone who has it, without signing in |
 | **Embed** | public link | A dashboard in another site, which signs a token for each of its visitors |
 | **Visitor** | guest, user | Someone who sees a public link or an embed |
 | **People** | users | Those who sign in. A **database user** is the one with which a connection signs in |
@@ -37,6 +37,8 @@ This guide is for the texts of the app, its messages and these documents. One wo
 | **Distribution** | boxes, how values spread | How numbers spread in each group. The chart is a **box plot** |
 | **Version history** | revisions, backups | The earlier versions of a question or a dashboard |
 | **Second factor** | 2FA, MFA | The code from an app that is asked for after the password |
+
+The app is being changed to **Revoke**, **Retention** and **Distribution**, so some places still have the earlier words.
 
 Access levels of a connection have the names **None**, **View**, **Explore** and **SQL**, and each includes the one before. Roles are **administrator**, **editor** and **viewer**. An access level is about one connection, and a role about Plotgres: do not use one word for the other.
 

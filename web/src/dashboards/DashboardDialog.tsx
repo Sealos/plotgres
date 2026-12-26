@@ -137,7 +137,7 @@ function DetailsForm({ details, confirmLabel, asksForFolder = false, onSubmit, o
           label="Refresh automatically"
           defaultValue={String(current ?? 0)}
           options={[{ value: "0", label: "Never" }, ...options.map(({ seconds, label }) => ({ value: String(seconds), label }))]}
-          hint="While somebody looks at it. Each refresh runs every query again, except those of scheduled questions."
+          hint="While someone looks at it. Each refresh runs every query again, except those of scheduled questions."
         />
         {!asksForFolder && <Checkbox name="events" label="Events" hint="Lines on charts over time that say what happened." defaultChecked={details.hide_events !== true} />}
       </FormFields>

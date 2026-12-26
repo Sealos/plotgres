@@ -108,7 +108,7 @@ func TestWhileLookingOnlyLookingWorks(t *testing.T) {
 				who.header = map[string]string{"Content-Type": "application/x-www-form-urlencoded"}
 			}
 			got := who.send(route.Method, path, object{})
-			if got.status != http.StatusForbidden || !strings.Contains(got.body, "so you cannot change anything") {
+			if got.status != http.StatusForbidden || !strings.Contains(got.body, "so you can only look") {
 				t.Errorf("%s with %q answers %d: %s", name, meant, got.status, got.body)
 			}
 		}

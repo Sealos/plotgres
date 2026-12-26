@@ -101,10 +101,10 @@ export function prepareMap(result: ResultSet, columns: MapColumns): { chart: Map
   note(left.many, "more place is not drawn, because it would make the map slow.", "more places are not drawn, because they would make the map slow.");
   note(left.system, `place has no reference system, so nobody knows where it is. ${how}`, `places have no reference system, so nobody knows where they are. ${how.replace("it one", "them one")}`);
   const why = "PostGIS gave no longitude and latitude. The user of the connection may lack the right to use the schema of PostGIS or to read its table spatial_ref_sys, " +
-    "a place may be outside of the area of its reference system, or a map cannot draw the shape.";
+    "a place may be outside the area of its reference system, or a map cannot draw the shape.";
   note(left.unconverted, `place is not drawn: ${why}`, `places are not drawn: ${why}`);
-  note(left.outside, "place is not on Earth: its coordinates are no degrees.", "places are not on Earth: their coordinates are no degrees.");
-  note(left.unknown, "value is no place.", "values are no places.");
+  note(left.outside, "place is not on Earth: its coordinates are not valid degrees.", "places are not on Earth: their coordinates are not valid degrees.");
+  note(left.unknown, "value is not a place.", "values are not places.");
   if (found.length === 0) {
     return { reason: notes.join(" ") || "No row has a place." };
   }

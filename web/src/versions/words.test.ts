@@ -50,7 +50,7 @@ it("says what changed about a chart", () => {
   const drawn = (before: Visualization, changes: Partial<Visualization>) => compareQuestions({ ...written, visualization: before }, { ...written, visualization: { ...before, ...changes } });
   expect(drawn(tableVisualization, chart)).toEqual(["Shown as Bar chart instead of Table", "Horizontal axis set to “month”", "Values of “total” added"]);
   expect(drawn(chart, { stacked: true, y_min: 0, decimals: 2, number_style: "percent", combine: "sum", number_suffix: " €" })).toEqual([
-    "Combining of rows changed from not combined to added up", "Stacking turned on", "Lowest value of the axis set to 0", "Style of numbers changed from automatic to percent", "Decimals set to 2", "Text after numbers set to “€”"]);
+    "How rows are combined changed from not combined to added up", "Stacking turned on", "Lowest value of the axis set to 0", "Style of numbers changed from automatic to percent", "Decimals set to 2", "Text after numbers set to “€”"]);
   expect(drawn(chart, { series: [{ column: "total", label: "Sales", color: 3 }] })).toEqual(["Values of “total”: name set to “Sales”", "Values of “total”: colour set to gold"]);
 });
 

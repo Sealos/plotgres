@@ -20,7 +20,7 @@ export function GroupSettings() {
           <PageSection
             id="groups"
             title="Groups at providers"
-            description="Groups at a sign-in provider can give people a role, and access to connections. They are read each time that somebody signs in there. Any other sign-in, such as with a password, ends what they gave, except for a lower role."
+            description="Groups at a sign-in provider can give people a role, and access to connections. They are read each time that someone signs in there. Any other sign-in, such as with a password, ends what they gave, except for a lower role."
           >
             <p>What each group gives is in the <Link to="/users/groups">list of groups</Link>, with those that you make here. No sign-in ends what those give.</p>
             {answer.providers.length === 0 && answer.groups.length === 0 ? (

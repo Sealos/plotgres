@@ -130,7 +130,7 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, run *jobs.Run, before *
 	// Without its channel, a message would wait for ever.
 	to := slices.DeleteFunc(slices.Clone(r.destinations), func(to recipients.Recipient) bool { return !s.outbox.Has(to.Channel) })
 	if len(to) == 0 {
-		problem = "Plotgres cannot send messages to any of the recipients any more. Edit the report and choose others."
+		problem = "Plotgres is not set up to send through the channels of this report any more. Edit the report and choose others, or ask an administrator which channels are set up."
 		return nil, problem, recordFailure(ctx, tx, run, problem, 0, false)
 	}
 	left, err := delivery.Room(ctx, tx, delivery.Report, run.Owner.ID)
