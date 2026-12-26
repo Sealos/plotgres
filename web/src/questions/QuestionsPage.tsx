@@ -55,16 +55,16 @@ export function QuestionsPage() {
     {
       header: "Name",
       cell: (item) => (
-        <RowName icon={visualizationIcons[item.visualization_type]} detail={item.description}><Link to={`/questions/${item.id}`}>{item.name}</Link><PrivateMark item={item} /></RowName>
+        <RowName icon={visualizationIcons[item.visualization_type]} kind={visualizationNames[item.visualization_type]} detail={item.description}><Link to={`/questions/${item.id}`}>{item.name}</Link><PrivateMark item={item} /></RowName>
       ),
     },
     // The preview has these too.
-    ...(hasPreview ? [] : [{ header: "Shown as", cell: ({ visualization_type }: QuestionSummary) => visualizationNames[visualization_type], wideOnly: true }]),
+    ...(hasPreview ? [] : [{ header: "Shown as", cell: ({ visualization_type }: QuestionSummary) => visualizationNames[visualization_type], wideOnly: true, needs: 40 as const }]),
     // What is the same for all of them tells nothing.
     ...((offered?.connections.length ?? 0) > 1 ? [{ header: "Connection", cell: ({ connection }: QuestionSummary) => connection.name, wideOnly: true }] : []),
-    ...(!hasPreview && (offered?.authors.length ?? 0) > 1 ? [{ header: "Author", cell: ({ created_by }: QuestionSummary) => created_by.name, wideOnly: true }] : []),
-    ...((offered?.tags.length ?? 0) > 0 ? [{ header: "Tags", cell: ({ tags }: QuestionSummary) => <Tags tags={tags} />, wideOnly: true }] : []),
-    { header: "Last change", cell: ({ updated_at }) => <TimeAgo time={updated_at} />, wideOnly: true },
+    ...(!hasPreview && (offered?.authors.length ?? 0) > 1 ? [{ header: "Author", cell: ({ created_by }: QuestionSummary) => created_by.name, wideOnly: true, needs: 52 as const }] : []),
+    ...((offered?.tags.length ?? 0) > 0 ? [{ header: "Tags", cell: ({ tags }: QuestionSummary) => <Tags tags={tags} />, wideOnly: true, needs: 52 as const }] : []),
+    { header: "Last change", cell: ({ updated_at }) => <TimeAgo time={updated_at} />, wideOnly: true, needs: 26 },
   ];
   columns.push({
     header: "Actions",

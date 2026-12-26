@@ -55,6 +55,17 @@ describe("SqlEditor", () => {
     expect(onChange).toHaveBeenLastCalledWith("-- one\nselect 2");
   });
 
+  it("says how to start while it is empty, and never as its content", async () => {
+    const { content, editor } = await open();
+    const hint = () => content.querySelector(".cm-placeholder");
+    expect(hint()?.textContent).toContain("Ctrl+Enter runs it. {{name}} adds a parameter.");
+    expect(hint()?.getAttribute("aria-hidden")).toBe("true");
+    expect(content.getAttribute("aria-placeholder")).toBe(hint()?.textContent);
+    expect(editor.current().sql).toBe("");
+    act(() => { editor.insert("s"); });
+    expect(hint()).toBeNull();
+  });
+
   const undo = (content: HTMLElement) => press(content, "z", 90, { ctrlKey: true });
 
   it("does not undo a text that its parent gave, or anything before it", async () => {
@@ -77,7 +88,7 @@ describe("SqlEditor", () => {
     act(() => { editor.insert("select 1"); });
     fireEvent.click(screen.getByText("Next id"));
     undo(content);
-    expect(text(content)).toBe("");
+    expect(editor.current().sql).toBe("");
     act(() => { editor.insert("select 1"); });
     fireEvent.click(screen.getByText("Next id"));
     undo(content);

@@ -13,12 +13,14 @@ import {
   type KeyBinding,
   keymap,
   lineNumbers,
+  placeholder,
 } from "@codemirror/view";
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 
 import { cursorAfterFormat, type FormatResult, formatSql } from "../sql/format";
 import { completionKeys, completionSources, parameterMarks, placeProblem, problemField, setProblem } from "./extensions";
 import type { SqlEditorProps, SqlRun } from "./SqlEditor";
+import { nameKeys } from "../ui";
 import styles from "./SqlEditor.module.css";
 import { theme } from "./theme";
 
@@ -28,6 +30,11 @@ const fromParent = Annotation.define<true>();
 const noParameters: readonly string[] = [];
 
 const isMac = /Mac|iP(hone|ad|od)/.test(navigator.userAgent);
+
+/** How to start, in an empty editor. Screens for fingers have no keys. */
+const startHint = () => (window.matchMedia("(pointer: coarse)").matches
+  ? "Write a query here, then select Run.\n{{name}} adds a parameter."
+  : `Write a query here, or insert a table from the schema.\n${nameKeys("Mod+Enter")} runs it. {{name}} adds a parameter.`);
 
 /** The selection, or undefined if it is empty or only space. */
 function selectedRun(state: EditorState): SqlRun | undefined {
@@ -229,7 +236,7 @@ export default function CodeEditor(props: SqlEditorProps) {
     view?.dispatch({
       effects: settings.reconfigure([
         EditorState.readOnly.of(readOnly),
-        readOnly ? [] : keymap.of([{ key: "Tab", run: indentMore, shift: indentLess }]),
+        readOnly ? [] : [keymap.of([{ key: "Tab", run: indentMore, shift: indentLess }]), placeholder(startHint())],
         EditorView.contentAttributes.of({
           "aria-label": label,
           "aria-describedby": `${id}-help`,

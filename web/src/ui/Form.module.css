@@ -134,25 +134,40 @@ textarea.control {
   display: grid;
   grid-template-columns: auto 1fr;
   align-content: start;
-  column-gap: var(--space-2);
-  /* Several below each other can be hit with a finger. */
-  min-height: 1.5rem;
 }
 
 .checkbox > input {
   width: 1rem;
   height: 1rem;
-  margin: 0.15rem 0 0;
+  margin: 0.25rem 0 0;
   accent-color: var(--color-emphasis);
 }
 
+/* It reaches to the box, so that there is no gap between them that does nothing. */
 .checkbox > label {
+  min-height: 1.5rem;
+  padding: 0.125rem 0 0.125rem var(--space-2);
   font-size: var(--text-body);
   font-weight: 500;
 }
 
 .checkbox > :not(input, label) {
   grid-column: 2;
+  padding-left: var(--space-2);
+}
+
+/* Several below each other can be hit with a finger. */
+@media (pointer: coarse) {
+  .checkbox > input {
+    width: 1.375rem;
+    height: 1.375rem;
+    margin-top: 0.6875rem;
+  }
+
+  .checkbox > label {
+    min-height: 2.75rem;
+    padding-block: 0.6875rem;
+  }
 }
 
 /* Always present for screen readers, but without taking a gap of the grid. */

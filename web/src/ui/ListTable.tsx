@@ -16,6 +16,10 @@ export interface ListColumn<Item> {
   headerHidden?: boolean;
   /** Left out on phones, for details that also appear where the row leads. */
   wideOnly?: boolean;
+  /** How wide a list from side to side has to be to have it, in rem, whatever else is on the page. For details of the same kind. */
+  needs?: 26 | 40 | 52;
+  /** Has more than a few words, and so more room, in a list that goes from side to side. */
+  long?: boolean;
 }
 
 interface ListTableProps<Item> {
@@ -36,6 +40,9 @@ interface ListTableProps<Item> {
   /** Called when the pointer rests on a line, or the keyboard reaches it. */
   onMark?: (key: string) => void;
 }
+
+const needed = { 26: styles.needs26, 40: styles.needs40, 52: styles.needs52 };
+const roomClass = ({ wideOnly, needs }: Pick<ListColumn<unknown>, "wideOnly" | "needs">) => cx(wideOnly === true && styles.wideOnly, needs !== undefined && needed[needs]);
 
 /** How long a pointer stays on a line that somebody looks at, in milliseconds. */
 const rest = 120;
@@ -92,9 +99,9 @@ export function ListTable<Item>({ label, items, groups, keyOf, columns, edge = f
         })}
       >
         <th scope="row">{first?.cell(item)}</th>
-        {others.map(({ header, cell, wideOnly }) => (
-          <td key={header} className={cx(wideOnly === true && styles.wideOnly)}>
-            {cell(item)}
+        {others.map(({ header, cell, long, ...room }) => (
+          <td key={header} className={roomClass(room)}>
+            {edge ? <div className={cx(styles.detail, long === true && styles.long)}>{cell(item)}</div> : cell(item)}
           </td>
         ))}
       </tr>
@@ -119,12 +126,12 @@ export function ListTable<Item>({ label, items, groups, keyOf, columns, edge = f
   if (isLong && !wasLong) {
     setWasLong(true);
   }
-  return (
+  const list = (
     <table ref={table} className={cx(styles.list, edge && styles.edge)} aria-label={label} aria-rowcount={isLong ? count + 1 : undefined} onKeyDown={moveBetweenRows}>
       <thead>
         <tr>
-          {columns.map(({ header, headerHidden, wideOnly }) => (
-            <th key={header} scope="col" className={cx(wideOnly === true && styles.wideOnly)}>
+          {columns.map(({ header, headerHidden, ...room }) => (
+            <th key={header} scope="col" className={roomClass(room)}>
               {headerHidden === true ? <span className="visually-hidden">{header}</span> : header}
             </th>
           ))}
@@ -145,6 +152,7 @@ export function ListTable<Item>({ label, items, groups, keyOf, columns, edge = f
       )}
     </table>
   );
+  return edge ? <div className={styles.fit}>{list}</div> : list;
 }
 
 /** In pixels, with a mouse. */

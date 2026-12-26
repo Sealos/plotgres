@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { useState } from "react";
 import { expect, it, vi } from "vitest";
 
@@ -6,6 +6,7 @@ import type { ChartType } from "../charts/kinds";
 import { resultFromColumns, type Value } from "../results/resultSet";
 import { changeType } from "./changeType";
 import { ChartPane } from "./ChartPane";
+import { useChartSettings } from "./useChartSettings";
 import { type NamedChartSpec, tableVisualization, toVisualization } from "./visualization";
 
 // It draws on a canvas, which jsdom does not have.
@@ -385,4 +386,21 @@ it("keeps a chart while somebody tries a box plot, which does not fit", () => {
   expect(screen.getByText(/A box plot draws what PostgreSQL worked out/)).toBeDefined();
   choose("Bar chart");
   expect(saved()).toMatchObject({ type: "bar", x_column: "day", group_column: "channel", combine: "max", series: [{ column: "costs", label: "Spent", color: 5 }], goals: [{ value: 3 }] });
+});
+
+it("remembers whether the settings stand beside the chart in a narrow window", () => {
+  localStorage.clear();
+  // The styles show one of the two buttons: this is the one where both fit.
+  const button = () => screen.getAllByRole("button", { name: /settings$/ }).find((each) => each.hasAttribute("aria-expanded"));
+  show();
+  expect(button()?.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(button() ?? document.body);
+  expect(button()?.getAttribute("aria-expanded")).toBe("true");
+  cleanup();
+  show();
+  expect(button()?.getAttribute("aria-expanded")).toBe("true");
+  // Somebody else at the same browser has their own choice.
+  const { result: other } = renderHook(() => useChartSettings("u2"));
+  expect(other.current[0]).toBe(false);
+  localStorage.clear();
 });

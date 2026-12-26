@@ -4,7 +4,7 @@ What helps when you work with Plotgres every day. [Getting started](getting-star
 
 ## Finding your way
 
-The rail at the left leads to dashboards, questions and the other pages. In a window of at least 1440 pixels it has words beside its icons. **Hide the words** below them makes room, for you in this browser. In a low window, its entries stand closer together, and scroll if they still do not fit. Beside it is a list: what else there is of the same kind, or what narrows the list on the page.
+The rail at the left leads to dashboards, questions and the other pages. In a window of at least 1340 pixels it has words beside its icons. **Hide the words** or **Show the words** below them changes that at any width. Plotgres remembers it for you in this browser. In a low window, its entries stand closer together, and scroll if they still do not fit. Beside it is a list: what else there is of the same kind, or what narrows the list on the page.
 
 - **What you opened stays in the line of tabs**, also after a reload. The current tab is the title of the page, and the buttons of the page are at the end of the line. If there is no room for all of them, a menu after them has every open tab. After twelve, the one that you opened first gives way.
 - **Go to**, with Ctrl+K, finds dashboards, questions, folders, pages and what you can create. It starts with what you opened last, and so do the lists. Only this browser knows what that was.
@@ -516,7 +516,7 @@ A single row with up to 6 numbers is shown as large numbers on a dashboard and i
 
 ## Charts
 
-Open **Chart** above the result. Plotgres suggests one from the result: lines over time, bars over names, and a card for a number alone. You choose the type, the axis and the values beside it. Where the window is too narrow for both, **Chart settings** changes between the chart and its settings.
+Open **Chart** above the result. Plotgres suggests one from the result: lines over time, bars over names, and a card for a number alone. You choose the type, the axis and the values beside it. In a narrower window the chart has the width, and **Chart settings** shows the settings beside it. Plotgres remembers whether you have them open. Where only one of them fits, the button changes between the two.
 
 | Type | What it shows |
 |---|---|
@@ -922,7 +922,7 @@ Alerts from before this choice, up to version 0.2.0, go on reading the first row
 - **Messages.** Recipients are told once when the condition is met, at every check, or again after a pause. They are also told when an alert cannot be checked, and once when all is normal again. A recipient whom you add while the condition is met is told at the next check. They go to email addresses, which needs [a mail server](configuration.md#email), and to the [channels of Slack](configuration.md#slack), the [channels of Microsoft Teams](configuration.md#microsoft-teams) and the [webhooks](configuration.md#webhooks) that an administrator allows. Without recipients, the alert only shows its state in the list.
 - **If a message cannot be sent**, the recipient is told again at a later check that still needs attention, at most once a day.
 - **At most 200 messages a day** come from all alerts of a person together. Those above that are not sent. The alert and its history say so, and the recipients are told once there is room.
-- **Recipients may have no access to Plotgres.** A message has the name of the alert, your name and a link, so do not write a secret into the name. The name of the question, the condition and the value with the date of its row are in it only if you choose them.
+- **Recipients may have no access to Plotgres.** A message has the name of the alert, your name and a link, so do not write a secret into the name. The name of the question, the condition and the value with the date of its row are in it only if you choose them, under **What messages say besides the name**. **Use this name** takes a name that has the question and the condition in it.
 - **Mute** stops the messages until a time, and the checks go on. If the condition is still met afterwards, recipients are told then. **Pause** stops the checks too.
 - **The history** shows each check, its value with the date of the row, and whether the messages were sent. If somebody cancels the query of a check, it says nothing: nobody is told, and the state stays.
 - **Only the default values of the parameters are used**, as for [schedules](#schedules).

@@ -14,6 +14,7 @@ import {
   toConnectionValues,
 } from "./connection";
 import { ConnectionForm } from "./ConnectionForm";
+import { justMade } from "./NextSteps";
 import type { HostKey } from "./TunnelFields";
 import { inDemo } from "../demo";
 import { useSession } from "../session/session";
@@ -28,7 +29,7 @@ export function ConnectionEditor({ connection }: { connection?: ConnectionDetail
   const navigate = usePageNavigate();
   const toast = useToast();
   const [initial] = useState(() => (connection === undefined ? newConnection : toConnectionValues(connection)));
-  const { test, start } = useConnectionTest(initial, connection?.id);
+  const { test, known, start } = useConnectionTest(initial, connection?.id);
   const help = useResource<SqlHelpAnswer>(inDemo ? undefined : sqlHelpPath);
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
@@ -38,14 +39,19 @@ export function ConnectionEditor({ connection }: { connection?: ConnectionDetail
   async function save(values: ConnectionValues) {
     setSaving(true);
     try {
-      const { name } = await api.request<ConnectionDetails>(
+      const { id, name } = await api.request<ConnectionDetails>(
         connection === undefined ? "/api/connections" : `/api/connections/${connection.id}`,
         { method: connection === undefined ? "POST" : "PUT", body: toConnectionInput(values, initial) },
       );
       connections.reload();
-      toast("success", `${name} was saved.`);
       leave();
-      await navigate("/connections");
+      if (connection === undefined) {
+        // The list says that it is there, and what comes next.
+        await navigate("/connections", { state: justMade(id, known(values)) });
+      } else {
+        toast("success", `${name} was saved.`);
+        await navigate("/connections");
+      }
     } catch (error) {
       setErrors(toFormErrors(error, connectionErrorFields));
       setSaving(false);

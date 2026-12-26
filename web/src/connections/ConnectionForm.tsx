@@ -4,9 +4,11 @@ import {
   Badge,
   Button,
   Checkbox,
+  Fold,
   Form,
   type FormErrors,
   FormFields,
+  FormProblems,
   Icon,
   PasswordField,
   requireFields,
@@ -236,7 +238,7 @@ export function ConnectionForm({
   const outcome = useRef<HTMLDivElement>(null);
   const fields = useRef<HTMLDivElement>(null);
 
-  // It appears at the end of a long form, where it could go unnoticed.
+  // In a low window it does not stay in view, and appears at the end of a long form.
   useEffect(() => {
     if (test !== undefined) {
       outcome.current?.scrollIntoView({ block: "nearest" });
@@ -287,6 +289,7 @@ export function ConnectionForm({
         className={styles.form}
         pending={saving || testing}
         errors={errors}
+        placesProblems
         validate={(values) => findProblems(values, initial, editing)}
         onSubmit={(form) => {
           const values = readValues(form, initial, editing === undefined);
@@ -343,17 +346,19 @@ export function ConnectionForm({
             />
             {/* Hidden, not removed: trying another mode must not lose the text. */}
             <div hidden={!usesCertificate(tlsMode)}>
-              <TextArea
-                name="caCertificate"
-                label="CA certificate"
-                optional
-                code
-                rows={4}
-                spellCheck={false}
-                defaultValue={initial.caCertificate}
-                placeholder="-----BEGIN CERTIFICATE-----"
-                hint="Needed if your own authority, or your cloud provider's, signed the server's certificate."
-              />
+              <Fold title="CA certificate" open={initial.caCertificate !== ""}>
+                <TextArea
+                  name="caCertificate"
+                  label="CA certificate"
+                  optional
+                  code
+                  rows={4}
+                  spellCheck={false}
+                  defaultValue={initial.caCertificate}
+                  placeholder="-----BEGIN CERTIFICATE-----"
+                  hint="Needed if your own authority, or your cloud provider's, signed the server's certificate."
+                />
+              </Fold>
             </div>
             <div hidden={tlsMode === "disable"}>
               <Fold title="Client certificate" open={initial.clientCertificate !== ""} state={<CertificateState expires={certificateExpires} />}>
@@ -458,7 +463,8 @@ export function ConnectionForm({
         </FormFields>
 
         <div className={styles.finish}>
-          <div ref={outcome} role="status">{test !== undefined && <TestResult test={test} outdated={changedSinceTest} />}</div>
+          <FormProblems />
+          <div ref={outcome} role="status" {...(test === undefined ? {} : { tabIndex: 0, "aria-label": "Result of the test" })}>{test !== undefined && <TestResult test={test} outdated={changedSinceTest} />}</div>
           <div className={styles.actions}>
             <Button type="submit" variant="primary" pending={saving}>
               Save connection
@@ -481,18 +487,6 @@ const differs = (names: readonly (keyof ConnectionValues)[]) => (values: Connect
 /** Whether something is set that a new connection does not have, so that it is not hidden. */
 const hasRules = differs(["exposeUserIdentity", "forbidStoredResults", "forbidPublicLinks", "forbidValueSuggestions", "allowSqlHelp", "allowServerPrograms"]);
 const hasLimits = differs(["statementTimeoutSeconds", "maxConnections", "rowLimit", "byteLimitMegabytes"]);
-
-/** What few connections need. The form opens it if something in it is wrong. */
-function Fold({ title, open, state, children }: { title: string; open: boolean; state?: ReactNode; children: ReactNode }) {
-  // Only at first: afterwards the person decides.
-  const [initiallyOpen] = useState(open);
-  return (
-    <details className={styles.fold} open={initiallyOpen}>
-      <summary>{title}{state}</summary>
-      <div className={styles.fields}>{children}</div>
-    </details>
-  );
-}
 
 function CertificateState({ expires }: { expires: string | null | undefined }) {
   const [now] = useState(() => Date.now());

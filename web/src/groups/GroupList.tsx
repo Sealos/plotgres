@@ -89,11 +89,8 @@ export function GroupList() {
                     },
                     {
                       header: "Gives",
-                      cell: ({ role, access }) => (
-                        <span className={styles.gives}>
-                          {[...(role === null ? [] : [roleNames[role]]), ...access.map(({ name, access: level }) => `${accessNames[level]} on ${name}`)].join(", ") || "Nothing yet"}
-                        </span>
-                      ),
+                      long: true,
+                      cell: ({ role, access }) => [...(role === null ? [] : [roleNames[role]]), ...access.map(({ name, access: level }) => `${accessNames[level]} on ${name}`)].join(", ") || "Nothing yet",
                     },
                   ]}
                 />
