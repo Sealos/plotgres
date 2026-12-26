@@ -53,6 +53,7 @@ test.describe("as an administrator", () => {
   test.use({ role: "administrator" });
 
   test("a group of OpenID Connect gives a role and access, and takes them again", async ({ page, library, browser }) => {
+    test.slow(); // Two people and a dozen pages.
     const connection = await library.connection({ default_access: "none" });
     await forget(page, "Data Team");
     await addGroup(page, "Example Inc.", "Data Team", "Editor: create and change dashboards and questions", connection, "SQL");
