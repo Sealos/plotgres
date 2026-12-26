@@ -169,6 +169,12 @@ func newID() string {
 // start records an execution that has its place, before it runs. The access of the user was
 // checked when it began to wait, and is watched since. Each execution must be finished.
 func (h *history) start(ctx context.Context, id string, user server.User, j job) error {
+	if ctx.Err() != nil {
+		return recordError(ctx.Err())
+	}
+	// A cancellation does not interrupt it: the entry could be there all the same, and nobody would finish it.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
+	defer cancel()
 	h.mu.Lock()
 	if h.closed {
 		h.mu.Unlock()
@@ -177,6 +183,42 @@ func (h *history) start(ctx context.Context, id string, user server.User, j job)
 	h.inFlight.Add(1)
 	h.running[id] = true
 	h.mu.Unlock()
+	err := store.InTx(ctx, h.db, func(tx pgx.Tx) error {
+		batch := &pgx.Batch{}
+		if !j.export { // Who took data out of Plotgres is recorded for good, see recordExport.
+			store.Unhurried(batch)
+		}
+		queueExecution(batch, id, user, j)
+		if !j.export {
+			return store.SendLast(ctx, tx, batch)
+		}
+		if err := tx.SendBatch(ctx, batch).Close(); err != nil {
+			return err
+		}
+		return recordExport(ctx, tx, j)
+	})
+	if err == nil {
+		if user.Link != nil {
+			h.trim(ctx)
+		}
+		return nil
+	}
+	h.mu.Lock()
+	delete(h.running, id)
+	h.mu.Unlock()
+	h.inFlight.Done()
+	return recordError(err)
+}
+
+func recordError(err error) error {
+	if deleted := new(pgconn.PgError); errors.As(err, &deleted) && deleted.Code == "23503" { // foreign_key_violation
+		return access.ErrNotFound
+	}
+	return fmt.Errorf("record execution: %w", err)
+}
+
+// queueExecution adds an execution that runs.
+func queueExecution(batch *pgx.Batch, id string, user server.User, j job) {
 	var link *string
 	sql, version := &j.sql, (*int)(nil)
 	if user.Link != nil {
@@ -197,34 +239,39 @@ func (h *history) start(ctx context.Context, id string, user server.User, j job)
 	if user.Look != nil { // It is not a query of the person.
 		ranBy, lookedAs = &user.Look.ByID, &user.Look.UserID
 	}
+	batch.Queue(`
+		INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, question_version, kind, sql, scheduled, share_link_id, token_id, token_name, for_list, refreshed, embedded, looked_as_id)
+		VALUES ($1, $2, $3, coalesce($4, (SELECT id FROM plotgres.questions WHERE id = $12)), $5, $6, $7, $8, $9, $10, $11, $13, $14, $15, $16)`,
+		id, ranBy, j.connectionID, j.questionID, version, j.kind, sql, j.scheduled, link, tokenID, tokenName, j.recordedAs, j.forList, j.refreshed, user.Link != nil && user.Link.Signed != nil, lookedAs)
+}
+
+const finishSQL = `UPDATE plotgres.executions SET status = $2, sqlstate = $3, row_count = $4, duration_ms = $5 WHERE id = $1`
+
+// joined records, for somebody who gets the answer of a query that another person ran, the same as if they had run it: the history
+// says who saw what. It comes before the rows, as start does. It lasted as long as they waited.
+func (h *history) joined(ctx context.Context, id string, user server.User, j job, o outcome) error {
+	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		return query.ErrClosed
+	}
+	h.inFlight.Add(1)
+	h.mu.Unlock()
+	defer h.inFlight.Done()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
+	defer cancel()
 	err := store.InTx(ctx, h.db, func(tx pgx.Tx) error {
 		batch := &pgx.Batch{}
-		batch.Queue(`
-			INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, question_version, kind, sql, scheduled, share_link_id, token_id, token_name, for_list, refreshed, embedded, looked_as_id)
-			VALUES ($1, $2, $3, coalesce($4, (SELECT id FROM plotgres.questions WHERE id = $12)), $5, $6, $7, $8, $9, $10, $11, $13, $14, $15, $16)`,
-			id, ranBy, j.connectionID, j.questionID, version, j.kind, sql, j.scheduled, link, tokenID, tokenName, j.recordedAs, j.forList, j.refreshed, user.Link != nil && user.Link.Signed != nil, lookedAs)
-		if !j.export {
-			return store.SendLast(ctx, tx, batch)
-		}
-		if err := tx.SendBatch(ctx, batch).Close(); err != nil {
-			return err
-		}
-		return recordExport(ctx, tx, j)
+		store.Unhurried(batch)
+		queueExecution(batch, id, user, j)
+		batch.Queue(finishSQL, id, o.status, o.sqlState, o.rows, milliseconds(o.duration))
+		batch.Queue("UPDATE plotgres.executions SET started_at = now() - $2::interval WHERE id = $1", id, o.duration)
+		return store.SendLast(ctx, tx, batch)
 	})
-	if err == nil {
-		if link != nil {
-			h.trim(ctx)
-		}
-		return nil
+	if err != nil {
+		return recordError(err)
 	}
-	h.mu.Lock()
-	delete(h.running, id)
-	h.mu.Unlock()
-	h.inFlight.Done()
-	if deleted := new(pgconn.PgError); errors.As(err, &deleted) && deleted.Code == "23503" { // foreign_key_violation
-		return access.ErrNotFound
-	}
-	return fmt.Errorf("record execution: %w", err)
+	return nil
 }
 
 // recordExport stores the event before any data leaves, so it is also there for an
@@ -254,9 +301,12 @@ func (h *history) finish(ctx context.Context, id string, o outcome) {
 	// The request may be over, but its outcome is still worth recording.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
 	defer cancel()
-	err := store.Change(ctx, h.db, `
-		UPDATE plotgres.executions SET status = $2, sqlstate = $3, row_count = $4, duration_ms = $5 WHERE id = $1`,
-		id, o.status, o.sqlState, o.rows, milliseconds(o.duration))
+	err := store.InTx(ctx, h.db, func(tx pgx.Tx) error {
+		batch := &pgx.Batch{}
+		store.Unhurried(batch) // If it is lost, renew ends the execution as interrupted.
+		batch.Queue(finishSQL, id, o.status, o.sqlState, o.rows, milliseconds(o.duration))
+		return store.SendLast(ctx, tx, batch)
+	})
 	if err != nil {
 		h.logger.LogAttrs(ctx, slog.LevelError, "the outcome of an execution could not be recorded",
 			slog.String("execution_id", id), slog.Any("error", err))

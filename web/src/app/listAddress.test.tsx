@@ -36,7 +36,7 @@ function Busy({ address }: { address: string }) {
   return <output>{address}</output>;
 }
 
-const offered = { ...facetsOf([]), total: 2, tags: [{ id: "rare", name: "rare", count: 1 }, { id: "common", name: "common", count: 1 }] };
+const offered = { ...facetsOf([]), total: 2, tags: [{ id: "rare", name: "rare", count: 1 }, { id: "common", name: "common", count: 1 }], authors: [{ id: "u1", name: "Ada", count: 1 }, { id: "u2", name: "Grace", count: 1 }] };
 
 function Page() {
   const [params] = useSearchParams();
@@ -47,7 +47,7 @@ function Page() {
       <SearchField label="Search" value={text} onChange={setText} />
       <Busy address={params.toString()} />
       <SideFilters kind="questions" offered={offered} folders={[]} facets={facets} canDrop={false} />
-      <ActiveFilters facets={facets} folders={[]} />
+      <ActiveFilters facets={facets} folders={[]} offered={offered} />
       <PhoneFilters offered={offered} folders={[]} />
       <section aria-label="Rows"><Tags tags={["in-row"]} /></section>
     </>
@@ -136,6 +136,16 @@ it("takes what was just typed along when a filter is removed, or chosen on a pho
   expect(address()).toBe("/questions?tag=common");
   await drawn("tag=common");
   expect(field.value).toBe("");
+});
+
+it("has the other filters of the column beside the page on a phone too", async () => {
+  const { address } = open("/questions?search=old");
+  expect(screen.queryByRole("combobox", { name: "Connection" })).toBeNull();
+  fireEvent.change(screen.getByLabelText("Author"), { target: { value: "u2" } });
+  expect(address()).toBe("/questions?search=old&author=u2");
+  await waitFor(() => { expect(link("Remove the filter Grace")).toBeDefined(); });
+  fireEvent.change(screen.getByLabelText("Author"), { target: { value: "" } });
+  expect(address()).toBe("/questions?search=old");
 });
 
 it("has the search as it is typed in the address of a link, also for a new tab", async () => {

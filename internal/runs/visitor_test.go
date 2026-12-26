@@ -466,13 +466,13 @@ func TestAnswersAreLoadedOnce(t *testing.T) {
 
 // All rows are kept for visitors, so nobody has to run the query again who comes while they arrive.
 func TestVisitorsJoinUntilTheEnd(t *testing.T) {
-	all, kept := &flights{byKey: map[string]*flight{}}, newAnswers()
+	all, kept := newFlights(), newAnswers()
 	start := func() *answer { return kept.start("link") }
-	f, _ := all.joinWith(t.Context(), "key", &recorder{}, newBatches(httptest.NewRecorder()), start)
+	f, _ := all.joinWith(t.Context(), flightKeys{own: "key"}, &recorder{}, newBatches(httptest.NewRecorder()), newID(), start)
 	if err := errors.Join(f.Columns(t.Context(), nil), f.Row(t.Context(), [][]byte{[]byte("a")})); err != nil {
 		t.Fatal(err)
 	}
-	late, first := all.joinWith(t.Context(), "key", nil, nil, start)
+	late, first := all.joinWith(t.Context(), flightKeys{own: "key"}, nil, nil, newID(), start)
 	if first || late != f {
 		t.Fatal("the query runs again")
 	}
@@ -483,7 +483,7 @@ func TestVisitorsJoinUntilTheEnd(t *testing.T) {
 	f.finish()
 	f.answer.leave() // The first one is done.
 	out := &recorder{}
-	if !late.wait(t.Context(), out) {
+	if !late.wait(t.Context(), out, "key", late.id) {
 		t.Fatal("it does not end")
 	}
 	late.deliver(httptest.NewRequest("POST", "/", nil), out)

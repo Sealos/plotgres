@@ -394,11 +394,63 @@ func (c *conn) reset() bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), resetTimeout)
 	defer cancel()
-	for _, sql := range []string{"ROLLBACK", "DISCARD ALL"} {
-		if err := c.pg.Exec(ctx, sql).Close(); err != nil {
-			return false
+	left, err := c.clean(ctx)
+	return err == nil && !left && c.pg.TxStatus() == 'I' && !c.canceled.Load()
+}
+
+// clean ends the transaction, discards the state of the session and reports whether something is left. It takes one round
+// trip, because the slot of the execution is not free before. Each statement has a Sync of its own: DISCARD ALL refuses to
+// run together with others. After an error, the session must be closed: closing the pipeline would read the rest.
+func (c *conn) clean(ctx context.Context) (left bool, err error) {
+	pipeline := c.pg.StartPipeline(ctx)
+	pipeline.SendQueryParams("ROLLBACK", nil, nil, nil, nil)
+	pipeline.SendPipelineSync()
+	pipeline.SendQueryParams("DISCARD ALL", nil, nil, nil, nil)
+	pipeline.SendPipelineSync()
+	pipeline.SendQueryParams(cleanSQL, [][]byte{[]byte(randomSeed())}, nil, nil, nil)
+	if err := pipeline.Sync(); err != nil {
+		return false, err
+	}
+	var row [][]byte
+	for _, columns := range []int{0, 0, 2} {
+		if row, err = readOnly(pipeline, columns); err != nil {
+			return false, err
 		}
 	}
-	rows, err := ownQuery(ctx, c.pg, cleanSQL, 2, 1, randomSeed())
-	return err == nil && len(rows) == 1 && rows[0][1] == "f" && c.pg.TxStatus() == 'I' && !c.canceled.Load()
+	return string(row[1]) != "f", pipeline.Close()
+}
+
+// readOnly reads the answer to a statement and to the Sync after it. The answer must be one row of this many columns, or
+// none for 0. The server is not trusted, see ownQuery.
+func readOnly(pipeline *pgconn.Pipeline, columns int) (row [][]byte, err error) {
+	result, err := pipeline.GetResults()
+	if err != nil {
+		return nil, err
+	}
+	reader, ok := result.(*pgconn.ResultReader)
+	if !ok {
+		return nil, errUnwanted
+	}
+	for reader.NextRow() {
+		// The reader stays open, because closing it would read the rest.
+		if row != nil || columns == 0 || len(reader.Values()) != columns {
+			return nil, errUnwanted
+		}
+		for _, value := range reader.Values() {
+			row = append(row, bytes.Clone(value))
+		}
+	}
+	if _, err := reader.Close(); err != nil {
+		return nil, err
+	}
+	if len(row) != columns {
+		return nil, errUnwanted
+	}
+	if result, err = pipeline.GetResults(); err != nil {
+		return nil, err
+	}
+	if _, ok := result.(*pgconn.PipelineSync); !ok {
+		return nil, errUnwanted
+	}
+	return row, nil
 }

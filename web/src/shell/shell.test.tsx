@@ -339,6 +339,21 @@ describe("the list of questions", () => {
     expect(within(table).getAllByRole("rowheader").map(({ textContent }) => textContent)).toEqual(["Opened last", "Visits, Table", "Others", "Orders, Table", "Revenue, Bar chartWithout tax"]);
   });
 
+  it("asks an administrator for a database first, if there is none", async () => {
+    answers["/api/connections"] = { connections: [] };
+    answers["/api/questions"] = { questions: [] };
+    open("/questions");
+    expect((await screen.findByRole("link", { name: "Connect a database" })).getAttribute("href")).toBe("/connections/new");
+  });
+
+  it("names every filter in use, and each can be removed", async () => {
+    const { router } = open("/questions?type=bar&connection=c1&author=u1");
+    const inUse = await screen.findByRole("list", { name: "Filters in use" });
+    await waitFor(() => { expect(within(inUse).getAllByRole("link").map(({ textContent }) => textContent)).toEqual(["Bar chart", "Shop", "Ada"]); });
+    fireEvent.click(within(inUse).getByRole("link", { name: "Remove the filter Shop" }));
+    expect(router.state.location.search).toBe("?type=bar&author=u1");
+  });
+
   it("is narrowed by a kind of chart, and by a search", async () => {
     open("/questions?type=table");
     const table = await screen.findByRole("table", { name: "Questions" });

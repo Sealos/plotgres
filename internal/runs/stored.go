@@ -280,7 +280,7 @@ func (s *Service) runJob(asked *http.Request, j job, consumer query.Consumer) (q
 	defer s.history.watchReader(access.UseBy(user, j.need()), end)()
 
 	// Without a key, so that no person waits for it.
-	f, _ := s.flights.join(watched, "", forJob{consumer, j}, &batches{})
+	f, _ := s.flights.join(watched, flightKeys{}, forJob{consumer, j}, &batches{})
 	defer context.AfterFunc(watched, func() { f.leave(true) })()
 	s.execute(f, user, j, connection)
 	switch {

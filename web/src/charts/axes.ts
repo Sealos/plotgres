@@ -126,6 +126,19 @@ export function placesOf({ min, max, interval }: Ticks): number[] {
   return Array.from({ length: last - first + 1 }, (_, index) => withoutRest((first + index) * interval) + 0);
 }
 
+/**
+ * Whether a line keeps at least half of the height if its axis starts at zero. Then it does, because an axis that is cut makes
+ * a change look larger. isNearZero in internal/pictures/axes.go is the same.
+ */
+export function isNearZero(numbers: readonly number[]): boolean {
+  let [least, largest] = [Infinity, -Infinity];
+  for (const number of numbers) {
+    least = Math.min(least, number);
+    largest = Math.max(largest, number);
+  }
+  return (least >= 0 && least <= largest / 2) || (largest <= 0 && largest >= least / 2);
+}
+
 /** What an axis has to show. Zero is always a part of it. */
 const rangeOf = (numbers: readonly number[]) => ({
   min: numbers.reduce((least, number) => Math.min(least, number), 0),

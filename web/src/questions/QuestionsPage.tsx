@@ -42,6 +42,7 @@ export function QuestionsPage() {
   const can = (kind: QuestionKind) => user.look === undefined && connections?.connections.some(({ access }) => canEdit(kind, access)) === true;
   // Who may write SQL may also build.
   const canCreate = can("builder");
+  const needsConnection = user.role === "administrator" && user.look === undefined && connections?.connections.length === 0;
 
   // Beside the list, one question says more about itself.
   const hasPreview = useVeryWide();
@@ -93,14 +94,21 @@ export function QuestionsPage() {
       </PageHeader>
       {questions.data !== undefined && hasDrafts() && <Suspense><UnlistedQuestions /></Suspense>}
       {!wide && <PhoneFilters offered={offered} folders={folders} />}
-      <ActiveFilters facets={facets} folders={folders} />
+      <ActiveFilters facets={facets} folders={folders} offered={offered} />
       <ResourceView resource={questions} loading="Loading the questions" failed="The questions could not be loaded">
         {({ questions: items }) => {
           if (items.length === 0 && user.role !== "administrator" && connections?.connections.length === 0) {
             return <EmptyState title="No access to data yet"><NoAccess /></EmptyState>; // There can be questions.
           }
           if (items.length === 0) {
-            return (
+            return needsConnection ? (
+              <EmptyState
+                title="Start with a database"
+                action={<LinkButton to="/connections/new" variant="primary">Connect a database</LinkButton>}
+              >
+                Connect a PostgreSQL database, and then ask the first question about it.
+              </EmptyState>
+            ) : (
               <EmptyState
                 title="No questions yet"
                 action={canCreate && <LinkButton to={newQuestionPath("builder")} variant="primary">Ask the first one</LinkButton>}

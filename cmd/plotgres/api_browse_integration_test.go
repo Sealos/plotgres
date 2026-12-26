@@ -456,11 +456,11 @@ func TestCardNeedsFewRoundTrips(t *testing.T) {
 		id   string
 		most int64
 	}{
-		{"SQL", a.question(connection, "SELECT 1 AS n"), 8},
-		{"SQL on a connection that signs who runs it", a.question(signed, "SELECT 1 AS n"), 8},
-		{"SQL with goals and settings of columns", a.question(connection, "SELECT 1 AS n", "visualization", rich), 8},
-		{"a built question", a.admin.build(connection, countItems), 14},
-		{"a question that reads others, with a formula", a.admin.build(connection, calculated), 14},
+		{"SQL", a.question(connection, "SELECT 1 AS n"), 7},
+		{"SQL on a connection that signs who runs it", a.question(signed, "SELECT 1 AS n"), 7},
+		{"SQL with goals and settings of columns", a.question(connection, "SELECT 1 AS n", "visualization", rich), 7},
+		{"a built question", a.admin.build(connection, countItems), 9},
+		{"a question that reads others, with a formula", a.admin.build(connection, calculated), 9},
 	}
 	var cards []object
 	for i, q := range questions {
@@ -552,10 +552,10 @@ func TestCardOfVisitorNeedsFewRoundTrips(t *testing.T) {
 		ask  func(object) answer
 	}{
 		// Each time with another value, or the answer would be in memory.
-		"another site":         {10, func(filters object) answer { return ada.run(embedded, cardsOf(embedded)[0], filters) }},
-		"a list that is shown": {9, func(object) answer { return runListed(withList, "Listed 1") }},
-		"a fixed filter":       {9, func(object) answer { return runListed(fixed, nil) }},
-		"a public link": {9, func(filters object) answer {
+		"another site":         {9, func(filters object) answer { return ada.run(embedded, cardsOf(embedded)[0], filters) }},
+		"a list that is shown": {8, func(object) answer { return runListed(withList, "Listed 1") }},
+		"a fixed filter":       {8, func(object) answer { return runListed(fixed, nil) }},
+		"a public link": {8, func(filters object) answer {
 			return shown.send("POST", "/api/public/cards/"+cardsOf(public)[0]["key"].(string)+"/run", object{"version": public["version"], "filters": filters})
 		}},
 	} {

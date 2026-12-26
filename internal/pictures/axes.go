@@ -55,6 +55,12 @@ func spreadOf(values []float64) spread {
 	return s
 }
 
+// isNearZero reports whether a line keeps at least half of the height if its axis starts at zero. An axis that is cut makes a
+// change look larger.
+func (s spread) isNearZero() bool {
+	return s.least >= 0 && s.least <= s.most/2 || s.most <= 0 && s.most >= s.least/2
+}
+
 func (s spread) withZero() spread {
 	s.least, s.most = min(s.least, 0), max(s.most, 0)
 	return s
@@ -65,10 +71,10 @@ type limits struct{ least, most *float64 }
 
 func (l limits) any() bool { return l.least != nil || l.most != nil }
 
-// singleAxis is for an axis alone. Lengths and areas are compared from zero, positions need not.
+// singleAxis is for an axis alone. Lengths and areas are compared from zero, lines only if that costs them little.
 func singleAxis(values []float64, fromZero bool, fixed limits, count int) ticks {
 	s := spreadOf(values)
-	if fromZero || !s.any {
+	if fromZero || !s.any || !fixed.any() && s.isNearZero() {
 		s = s.withZero()
 	}
 	least, most := s.least, s.most

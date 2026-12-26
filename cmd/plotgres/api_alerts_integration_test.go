@@ -197,7 +197,8 @@ func TestAlertIsToldOnceAndWhenItIsNormalAgain(t *testing.T) {
 		t.Errorf("messages = %v", last)
 	}
 	// The values are encrypted, and the queries are those of a schedule.
-	if stored := scan[string](t, a.metadata, "SELECT string_agg(encode(value, 'escape'), ' ') FROM plotgres.alert_checks"); strings.Contains(stored, "10.5") {
+	// In the bytes: as a text, one that cannot be printed has a number, which can look like a part of it.
+	if scan[bool](t, a.metadata, "SELECT coalesce(bool_or(position('10.5'::bytea IN value) > 0), false) FROM plotgres.alert_checks") {
 		t.Error("a value is stored as it is")
 	}
 	if got := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.executions WHERE scheduled AND user_id = $1", owner.id); got != len(want) {
@@ -766,7 +767,7 @@ func TestAlertReadsTheLatestRow(t *testing.T) {
 		!strings.Contains(content, "Number of rows is below 3 in the latest row by Month of made at") {
 		t.Errorf("the message is %s", content)
 	}
-	if stored := scan[string](t, a.metadata, "SELECT string_agg(encode(row_date, 'escape'), ' ') FROM plotgres.alert_checks"); strings.Contains(stored, "2026") {
+	if scan[bool](t, a.metadata, "SELECT coalesce(bool_or(position('2026'::bytea IN row_date) > 0), false) FROM plotgres.alert_checks") {
 		t.Error("a date is stored as it is")
 	}
 	a.admin.send("PUT", "/api/connections/"+connection, with(a.settings, "forbid_stored_results", true)).want(http.StatusOK)

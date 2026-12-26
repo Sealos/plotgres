@@ -234,42 +234,56 @@ func QueueOfQuestion(batch *pgx.Batch, user server.User, questionID string) Leve
 
 // queueLevels fills the levels that it returns when the batch is read. condition is about the connection c and $2.
 func queueLevels(batch *pgx.Batch, user server.User, condition string, arg any) Levels {
+	found := Levels{}
+	queueLevelRows(batch, user, condition, arg, func(row levelRow) { found[row.id] = row.of(user) })
+	return found
+}
+
+// levelRow is what decides about the level of somebody on one connection.
+type levelRow struct {
+	id      string
+	usual   Level
+	grant   *Level
+	through []Level
+	closed  bool        // to visitors
+	present server.Role // of the row of the user
+}
+
+// of is the level of the user with this row. A visitor has no role of their own. What they see depends on that of the maker of the
+// link. The same goes for an administrator who uses a token, and has a lower role there.
+func (row levelRow) of(user server.User) Level {
+	switch {
+	case user.Link != nil:
+		return Effective(row.present, row.usual, row.grant, row.through...).forVisitor(row.closed)
+	case user.Token != nil && !user.IsService():
+		return Effective(row.present, row.usual, row.grant, row.through...)
+	default:
+		return Effective(user.Role, row.usual, row.grant, row.through...)
+	}
+}
+
+// queueLevelRows calls read for each connection when the batch is read. Of the user, the statement needs only who that is.
+func queueLevelRows(batch *pgx.Batch, user server.User, condition string, arg any, read func(levelRow)) {
 	byDefault, grants := "c.default_access", "plotgres.connection_grants g ON g.connection_id = c.id AND g.user_id = $1"
 	groups := throughGroups("$1")
 	if user.IsService() { // What everybody may do by default is not meant for it, and it is in no group.
 		byDefault, grants = "'none'", "plotgres.api_token_grants g ON g.connection_id = c.id AND g.token_id = $1"
 		groups = "'{}'::text[]"
 	}
-	// A visitor has no role of their own. What they see depends on that of the maker of the link. The same
-	// goes for an administrator who uses a token, and has a lower role there.
-	found := Levels{}
 	batch.Queue(`
 		SELECT c.id, `+byDefault+`, g.access, `+groups+`, `+closedToVisitors+`, coalesce((SELECT role FROM plotgres.users WHERE id = $1), '')
 		FROM plotgres.connections c
 		LEFT JOIN `+grants+`
 		WHERE `+condition, user.AccessID(), arg).Query(func(rows pgx.Rows) error {
-		var (
-			id      string
-			usual   Level
-			grant   *Level
-			through []Level
-			closed  bool
-			present server.Role
-		)
-		_, err := pgx.ForEachRow(rows, []any{&id, &usual, &grant, &through, &closed, &present}, func() error {
-			switch {
-			case user.Link != nil:
-				found[id] = Effective(present, usual, grant, through...).forVisitor(closed)
-			case user.Token != nil && !user.IsService():
-				found[id] = Effective(present, usual, grant, through...)
-			default:
-				found[id] = Effective(user.Role, usual, grant, through...)
+		for rows.Next() {
+			var row levelRow
+			if err := rows.Scan(&row.id, &row.usual, &row.grant, &row.through, &row.closed, &row.present); err != nil {
+				return err
 			}
-			return nil
-		})
-		return err
+			read(row)
+		}
+		return rows.Err()
 	})
-	return found
 }
 
 // Person is somebody with an account.
@@ -352,7 +366,10 @@ const ValidSession = "(s.expires_at > now() AND s.last_seen_at > now() - interva
 // schedule, see server.WithOwner, has no session, and everything else is the same for them. For
 // a visitor, see server.WithVisitor, the public link is checked in its place, and for a request with
 // a token that token.
-type Recheck func(tx pgx.Tx, r *http.Request) (context.Context, error)
+//
+// What also queues is asked in the same round trip, after the user was locked, and each statement has the state of the moment in
+// which it runs. It must only read, and counts only if there is no error. The transaction ends with it.
+type Recheck func(tx pgx.Tx, r *http.Request, also ...func(*pgx.Batch)) (context.Context, error)
 
 // AsAdministrator runs a change in a transaction, unless the person lost the role or the session after the request was
 // accepted. The context is that of Recheck.
@@ -414,31 +431,28 @@ func (c Recheck) Again(r *http.Request, db *pgxpool.Pool) (now *http.Request, er
 }
 
 // Now checks whether a person has what is needed at this moment. It returns the request with
-// the user as they are now, and their level on the connection. The caller can also read what this is about in the last
-// round trip, with functions that queue it. It is read before the access: whoever changes both at once, such as the
+// the user as they are now, and their level on the connection. All of it is one round trip. The caller can also read in it what this is about, with functions that queue it. It is read before the access: whoever changes both at once, such as the
 // host of a connection and who may use it, is then never met with the new one and the old access. It counts only if the
 // check returns no error.
 func (c Recheck) Now(r *http.Request, db *pgxpool.Pool, need Need, also ...func(*pgx.Batch)) (now *http.Request, level Level, err error) {
 	err = store.InTx(r.Context(), db, func(tx pgx.Tx) error {
-		ctx, err := c(tx, r)
+		// Who asks stays the same, and only their role can be another one now. So the statements need no answer to the first one.
+		asked := server.CurrentUser(r.Context())
+		var found []levelRow
+		ended := func() []string { return nil }
+		ctx, err := c(tx, r, append(slices.Clone(also), func(batch *pgx.Batch) {
+			queueLevelRows(batch, asked, "c.id = $2", need.ConnectionID, func(row levelRow) { found = append(found, row) })
+			if need.QuestionID != "" {
+				ended = queueEnded(batch, map[string]Use{"": UseBy(asked, need)})
+			}
+		})...)
 		if err != nil {
 			return err
 		}
-		user := server.CurrentUser(ctx)
-		// All of it is asked after the user was locked, and each statement has the state of the moment in which it runs.
-		batch := &pgx.Batch{}
-		for _, queue := range also {
-			queue(batch)
+		now, level = r.WithContext(ctx), None
+		for _, row := range found {
+			level = row.of(server.CurrentUser(ctx))
 		}
-		levels := queueLevels(batch, user, "c.id = $2", need.ConnectionID)
-		ended := func() []string { return nil }
-		if need.QuestionID != "" {
-			ended = queueEnded(batch, map[string]Use{"": UseBy(user, need)})
-		}
-		if err := store.SendLast(ctx, tx, batch); err != nil {
-			return fmt.Errorf("check the access: %w", err)
-		}
-		now, level = r.WithContext(ctx), levels.Of(need.ConnectionID)
 		if err := level.Check(need.Level); err != nil {
 			return err
 		}
@@ -540,6 +554,15 @@ var useArrays = func() string {
 	return strings.Join(arrays, ", ")
 }()
 
+// hiddenFromUse is the condition for a question that the user u of a row `use` of queueEnded may not see. The argument is the alias
+// of its table. Most questions read no others, so queueEnded looks at the question itself first, and for the others only if there
+// are some: that takes a tenth of the time.
+func hiddenFromUse(alias string) string {
+	return strings.ReplaceAll(`(n.archived_at IS NOT NULL
+					OR n.folder_id IS NULL AND (use.link_id IS NOT NULL OR use.look_id IS NOT NULL OR use.token_id IS NOT NULL AND n.owner_id IS DISTINCT FROM u.id
+						OR coalesce(n.owner_id <> u.id AND u.role <> 'administrator', false)))`, "n.", alias+".")
+}
+
 // queueEnded is Ended in a batch. The function that it returns is for after the batch.
 func queueEnded(batch *pgx.Batch, uses map[string]Use) func() []string {
 	var (
@@ -578,15 +601,13 @@ func queueEnded(batch *pgx.Batch, uses map[string]Use) func() []string {
 		SELECT use.key, coalesce(u.role, t.role, ''), CASE WHEN t.role IS NULL OR c.id IS NULL THEN c.default_access ELSE 'none' END, coalesce(g.access, tg.access),
 			`+throughGroups("u.id")+`, coalesce(`+closedToVisitors+`, true),
 			use.link_id IS NULL OR `+validVisit("use.link_id", "use.embed_key_id", "use.always_on")+`,
-			use.question_id IS NOT NULL AND (q.id IS NULL OR EXISTS (
+			use.question_id IS NOT NULL AND (q.id IS NULL OR `+hiddenFromUse("q")+` OR EXISTS (
+				SELECT FROM plotgres.builder_sources b WHERE b.question_id = q.id AND b.source_question_id IS NOT NULL) AND EXISTS (
 				WITH RECURSIVE needed (id) AS (
 					SELECT q.id
 					UNION
 					SELECT b.source_question_id FROM needed JOIN plotgres.builder_sources b ON b.question_id = needed.id WHERE b.source_question_id IS NOT NULL)
-				SELECT FROM needed JOIN plotgres.questions n ON n.id = needed.id
-				WHERE n.archived_at IS NOT NULL
-					OR n.folder_id IS NULL AND (use.link_id IS NOT NULL OR use.look_id IS NOT NULL OR use.token_id IS NOT NULL AND n.owner_id IS DISTINCT FROM u.id
-						OR coalesce(n.owner_id <> u.id AND u.role <> 'administrator', false))))
+				SELECT FROM needed JOIN plotgres.questions n ON n.id = needed.id WHERE `+hiddenFromUse("n")+`))
 		FROM unnest(`+useArrays+`)
 			AS use (key, session_id, owner_id, connection_id, link_id, always_on, question_id, token_id, needs_mcp, sign_in_days, passwords_off, applications_on, embed_key_id, look_id)
 		LEFT JOIN plotgres.api_tokens t ON t.id = use.token_id AND `+TokenState(TokenTerms{"use.always_on", "use.needs_mcp", "use.sign_in_days", "use.passwords_off", "use.applications_on"})+` = '`+string(tokenWorks)+`'

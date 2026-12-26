@@ -6,6 +6,7 @@ import {
   use,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -13,6 +14,7 @@ import {
 import { cx } from "./cx";
 import { Icon, type IconName } from "./Icon";
 import styles from "./Menu.module.css";
+import { fit, placeBeside, setCorner } from "./placeBeside";
 
 const CloseMenu = createContext<() => void>(() => undefined);
 
@@ -74,6 +76,11 @@ export function Menu({ label, trigger, children }: MenuProps) {
     menu()?.togglePopover(false);
   };
   const move = (event: KeyboardEvent) => { moveInMenu(event, menu(), close); };
+  useLayoutEffect(() => {
+    const element = document.getElementById(id);
+    const button = document.querySelector(`[popovertarget="${id}"]`);
+    return open && element !== null && button !== null ? placeBeside(button, element, "below") : undefined;
+  }, [open, id]);
 
   return (
     <>
@@ -129,10 +136,8 @@ export function MenuAt({ label, at, onClose, children }: MenuAtProps) {
       return;
     }
     element.togglePopover(true);
-    const fit = (start: number, size: number, room: number) => `${String(Math.max(8, Math.min(start, room - size - 8)))}px`;
     const place = () => {
-      element.style.setProperty("--menu-x", fit(at.x, element.offsetWidth, window.innerWidth));
-      element.style.setProperty("--menu-y", fit(at.y + 4, element.offsetHeight, window.innerHeight));
+      setCorner(element, { x: fit(at.x, element.offsetWidth, window.innerWidth), y: fit(at.y + 4, element.offsetHeight, window.innerHeight) });
     };
     place();
     // Its items can come later.

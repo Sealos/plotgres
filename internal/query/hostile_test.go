@@ -168,7 +168,7 @@ func TestHostileServer(t *testing.T) {
 		}
 	}
 	// Each part of the text of a statement of Plotgres, and how many columns it has.
-	statements := map[string]int{versionPart: 1, refusalPart: 4, warningPart: len(warningCodes), "format_type": 3, "setseed": 2, "user's own": 1}
+	statements := map[string]int{versionPart: 1, refusalPart: 4, warningPart: len(warningCodes), "format_type": 3, "DISCARD ALL": 1, "setseed": 2, "user's own": 1}
 	for part, columns := range statements {
 		for name, answer := range map[string]func(func(...string) error){
 			"honest":        nil,
@@ -201,11 +201,11 @@ func TestHostileServer(t *testing.T) {
 				if name == "honest" && (checkErr != nil || executeErr != nil) {
 					t.Errorf("Check: %v, Execute: %v", checkErr, executeErr)
 				}
-				if part == "setseed" {
+				if part == "setseed" || part == "DISCARD ALL" {
 					// Nobody sees the outcome of cleaning a session, except that the next
 					// query gets another one. The check has its own.
 					want := int32(3)
-					if name == "honest" {
+					if name == "honest" || name == "no rows" && part != "setseed" { // It has none.
 						want = 2
 					}
 					if got := sessions.Load(); got != want {
@@ -472,4 +472,48 @@ func (endlessStatus) Read(p []byte) (int, error) {
 		return 0, err
 	}
 	return copy(p, message), nil
+}
+
+// A session is used again only if the server said that all three statements of the reset worked, in their order.
+func TestASessionWhoseResetFailsIsClosed(t *testing.T) {
+	refuse := func(send func(...string) error) bool { return send(obeyed) == nil }
+	for name, test := range map[string]struct {
+		part   string
+		answer func(send func(...string) error) bool
+		usable bool
+	}{
+		"honest":                              {"", nil, true},
+		"ROLLBACK fails":                      {"ROLLBACK", refuse, false},
+		"DISCARD ALL fails":                   {"DISCARD ALL", refuse, false},
+		"the check of what is left fails":     {"setseed", refuse, false},
+		"something is left":                   {"setseed", func(send func(...string) error) bool { return send("", "t") == nil }, false},
+		"nothing says whether something is":   {"setseed", func(send func(...string) error) bool { return send("", "NULL") == nil }, false},
+		"the answer of the check comes first": {"ROLLBACK", func(send func(...string) error) bool { return send("", "f") == nil }, false},
+		"the answer of the check comes early": {"DISCARD ALL", func(send func(...string) error) bool { return send("", "f") == nil }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var resetting atomic.Bool // The check of a new session has a ROLLBACK too.
+			connection := hostileServer(t, func(sql string, send func(...string) error) bool {
+				return resetting.Load() && test.part != "" && strings.Contains(sql, test.part) && test.answer(send)
+			})
+			m := hostileManager(t)
+			c, err := m.pools.get(t.Context(), connection, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resetting.Store(true)
+			usable := c.reset()
+			if usable != test.usable {
+				t.Errorf("usable = %t", usable)
+			}
+			m.pools.put(c, usable)
+			want := 0
+			if test.usable {
+				want = 1
+			}
+			if m.pools.open != want {
+				t.Errorf("%d sessions stay open, want %d", m.pools.open, want)
+			}
+		})
+	}
 }

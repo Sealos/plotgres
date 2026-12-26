@@ -1,9 +1,9 @@
 import { type CSSProperties, type KeyboardEvent, lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import { Link, type LinkProps, useNavigate } from "react-router";
 
-import type { Facet, Folder, LibraryFacets, VisualizationType } from "../api/types";
+import type { Facet, Folder, LibraryFacets } from "../api/types";
 import { isWithin, nameOfFolder, personalFolder, topFolder, treeOf } from "../app/folders";
-import { type Facets, iconOf, type LibraryItem as Item, type LibraryKind, visualizationIcons, visualizationNames, withFacet } from "../app/library";
+import { type Facets, iconOf, type LibraryItem as Item, type LibraryKind, offeredFacets, withFacet } from "../app/library";
 import { useFirst, usePages } from "../app/pages";
 import { useListAddress } from "../app/listAddress";
 import { matches } from "../app/search";
@@ -183,15 +183,7 @@ export function SideFilters({ kind, offered, folders, facets, canDrop, more }: P
   type Name = Parameters<typeof withFacet>[1];
   const groups: readonly { name: Name; title: string; icon: IconName; chosen: readonly string[]; values: readonly (Facet & { icon?: IconName })[] }[] = [
     { name: "tag", title: "Tags", icon: "tag", chosen: facets.tags ?? [], values: offered.tags },
-    {
-      name: "type",
-      title: "Shown as",
-      icon: "chart",
-      chosen: [facets.type ?? []].flat(),
-      values: offered.types.map((type) => ({ ...type, name: visualizationNames[type.id as VisualizationType], icon: visualizationIcons[type.id as VisualizationType] })),
-    },
-    { name: "connection", title: "Connection", icon: "connections", chosen: [facets.connection ?? []].flat(), values: offered.connections },
-    { name: "author", title: "Author", icon: "user", chosen: [facets.author ?? []].flat(), values: offered.authors },
+    ...offeredFacets(offered).map((facet) => ({ ...facet, chosen: [facets[facet.name] ?? []].flat() })),
   ];
   const isFiltered = Object.keys(facets).length > 0 || address.has("view");
   const hasPersonal = canDrop && (kind === "library" || facets.folder === personalFolder || offered.folders.some(({ id }) => id === personalFolder));

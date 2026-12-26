@@ -65,6 +65,7 @@ export function ConnectionsPage() {
         askColumn,
         {
           header: "Actions",
+          headerHidden: true,
           cell: (connection) => (
             <Menu
               label={`Actions for ${connection.name}`}

@@ -178,7 +178,7 @@ function FolderPage({ view }: { view: LibraryView | undefined }) {
           <span aria-current="true">{open?.name}</span>
         </nav>
       )}
-      <ActiveFilters facets={facets} folders={folders} withFolder={false} />
+      <ActiveFilters facets={facets} folders={folders} offered={use(FacetsContext)} withFolder={false} />
       <div role="status" className={styles.chosen} data-empty={selected.length === 0 || undefined}>
         {selected.length > 0 && (
           <>

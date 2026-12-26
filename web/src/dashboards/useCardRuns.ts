@@ -17,6 +17,18 @@ export const parallelCards = 3;
 /** On all connections together. Browsers open six to a server without HTTP/2, and one stays free for the rest of the page. */
 export const parallelInAll = 5;
 
+/**
+ * The same over HTTP/2, where requests share one connection: as many as the server runs at once for one person of one dashboard, see
+ * MaxPerDashboard in internal/query. More would only wait there, and the cards could not change their order any more.
+ */
+export const parallelMultiplexed = 6;
+
+/** Whether this page came over a connection that many requests can share. */
+function isMultiplexed(): boolean {
+  const [page] = performance.getEntriesByType("navigation") as readonly Partial<PerformanceNavigationTiming>[];
+  return /^h[23]/.test(page?.nextHopProtocol ?? "");
+}
+
 export interface CardJob extends RunRequest {
   /** Identifies the card. */
   key: string;
@@ -71,7 +83,7 @@ export const runFor = (run: CardRun | undefined, question: Question): CardRun | 
  * and then what is nearest to the screen.
  */
 export function takeNext<Job extends CardJob>(queue: Job[], active: ReadonlySet<Job>, look: () => Distances): Job | undefined {
-  if (active.size >= parallelInAll) {
+  if (active.size >= (isMultiplexed() ? parallelMultiplexed : parallelInAll)) {
     return undefined;
   }
   const running = new Map<string, number>();

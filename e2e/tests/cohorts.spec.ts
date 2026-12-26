@@ -119,7 +119,7 @@ test.describe("as an editor", () => {
     await expect(page.getByRole("radio", { name: "Pie chart" })).toHaveCount(0);
     await screenshot(page, "cohorts-lines");
     // The same person is in several months, so a point leads to no rows and to no comparison.
-    await expect(page.getByRole("application")).toHaveCount(0);
+    await expect(page.getByRole("application")).toHaveAccessibleName("Parts of the chart. The arrow keys go through them.");
     await page.getByRole("radio", { name: "Cohorts" }).check({ force: true });
     await expect(cohorts(page)).toBeVisible();
     await page.getByRole("tab", { name: "SQL" }).click();

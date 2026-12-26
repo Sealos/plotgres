@@ -78,6 +78,7 @@
   gap: var(--space-3);
 }
 
-.narrow > :only-child {
+.narrow > :only-child,
+.narrow > :first-child:nth-last-child(2):has(+ details) {
   grid-column: 1 / -1;
 }

@@ -194,7 +194,9 @@ export function QuestionWorkspace({
     if (browserWanted !== undefined && !sizes[pane.open]) {
       setSizes({ [pane.open]: true });
     }
-  });
+    // Once for each object. Whoever closes the pane afterwards keeps it closed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [browserWanted]);
   // Whatever asked: Run, Explain, or a key in the editor or in the field of a parameter.
   const running = execution.state === "running";
   const [wasRunning, setWasRunning] = useState(running);

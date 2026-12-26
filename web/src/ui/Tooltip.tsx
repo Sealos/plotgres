@@ -1,8 +1,9 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { cx } from "./cx";
 import { Kbd } from "./Kbd";
 import { isFocusMoved } from "./openDialogs";
+import { placeBeside } from "./placeBeside";
 import styles from "./Tooltip.module.css";
 
 const delay = 400;
@@ -47,6 +48,11 @@ export function Tooltip({ text, keys, side = "bottom", repeatsLabel = false, onP
     },
     [],
   );
+  useLayoutEffect(() => {
+    const element = popover.current;
+    const host = element?.parentElement;
+    return open && element !== null && host != null ? placeBeside(host, element, side === "right" ? "right" : "centered") : undefined;
+  }, [open, side]);
   // On the document, because hovering leaves the focus elsewhere. The key goes no
   // further: it would also close the dialog around the control, and lose its input.
   useEffect(() => {

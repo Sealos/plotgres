@@ -27,6 +27,8 @@ No check was left out. These were joined:
 | Whether the dashboard may be seen, its version, the card and its filters | They are judged in the old order, so somebody who may not see the dashboard gets 404 and hears nothing of a version |
 | The question, its definition, the ones that it reads, and the level of the person on their connections | All of it is one snapshot. A question that may not be seen is dropped in the server, and one that is read by it counts as missing then |
 
+The first two groups go together in one round trip. Who asks is known before, and only their role can have changed since. So the statements about the access need no answer from the lock, and the level is worked out from the role that the lock has read, once all answers are there.
+
 Within such a group, what somebody asks for is read before what decides whether they may have it. Each statement sees what was committed until it begins, so a connection that gets another database and loses its people in one change is never met with the new database and the old access. Only the lock of the person comes before both.
 
 What was read before a check says no stays in the memory of the server, and no answer, error or log has it.
@@ -61,4 +63,8 @@ Each one has its own plans and caches, which take about 8 MB of the server of Po
 - Lists with more than 200 lines, or of which not all is loaded, draw only what can be seen. A screen reader hears the number of all lines that are loaded.
 - The names in a list are sorted by the rules of the database of Plotgres.
 - A dashboard still runs each card with a request of its own.
-- Ten people who open the same dashboard run its queries ten times, because each one can see other rows. A [schedule](0014-stored-results.md) is for that.
+- Ten people who open the same dashboard run its queries ten times, because each one can see other rows. A [schedule](0014-stored-results.md) is for that. [ADR 61](0061-queries-that-several-people-share.md) replaces this for connections that do not tell the database who asks.
+
+## The history does not wait for the disk
+
+The start and the end of each query are recorded with `synchronous_commit = off`. Each waited for the disk before, the first one while it held a place on the connection. Every instance sees the entries at once, so cancelling works as before. If the PostgreSQL server of the metadata crashes, the entries of about the last second can be missing, and one whose end is missing is ended as interrupted. Exports wait as before, because the audit log has them.

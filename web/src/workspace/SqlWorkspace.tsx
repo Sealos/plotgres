@@ -1,4 +1,4 @@
-import { lazy, type ReactNode, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { ParameterInputs, ParameterPanel } from "../editor/Parameters";
@@ -103,6 +103,22 @@ export interface SqlWorkspaceProps {
   onViewChange: (view: ResultView) => void;
 }
 
+/** How long somebody has to stop typing until the rest of the page follows, in milliseconds. */
+const pause = 150;
+
+/** A text as it was before somebody began to type, until they pause. The function sets it at once. */
+function useSettledText(text: string): [settled: string, settle: (text: string) => void] {
+  const [settled, settle] = useState(text);
+  useEffect(() => {
+    if (settled === text) {
+      return;
+    }
+    const timer = window.setTimeout(() => { settle(text); }, pause);
+    return () => { window.clearTimeout(timer); };
+  }, [text, settled]);
+  return [settled, settle];
+}
+
 /** The workspace of a question that is written in SQL. */
 export function SqlWorkspace(props: SqlWorkspaceProps) {
   const { sql, onSqlChange, schema, declarations, onDeclarationsChange, values, onValuesChange, execution, plan } = props;
@@ -129,9 +145,11 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
   const [lastFailure, setLastFailure] = useState<SqlProblem>();
   const [problems, setProblems] = useState<Readonly<Record<string, string>>>();
 
-  const parameters = useMemo(() => declarationsFor(sql, declarations), [sql, declarations]);
-  const optional = useMemo(() => onlyOptionalIn(sql), [sql]);
-  const advice = useMemo(() => adviceFor(sql), [sql]);
+  // What is around the editor follows once somebody pauses. What runs is always read from the text itself, see check.
+  const [settled, settle] = useSettledText(sql);
+  const parameters = useMemo(() => declarationsFor(settled, declarations), [settled, declarations]);
+  const optional = useMemo(() => onlyOptionalIn(settled), [settled]);
+  const advice = useMemo(() => adviceFor(settled), [settled]);
   // The editor adds those in the text, except the one that is being written.
   const names = useMemo(() => declarations.flatMap(({ name, type }) => (type === "period" ? [`${name}.start`, `${name}.end`] : [name])), [declarations]);
   const tableRows = useMemo(() => {
@@ -354,7 +372,14 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
                 <div className={styles.advice} role="note">
                   <Icon name="warning" size={14} />
                   <p>{advice.message}</p>
-                  <Button variant="quiet" onClick={() => { editor.current?.replace(advice.sql); }}>Correct it</Button>
+                  <Button variant="quiet" onClick={() => {
+                    // Of the text as it is now: something can have been typed since the advice was made.
+                    const now = adviceFor(sql);
+                    if (now !== undefined) {
+                      editor.current?.replace(now.sql);
+                      settle(now.sql);
+                    }
+                  }}>Correct it</Button>
                 </div>
               )}
               {parameters.length > 0 && (
