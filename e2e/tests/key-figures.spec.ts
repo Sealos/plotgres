@@ -53,6 +53,58 @@ test.describe("as an administrator", () => {
     await screenshot(page, "key-figure-latest-phone", { fullPage: false });
   });
 
+  test("on the smallest cards, the number and its warning are both there, and neither covers the other", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "sql" });
+    const time = await library.built(connection, monthly, { name: unique("Orders per month"), ...kpi });
+    const long = await library.question(connection, "select date_trunc('month', ordered_at)::date as month, 1234567890 as count from orders group by 1 order by 1", { name: unique("A long number"), ...kpi });
+    const gauge = await library.question(connection, "select date_trunc('month', ordered_at)::date as month, 1234567890.12 as count from orders group by 1 order by 1", { name: unique("Gauge"), visualization: { ...kpi.visualization, type: "gauge", y_min: 0, y_max: 2000 } });
+    const names = await library.question(connection, "select status::text, 1004 as count from orders group by 1 order by 1", { name: unique("Names"), ...kpi });
+    const two = await library.question(connection, "select 5 as revenue, 1 as tax from orders limit 1", { name: unique("Two") });
+    const wide = await library.question(connection, "select date_trunc('month', ordered_at)::date as month, 12345 as count from orders group by 1 order by 1", { name: unique("Wide"), visualization: { ...kpi.visualization, type: "gauge", y_min: 0, y_max: 20000 } });
+    const chosen = await library.question(connection, "select 1234567890.12 as total_revenue from orders limit 1", { name: unique("Any order") });
+    const filtered = await library.question(connection, "select {{region}} as region", { name: unique("Region"), parameters: [{ name: "region", label: "", type: "text", default_value: null, required: false }] });
+    const all = [["Orders", time, "579"], ["A long number", long, "1,234,567,890"], ["Gauge", gauge, "1,234,567,890.12"], ["Any order", chosen, "1,234,567,890.12"]] as const;
+    const board = await library.dashboard([
+      ...all.flatMap(([title, question], index) => [
+        { question, title, x: 3 * index, width: 2, height: 2 }, { question, title: `${title}, wider`, x: 3 * index, y: 2, width: 3, height: 2 }, { question, title: `${title}, higher`, x: 3 * index, y: 4, width: 2, height: 3 },
+      ]),
+      { question: wide, title: "A wide gauge", y: 7, width: 6, height: 2 },
+      { question: names, title: "Names, wider", x: 6, y: 7, width: 3, height: 2 }, { question: two, title: "Two numbers", x: 9, y: 7, width: 3, height: 2 },
+      { question: filtered, y: 9, mappings: [{ parameter: "region", filter: "region" }] },
+    ], { name: unique("Small cards"), filters: [{ name: "region", label: "Region", type: "text", default_value: null }] });
+
+    for (const width of [1440, 1024, 820]) {
+      await page.setViewportSize({ width, height: 1000 });
+      // With a filter that does not act on them, the cards have to say one thing more.
+      for (const query of ["", "?region=North"]) {
+        await page.goto(`/dashboards/${board.id}${query}`);
+        for (const [name, , number] of all) {
+          for (const title of [name, `${name}, wider`, `${name}, higher`]) {
+            const where = `${title} at ${String(width)} ${query}`;
+            const card = page.getByRole("region", { name: title, exact: true });
+            const [value, note] = [card.getByText(number, { exact: true }), card.getByText(/oldest|chose|unsorted/i).filter({ visible: true }).first()];
+            await expect(value, where).toBeInViewport({ ratio: 0.99 });
+            await expect(note, where).toBeInViewport({ ratio: 0.99 });
+            const [above, below] = [await value.boundingBox(), await note.boundingBox()];
+            expect((above?.y ?? 0) + (above?.height ?? Infinity), where).toBeLessThanOrEqual((below?.y ?? 0) + 1);
+            expect(await value.evaluate(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth), where).toBeLessThanOrEqual(1);
+          }
+        }
+      }
+      // Nothing is lost that there is room for: the label of a number, and the names of several, without which nobody knows which is which.
+      await expect(page.getByRole("region", { name: "Names, wider", exact: true }).getByText("Orders", { exact: true })).toBeInViewport({ ratio: 0.9 });
+      for (const name of ["revenue", "tax"]) {
+        await expect(page.getByRole("region", { name: "Two numbers", exact: true }).getByText(name, { exact: true })).toBeInViewport({ ratio: 0.9 });
+      }
+      await screenshot(page, `small-key-figures-${String(width)}`, { fullPage: false });
+    }
+    // The whole sentence is there for the keyboard.
+    const short = page.getByRole("region", { name: "Orders", exact: true }).getByRole("button", { name: "Oldest" });
+    await page.keyboard.press("Tab");
+    await short.focus();
+    await expect(page.getByRole("tooltip", { name: oldest }).or(page.getByRole("tooltip").filter({ hasText: oldest })).first()).toBeVisible();
+  });
+
   test("the oldest month is named on a dashboard and in an email", async ({ page, library, browser }) => {
     // An instance looks for what is due only once a minute.
     test.setTimeout(240_000);

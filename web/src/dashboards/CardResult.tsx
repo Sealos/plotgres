@@ -7,9 +7,9 @@ import { PaperTable } from "../charts/PaperTable";
 import type { TableColumn } from "../api/types";
 import { arrangement, viewOf } from "../results/looks";
 import type { ResultSet } from "../results/resultSet";
-import { Badge, LoadingState } from "../ui";
+import { LoadingState } from "../ui";
 import styles from "./CardFrame.module.css";
-import { Figures, isFigures, warningOfFigures } from "./Figures";
+import { Figures, FiguresWithWarning, isFigures, warningOfFigures } from "./Figures";
 
 const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
 
@@ -46,12 +46,7 @@ export const CardResult = memo(function CardResult({ result, spec, columns = noC
   const view = viewOf(result, arranged);
   if (isFigures(view) && result.hasGaps !== true) {
     const warning = warningOfFigures(result);
-    return warning === undefined ? <Figures result={view} /> : (
-      <div className={styles.figures}>
-        <Figures result={view} />
-        <p className={styles.limit}><Badge tone="warning">{warning}</Badge></p>
-      </div>
-    );
+    return warning === undefined ? <Figures result={view} /> : <FiguresWithWarning result={result} view={view} warning={warning} />;
   }
   if (paper !== undefined) {
     return <PaperTable result={result} label={title} settings={columns} />;

@@ -37,6 +37,24 @@
   color: var(--color-text-muted);
 }
 
+/* A low card with a note has no room for the drawing. */
+.gauge[data-low] {
+  align-content: safe center;
+}
+
+.gauge[data-low] .dial {
+  width: 100%;
+}
+
+.gauge[data-low] svg {
+  display: none;
+}
+
+.gauge[data-low] :is(.value, .none) {
+  position: static;
+  overflow-wrap: anywhere;
+}
+
 .ends {
   display: flex;
   justify-content: space-between;

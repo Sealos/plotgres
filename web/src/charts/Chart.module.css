@@ -19,6 +19,11 @@
   overflow: auto;
 }
 
+/* On a small card, the notes below a large number go below the edge, and not the number. */
+.plot[data-figure] {
+  min-height: min(100%, 3.5rem);
+}
+
 /* The names and shares of the slices are a list beside it, largest first. */
 .chart[data-pie] {
   display: grid;

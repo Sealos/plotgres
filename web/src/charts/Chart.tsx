@@ -241,7 +241,7 @@ export function Chart({ result, spec, label, columns, onGroup, isEdited = false 
           )))}
         </ul>
       )}
-      <div className={styles.plot} style={hasHeight && paper !== undefined ? { minHeight: paper.height, display: "grid" } : undefined}>
+      <div className={styles.plot} data-figure={(chart?.type === "kpi" || chart?.type === "gauge") && !asTable ? "" : undefined} style={hasHeight && paper !== undefined ? { minHeight: paper.height, display: "grid" } : undefined}>
         <Suspense fallback={paper !== undefined ? <p {...waitingMark} /> : <LoadingState shape={asTable ? "rows" : "bars"}>{asTable ? "Loading the table" : "Drawing the chart"}</LoadingState>}>
           <ErrorBoundary
             key={asTable ? "table" : "chart"}
