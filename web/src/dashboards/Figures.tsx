@@ -5,7 +5,7 @@ import { usePaperWidth } from "../charts/paper";
 import { PartContext, pointBelow } from "../charts/part";
 import { CellLink } from "../results/links";
 import { colorOf, type View, writerFor } from "../results/looks";
-import { headingOf, isNumeric, type ResultSet } from "../results/resultSet";
+import { headingOf, isNumeric, limitNote, type ResultSet } from "../results/resultSet";
 import styles from "./Figures.module.css";
 
 const mostFigures = 6;
@@ -13,6 +13,12 @@ const mostFigures = 6;
 /** One row with a few numbers is read at once, and not as a table. */
 export const isFigures = ({ rowCount, columns }: ResultSet) =>
   rowCount === 1 && columns.length > 0 && columns.length <= mostFigures && columns.every(({ type }) => isNumeric(type));
+
+/** A warning for such a row if others are missing and nobody chose this one. One that was sorted to the top, such as the latest, was chosen. */
+export function warningOfFigures(result: ResultSet): string | undefined {
+  const limit = limitNote(result, "table");
+  return result.truncated ? "Cut at the limit, more rows exist" : limit?.isWarning === true ? limit.text : undefined;
+}
 
 /** The numbers of a single row, large, each with the name of its column. All have one size, in which the longest fits. */
 export function Figures({ result }: { result: View }) {

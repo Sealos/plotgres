@@ -35,7 +35,7 @@ function contentOf(card: Card, last: CardRun | undefined): PaperCard["content"] 
 }
 
 /** The cards of a dashboard for a sheet of paper, with the answers that the screen has. `failed` are those that keep earlier ones. */
-export function paperCards(cards: readonly Card[], runs: ReadonlyMap<string, CardRun>, shown: (key: string) => ShownMemory, failed?: ReadonlyMap<string, unknown>): PaperCard[] {
+export function paperCards(cards: readonly Card[], runs: ReadonlyMap<string, CardRun>, shown: (key: string) => ShownMemory, failed?: ReadonlyMap<string, unknown>, unfiltered?: ReadonlyMap<string, string>): PaperCard[] {
   return cards.map((saved) => {
     const run = runs.get(saved.id);
     const card = withAnswer(saved, run);
@@ -47,6 +47,7 @@ export function paperCards(cards: readonly Card[], runs: ReadonlyMap<string, Car
       description: status === "ready" ? question?.description : undefined,
       at: content.kind !== "rows" ? undefined : run?.stored === undefined ? content.result.askedAt : Date.parse(run.stored.at),
       warning: content.kind === "rows" && failed?.has(id) === true ? "The last refresh of this card failed." : undefined,
+      unfiltered: unfiltered?.get(id),
       place: { x, y, width, height },
       shown: shown(id),
       content,

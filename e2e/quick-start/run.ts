@@ -8,6 +8,7 @@
 // and not from the newest release, so that a change can be tried before it is released.
 import { execFileSync, spawn } from "node:child_process";
 import { setTimeout } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 
 import { Document, replacing } from "./documents.ts";
 import { Machine, prompt, withDocker, withSystemd } from "./machine.ts";
@@ -15,6 +16,10 @@ import { expectEqual, Plotgres } from "./plotgres.ts";
 
 const installation = new Document("installation.md");
 const gettingStarted = new Document("getting-started.md");
+const examples = fileURLToPath(new URL("../../docs/examples", import.meta.url));
+/** The command for the example, with the file that belongs to these documents: that of the address can be another one. */
+const makeExample = () => replacing(gettingStarted.code("A database to ask > The example", "sh"),
+  { "https://raw.githubusercontent.com/Sealos/plotgres/master/docs/examples/": "file:///examples/" });
 const prefix = process.env.DOCKER_PREFIX ?? "plotgres-dev";
 
 const everyPart = ["compose", "own-server", "shared-server", "without-docker"];
@@ -123,7 +128,9 @@ function withCompose(machine: Machine) {
   checkAddresses(plotgres);
 
   step("Getting started: a database, a question and a dashboard");
-  run(gettingStarted.code("A database to ask > The example", "sh"));
+  machine.copy(examples, "/examples");
+  machine.asRoot("chmod -R a+rX /examples");
+  run(makeExample());
   const fields = gettingStarted.table("Connect it");
   const connection = {
     name: fields.Name, host: fields.Host, port: Number(fields.Port), database: fields.Database, username: fields.User, password: fields.Password,
@@ -187,7 +194,7 @@ function withCompose(machine: Machine) {
   expectEqual("the volumes that are left", run("docker volume ls --quiet"), "");
   run(start);
   // The example is not in the backup of Plotgres.
-  run(gettingStarted.code("A database to ask > The example", "sh"));
+  run(makeExample());
   restore();
   expectEqual("the dashboards on the new installation", plotgres.dashboards(), "Sales");
   expectEqual("the rows, with the password that was in the backup", ask(), rows);
@@ -223,6 +230,23 @@ async function withOwnServer(machine: Machine, { version, tools, shared }: Serve
     docker exec server psql -U postgres -c 'CREATE DATABASE shop'`);
   const asAdministrator = (sql: string, where = "postgres") =>
     machine.asRoot(`docker exec -i server psql -h 127.0.0.1 -U postgres --set ON_ERROR_STOP=1 ${where} <<'END'\n${sql}\nEND`);
+
+  step("The example leaves a database alone that has its name");
+  machine.copy(examples, "/examples");
+  machine.asRoot("docker cp --quiet /examples server:/examples");
+  const stops = () => {
+    for (const how of ["--file /examples/shop.sql", "< /examples/shop.sql"]) {
+      machine.asRoot(`if docker exec server sh -c 'psql -U postgres ${how}'; then echo "It did not stop"; exit 1; fi`);
+    }
+  };
+  stops();
+  expectEqual("what the example made", asAdministrator("\\pset tuples_only\nSELECT (SELECT count(*) FROM pg_tables WHERE schemaname = 'public') + (SELECT count(*) FROM pg_roles WHERE rolname = 'plotgres_reader')", "shop").replace(/\D/g, ""), "0");
+  // The same with only its role, which docs/security.md tells people to make.
+  asAdministrator("ALTER DATABASE shop RENAME TO other;\nCREATE ROLE plotgres_reader;");
+  stops();
+  expectEqual("the database for a role that was there", asAdministrator("\\pset tuples_only\nSELECT count(*) FROM pg_database WHERE datname = 'shop'").replace(/\D/g, ""), "0");
+  asAdministrator("DROP ROLE plotgres_reader;\nALTER DATABASE other RENAME TO shop;");
+
   asAdministrator(replacing(installation.code(part, "sql", shared ? 1 : 0), { "change-me": password }), shared ? database : "postgres");
 
   step("Install with docker run");
@@ -354,7 +378,7 @@ function withoutDocker(machine: Machine) {
   run("~", installation.code(back, "sh"));
   expectEqual("the program after it was stopped", plotgres.stopped(), true);
   run("~", tools, replacing(installation.code(restoring, "sh"), { "plotgres-2026-01-31-120000.sql": backup }), replacing(installation.code(restoring, "sh", 1), local));
-  run("~", replacing(installation.code(back, "sh", 1), { "0.3.0": version }));
+  run("~", replacing(installation.code(back, "sh", 1), { "1.2.3": version }));
   ready();
   plotgres.signIn();
   expectEqual("the dashboards after going back", plotgres.dashboards(), "Sales");

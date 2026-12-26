@@ -2,7 +2,7 @@ import { lazy, Suspense, use, useEffect, useLayoutEffect, useMemo, useRef, useSt
 
 import type { TableColumn } from "../api/types";
 import { GivesFilesContext } from "../print/context";
-import { gapsText, type ResultSet } from "../results/resultSet";
+import { gapsText, limitNote, type ResultSet } from "../results/resultSet";
 import { Badge, Button, EmptyState, ErrorBoundary, IconButton, LoadingState } from "../ui";
 import { isDotted, isMixed, withGoals } from "./axes";
 import { areLying, Bars } from "./Bars";
@@ -64,13 +64,15 @@ interface ChartProps {
   columns?: readonly TableColumn[] | undefined;
   /** Groups the values by a column. Absent where the chart cannot be changed. */
   onGroup?: ((column: string) => void) | undefined;
+  /** Whether it is being made, so that it also says how it is drawn. */
+  isEdited?: boolean;
 }
 
 /**
  * Draws a result, or shows it as a table on request. It fills the height of its
  * container. Memoise `spec`: a new object redraws the chart.
  */
-export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
+export function Chart({ result, spec, label, columns, onGroup, isEdited = false }: ChartProps) {
   const paper = use(PaperContext);
   const givesFiles = use(GivesFilesContext);
   const shown = use(ShownContext);
@@ -183,8 +185,12 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
   const hasHeight = !asTable && prepared.state === "ready" && prepared.chart.type === "kpi";
 
   const advice = asTable || prepared.state !== "ready" ? undefined : prepared.advice;
+  /** A kind that shows only the first row has nothing to lose. */
+  const limit = asTable || prepared.state !== "ready" || kindOf(spec.type).rows === 1 ? undefined : limitNote(result, "chart");
   const notes = asTable || prepared.state !== "ready" ? [] : [
+    ...(limit === undefined || limit.isWarning ? [] : [`${limit.text}.`]),
     ...prepared.notes,
+    ...(isEdited ? (prepared.hints ?? []) : []),
     ...(drawing === undefined || averagedNote(drawing, hidden, averaged) === "" ? [] : [averagedNote(drawing, hidden, averaged)]),
     // The page says it above its charts, but nothing is above a picture.
     ...(paper?.kind === "picture" && showsEvents ? missingEvents(pageEvents) : []),
@@ -249,6 +255,7 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
         {!asTable && result.truncated && kindOf(spec.type).rows !== 1 && (
           <Badge tone="warning">Drawn from the first {result.rowCount.toLocaleString("en")} rows, more exist</Badge>
         )}
+        {limit?.isWarning === true && <Badge tone="warning">{limit.text}</Badge>}
         {!asTable && result.hasGaps === true && <Badge tone="warning">{gapsText}</Badge>}
         {drawing !== undefined && isBlank(drawing, hidden) && (
           <p>Every visible slice is zero, so there is nothing to draw.</p>

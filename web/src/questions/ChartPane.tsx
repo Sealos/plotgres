@@ -1,6 +1,7 @@
 import { type ReactNode, use, useEffect, useId, useMemo, useState } from "react";
 
 import type { RuleColor, TableColumn } from "../api/types";
+import type { RowKind } from "../builder/definition";
 import { Chart } from "../charts/Chart";
 import { haveSameUnits } from "../charts/axes";
 import { colorNames, type ColorSlot, colorSlots } from "../charts/colors";
@@ -12,13 +13,15 @@ import { chartTypes, kindOf, mostGoals } from "../charts/kinds";
 import { canCombine, hasOneSeries } from "../charts/model";
 import { ShownContext } from "../charts/shown";
 import { headingOf, isNumeric, isTemporal, type ResultColumn, type ResultSet } from "../results/resultSet";
-import { Button, Checkbox, EmptyState, Icon, Select, type SelectOption, TextField } from "../ui";
+import { Button, Checkbox, cx, EmptyState, Icon, Select, type SelectOption, TextField } from "../ui";
 import { ruleColorNames } from "../results/ruleColors";
+import { SessionContext } from "../session/session";
 import { changeType } from "./changeType";
 import styles from "./ChartPane.module.css";
 import { FormatFields, NumberField } from "./FormatFields";
 import { withOptional } from "./optional";
-import { canGroup, canStack, hasAxes, hasColumnsOf, type NamedChartSpec, namedColumns, type NamedGoalSpec, suggestChart, withoutHidden } from "./visualization";
+import { useChartSettings } from "./useChartSettings";
+import { canGroup, canStack, hasAxes, hasColumnsOf, type NamedChartSpec, namedColumns, type NamedGoalSpec, suggestAny, suggestChart, suggestSeries, withoutHidden } from "./visualization";
 
 const combinations: readonly { value: Combine; label: string }[] = [
   { value: "none", label: "Do not combine" },
@@ -36,46 +39,84 @@ interface ChartPaneProps {
   onChange: (chart: NamedChartSpec) => void;
   /** The settings of the table behind the chart. */
   columns: readonly TableColumn[];
+  /** What the question says about the rows, if anything. */
+  rows?: RowKind | undefined;
+  /** Whether the question cannot be changed here. Then nobody is told to. */
+  isFixed?: boolean;
+  /** Leads to where the rows are summarized. */
+  onSummarize?: (() => void) | undefined;
 }
 
 /** A chart with its settings beside it. */
-export function ChartPane({ result, label, chart, onChange, columns }: ChartPaneProps) {
-  const spec = useMemo(() => chart ?? suggestChart(result), [chart, result]);
+export function ChartPane({ result, label, chart, onChange, columns, rows, isFixed = false, onSummarize }: ChartPaneProps) {
+  const suggested = useMemo(() => (isFixed ? suggestAny(result) : suggestChart(result, rows)), [result, rows, isFixed]);
+  const spec = chart ?? suggested;
   const memory = use(ShownContext);
   const events = use(EventsContext);
   // The page prints what stands here, and the rows if they cannot be drawn.
   useEffect(() => { memory?.keep({ content: { result, spec, columns, events } }); }, [memory, result, spec, columns, events]);
-  const [open, setOpen] = useState(false);
-  /** What fits the result, if the chart that was chosen does not. Perhaps it never did: somebody can choose any type. */
-  const fitting = useMemo(() => (chart === undefined || hasColumnsOf(result, chart) ? undefined : suggestChart(result)), [chart, result]);
-  if (spec === undefined) {
+  /** Whether the settings take the place of the chart, where only one of them fits. */
+  const [covers, setCovers] = useState(false);
+  const [beside, setBeside] = useChartSettings(use(SessionContext)?.user.id ?? "");
+  /** Whether the chart that was chosen fits the result. Perhaps it never did: somebody can choose any type. */
+  const fits = useMemo(() => chart === undefined || hasColumnsOf(result, chart), [chart, result]);
+  /** What a person can still draw if they choose it, although it is not suggested. */
+  const possible = useMemo(() => (spec === undefined ? suggestSeries(result) : undefined), [spec, result]);
+  const start = spec ?? possible;
+  if (start === undefined && (rows !== "listed" || result.rowCount === 0)) {
     return (
       <EmptyState title="Nothing to draw">
-        A chart needs a column with numbers and another one for its axis. Every column needs a name of its own.
+        {result.columns.some(({ type }) => isNumeric(type)) ? "A chart needs a column with numbers and another one for its axis. Every column needs a name of its own." : "The result has no column with numbers."}
       </EmptyState>
     );
   }
+  const summarize = rows !== "summarized" && onSummarize !== undefined && <Button icon="plus" onClick={onSummarize}>Add a calculation</Button>;
+  const advice = rows === "summarized" ? (
+    <EmptyState title="Nothing clear to draw">
+      The result has no amounts, only identifiers. To draw them, choose a chart in its settings.
+    </EmptyState>
+  ) : (
+    <EmptyState title="Summarize the rows first" action={summarize}>
+      A chart needs a number for each place on its axis, for example a count for each month.
+      {start !== undefined && " To draw these rows as they are, choose a chart in its settings."}
+    </EmptyState>
+  );
+  if (start === undefined) {
+    return advice;
+  }
   return (
     <div className={styles.room}>
-      <div className={styles.pane} data-settings={open || undefined}>
-        {/* Only shown where there is room for one of them: on a phone, or beside other panes in a narrow window. */}
-        <div className={styles.turn}>
-          <Button icon={open ? "chart" : "administration"} onClick={() => { setOpen(!open); }}>
-            {open ? "Show the chart" : "Chart settings"}
+      <div className={styles.pane} data-covers={covers || undefined} data-beside={beside || undefined}>
+        {/* Where there is room for one of them only: on a phone, or beside other panes in a narrow window. */}
+        <div className={cx(styles.turn, styles.instead)}>
+          <Button icon={covers ? "chart" : "administration"} onClick={() => { setCovers(!covers); }}>
+            {covers ? "Show the chart" : "Chart settings"}
+          </Button>
+        </div>
+        {/* Where both fit, but leave the chart little room. In a wide window, the settings are always there. */}
+        <div className={cx(styles.turn, styles.besides)}>
+          <Button icon="administration" aria-expanded={beside} onClick={() => { setBeside(!beside); }}>
+            {beside ? "Hide the settings" : "Chart settings"}
           </Button>
         </div>
         <form className={styles.settings} aria-label="Chart settings" onSubmit={(event) => { event.preventDefault(); }}>
-          <Data result={result} spec={spec} onChange={onChange} />
-          <Details result={result} spec={spec} onChange={onChange} />
+          {/* The same element before and after a choice, so that the focus stays. */}
+          <Types result={result} spec={start} selected={spec?.type} onChange={onChange} />
+          {spec !== undefined && (
+            <>
+              <Data result={result} spec={spec} onChange={onChange} />
+              <Details result={result} spec={spec} onChange={onChange} />
+            </>
+          )}
         </form>
         <div className={styles.chart}>
-          {fitting !== undefined && (
+          {!fits && (
             <div className={styles.fitting}>
-              <p>The result does not have the columns that this chart needs.</p>
-              <Button onClick={() => { onChange(fitting); }}>Suggest a new chart</Button>
+              <p>The result does not have the columns that this chart needs.{suggested === undefined && !isFixed && " Choose others in its settings, or summarize the rows."}</p>
+              {suggested === undefined ? summarize : <Button onClick={() => { onChange(suggested); }}>Suggest a new chart</Button>}
             </div>
           )}
-          <Chart result={result} spec={spec} label={label} columns={columns} onGroup={canGroup(spec.type) ? (group) => { onChange(withoutHidden({ ...spec, group, combine: "sum" })); } : undefined} />
+          {spec === undefined ? advice : <Chart isEdited result={result} spec={spec} label={label} columns={columns} onGroup={canGroup(spec.type) ? (group) => { onChange(withoutHidden({ ...spec, group, combine: "sum" })); } : undefined} />}
         </div>
       </div>
     </div>
@@ -96,6 +137,32 @@ interface SettingsProps {
 
 /** An empty value of a list stands for none, because a column has a name. */
 const none: SelectOption = { value: "", label: "None" };
+
+/** The kinds of charts. `selected` is undefined while nothing is drawn: then `spec` is only where a choice starts from. */
+function Types({ result, spec, selected, onChange }: SettingsProps & { selected: NamedChartSpec["type"] | undefined }) {
+  const id = useId();
+  /** Their columns have fixed places, so there is less to choose. */
+  const areCohorts = selected === "cohort" || hasCohorts(result);
+  return (
+    <fieldset className={styles.types}>
+      <legend className={styles.heading}>Chart</legend>
+      {chartTypes.filter((next) => selected === next || (areCohorts ? drawsCohorts(next) : next !== "cohort")).map((next) => (
+        <label key={next} title={kindOf(next).name}>
+          <input
+            type="radio"
+            name={`${id}-type`}
+            className="visually-hidden"
+            aria-label={kindOf(next).name}
+            checked={selected === next}
+            onChange={() => { onChange(changeType(result, spec, next)); }}
+          />
+          <Icon name={kindOf(next).icon} />
+          <span>{kindOf(next).short}</span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
 
 /** Which columns are drawn, and how. */
 function Data({ result, spec, onChange }: SettingsProps) {
@@ -124,23 +191,6 @@ function Data({ result, spec, onChange }: SettingsProps) {
 
   return (
     <>
-      <fieldset className={styles.types}>
-        <legend className={styles.heading}>Chart</legend>
-        {chartTypes.filter((next) => type === next || (areCohorts ? drawsCohorts(next) : next !== "cohort")).map((next) => (
-          <label key={next} title={kindOf(next).name}>
-            <input
-              type="radio"
-              name={`${id}-type`}
-              className="visually-hidden"
-              aria-label={kindOf(next).name}
-              checked={type === next}
-              onChange={() => { onChange(changeType(result, spec, next)); }}
-            />
-            <Icon name={kindOf(next).icon} />
-            <span>{kindOf(next).short}</span>
-          </label>
-        ))}
-      </fieldset>
       {areCohorts && <p className={styles.hint}>{whyNotCohorts}</p>}
       {kind.located && !areCohorts && <Places result={result} spec={spec} onChange={onChange} />}
       {type === "boxplot" && !hasBoxes(result) && <p className={styles.hint}>PostgreSQL works out the quartiles. Without SQL, choose “How values spread” in the question. For SQL, the guide has an example.</p>}

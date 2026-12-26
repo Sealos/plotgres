@@ -4,7 +4,7 @@ import { readLines } from "../api/ndjson";
 import type { ClickValue, Place, Visualization } from "../api/types";
 import type { ChartEvent } from "../charts/events";
 import { readTiles, type Tiles } from "../charts/mapBackground";
-import { ResultBuilder, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
+import { type OnlyRow, ResultBuilder, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
 import type { Choices, FoundChoices } from "../sql/choices";
 import type { ParameterType } from "../sql/parameters";
 import type { SentValue } from "../sql/several";
@@ -37,6 +37,8 @@ export interface SharedCard extends Place {
   events?: readonly ChartEvent[];
   /** The names of the filters that act on it. */
   filters: readonly string[];
+  /** Those of them that do not fit its question any more. It gets their values all the same, and refuses them. */
+  outdated_filters?: readonly string[];
   /** The filters that a click sets, all of which the visitor can change too. */
   click?: { values: readonly { column: string; filter: string; period?: ClickValue["period"] }[] };
 }
@@ -66,7 +68,7 @@ type Line =
   | { stored_at: string }
   | { state: "waiting" | "running" }
   | { columns: readonly ResultColumn[] }
-  | { row_count: number; truncated: boolean; has_gaps?: boolean; limited?: boolean; error?: { code: string; message: string } };
+  | { row_count: number; truncated: boolean; has_gaps?: boolean; limited?: boolean; unsorted?: boolean; first_row?: OnlyRow; error?: { code: string; message: string } };
 
 /** What an answer is that asks to come again. */
 const busy = "busy";
@@ -161,7 +163,7 @@ export const runShared = (door: Door, key: string, body: { version: number; filt
             if (line.error !== undefined) {
               throw new ApiError(line.error.code, line.error.message);
             }
-            return { result: rows.snapshot(line.truncated, false, { hasGaps: line.has_gaps ?? false, limited: line.limited ?? false }), ...(storedAt === undefined ? {} : { storedAt }) };
+            return { result: rows.snapshot(line.truncated, false, { hasGaps: line.has_gaps ?? false, limited: line.limited ?? false, unsorted: line.unsorted ?? false, firstRow: line.first_row }), ...(storedAt === undefined ? {} : { storedAt }) };
           } else if (!("state" in line)) {
             rows.append([line]);
           }

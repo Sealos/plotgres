@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { isAborted } from "../api/errors";
 import { toApiError } from "../api/failures";
+import { distancesFromScreen, takeNearest } from "../dashboards/onScreen";
 import { sameValues } from "../dashboards/values";
 import { toSentValue } from "../sql/several";
 import type { Door } from "./door";
@@ -32,10 +33,10 @@ interface Options {
   onOutdated: () => void;
 }
 
-/** Runs the cards of a public link, a few at a time: those on the open tab when the dashboard arrives, and then those whose filters change or whose tab opens. */
+/** Runs the cards of a public link, a few at a time, and first those on the screen: all on the open tab when the dashboard arrives, and then those whose filters change or whose tab opens. */
 export function useSharedCards({ door, dashboard, cards, values, onOutdated }: Options) {
   const [states, setStates] = useState<ReadonlyMap<string, CardState>>(new Map());
-  const work = useRef({ queue: [] as (() => Promise<void>)[], active: 0, current: new Map<string, AbortController>(), running: new Map<string, AbortController>() });
+  const work = useRef({ queue: [] as { key: string; run: () => Promise<void> }[], active: 0, current: new Map<string, AbortController>(), running: new Map<string, AbortController>() });
   /** What each card was asked with last, for this dashboard. */
   const last = useRef<{ dashboard: SharedDashboard; asked: Map<string, Options["values"]> }>(undefined);
 
@@ -54,12 +55,12 @@ export function useSharedCards({ door, dashboard, cards, values, onOutdated }: O
   const runNext = useCallback(() => {
     const { queue } = work.current;
     while (work.current.active < parallel) {
-      const next = queue.shift();
+      const next = takeNearest(queue, distancesFromScreen);
       if (next === undefined) {
         return;
       }
       work.current.active++;
-      void next().finally(() => {
+      void next.run().finally(() => {
         work.current.active--;
         runAgain.current();
       });
@@ -85,7 +86,12 @@ export function useSharedCards({ door, dashboard, cards, values, onOutdated }: O
       const known = before.get(card.key);
       return new Map(before).set(card.key, { ...(known?.answer === undefined ? {} : { answer: known.answer }), loading: true, values: given });
     });
-    queue.push(async () => {
+    // An entry from before would wait until its card is the nearest one. A page that is loaded again all the time would collect them.
+    const before = queue.findIndex(({ key }) => key === card.key);
+    if (before >= 0) {
+      queue.splice(before, 1);
+    }
+    queue.push({ key: card.key, run: async () => {
       if (signal.aborted) {
         return;
       }
@@ -105,7 +111,7 @@ export function useSharedCards({ door, dashboard, cards, values, onOutdated }: O
           onOutdated();
         }
       }
-    });
+    } });
   }, [door, dashboard, onOutdated]);
 
   useEffect(() => {

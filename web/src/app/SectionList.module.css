@@ -1,0 +1,98 @@
+.sections {
+  min-width: 0;
+}
+
+.above {
+  position: sticky;
+  z-index: 4;
+  top: calc(var(--bar) + var(--look-bar));
+  margin-inline: calc(-1 * var(--page-x));
+  padding: var(--space-2) var(--page-x);
+  background: var(--sheet, var(--color-surface));
+}
+
+/* It can be longer than what is left of a phone. */
+.above [role="menu"] {
+  max-height: 55dvh;
+  overflow-y: auto;
+}
+
+@media (width < 48rem) {
+  .above {
+    top: calc(3rem + var(--look-bar));
+  }
+}
+
+/* A section that somebody goes to starts below what stays in place. */
+.sections :is(section, h2) {
+  scroll-margin-top: calc(var(--bar) + var(--look-bar));
+}
+
+/* A list on the page keeps its headings below the button. */
+.above + .sections {
+  --above: calc(var(--control-height) + 2 * var(--space-2));
+}
+
+.above + .sections :is(section, h2) {
+  scroll-margin-top: calc(var(--bar) + var(--look-bar) + var(--above) + var(--space-3));
+}
+
+.side h2 {
+  padding: 0 var(--space-2) var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  font-weight: 550;
+}
+
+.side ul {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.side a {
+  display: block;
+  padding: 0.25rem var(--space-2);
+  border-radius: var(--radius-control);
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.side a:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+@media (pointer: coarse) {
+  .side a {
+    padding-block: 0.6875rem;
+  }
+}
+
+/* The same limit as that of useVeryWide. At the right, because a list on the page reaches out to the left. */
+@media (width >= 70rem) {
+  .page {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 12rem;
+    gap: calc(2 * var(--page-x));
+    align-items: start;
+  }
+
+  .side {
+    position: sticky;
+    top: calc(var(--bar) + var(--look-bar));
+    grid-row: 1;
+    grid-column: 2;
+    max-height: calc(100dvh - var(--bar) - var(--look-bar));
+    padding-block: var(--space-2);
+    overflow-y: auto;
+  }
+
+  .sections {
+    grid-row: 1;
+    grid-column: 1;
+  }
+}

@@ -22,7 +22,7 @@ import { type CellRange, copyText, rangeToText } from "./clipboard";
 import styles from "./ResultsTable.module.css";
 import { CellLink } from "./links";
 import { arrangement, colorOf, type View, viewOf, writerFor } from "./looks";
-import { gapsText, headingOf, isNumeric, isRightAligned, type ResultColumn, type ResultSet, type Value } from "./resultSet";
+import { gapsText, limitNote, headingOf, isNumeric, isRightAligned, type ResultColumn, type ResultSet, type Value } from "./resultSet";
 import { nextSort, type TableSort } from "./sorting";
 
 const rowHeight = 28;
@@ -221,7 +221,8 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep, onWidth }:
   const [notice, setNotice] = useState("");
   /** Whether it asks before other rows come. */
   const [asking, setAsking] = useState(false);
-  const isLimited = result.limited === true && !result.truncated;
+  const isLimited = result.limited === true && result.singleRow !== true && !result.truncated;
+  const limit = limitNote(result, "table");
   // Until someone uses the table, nothing in it looks selected.
   const [used, setUsed] = useState(false);
   const focusActive = useRef(false);
@@ -618,6 +619,7 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep, onWidth }:
           {count(rowCount, "row")}, {count(columns.length, "column")}
         </span>
         {result.truncated && <Badge tone="warning">{sort === undefined ? "Cut at the limit, more rows exist" : "Only these rows are sorted, more exist"}</Badge>}
+        {limit !== undefined && sort === undefined && (limit.isWarning ? <Badge tone="warning">{limit.text}</Badge> : <span>{limit.text}</span>)}
         {isLimited && sort !== undefined && <Badge tone="warning">{`Only these ${count(rowCount, "row")} are sorted. A limit can have left out others`}</Badge>}
         {sort !== undefined && result.partial === true && <span>Sorted once all rows are here</span>}
         {onKeep !== undefined && result.partial !== true && (

@@ -155,6 +155,13 @@ func (b *batches) end() {
 	}
 }
 
+// complete is whether everything could be sent, after finish.
+func (b *batches) complete() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.err == nil
+}
+
 // finish sends the rest.
 func (b *batches) finish() {
 	b.mu.Lock()

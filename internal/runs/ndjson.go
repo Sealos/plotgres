@@ -27,6 +27,7 @@ type ndjson struct {
 	batches     *batches
 	job         job
 	begun       bool
+	hasRow      bool
 	executionID string // empty for a stored result
 }
 
@@ -103,6 +104,7 @@ func (o *ndjson) line(value any) error {
 }
 
 func (o *ndjson) Row(_ context.Context, values [][]byte) error {
+	o.hasRow = true
 	return o.batches.add(true, func(b []byte, spill spill) []byte { return append(appendRow(b, values, spill), '\n') })
 }
 
@@ -162,9 +164,14 @@ func (o *ndjson) end(summary query.Summary, failed *failure) {
 		TruncationReason query.Truncation `json:"truncation_reason,omitempty"`
 		HasGaps          bool             `json:"has_gaps,omitempty"`
 		Limited          bool             `json:"limited,omitempty"`
+		SingleRow        bool             `json:"single_row,omitempty"`
+		Unsorted         bool             `json:"unsorted,omitempty"`
 		Error            *failure         `json:"error,omitempty"`
-	}{summary.Rows, milliseconds(summary.Duration), summary.Truncation != query.Complete, summary.Truncation, summary.HasGaps, summary.Limited, failed}
+	}{summary.Rows, milliseconds(summary.Duration), summary.Truncation != query.Complete, summary.Truncation, summary.HasGaps, summary.Limited, summary.SingleRow, summary.Unsorted, failed}
 	// An error means that the client is gone.
 	_ = o.line(last)
 	o.batches.finish()
+	if failed == nil && o.hasRow && o.job.delivered != nil && o.batches.complete() {
+		o.job.delivered()
+	}
 }

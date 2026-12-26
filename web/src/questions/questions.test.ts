@@ -6,7 +6,7 @@ import { resultFromColumns } from "../results/resultSet";
 import { testQuestion } from "../test/api";
 import { isChanged, parseDraft, toBuilderDraft, toQuestionInput, toSqlDraft } from "./draft";
 import { explainSql, readExplain, withoutExplain } from "./explain";
-import { followColumns, type NamedChartSpec, suggestChart, tableVisualization, toChartSpec, toVisualization } from "./visualization";
+import { followColumns, type NamedChartSpec, rowKindOfSql, suggestAny, suggestChart, tableVisualization, toChartSpec, toVisualization } from "./visualization";
 
 const columns = (...all: [string, string][]) => all.map(([name, type]) => ({ name, type }));
 
@@ -24,6 +24,54 @@ describe("the suggested chart", () => {
     // Two rows for the same place, one for each name.
     const values = names.map(([, type], index) => (type === "text" ? ["a", "b"] : type === "date" ? ["2026-01-01", "2026-01-01"] : [String(index), String(index)]));
     expect(suggestChart(resultFromColumns(columns(...names), values))).toEqual(expected);
+  });
+
+  const of = (values: Record<string, [type: string, ...values: string[]]>) =>
+    resultFromColumns(columns(...Object.entries(values).map(([name, [type]]): [string, string] => [name, type])), Object.values(values).map(([, ...rows]) => rows));
+
+  it("draws no identifiers of raw rows", () => {
+    const customers = of({ id: ["integer", "1", "2"], name: ["text", "Ada", "Bo"], joined_at: ["date", "2026-01-01", "2026-01-02"] });
+    const lines = of({ order_id: ["integer", "1", "1"], product_id: ["integer", "3", "4"], quantity: ["integer", "1", "2"], unit_price: ["numeric", "5", "6"] });
+    for (const rows of ["listed", undefined] as const) {
+      expect(suggestChart(customers, rows)).toBeUndefined();
+      expect(suggestChart(lines, rows)).toBeUndefined();
+      expect(suggestChart(of({ id: ["integer", "1", "2"], total: ["numeric", "5", "6"] }), rows)).toBeUndefined();
+      expect(suggestChart(of({ id: ["uuid", "a", "b"], total: ["numeric", "5", "6"] }), rows)).toBeUndefined();
+      expect(suggestChart(of({ orderId: ["integer", "1", "2"] }), rows)).toBeUndefined();
+      expect(suggestChart(of({ id: ["uuid", "a", "b"], name: ["text", "Tea", "Mug"], supplierId: ["integer", "1", "1"], price: ["numeric", "5", "6"] }), rows))
+        .toEqual({ type: "bar", x: "name", series: [{ column: "price" }] });
+      expect(suggestChart(of({ id: ["integer", "1", "2"], at: ["date", "2026-01-01", "2026-01-01"], total: ["numeric", "5", "6"] }), rows)).toEqual({ type: "line", x: "at", series: [{ column: "total" }] });
+    }
+  });
+
+  it("draws no bars on top of each other, nor one of many numbers, for rows that are listed", () => {
+    const prices = of({ category: ["text", "Tea", "Tea"], price: ["numeric", "5", "6"] });
+    expect(suggestChart(prices, "listed")).toBeUndefined();
+    expect(suggestChart(prices)).toMatchObject({ type: "bar", x: "category" });
+    expect(suggestChart(of({ price: ["numeric", "5", "6"] }), "listed")).toBeUndefined();
+    expect(suggestChart(of({ price: ["numeric", "5"] }), "listed")).toMatchObject({ type: "kpi" });
+  });
+
+  it("shows one number alone, whatever its name is", () => {
+    for (const rows of ["listed", "summarized", undefined] as const) {
+      expect(suggestChart(of({ max_id: ["integer", "5"] }), rows)).toEqual({ type: "kpi", x: "", series: [{ column: "max_id" }] });
+    }
+  });
+
+  it("draws what was worked out for each identifier", () => {
+    const perCustomer = of({ customer_id: ["integer", "1", "2"], count: ["bigint", "5", "6"] });
+    const expected = { type: "bar", x: "customer_id", series: [{ column: "count" }] };
+    expect(suggestChart(perCustomer, "summarized")).toEqual(expected);
+    expect(suggestChart(perCustomer)).toEqual(expected); // SQL that counts looks like this.
+    expect(suggestChart(perCustomer, "listed")).toBeUndefined();
+    expect(rowKindOfSql("select id, count(*) from t\nGROUP  BY id")).toBe("summarized");
+    expect(rowKindOfSql("select id, total from t")).toBeUndefined();
+    expect(suggestChart(of({ id: ["integer", "1", "2"], count: ["bigint", "5", "6"] }), "summarized")).toMatchObject({ x: "id" });
+    // An identifier is no amount in groups either, and how many of them there are is one.
+    const people = of({ region: ["text", "North", "South"], user_id: ["integer", "5", "6"] });
+    expect(suggestChart(people, "summarized")).toBeUndefined();
+    expect(suggestAny(people)).toMatchObject({ type: "bar", x: "region", series: [{ column: "user_id" }] });
+    expect(suggestChart(of({ region: ["text", "North", "South"], count_distinct_customer_id: ["bigint", "5", "6"] }), "summarized")).toMatchObject({ series: [{ column: "count_distinct_customer_id" }] });
   });
 
   it("does not group what would hide rows, or has a name for each row", () => {

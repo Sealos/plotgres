@@ -8,63 +8,51 @@ Plotgres is made to run on a small server, and [issue 1](https://github.com/Seal
 The workflow adds each complete run to a branch of its own, `benchmark-results`. Its first run on `master` creates it. From then on, the newest tables are in this place on the website, and those of all runs are in the `README.md` of the branch.
 <!-- end of results -->
 
-### The first run
-
-[This run](https://github.com/Sealos/plotgres/actions/runs/51462656490) of 23 December 2026 (UTC) measured commit d7d33b3, which is 0.3.0 with groups of people, Metabase 0.66.3 and Redash 26.9.0. Each column is the median of three rounds. All products took turns on one machine, an AMD EPYC 9V74 with 4 processors and 16 GB. This is the server for a team:
-
-| | Plotgres | Metabase | Redash |
-|---|---:|---:|---:|
-| Images of the application, on the disk | 26.5 MB | 1,124 MB | 1,701 MB |
-| Images of the database and the queue | 319 MB | 319 MB | 359 MB |
-| Containers of the application, and others | 1 and 1 | 1 and 1 | 5 and 2 |
-| Start, until the first query is answered | 0.62 s | 45 s | 31 s |
-| Idle: memory of the application | 30 MB | 1,806 MB | 3,169 MB |
-| Idle: memory of the database and the queue | 48 MB | 66 MB | 46 MB |
-| Idle: processor of the application, in % of one | 0.3 | 1.1 | 0.7 |
-| Team: highest memory of the application | 39 MB | 1,924 MB | 3,256 MB |
-| Team: processor of the application, in % of one | 5 | 67 | 162 |
-| Team: processor of the database and the queue, in % of one | 15 | 10 | 34 |
-| Team: a card, median | 51 ms | 77 ms | 1,619 ms |
-| Team: a card, 95 of 100 are quicker | 163 ms | 175 ms | 2,450 ms |
-| Team: a query in the editor, median | 10 ms | 34 ms | 1,092 ms |
-| Without pauses: cards and queries per second | 64 | 61 | 9 |
-| 500,000 rows as CSV, until the end | 0.3 s | 4.9 s | 16.6 s |
-| 500,000 rows as CSV, highest memory of the application | 42 MB | 1,940 MB | 4,657 MB |
-
-- Without pauses, Plotgres and Metabase do about the same amount. Metabase uses about 1.8 of its 2 processors for that, and Plotgres about 0.2. So something else than its processors holds Plotgres back here. We have not looked for what it is.
-- Plotgres uses more processor time in its own database than Metabase does.
-- [Redash is not measured in quite the same way](#what-is-not-the-same). With the large result it came near the limit of 5 GB.
-
-On the small server, Plotgres completed all rounds. Metabase was ended for want of memory while it was set up. Redash completed the work with failures: 88 requests failed, processes were ended for want of memory in every round, and the large result never arrived. Its times there are those of a server that is overloaded, and say no more than that. Both ask for more memory than this server has.
-
-### What 0.3.0 costs more than 0.2.0
-
-[Another run](https://github.com/Sealos/plotgres/actions/runs/51556892456), of 24 December 2026, compared these two releases in seven rounds. Version 0.3.0 is heavier, and slower with dashboards. The two servers were different machines, so compare only within a server:
-
-| | For a team: 0.2.0 | 0.3.0 | Small: 0.2.0 | 0.3.0 |
-|---|---:|---:|---:|---:|
-| Image, on the disk | 21.7 MB | 26.4 MB | 21.7 MB | 26.4 MB |
-| Idle: memory of the application | 24.6 MB | 29.4 MB | 24.9 MB | 29.2 MB |
-| Team: highest memory of the application | 29.7 MB | 35.5 MB | 28.4 MB | 34.7 MB |
-| Team: processor of the database of Plotgres, in % of one | 7.2 | 17.8 | 3.5 | 8.5 |
-| Team: a card, median | 55 ms | 67 ms | 16 ms | 24 ms |
-| Team: the whole dashboard, median | 156 ms | 219 ms | 67 ms | 89 ms |
-| Team: a query in the editor, median | 10 ms | 10 ms | 6 ms | 7 ms |
-| Without pauses: cards and queries per second | 61 | 52 | 177 | 147 |
-
-The difference of the card on the server for a team, 21%, and those without pauses are below [our limits for noise](adr/0042-benchmarks.md#noise). The others in this table are above them, except for the editor.
-
 ### The targets
 
-The numbers of Plotgres are from the same run. They are medians of the two jobs with seven rounds.
+The numbers are those of 0.6.1, from [the run of 26 December 2026](https://github.com/Sealos/plotgres/tree/benchmark-results/runs/2026-12-26T0040-50c48ea). They are medians of seven rounds. MB are 1,000,000 bytes.
 
 | Target of issue 1 | For a team | Small | |
 |---|---:|---:|---|
-| Idle, below 100 MB for the application | 30 MB | 30 MB | Met |
-| Small team, below 256 MB for the application | 36 MB | 35 MB | Met |
+| Idle, below 100 MB for the application | 39 MB | 41 MB | Met |
+| Small team, below 256 MB for the application | 52 MB | 50 MB | Met |
 | Modest work on a server with 1 processor and 1 GB | | No request failed | Met, with 1 GB for the containers alone |
 
-No target was missed. Without pauses and with a large result, which the issue does not name, we hold Plotgres to 256 MB too. In the highest round it had 44.9 MB on the first server and 51.2 MB on the second. For idle processor use, time to start, size of the image and large results, the issue asks for numbers and sets no target.
+Without pauses and with a large result, which the issue does not name, we hold Plotgres to 256 MB too. In the highest of these rounds it had 75 MB on the server for a team and 89 MB on the small one. For idle processor use, time to start, size of the image and large results, the issue asks for numbers and sets no target.
+
+### Metabase and Redash, on 26 December 2026
+
+The same run measured Plotgres 0.6.1, Metabase 0.66.3 and Redash 26.9.0. These are medians of three rounds on the server for a team. The products took turns on one virtual machine of GitHub, an Intel Xeon 6975P-C with 4 processors and 15 GB:
+
+| | Plotgres | Metabase | Redash |
+|---|---:|---:|---:|
+| Images of the application, compressed | 14.3 MB | 859 MB | 537 MB |
+| Start, until the first query is answered | 0.6 s | 25 s | 19 s |
+| Idle: memory of the application | 39 MB | 1,627 MB | 3,169 MB |
+| Team: highest memory of the application | 50 MB | 1,707 MB | 3,256 MB |
+| Team: highest memory of the database and the queue | 142 MB | 121 MB | 80 MB |
+| Team: a card, median | 23 ms | 57 ms | 1,206 ms |
+| Without pauses: cards and queries per second | 129 | 78 | 12 |
+| 500,000 rows as CSV, until the end | 0.5 s | 3.9 s | 14.1 s |
+
+- **Times depend on the machine, and so does the lead over Metabase.** In the nine runs from 24 to 26 December, Plotgres did between 0.8 and 1.8 times as many cards and queries per second as Metabase. On the slower machines, the two are close.
+- **The memory of Metabase is mostly our choice of its heap**, 2 GB, which follows [its own advice](#how-the-products-are-set-up).
+- **Under load, Plotgres used more memory in its own database** than the others did. Idle, it used less than Metabase and more than Redash.
+- [Redash is not measured in quite the same way](#what-is-not-the-same). Nearly every card there takes a second or more, however quick the server is.
+
+On the small server, Plotgres completed all rounds. Metabase ran out of memory while it was set up. Redash completed the work with failures: 23 requests failed, processes were ended for want of memory in every round, and the large result never arrived. Both ask for more memory than this server has.
+
+### Plotgres becomes heavier
+
+Each version can do more, and needs more. This is the server for a team, with medians of seven rounds:
+
+| | [0.2.0](https://github.com/Sealos/plotgres/actions/runs/51556892456) | [0.3.0](https://github.com/Sealos/plotgres/actions/runs/51556892456) | [0.6.1](https://github.com/Sealos/plotgres/tree/benchmark-results/runs/2026-12-26T0040-50c48ea) |
+|---|---:|---:|---:|
+| Image, on the disk | 21.7 MB | 26.4 MB | 34.8 MB |
+| Idle: memory of the application | 24.6 MB | 29.4 MB | 39.3 MB |
+| Team: highest memory of the application | 29.7 MB | 35.5 MB | 52.3 MB |
+
+The runs had different machines, so their times cannot be compared. Sizes and memory can. [All runs](https://github.com/Sealos/plotgres/tree/benchmark-results#all-runs) are in the branch with the results, and [the first one](https://github.com/Sealos/plotgres/actions/runs/51462656490), of 23 December 2026, is older than the branch.
 
 ## What is measured
 

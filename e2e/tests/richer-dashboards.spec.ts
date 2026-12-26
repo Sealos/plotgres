@@ -102,6 +102,33 @@ test.describe("as an editor", () => {
     await expect(card(page, "First")).toBeVisible();
   });
 
+  test("a tablet shows the name of the dashboard and all of its texts", async ({ page, library }) => {
+    await page.setViewportSize({ width: 820, height: 1180 });
+    const connection = await library.connection();
+    const question = await library.question(connection, "select count(*) as orders from orders", { name: unique("The orders of all shops in every country that we deliver to") });
+    const long = "What these numbers are about, and what they leave out. ".repeat(8);
+    const dashboard = await library.dashboard([{ body: long, width: 12, height: 1 }, { question, y: 1, width: 4 }, { body: long, title: "More", x: 4, y: 1, width: 3 }], { name: unique("Coffee and tea") });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    const tab = page.getByRole("navigation", { name: "Open" }).getByRole("link", { name: dashboard.name });
+    const isWhole = async () => tab.evaluate((link) => { const name = link.querySelector("span"); return name !== null && name.scrollWidth <= name.clientWidth; });
+    await expect(page.getByRole("complementary", { name: "List" })).toHaveCount(0);
+    await expect.poll(isWhole).toBe(true);
+    for (const name of ["Text", "More"]) {
+      const text = page.getByRole("region", { name, exact: true });
+      await expect.poll(() => text.evaluate((region) => { const content = region.querySelector(":scope > div"); return content === null ? Infinity : content.scrollHeight - content.clientHeight; }), { message: name }).toBeLessThanOrEqual(1);
+    }
+    await screenshot(page, "dashboard-tablet");
+    // Whoever wants the list keeps it, and can still read the name. The menu has what there is no room for.
+    await page.getByRole("button", { name: "Show the list" }).click();
+    await page.reload();
+    await expect(page.getByRole("complementary", { name: "List" })).toBeVisible();
+    await expect.poll(async () => (await tab.boundingBox())?.width ?? 0).toBeGreaterThan(110);
+    await expect(page.getByRole("button", { name: "Share", exact: true })).toBeHidden();
+    await page.getByRole("button", { name: "More for this dashboard" }).click();
+    await page.getByRole("menuitem", { name: "Share" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+  });
+
   test("a screen on the wall has no menus, and says when the connection is lost", async ({ page, library, browserErrors }) => {
     browserErrors.expect(/ERR_INTERNET_DISCONNECTED|Failed to load resource/);
     const dashboard = await sales(library, { refresh_seconds: 10 });

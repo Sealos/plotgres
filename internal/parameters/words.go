@@ -16,16 +16,25 @@ func WithoutEnd(sql string) string {
 	return sql[:end]
 }
 
-// Words returns the parts of a query that are inside of no parentheses, without comments: names and numbers,
-// quoted names with their quotes, placeholders, and any other character by itself. Parentheses with what is in them are
-// "()", and a string is "'". It tells what the end of a query belongs to, and is no parser.
-func Words(sql string) []string {
-	var words []string
-	depth := 0
+// Group is a query, or what is in one pair of its parentheses.
+type Group struct {
+	// Words are names and numbers, quoted names with their quotes, placeholders, and any other character by
+	// itself. Parentheses with what is in them are "()", and a string is "'".
+	Words []string
+	// Groups are what the "()" stand for, in the same order.
+	Groups []*Group
+}
+
+// Words returns the parts of a query that are inside of no parentheses, without comments, see Group. It tells
+// what the end of a query belongs to, and is no parser.
+func Words(sql string) []string { return Groups(sql).Words }
+
+// Groups is the same with what is in the parentheses.
+func Groups(sql string) *Group {
+	open := []*Group{{}}
 	add := func(word string) {
-		if depth == 0 {
-			words = append(words, word)
-		}
+		last := open[len(open)-1]
+		last.Words = append(last.Words, word)
 	}
 	for at := 0; at < len(sql); {
 		rest := sql[at:]
@@ -49,10 +58,14 @@ func Words(sql string) []string {
 			at += length
 		case c == '(':
 			add("()")
-			depth++
+			group, last := &Group{}, open[len(open)-1]
+			last.Groups = append(last.Groups, group)
+			open = append(open, group)
 			at++
 		case c == ')':
-			depth = max(0, depth-1)
+			if len(open) > 1 {
+				open = open[:len(open)-1]
+			}
 			at++
 		case strings.HasPrefix(rest, "{{") && placeholder.MatchString(rest):
 			word := placeholder.FindString(rest)
@@ -65,5 +78,5 @@ func Words(sql string) []string {
 			at++
 		}
 	}
-	return words
+	return open[0]
 }

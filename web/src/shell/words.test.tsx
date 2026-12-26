@@ -4,16 +4,21 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import { AppShell } from "./AppShell";
 
-vi.mock("../ui/useWide", () => ({ useWide: () => true, useVeryWide: () => true, useWidest: () => true }));
+let widest = true;
+vi.mock("../ui/useWide", () => ({ useWide: () => true, useVeryWide: () => widest, useWidest: () => widest }));
 
-beforeEach(() => { localStorage.clear(); });
+beforeEach(() => {
+  localStorage.clear();
+  widest = true;
+});
+
+const shell = (id: string) => (
+  <MemoryRouter>
+    <AppShell user={{ id, name: "Ada", email: "ada@example.com", role: "viewer" }} create={[]} onOpenAccount={vi.fn()} onSignOut={vi.fn()}>Content</AppShell>
+  </MemoryRouter>
+);
 
 it("has words beside the icons on wide screens, until the person hides them", () => {
-  const shell = (id: string) => (
-    <MemoryRouter>
-      <AppShell user={{ id, name: "Ada", email: "ada@example.com", role: "viewer" }} create={[]} onOpenAccount={vi.fn()} onSignOut={vi.fn()}>Content</AppShell>
-    </MemoryRouter>
-  );
   const { container, rerender } = render(shell("u1"));
   const hasWords = () => container.querySelector("[data-words]") !== null;
   expect(hasWords()).toBe(true);
@@ -26,4 +31,16 @@ it("has words beside the icons on wide screens, until the person hides them", ()
   expect(hasWords()).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Show the words" }));
   expect(hasWords()).toBe(true);
+});
+
+it("has only icons in a narrower window, until the person asks for the words, which then stay", () => {
+  widest = false;
+  const { container, unmount } = render(shell("u1"));
+  const hasWords = () => container.querySelector("[data-words]") !== null;
+  expect(hasWords()).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Show the words" }));
+  expect(hasWords()).toBe(true);
+  unmount();
+  render(shell("u1"));
+  expect(screen.getByRole("button", { name: "Hide the words" })).toBeDefined();
 });

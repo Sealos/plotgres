@@ -1,5 +1,8 @@
 import type { ReactNode } from "react";
 
+/** The title of what is folded away because it can only be read here. */
+export const fromVariables = "Values from environment variables";
+
 /** What a setting does, and only then the variable of the server that decides it, if one does. */
 export const explained = (text: ReactNode, variable: string | false): ReactNode =>
   variable === false ? text : <>{text} It is set where Plotgres runs, with <code>{variable}</code>, so it cannot be changed here.</>;

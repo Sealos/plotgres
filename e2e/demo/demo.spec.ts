@@ -1,14 +1,14 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { type BrowserContext, expect, type Page, type Request, test } from "@playwright/test";
+import { type BrowserContext, expect, type Locator, type Page, type Request, test } from "@playwright/test";
 
 const demo = "/plotgres/demo/";
 const note = (page: Page) => page.getByRole("complementary", { name: "About this demo" });
 const chart = (page: Page, card: string) => page.getByRole("region", { name: card, exact: true })
   .getByRole("img").or(page.getByRole("region", { name: card, exact: true }).getByRole("list", { name: /^Bar chart/ }));
-/** Those of the dashboard that opens first. Two are SQL, and two come from the query builder. */
-const charts = ["Revenue per month by category", "Orders per day", "Revenue by country", "New customers per month"];
+/** Those of the tab that opens first. */
+const charts = ["Revenue by month", "Revenue by country", "Orders by channel"];
 const title = (page: Page, name: string) => page.getByRole("heading", { name, exact: true, level: 1 });
 /** Not the tab of the same name, nor what the list beside the page has. */
 const goTo = (page: Page, name: string) => page.getByRole("navigation", { name: "Main" }).getByRole("link", { name }).click();
@@ -55,6 +55,8 @@ async function watch(context: BrowserContext, baseURL = ""): Promise<string[]> {
 let problems: string[];
 test.beforeEach(async ({ context, baseURL }) => { problems = await watch(context, baseURL); });
 test.afterEach(() => { expect(problems).toEqual([]); });
+
+const openTab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true }).click();
 
 async function openEditor(page: Page) {
   await goTo(page, "Connections");
@@ -133,7 +135,7 @@ test("the note stays above the app when a long dashboard scrolls", async ({ page
   await page.setViewportSize({ width: 1280, height: 700 });
   await page.goto(demo);
   await expect(title(page, "Coffee and tea")).toBeVisible();
-  await expect(chart(page, "New customers per month")).toBeVisible();
+  await expect(chart(page, "Orders by channel")).toBeVisible();
   await page.evaluate(() => { window.scrollTo(0, document.documentElement.scrollHeight); });
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
   const below = await note(page).evaluate((element) => element.getBoundingClientRect().bottom);
@@ -159,23 +161,29 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
     await expect(chart(page, card)).toBeVisible();
   }
 
-  await test.step("see what happened, and who comes back", async () => {
-    await expect(page.getByRole("region", { name: "Orders per day" }).getByRole("toolbar", { name: "Events" }).getByRole("button", { name: /New packaging/ })).toBeVisible();
+  await test.step("see every kind of chart, on the tabs", async () => {
     const shown = (name: string) => page.getByRole("region", { name, exact: true });
-    await expect(shown("How much an order is worth").getByRole("listitem").filter({ hasText: /^Germany.*Median €/ })).toBeVisible();
-    await expect(shown("Orders that arrived").getByText(/^(Too few|Fair|Good): /).first()).toBeVisible();
-    await expect(shown("What becomes of an order").getByRole("listitem").filter({ hasText: /^Arrived.* of the step before$/ })).toBeVisible();
-    await expect(shown("Revenue by country, as a map").getByRole("application", { name: /places/ })).toBeVisible();
-    const cohorts = page.getByRole("region", { name: "Who orders again", exact: true }).getByRole("table");
-    await expect(cohorts.getByRole("rowheader", { name: "Average" })).toBeVisible();
+    await expect(shown("Revenue last month").getByText(/from €[\d,]+, the month before$/)).toBeVisible();
+    await openTab(page, "Sales");
+    await expect(shown("Orders per day").getByRole("toolbar", { name: "Events" }).getByRole("button", { name: /New packaging/ })).toBeVisible();
+    await expect(chart(page, "Revenue by month and category")).toBeVisible();
+    await expect(shown("Order value by country").getByRole("listitem").filter({ hasText: /^Germany.*Median €/ })).toBeVisible();
+    await expect(shown("Revenue by country on a map").getByRole("application", { name: /places/ })).toBeVisible();
+    await openTab(page, "Customers");
+    await expect(chart(page, "New customers per month")).toBeVisible();
+    await expect(shown("Customers on a map").getByRole("application", { name: /places/ })).toBeVisible();
+    await expect(shown("Repeat customers").getByRole("table").getByRole("rowheader", { name: "Average" })).toBeVisible();
+    await openTab(page, "Delivery");
+    await expect(shown("Delivery rate").getByText(/^(Too few|Fair|Good): /).first()).toBeVisible();
+    await expect(shown("Order funnel").getByRole("listitem").filter({ hasText: /^Arrived.* of the step before$/ })).toBeVisible();
   });
 
   await test.step("filter the dashboard", async () => {
-    await page.getByRole("button", { name: "Country: No value" }).click();
+    await page.getByRole("button", { name: "Country: No filter" }).click();
     const list = page.getByRole("dialog", { name: "Country" });
     await expect(list.getByRole("option")).toHaveText(["Austria", "France", "Germany", "Italy", "Netherlands", "Spain"]);
     await list.getByRole("option", { name: "Italy" }).click();
-    await expect(page).toHaveURL(/\?country=Italy$/);
+    await expect(page).toHaveURL(/[?&]country=Italy\b/);
     const toSend = page.getByRole("region", { name: "Orders to send" });
     await expect(toSend.getByRole("gridcell", { name: "Italy" }).first()).toBeVisible();
     await expect(toSend.getByRole("gridcell", { name: "Germany" })).toHaveCount(0);
@@ -209,14 +217,14 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
     await page.getByRole("dialog").getByRole("checkbox", { name: "My products" }).check();
     await page.getByRole("button", { name: "Add 1 question" }).click();
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(page).toHaveURL(/\/demo\/dashboards\/[\da-f-]{36}$/);
+    await expect(page).toHaveURL(/\/demo\/dashboards\/[\da-f-]{36}\?tab-id=[\da-f-]{36}$/);
     await expect(page.getByRole("button", { name: "Refresh" })).toBeVisible();
   });
 
   // The address of the dashboard is inside the demo, so 404.html has to lead back to it.
   await page.reload();
   await expect(page.getByRole("region", { name: "My products" }).getByRole("gridcell", { name: "House blend" })).toBeVisible();
-  await expect(page).toHaveURL(/\/demo\/dashboards\/[\da-f-]{36}$/);
+  await expect(page).toHaveURL(/\/demo\/dashboards\/[\da-f-]{36}\?tab-id=[\da-f-]{36}$/);
 
   // The browser does not ask about unsaved changes, because everything is deleted anyway.
   await page.getByRole("link", { name: "Edit" }).click();
@@ -296,7 +304,7 @@ test("periods, lists and optional parts work as with a server", async ({ page })
   await page.getByRole("button", { name: "Done" }).click();
   await expect(cells("Italy").first()).toBeVisible();
   await expect(cells("Germany")).toHaveCount(0);
-  await filters.getByRole("button", { name: "Customer: No value" }).click();
+  await filters.getByRole("button", { name: "Customer: No filter" }).click();
   await page.getByRole("dialog", { name: "Customer" }).getByRole("option").first().click();
   await expect(cells("Italy")).toHaveCount(1);
   // Another country takes the customer away.
@@ -315,7 +323,7 @@ test("periods, lists and optional parts work as with a server", async ({ page })
 test("a scheduled question keeps its result, and nothing of the account fails", async ({ page }) => {
   await page.goto(demo);
   await goTo(page, "Questions");
-  await page.getByRole("link", { name: "Revenue by country" }).first().click();
+  await page.getByRole("link", { name: "Revenue by country", exact: true }).first().click();
   await page.getByRole("button", { name: "More for this question" }).click();
   await page.getByRole("menuitem", { name: "Schedule" }).click();
   const dialog = page.getByRole("dialog", { name: "Schedule" });
@@ -328,7 +336,7 @@ test("a scheduled question keeps its result, and nothing of the account fails", 
   await expect(drawing).toBeVisible();
   // This run was stored, for whoever opens it next.
   await goTo(page, "Questions");
-  await page.getByRole("link", { name: "Revenue by country" }).first().click();
+  await page.getByRole("link", { name: "Revenue by country", exact: true }).first().click();
   await expect(schedule).toContainText(/From \d\d:\d\d today/);
   await expect(drawing).toBeVisible();
 
@@ -367,7 +375,8 @@ test("an alert reads the latest month by the clock of the shop, and everybody se
   await page.goto(demo);
   await expect(title(page, "Coffee and tea")).toBeVisible();
   await page.getByRole("button", { name: "Share" }).click();
-  await expect(page.getByText("The demo is only in your browser, so nobody else could open a link to it.")).toBeVisible();
+  await expect(page.getByText(/^This demo runs only in your browser, so there is no address that others could open/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy address" })).toHaveCount(0);
   await expect(page.getByRole("list", { name: "Who does not see all cards" })).toHaveCount(0);
   await expect(page.getByText(/^Who sees all cards is not known/)).toHaveCount(0);
 });
@@ -526,17 +535,16 @@ const idsOf = (page: Page, kind: "questions" | "connections") => page.evaluate(a
 
 test("a second dashboard joins two databases, and says which table is from where", async ({ page }) => {
   await page.goto(demo);
-  await expect(page.getByText(`The dashboard "${inBoth}" joins two databases.`)).toBeVisible();
-  await goTo(page, "Dashboards");
-  await page.getByRole("main").getByRole("table").getByRole("link", { name: inBoth }).click();
+  await openTab(page, "Delivery");
+  await page.getByRole("main").getByRole("link", { name: inBoth }).click();
   await expect(title(page, inBoth)).toBeVisible();
   await expect(page.getByText(/support\.tickets is in the database Support, and customers, orders and products are in the database Shop/)).toBeVisible();
   await expect(page.getByText(/An installation uses postgres_fdw/)).toBeVisible();
-  const cards = ["Tickets by country and topic", "Tickets about damage by product", "Orders again after a rating", "Late and damaged per 100 orders"];
+  const cards = ["Tickets by country and topic", "Damage tickets by product", "Repeat orders by support rating", "Late and damaged per 100 orders"];
   for (const card of cards) {
     await expect(chart(page, card)).toBeVisible();
   }
-  await page.getByRole("button", { name: "Country: No value" }).click();
+  await page.getByRole("button", { name: "Country: No filter" }).click();
   await page.getByRole("dialog", { name: "Country" }).getByRole("option", { name: "Spain" }).click();
   await expect(page).toHaveURL(/\?country=Spain$/);
   await expect(page.getByRole("region", { name: cards[0] ?? "" }).getByRole("img", { name: /by Country, with 1 point/ })).toBeVisible();
@@ -617,7 +625,7 @@ test("the questions about both databases have the right numbers", async ({ page 
       .toEqual(count(here.map(({ customer, topic }) => `${countries.get(customer ?? "") ?? ""} ${topic}`)));
 
     const damaged = here.filter(({ topic }) => topic === "Damaged").map(({ order }) => order);
-    const byProduct = await answer("Tickets about damage by product");
+    const byProduct = await answer("Damage tickets by product");
     expect(new Map(byProduct.map(([name, number]) => [name, Number(number)])))
       .toEqual(count(lines.filter(([order]) => damaged.includes(order ?? "")).map(([, product]) => products.get(product ?? "") ?? "")));
     expect(byProduct[0]?.[0]).toBe("Glass teapot");
@@ -630,7 +638,7 @@ test("the questions about both databases have the right numbers", async ({ page 
       const same = rated.filter((ticket) => ticket.rating === rating);
       return [rating, String(same.length), String(Math.round((100 * same.filter(({ returns }) => returns).length) / same.length))];
     });
-    const again = await answer("Orders again after a rating");
+    const again = await answer("Repeat orders by support rating");
     expect(again).toEqual(shares);
 
     const months = [...new Set(ordersHere.map(({ month }) => month))].filter((month) => month >= (firstMonth ?? "")).sort();
@@ -694,7 +702,7 @@ test("without memory for the support, the shop works, and only its questions fai
   expect((await query(shop, "select count(*) from products")).rows).toEqual([["12"]]);
   await goTo(page, "Dashboards");
   await page.getByRole("main").getByRole("table").getByRole("link", { name: inBoth }).click();
-  await expect(page.getByRole("region", { name: "Orders again after a rating" }).getByText("The database server cannot reach the other database.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Repeat orders by support rating" }).getByText("The database server cannot reach the other database.")).toBeVisible();
   expect(made).toBe(before);
 });
 
@@ -729,7 +737,7 @@ test.describe("after an update of the website", () => {
     for (const card of charts) {
       await expect(chart(page, card)).toBeVisible();
     }
-    await expect(page.getByRole("region", { name: "Orders to send" }).getByRole("gridcell").first()).toBeVisible();
+    await expect(page.getByRole("region", { name: "Best sellers" }).getByRole("gridcell").first()).toBeVisible();
     await expect.poll(() => files.size).toBe(0);
     return () => page.context().clearCookies({ name: "build" });
   }
@@ -909,4 +917,150 @@ test("each person sees their own rows", async ({ page }) => {
   // The visitor is an editor again, and not the administrator who looked for them.
   await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Users" })).toBeHidden();
   await expect(page.getByRole("button", { name: "Create" })).toBeVisible();
+});
+
+/** The steps in the text of the first dashboard. What it says about Italy is true on any day, see web/demo/src/shop.test.ts. */
+for (const input of ["mouse", "finger", "keyboard"] as const) {
+  test.describe(`with ${input === "keyboard" ? "the" : "a"} ${input}`, () => {
+    test.use(input === "finger" ? { viewport: { width: 390, height: 844 }, hasTouch: true } : { viewport: { width: 1440, height: 900 } });
+
+    test("the walkthrough leads to what changed, to one country and to the rows of another person", async ({ page }) => {
+      const press = async (target: Locator) => {
+        if (input === "keyboard") {
+          await target.focus();
+          await page.keyboard.press("Enter");
+        } else {
+          await (input === "finger" ? target.tap() : target.click());
+        }
+      };
+      /** With the keyboard, the arrow keys lead to an item from the first one, which gets the focus once the menu is open. */
+      const choose = async (list: Locator, name: string) => {
+        const item = list.getByRole("menuitem", { name });
+        await expect(item).toBeVisible();
+        if (input === "keyboard") {
+          await expect(list.getByRole("menuitem").or(list.getByRole("menuitemradio")).first()).toBeFocused();
+          await expect(async () => {
+            await page.keyboard.press("ArrowDown");
+            await expect(item).toBeFocused({ timeout: 100 });
+          }).toPass({ intervals: [0] });
+        }
+        await press(item);
+      };
+      await page.goto(demo);
+      const steps = page.getByRole("main").getByRole("listitem");
+      await expect(steps.filter({ hasText: "In Revenue by month, click last month, then What changed? Of all countries, Italy grew the most." })).toBeVisible();
+      const drawing = chart(page, "Revenue by month");
+      await expect(drawing).toBeVisible();
+      if (input === "mouse") {
+        for (const card of ["Revenue last month", "Revenue by month", "Revenue by country"]) {
+          await expect(page.getByRole("region", { name: card, exact: true })).toBeInViewport({ ratio: 0.9 });
+        }
+      }
+
+      const lastMonth = await page.evaluate(() => {
+        const now = new Date();
+        return new Date(now.getFullYear(), now.getMonth() - 1).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+      });
+      const menu = page.getByRole("menu", { name: /^Next steps for/ });
+      await drawing.scrollIntoViewIfNeeded();
+      if (input === "keyboard") {
+        await page.getByRole("region", { name: "Revenue by month", exact: true }).getByRole("application").focus();
+        await page.keyboard.press("ArrowRight");
+        await page.keyboard.press("End");
+        await page.keyboard.press("Enter");
+        // On the first day of a month there may be no order of this month yet.
+        if (await menu.getAttribute("aria-label") !== `Next steps for ${lastMonth}`) {
+          await page.keyboard.press("Escape");
+          await page.keyboard.press("ArrowLeft");
+          await page.keyboard.press("Enter");
+        }
+      } else {
+        // From the right, until it is the bar of last month.
+        const { width, height } = await drawing.evaluate((element) => element.getBoundingClientRect());
+        for (let x = width - 12; x > width / 2; x -= 6) {
+          const position = { x, y: height * 0.6 };
+          await (input === "finger" ? drawing.tap({ position }) : drawing.click({ position }));
+          const name = await menu.getAttribute("aria-label", { timeout: 1000 }).catch(() => null);
+          if (name === `Next steps for ${lastMonth}`) {
+            break;
+          }
+          if (name !== null) {
+            await page.keyboard.press("Escape");
+            await expect(menu).toBeHidden();
+          }
+        }
+      }
+      await expect(menu).toHaveAttribute("aria-label", `Next steps for ${lastMonth}`);
+      await choose(menu, "What changed?");
+      const changed = page.getByRole("dialog", { name: `What changed in ${lastMonth}?` });
+      await expect(changed.getByRole("tab", { name: "By country", selected: true })).toBeVisible();
+      await expect(changed.getByText(/^(?:The largest part is|Two parts go against each other:) Italy: \+€/).first()).toBeVisible();
+      await press(changed.getByRole("button", { name: "Close" }).last());
+
+      await expect(chart(page, "Orders by channel")).toBeVisible();
+      await press(page.getByRole("region", { name: "Revenue by country", exact: true }).getByRole("button", { name: /^Italy/ }));
+      await expect(page).toHaveURL(/[?&]country=Italy\b/);
+      await expect(page.getByRole("button", { name: "Country: Italy" })).toBeVisible();
+      await expect(page.getByRole("region", { name: "Revenue last month" }).getByText(/^▲ \+€/)).toBeVisible();
+
+      await press(page.getByRole("main").getByRole("link", { name: "My visits", exact: true }));
+      await expect(title(page, "My visits")).toBeVisible();
+      const visits = page.getByRole("region", { name: "My next visits", exact: true });
+      await expect(visits.getByText("Casa del Té")).toBeVisible();
+      await press(page.getByRole("button", { name: input === "finger" ? "More" : "Account: Visitor", exact: true }));
+      await choose(page.getByRole("menu").filter({ hasText: "See as" }), "See as Lena Brandt");
+      await expect(page.getByRole("region", { name: "Seeing as somebody else" })).toBeVisible();
+      await press(page.getByRole("main").getByRole("link", { name: "My visits" }).first());
+      await expect(visits.getByText("Rösterei am Hafen")).toBeVisible();
+    });
+  });
+}
+
+test("the note fits on a small phone, and starting again asks first", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto(demo);
+  await expect(note(page)).toContainText("Your changes stay here.");
+  expect(await note(page).evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(320);
+  const text = note(page).getByRole("paragraph");
+  expect(await text.evaluate((element) => element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight)).toBe(false);
+  await expect(note(page).getByRole("link", { name: /^Install/ })).toHaveAttribute("href", "https://sealos.github.io/plotgres/#install");
+  const again = note(page).getByRole("button", { name: "Start again" });
+  expect(await again.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+  await again.click();
+  await expect(page.getByRole("dialog", { name: "Start again?" }).getByRole("button", { name: "Cancel" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Start again?" })).toBeHidden();
+  await expect(title(page, "Coffee and tea")).toBeVisible();
+});
+
+test("the shop keeps the months of its connection when somebody comes back from another time zone", async ({ page }) => {
+  await page.addInitScript(() => {
+    const own = Intl.DateTimeFormat;
+    const zone = new URLSearchParams(window.location.search).get("zone");
+    if (zone !== null) {
+      // Only a format without a zone of its own asks for that of the browser.
+      Intl.DateTimeFormat = new Proxy(own, {
+        apply: (_, __, [locales, options]: [string?, Intl.DateTimeFormatOptions?]) => own(locales, { timeZone: zone, ...options }),
+      });
+    }
+  });
+  // The shop gets it from the page with the message that starts everything, and shop.test.ts checks what it does with it.
+  await page.addInitScript(() => {
+    const post = Reflect.get(Worker.prototype, "postMessage") as (this: Worker, ...message: unknown[]) => void;
+    Worker.prototype.postMessage = function (this: Worker, ...message: unknown[]) {
+      const [data] = message as [{ type?: string; timeZone?: string }];
+      if (data.type === "start") {
+        document.documentElement.dataset.sentZone = data.timeZone;
+      }
+      post.apply(this, message);
+    };
+  });
+  for (const zone of ["Pacific/Kiritimati", "Pacific/Pago_Pago"]) {
+    await page.goto(`${demo}?zone=${zone}`);
+    await expect(title(page, "Coffee and tea")).toBeVisible();
+    const { Shop: shop = "" } = await idsOf(page, "connections");
+    const { rows } = await run(page, `/api/connections/${shop}/run`, { sql: "select current_setting('TimeZone')", parameters: [], values: {} });
+    expect(rows).toEqual([["Pacific/Kiritimati"]]);
+    expect(await page.evaluate(() => document.documentElement.dataset.sentZone)).toBe("Pacific/Kiritimati");
+  }
 });

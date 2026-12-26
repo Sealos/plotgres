@@ -217,7 +217,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `report_contents` | run_id, position, connection_id, question_id (not a foreign key), only_name, created_at, data (encrypted). Only until the last message is sent |
 | `audit_events` | occurred_at, action, actor_id, actor_name, target_kind, target_id, target_name, connection_id, connection_name, ip_address, token_id, token_name |
 | `audit_event_changes` | event_id, position, field, old_value, new_value |
-| `instance_settings` | one row: public_links_enabled, embedding_enabled, api_tokens_enabled, api_token_max_days, api_token_sign_in_days, mcp_enabled, setup_token_hash, group_session_hours, second_factor_required |
+| `instance_settings` | one row: public_links_enabled, embedding_enabled, api_tokens_enabled, api_token_max_days, api_token_sign_in_days, mcp_enabled, setup_token_hash, group_session_hours, second_factor_required, dashboard_seen_at (when somebody else than its owner first saw a result on a dashboard of the team, or null. Set once, without who it was or which dashboard) |
 
 Rules that the schema alone does not express:
 

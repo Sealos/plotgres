@@ -12,7 +12,7 @@ import { paperCells } from "../charts/paperCells";
 import { PartContext } from "../charts/part";
 import { ShownContext, type ShownMemory } from "../charts/shown";
 import { CardResult } from "../dashboards/CardResult";
-import { isFigures } from "../dashboards/Figures";
+import { isFigures, warningOfFigures } from "../dashboards/Figures";
 import { gap, gridColumns, rowHeight } from "../dashboards/grid";
 import { arrangement, viewOf } from "../results/looks";
 import type { ResultSet } from "../results/resultSet";
@@ -40,6 +40,8 @@ export interface PaperCard {
   at?: number | undefined;
   /** What the screen says against its rows. */
   warning?: string | undefined;
+  /** Which filters above it do not act on it. */
+  unfiltered?: string | undefined;
   place: { x: number; y: number; width: number; height: number };
   /** What somebody chose for it on the screen. */
   shown?: ShownMemory | undefined;
@@ -129,7 +131,7 @@ function measure(card: PaperCard): LaidCard & { shape: Shape; drawing: number; r
     needs = 2;
   } else if (content.kind === "rows" && shape === "figures") {
     needs = Math.min(Math.ceil(1.6 * content.result.columns.length), gridColumns);
-    height = around + 50;
+    height = around + (warningOfFigures(content.result) === undefined ? 50 : 72); // With its note.
   } else if (content.kind === "rows" && shape === "table") {
     const cells = paperCells(viewOf(content.result, arrangement(content.result.columns, content.columns)));
     needs = inColumns(cells.width(rowsOfPage));
@@ -194,16 +196,17 @@ function SheetHeading({ title, description = "", tab, filters = "", at, notes = 
   );
 }
 
-function SheetCard({ card: { title, description = "", at, warning, shown, content }, isOld = false, name = title, height, rows }: { card: PaperCard; /** Whether its rows are older than what stands at the top. */ isOld?: boolean; name?: string; height: number; rows: number }) {
+function SheetCard({ card: { title, description = "", at, warning, unfiltered, shown, content }, isOld = false, name = title, height, rows }: { card: PaperCard; /** Whether its rows are older than what stands at the top. */ isOld?: boolean; name?: string; height: number; rows: number }) {
   const paper = useMemo<Paper>(() => ({ kind: "paper", height, rows }), [height, rows]);
   return (
     <section className={styles.card} aria-label={name === "" ? "Text" : name}>
-      {(title !== "" || description !== "" || isOld || warning !== undefined) && (
+      {(title !== "" || description !== "" || isOld || warning !== undefined || unfiltered !== undefined) && (
         <header>
           {title !== "" && <h2>{title}</h2>}
           {description !== "" && <p>{description}</p>}
           {isOld && at !== undefined && <p>{`From ${writeMoment(at)}`}</p>}
           {warning !== undefined && <p>{warning}</p>}
+          {unfiltered !== undefined && <p>{unfiltered}</p>}
         </header>
       )}
       {content.kind === "note" ? <p className={styles.note}>{content.text}</p>

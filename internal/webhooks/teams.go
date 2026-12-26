@@ -93,7 +93,11 @@ func sectionItems(s delivery.Section) []object {
 	}
 	items = append(items, lines(shorten(s.PlainText(), maxText), nil)...)
 	for _, f := range s.Figures[:min(len(s.Figures), maxFigures)] {
-		items = append(items, fact(shorten(f.Name, maxTitle), shorten(strings.TrimSpace(f.Value+" "+f.Detail), maxTitle)))
+		value := f.Value
+		if f.Row != "" {
+			value += " (" + f.Row + ")"
+		}
+		items = append(items, fact(shorten(f.Name, maxTitle), shorten(strings.TrimSpace(value+" "+f.Detail), maxTitle)))
 	}
 	if s.Trend != "" {
 		items = append(items, line(nil, s.Trend), line(nil, shorten(s.TrendNote, maxText)))

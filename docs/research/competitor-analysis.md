@@ -2,6 +2,8 @@
 
 Checked 2026-12-22. Issue: [#2](https://github.com/Sealos/plotgres/issues/2).
 
+Checked again 2026-12-26: versions, licences and image sizes of all products, the features of Grafana and Lightdash, and the state of every linked issue. The ranking and the proposals are those of 22 December, before Plotgres had most of these features. For what is free or paid today, see [Is it for you?](../who-it-is-for.md#compared-with-others).
+
 **Evidence labels**
 - **[V]** vendor claim (project docs or repo).
 - **[3P]** third-party report.
@@ -9,7 +11,7 @@ Checked 2026-12-22. Issue: [#2](https://github.com/Sealos/plotgres/issues/2).
 - **NF** not found.
 - **[I]** our inference or recommendation.
 
-We have made **no measurements of our own**. No product here was installed or benchmarked.
+No product was installed or measured for this page. Later we measured Metabase and Redash: see [Benchmarks](../benchmarks.md).
 
 ## Summary
 
@@ -25,11 +27,11 @@ Repository facts (language, licence, latest release) are [R] from each linked re
 
 | Product | Main languages | Licence | Status |
 |---|---|---|---|
-| [Metabase](https://github.com/metabase/metabase) | Clojure (JVM), TypeScript | [AGPL, plus commercial `enterprise/`](https://raw.githubusercontent.com/metabase/metabase/master/LICENSE.txt) | v0.66.1, 2026-12-16 |
+| [Metabase](https://github.com/metabase/metabase) | Clojure (JVM), TypeScript | [AGPL, plus commercial `enterprise/`](https://raw.githubusercontent.com/metabase/metabase/master/LICENSE.txt) | v0.66.3, 2026-12-22 |
 | [Redash](https://github.com/getredash/redash) | TypeScript, Python | BSD-2-Clause | v26.9.0, 2026-09-24 |
-| [Superset](https://github.com/apache/superset) | Python, TypeScript | Apache-2.0 | 6.1.0, 2026-05-13 |
-| [Lightdash](https://github.com/lightdash/lightdash) | TypeScript | [open-source core plus commercial features](https://github.com/lightdash/lightdash#readme) | 3.553.9, 2026-12-09 |
-| [Grafana](https://github.com/grafana/grafana) | Go, TypeScript | AGPL-3.0 | v13.4.0, 2026-12-08 |
+| [Superset](https://github.com/apache/superset) | Python, TypeScript | Apache-2.0 | 6.1.0, 2026-05-13; [7.0.0rc3](https://github.com/apache/superset/releases/tag/7.0.0rc3), 2026-11-19 |
+| [Lightdash](https://github.com/lightdash/lightdash) | TypeScript | [MIT, plus commercial `ee/`](https://github.com/lightdash/lightdash/blob/3.556.0/LICENSE) | 3.556.0, 2026-12-26 |
+| [Grafana](https://github.com/grafana/grafana) | Go, TypeScript | AGPL-3.0 | v13.4.1, 2026-12-22 |
 | [Chartbrew](https://github.com/chartbrew/chartbrew) | JavaScript (Node) | [FSL-1.1-MIT, commercial for resale](https://github.com/chartbrew/chartbrew/blob/master/LICENSE.md) | v6.0.2, 2026-11-27 |
 | [Shaper](https://github.com/taleshape-com/shaper) | Go, TypeScript | MPL-2.0 | v0.30.0, 2026-12-17 |
 | [Rill](https://github.com/rilldata/rill) | Go, TypeScript, Svelte | Apache-2.0 | v0.93.7, 2026-12-14 |
@@ -43,8 +45,8 @@ Repository facts (language, licence, latest release) are [R] from each linked re
 | Metabase | [Query builder, SQL editor, dashboards, alerts, embedding, permissions, AI](https://github.com/metabase/metabase#readme). Builder does [joins, filters, summaries, custom columns, view SQL](https://www.metabase.com/docs/latest/questions/query-builder/editor) | Weight; several controls are paid |
 | Redash | [SQL editor with schema browser, dashboards, scheduling, alerts, API](https://github.com/getredash/redash#readme); [charts, counter, pivot, cohort, funnel, map and more](https://redash.io/help/user-guide/visualizations/visualization-types) | SQL-first; no visual query builder listed |
 | Superset | [No-code charts, SQL editor, semantic layer, caching, roles, many chart types](https://github.com/apache/superset#readme) | Operating complexity |
-| Lightdash | [Semantic layer, BI as code, AI agents, embedding](https://github.com/lightdash/lightdash#readme). Needs dbt [or Lightdash YAML](https://docs.lightdash.com/get-started/setup-lightdash/get-project-lightdash-ready) | Modelling required up front |
-| Grafana | [Dashboards, template variables, explore, alerting](https://github.com/grafana/grafana#readme); [Postgres builder and code modes](https://grafana.com/docs/grafana/latest/datasources/postgres/query-editor/) | Monitoring-oriented |
+| Lightdash | [Semantic layer, BI as code, AI agents, embedding](https://github.com/lightdash/lightdash#readme). Needs dbt [or Lightdash YAML](https://docs.lightdash.com/get-started/quickstart). Self-hosted, [embedding, MCP and AI agents need a licence](https://docs.lightdash.com/self-host/enterprise-features) | Modelling required up front |
+| Grafana | [Dashboards, template variables, explore, alerting](https://github.com/grafana/grafana#readme); [Postgres builder, for one table, and code mode](https://grafana.com/docs/grafana/latest/datasources/postgres/query-editor/). [SAML, reports, audit log and permissions for a data source are paid](https://grafana.com/docs/grafana/latest/introduction/grafana-enterprise/) | Monitoring-oriented |
 | Chartbrew | ECharts front end ([docs](https://docs.chartbrew.com/quickstart)); [share links, SSO, MCP, API](https://docs.chartbrew.com/llms.txt) | Node plus Redis |
 | Shaper | [Dashboards written in SQL (DuckDB), PDF/CSV/Excel, alerts, JWT row-level security](https://github.com/taleshape-com/shaper#readme) | SQL only |
 | Rill | [YAML + SQL semantic layer on DuckDB or ClickHouse](https://github.com/rilldata/rill#readme) | OLAP layer; Postgres docs [describe ingestion](https://docs.rilldata.com/developers/build/connectors/data-source/postgres) |
@@ -88,10 +90,10 @@ Metabase memory behaviour [V]: the [JVM takes a quarter of machine RAM by defaul
 
 | Image | MB |
 |---|---|
-| [metabase/metabase:v0.66.1](https://hub.docker.com/v2/repositories/metabase/metabase/tags/v0.66.1) | 866 |
+| [metabase/metabase:v0.66.3](https://hub.docker.com/v2/repositories/metabase/metabase/tags/v0.66.3) | 867 |
 | [redash/redash:26.9.0](https://hub.docker.com/v2/repositories/redash/redash/tags/26.9.0) | 540 |
-| [apache/superset:latest](https://hub.docker.com/v2/repositories/apache/superset/tags/latest) | 323 |
-| [lightdash/lightdash:latest](https://hub.docker.com/v2/repositories/lightdash/lightdash/tags/latest) | 3066 |
+| [apache/superset:6.1.0](https://hub.docker.com/v2/repositories/apache/superset/tags/6.1.0) | 323 |
+| [lightdash/lightdash:latest](https://hub.docker.com/v2/repositories/lightdash/lightdash/tags/latest) | 3006 |
 | [grafana/grafana:latest](https://hub.docker.com/v2/repositories/grafana/grafana/tags/latest) | 517 |
 | [razvanilin/chartbrew:latest](https://hub.docker.com/v2/repositories/razvanilin/chartbrew/tags/latest) | 1132 |
 | [rilldata/rill:latest](https://hub.docker.com/v2/repositories/rilldata/rill/tags/latest) | 794 |
@@ -111,7 +113,7 @@ An issue shows that a problem was reported, not how common it is.
 - **Connection control.** [Admins want a per-database connection cap](https://github.com/metabase/metabase/issues/2172) (open).
 - **Dashboard load bursts.** Lightdash [fired all tile queries at once](https://github.com/lightdash/lightdash/issues/24233) (closed as completed).
 - **Many moving parts.** See the services table; Superset's [compose is not for production](https://superset.apache.org/admin-docs/installation/docker-compose).
-- **Security of user-supplied connections.** Metabase had a [pre-auth RCE through setup-time database validation and the H2 driver](https://www.metabase.com/blog/vulnerability-post-mortem) (2023). Redash had an [authenticated SSRF through a data source](https://discuss.redash.io/t/important-security-update-cve-2020-12725-authenticated-server-side-request-forgery-ssrf-in-the-json-data-source-internal-addresses-restriction-bypass/6458) (2020) and a [2026 parameter SQL injection](https://osv.dev/vulnerability/CVE-2026-42093).
+- **Security of user-supplied connections.** Metabase had a [pre-auth RCE through setup-time database validation and the H2 driver](https://www.metabase.com/blog/vulnerability-post-mortem) (2023), and a [vulnerability in versions 58 to 63](https://www.metabase.com/blog/security-update-6-aug-2026) that attackers used before it was corrected (2026). Redash had an [authenticated SSRF through a data source](https://discuss.redash.io/t/important-security-update-cve-2020-12725-authenticated-server-side-request-forgery-ssrf-in-the-json-data-source-internal-addresses-restriction-bypass/6458) (2020) and a [2026 parameter SQL injection](https://osv.dev/vulnerability/CVE-2026-42093).
 
 ### Usability
 - **Paid basics.** Metabase reserves [data-level permissions](https://www.metabase.com/docs/latest/permissions/data), [role impersonation](https://www.metabase.com/docs/latest/permissions/impersonation) and [per-question/dashboard cache policies](https://www.metabase.com/docs/latest/configuring-metabase/caching) for paid plans.
@@ -175,8 +177,8 @@ Ranked by judgement from the evidence above; no user research was done.
 
 ## Limits of this research
 
-- Nothing was installed or measured.
+- Nothing was installed or measured for this page.
 - Resource minimums are uneven and often dated; most light tools publish none.
 - Metabase's 2 GB requirement for v60+ is not confirmed by a Metabase source.
-- Pain points come from targeted searches, not a systematic sample. Issue states are as of 2026-12-22.
+- Pain points come from targeted searches, not a systematic sample. Issue states are as of 2026-12-26.
 - Lightdash, Chartbrew, Rill and Evidence features rest on vendor pages only.

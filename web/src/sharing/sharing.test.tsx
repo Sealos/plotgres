@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 
 import { describeChange, describeEvent } from "../activity/audit";
 import type { Card, Dashboard } from "../api/types";
+import { opening } from "../app/opening";
 import { routes } from "../routes";
 import { ndjson, sourceLine, testQuestion } from "../test/api";
 import { type Handler, serve } from "../test/server";
@@ -54,6 +55,46 @@ it("gives a viewer only the address for people with an account", async () => {
   expect(sent(`GET ${path}`)).toEqual([]);
 });
 
+it("says who can open the address, and that others need another one than that of this computer", async () => {
+  open("/dashboards/d1", "viewer");
+  await share();
+  expect(await screen.findByText("Everybody with an account can open it. Each person sees only the data that they have access to.")).toBeDefined();
+  expect(screen.getByText(/^This address works only on this computer/)).toBeDefined();
+});
+
+it("says that only administrators can open a private dashboard, and offers to move it", async () => {
+  const { sent } = open("/dashboards/d1", "editor", {
+    "GET /api/dashboards/d1": () => Response.json({ ...dashboard, folder_id: "personal" }),
+    [`GET ${path}`]: () => Response.json({ ...off, private: true }),
+    "GET /api/folders": () => Response.json({ folders: [{ id: "f1", name: "Team", parent_id: null }] }),
+  });
+  await share();
+  expect(await screen.findByText("Only you and administrators can open it, because this dashboard is in a personal folder.")).toBeDefined();
+  expect(sent("GET /api/dashboards/d1/audience")).toEqual([]);
+  press("Move to a folder");
+  expect(await screen.findByRole("dialog", { name: /^Move/ })).toBeDefined();
+});
+
+it("offers no move to a viewer, who cannot do it", async () => {
+  open("/dashboards/d1", "viewer", { "GET /api/dashboards/d1": () => Response.json({ ...dashboard, folder_id: "personal" }) });
+  await share();
+  expect(await screen.findByText("Only you and administrators can open it, because this dashboard is in a personal folder.")).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Move to a folder" })).toBeNull();
+});
+
+it("opens from a link of the first steps, and only once", async () => {
+  serve({
+    "GET /api/account": () => Response.json({ id: "u1", name: "Ada", email: "ada@example.com", role: "viewer" }),
+    "GET /api/dashboards/d1": () => Response.json(dashboard),
+    "POST /api/dashboards/d1/cards/a/run": () => ndjson([sourceLine(3)]),
+  });
+  const router = createMemoryRouter(routes, { initialEntries: [{ pathname: "/dashboards/d1", search: "?city=Rome", state: opening("share") }] });
+  render(<RouterProvider router={router} />);
+  expect(await screen.findByRole("dialog", { name: "Share Sales" })).toBeDefined();
+  expect(router.state.location.state).toBeNull();
+  expect(router.state.location.search).toBe("?city=Rome");
+});
+
 it("says who will not see a card, and lets an administrator change that at once", async () => {
   const shop = { connection: { id: "c1", name: "Shop" }, cards: ["a"], count: 2 };
   let people = [{ id: "u2", name: "Vic" }, { id: "u3", name: "Eve" }];
@@ -68,7 +109,7 @@ it("says who will not see a card, and lets an administrator change that at once"
   });
   await share();
   const list = within(await screen.findByRole("list", { name: "Who does not see all cards" }));
-  expect(list.getByText(/^2 people/).parentElement?.textContent).toBe("2 people with an account do not see the data of Shop: By city.");
+  expect(list.getByText(/^2 people/).parentElement?.textContent).toBe("2 people with an account have no access to Shop, so they do not see the data of By city.");
   press("Give Vic access to Shop");
   expect(await screen.findByText(/^1 person/)).toBeDefined();
   expect(sent("PUT /api/connections/c1/grants/u2")).toEqual([{ access: "view" }]);
@@ -124,7 +165,7 @@ it("tells an editor how many people do not see a card, and who can help", async 
     "GET /api/dashboards/d1/audience": () => Response.json({ connections: [{ connection: { id: "c1", name: "Shop" }, cards: ["a"], count: 1 }] }),
   });
   await share();
-  expect((await screen.findByText("1 person")).parentElement?.textContent).toContain("does not see the data of Shop: By city. An administrator can give them access.");
+  expect((await screen.findByText("1 person")).parentElement?.textContent).toContain("has no access to Shop, so they do not see the data of By city. An administrator can give them access.");
   expect(screen.queryByRole("button", { name: /Give/ })).toBeNull();
 });
 
@@ -139,8 +180,8 @@ it("says whose filters have no list to choose from", async () => {
     ] }),
   });
   await share();
-  expect((await screen.findByText("1 person")).parentElement?.textContent).toContain("does not see the data of Shop: By city. They also do not get the values to choose from in City. They can still type a value.");
-  expect(screen.getByText("2 people").parentElement?.textContent).toContain("do not get the values to choose from in City, country, because they come from Places. Where only values of the list are accepted, they have only the default.");
+  expect((await screen.findByText("1 person")).parentElement?.textContent).toContain("has no access to Shop, so they do not see the data of By city. They also do not get the values to choose from in City. They can still type a value.");
+  expect(screen.getByText("2 people").parentElement?.textContent).toContain("have no access to Places, so they do not get the values to choose from in City, country. Where only values of the list are accepted, they have only the default.");
 });
 
 it("says who can allow public links", async () => {

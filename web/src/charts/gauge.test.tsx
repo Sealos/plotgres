@@ -62,7 +62,7 @@ it("says if the number or the goal is outside, and from which row it is", () => 
   expect(gauge("130", { yMax: 100 }).notes).toEqual(["The number is above the highest value of the gauge, 100."]);
   expect(gauge("-5", { yMin: 0, yMax: 100 }).notes).toEqual(["The number is below the lowest value of the gauge, 0."]);
   expect(gauge("5", { yMax: 100, goals: [{ value: 120 }] }).notes).toEqual(["The goal is not between the ends of the gauge."]);
-  expect(gauge("5", {}, ["6", "7"]).notes).toEqual(["From the first of 3 rows."]);
+  expect(gauge("5", {}, ["6", "7"]).row).toEqual({ text: "The first of 3 rows", isOldest: false });
 });
 
 it("writes everything that its drawing says, and can be chosen with the keyboard", () => {

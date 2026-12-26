@@ -23,6 +23,7 @@ import { type SqlRequest, SqlWorkspace } from "../workspace/SqlWorkspace";
 import { ChartPane } from "./ChartPane";
 import { declarationsForPast, emptyDraft, eventsFolderOf, toParameters, toSqlDraft, withoutLists } from "./draft";
 import { explainSql, readExplain } from "./explain";
+import { FigureNotice } from "./FigureNotice";
 import { HistoryDialog } from "./HistoryDialog";
 import { MissingValues } from "../editor/MissingValues";
 import { WithEvents } from "../events/WithEvents";
@@ -33,7 +34,7 @@ import { toSent } from "./tableColumns";
 import { type QuestionEditorProps, useQuestionDraft } from "./useQuestionDraft";
 import { useFittingView } from "./useFittingView";
 import { useGivenValues } from "./useGivenValues";
-import { hasColumnsOf, suggestChart } from "./visualization";
+import { hasColumnsOf, rowKindOfSql, suggestChart } from "./visualization";
 
 /** The workspace of a question whose SQL this person may write. */
 export function SqlQuestion(props: QuestionEditorProps) {
@@ -76,7 +77,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
       return undefined;
     }
     const { values } = resolved;
-    const about = { connectionId: connection.id, query: sql, values };
+    const about = { connectionId: connection.id, query: sql, sql, values };
     if (question.scheduled === true) {
       return { request: { ...savedRun(question, values, { stored: true }), questionVersion: question.version }, about };
     }
@@ -98,7 +99,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
     declarations: declarationsFor(draft.sql, draft.declarations),
     values,
   };
-  const aboutOf = (request: SqlRequest): Asked => ({ connectionId: draft.connectionId, query: draft.sql, values: request.values });
+  const aboutOf = (request: SqlRequest): Asked => ({ connectionId: draft.connectionId, query: draft.sql, sql: request.sql, values: request.values });
   const { execution, outdated } = answerFor(answer, asking);
   const planOutdated = plan && outdatedBy(plan.about, asking);
 
@@ -109,7 +110,8 @@ export function SqlQuestion(props: QuestionEditorProps) {
   const isSaved = ({ sql, from }: SqlRequest) => saved?.scheduled === true && !changed && from === 0 && sql === saved.sql;
 
   const result = resultOf(execution);
-  const suggestion = useMemo(() => result && suggestChart(result), [result]);
+  const rowKind = rowKindOfSql(answer.about?.sql);
+  const suggestion = useMemo(() => result && suggestChart(result, rowKind), [result, rowKind]);
 
   /** Shows a version without what this person changed. */
   function show(newest: Question) {
@@ -182,13 +184,26 @@ export function SqlQuestion(props: QuestionEditorProps) {
         }}
         notice={noticeOf(editing, stored)}
         explanation={outdated === undefined && (
-          <MissingValues
-            declarations={asking.declarations}
-            sql={draft.sql}
-            values={answer.about?.values}
-            result={result}
-            onRequire={(name) => { change({ declarations: asking.declarations.map((each) => (each.name === name ? { ...each, required: true } : each)) }); }}
-          />
+          <>
+            {(draft.showAs === "chart" || view === "chart") && (
+              <FigureNotice
+                isSql
+                result={result}
+                chart={draft.chart}
+                onChange={(chart) => {
+                  change({ chart, showAs: "chart" });
+                  setView("chart");
+                }}
+              />
+            )}
+            <MissingValues
+              declarations={asking.declarations}
+              sql={draft.sql}
+              values={answer.about?.values}
+              result={result}
+              onRequire={(name) => { change({ declarations: asking.declarations.map((each) => (each.name === name ? { ...each, required: true } : each)) }); }}
+            />
+          </>
         )}
         runLabel={saved?.scheduled === true && !changed ? "Run now" : "Run"}
         onCancel={cancel}
@@ -224,6 +239,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
             label={title}
             chart={draft.chart}
             columns={draft.columns}
+            rows={rowKind}
             onChange={(chart) => { change({ chart, showAs: "chart" }); }}
           /></WithEvents>
         )}

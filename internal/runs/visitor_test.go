@@ -210,7 +210,10 @@ func TestVisitorsGetWhatThePageDraws(t *testing.T) {
 		if !slices.Equal(names, test.Columns) || rows != test.Rows || values != len(names)*rows || (err == nil) != (test.Columns != nil) {
 			t.Errorf("%s: the page gets %v with %d rows and %d values: %v", test.Name, names, rows, values, err)
 		}
-		// Of a key figure and a gauge, nobody learns that there are other rows.
+		if first, ok := last["first_row"].(map[string]any); ok != (test.Columns != nil && (v.Type == questions.KPI || v.Type == questions.Gauge)) || len(first) != 0 {
+			t.Errorf("%s: the first row is %v", test.Name, last["first_row"])
+		}
+		// Of a key figure and a gauge, only first_row says that there are other rows, and not how many.
 		if fits := test.Columns != nil; last["row_count"] != float64(test.Rows) || last["truncated"] != (fits && all.DrawnRows() == 0) {
 			t.Errorf("%s: the last line is %v", test.Name, last)
 		}
@@ -222,6 +225,69 @@ func TestVisitorsGetWhatThePageDraws(t *testing.T) {
 	out.end(query.Summary{Truncation: query.TruncatedBytes}, nil)
 	if !strings.Contains(w.Body.String(), `"row_count":0,"truncated":true`) {
 		t.Errorf("without a row: %s", w.Body)
+	}
+	// Visitors do not learn of a limit that left out nothing.
+	for summary, want := range map[query.Summary]string{
+		{Rows: 1, Limited: true}: `"truncated":false,"limited":true}`, {Rows: 1, Limited: true, SingleRow: true}: `"truncated":false}`,
+	} {
+		w := httptest.NewRecorder()
+		out := &forVisitor{ndjson: ndjson{w: w, r: httptest.NewRequest("POST", "/", nil), batches: newBatches(w)}, visualization: questions.Visualization{Type: questions.Table}}
+		out.begin("")
+		out.end(summary, nil)
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("%+v: %s", summary, w.Body)
+		}
+	}
+}
+
+// The number of the oldest month looks like that of the latest one, also for somebody with a link. More than that they do not learn.
+func TestAVisitorLearnsOnlyThatAKeyFigureHasOthers(t *testing.T) {
+	stored := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	figure := drawn(questions.KPI, "", "", "", "orders")
+	gauge := drawn(questions.Gauge, "", "", "", "orders")
+	rows := func(months ...string) (all [][][]byte) {
+		for _, month := range months {
+			all = append(all, [][]byte{[]byte(month), []byte("5")})
+		}
+		return all
+	}
+	for name, test := range map[string]struct {
+		v     questions.Visualization
+		rows  [][][]byte
+		isCut bool
+		want  string // of the last line
+	}{
+		"the oldest":             {figure, rows("2026-10-01", "2026-11-01", "2026-12-01"), false, `{"row_count":1,"truncated":false,"first_row":{"place":"oldest"}}`},
+		"the oldest, in a gauge": {gauge, rows("2026-10-01", "2026-11-01"), false, `{"row_count":1,"truncated":false,"first_row":{"place":"oldest"}}`},
+		"of a cut result":        {figure, rows("2026-10-01", "2026-11-01"), true, `{"row_count":1,"truncated":false,"first_row":{"place":"oldest"}}`},
+		"in no order":            {figure, rows("2026-11-01", "2026-10-01", "2026-12-01"), false, `{"row_count":1,"truncated":false,"first_row":{}}`},
+		"the latest":             {figure, rows("2026-12-01", "2026-11-01"), false, `{"row_count":1,"truncated":false}`},
+		"one row":                {figure, rows("2026-12-01"), false, `{"row_count":1,"truncated":false}`},
+		"one row of a limit":     {figure, rows("2026-10-01"), false, `{"row_count":1,"truncated":false}`},
+		"a line, with all":       {drawn(questions.Line, "month", "", "", "orders"), rows("2026-10-01", "2026-11-01"), false, `{"row_count":2,"truncated":false}`},
+	} {
+		w := httptest.NewRecorder()
+		out := &forVisitor{ndjson: ndjson{w: w, r: httptest.NewRequest("POST", "/", nil), batches: newBatches(w)}, storedAt: &stored, visualization: test.v.Drawn(),
+			described: job{visualization: test.v, timeZone: "Europe/Rome"}}
+		out.begin("")
+		columns := []query.Column{{Name: "month", Type: "date", Period: "month"}, {Name: "orders", Type: "bigint"}}
+		if err := (&result{described: true, columns: columns, rows: test.rows}).sendTo(t.Context(), out); err != nil {
+			t.Fatal(err)
+		}
+		summary := query.Summary{}
+		if test.isCut {
+			summary.Truncation = query.TruncatedRows
+		}
+		summary.Limited = name == "one row of a limit"
+		out.end(summary, nil)
+		lines := strings.Split(strings.TrimSpace(w.Body.String()), "\n")
+		if got := lines[len(lines)-1]; got != test.want {
+			t.Errorf("%s: %s, want %s", name, got, test.want)
+		}
+		// The only date is when the result was stored.
+		if body := w.Body.String(); test.v.Type != questions.Line && (strings.Contains(body, "month") || strings.Count(body, "2026-") != 1) {
+			t.Errorf("%s: a visitor gets a date: %s", name, body)
+		}
 	}
 }
 

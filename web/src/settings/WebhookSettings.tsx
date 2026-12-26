@@ -13,6 +13,8 @@ import styles from "./settings.module.css";
 import { fieldsOfErrors, type SavedWebhook, type Webhook, type WebhookChannel, type WebhooksAnswer, webhooksPath } from "./webhooks";
 
 interface Words {
+  /** The end of the address of the section. */
+  id: string;
   title: string;
   description: string;
   none: string;
@@ -27,6 +29,7 @@ interface Words {
 
 const words: Record<WebhookChannel, Words> = {
   teams: {
+    id: "teams",
     title: "Microsoft Teams",
     description: "For messages to channels and chats, through a workflow in Teams. Its address is never shown.",
     none: "No channel of Teams is connected.",
@@ -40,6 +43,7 @@ const words: Record<WebhookChannel, Words> = {
     removed: "Messages to it are not sent any more, also those that wait. The workflow in Teams stays until you delete it there.",
   },
   webhook: {
+    id: "webhooks",
     title: "Webhooks",
     description: "For messages to other programs, as signed JSON. The addresses are never shown.",
     none: "There is no webhook.",
@@ -81,7 +85,7 @@ function Channel({ channel, settings: { source, webhooks }, resource }: ChannelP
   const [asked, setAsked] = useState<Webhook>();
   return (
     <div className={styles.group}>
-      <PageSection ref={region} title={text.title} description={text.description}>
+      <PageSection id={text.id} ref={region} title={text.title} description={text.description}>
         {source === "environment" && (
           <p>{explained("", text.variable)}</p>
         )}

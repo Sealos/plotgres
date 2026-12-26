@@ -22,7 +22,7 @@ import { focusSearch, useHints, useShortcuts } from "./shell/shortcuts";
 import { ShortcutsDialog } from "./shell/ShortcutsDialog";
 import { LibraryViews, SideFilters, SideList } from "./shell/SideList";
 import { Strip } from "./shell/Strip";
-import { ConfirmDialog, ErrorBoundary, IconButton, useToast, useWide } from "./ui";
+import { ConfirmDialog, ErrorBoundary, IconButton, useToast, useVeryWide, useWide } from "./ui";
 import { WorkspaceListContext } from "./workspace/listContext";
 import { ConnectionsContext } from "./app/connections";
 import { type DashboardList, FacetsContext, hasChoice, type Library, LibraryContext, type QuestionList, readFacets } from "./app/library";
@@ -35,11 +35,13 @@ export interface RouteHandle {
 }
 
 const sideKey = "plotgres.side";
+/** What a person chose, or undefined. */
 const readSide = () => {
   try {
-    return localStorage.getItem(sideKey) !== "hidden";
+    const chosen = localStorage.getItem(sideKey);
+    return chosen === null ? undefined : chosen !== "hidden";
   } catch {
-    return true;
+    return undefined; // Storage is blocked.
   }
 };
 
@@ -92,11 +94,15 @@ function Shell({ connections, library }: { connections: Resource<{ connections: 
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const wide = useWide();
+  const veryWide = useVeryWide();
   const workspace = useMatches().some(({ handle }) => (handle as RouteHandle | undefined)?.layout === "workspace");
   const isScreen = /^\/dashboards\/[^/]+\/screen$/.test(pathname);
   const tree = library.folders.data?.folders ?? noFolders;
   const [search] = useSearchParams();
-  const [sideShown, setSideShown] = useState(readSide);
+  const [sideChosen, setSideChosen] = useState(readSide);
+  const open = tabOf(pathname);
+  // Beside an open dashboard, a tablet has no room for it unless somebody wants it.
+  const sideShown = sideChosen ?? (veryWide || open === undefined);
   const [dialog, setDialog] = useState<"dashboard" | "sign-out" | "go-to" | "shortcuts">();
   const close = () => { setDialog(undefined); };
   const leave = () => {
@@ -105,7 +111,7 @@ function Shell({ connections, library }: { connections: Resource<{ connections: 
 
   const toggleSide = useCallback(() => {
     const next = !sideShown;
-    setSideShown(next);
+    setSideChosen(next);
     try {
       localStorage.setItem(sideKey, next ? "shown" : "hidden");
     } catch {
@@ -137,7 +143,6 @@ function Shell({ connections, library }: { connections: Resource<{ connections: 
     }
   }
 
-  const open = tabOf(pathname);
   const openPath = open && `${open.kind}/${open.id}`;
   useEffect(() => {
     const current = tabOf(`/${openPath ?? ""}`);

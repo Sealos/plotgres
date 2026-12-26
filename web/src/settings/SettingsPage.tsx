@@ -7,16 +7,19 @@ import { useResource } from "../api/useResource";
 import { PagedView } from "../app/PagedView";
 import { PageSection } from "../app/PageSection";
 import { ResourceView } from "../app/ResourceView";
+import { SectionList } from "../app/SectionList";
+import { useSection } from "../app/sectionsContext";
 import { RowName } from "../app/RowName";
 import { TimeAgo } from "../app/TimeAgo";
 import { inDemo } from "../demo";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
-import { Badge, Button, EmptyState, Form, type FormErrors, ListTable, useToast } from "../ui";
+import { Badge, Button, EmptyState, Fold, Form, type FormErrors, ListTable, useToast } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { type DeliveryPage, describeKind, describeRecipient, statusNames } from "./deliveries";
 import { type EmailAnswer, emailPath } from "./email";
+import { fromVariables } from "./byServer";
 import { ApiSettings } from "./ApiSettings";
 import { EmbeddingSettings } from "./EmbeddingSettings";
 import { GroupSettings } from "./GroupSettings";
@@ -39,32 +42,33 @@ function Settings() {
   return (
     <>
       <PageHeader title="Settings" description="How people sign in, where messages go, and what programs and other sites may do. Settings without a button are environment variables: change them on the server, then restart Plotgres." />
-      <SignInSettings />
-      {!inDemo && <GroupSettings />}
-      <ResourceView resource={email} loading="Loading the settings for email" failed="The settings for email could not be loaded">
-        {({ settings }) => (
-          <div className={styles.group}>
-            <PageSection title="Email" description="For links to choose a password, and to tell people that they have an account.">
-              {settings === null ? (
-                <p>
-                  Email is not set up, so nobody gets a message from Plotgres, and you tell people yourself how to sign in. To set it up, whoever runs Plotgres gives it a mail server (<code>PLOTGRES_SMTP_HOST</code>),
-                  the address that messages come from (<code>PLOTGRES_SMTP_FROM</code>) and its own public address for the links in them (<code>PLOTGRES_PUBLIC_URL</code>).
-                </p>
-              ) : (
-                <Email settings={settings} />
-              )}
-            </PageSection>
-          </div>
-        )}
-      </ResourceView>
-      <SlackSettings />
-      {!inDemo && <WebhookSettings />}
-      {!inDemo && <PublicLinkSettings />}
-      {!inDemo && <EmbeddingSettings />}
-      {!inDemo && <ApiSettings />}
-      {!inDemo && <SqlHelpSettings />}
-      <h2 className={styles.heading}>Messages</h2>
-      <Messages />
+      <SectionList>
+        <SignInSettings />
+        {!inDemo && <GroupSettings />}
+        <ResourceView resource={email} loading="Loading the settings for email" failed="The settings for email could not be loaded">
+          {({ settings }) => (
+            <div className={styles.group}>
+              <PageSection id="email" title="Email" description="For links to choose a password, and to tell people that they have an account.">
+                {settings === null ? (
+                  <p>
+                    Email is not set up, so nobody gets a message from Plotgres, and you tell people yourself how to sign in. To set it up, whoever runs Plotgres gives it a mail server (<code>PLOTGRES_SMTP_HOST</code>),
+                    the address that messages come from (<code>PLOTGRES_SMTP_FROM</code>) and its own public address for the links in them (<code>PLOTGRES_PUBLIC_URL</code>).
+                  </p>
+                ) : (
+                  <Email settings={settings} />
+                )}
+              </PageSection>
+            </div>
+          )}
+        </ResourceView>
+        <SlackSettings />
+        {!inDemo && <WebhookSettings />}
+        {!inDemo && <PublicLinkSettings />}
+        {!inDemo && <EmbeddingSettings />}
+        {!inDemo && <ApiSettings />}
+        {!inDemo && <SqlHelpSettings />}
+        <Messages />
+      </SectionList>
     </>
   );
 }
@@ -86,14 +90,17 @@ function Email({ settings: { host, port, tls, username, from, allowed_domains: d
   ];
   return (
     <>
-      <dl className={styles.facts}>
-        {facts.map(([name, value, variable]) => (
-          <div key={name}>
-            <dt>{name}</dt>
-            <dd>{value} <code className={styles.variable}>{variable}</code></dd>
-          </div>
-        ))}
-      </dl>
+      <p>Messages come from {from}.</p>
+      <Fold title={fromVariables}>
+        <dl className={styles.facts}>
+          {facts.map(([name, value, variable]) => (
+            <div key={name}>
+              <dt>{name}</dt>
+              <dd>{value} <code className={styles.variable}>{variable}</code></dd>
+            </div>
+          ))}
+        </dl>
+      </Fold>
       <TestMessage />
     </>
   );
@@ -125,45 +132,49 @@ function TestMessage() {
 }
 
 function Messages() {
+  useSection("messages", "Messages");
   return (
-    <PagedView<DeliveryPage, Delivery>
-      path="/api/deliveries"
-      itemsOf={({ deliveries }) => deliveries}
-      loading="Loading the messages"
-      failed="The messages could not be loaded"
-      more="Show older ones"
-    >
-      {(deliveries) => deliveries.length === 0 ? (
-        <EmptyState title="No messages">Messages of the last 30 days appear here, also those that could not be sent.</EmptyState>
-      ) : (
-        <ListTable
-          label="Messages"
-          edge
-          items={deliveries}
-          keyOf={({ id }) => id}
-          columns={[
-            {
-              header: "Message",
-              cell: (delivery) => (
-                <RowName
-                  icon="mail"
-                  detail={
-                    <>
-                      {delivery.channel !== "email" || delivery.kind === "alert" ? "For" : "To"} <Link to={`/users/${delivery.user.id}`}>{delivery.user.name}</Link>, {describeRecipient(delivery)}
-                      {delivery.error !== null && <span className={styles.detail}>{delivery.error}</span>}
-                    </>
-                  }
-                >
-                  {describeKind(delivery)}
-                </RowName>
-              ),
-            },
-            { header: "Status", cell: (delivery) => <Status delivery={delivery} /> },
-            { header: "Asked for", cell: ({ created_at }) => <TimeAgo time={created_at} />, wideOnly: true },
-          ]}
-        />
-      )}
-    </PagedView>
+    <>
+      <h2 id="messages" tabIndex={-1} className={styles.heading}>Messages</h2>
+      <PagedView<DeliveryPage, Delivery>
+        path="/api/deliveries"
+        itemsOf={({ deliveries }) => deliveries}
+        loading="Loading the messages"
+        failed="The messages could not be loaded"
+        more="Show older ones"
+      >
+        {(deliveries) => deliveries.length === 0 ? (
+          <EmptyState title="No messages">Messages of the last 30 days appear here, also those that could not be sent.</EmptyState>
+        ) : (
+          <ListTable
+            label="Messages"
+            edge
+            items={deliveries}
+            keyOf={({ id }) => id}
+            columns={[
+              {
+                header: "Message",
+                cell: (delivery) => (
+                  <RowName
+                    icon="mail"
+                    detail={
+                      <>
+                        {delivery.channel !== "email" || delivery.kind === "alert" ? "For" : "To"} <Link to={`/users/${delivery.user.id}`}>{delivery.user.name}</Link>, {describeRecipient(delivery)}
+                        {delivery.error !== null && <span className={styles.detail}>{delivery.error}</span>}
+                      </>
+                    }
+                  >
+                    {describeKind(delivery)}
+                  </RowName>
+                ),
+              },
+              { header: "Status", cell: (delivery) => <Status delivery={delivery} /> },
+              { header: "Asked for", cell: ({ created_at }) => <TimeAgo time={created_at} />, wideOnly: true },
+            ]}
+          />
+        )}
+      </PagedView>
+    </>
   );
 }
 

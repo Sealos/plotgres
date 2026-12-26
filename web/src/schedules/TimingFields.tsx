@@ -81,6 +81,6 @@ export function TimingFields({ timing: { choice, setChoice, fields, set, isTimed
   );
 }
 
-/** What the fields mean together, once nothing is missing. */
+/** What the fields mean together, once nothing is missing. An interval already says it in its field. */
 export const TimingWords = ({ timing }: { timing: Timing }) =>
-  Object.keys(timing.problems()).length === 0 && <p role="status"><strong>{describeSchedule(timing.times)}</strong></p>;
+  timing.isTimed && Object.keys(timing.problems()).length === 0 && <p role="status"><strong>{describeSchedule(timing.times)}</strong></p>;

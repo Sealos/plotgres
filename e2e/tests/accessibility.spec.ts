@@ -46,6 +46,22 @@ test.describe("as an editor", () => {
     };
     await page.goto(`/dashboards/${dashboard.id}`);
     await expectAccessible(page, complete);
+    // With what a filter leaves out, on the cards and in its list.
+    await page.goto(`/dashboards/${dashboard.id}?country=IT`);
+    await expectAccessible(page, async () => {
+      await complete();
+      await expect(page.getByRole("region", { name: "Products" }).getByText("Not filtered by Country")).toBeVisible();
+      const reach = page.getByRole("button", { name: "Filters 1 of 4 cards" });
+      if (!(await reach.isVisible())) {
+        await page.getByRole("button", { name: /^Filters Country/ }).click();
+        // This press also closes the list that was open before.
+        await expect(reach).toHaveAttribute("aria-expanded", "false");
+      }
+      if ((await reach.getAttribute("aria-expanded")) !== "true") {
+        await reach.click();
+      }
+      await expect(page.getByRole("group", { name: "Cards and Country" })).toBeVisible();
+    });
     await page.goto(`/dashboards/${dashboard.id}/edit`);
     await expectAccessible(page, async () => {
       await complete();

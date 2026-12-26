@@ -3,6 +3,17 @@
   gap: var(--space-4);
 }
 
+.first {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.first ul {
+  margin: 0;
+  padding-left: var(--space-5);
+  overflow-wrap: anywhere;
+}
+
 .help,
 .note {
   color: var(--color-text-muted);

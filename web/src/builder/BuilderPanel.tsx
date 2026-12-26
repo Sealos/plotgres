@@ -170,6 +170,7 @@ function Parts(props: PartsProps) {
     onOpen(part);
     setWantsFocus(focus);
   }, [onOpen]);
+  const sectionId = useCallback((section: string) => `${id}-${section}`, [id]);
   const { wanted, onFollowed } = props;
   const [followed, setFollowed] = useState<object>();
   if (followed !== wanted) {
@@ -179,10 +180,13 @@ function Parts(props: PartsProps) {
   }
   useEffect(() => {
     if (wanted !== undefined) {
+      if (open === "row_limit" || open === "summaries") { // They have no settings that open.
+        const place = document.getElementById(sectionId(open === "row_limit" ? "limit" : open));
+        (place?.querySelector("input") ?? place)?.focus();
+      }
       onFollowed?.();
     }
-  }, [wanted, onFollowed]);
-  const sectionId = useCallback((section: string) => `${id}-${section}`, [id]);
+  }, [wanted, onFollowed, open, sectionId]);
   const { takesFocus } = props;
   useEffect(() => {
     if (takesFocus) {

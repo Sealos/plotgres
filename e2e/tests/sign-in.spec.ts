@@ -134,7 +134,9 @@ test.describe("as an administrator", () => {
     // The address from before leads to all settings.
     await expect(page).toHaveURL("/settings");
     await expect(page.getByRole("heading", { name: "Sign-in with Example Inc." })).toBeVisible();
+    await page.getByRole("region", { name: "Email", exact: true }).getByText("Values from environment variables").click();
     await expect(page.getByText("mail, port 1025")).toBeVisible();
+    await page.getByRole("region", { name: "Sign-in with Example Inc." }).getByText("Values from environment variables").click();
     const settings = page.getByRole("table", { name: "Settings of Example Inc." });
     await expect(settings.getByRole("row", { name: /PLOTGRES_OIDC_CLIENT_SECRET/ })).toContainText("Set");
     await expect(page.getByText("made-up-client-secret")).toHaveCount(0);
@@ -188,6 +190,7 @@ test.describe("on a phone", () => {
 
     test("the settings fit", async ({ page }) => {
       await page.goto("/settings");
+      await page.getByRole("region", { name: "Sign-in with Microsoft" }).getByText("Values from environment variables").click();
       await expect(page.getByRole("table", { name: "Settings of Microsoft" })).toBeVisible();
       expect(await fits(page)).toBe(true);
       await screenshot(page, "phone-sign-in-settings");

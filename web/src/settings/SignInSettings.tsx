@@ -7,8 +7,8 @@ import { useResource } from "../api/useResource";
 import { PageSection } from "../app/PageSection";
 import { ResourceView } from "../app/ResourceView";
 import { useSession } from "../session/session";
-import { Button, ConfirmDialog, ListTable, useToast } from "../ui";
-import { explained, nameOfSetting } from "./byServer";
+import { Button, ConfirmDialog, Fold, ListTable, useToast } from "../ui";
+import { explained, fromVariables, nameOfSetting } from "./byServer";
 import styles from "./settings.module.css";
 
 /** How people can sign in, as the server was started. */
@@ -18,7 +18,7 @@ export function SignInSettings() {
     <ResourceView resource={settings} loading="Loading the settings for signing in" failed="The settings for signing in could not be loaded">
       {({ password, providers, second_factor_required: required, second_factor_set_by_environment: isFixed }) => (
         <div className={styles.group}>
-          <PageSection title="Sign-in">
+          <PageSection id="sign-in" title="Sign-in">
             <p>{password ? "People can sign in with a password." : <>People sign in only through a provider. Passwords are turned off where Plotgres runs, with <code>PLOTGRES_PASSWORD_SIGN_IN</code>.</>}</p>
             {providers.length === 0 && (
               <p>
@@ -29,7 +29,7 @@ export function SignInSettings() {
           </PageSection>
           {password && required !== undefined && <RequiredFactor required={required} isFixed={isFixed === true} onChanged={settings.replace} />}
           {providers.map(({ id, name, redirect_url: redirectUrl, entity_id: entityId, metadata_url: metadataUrl, problem, settings: items }) => (
-            <PageSection key={id} title={`Sign-in with ${name}`} description={entityId === undefined ? "Secrets are never shown." : "None of these settings is secret."}>
+            <PageSection key={id} id={`sign-in-${id}`} title={`Sign-in with ${name}`} description={entityId === undefined ? "Secrets are never shown." : "None of these settings is secret."}>
               {problem !== undefined && <p role="alert" className={styles.problem}>{problem}</p>}
               {entityId === undefined ? (
                 <p>Redirect address, as it has to be registered at the provider:<br /><code className={styles.setting}>{redirectUrl}</code></p>
@@ -40,15 +40,17 @@ export function SignInSettings() {
                   <p>Both, for providers that read metadata:<br /><code className={styles.setting}>{metadataUrl}</code></p>
                 </>
               )}
-              <ListTable
-                label={`Settings of ${name}`}
-                items={items}
-                keyOf={({ variable }) => variable}
-                columns={[
-                  { header: "Setting", cell: ({ variable }) => <>{nameOfSetting(variable)}<code className={styles.variable}>{variable}</code></> },
-                  { header: "Value", cell: ({ value }) => (value === null ? "Set" : <span className={styles.setting}>{value}</span>) },
-                ]}
-              />
+              <Fold title={fromVariables}>
+                <ListTable
+                  label={`Settings of ${name}`}
+                  items={items}
+                  keyOf={({ variable }) => variable}
+                  columns={[
+                    { header: "Setting", cell: ({ variable }) => <>{nameOfSetting(variable)}<code className={styles.variable}>{variable}</code></> },
+                    { header: "Value", cell: ({ value }) => (value === null ? "Set" : <span className={styles.setting}>{value}</span>) },
+                  ]}
+                />
+              </Fold>
             </PageSection>
           ))}
         </div>
@@ -78,7 +80,7 @@ function RequiredFactor({ required, isFixed, onChanged }: { required: boolean; i
   }
 
   return (
-    <PageSection title="Second factor" description="A code from an app, asked for after the password. People who sign in through a provider are not asked: the provider decides that.">
+    <PageSection id="second-factor" title="Second factor" description="A code from an app, asked for after the password. People who sign in through a provider are not asked: the provider decides that.">
       <p>
         {required
           ? "Everyone with a password needs one. Who has none sets it up during the next sign-in."

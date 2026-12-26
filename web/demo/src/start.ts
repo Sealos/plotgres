@@ -50,7 +50,7 @@ async function doesNotWork(reason: string) {
   leaves = true;
   if (await window.renewDemo?.() !== true) {
     leaves = false;
-    giveUpWith("The demo does not work here", `It needs a current Chrome, Firefox or Safari, and about 1.1 GB of free memory. (${reason})`,
+    giveUpWith("The demo does not work here", `Check your connection and try again. The demo needs a current Chrome, Firefox or Safari, and about 1.1 GB of free memory. (${reason})`,
       { label: "Try again", run: reload }, true);
   }
 }
@@ -129,6 +129,19 @@ function showLoading({ loaded, total }: { loaded: number; total: number }) {
   text.textContent = `Loading ${megabytes(loaded)} of ${megabytes(total)} MB`;
 }
 
+/** That of the first visit, because the connection to the shop keeps it, and the shop has to have the same months. */
+function keptTimeZone(): string {
+  const storage = storageOf("localStorage");
+  const name = "plotgres.demo.zone";
+  const zone = storage?.getItem(name) ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  try {
+    storage?.setItem(name, zone);
+  } catch {
+    // The storage is full. The zone is known for this visit, and that is enough to start.
+  }
+  return zone;
+}
+
 /** Runs the demo until this tab has to give it up. */
 async function run() {
   let givenUp = false;
@@ -159,7 +172,7 @@ async function run() {
       showLoading(data);
     } else if (data.type === "starting") {
       progress.removeAttribute("value");
-      text.textContent = "Starting PostgreSQL and Plotgres";
+      text.textContent = "Starting PostgreSQL and Plotgres. This can take a few seconds";
     } else if (data.type === "notStored") {
       persistent = false;
       showKept();
@@ -190,7 +203,7 @@ async function run() {
   redirectFetch(server);
   // Loads the web app meanwhile.
   import("../../src/routes").catch(() => undefined);
-  const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+  const timeZone = keptTimeZone();
   server.postMessage({ type: "start", persistent, timeZone } satisfies ToServer);
 }
 

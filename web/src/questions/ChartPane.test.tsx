@@ -1,11 +1,12 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { useState } from "react";
+import { cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { type ComponentProps, useState } from "react";
 import { expect, it, vi } from "vitest";
 
 import type { ChartType } from "../charts/kinds";
 import { resultFromColumns, type Value } from "../results/resultSet";
 import { changeType } from "./changeType";
 import { ChartPane } from "./ChartPane";
+import { useChartSettings } from "./useChartSettings";
 import { type NamedChartSpec, tableVisualization, toVisualization } from "./visualization";
 
 // It draws on a canvas, which jsdom does not have.
@@ -19,11 +20,11 @@ const result = (names: Record<string, string>, ...rows: Value[][]) =>
 const orders = result({ day: "date", channel: "text", orders: "integer", costs: "numeric" }, ["2026-01-01", "Online", "5", "1.5"], ["2026-01-01", "Online", "6", "2.5"]);
 
 /** Shows the pane, and returns what would be saved. */
-function show(rows = orders, initial?: NamedChartSpec) {
+function show(rows = orders, initial?: NamedChartSpec, props: Partial<ComponentProps<typeof ChartPane>> = {}) {
   let latest: NamedChartSpec | undefined;
   function Page() {
     const [chart, setChart] = useState(initial);
-    return <ChartPane result={rows} label="Orders" chart={chart} columns={[]} onChange={(next) => { latest = next; setChart(next); }} />;
+    return <ChartPane result={rows} label="Orders" chart={chart} columns={[]} onChange={(next) => { latest = next; setChart(next); }} {...props} />;
   }
   render(<Page />);
   return () => toVisualization(latest, tableVisualization);
@@ -385,4 +386,69 @@ it("keeps a chart while somebody tries a box plot, which does not fit", () => {
   expect(screen.getByText(/A box plot draws what PostgreSQL worked out/)).toBeDefined();
   choose("Bar chart");
   expect(saved()).toMatchObject({ type: "bar", x_column: "day", group_column: "channel", combine: "max", series: [{ column: "costs", label: "Spent", color: 5 }], goals: [{ value: 3 }] });
+});
+
+it("remembers whether the settings stand beside the chart in a narrow window", () => {
+  localStorage.clear();
+  // The styles show one of the two buttons: this is the one where both fit.
+  const button = () => screen.getAllByRole("button", { name: /settings$/ }).find((each) => each.hasAttribute("aria-expanded"));
+  show();
+  expect(button()?.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(button() ?? document.body);
+  expect(button()?.getAttribute("aria-expanded")).toBe("true");
+  cleanup();
+  show();
+  expect(button()?.getAttribute("aria-expanded")).toBe("true");
+  // Somebody else at the same browser has their own choice.
+  const { result: other } = renderHook(() => useChartSettings("u2"));
+  expect(other.current[0]).toBe(false);
+  localStorage.clear();
+});
+
+it("suggests to summarize raw rows, and still draws them if somebody chooses a type", () => {
+  const onSummarize = vi.fn();
+  const customers = result({ id: "integer", joined_at: "date" }, ["1", "2026-01-01"], ["2", "2026-01-02"]);
+  const saved = show(customers, undefined, { rows: "listed", onSummarize });
+  expect(screen.getByRole("heading", { name: "Summarize the rows first" })).toBeDefined();
+  expect(screen.getAllByRole<HTMLInputElement>("radio").some(({ checked }) => checked)).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Add a calculation" }));
+  expect(onSummarize).toHaveBeenCalledOnce();
+  const line = screen.getByRole("radio", { name: "Line chart" });
+  line.focus();
+  choose("Line chart");
+  expect(document.activeElement).toBe(line);
+  expect(line.isConnected).toBe(true);
+  expect(saved()).toMatchObject({ type: "line", x_column: "joined_at", series: [{ column: "id" }] });
+  expect(screen.queryByRole("heading", { name: "Summarize the rows first" })).toBeNull();
+});
+
+it("offers the first step also for rows without any number", () => {
+  show(result({ name: "text", city: "text" }, ["Ada", "Rome"]), undefined, { rows: "listed" });
+  expect(screen.getByRole("heading", { name: "Summarize the rows first" })).toBeDefined();
+  expect(screen.queryByText(/choose a chart in its settings/)).toBeNull();
+});
+
+it("says that the columns of a chart are gone also if nothing else is suggested, with a way out", () => {
+  const onSummarize = vi.fn();
+  show(result({ id: "integer", joined_at: "date" }, ["1", "2026-01-01"], ["2", "2026-01-02"]), { type: "bar", x: "city", series: [{ column: "sales" }] }, { rows: "listed", onSummarize });
+  expect(screen.getByText(/^The result does not have the columns that this chart needs/)).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "Add a calculation" }));
+  expect(onSummarize).toHaveBeenCalledOnce();
+});
+
+it("does not tell people to summarize what they cannot change, or what is summarized", () => {
+  show(result({ id: "integer", count: "bigint" }, ["1", "5"], ["2", "6"]), undefined, { isFixed: true });
+  expect(screen.getByRole("radio", { name: "Bar chart", checked: true })).toBeDefined();
+  expect(screen.queryByRole("heading", { name: "Summarize the rows first" })).toBeNull();
+  cleanup();
+  show(result({ region: "text", user_id: "integer" }, ["North", "5"], ["South", "6"]), undefined, { rows: "summarized", onSummarize: vi.fn() });
+  expect(screen.getByRole("heading", { name: "Nothing clear to draw" })).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Add a calculation" })).toBeNull();
+  cleanup();
+  show(result({ region: "text" }, ["North"], ["South"]), undefined, { rows: "summarized" });
+  expect(screen.getByText("The result has no column with numbers.")).toBeDefined();
+  expect(screen.queryByText(/identifiers/)).toBeNull();
+  cleanup();
+  show(result({ region: "text" }, ["North"], ["South"]), { type: "bar", x: "city", series: [{ column: "sales" }] }, { isFixed: true });
+  expect(screen.getByText("The result does not have the columns that this chart needs.")).toBeDefined();
 });

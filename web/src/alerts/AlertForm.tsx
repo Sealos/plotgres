@@ -11,7 +11,7 @@ import styles from "../schedules/owned.module.css";
 import { TimingFields, TimingWords } from "../schedules/TimingFields";
 import { timingRefusals, useTiming } from "../schedules/timing";
 import { useSession } from "../session/session";
-import { Button, Checkbox, Form, type FormErrors, FormFields, FormProblems, Select, TextField, useToast } from "../ui";
+import { Button, Checkbox, Fold, Form, type FormErrors, FormFields, FormProblems, Select, TextField, useToast } from "../ui";
 import type { Alert, AlertInput, Condition, ConditionKind, Finding, QuestionAlerts, Repetition } from "./types";
 import { comparesNumber, conditionNames, describeCondition, describeFinding, pauseOptions, repeatNames, type Titles } from "./words";
 
@@ -56,6 +56,7 @@ export function AlertForm({ questionId, questionName, alert, settings, channels,
   const toast = useToast();
   const requests = useLatest();
   const [name, setName] = useState(alert?.name ?? "");
+  const nameField = useRef<HTMLInputElement>(null);
   const [kind, setKind] = useState<ConditionKind>(alert?.condition.kind ?? "above");
   /** Those of the last try, or of the result on the page. */
   const [fields, setFields] = useState<readonly ResultColumn[]>(result?.columns ?? []);
@@ -160,12 +161,21 @@ export function AlertForm({ questionId, questionName, alert, settings, channels,
         {isQuestionChanged && " It runs as it was saved: your changes on this page do not count until you save the question."}
       </p>
       <FormFields saving={pending}>
-        <TextField name="name" label="Name" data-autofocus maxLength={longestName} value={name} onChange={(event) => { setName(event.target.value); }}
+        <TextField ref={nameField} name="name" label="Name" data-autofocus maxLength={longestName} value={name} onChange={(event) => { setName(event.target.value); }}
           hint="It appears in every message, so do not include anything confidential." />
         {/* Only on request, because the recipients then know what the question is called. */}
         {name === "" && suggestedName !== "" && (
           <div className={styles.try}>
-            <Button aria-label={`Use this name: ${suggestedName}`} onClick={() => { setName(suggestedName); }}>Use this name</Button>
+            <Button
+              aria-label={`Use this name: ${suggestedName}`}
+              onClick={() => {
+                setName(suggestedName);
+                // The button goes away.
+                nameField.current?.focus();
+              }}
+            >
+              Use this name
+            </Button>
             <span>{suggestedName}</span>
           </div>
         )}
@@ -208,8 +218,7 @@ export function AlertForm({ questionId, questionName, alert, settings, channels,
         <RecipientFields recipients={recipients} hasEmail={settings.channels.includes("email")} optional
           hint="One on each line. Without any recipient, the alert only shows its state in the list."
           nowhere={`The alert only shows its state in the list, until ${user.role === "administrator" ? "you set up" : "an administrator sets up"} email, Slack, Teams or a webhook.`} />
-        <fieldset className={styles.choices}>
-          <legend>What messages say besides the name</legend>
+        <Fold title="What messages say besides the name" open={include.question || include.condition || include.value}>
           <p>Recipients may have no access to Plotgres. Choose only what they may know.</p>
           <Checkbox name="includeQuestion" label="The name of the question" checked={include.question}
             onChange={(event) => { setInclude({ ...include, question: event.target.checked }); }} />
@@ -218,7 +227,7 @@ export function AlertForm({ questionId, questionName, alert, settings, channels,
           <Checkbox name="includeValue" label="The value, or the number of rows" checked={include.value && settings.may_include_value} disabled={!settings.may_include_value}
             onChange={(event) => { setInclude({ ...include, value: event.target.checked }); }}
             {...(settings.may_include_value ? {} : { hint: "An administrator does not allow stored results for this connection." })} />
-        </fieldset>
+        </Fold>
       </FormFields>
       <FormProblems />
       <div>

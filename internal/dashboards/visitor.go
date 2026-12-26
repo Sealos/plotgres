@@ -71,6 +71,9 @@ type visitorCard struct {
 	Visualization *questions.Visualization `json:"visualization,omitempty"`
 	// Filters are the names of those that act on it.
 	Filters []string `json:"filters"`
+	// OutdatedFilters are those of Filters with a mapping that does not fit any more, because the question changed. The card
+	// still gets their values, and refuses them rather than show rows that are not filtered, see CardQuery.Values.
+	OutdatedFilters []string `json:"outdated_filters,omitempty"`
 	// Events are those that whoever made the link chose, if the card can show them.
 	Events []events.Shown `json:"events,omitempty"`
 	// Click is there if it sets filters that the visitor can change too.
@@ -181,8 +184,18 @@ func OpenForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *
 			view.Tabs = append(view.Tabs, visitorTab{keyFor("tab", *visitor.Link, t.ID), t.Name})
 		}
 	}
+	var filtered []string
 	for _, c := range shown {
-		view.Cards = append(view.Cards, forVisitor(*visitor.Link, c, view.Filters))
+		if len(c.Mappings) > 0 {
+			filtered = append(filtered, c.Question.ID)
+		}
+	}
+	used, err := questions.FindUsedParameters(ctx, tx, filtered...)
+	if err != nil {
+		return VisitorView{}, err
+	}
+	for _, c := range shown {
+		view.Cards = append(view.Cards, forVisitor(*visitor.Link, c, view.Filters, used))
 	}
 	if !dashboard.HideEvents && slices.ContainsFunc(shown, showsEvents) {
 		chosen, err := events.ForVisitor(ctx, tx, *visitor.Link)
@@ -271,7 +284,8 @@ func actsOn(f filter, cards []cardBody) (acts, required bool) {
 	return acts, required
 }
 
-func forVisitor(link server.Link, c cardBody, filters []visitorFilter) visitorCard {
+// forVisitor gets the parameters that the questions of the cards use, by their identifiers.
+func forVisitor(link server.Link, c cardBody, filters []visitorFilter, used map[string][]parameters.Parameter) visitorCard {
 	v := visitorCard{Key: visitorKey(link, c.ID), Kind: c.Kind, place: c.place, Title: *c.Title, Filters: []string{}}
 	if c.Body != nil {
 		v.Body = *c.Body
@@ -294,6 +308,11 @@ func forVisitor(link server.Link, c cardBody, filters []visitorFilter) visitorCa
 	for _, f := range filters {
 		if slices.ContainsFunc(c.Mappings, func(m mapping) bool { return m.Filter == f.Name }) {
 			v.Filters = append(v.Filters, f.Name)
+			if slices.ContainsFunc(c.Mappings, func(m mapping) bool {
+				return m.Filter == f.Name && !filter{Type: f.Type, Multiple: f.Multiple}.fits(m.Parameter, used[c.Question.ID])
+			}) {
+				v.OutdatedFilters = append(v.OutdatedFilters, f.Name)
+			}
 		}
 	}
 	v.Click = clickForVisitor(c, filters)

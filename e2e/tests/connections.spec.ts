@@ -1,5 +1,6 @@
 import { sample } from "../environment.ts";
 import { expect, screenshot, signedOut, signIn, test } from "../fixtures.ts";
+import { unique } from "../library.ts";
 
 test.use({ role: "administrator" });
 
@@ -95,6 +96,81 @@ test("a whole address fills in the form, and a failed test says what to do", asy
   await page.getByLabel(/^Password/).fill(sample.reader.password);
   await page.getByRole("button", { name: "Test connection" }).click();
   await expect(page.getByText("The connection works")).toBeVisible();
+});
+
+test("a new connection leads on to a question and to access", async ({ page, library }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/connections/new");
+  const name = unique("Guided");
+  await page.getByLabel("Name", { exact: true }).fill(name);
+  // What matters stays in view at the top of the form, also on a phone.
+  const save = page.getByRole("button", { name: "Save connection" });
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await page.getByLabel("Host", { exact: true }).fill(sample.host);
+  await page.getByLabel("Database", { exact: true }).fill(sample.database);
+  await page.getByLabel("User", { exact: true }).fill(sample.reader.user);
+  await page.getByLabel(/^Password/).fill(sample.reader.password);
+  await page.getByLabel("TLS mode").selectOption("require");
+  await page.getByRole("button", { name: "Test connection" }).click();
+  await expect(page.getByText("The connection works")).toBeInViewport({ ratio: 1 });
+  // A mistake in a folded part opens it.
+  const limits = page.getByText("Limits", { exact: true });
+  await limits.click();
+  await page.getByLabel("Open connections").fill("0");
+  await limits.click();
+  await expect(page.getByLabel("Open connections")).toBeHidden();
+  await save.click();
+  await expect(page.getByLabel("Open connections")).toBeFocused();
+  await page.getByLabel("Open connections").fill("10");
+  await page.getByRole("button", { name: "Test connection" }).click();
+  await expect(page.getByText("You changed something since this test.")).toBeHidden();
+  await expect(page.getByText("The connection works")).toBeVisible();
+  await save.click();
+
+  const next = page.getByRole("region", { name: `${name} is connected` });
+  await expect(next.getByRole("heading")).toBeFocused();
+  await expect(next).toContainText("Its default access is None");
+  await screenshot(page, "connection-next-steps");
+  await next.getByRole("link", { name: "Give people access" }).click();
+  await expect(page.getByText("Everyone has the default access.")).toBeVisible();
+  await page.goBack();
+  await next.getByRole("link", { name: "Ask a question" }).click();
+  await expect(page).toHaveURL(/\/questions\/build\?connection=/);
+  await library.send("DELETE", `/api/connections/${new URL(page.url()).searchParams.get("connection") ?? ""}`);
+});
+
+test("lists fit the window with long names", async ({ page, library }) => {
+  await library.connection({
+    name: unique("Warehouse of the European online shops, read replica in Frankfurt"),
+    host: "analytics-replica-2.cluster-ro-c9akciq32.eu-central-1.rds.example.com", username: "plotgres_reader_production",
+  });
+  for (const list of ["connections", "library", "questions", "users", "users/groups", "alerts", "reports", "events", "lists"]) {
+    await page.goto(`/${list}`);
+    await page.waitForLoadState("networkidle");
+    for (const width of [768, 820, 1000, 1120, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      // The page draws itself anew when there is no more room for a column.
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${list} at ${String(width)}`).toBeLessThanOrEqual(0);
+    }
+  }
+});
+
+test("questions on several connections can be told apart, also on a tablet", async ({ page, library }) => {
+  const name = unique("Twins");
+  const connections = [await library.connection(), await library.connection()];
+  for (const connection of connections) {
+    await library.question(connection, "select 1 as one", { name });
+  }
+  await page.goto("/questions");
+  const row = page.getByRole("table", { name: "Questions" }).getByRole("row", { name });
+  for (const width of [768, 820, 1000, 1100]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const connection of connections) {
+      await expect(row.getByRole("cell", { name: connection.name })).toBeVisible();
+    }
+  }
+  // Where there is room beside the list of filters, also how it is shown.
+  await expect(page.getByRole("columnheader", { name: "Shown as" })).toBeVisible();
 });
 
 test("a connection with questions cannot be deleted", async ({ page, library, browserErrors }) => {

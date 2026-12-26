@@ -137,7 +137,7 @@ describe("the suggestion of a map", () => {
   it("finds encoded polylines by their name", () => {
     const line = "_p~iF~ps|U_ulLnnqC_mqNvxq`@";
     expect(suggestChart(result({ polyline: ["text", [line]], id: ["integer", ["1"]] }))).toMatchObject({ type: "map", x: "polyline" });
-    expect(suggestChart(result({ code: ["text", [line]], id: ["integer", ["1"]] }))).toMatchObject({ type: "bar" });
+    expect(suggestChart(result({ code: ["text", [line]], size: ["integer", ["1"]] }))).toMatchObject({ type: "bar" });
     expect(suggestChart(result({ path: ["text", ["/home/ada/files"]], size: ["integer", ["1"]] }))).toMatchObject({ type: "bar" });
   });
 

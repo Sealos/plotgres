@@ -119,3 +119,16 @@ it("says what the numbers of a map are, and nothing before names", async () => {
   await show(places, { ...spec, group: "kind" });
   expect(items()).toEqual(["Shop", "Market"]);
 });
+
+it("says that a limit can have left out rows, with a warning only if nobody chose which", async () => {
+  const limited = { ...products(2), limited: true };
+  await show(limited);
+  expect(screen.getByText("Drawn from 2 rows. A limit can have left out others.").tagName).toBe("P");
+  cleanup();
+  await show({ ...limited, unsorted: true });
+  expect(screen.getByText("Drawn from 2 unsorted rows. A limit can have left out others")).toBeDefined();
+  cleanup();
+  // Only the first row is drawn, whatever comes after it.
+  await show({ ...limited, unsorted: true }, { type: "kpi" });
+  expect(screen.queryByText(/A limit can have left out/)).toBeNull();
+});

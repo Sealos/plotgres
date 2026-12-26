@@ -251,6 +251,36 @@ test.describe("as a viewer", () => {
     await expect(page.getByRole("button", { name: "Cancel" })).toBeHidden();
   });
 
+  test("cards on the screen run before the rest, also after scrolling", async ({ page, library }) => {
+    const question = await library.question(await library.connection(), "select 7 as seven");
+    const names = Array.from({ length: 12 }, (_, index) => `Part ${String(index + 1)}`);
+    const dashboard = await library.dashboard(names.map((title, index) => ({ question, title, y: index * 8, width: 12, height: 8 })));
+    const asked: string[] = [];
+    const held: (() => void)[] = [];
+    let isHeld = true;
+    await page.route(`**/api/dashboards/${dashboard.id}/cards/*/run`, async (route) => {
+      const place = dashboard.cards.findIndex(({ id }) => route.request().url().includes(id));
+      asked.push(names[place] ?? "");
+      if (isHeld) {
+        await new Promise<void>((resolve) => { held.push(resolve); });
+      }
+      await route.continue();
+    });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await expect.poll(() => new Set(asked)).toEqual(new Set(["Part 1", "Part 2", "Part 3"]));
+    await page.getByRole("region", { name: "Part 12", exact: true }).scrollIntoViewIfNeeded();
+    await expect(page.getByRole("region", { name: "Part 12", exact: true })).toBeInViewport({ ratio: 0.9 });
+    const before = asked.length;
+    isHeld = false;
+    for (const release of held) {
+      release();
+    }
+    for (const name of names) {
+      await expect(page.getByRole("region", { name, exact: true }).getByText("7", { exact: true })).toHaveCount(1);
+    }
+    expect(asked.slice(before)).toEqual(["Part 11", "Part 12", "Part 10", "Part 9", "Part 8", "Part 7", "Part 6", "Part 5", "Part 4"]);
+  });
+
   test("a pie names its slices once, and nothing looks selected before it is used", async ({ page, library }) => {
     const connection = await library.connection();
     const pie = await library.question(connection, "select category, count(*) as products from products group by 1", {

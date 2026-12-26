@@ -14,6 +14,7 @@ import { PageHeader } from "../shell/AppShell";
 import { Badge, EmptyState, IconButton, type ListColumn, ListTable, Menu, MenuItem } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { accessNames, canEdit, newQuestionPath } from "./access";
+import { NextSteps } from "./NextSteps";
 import styles from "./ConnectionsPage.module.css";
 
 const askColumn: ListColumn<ConnectionSummary> = {
@@ -48,11 +49,14 @@ export function ConnectionsPage() {
         nameColumn,
         {
           header: "Database",
+          long: true,
           cell: (connection) =>
             hasDetails(connection) && <code>{`${connection.host}:${String(connection.port)}/${connection.database}`}</code>,
           wideOnly: true,
+          needs: 52,
         },
-        { header: "User", cell: (connection) => hasDetails(connection) && <code>{connection.username}</code>, wideOnly: true },
+        { header: "User", cell: (connection) => hasDetails(connection) && <code>{connection.username}</code>, wideOnly: true,
+          needs: 52 },
         {
           header: "Default access",
           cell: (connection) => hasDetails(connection) && <Badge>{accessNames[connection.default_access]}</Badge>,
@@ -96,7 +100,10 @@ export function ConnectionsPage() {
                 : "An administrator has to give you access to a database first."}
             </EmptyState>
           ) : (
-            <ListTable label="Connections" items={items} keyOf={({ id }) => id} columns={columns} edge />
+            <>
+              <NextSteps connections={items} />
+              <ListTable label="Connections" items={items} keyOf={({ id }) => id} columns={columns} edge />
+            </>
           )
         }
       </ResourceView>

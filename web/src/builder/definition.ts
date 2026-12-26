@@ -57,7 +57,8 @@ export function fromSent({ source, joins = [], formulas = [], columns = [], filt
   };
 }
 
-const plainField = ({ alias = "", column = "", json_path = [], json_type = "", json_lenient = false, formula = "" }: Partial<Field>): Field => ({ alias, column, json_path, json_type, json_lenient, formula });
+/** Of anything that has a field, only that. */
+export const plainField = ({ alias = "", column = "", json_path = [], json_type = "", json_lenient = false, formula = "" }: Partial<Field>): Field => ({ alias, column, json_path, json_type, json_lenient, formula });
 
 /** Whether something has the shape of a definition, in which what is empty can be missing. It can come from the storage of the browser. */
 export function isDefinition(value: unknown): value is SentDefinition {
@@ -251,6 +252,16 @@ function listRows(definition: Definition, tables: Tables): Definition {
   const { alias } = definition.source;
   const columns = rowColumns(alias, tables.table(alias)?.columns ?? []).slice(0, maxColumns);
   return { ...definition, columns, sorts: [], row_limit: definition.row_limit === 0 ? firstRows : definition.row_limit, fill_periods: false };
+}
+
+/** Whether the rows are those of tables, one by one, or worked out from several. Undefined if nobody knows, as of what another question returns. */
+export type RowKind = "listed" | "summarized";
+
+export function rowKindOf(definition: Definition | undefined): RowKind | undefined {
+  if (definition === undefined) {
+    return undefined;
+  }
+  return isSummary(definition) || definition.cohort !== undefined ? "summarized" : definition.source.question_id === "" ? "listed" : undefined;
 }
 
 /** What can be done with a field, as far as cohorts need it. */

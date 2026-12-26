@@ -91,6 +91,7 @@ test("an administrator sees the settings and sends a test", async ({ page, brows
   browserErrors.expect(/status of 422/);
   await page.goto("/");
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("region", { name: "Email", exact: true }).getByText("Values from environment variables").click();
   await expect(page.getByText("mail, port 1025")).toBeVisible();
   await page.getByRole("button", { name: /^Send a test/ }).click();
   await expect(page.getByText("The server accepted a test message").first()).toBeVisible();

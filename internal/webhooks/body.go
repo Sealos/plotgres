@@ -75,8 +75,10 @@ type sectionBody struct {
 }
 
 type figureBody struct {
-	Name   string `json:"name"`
-	Value  string `json:"value"`
+	Name  string `json:"name"`
+	Value string `json:"value"`
+	// Row says from which of several rows the number is.
+	Row    string `json:"row,omitempty"`
 	Detail string `json:"detail,omitempty"`
 }
 
@@ -145,7 +147,7 @@ func describe(m delivery.Message) body {
 	for _, s := range m.Sections {
 		section := sectionBody{Group: s.Group, Title: s.Title, Text: s.PlainText(), Trend: s.TrendNote, Note: s.Note}
 		for _, f := range s.Figures {
-			section.Figures = append(section.Figures, figureBody{f.Name, f.Value, f.Detail})
+			section.Figures = append(section.Figures, figureBody{f.Name, f.Value, f.Row, f.Detail})
 		}
 		if t := s.Table; t != nil {
 			section.Table = &tableBody{Columns: []string{}, Rows: t.Rows, Omitted: t.Rest(len(t.Rows), len(t.Columns))}

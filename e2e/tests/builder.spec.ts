@@ -51,13 +51,54 @@ async function save(page: Page, name: string) {
 test.describe("someone who may explore but not write SQL", () => {
   test.use({ role: "editor" });
 
+  test("sees that a list ends at its row limit, and what to do about it", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "explore", row_limit: 2000 });
+    const note = page.getByRole("button", { name: "Row limit reached, more rows can exist" });
+    const limit = page.getByRole("textbox", { name: "Row limit" });
+    await startWith(page, connection, "order_lines");
+    await expect(page.getByText(/^First 1,000 rows in/)).toBeVisible();
+    await expect(page.getByText("These rows are unsorted. A limit can have left out others")).toBeVisible();
+    await screenshot(page, "builder-limit");
+
+    // Nothing in these rows is worth drawing before they are summarized, but a person can still do it.
+    await page.getByRole("tab", { name: "Chart" }).click();
+    await expect(page.getByRole("heading", { name: "Summarize the rows first" })).toBeVisible();
+    await screenshot(page, "builder-raw-chart");
+    await result(page).getByRole("button", { name: "Add a calculation" }).click();
+    await expect(panel(page).getByRole("button", { name: "Add a calculation" })).toBeFocused();
+    await page.getByText("Scatter", { exact: true }).click();
+    await expect(page.getByText("Drawn from 1,000 unsorted rows. A limit can have left out others")).toBeVisible();
+    await page.getByRole("tab", { name: "Table" }).click();
+
+    for (const width of [820, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      const uncover = page.getByRole("button", { name: "Result", exact: true });
+      if (width < 768 && await uncover.isVisible()) {
+        await uncover.click(); // The panel covers it on a phone.
+      }
+      await expect(note).toBeInViewport({ ratio: 1 });
+      for (const name of ["Export to Excel", "Export as CSV", "Columns"]) {
+        await expect(result(page).getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
+      }
+      await screenshot(page, `builder-limit-${String(width)}`);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await note.click();
+    await expect(limit).toBeFocused();
+    await page.getByRole("button", { name: "Remove the row limit" }).click();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.getByText("Limit reached, more rows exist")).toBeVisible();
+    await expect(page.getByText(/^First 2,000 rows in/)).toBeVisible();
+    await expect(note).toBeHidden();
+  });
+
   test("asks a question about two tables and puts its chart on a dashboard", async ({ page, library, browser }) => {
     const connection = await library.connection({ default_access: "explore" });
     const [name, dashboard] = [unique("Revenue per month"), unique("Sales")];
     await page.goto("/questions");
     // What is offered depends on every connection, so the address says which one is meant.
     await startWith(page, connection, "order_lines");
-    await expect(page.getByText(/^1,000 rows in/)).toBeVisible();
+    await expect(page.getByText(/^First 1,000 rows in/)).toBeVisible();
 
     await test.step("add the orders", async () => {
       await page.getByRole("button", { name: "Add a table" }).click();

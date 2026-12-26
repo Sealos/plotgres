@@ -99,6 +99,7 @@ for (const [name, viewport] of [["", { width: 1280, height: 800 }], ["phone-", {
       const heading = page.getByRole("heading", { name: "Sign-in with Example SAML" });
       await expect(heading).toBeVisible();
       await expect(page.getByText("/api/sign-in/saml/acs")).toBeVisible();
+      await page.getByRole("region", { name: "Sign-in with Example SAML" }).getByText("Values from environment variables").click();
       await expect(page.getByRole("table", { name: "Settings of Example SAML" })).toContainText("PLOTGRES_SAML_ID_ATTRIBUTE");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await heading.scrollIntoViewIfNeeded();

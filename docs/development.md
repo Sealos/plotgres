@@ -598,7 +598,7 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 
 `make quick-start` does what [installation](installation.md) and [getting started](getting-started.md) say, on machines on which nothing was installed before. Each is a container with a Docker of its own, so it needs a Docker that allows `--privileged`, and downloads the images each time. It takes about five minutes.
 
-- Every command comes from the documents. `e2e/quick-start/run.ts` only says in which order, and what to replace where the text asks for it. If the text to replace is gone, or if an example is new and nothing follows it, the run fails.
+- Every command comes from the documents. Only the example database is made from `docs/examples/shop.sql` in the working copy, and not from the address in the text. `e2e/quick-start/run.ts` only says in which order, and what to replace where the text asks for it. If the text to replace is gone, or if an example is new and nothing follows it, the run fails.
 - It uses the image `latest`, as readers do: once with Compose, once with a PostgreSQL 18 that is there already, once with a database that Plotgres shares on PostgreSQL 14, and once without Docker, as a service of systemd on Debian. Each time it makes a backup, restores it, updates and removes everything.
 - What people do in the browser is done with the API. The server that is there already has no certificate of a public authority, so that part uses a private network and `sslmode=disable`, as the document allows.
 - A machine has all rights on your computer. So its Docker has only a socket and does not listen on the network, and a process of its own removes the machine however the run ends, also with Ctrl-C or with its terminal. The run checks both.
@@ -613,7 +613,25 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - **Bytes, elements of the page, files, round trips and the order of queries** are the same on every computer, so these are what to compare. The seconds are not. For them both versions take turns, `REPEATS` times (5), and only the two medians of one run can be compared.
 - Both servers have one processor. In the part with 40 people, each round trip to the database of Plotgres takes 5 ms longer, as if it was on another machine.
 - It uses three ports from `MEASURE_PORT` (8092) on, and the browser of Playwright, or the one at `BROWSER_PATH`.
+- `make measure-browser` is the same with other parts, for what people wait for in the browser, see [below](#in-the-browser).
 - Nothing in CI runs it. `TestCardNeedsFewRoundTrips` has a limit for the round trips of a card, and `TestCardOfVisitorNeedsFewRoundTrips` for one of a visitor, so that they do not become more unnoticed. If it fails, look for a statement that could go with others: a `pgx.Batch`, and `store.SendLast` for the last one of a transaction.
+
+### In the browser
+
+`make measure-browser BEFORE=image AFTER=image` opens a dashboard of 24 cards in Chrome, whose queries take 0.2 seconds each. It takes about two minutes on a quiet computer, and with all parts and more turns several times as long: `PARTS="routes start board filter result slow" REPEATS=5`. The table has the median of `REPEATS` turns (3), and in brackets the lowest and the highest value if they differ.
+
+| `PARTS` (`routes board filter`) | What it measures |
+|---|---|
+| `routes` | JavaScript and styles that the most important pages load when they are the first one |
+| `start` | Opening the dashboard with an empty cache and again: JavaScript and styles as they were sent, and when the first chart, the cards on the screen and all cards are drawn |
+| `board` | On a desktop and on a phone: the same times, the memory of JavaScript, the work of the page, canvases and elements. Then someone opens it and scrolls to its end at once |
+| `filter` | A changed filter, at the top and at the end of the page, and 10 quick changes: how many requests and queries begin, and how many of these PostgreSQL stopped |
+| `result` | 20,000 rows as a table and as a chart |
+| `slow` | `start` with a processor that is 4 times slower and the values of Chrome for "Slow 4G" |
+
+- **Bytes, canvases, elements, requests and the order of the cards** hardly depend on the computer. "Queries for other cards before the last of these" is the best figure for the order: it counts what ran first although nobody could see it.
+- **Times and memory do.** A difference that is smaller than the values in brackets are apart says nothing. Close other programs, and raise `REPEATS`.
+- The log of PostgreSQL says how many queries began and were stopped, because a request that the browser gave up can still run there.
 
 ## Known vulnerabilities
 
@@ -673,6 +691,7 @@ The first command builds the demo and the website around it. The second tests it
 - If a change of the API breaks what `example.ts` sends, the test fails: adapt it there.
 - A request must not take a second connection to the metadata while it has one, for example by using the pool inside `store.InTx`. The demo has only one and would wait forever.
 - What visitors made stays in their browser when a new version is published, and migrations run there as in an installation. If the SQL of the databases, `support.ts`, `example.ts`, `people.ts` or the major version of PostgreSQL in PGlite changes, the demo starts again for them, because old questions or files may not fit. `storeMark` in `web/demo/vite.config.ts` decides this.
+- The first dashboard leads visitors through three steps. `demo.spec.ts` follows them with a mouse, a finger and the keyboard, and `shop.test.ts` checks what the text says about the data.
 - `support.sql` makes tickets in which something can be found, such as a product that often breaks. A test calculates the numbers of the questions a second time from the single tables.
 - `renew.js` loads the page again if a visitor still has an old one, whose files are gone. `e2e/demo/server.ts` can be such a website, see there.
 - `web/demo/licences.ts` publishes the licences of everything in the demo as `licences.txt`, with the parts that [the program](#programs-without-docker) has too. The build fails if a package has none, also for packages inside the JavaScript of PGlite. It cannot know which libraries are inside its WebAssembly or were copied into its source, so check the list `insidePGlite` when you update it.
@@ -744,7 +763,7 @@ Pull requests are squashed, and their title becomes the commit on `master`. It s
 | `feat!: require PostgreSQL 15` | Major, or minor before version 1.0. Explain what to do in the pull request. |
 | `docs:`, `refactor:`, `test:`, `build:`, `ci:`, `chore:`, `perf:` | `perf` is a patch, the others have none |
 
-Write titles for the people who read the changelog. After each merge, release-please updates a pull request that contains the next version and its changelog. It also sets the version of the Helm chart and of the Terraform module, which is always that of Plotgres. Merging that pull request [releases the version](#what-happens-when-a-version-is-released). The checks of the release pull request wait until a maintainer approves them on GitHub, because a workflow created it.
+Write titles for the people who read the changelog. After each merge, release-please updates a pull request that contains the next version and its changelog. It also sets the version of the Helm chart and of the Terraform module, which is always that of Plotgres, and the numbers in the documents that `release-please-config.json` names. Merging that pull request [releases the version](#what-happens-when-a-version-is-released). The checks of the release pull request wait until a maintainer approves them on GitHub, because a workflow created it.
 
 ### What happens when a version is released
 

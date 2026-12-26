@@ -206,11 +206,14 @@ export function filterValue({ operator, operands, parameter, list, list_column: 
 export const filterName = (filter: Filter, definition: Pick<Definition, "joins">, category: TypeCategory, labelOf = (name: string) => name) =>
   `${fieldName(filter, definition)} ${conditionName(filter, category)} ${filterValue(filter, labelOf)}`.trim();
 
-/** The item of the panel that a part belongs to, such as filters[2] for filters[2].operands[0]. */
-export const itemOf = (part: string) => /^(joins|formulas|columns|filters|sorts)\[\d+\]/.exec(part)?.[0];
+/** The item of the panel that a part belongs to, such as filters[2] for filters[2].operands[0]. The row limit is one too. */
+export const itemOf = (part: string) => /^(joins|formulas|columns|filters|sorts)\[\d+\]|^row_limit$/.exec(part)?.[0];
 
 /** What a part of a definition is called within a sentence: "the filter on country". */
 export function partName(part: string, definition: Definition): string {
+  if (part === "row_limit") {
+    return "the row limit";
+  }
   const [, list, position] = /^(joins|formulas|columns|filters|sorts)\[(\d+)\]/.exec(part) ?? [];
   const index = Number(position);
   const [filter, column, join, sort] = [definition.filters[index], definition.columns[index], definition.joins[index], definition.sorts[index]];
