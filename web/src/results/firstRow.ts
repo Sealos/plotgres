@@ -5,8 +5,8 @@ import type { Period, ResultSet } from "./resultSet";
 import { isOldestFirst, latestRow, momentOf, timeColumn } from "./timeline";
 
 /**
- * What tells people which row a key figure shows. The type FirstRow in internal/timeline is the same: reports use it, and visitors,
- * who get no other row, are told it by the server. firstRowCases.json has examples that the tests of both check.
+ * What tells people which row a key figure shows. The type FirstRow in internal/timeline is the same: reports use it. firstRowCases.json has
+ * examples that the tests of both check. Visitors get less, see ResultSet.firstRow.
  */
 export interface FirstRow {
   /** How many rows the result has. */
@@ -25,9 +25,6 @@ export interface FirstRow {
 }
 
 export function firstRowOf(result: ResultSet): FirstRow {
-  if (result.firstRow !== undefined) {
-    return result.firstRow;
-  }
   const rows = result.rowCount;
   if (result.partial === true) {
     return { rows, more: true };

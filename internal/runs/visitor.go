@@ -178,8 +178,8 @@ func toVisitor(code string) *server.APIError {
 }
 
 // forVisitor writes the lines for a visitor. They have no identifiers, no times of the database,
-// only the errors above and only the columns and rows that a chart draws or a table shows. Of a key figure they learn in words
-// which row it is from, because the oldest month looks like the latest one otherwise. The result that it gets
+// only the errors above and only the columns and rows that a chart draws or a table shows. Of a key figure they learn whether
+// it is only one of several, see otherRows. The result that it gets
 // is always complete and in memory, so its delivery has a limit in total.
 type forVisitor struct {
 	ndjson
@@ -199,7 +199,6 @@ type forVisitor struct {
 	dates *timeline.Dates
 	at    int
 	all   int
-	names []string
 }
 
 func (o *forVisitor) begin(string) {
@@ -244,7 +243,7 @@ func (o *forVisitor) Columns(ctx context.Context, columns []query.Column) error 
 	}
 	if o.isFigure() {
 		if o.at = timeline.Column(o.visualization, columns); o.at >= 0 {
-			o.dates, o.names = timeline.Follow(o.askedAt(), columns[o.at]), namesOf(columns)
+			o.dates = timeline.Follow(o.askedAt(), columns[o.at])
 		}
 	}
 	if o.visualization.Type != questions.Table {
@@ -284,20 +283,23 @@ func (o *forVisitor) askedAt() timeline.Moment {
 	return timeline.At(at.In(zone))
 }
 
-// firstRow is which row a key figure is from, or nil if there is nothing to say. The date of a column that is hidden in the table
-// stays hidden.
-func (o *forVisitor) firstRow(summary query.Summary) *timeline.FirstRow {
+// otherRows says that a key figure is only one of several. How many there are and its date stay back: whoever shares a number has
+// not shared these.
+type otherRows struct {
+	// Place is timeline.PlaceOldest, or empty if it is only the first one.
+	Place string `json:"place,omitempty"`
+}
+
+// others returns nil if the number is what people expect: the only one, or the latest.
+func (o *forVisitor) others(summary query.Summary) *otherRows {
 	if !o.isFigure() || o.all == 0 {
 		return nil
 	}
 	first := timeline.First(o.dates, o.all, summary)
-	if first.IsOne() && !first.GoingOn {
+	if first.IsOne() || first.Place == timeline.PlaceLatest {
 		return nil
 	}
-	if o.dates != nil && !slices.ContainsFunc(o.described.visualization.Arrange(o.names), func(s questions.Shown) bool { return s.Position == o.at }) {
-		first.Date = ""
-	}
-	return &first
+	return &otherRows{first.Place}
 }
 
 func (o *forVisitor) Row(ctx context.Context, values [][]byte) error {
@@ -307,7 +309,7 @@ func (o *forVisitor) Row(ctx context.Context, values [][]byte) error {
 		}
 	}
 	if most := o.visualization.DrawnRows(); most > 0 && o.rows == int64(most) {
-		return nil
+		return nil // Of the others, only otherRows says something.
 	}
 	o.rows++
 	if o.drawn != nil {
@@ -395,12 +397,12 @@ func (o *forVisitor) end(summary query.Summary, failed *failure) {
 		Message string `json:"message"`
 	}
 	last := struct {
-		RowCount  int64              `json:"row_count"`
-		Truncated bool               `json:"truncated"`
-		HasGaps   bool               `json:"has_gaps,omitempty"`
-		Limited   bool               `json:"limited,omitempty"`
-		FirstRow  *timeline.FirstRow `json:"first_row,omitempty"`
-		Error     *problem           `json:"error,omitempty"`
+		RowCount  int64      `json:"row_count"`
+		Truncated bool       `json:"truncated"`
+		HasGaps   bool       `json:"has_gaps,omitempty"`
+		Limited   bool       `json:"limited,omitempty"`
+		FirstRow  *otherRows `json:"first_row,omitempty"`
+		Error     *problem   `json:"error,omitempty"`
 	}{o.rows, summary.Truncation != query.Complete && (o.rows == 0 || o.visualization.DrawnRows() == 0), summary.HasGaps, summary.Limited && o.visualization.DrawnRows() == 0, nil, nil}
 	if failed != nil {
 		known := toVisitor(failed.Code)
@@ -410,7 +412,7 @@ func (o *forVisitor) end(summary query.Summary, failed *failure) {
 		}
 		last.Error = &problem{known.Code, known.Message}
 	} else {
-		last.FirstRow = o.firstRow(summary)
+		last.FirstRow = o.others(summary)
 	}
 	_ = o.line(last)
 	o.batches.finish()

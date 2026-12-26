@@ -481,6 +481,13 @@ func TestReportsMarkWhatIsNotOver(t *testing.T) {
 		// What is hidden in the table is in no email.
 		kpi.Columns = []questions.Column{{Column: "month", Hidden: true}}
 	}
+	for _, hidden := range []string{"month", "n"} {
+		line := drawn(questions.Line, "month", "n")
+		line.Columns = []questions.Column{{Column: hidden, Hidden: true}}
+		if got := sectionNow(t, line, query.Summary{}, []query.Column{month, n}, months[:3]...); got.Trend != "" || got.TrendNote != "" {
+			t.Errorf("the trend has the hidden column %s: %q", hidden, got.TrendNote)
+		}
+	}
 }
 
 // The web app has the same cases.

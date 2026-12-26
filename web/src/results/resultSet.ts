@@ -1,5 +1,3 @@
-import type { FirstRow } from "./firstRow";
-
 /** PostgreSQL's text form of a value. Never converted, so no digit is lost. */
 export type Value = string | null;
 
@@ -20,6 +18,11 @@ export type Period = "hour" | "day" | "week" | "month" | "quarter" | "year";
 /** The heading of a column. The name stays what files, charts and alerts use. */
 export const headingOf = ({ name, title }: Pick<ResultColumn, "name" | "title">) => title ?? name;
 
+/** What the server says of a row whose others it keeps back. Without a place, it is only the first one. */
+export interface OnlyRow {
+  place?: "oldest";
+}
+
 /** An immutable view of a result, however it is stored. */
 export interface ResultSet {
   readonly columns: readonly ResultColumn[];
@@ -36,8 +39,8 @@ export interface ResultSet {
   readonly hasGaps?: boolean;
   /** There are as many rows as the question itself returns at most, so others can be left out. */
   readonly limited?: boolean;
-  /** What the server says of the only row that visitors get of a key figure. */
-  readonly firstRow?: FirstRow | undefined;
+  /** There if a visitor got the first of several rows of a key figure. They do not learn how many there are, nor its date. */
+  readonly firstRow?: OnlyRow | undefined;
   value(row: number, column: number): Value;
 }
 

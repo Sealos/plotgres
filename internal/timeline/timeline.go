@@ -255,20 +255,21 @@ const (
 	PlaceLatest = "latest"
 )
 
-// FirstRow is what tells people which row a key figure shows. firstRowOf in web/src/results/firstRow.ts is the same.
+// FirstRow is what tells people which row a key figure shows. firstRowOf in web/src/results/firstRow.ts is the same. Visitors learn only a part of
+// it, see internal/runs.
 type FirstRow struct {
 	// Rows is how many rows the result has, and More whether it was cut after them.
-	Rows int  `json:"rows"`
-	More bool `json:"more,omitempty"`
+	Rows int
+	More bool
 	// Date is that of the row as PostgreSQL wrote it, and Period what the dates were cut to. Both can be empty.
-	Date   string `json:"date,omitempty"`
-	Period string `json:"period,omitempty"`
+	Date   string
+	Period string
 	// Place is PlaceOldest, PlaceLatest or empty.
-	Place string `json:"place,omitempty"`
+	Place string
 	// Each is whether the rows are in order and every one has a date of its own, so that they can be counted as months.
-	Each bool `json:"each,omitempty"`
+	Each bool
 	// GoingOn is whether the period of the row is not over yet.
-	GoingOn bool `json:"going_on,omitempty"`
+	GoingOn bool
 }
 
 // IsOne reports whether there is a single row, so that nobody has to be told which one it is.

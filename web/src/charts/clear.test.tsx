@@ -113,6 +113,16 @@ describe("a period that is not over yet", () => {
     expect(screen.getByText("Dec 2026 is not over yet, so its values can still change.").closest("figcaption")).not.toBeNull();
   });
 
+  it("tells visitors only that there are other values", () => {
+    const row = (firstRow: ResultSet["firstRow"]) => {
+      const ready = prepareChart(resultOf([count], [["851"]], { firstRow }), { ...line, type: "kpi" });
+      return ready.state === "ready" && ready.chart.type === "kpi" ? [ready.chart.row, ready.notes] : undefined;
+    };
+    expect(row({ place: "oldest" })).toEqual([{ text: "The oldest of several values", isOldest: true }, []]);
+    expect(row({})).toEqual([{ text: "The first of several values", isOldest: false }, []]);
+    expect(row(undefined)).toEqual([undefined, []]);
+  });
+
   it("says that nothing marks months without rows, and tells how a chart is drawn only while it is made", () => {
     const notes = (type: ChartSpec["type"], ...dates: string[]) => prepared(resultOf([month, count], dates.map((date) => [date, "1"])), { ...line, type }).notes;
     expect(notes("line", "2026-01-01", "2026-02-01", "2026-05-01")).toEqual(["2 months have no rows, and the line goes straight across them."]);

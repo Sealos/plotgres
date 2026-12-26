@@ -542,7 +542,7 @@ The table button above a chart shows the rows behind it, with the [settings of t
 
 ### One number from several rows
 
-A KPI card and a gauge show the first row of the result. If there are more rows, they say with the number which one it is: “Jul 2024, the oldest of 24 months”. It is the same on a dashboard, on a page that you share, on paper and in a report.
+A KPI card and a gauge show the first row of the result. If there are more rows, they say with the number which one it is: “Jul 2024, the oldest of 24 months”. It is the same on a dashboard, on paper and in a report. Visitors of a page that you [share](sharing.md) read only “The oldest of several values”.
 
 The oldest month is rarely the one that people expect, so it is marked. While you edit the question, you can choose above the result:
 

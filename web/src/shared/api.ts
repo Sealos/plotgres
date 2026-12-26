@@ -4,8 +4,7 @@ import { readLines } from "../api/ndjson";
 import type { ClickValue, Place, Visualization } from "../api/types";
 import type { ChartEvent } from "../charts/events";
 import { readTiles, type Tiles } from "../charts/mapBackground";
-import type { FirstRow } from "../results/firstRow";
-import { ResultBuilder, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
+import { type OnlyRow, ResultBuilder, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
 import type { Choices, FoundChoices } from "../sql/choices";
 import type { ParameterType } from "../sql/parameters";
 import type { SentValue } from "../sql/several";
@@ -67,7 +66,7 @@ type Line =
   | { stored_at: string }
   | { state: "waiting" | "running" }
   | { columns: readonly ResultColumn[] }
-  | { row_count: number; truncated: boolean; has_gaps?: boolean; limited?: boolean; first_row?: FirstRow; error?: { code: string; message: string } };
+  | { row_count: number; truncated: boolean; has_gaps?: boolean; limited?: boolean; first_row?: OnlyRow; error?: { code: string; message: string } };
 
 /** What an answer is that asks to come again. */
 const busy = "busy";

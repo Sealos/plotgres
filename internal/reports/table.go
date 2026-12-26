@@ -349,6 +349,11 @@ func (t *table) goalOfFigure(row []*string) string {
 	return strings.TrimSuffix(t.goals(), ".")
 }
 
+// isHidden reports whether somebody hid a column in the table.
+func (t *table) isHidden(column int) bool {
+	return !slices.ContainsFunc(t.shown, func(c questions.Shown) bool { return c.Position == column })
+}
+
 func (t *table) isDrawn(column int) bool {
 	return t.isSeries(column) || column == t.indexOf(t.question.Visualization.CompareColumn)
 }
@@ -395,8 +400,8 @@ func (t *table) content(summary query.Summary) delivery.Section {
 			return s // The numbers of the only row.
 		}
 		first := timeline.First(t.dates, t.count, summary)
-		if t.dates != nil && !slices.ContainsFunc(t.shown, func(c questions.Shown) bool { return c.Position == t.timeline }) {
-			first.Date = "" // It is hidden in the table, so an email does not have it either.
+		if t.dates != nil && t.isHidden(t.timeline) {
+			first.Date = "" // No message has it, whatever its channel.
 		}
 		s.Figures[0].Row = rowInWords(first)
 		if first.GoingOn {
@@ -635,9 +640,9 @@ func (t *table) inOrder() []point {
 }
 
 // trend draws the line of a chart with one series. Each mark is the average of as many rows as
-// needed.
+// needed. Like a picture, it is not there if it has a column that is hidden in the table: its note names dates and values.
 func (t *table) trend(summary query.Summary) (line, note string) {
-	if series, _ := t.trendOf(); series < 0 || len(t.points) < 3 || summary.Truncation != query.Complete || t.count > maxPoints {
+	if series, at := t.trendOf(); series < 0 || t.isHidden(series) || t.isHidden(at) || len(t.points) < 3 || summary.Truncation != query.Complete || t.count > maxPoints {
 		return "", ""
 	}
 	points := t.inOrder()

@@ -274,17 +274,35 @@ test.describe("as an editor", () => {
     await context.close();
   });
 
-  test("a key figure says which row it is from, although visitors get no other one", async ({ library, browser }) => {
+  test("a key figure says that there are others, and not how many or from when it is", async ({ page, library, browser }) => {
     const connection = await library.connection({ default_access: "sql" });
-    const question = await library.question(connection, "select date_trunc('month', ordered_at)::date as month, count(*) as orders from orders group by 1 order by 1", {
-      name: unique("Orders"), visualization: { type: "kpi", series: [{ column: "orders", label: "" }] },
-    });
-    const dashboard = await library.dashboard([{ question, title: "Orders", width: 3, height: 2 }], { name: unique("Key figure") });
+    const monthly = (order: string) => `select date_trunc('month', ordered_at)::date as month, count(*) as orders from orders group by 1 order by 1 ${order}`;
+    const kpi = { visualization: { type: "kpi", series: [{ column: "orders", label: "" }] } };
+    const dashboard = await library.dashboard([
+      { question: await library.question(connection, monthly("asc"), { name: unique("Oldest"), ...kpi }), title: "Oldest first", width: 3, height: 2 },
+      { question: await library.question(connection, monthly("desc"), { name: unique("Newest"), ...kpi }), title: "Newest first", x: 3, width: 3, height: 2 },
+    ], { name: unique("Key figures") });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await expect(card(page, "Oldest first").getByText("Jul 2024, the oldest of 24 months")).toBeVisible();
+
     await library.send("PUT", "/api/sharing", { enabled: true });
     const { token } = await library.send<{ token: string }>("POST", `/api/dashboards/${dashboard.id}/share-links`, {});
     await using somebody = await elsewhere(browser);
     await somebody.page.goto(`/shared#${token}`);
-    await expect(somebody.page.getByRole("region", { name: "Orders" }).getByText("Jul 2024, the oldest of 24 months")).toBeInViewport({ ratio: 1 });
+    await expect(card(somebody.page, "Oldest first").getByText("The oldest of several values")).toBeInViewport({ ratio: 1 });
+    await expect(card(somebody.page, "Newest first").getByRole("paragraph").filter({ hasText: /^[\d,]+$/ })).toBeVisible();
+    await expect(card(somebody.page, "Newest first").getByText(/several|latest/)).toHaveCount(0);
+    await expect(somebody.page.getByText(/2024|2026|24 months/)).toHaveCount(0);
+    // Not only is nothing more on the page: nothing more is sent.
+    const headers = { "Plotgres-Link": token };
+    const shown = await (await somebody.page.request.get("/api/public/dashboard", { headers })).json() as { version: number; cards: { key: string; title: string }[] };
+    const last = await Promise.all(["Oldest first", "Newest first"].map(async (title) => {
+      const key = shown.cards.find((each) => each.title === title)?.key ?? "";
+      const answer = await (await somebody.page.request.post(`/api/public/cards/${key}/run`, { headers, data: { version: shown.version, filters: {} } })).text();
+      return JSON.parse(answer.trim().split("\n").at(-1) ?? "") as unknown;
+    }));
+    expect(last).toEqual([{ row_count: 1, truncated: false, first_row: { place: "oldest" } }, { row_count: 1, truncated: false }]);
+    await screenshot(somebody.page, "shared-key-figures");
   });
 
   test("a click filters the page of a visitor, and does nothing else there", async ({ browser, library }) => {

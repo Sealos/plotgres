@@ -15,6 +15,10 @@ export const notOver = (period: string) => `${period.replace(/^t/, "T")} is not 
 
 /** What has to be said of a number that is from the first row. */
 export function figureOf(result: ResultSet): { row: FigureRow | undefined; notes: readonly string[] } {
+  if (result.firstRow !== undefined) {
+    const isOldest = result.firstRow.place === "oldest";
+    return { row: { text: `The ${isOldest ? "oldest" : "first"} of several values`, isOldest }, notes: [] };
+  }
   const first = firstRowOf(result);
   const text = textOfFirstRow(first);
   return {

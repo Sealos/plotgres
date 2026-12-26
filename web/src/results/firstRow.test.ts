@@ -29,10 +29,8 @@ it.each(cases)("says from which row a figure is: $name", ({ type = "date", perio
   expect(first.going_on === true).toBe(isGoingOn);
 });
 
-it("says nothing of dates while rows arrive, and believes the server where a visitor gets only one row", () => {
+it("says nothing of dates while rows arrive, and does without a date", () => {
   const result = resultFromColumns([{ name: "n", type: "bigint" }], [["579"]]);
   expect(textOfFirstRow(firstRowOf({ ...result, partial: true }))).toBe("The first of more than 1 row");
-  const firstRow = { rows: 24, date: "2024-07-01", period: "month", place: "oldest", each: true } as const;
-  expect(textOfFirstRow(firstRowOf({ ...result, firstRow }))).toBe("Jul 2024, the oldest of 24 months");
   expect(textOfFirstRow({ rows: 24, place: "oldest", each: true })).toBe("The oldest of 24 dates");
 });
