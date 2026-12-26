@@ -590,12 +590,16 @@ jobs:
           minor=${GITHUB_REF_NAME%.*}
           newest_minor=$({ grep -F "$minor." <<<"$versions" || true; } | tail -n 1)
           # The benchmark commits its results to master, which starts no CI and changes no image.
-          tip=$(git -C "$history" rev-list --max-count=1 refs/heads/master -- . ':(exclude)benchmark')
+          newest=false
+          if [[ $GITHUB_REF == refs/heads/master ]] &&
+            git -C "$history" diff --quiet "$GITHUB_SHA" refs/heads/master -- . ':(exclude)benchmark'; then
+            newest=true
+          fi
           is() { [[ $1 == "$2" ]] && echo true || echo false; }
           {
             echo "latest=$(is "$GITHUB_REF" "refs/tags/$(tail -n 1 <<<"$versions")")"
             echo "minor=$(is "$GITHUB_REF" "refs/tags/$newest_minor")"
-            echo "edge=$(is "$GITHUB_REF $GITHUB_SHA" "refs/heads/master $tip")"
+            echo "edge=$newest"
           } | tee -a "$GITHUB_OUTPUT"
       - id: metadata
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
