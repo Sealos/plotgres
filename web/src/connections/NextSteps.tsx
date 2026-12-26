@@ -21,8 +21,8 @@ const whoCanUseIt: Record<AccessLevel, string> = {
 
 /** Leads on from a connection that was just made, until somebody closes it or goes to another page. */
 export function NextSteps({ connections }: { connections: readonly ConnectionSummary[] }) {
-  const { state } = useLocation();
-  const made = madeIn(state);
+  const location = useLocation();
+  const made = madeIn(location.state);
   const connection = connections.find(({ id }) => id === made);
   return connection !== undefined && <Steps key={connection.id} connection={connection} />;
 }
