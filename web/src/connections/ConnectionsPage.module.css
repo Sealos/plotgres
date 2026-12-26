@@ -11,8 +11,3 @@
   }
 }
 
-@media (width >= 48rem) {
-  .ask {
-    flex-wrap: nowrap;
-  }
-}

@@ -14,8 +14,10 @@ export interface ListColumn<Item> {
   cell: (item: Item) => ReactNode;
   /** Only for screen readers, where the cells explain themselves. */
   headerHidden?: boolean;
-  /** Left out on phones, for details that also appear where the row leads. */
-  wideOnly?: boolean;
+  /** Left out on phones, for details that also appear where the row leads. "very" also leaves it out on tablets. */
+  wideOnly?: boolean | "very";
+  /** Has more than a few words, and so more room, in a list that goes from side to side. */
+  long?: boolean;
 }
 
 interface ListTableProps<Item> {
@@ -36,6 +38,8 @@ interface ListTableProps<Item> {
   /** Called when the pointer rests on a line, or the keyboard reaches it. */
   onMark?: (key: string) => void;
 }
+
+const roomClass = (wideOnly: ListColumn<unknown>["wideOnly"]) => cx(wideOnly === true && styles.wideOnly, wideOnly === "very" && styles.veryWideOnly);
 
 /** How long a pointer stays on a line that somebody looks at, in milliseconds. */
 const rest = 120;
@@ -92,9 +96,9 @@ export function ListTable<Item>({ label, items, groups, keyOf, columns, edge = f
         })}
       >
         <th scope="row">{first?.cell(item)}</th>
-        {others.map(({ header, cell, wideOnly }) => (
-          <td key={header} className={cx(wideOnly === true && styles.wideOnly)}>
-            {cell(item)}
+        {others.map(({ header, cell, wideOnly, long }) => (
+          <td key={header} className={roomClass(wideOnly)}>
+            {edge ? <div className={cx(styles.detail, long === true && styles.long)}>{cell(item)}</div> : cell(item)}
           </td>
         ))}
       </tr>
@@ -124,7 +128,7 @@ export function ListTable<Item>({ label, items, groups, keyOf, columns, edge = f
       <thead>
         <tr>
           {columns.map(({ header, headerHidden, wideOnly }) => (
-            <th key={header} scope="col" className={cx(wideOnly === true && styles.wideOnly)}>
+            <th key={header} scope="col" className={roomClass(wideOnly)}>
               {headerHidden === true ? <span className="visually-hidden">{header}</span> : header}
             </th>
           ))}

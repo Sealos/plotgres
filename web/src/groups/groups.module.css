@@ -22,18 +22,6 @@
   overflow-wrap: anywhere;
 }
 
-/* The table of the groups goes from side to side, and there it keeps its cells in one line. */
-.gives {
-  display: block;
-  white-space: normal;
-}
-
-@media (width >= 48rem) {
-  .gives {
-    width: min(28rem, 40vw);
-  }
-}
-
 .levels {
   display: grid;
   gap: var(--space-3);

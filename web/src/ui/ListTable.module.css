@@ -36,6 +36,18 @@
   white-space: nowrap;
 }
 
+/* A long name of a server or a connection takes more lines, and not the room of the name. */
+.detail {
+  width: max-content;
+  max-width: clamp(7.5rem, 12vw, 16rem);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.long {
+  max-width: clamp(10rem, 19vw, 28rem);
+}
+
 /* As wide as all columns, or it would take the room of the name. */
 .list .room td {
   width: auto;
@@ -125,7 +137,7 @@
   box-shadow: inset 3px 0 0 var(--color-selected-mark);
 }
 
-.list td:last-child > :has(> [aria-haspopup="menu"]) {
+.list td:last-child :has(> [aria-haspopup="menu"]) {
   opacity: var(--tools);
   transition: opacity var(--quick);
 }
@@ -139,6 +151,20 @@
 @media (pointer: coarse) {
   .list tbody :is(th, td) {
     height: 2.75rem;
+  }
+}
+
+@media (width >= 48rem) {
+  /* It can break anywhere, so nothing else keeps it from being one letter wide. */
+  .edge th:first-child {
+    min-width: 8rem;
+  }
+}
+
+/* The same limit as that of useVeryWide. */
+@media (width < 70rem) {
+  .veryWideOnly {
+    display: none;
   }
 }
 

@@ -59,9 +59,9 @@ export function QuestionsPage() {
       ),
     },
     // The preview has these too.
-    ...(hasPreview ? [] : [{ header: "Shown as", cell: ({ visualization_type }: QuestionSummary) => visualizationNames[visualization_type], wideOnly: true }]),
+    ...(hasPreview ? [] : [{ header: "Shown as", cell: ({ visualization_type }: QuestionSummary) => visualizationNames[visualization_type], wideOnly: "very" as const }]),
     // What is the same for all of them tells nothing.
-    ...((offered?.connections.length ?? 0) > 1 ? [{ header: "Connection", cell: ({ connection }: QuestionSummary) => connection.name, wideOnly: true }] : []),
+    ...((offered?.connections.length ?? 0) > 1 ? [{ header: "Connection", cell: ({ connection }: QuestionSummary) => connection.name, wideOnly: "very" as const }] : []),
     ...(!hasPreview && (offered?.authors.length ?? 0) > 1 ? [{ header: "Author", cell: ({ created_by }: QuestionSummary) => created_by.name, wideOnly: true }] : []),
     ...((offered?.tags.length ?? 0) > 0 ? [{ header: "Tags", cell: ({ tags }: QuestionSummary) => <Tags tags={tags} />, wideOnly: true }] : []),
     { header: "Last change", cell: ({ updated_at }) => <TimeAgo time={updated_at} />, wideOnly: true },

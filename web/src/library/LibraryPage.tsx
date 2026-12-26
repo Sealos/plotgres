@@ -140,8 +140,8 @@ function FolderPage({ view }: { view: LibraryView | undefined }) {
         </span>
       ),
     },
-    { header: "Tags", cell: (row) => "item" in row && <Tags tags={row.item.tags} />, wideOnly: true },
-    { header: "Kind", cell: (row) => ("folder" in row ? "Folder" : isQuestion(row.item) ? `Question on ${row.item.connection.name}` : "Dashboard"), wideOnly: true },
+    { header: "Tags", cell: (row) => "item" in row && <Tags tags={row.item.tags} />, wideOnly: "very" },
+    { header: "Kind", cell: (row) => ("folder" in row ? "Folder" : isQuestion(row.item) ? `Question on ${row.item.connection.name}` : "Dashboard"), wideOnly: "very" },
     { header: "Last change", cell: (row) => "item" in row && <TimeAgo time={row.item.updated_at} />, wideOnly: true },
   ];
   columns.push({
