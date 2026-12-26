@@ -523,7 +523,7 @@ Open **Chart** above the result. Plotgres suggests one from the result: lines ov
 | Line, area, bar | Values along an axis. Areas and bars can be stacked. Areas with values above and below zero are drawn as lines instead. [Bars and lines](#bars-and-lines-together-and-a-second-axis) can be in one chart |
 | Pie | Parts of a whole. The seven largest and the sum of the others, if there are more than eight |
 | Scatter | A dot for each row, over numbers or dates |
-| KPI card | One number, from the first row. **Compare with** shows the change since another column |
+| KPI card | One number, from the [first row](#one-number-from-several-rows). **Compare with** shows the change since another column |
 | Map | [Places](#maps) as points, lines or areas |
 | Map of regions | [Countries](#maps-of-regions) coloured by a number |
 | Funnel | [How many are left](#funnels) after each step |
@@ -541,6 +541,19 @@ The table button above a chart shows the rows behind it, with the [settings of t
 - **Long names** are cut. Point at one, touch it or go to it with the Tab key to read all of it. Below an axis, the table has the whole names.
 - **A single line over time** has its latest value above it, which is that of the latest date up to now, as [for alerts](#the-row-that-counts). Pointing at a line or at bars over time also shows the change since the point before.
 - **If a new result lacks the columns of the chart**, it opens as a table. The settings of the chart stay and say what is missing. **Suggest a new chart** begins again with the columns that are there.
+
+- **Months without rows** leave no gap: a line goes straight across them, and bars move together. The chart then says how many there are, unless a limit can have left them out. **Show every month, also without rows** in the query builder adds them.
+
+### One number from several rows
+
+A KPI card and a gauge show the first row of the result. If there are more rows, they say with the number which one it is: “Jul 2024, the oldest of 24 months”. It is the same on a dashboard, on paper and in a report. Visitors of a page that you [share](sharing.md) read only “The oldest of several values”.
+
+The oldest month is rarely the one that people expect, so it is marked. While you edit the question, you can choose above the result:
+
+- **Show the latest** sorts the question with the newest first. In SQL, sort it with `ORDER BY month DESC`.
+- **Show as a line** draws every row. Without dates, it is **Show as bars**.
+
+Plotgres does neither by itself, because that would change a number that others already use. An [alert](#the-row-that-counts) can compare the latest row, whichever comes first.
 
 ### Save a chart as a picture
 
@@ -623,7 +636,7 @@ SELECT step, people FROM (
 
 ### Gauges
 
-A gauge shows one number, from the first row, between a **lowest** and a **highest** value.
+A gauge shows one number, from the [first row](#one-number-from-several-rows), between a **lowest** and a **highest** value.
 
 - **Ranges** divide it, for example into *Too low*, *Fair* and *Good*. Each has a start, a name and a colour, and ends where the next one starts. A number at a start belongs to the range that begins there. The name of the range that has the number is written below it, so nobody has to see the colours.
 - **A goal** is a line across the gauge. It is fixed, or comes from a column of the result.
@@ -808,7 +821,7 @@ For a question made without SQL, a click opens a menu. Nothing changes until you
 
 A number went down. Which part of it did? Press the period in a chart over time, and choose **What changed?**. It compares June with May, and lists which countries, channels or other groups the difference comes from.
 
-- **Plotgres tries up to four columns** that probably have few values, one after another. The one that says the most is first. Choose others below **Another column**, and another period below **Compare with**.
+- **Plotgres tries up to four columns** that probably have few values, one after another. The one that says the most is first. Choose any other column below **Compare by**, and another period below **Compare with**. If no column probably has few values, both numbers are there, and you choose the column.
 - **The parts add up to the whole change.** The eight largest have a line of their own, and the others share one. The last line has all of them together.
 - **Press a number** to see its rows. **Show all periods by country** opens the question over time, split by that column.
 - **It shows where the change is, and not why it happened.** That Italy has fewer orders does not say what happened in Italy.
@@ -945,13 +958,14 @@ A report sends a dashboard to people regularly, by email, to Slack or Microsoft 
 
 | Card | In the email |
 |---|---|
-| A key figure, or a single row with up to 6 numbers | The numbers, large, with the change if the figure compares two |
+| A key figure, or a single row with up to 6 numbers | The numbers, large, with the change if the figure compares two, and [which row](#one-number-from-several-rows) a key figure is from |
 | A gauge | The number, large, and a picture of the gauge |
 | A line, area, bar or pie chart, a funnel, a box plot or a map of regions | A picture of the chart, and a table. A pie begins with its largest slice |
 | Everything else | A table |
 | A text | The text |
 
 - A table has the first 20 rows and 8 columns, and says how many more there are. Of a time series with the oldest first it has the **last** 20 rows instead, in the same order: “The last 20 of 24 rows”. A time series is a chart over dates, a question of the builder for each month or another period, or a date with nothing but numbers, money and durations beside it. Rows with a date after now are not the latest: “The last 20 of 24 rows up to now. 6 rows after these are not shown.” A result with more rows than the connection or the question allows is shown from its beginning. A period that is not over yet is marked: “Dec 2026, not over yet”. If the dashboard has more than 6 cards, each table has fewer rows, but at least 5. Sort the question so that the important rows come first.
+- **A column that is hidden in the table is in no report**, except in the address of a [link](#links-in-cells) that uses it. An alert that includes its value still sends it, and so does a report that was already waiting to be sent when you hid the column. If the number of a key figure or of a gauge is from one, a sentence stands in its place. If only the number that it is compared with is, the comparison is left out. The dashboard still shows both.
 - **Pictures** show the whole chart, also if the table has only some of its rows. A box plot has the first 40 boxes, and its table has the number of outliers, but not their list. A map of regions has the numbers of the 10 largest countries below it, and what it could not find is named there. They are in the message, so nothing is loaded when somebody opens it. Whoever cannot see them, or whose mail program blocks them, has a description and the table. There is no picture if
   - the chart uses a column that is hidden in its table. So if you do not want a column in emails, hide it: that a table has room for only 8 columns does not keep the others out of a picture
   - a funnel has more than 25 steps, or no country of a map of regions is known

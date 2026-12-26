@@ -1,18 +1,18 @@
-import { writePeriod } from "../results/readable";
 import { headingOf, isNumeric, isTemporal, type Period, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
-import { isOldestFirst, latestRow, momentOf, timeColumn } from "../results/timeline";
+import { latestRow, momentOf } from "../results/timeline";
 import { axisTitles, describeGoals, type Goal, goalLabel, type GoalSpec, isWholeGoal, placeSeries, type RightAxisSpec, textualGoal } from "./axes";
 import { assignColors, type ColorSlot, colorSlots, colorsInOrder } from "./colors";
 import { averageDigits, combineOf, type Combine, combineValues, compareNumbers, decimalsOf } from "./decimal";
 import { areDatesTooShort, areDays, browserLanguage, categoryLabels, createFormat, type Format, type FormatSpec, nullLabel, parseTime } from "./format";
 import { type AxisDates, axisDates } from "./events";
+import { type FigureRow, figureOf, notOver, writeStart } from "./figureRow";
 import { type FunnelChart, prepareFunnel } from "./funnelModel";
 import { type GaugeChart, prepareGauge, type RangeSpec } from "./gaugeModel";
 import { type ChartType, kindOf, mostGoals } from "./kinds";
 import { type MapChart, prepareMap } from "./mapModel";
 import type { Countries } from "./countries";
 import type { ChartPart } from "./part";
-import { periodOf, periodToSummarize } from "./periods";
+import { missingPeriods, periodOf, periodToSummarize } from "./periods";
 import { type BoxPlot, prepareBoxes } from "./boxModel";
 import { fitsCohorts, hasCohorts, prepareCohorts, whyNotCohorts } from "./cohorts";
 import { type Cells, crossTable, type Heading, inOrder, nameOf, sharedCells } from "./table";
@@ -167,6 +167,8 @@ export interface KpiCard {
   type: "kpi";
   label: string;
   value: Value;
+  /** Undefined if there is only one row. */
+  row?: FigureRow | undefined;
   compare: { label: string; before: Value } | undefined;
   format: Format;
   part: ChartPart;
@@ -217,8 +219,11 @@ export type PreparedChart =
   /** Until the countries are here, which are loaded only for a map that shows them. */
   | { state: "loading" }
   | { state: "incompatible"; reason: string; unplaced?: readonly string[] }
-  /** `unplaced` are the names that fit no country, besides those in the notes. */
-  | { state: "ready"; unplaced?: readonly string[]; chart: Drawing | KpiCard | PivotTable | MapChart | FunnelChart | GaugeChart | BoxPlot; notes: readonly string[]; advice?: Advice };
+  /**
+   * `unplaced` are the names that fit no country, besides those in the notes. Notes change how a number is read. Hints only
+   * describe the drawing, so they are for whoever makes the chart.
+   */
+  | { state: "ready"; unplaced?: readonly string[]; chart: Drawing | KpiCard | PivotTable | MapChart | FunnelChart | GaugeChart | BoxPlot; notes: readonly string[]; hints?: readonly string[]; advice?: Advice };
 
 /** What is wrong with the choice of columns, and what probably makes it right. */
 export interface Advice {
@@ -494,25 +499,7 @@ const datesOf = (headings: readonly Heading[], column: LocatedColumn, format: Fo
   shortDateNotes(headings.map(({ value }) => value), column.type, format.forPeriod(column.period));
 
 function prepareKpi(result: ResultSet, { series: [{ column, label }], compare, format }: Located): PreparedChart {
-  const rows = plural(result.rowCount, "row", "rows");
-  const from = result.truncated ? `From the first of more than ${rows}` : result.rowCount > 1 ? `From the first of ${rows}` : undefined;
-  let isOldest = false;
-  const notes: string[] = [];
-  // It has no axis, but its row can have a date.
-  const dates = timeColumn(result.columns);
-  const dated = dates === undefined ? undefined : result.columns[dates];
-  if (dates !== undefined && dated !== undefined && result.partial !== true) {
-    const moment = momentOf(result);
-    isOldest = isOldestFirst(result, dates, moment);
-    const first = result.value(0, dates);
-    const period = periodOf(dated, Array.from({ length: result.rowCount }, (_, row) => result.value(row, dates)));
-    if (first !== null && period !== undefined && moment.isGoingOn(first, period)) {
-      notes.push(notOver(writeStart(first, period)));
-    }
-  }
-  if (from !== undefined) {
-    notes.unshift(`${from}${isOldest ? ", which is the oldest" : ""}.`);
-  }
+  const { row, notes } = figureOf(result);
   return {
     state: "ready",
     notes,
@@ -520,6 +507,7 @@ function prepareKpi(result: ResultSet, { series: [{ column, label }], compare, f
       type: "kpi",
       label,
       value: result.value(0, column),
+      row,
       compare: compare && { label: compare.name, before: result.value(0, compare.column) },
       format,
       part: { result, rows: [0], places: [], column, label },
@@ -575,7 +563,7 @@ function preparePivot(result: ResultSet, located: Located): PreparedChart {
     return incompatible(combining.reason);
   }
   const { valueFrom, notes } = combining;
-  notes.push(...new Set([...datesOf(table.rows, x, format), ...(group ? datesOf(table.columns, group, format) : [])]));
+  const hints = [...new Set([...datesOf(table.rows, x, format), ...(group ? datesOf(table.columns, group, format) : [])])];
   const how = combineOf(spec);
   let totals: PivotTable["totals"];
   if (spec.totals !== false && how !== "none") {
@@ -605,6 +593,7 @@ function preparePivot(result: ResultSet, located: Located): PreparedChart {
   return {
     state: "ready",
     notes,
+    ...(hints.length === 0 ? {} : { hints }),
     chart: {
       type: "pivot",
       rowLabel: x.name,
@@ -676,6 +665,8 @@ interface Points {
   /** Values of small groups that are missing in the sum of the others. */
   leftOut?: readonly Value[];
   notes: readonly string[];
+  /** See PreparedChart. */
+  hints?: readonly string[];
 }
 
 /** One series for each column. */
@@ -712,7 +703,7 @@ function pointsOfGroups(result: ResultSet, located: Located, group: LocatedColum
   const [{ column, label: valueLabel }] = series;
   const notes = spec.series.length > 1 ? [`A chart with groups shows one column. This one is "${valueLabel}".`] : [];
   const table = crossTable(result, x.column, group.column, format);
-  notes.push(...datesOf(table.columns, group, format));
+  const hints = datesOf(table.columns, group, format);
 
   if (type === "scatter") {
     // Each row stays a dot of its own.
@@ -732,6 +723,7 @@ function pointsOfGroups(result: ResultSet, located: Located, group: LocatedColum
     return {
       ...pointsOfColumns(result, located),
       notes,
+      hints,
       series: [
         ...shown.map((heading) => ({
           key: heading.key,
@@ -794,6 +786,7 @@ function pointsOfGroups(result: ResultSet, located: Located, group: LocatedColum
     rows: table.rows.map(({ row }) => row),
     sizes: table.rows.map((row) => [...(table.cells.get(row)?.values() ?? [])].reduce((sum, { length }) => sum + length, 0)),
     notes,
+    hints,
     leftOut,
     series: [
       ...shown.map((heading) => ({
@@ -1020,6 +1013,7 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
   }
 
   const notes: string[] = [];
+  const hints: string[] = [];
   // Where a series changes to the other side of zero, its area would cover all of the others.
   const hasBoth = chosen === "area" && isStacked(spec, chosen) &&
     // Each axis has a stack of its own, and one series alone on the right covers no other.
@@ -1029,7 +1023,7 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
     });
   const type = hasBoth ? "line" : chosen;
   if (hasBoth) {
-    notes.push("Areas above and below zero cannot be stacked, so they are drawn as lines.");
+    hints.push("Areas above and below zero cannot be stacked, so they are drawn as lines.");
   }
   const texts = points.rows.map((row) => result.value(row, xColumn));
   let x: (number | string)[];
@@ -1040,7 +1034,7 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
   let order = texts.map((_, point) => point);
   if (xAxis === "category") {
     x = [...namesOf()];
-    notes.push(...shortDateNotes(texts, xType, format));
+    hints.push(...shortDateNotes(texts, xType, format));
   } else {
     const placed = texts.flatMap((text, point) => {
       if (xAxis === "time") {
@@ -1061,6 +1055,7 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
   }
   const rows = order.map((point) => points.rows[point] ?? 0);
   notes.push(...points.notes);
+  hints.push(...points.hints ?? []);
 
   const automatic = points.series.filter(({ color }) => color !== "other");
   // Columns are few and have their own order. Groups come from the data, so their names decide.
@@ -1109,8 +1104,8 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
   if (tooLarge > 0) {
     notes.push(`${plural(tooLarge, "value is", "values are")} too large to be drawn, and left out. The table has them all.`);
   }
-  if (absent > 0 && !stacked && (type === "line" || type === "area")) {
-    notes.push(`${plural(absent, "gap has", "gaps have")} no row in the result.`);
+  if (absent > 0 && (type === "line" || type === "area")) {
+    hints.push(`${plural(absent, "point has", "points have")} no row in the result${stacked ? (absent === 1 ? ", and counts as zero in the stack." : ", and count as zero in the stack.") : `, so the ${type} is interrupted there.`}`);
   }
   if (inexact > 0) {
     notes.push(`${plural(inexact, "value is", "values are")} too large to be drawn exactly. The tooltip and the table are exact.`);
@@ -1125,6 +1120,13 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
   }
   const column = result.columns[xColumn];
   const period = column && periodOf(column, texts);
+  // Rows that a limit left out are not missing in the data.
+  const isAll = !result.truncated && result.limited !== true && result.partial !== true;
+  const missing = period === undefined || type === "scatter" || !isAll || result.hasGaps === true ? ""
+    : missingPeriods(order.map((point) => texts[point] ?? null), period, type, series.map(({ numbers }) => numbers));
+  if (missing !== "") {
+    notes.push(missing);
+  }
   const isWhole = !result.truncated && result.partial !== true && isTemporal(xType);
   const moment = momentOf(result);
   const goingOn = period === undefined || !isWhole ? -1 : order.findIndex((point) => moment.isGoingOn(texts[point] ?? null, period));
@@ -1172,11 +1174,9 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
     limits: limitsOf(spec, type, goals.goals),
     format,
   };
-  return { state: "ready", notes, ...(advice === undefined ? {} : { advice }), chart };
+  return { state: "ready", notes, ...(hints.length === 0 ? {} : { hints }), ...(advice === undefined ? {} : { advice }), chart };
 }
 
-const writeStart = (text: string, period: Period | undefined) => `${period === "week" ? "the week of " : ""}${writePeriod(text, period)}`;
-const notOver = (period: string) => `${period.replace(/^t/, "T")} is not over yet, so its values can still change.`;
 const tooMany = (points: number, what: string, period: Period | undefined) =>
   `${plural(points, "point is", "points are")} too many to be told apart${what}. Summarize them in the question${period === undefined ? "" : `, for example for each ${period}`}.`;
 
@@ -1257,7 +1257,7 @@ function preparePie(result: ResultSet, { spec, series, x, format, known }: Locat
   const texts = Array.from({ length: result.rowCount }, (_, row) => result.value(row, x.column));
   const dated = format.forPeriod(x.period);
   const names = categoryLabels(texts, x.type, dated);
-  notes.push(...shortDateNotes(texts, x.type, dated));
+  const hints = shortDateNotes(texts, x.type, dated);
   const keyOf = countedKeys();
   const parts = names.flatMap((label, row) => {
     const text = result.value(row, valueColumn);
@@ -1294,7 +1294,7 @@ function preparePie(result: ResultSet, { spec, series, x, format, known }: Locat
       part: partOf(rest.map(({ row }) => row), others(rest.length)),
     });
   }
-  return { state: "ready", notes, chart: { type: "pie", slices, labels: spec.labels === true, format } };
+  return { state: "ready", notes, ...(hints.length === 0 ? {} : { hints }), chart: { type: "pie", slices, labels: spec.labels === true, format } };
 }
 
 /** The part of a total, in percent. Of nothing, every part is 0%. */

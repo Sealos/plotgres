@@ -85,7 +85,7 @@ export function ChartPane({ result, label, chart, onChange, columns }: ChartPane
               <Button onClick={() => { onChange(fitting); }}>Suggest a new chart</Button>
             </div>
           )}
-          <Chart result={result} spec={spec} label={label} columns={columns} onGroup={canGroup(spec.type) ? (group) => { onChange(withoutHidden({ ...spec, group, combine: "sum" })); } : undefined} />
+          <Chart isEdited result={result} spec={spec} label={label} columns={columns} onGroup={canGroup(spec.type) ? (group) => { onChange(withoutHidden({ ...spec, group, combine: "sum" })); } : undefined} />
         </div>
       </div>
     </div>

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { draw, largestError, rowsOf } from "../test/draw";
-import type { ChartSpec } from "./model";
+import { type ChartSpec, prepareChart } from "./model";
 
 const units: Record<string, number> = { "": 1, K: 1e3, M: 1e6, B: 1e9, T: 1e12, 万: 1e4, 億: 1e8, 亿: 1e8, L: 1e5, Cr: 1e7, "%": 0.01 };
 const read = (text: string) => {
@@ -165,8 +165,10 @@ it("draws lines instead of a stack of areas above and below zero", () => {
   const mixed = rowsOf({ x: "date", a: "integer", b: "integer" }, ["2026-01-01", "5", "0"], ["2026-01-02", "0", "-5"], ["2026-01-03", "5", "-5"]);
   const spec: ChartSpec = { type: "area", stacked: true, x: "x", series: [{ column: "a" }, { column: "b" }] };
   const note = "Areas above and below zero cannot be stacked, so they are drawn as lines.";
-  const { chart, notes, areas } = draw(mixed, spec);
-  expect([chart.type, chart.stacked, notes, areas]).toEqual(["line", false, [note], 0]);
+  const { chart, areas } = draw(mixed, spec);
+  const prepared = prepareChart(mixed, spec);
+  const hints = prepared.state === "ready" ? prepared.hints : undefined;
+  expect([chart.type, chart.stacked, hints, areas]).toEqual(["line", false, [note], 0]);
   const above = draw(rowsOf({ x: "date", a: "integer", b: "integer" }, ["2026-01-01", "5", "0"], ["2026-01-02", "0", "5"]), spec);
   expect([above.chart.type, above.notes, above.areas]).toEqual(["area", [], 2]);
   // A group without a row is a gap in a line, and not a zero.

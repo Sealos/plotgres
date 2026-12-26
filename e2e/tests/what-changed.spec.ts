@@ -100,7 +100,7 @@ test.describe("as an editor", () => {
     await page.goto(`/dashboards/${dashboard.id}`);
     let dialog = await ask(page);
     await expect(dialog.getByRole("table")).toBeVisible();
-    await dialog.getByLabel("Another column").selectOption({ label: "customer id" });
+    await dialog.getByLabel("Compare by").selectOption({ label: "customer id" });
     await expect(dialog.getByRole("tab", { name: "By customer id" })).toHaveAttribute("aria-selected", "true");
     await expect(dialog.getByRole("rowheader", { name: /^[\d,]+ others$/ })).toBeVisible();
     await screenshot(page, "changed-others");

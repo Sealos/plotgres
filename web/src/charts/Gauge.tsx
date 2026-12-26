@@ -3,6 +3,7 @@ import { use } from "react";
 import { nullLabel } from "./format";
 import styles from "./Gauge.module.css";
 import type { GaugeChart, GaugeRange } from "./gaugeModel";
+import { RowOfFigure } from "./RowOfFigure";
 import { PartContext, pointBelow } from "./part";
 
 const colors: Record<GaugeRange["color"], string> = { red: "var(--color-danger)", orange: "var(--color-warning)", green: "var(--color-success)", blue: "var(--chart-1)", gray: "var(--color-text-muted)" };
@@ -20,7 +21,7 @@ const ring = (from: number, to: number, inner: number, outer: number) =>
 
 /** Everything that the drawing says is written below it too. So nobody needs its colours, or to see it. */
 export function Gauge({ chart }: { chart: GaugeChart }) {
-  const { value, number, label, low, high, ranges, current, goal, color, format, part } = chart;
+  const { value, number, row, label, low, high, ranges, current, goal, color, format, part } = chart;
   const handler = use(PartContext);
   const text = value === null ? nullLabel : format.number(value);
   const write = (end: number) => format.number(String(end));
@@ -46,6 +47,7 @@ export function Gauge({ chart }: { chart: GaugeChart }) {
         </p>
         <p className={styles.ends}><span>{write(low)}</span><span><span className="visually-hidden">to </span>{write(high)}</span></p>
       </div>
+      <RowOfFigure row={row} />
       <p className={styles.label}>{label}</p>
       {now !== undefined && <p className={styles.now}>{nameOf(now)}</p>}
       {goal !== undefined && <p className={styles.label}>{goal.label}: {format.number(goal.text)}</p>}

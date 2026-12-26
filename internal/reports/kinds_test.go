@@ -76,8 +76,6 @@ func (want moreKinds) check(t *testing.T, table *table) {
 		}
 	case want.Gauge != nil:
 		g, said := p.gauge()
-		// The figure above the picture says how many rows there are.
-		want.Notes = slices.DeleteFunc(want.Notes, func(note string) bool { return strings.HasPrefix(note, "From the first of ") })
 		w := want.Gauge
 		notes, same = said, reflect.DeepEqual(g.value, w.Value) && g.low == w.Low && g.high == w.High && g.current == w.Current && reflect.DeepEqual(g.goal, w.Goal) && g.goalName == w.GoalName && len(g.ranges) == len(w.Ranges)
 		for i := range min(len(g.ranges), len(w.Ranges)) {

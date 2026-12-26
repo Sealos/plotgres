@@ -257,7 +257,6 @@ func (p *plan) chart(columns []query.Column, now timeline.Moment) (*model, bool)
 	if m.stacked && m.form == pictures.Area && all.haveBothSigns() {
 		// Where a series changes to the other side of zero, its area would cover all of the others.
 		m.form, m.stacked = pictures.Line, false
-		m.notes = append(m.notes, "Areas above and below zero cannot be stacked, so they are drawn as lines.")
 	}
 
 	texts := make([]*string, len(all.rows))
@@ -290,7 +289,7 @@ func (p *plan) chart(columns []query.Column, now timeline.Moment) (*model, bool)
 	if p.group >= 0 {
 		colors = assignColors(all.names)
 	}
-	gaps, without, isEmpty := 0, 0, true
+	gaps, isEmpty := 0, true
 	for i, s := range all.series {
 		if i < len(colors) {
 			s.color = colors[i]
@@ -309,9 +308,6 @@ func (p *plan) chart(columns []query.Column, now timeline.Moment) (*model, bool)
 			case !absent[place] && math.IsNaN(number):
 				gaps++
 			}
-			if absent[place] {
-				without++
-			}
 			s.numbers[place], isEmpty = number, isEmpty && math.IsNaN(number)
 		}
 		s.texts, s.absent = values, absent
@@ -322,9 +318,6 @@ func (p *plan) chart(columns []query.Column, now timeline.Moment) (*model, bool)
 	}
 	if gaps > 0 {
 		m.notes = append(m.notes, plural(gaps, "value is", "values are")+" NULL, not finite or too large, and left out.")
-	}
-	if without > 0 && !m.stacked && m.form != pictures.Bar {
-		m.notes = append(m.notes, plural(without, "gap has", "gaps have")+" no row in the result.")
 	}
 	if p.group < 0 {
 		m.notes = append(m.notes, sharedPlace(m, x)...)
@@ -644,6 +637,92 @@ func (m *model) findPeriod(x query.Column, now timeline.Moment) {
 		date, ok := readable.Parse(*text)
 		return ok && now.IsGoingOn(date, m.period)
 	})
+}
+
+// numberOfPeriod is the place of a date among all periods of a kind, so that the next period has the next number.
+func numberOfPeriod(text *string, period string) (int64, bool) {
+	if text == nil {
+		return 0, false
+	}
+	date, ok := readable.Parse(*text)
+	start := readable.Start(date.Clock(), period)
+	months := int64(start.Year())*12 + int64(start.Month()) - 1
+	switch period {
+	case "year":
+		return int64(start.Year()), ok
+	case "quarter":
+		return months / 3, ok
+	case "month":
+		return months, ok
+	case "week":
+		return start.Unix() / (7 * 24 * 3600), ok // All of them begin on a Monday.
+	case "day":
+		return start.Unix() / (24 * 3600), ok
+	}
+	return date.At.Unix() / 3600, ok // Clocks skip an hour once a year, and nothing is missing then.
+}
+
+// missingPeriods says that periods between the first and the last one have no rows, or is empty. Nothing in the picture shows it:
+// bars move together, and a line goes across them if it has a value on both sides. missingPeriods in web/src/charts/periods.ts
+// is the same, and web/src/charts/missingCases.json has examples that the tests of both check.
+func (m *model) missingPeriods() string {
+	type place struct {
+		number int64
+		index  int
+	}
+	var places []place
+	for i, text := range m.texts {
+		if number, ok := numberOfPeriod(text, m.period); ok && m.period != "" {
+			places = append(places, place{number, i})
+		}
+	}
+	slices.SortStableFunc(places, func(a, b place) int { return cmp.Compare(a.number, b.number) })
+	missing, crossed, crossing := 0, 0, map[int]bool{}
+	for i := 1; i < len(places); i++ {
+		before, after := places[i-1], places[i]
+		between := int(max(after.number-before.number-1, 0))
+		missing += between
+		isCrossed := false
+		for line, s := range m.series {
+			if between > 0 && !math.IsNaN(s.numbers[before.index]) && !math.IsNaN(s.numbers[after.index]) {
+				crossing[line], isCrossed = true, true
+			}
+		}
+		if isCrossed {
+			crossed += between
+		}
+	}
+	if missing == 0 {
+		return ""
+	}
+	have, are, them := " have", "are", "them"
+	if missing == 1 {
+		have, are, them = " has", "is", "it"
+	}
+	text := plural(missing, m.period, m.period+"s") + have + " no rows"
+	if m.form == pictures.Bar {
+		return text + " and " + are + " left out."
+	}
+	if crossed == 0 {
+		return text + "."
+	}
+	if crossed < missing {
+		them = numberStyle{}.group(strconv.Itoa(crossed)) + " of them"
+	}
+	which, goes := "the line", "goes"
+	if m.form == pictures.Area {
+		which = "the area"
+	}
+	if len(m.series) > 1 {
+		which += "s"
+	}
+	if len(crossing) < len(m.series) {
+		which = numberStyle{}.group(strconv.Itoa(len(crossing))) + " of " + which
+	}
+	if len(crossing) > 1 {
+		goes = "go"
+	}
+	return text + ", and " + which + " " + goes + " straight across " + them + "."
 }
 
 // slices returns the slices of a pie, the largest first, and the small ones added up. It returns false if there are none, or if

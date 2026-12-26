@@ -18,6 +18,11 @@ export type Period = "hour" | "day" | "week" | "month" | "quarter" | "year";
 /** The heading of a column. The name stays what files, charts and alerts use. */
 export const headingOf = ({ name, title }: Pick<ResultColumn, "name" | "title">) => title ?? name;
 
+/** What the server says of a row whose others it keeps back. Without a place, it is only the first one. */
+export interface OnlyRow {
+  place?: "oldest";
+}
+
 /** An immutable view of a result, however it is stored. */
 export interface ResultSet {
   readonly columns: readonly ResultColumn[];
@@ -34,6 +39,8 @@ export interface ResultSet {
   readonly hasGaps?: boolean;
   /** There are as many rows as the question itself returns at most, so others can be left out. */
   readonly limited?: boolean;
+  /** There if a visitor got the first of several rows of a key figure. They do not learn how many there are, nor its date. */
+  readonly firstRow?: OnlyRow | undefined;
   value(row: number, column: number): Value;
 }
 
@@ -71,7 +78,7 @@ export class ResultBuilder {
     }
   }
 
-  snapshot(truncated = false, partial = false, { hasGaps = false, limited = false }: Pick<ResultSet, "hasGaps" | "limited"> = {}): ResultSet {
+  snapshot(truncated = false, partial = false, { hasGaps = false, limited = false, firstRow }: Pick<ResultSet, "hasGaps" | "limited" | "firstRow"> = {}): ResultSet {
     const rows = this.#rows;
     return {
       ...this.#time,
@@ -81,6 +88,7 @@ export class ResultBuilder {
       partial,
       hasGaps,
       limited,
+      firstRow,
       value: (row, column) => rows[row]?.[column] ?? null,
     };
   }

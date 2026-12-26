@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { type Format, parseTime } from "../charts/format";
 import { type ChartPart, PartContext } from "../charts/part";
-import { labelOfPart, type PartGroup } from "../charts/partValues";
-import { newColumn } from "../builder/definition";
+import { type PartGroup, valueText } from "../charts/partValues";
+import { newColumn, plainField } from "../builder/definition";
 import { withoutLists } from "../questions/draft";
 import { writePeriod } from "../results/readable";
 import { headingOf } from "../results/resultSet";
@@ -43,6 +43,9 @@ interface Rows {
 /** More periods than this are hard to choose from. */
 const mostPeriods = 200;
 
+/** In the place of a column: the two numbers alone, where no column is likely to say more. */
+const totalsAlone = -1;
+
 /** The periods that can be compared: those of the chart, the newest first, with the one right before. */
 function otherPeriods({ result }: ChartPart, column: number, pressed: string, before: string, isHour: boolean): { all: readonly string[]; first: string } {
   const there = new Set<string>();
@@ -69,6 +72,14 @@ function totalText({ now, before, change, ...rest }: Changed, [nowName, beforeNa
   }
   const percent = percentOf({ change, before, ...rest });
   return `${way === "down" ? "Down" : "Up"} by ${format.number(change.replace(/^-/, ""))}, from ${format.number(before)} in ${beforeName} to ${format.number(now)} in ${nowName}${percent === undefined ? "" : ` (${percent})`}`;
+}
+
+/** What the numbers count of a group. The small ones share a series, and only those that the period has are compared. */
+function aboutGroup(part: ChartPart, { column, values = [], empty = false }: PartGroup): string {
+  const all = [...values, ...(empty ? [null] : [])];
+  const [only = null] = all;
+  return all.length === 1 ? valueText(part, column, only)
+    : `${all.length.toLocaleString("en")} ${column === part.places[1] ? "smaller groups" : `values of ${headingOf(part.result.columns[column] ?? { name: "" })}`}`;
 }
 
 /** What makes the comparison less than it seems. */
@@ -191,6 +202,8 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
   const write = (start: string) => writePeriod(start, period);
   const names: Names = [write(pressed), write(from)];
   const extentWith = (start: string): Extent => (period === undefined ? { firstDays: 0 } : extentOf([pressed, start], period, today));
+  /** A group that the part fixes at one value. By it, a comparison is one line: both totals, for the least work. */
+  const fixed = others.map(({ column }) => asked.definition.columns[column]).find((column) => column !== undefined);
   const measure = part.result.columns[compare.measure] ?? { name: "" };
   const format = amountFormat(asked.chart?.format);
   const extent = extentWith(from);
@@ -201,13 +214,15 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
       path: `/api/connections/${asked.connectionId}/builder/run`,
       body: {
         definition: asked.definition, parameters: withoutLists(asked.parameters), values: valuesThen(asked), ...originOf(asked.startsFrom),
-        compare: { part: { groups, ...(firstDays > 0 ? { first_days: firstDays } : {}) }, with: start, measure: compare.measure, by: columns[column]?.field },
+        compare: { part: { groups, ...(firstDays > 0 ? { first_days: firstDays } : {}) }, with: start, measure: compare.measure, by: column === totalsAlone && fixed !== undefined ? plainField(fixed) : columns[column]?.field },
       },
     };
   };
-  const first = [...columns.keys()].slice(0, tried);
+  // Without a column that surely has few values, the totals still have to be there. Without a fixed group, they need some column.
+  const first = [...columns.keys()].slice(0, tried === 0 && fixed === undefined ? 1 : tried);
+  const begun = first.length === 0 ? [totalsAlone] : first;
   useEffect(() => {
-    begin(first, requestWith(from));
+    begin(begun, requestWith(from));
     // Whoever chooses another period begins again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -221,7 +236,7 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
   const isDone = current === undefined && outcomes.size > 0;
   const byScore = [...first].sort((a, b) => (found.get(b)?.score ?? -1) - (found.get(a)?.score ?? -1));
   const shown = picked === undefined ? (isDone ? byScore : first) : order;
-  const selected = picked ?? (isDone ? byScore[0] : [...outcomes.keys()][0]) ?? shown[0];
+  const selected = picked ?? (isDone ? byScore[0] : [...outcomes.keys()].find((column) => column !== totalsAlone)) ?? shown[0];
 
   const parts = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -243,12 +258,14 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
   };
   const compareWith = (start: string) => {
     setFrom(start);
-    begin(picked === undefined ? first : [picked, ...shown.filter((column) => column !== picked)], requestWith(start));
+    begin(picked === undefined ? begun : [picked, ...shown.filter((column) => column !== picked)], requestWith(start));
   };
 
   const titleOf = (column: number | undefined) => (column === undefined ? "" : columns[column]?.title ?? "");
   const selectedChange = selected === undefined ? undefined : found.get(selected);
-  const about = others.length === 0 ? "" : labelOfPart({ result: part.result, rows: part.rows, places: part.places }, others.map(({ column }) => column));
+  /** They are the same by every column, so they are there as soon as one answer is. */
+  const totals = selectedChange ?? [...found.values()].find((changed) => changed !== undefined);
+  const about = others.map((group) => aboutGroup(part, group)).join(", ");
   const overTime = compare.over_time;
   const by = selected === undefined ? undefined : columns[selected];
 
@@ -270,8 +287,11 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
     }
     const outcome = outcomes.get(column);
     const again = (label: string) => <Button onClick={() => { add(column, requestWith(from)); }}>{label}</Button>;
+    if (column === totalsAlone && outcome === undefined) {
+      return null;
+    }
     if (column !== current && (outcome === undefined || outcome.state === "cancelled")) {
-      return isDone ? again(`Compare by ${titleOf(column)}`) : <p className={styles.note}>This comes next.</p>;
+      return isDone ? again(column === totalsAlone ? "Compare the totals" : `Compare by ${titleOf(column)}`) : <p className={styles.note}>This comes next.</p>;
     }
     return (
       <Answer
@@ -288,7 +308,7 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
         open
         wide
         loses={false}
-        title={`What changed in ${names[0]}?`}
+        title={`What changed${about === "" ? "" : ` for ${about}`} in ${names[0]}?`}
         onClose={onClose}
         actions={
           <>
@@ -299,26 +319,29 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
       >
         <div className={styles.fields}>
           <Select name="with" label="Compare with" value={from} onChange={({ target }) => { compareWith(target.value); }} options={periods.all.map((start) => ({ value: start, label: start === periods.first ? `${write(start)}, right before` : write(start) }))} />
-          {columns.length > shown.length && (
-            <Select
-              name="by"
-              label="Another column"
-              value=""
-              onChange={({ target }) => { if (target.value !== "") { pick(Number(target.value)); } }}
-              options={[{ value: "", label: "Choose a column" }, ...[...columns.keys()].filter((column) => !shown.includes(column)).map((column) => ({ value: String(column), label: titleOf(column) }))]}
-            />
-          )}
+          <Select
+            name="by"
+            label="Compare by"
+            value={selected === undefined ? "" : String(selected)}
+            onChange={({ target }) => { if (target.value !== "") { pick(Number(target.value)); } }}
+            options={[...(selected === undefined ? [{ value: "", label: "Choose a column" }] : []), ...[...columns.keys()].map((column) => ({ value: String(column), label: titleOf(column) }))]}
+          />
         </div>
-        {selectedChange !== undefined && (
+        {totals !== undefined && (
           <div className={styles.headline}>
             <p className={styles.measure}>{headingOf(measure)}{about === "" ? "" : `, ${about}`}</p>
-            <p className={styles.total}>{totalText(selectedChange, names, format)}</p>
+            <p className={styles.total}>{totalText(totals, names, format)}</p>
           </div>
         )}
         <Notes asked={asked} compare={compare} extent={extent} isCut={part.result.truncated || part.result.limited === true} write={write} />
         {/* Whoever is in here keeps the order of the columns, also when the last answer comes. */}
         <div ref={parts} onFocus={() => { hold(selected); }} onPointerDown={() => { hold(selected); }}>
-          {selected === undefined ? <p className={styles.note}>No column of these tables is known to have few different values. Choose one above.</p> : (
+          {selected === undefined ? (
+            <>
+              {totals === undefined && contentOf(totalsAlone)}
+              <p className={styles.note}>To see where the change is, choose a column under “Compare by”, such as {titleOf(0)}.</p>
+            </>
+          ) : (
             <Tabs
               label="Columns"
               selected={String(selected)}
@@ -333,7 +356,7 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
         </div>
         {current !== undefined && (
           <div className={styles.progress}>
-            <span>{running?.waiting === undefined ? `Comparing by ${titleOf(current)}` : runningText(running)}</span>
+            <span>{running?.waiting === undefined ? current === totalsAlone ? "Comparing the totals" : `Comparing by ${titleOf(current)}` : runningText(running)}</span>
             <Button onClick={stop}><Icon name="stop" size={14} />Stop</Button>
           </div>
         )}
