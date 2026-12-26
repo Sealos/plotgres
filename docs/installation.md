@@ -217,7 +217,7 @@ Keep the answer with the backup. It starts with `ghcr.io/sealos/plotgres@sha256:
 
 **3. Update.** Read the [release notes](https://github.com/Sealos/plotgres/releases) first, and from 0.1.0 also [what changes](security.md#update-from-version-010). If your image has a number or `@sha256:` instead of `latest`, write the new version there, or nothing is updated. With `docker run`, do so in both commands.
 
-If several instances share one PostgreSQL, stop all of them before you start the new version, or update with only one instance. An instance of the version before does not know the new tables. Beside the new one, it can show wrong results, lose settings that people save, or show what should be hidden. The commands below stop the only instance first, so there is nothing more to do.
+If several instances share one PostgreSQL, stop all of them before you start the new version, or update with only one instance. An instance of the version before may not know what is new. Beside the new one, it can show wrong results, lose settings that people save, show what should be hidden, or leave out a newer check at sign-in. The commands below stop the only instance first, so there is nothing more to do.
 
 With Compose:
 
