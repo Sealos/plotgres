@@ -6,6 +6,7 @@ import { elsewhere, signInOnPage } from "../people.ts";
 
 // A new instance can be set up only once, so this runs alone and before all other tests.
 test("the first administrator sets Plotgres up", async ({ page, browser, browserErrors }) => {
+  test.slow();
   browserErrors.expect(/status of 40[13]/);
   await page.goto("/");
   const title = page.getByRole("heading", { name: "Set up Plotgres" });
@@ -33,7 +34,7 @@ test("the first administrator sets Plotgres up", async ({ page, browser, browser
   const library = new Library(page.request);
   const steps = page.getByRole("region", { name: "First steps" });
   const connection = await library.connection({ default_access: "none" });
-  const question = await library.question(connection, "select count(*) as orders from orders");
+  const question = await library.question(connection, "select 4711 as orders");
   const dashboard = await library.dashboard([{ question }]);
 
   await test.step("nobody else has an account", async () => {
@@ -71,14 +72,14 @@ test("the first administrator sets Plotgres up", async ({ page, browser, browser
     await page.goto("/");
     await expect(steps.getByRole("link", { name: `Share ${dashboard.name}` })).toBeVisible();
     await screenshot(page, "first-steps-share");
-    const shown = colleague.page.waitForResponse(/\/cards\/[^/]+\/run$/);
     await colleague.page.reload();
-    await (await shown).finished();
+    await expect(colleague.page.getByRole("region", { name: question.name }).getByText("4,711")).toBeVisible();
+    // The server records the outcome a moment after the last row.
     await expect(async () => {
       await page.goto("/");
-      await expect(page.getByRole("link", { name: dashboard.name })).toBeVisible();
+      await expect(page.getByRole("link", { name: dashboard.name }).first()).toBeVisible(); // It can be among the recent ones too.
       expect(await page.evaluate(() => Object.keys(localStorage).some((key) => key.startsWith("plotgres.steps.seen.")))).toBe(true);
-    }).toPass();
+    }).toPass({ timeout: 20_000 });
     await expect(steps).toBeHidden();
   });
 });

@@ -299,7 +299,7 @@ var policies = map[string]policy{
 	"GET /api/executions":                  {server.SignedIn, "", 200, at("/api/executions", nil)},
 	"GET /api/executions/all":              {server.Administrator, "", 200, at("/api/executions/all", nil)},
 	"GET /api/audit-events":                {server.Administrator, "", 200, at("/api/audit-events", nil)},
-	"GET /api/first-steps":                {server.Administrator, "", 200, at("/api/first-steps", nil)},
+	"GET /api/first-steps":                 {server.Administrator, "", 200, at("/api/first-steps", nil)},
 	"GET /api/deliveries":                  {server.Administrator, "", 200, at("/api/deliveries", nil)},
 	"GET /api/email":                       {server.Administrator, "", 200, at("/api/email", nil)},
 	"POST /api/email/test":                 {server.Administrator, "", 409, at("/api/email/test", nil)},
