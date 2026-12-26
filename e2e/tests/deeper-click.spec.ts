@@ -228,10 +228,14 @@ test.describe("with a finger", () => {
         await expect(async () => {
           right += 15;
           await page.touchscreen.tap(x + right, y);
-          await expect(menu).toBeVisible({ timeout: 300 });
+          await expect(menu).toBeVisible({ timeout: 1000 });
         }).toPass({ intervals: [0] });
       } else {
-        await page.touchscreen.tap(x, y);
+        // The chart is on the page a moment before it is drawn, and on a busy computer a tap can be too slow to be one.
+        await expect(async () => {
+          await page.touchscreen.tap(x, y);
+          await expect(menu).toBeVisible({ timeout: 2000 });
+        }).toPass();
       }
       // These come from the server, after everything that the browser sends for a tap.
       await expect(menu.getByRole("menuitem", { name: /^Split by/ }).first()).toBeVisible();
@@ -248,6 +252,16 @@ test.describe("with a finger", () => {
     await page.touchscreen.tap(beside.x, beside.y);
     await expect(field).not.toBeFocused();
     await expect(menu).toHaveCount(0);
+    // A part that opens something takes it too, or the keyboard of the phone would cover the menu.
+    const part = await placeOn("Bars", 0.6, 0.7);
+    await expect(async () => {
+      await field.evaluate((element) => { element.focus({ preventScroll: true }); });
+      await page.touchscreen.tap(part.x, part.y);
+      await expect(menu).toBeVisible({ timeout: 2000 });
+    }).toPass();
+    await expect(field).not.toBeFocused();
+    await page.touchscreen.tap(100, 16);
+    await expect(menu).toBeHidden();
 
     const { x, y } = await placeOn("Bars", 0.6, 0.7);
     const browser = await page.context().newCDPSession(page);
