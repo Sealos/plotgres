@@ -512,7 +512,7 @@ A single row with up to 6 numbers is shown as large numbers on a dashboard and i
 
 ## Charts
 
-Open **Chart** above the result. Plotgres suggests one from the result: lines over time, bars over names, and a card for a number alone. You choose the type, the axis and the values beside it. Where the window is too narrow for both, **Chart settings** changes between the chart and its settings.
+Open **Chart** above the result. Plotgres suggests one from the result: lines over time, bars over names, and a card for a number alone. You choose the type, the axis and the values beside it. In a narrower window the chart has the width, and **Chart settings** shows the settings beside it. Plotgres remembers whether you have them open. Where only one of them fits, the button changes between the two.
 
 | Type | What it shows |
 |---|---|

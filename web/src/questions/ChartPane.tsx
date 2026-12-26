@@ -12,12 +12,13 @@ import { chartTypes, kindOf, mostGoals } from "../charts/kinds";
 import { canCombine, hasOneSeries } from "../charts/model";
 import { ShownContext } from "../charts/shown";
 import { headingOf, isNumeric, isTemporal, type ResultColumn, type ResultSet } from "../results/resultSet";
-import { Button, Checkbox, EmptyState, Icon, Select, type SelectOption, TextField } from "../ui";
+import { Button, Checkbox, cx, EmptyState, Icon, Select, type SelectOption, TextField } from "../ui";
 import { ruleColorNames } from "../results/ruleColors";
 import { changeType } from "./changeType";
 import styles from "./ChartPane.module.css";
 import { FormatFields, NumberField } from "./FormatFields";
 import { withOptional } from "./optional";
+import { useChartSettings } from "./useChartSettings";
 import { canGroup, canStack, hasAxes, hasColumnsOf, type NamedChartSpec, namedColumns, type NamedGoalSpec, suggestChart, withoutHidden } from "./visualization";
 
 const combinations: readonly { value: Combine; label: string }[] = [
@@ -45,7 +46,9 @@ export function ChartPane({ result, label, chart, onChange, columns }: ChartPane
   const events = use(EventsContext);
   // The page prints what stands here, and the rows if they cannot be drawn.
   useEffect(() => { memory?.keep({ content: { result, spec, columns, events } }); }, [memory, result, spec, columns, events]);
-  const [open, setOpen] = useState(false);
+  /** Whether the settings take the place of the chart, where only one of them fits. */
+  const [covers, setCovers] = useState(false);
+  const [beside, setBeside] = useChartSettings();
   /** What fits the result, if the chart that was chosen does not. Perhaps it never did: somebody can choose any type. */
   const fitting = useMemo(() => (chart === undefined || hasColumnsOf(result, chart) ? undefined : suggestChart(result)), [chart, result]);
   if (spec === undefined) {
@@ -57,11 +60,17 @@ export function ChartPane({ result, label, chart, onChange, columns }: ChartPane
   }
   return (
     <div className={styles.room}>
-      <div className={styles.pane} data-settings={open || undefined}>
-        {/* Only shown where there is room for one of them: on a phone, or beside other panes in a narrow window. */}
-        <div className={styles.turn}>
-          <Button icon={open ? "chart" : "administration"} onClick={() => { setOpen(!open); }}>
-            {open ? "Show the chart" : "Chart settings"}
+      <div className={styles.pane} data-covers={covers || undefined} data-beside={beside || undefined}>
+        {/* Where there is room for one of them only: on a phone, or beside other panes in a narrow window. */}
+        <div className={cx(styles.turn, styles.instead)}>
+          <Button icon={covers ? "chart" : "administration"} onClick={() => { setCovers(!covers); }}>
+            {covers ? "Show the chart" : "Chart settings"}
+          </Button>
+        </div>
+        {/* Where both fit, but leave the chart little room. In a wide window, the settings are always there. */}
+        <div className={cx(styles.turn, styles.besides)}>
+          <Button icon="administration" aria-expanded={beside} onClick={() => { setBeside(!beside); }}>
+            {beside ? "Hide the settings" : "Chart settings"}
           </Button>
         </div>
         <form className={styles.settings} aria-label="Chart settings" onSubmit={(event) => { event.preventDefault(); }}>
