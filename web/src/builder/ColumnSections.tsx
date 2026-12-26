@@ -351,8 +351,8 @@ const directions = {
 
 /** The order of the result, and how much of it. */
 export function OrderSection() {
-  const { definition, onChange, tables, choices, problems } = useBuilding();
-  const { columns, sorts, row_limit: limit } = definition;
+  const { definition, onChange, tables, choices, problems, sectionId } = useBuilding();
+  const { columns, sorts, row_limit: limit, fill_periods: fillsPeriods } = definition;
   const sorted = new Set(sorts.map(({ column }) => column));
   const nameOf = (column: Column) => (column.label === "" ? columnName(column, definition, tables.category(column)) : column.label);
   const directionsOf = (column: Column) => {
@@ -415,13 +415,14 @@ export function OrderSection() {
           })}
         </ul>
       )}
-      <div className={styles.limit}>
+      <div id={sectionId("limit")} className={styles.limit}>
         <TextField
           name="limit"
-          label="Rows at most"
+          label="Row limit"
           inputMode="numeric"
           autoComplete="off"
-          placeholder="As many as the connection allows"
+          placeholder="That of the connection"
+          {...(limit > 0 && sorts.length === 0 && !fillsPeriods ? { hint: "Without a sort rule, the database decides which rows you get." } : {})}
           value={limit === 0 ? "" : String(limit)}
           error={noticesAt(problems, "row_limit")[0]?.message}
           onChange={(event) => {
@@ -430,7 +431,7 @@ export function OrderSection() {
           }}
         />
         {limit > 0 && (
-          <IconButton icon="close" label="Remove the limit" onClick={() => { onChange({ ...definition, row_limit: 0 }); }} />
+          <IconButton icon="close" label="Remove the row limit" onClick={() => { onChange({ ...definition, row_limit: 0 }); }} />
         )}
       </div>
     </Section>

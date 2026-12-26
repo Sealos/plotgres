@@ -1,6 +1,7 @@
 import { type ReactNode, use, useEffect, useId, useMemo, useState } from "react";
 
 import type { RuleColor, TableColumn } from "../api/types";
+import type { RowKind } from "../builder/definition";
 import { Chart } from "../charts/Chart";
 import { haveSameUnits } from "../charts/axes";
 import { colorNames, type ColorSlot, colorSlots } from "../charts/colors";
@@ -18,7 +19,7 @@ import { changeType } from "./changeType";
 import styles from "./ChartPane.module.css";
 import { FormatFields, NumberField } from "./FormatFields";
 import { withOptional } from "./optional";
-import { canGroup, canStack, hasAxes, hasColumnsOf, type NamedChartSpec, namedColumns, type NamedGoalSpec, suggestChart, withoutHidden } from "./visualization";
+import { canGroup, canStack, hasAxes, hasColumnsOf, type NamedChartSpec, namedColumns, type NamedGoalSpec, suggestChart, suggestSeries, withoutHidden } from "./visualization";
 
 const combinations: readonly { value: Combine; label: string }[] = [
   { value: "none", label: "Do not combine" },
@@ -36,24 +37,43 @@ interface ChartPaneProps {
   onChange: (chart: NamedChartSpec) => void;
   /** The settings of the table behind the chart. */
   columns: readonly TableColumn[];
+  /** What the question says about the rows, if anything. */
+  rows?: RowKind | undefined;
+  /** Leads to where the rows are summarized. */
+  onSummarize?: (() => void) | undefined;
 }
 
 /** A chart with its settings beside it. */
-export function ChartPane({ result, label, chart, onChange, columns }: ChartPaneProps) {
-  const spec = useMemo(() => chart ?? suggestChart(result), [chart, result]);
+export function ChartPane({ result, label, chart, onChange, columns, rows, onSummarize }: ChartPaneProps) {
+  const spec = useMemo(() => chart ?? suggestChart(result, rows), [chart, result, rows]);
   const memory = use(ShownContext);
   const events = use(EventsContext);
   // The page prints what stands here, and the rows if they cannot be drawn.
   useEffect(() => { memory?.keep({ content: { result, spec, columns, events } }); }, [memory, result, spec, columns, events]);
   const [open, setOpen] = useState(false);
   /** What fits the result, if the chart that was chosen does not. Perhaps it never did: somebody can choose any type. */
-  const fitting = useMemo(() => (chart === undefined || hasColumnsOf(result, chart) ? undefined : suggestChart(result)), [chart, result]);
-  if (spec === undefined) {
+  const fitting = useMemo(() => (chart === undefined || hasColumnsOf(result, chart) ? undefined : suggestChart(result, rows)), [chart, result, rows]);
+  /** What a person can still draw if they choose it, although it is not suggested. */
+  const possible = useMemo(() => (spec === undefined ? suggestSeries(result) : undefined), [spec, result]);
+  const start = spec ?? possible;
+  if (start === undefined && (rows !== "listed" || result.rowCount === 0)) {
     return (
       <EmptyState title="Nothing to draw">
         A chart needs a column with numbers and another one for its axis. Every column needs a name of its own.
       </EmptyState>
     );
+  }
+  const advice = (
+    <EmptyState
+      title="Summarize the rows first"
+      action={onSummarize !== undefined && <Button icon="plus" onClick={onSummarize}>Add a calculation</Button>}
+    >
+      A chart needs a number for each place on its axis, for example a count for each month.
+      {start !== undefined && " To draw these rows as they are, choose a chart in its settings."}
+    </EmptyState>
+  );
+  if (start === undefined) {
+    return advice;
   }
   return (
     <div className={styles.room}>
@@ -65,8 +85,14 @@ export function ChartPane({ result, label, chart, onChange, columns }: ChartPane
           </Button>
         </div>
         <form className={styles.settings} aria-label="Chart settings" onSubmit={(event) => { event.preventDefault(); }}>
-          <Data result={result} spec={spec} onChange={onChange} />
-          <Details result={result} spec={spec} onChange={onChange} />
+          {/* The same element before and after a choice, so that the focus stays. */}
+          <Types result={result} spec={start} selected={spec?.type} onChange={onChange} />
+          {spec !== undefined && (
+            <>
+              <Data result={result} spec={spec} onChange={onChange} />
+              <Details result={result} spec={spec} onChange={onChange} />
+            </>
+          )}
         </form>
         <div className={styles.chart}>
           {fitting !== undefined && (
@@ -75,7 +101,7 @@ export function ChartPane({ result, label, chart, onChange, columns }: ChartPane
               <Button onClick={() => { onChange(fitting); }}>Suggest a new chart</Button>
             </div>
           )}
-          <Chart result={result} spec={spec} label={label} columns={columns} onGroup={canGroup(spec.type) ? (group) => { onChange(withoutHidden({ ...spec, group, combine: "sum" })); } : undefined} />
+          {spec === undefined ? advice : <Chart result={result} spec={spec} label={label} columns={columns} onGroup={canGroup(spec.type) ? (group) => { onChange(withoutHidden({ ...spec, group, combine: "sum" })); } : undefined} />}
         </div>
       </div>
     </div>
@@ -96,6 +122,32 @@ interface SettingsProps {
 
 /** An empty value of a list stands for none, because a column has a name. */
 const none: SelectOption = { value: "", label: "None" };
+
+/** The kinds of charts. `selected` is undefined while nothing is drawn: then `spec` is only where a choice starts from. */
+function Types({ result, spec, selected, onChange }: SettingsProps & { selected: NamedChartSpec["type"] | undefined }) {
+  const id = useId();
+  /** Their columns have fixed places, so there is less to choose. */
+  const areCohorts = selected === "cohort" || hasCohorts(result);
+  return (
+    <fieldset className={styles.types}>
+      <legend className={styles.heading}>Chart</legend>
+      {chartTypes.filter((next) => selected === next || (areCohorts ? drawsCohorts(next) : next !== "cohort")).map((next) => (
+        <label key={next} title={kindOf(next).name}>
+          <input
+            type="radio"
+            name={`${id}-type`}
+            className="visually-hidden"
+            aria-label={kindOf(next).name}
+            checked={selected === next}
+            onChange={() => { onChange(changeType(result, spec, next)); }}
+          />
+          <Icon name={kindOf(next).icon} />
+          <span>{kindOf(next).short}</span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
 
 /** Which columns are drawn, and how. */
 function Data({ result, spec, onChange }: SettingsProps) {
@@ -124,23 +176,6 @@ function Data({ result, spec, onChange }: SettingsProps) {
 
   return (
     <>
-      <fieldset className={styles.types}>
-        <legend className={styles.heading}>Chart</legend>
-        {chartTypes.filter((next) => type === next || (areCohorts ? drawsCohorts(next) : next !== "cohort")).map((next) => (
-          <label key={next} title={kindOf(next).name}>
-            <input
-              type="radio"
-              name={`${id}-type`}
-              className="visually-hidden"
-              aria-label={kindOf(next).name}
-              checked={type === next}
-              onChange={() => { onChange(changeType(result, spec, next)); }}
-            />
-            <Icon name={kindOf(next).icon} />
-            <span>{kindOf(next).short}</span>
-          </label>
-        ))}
-      </fieldset>
       {areCohorts && <p className={styles.hint}>{whyNotCohorts}</p>}
       {kind.located && !areCohorts && <Places result={result} spec={spec} onChange={onChange} />}
       {type === "boxplot" && !hasBoxes(result) && <p className={styles.hint}>PostgreSQL works out the quartiles. Without SQL, choose “How values spread” in the question. For SQL, the guide has an example.</p>}

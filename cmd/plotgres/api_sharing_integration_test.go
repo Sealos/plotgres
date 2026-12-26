@@ -707,7 +707,7 @@ func TestVisitorsGetStoredResults(t *testing.T) {
 	link, _ := a.admin.share(a.dashboard(cardFor(question))["id"].(string), object{})
 
 	// A visitor gets fewer rows, so what they cause is not stored for the others.
-	if body := link.only().want(http.StatusOK).body; !strings.Contains(body, `"row_count":10000,"truncated":true}`) || strings.Contains(body, "stored_at") {
+	if body := link.only().want(http.StatusOK).body; !strings.Contains(body, `"row_count":10000,"truncated":true,"unsorted":true}`) || strings.Contains(body, "stored_at") {
 		t.Errorf("the rows end with %s", body[max(0, len(body)-200):])
 	}
 	if got := a.storedResults(); got != 0 {
@@ -716,7 +716,7 @@ func TestVisitorsGetStoredResults(t *testing.T) {
 	whole := a.admin.runAt("/api/questions/"+question+"/run", object{})
 	before := a.executions()
 	body := link.only().want(http.StatusOK).body
-	if !strings.HasPrefix(body, `{"stored_at":"`) || !strings.Contains(body, *whole.rows[9999][1]) || !strings.HasSuffix(body, `{"row_count":10000,"truncated":true}`+"\n") {
+	if !strings.HasPrefix(body, `{"stored_at":"`) || !strings.Contains(body, *whole.rows[9999][1]) || !strings.HasSuffix(body, `{"row_count":10000,"truncated":true,"unsorted":true}`+"\n") {
 		t.Errorf("the stored result is %.200s ... %s", body, body[max(0, len(body)-200):])
 	}
 	if got := a.executions(); got != before {

@@ -15,7 +15,7 @@ import { takesTyped } from "../editor/settling";
 import { useFrame } from "../shell/frame";
 import { useShortcuts } from "../shell/shortcuts";
 import { Badge, Button, cx, EmptyState, ErrorState, IconButton, LoadingState, Splitter, Tabs, useWide } from "../ui";
-import { type Execution, formatDuration, type QueryError, resultOf, rowsText, runningText } from "./execution";
+import { type Execution, formatDuration, missingRowsText, type QueryError, resultOf, rowsText, runningText } from "./execution";
 import styles from "./QuestionWorkspace.module.css";
 import { WorkspaceListContext } from "./listContext";
 import { defaultSizes, usePaneSizes } from "./usePaneSizes";
@@ -74,6 +74,8 @@ export interface QuestionWorkspaceProps {
   stored?: StoredInfo | undefined;
   /** If the rows belong to something else than what is on the screen now. */
   outdated?: Outdated | undefined;
+  /** For a question that is built, whose rows end at its row limit and nothing else. `onOpen` leads to where it is changed. */
+  rowLimit?: { onOpen?: () => void } | undefined;
   /** The values of the parameters that the rows have, in one line. Paper says them. */
   given?: string;
   runLabel?: string;
@@ -130,6 +132,7 @@ export function QuestionWorkspace({
   execution,
   stored,
   outdated,
+  rowLimit,
   given = "",
   runLabel = "Run",
   onRun,
@@ -442,12 +445,10 @@ export function QuestionWorkspace({
               label="Result"
               selected={shown}
               onSelect={onViewChange}
-              aside={
-                <div className={styles.about}>
-                  <Status execution={execution} stored={shown === "plan" ? undefined : stored} note={shown === "plan" ? noteOf("Plan", planOutdated) : "result" in execution && noteOf("Rows", outdated)} />
-                  {resultActions}
-                </div>
-              }
+              note={(
+                <Status execution={execution} rowLimit={shown === "plan" ? undefined : rowLimit} stored={shown === "plan" ? undefined : stored} note={shown === "plan" ? noteOf("Plan", planOutdated) : "result" in execution && noteOf("Rows", outdated)} />
+              )}
+              aside={<div className={styles.about}>{resultActions}</div>}
               tabs={[
                 {
                   id: "table",
@@ -543,19 +544,24 @@ function Failure({ error, action }: { error: QueryError; action: ReactNode }) {
   );
 }
 
-function Status({ execution, stored, note }: { execution: Execution; stored: StoredInfo | undefined; note: string | false | undefined }) {
+function Status({ execution, rowLimit, stored, note }: { execution: Execution; rowLimit: { onOpen?: () => void } | undefined; stored: StoredInfo | undefined; note: string | false | undefined }) {
   // A phone has room for the number of rows only. Their age is above, with the schedule.
   const wide = useWide();
+  const hasRowLimit = rowLimit !== undefined;
+  const missing = execution.state === "succeeded" ? missingRowsText(execution.result, hasRowLimit) : undefined;
+  const tone = execution.state === "succeeded" && (execution.result.truncated || execution.result.unsorted === true) ? "warning" : "neutral";
   let text = "";
   if (execution.state === "succeeded") {
-    text = stored === undefined && wide ? `${rowsText(execution.result)} in ${formatDuration(execution.duration)}` : rowsText(execution.result);
+    const rows = rowsText(execution.result, hasRowLimit);
+    text = stored === undefined && wide ? `${rows} in ${formatDuration(execution.duration)}` : rows;
   } else if (execution.state === "failed" && execution.duration !== undefined) {
     text = `Failed after ${formatDuration(execution.duration)}`;
   } else if (execution.state === "cancelled" && execution.duration !== undefined) {
     text = `Cancelled after ${formatDuration(execution.duration)}`;
   }
   return (
-    <div className={styles.status}>
+    // There from the start, because screen readers announce only what changes in it.
+    <div className={styles.status} data-idle={execution.state === "idle" || undefined}>
       {execution.state === "running" && (
         <>
           {execution.result !== undefined && `${rowsText(execution.result)}, `}
@@ -565,6 +571,12 @@ function Status({ execution, stored, note }: { execution: Execution; stored: Sto
       <span role="status">
         {execution.state === "running" ? <span className="visually-hidden">{runningText(execution)}</span> : text}
         {execution.state === "succeeded" && stored !== undefined && wide && <>, <StoredAge stored={stored} continues /></>}
+        {missing !== undefined && <> {
+          // Another limit than its own is not in the question.
+          rowLimit?.onOpen === undefined || (execution.state === "succeeded" && execution.result.truncated)
+            ? <Badge tone={tone}>{missing}</Badge>
+            : <button type="button" className={styles.limit} title="Change the row limit" onClick={rowLimit.onOpen}><Badge tone={tone}>{missing}</Badge></button>
+        }</>}
         {typeof note === "string" && <> <Badge tone="warning">{note}</Badge></>}
       </span>
     </div>

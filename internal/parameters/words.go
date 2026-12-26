@@ -19,12 +19,17 @@ func WithoutEnd(sql string) string {
 // Words returns the parts of a query that are inside of no parentheses, without comments: names and numbers,
 // quoted names with their quotes, placeholders, and any other character by itself. Parentheses with what is in them are
 // "()", and a string is "'". It tells what the end of a query belongs to, and is no parser.
-func Words(sql string) []string {
-	var words []string
+func Words(sql string) []string { return words(sql, false) }
+
+// AllWords is the same with what is in the parentheses, one after the other.
+func AllWords(sql string) []string { return words(sql, true) }
+
+func words(sql string, inside bool) []string {
+	var found []string
 	depth := 0
 	add := func(word string) {
-		if depth == 0 {
-			words = append(words, word)
+		if inside || depth == 0 {
+			found = append(found, word)
 		}
 	}
 	for at := 0; at < len(sql); {
@@ -65,5 +70,5 @@ func Words(sql string) []string {
 			at++
 		}
 	}
-	return words
+	return found
 }

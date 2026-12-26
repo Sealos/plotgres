@@ -22,6 +22,8 @@ type Order struct {
 	// number from 1, which SQL can have in the place of the name.
 	column   string
 	position int
+	// unsorted is whether it certainly sorts by nothing, so that the database decides which rows a limit leaves.
+	unsorted bool
 }
 
 var unquotedName = regexp.MustCompile(`^[a-z_][a-z0-9_$]*$`)
@@ -74,6 +76,9 @@ func OrderOfSQL(sql string) (o Order) {
 		}
 	}
 	o.maySkip = o.maySkip || skips
+	// An order in a part of the query, such as WITH, most often is that of the rows too, so it is not certain that there is none.
+	all := parameters.AllWords(sql)
+	o.unsorted = !slices.ContainsFunc(all, func(word string) bool { return strings.EqualFold(word, "order") })
 	if order < 0 || skips || at(order+1) != "desc" {
 		return o
 	}
@@ -97,7 +102,8 @@ func OrderOfSQL(sql string) (o Order) {
 
 // OrderOfDefinition returns that of a built question.
 func OrderOfDefinition(d builder.Definition) Order {
-	o := Order{Limit: int64(d.RowLimit)}
+	// Periods without rows are put in their places, and cohorts and boxes have an order of their own.
+	o := Order{Limit: int64(d.RowLimit), unsorted: len(d.Sorts) == 0 && !d.FillPeriods && d.Cohort == nil && d.Box == nil}
 	if headings := builder.Headings(d); len(d.Sorts) > 0 && d.Sorts[0].Descending && d.Sorts[0].Column >= 0 && d.Sorts[0].Column < len(headings) {
 		o.column = headings[d.Sorts[0].Column].Name
 	}
@@ -118,8 +124,9 @@ func (o Order) Mark(columns []query.Column) {
 	}
 }
 
-// Complete says in a summary whether the question itself can have left out rows.
+// Complete says in a summary whether the question itself can have left out rows, and whether nothing says which ones.
 func (o Order) Complete(s query.Summary) query.Summary {
 	s.Limited = (o.maySkip || o.Limit > 0 && s.Rows >= o.Limit) && s.Truncation == query.Complete
+	s.Unsorted = o.unsorted && (s.Limited || s.Truncation != query.Complete)
 	return s
 }

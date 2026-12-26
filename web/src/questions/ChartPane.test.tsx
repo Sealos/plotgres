@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 import { expect, it, vi } from "vitest";
 
 import type { ChartType } from "../charts/kinds";
@@ -19,11 +19,11 @@ const result = (names: Record<string, string>, ...rows: Value[][]) =>
 const orders = result({ day: "date", channel: "text", orders: "integer", costs: "numeric" }, ["2026-01-01", "Online", "5", "1.5"], ["2026-01-01", "Online", "6", "2.5"]);
 
 /** Shows the pane, and returns what would be saved. */
-function show(rows = orders, initial?: NamedChartSpec) {
+function show(rows = orders, initial?: NamedChartSpec, props: Partial<ComponentProps<typeof ChartPane>> = {}) {
   let latest: NamedChartSpec | undefined;
   function Page() {
     const [chart, setChart] = useState(initial);
-    return <ChartPane result={rows} label="Orders" chart={chart} columns={[]} onChange={(next) => { latest = next; setChart(next); }} />;
+    return <ChartPane result={rows} label="Orders" chart={chart} columns={[]} onChange={(next) => { latest = next; setChart(next); }} {...props} />;
   }
   render(<Page />);
   return () => toVisualization(latest, tableVisualization);
@@ -385,4 +385,27 @@ it("keeps a chart while somebody tries a box plot, which does not fit", () => {
   expect(screen.getByText(/A box plot draws what PostgreSQL worked out/)).toBeDefined();
   choose("Bar chart");
   expect(saved()).toMatchObject({ type: "bar", x_column: "day", group_column: "channel", combine: "max", series: [{ column: "costs", label: "Spent", color: 5 }], goals: [{ value: 3 }] });
+});
+
+it("suggests to summarize raw rows, and still draws them if somebody chooses a type", () => {
+  const onSummarize = vi.fn();
+  const customers = result({ id: "integer", joined_at: "date" }, ["1", "2026-01-01"], ["2", "2026-01-02"]);
+  const saved = show(customers, undefined, { rows: "listed", onSummarize });
+  expect(screen.getByRole("heading", { name: "Summarize the rows first" })).toBeDefined();
+  expect(screen.getAllByRole<HTMLInputElement>("radio").some(({ checked }) => checked)).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Add a calculation" }));
+  expect(onSummarize).toHaveBeenCalledOnce();
+  const line = screen.getByRole("radio", { name: "Line chart" });
+  line.focus();
+  choose("Line chart");
+  expect(document.activeElement).toBe(line);
+  expect(line.isConnected).toBe(true);
+  expect(saved()).toMatchObject({ type: "line", x_column: "joined_at", series: [{ column: "id" }] });
+  expect(screen.queryByRole("heading", { name: "Summarize the rows first" })).toBeNull();
+});
+
+it("offers the first step also for rows without any number", () => {
+  show(result({ name: "text", city: "text" }, ["Ada", "Rome"]), undefined, { rows: "listed" });
+  expect(screen.getByRole("heading", { name: "Summarize the rows first" })).toBeDefined();
+  expect(screen.queryByText(/choose a chart in its settings/)).toBeNull();
 });

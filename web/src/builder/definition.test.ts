@@ -15,9 +15,11 @@ import {
   emptyField,
   findTable,
   firstRows,
+  rowKindOf,
   freeAlias,
   guessPair,
   fromSent,
+  type SentDefinition,
   isDefinition,
   moveColumn,
   newColumn,
@@ -374,4 +376,12 @@ describe("periods without rows", () => {
     expect(windowHelp(change, twice)).toBe("This needs only one date in For each.");
     expect(describeDefinition(filled)).toContain("For each: at by month, also periods without rows");
   });
+});
+
+it("knows whether its rows are listed or summarized, unless they come from another question", () => {
+  const of = (changes: Partial<SentDefinition>) => rowKindOf(fromSent({ source: { alias: "orders", schema: "public", table: "orders" }, columns: [{ alias: "orders", column: "id" }], ...changes }));
+  expect(of({})).toBe("listed");
+  expect(of({ columns: [{ aggregate: "count" }] })).toBe("summarized");
+  expect(of({ source: { alias: "monthly", question_id: "q1" } })).toBeUndefined();
+  expect(rowKindOf(undefined)).toBeUndefined();
 });

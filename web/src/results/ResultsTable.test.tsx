@@ -388,7 +388,7 @@ describe("sorting by a heading", () => {
     const onSort = vi.fn();
     const limited = (is: boolean) => ({ ...resultFromColumns(columns, values), limited: is });
     const { rerender } = render(<ResultsTable result={limited(true)} label="Orders" onSort={onSort} />);
-    expect(screen.queryByText(/A limit can have left out others/)).toBeNull();
+    expect(screen.getByText("A limit can have left out other rows")).toBeDefined();
     fireEvent.click(heading("^n"));
     expect(screen.getByText("Only these 4 rows are sorted. A limit can have left out others")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Keep this order in the question" }));

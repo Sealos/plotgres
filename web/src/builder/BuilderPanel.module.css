@@ -281,7 +281,7 @@ button.start {
 
 .limit {
   display: flex;
-  align-items: center;
+  align-items: start;
   margin-top: var(--space-2);
 }
 

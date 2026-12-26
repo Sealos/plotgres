@@ -216,6 +216,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A long note takes a second line on a phone. */
+.footer > span {
+  white-space: normal;
+}
+
 .footer button {
   min-height: 1.5rem;
   padding: 0 var(--space-2);

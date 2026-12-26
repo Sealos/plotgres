@@ -18,10 +18,12 @@ interface TabsProps<Id extends string> {
   fill?: boolean;
   /** Shown in the line of the tabs, at its end. */
   aside?: ReactNode;
+  /** Shown before it, or in a line of its own where there is little room. */
+  note?: ReactNode;
 }
 
 /** Arrow keys, Home and End move between tabs. Only the selected panel is mounted. */
-export function Tabs<Id extends string>({ label, tabs, selected, onSelect, fill = false, aside }: TabsProps<Id>) {
+export function Tabs<Id extends string>({ label, tabs, selected, onSelect, fill = false, aside, note }: TabsProps<Id>) {
   const prefix = useId();
   const list = useRef<HTMLDivElement>(null);
 
@@ -63,6 +65,7 @@ export function Tabs<Id extends string>({ label, tabs, selected, onSelect, fill 
             </button>
           ))}
         </div>
+        {note !== undefined && <div className={styles.note}>{note}</div>}
         {aside !== undefined && <div className={styles.aside}>{aside}</div>}
       </div>
       {tabs.map(

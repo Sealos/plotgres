@@ -34,6 +34,8 @@ export interface ResultSet {
   readonly hasGaps?: boolean;
   /** There are as many rows as the question itself returns at most, so others can be left out. */
   readonly limited?: boolean;
+  /** Rows are missing or can be, and the question sorts by nothing, so the database decided which ones are here. */
+  readonly unsorted?: boolean;
   value(row: number, column: number): Value;
 }
 
@@ -71,7 +73,7 @@ export class ResultBuilder {
     }
   }
 
-  snapshot(truncated = false, partial = false, { hasGaps = false, limited = false }: Pick<ResultSet, "hasGaps" | "limited"> = {}): ResultSet {
+  snapshot(truncated = false, partial = false, { hasGaps = false, limited = false, unsorted = false }: Pick<ResultSet, "hasGaps" | "limited" | "unsorted"> = {}): ResultSet {
     const rows = this.#rows;
     return {
       ...this.#time,
@@ -81,9 +83,23 @@ export class ResultBuilder {
       partial,
       hasGaps,
       limited,
+      unsorted,
       value: (row, column) => rows[row]?.[column] ?? null,
     };
   }
+}
+
+/**
+ * Said of rows that a limit of the question itself can have cut, or undefined. A limit in a chosen order, such as the ten largest, is most often meant,
+ * so it is only a note. Without an order it is a warning: nobody chose these rows. `truncated` has words of its own, because then more rows certainly exist.
+ */
+export function limitNote({ rowCount, truncated, limited, unsorted }: Pick<ResultSet, "rowCount" | "truncated" | "limited" | "unsorted">, of: "table" | "chart"): { text: string; isWarning: boolean } | undefined {
+  if (limited !== true || truncated) {
+    return undefined;
+  }
+  const rows = `${rowCount.toLocaleString("en")} ${unsorted === true ? "unsorted " : ""}${rowCount === 1 ? "row" : "rows"}`;
+  const start = of === "chart" ? `Drawn from ${rows}. ` : unsorted === true ? "These rows are unsorted. " : "";
+  return { text: `${start}A limit can have left out ${start === "" ? "other rows" : "others"}`, isWarning: unsorted === true };
 }
 
 /** Said wherever a result with `hasGaps` is shown. */

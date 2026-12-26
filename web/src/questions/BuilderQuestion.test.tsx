@@ -435,7 +435,7 @@ it("keeps the focus where a control goes away or moves", async () => {
   up.focus();
   fireEvent.click(up);
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Move up" }));
-  const limit = screen.getByRole("button", { name: "Remove the limit" });
+  const limit = screen.getByRole("button", { name: "Remove the row limit" });
   limit.focus();
   fireEvent.click(limit);
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add an order" }));
@@ -1190,4 +1190,25 @@ it("says why a question cannot be read, and changes nothing", async () => {
   expect(await toast(/asks for "from", which has no default value/)).toBeDefined();
   expect(screen.getByRole("combobox", { name: "Search tables" })).toBeDefined();
   expect(ran()).toEqual([]);
+});
+
+it("leads from the note about the row limit to its field", async () => {
+  server.routes[run] = () => ndjson([columnsLine(["id", "integer"]), ["1"], ["2"], { ...lastLine, row_count: 2, limited: true, unsorted: true }]);
+  open(built({ columns: [{ alias: "orders", column: "id" }], row_limit: 2 }));
+  expect(await screen.findByText(/^First 2 rows in/)).toBeDefined();
+  press("Hide the question");
+  press("Row limit reached, more rows can exist");
+  const field = screen.getByLabelText("Row limit");
+  await waitFor(() => { expect(document.activeElement).toBe(field); });
+  expect(screen.getByText("Without a sort rule, the database decides which rows you get.")).toBeDefined();
+});
+
+it("leads from rows that nobody summarized to the first calculation", async () => {
+  server.routes[run] = () => ndjson([columnsLine(["id", "integer"], ["at", "date"]), ["1", "2026-01-01"], ["2", "2026-01-02"], { ...lastLine, row_count: 2 }]);
+  open(built({ columns: [{ alias: "orders", column: "id" }, { alias: "orders", column: "at" }] }));
+  await screen.findByText(/^2 rows in/);
+  fireEvent.click(screen.getByRole("tab", { name: "Chart" }));
+  const pane = screen.getByRole("tabpanel");
+  fireEvent.click(within(pane).getByRole("button", { name: "Add a calculation" }));
+  await waitFor(() => { expect(document.activeElement).toBe(screen.getAllByRole("button", { name: "Add a calculation" }).find((button) => !pane.contains(button))); });
 });

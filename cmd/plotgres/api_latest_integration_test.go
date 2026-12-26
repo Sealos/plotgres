@@ -93,22 +93,27 @@ func TestResultsTellTheOrderAndTheLimit(t *testing.T) {
 		question string
 		want     string
 	}{
-		"built, with the newest first": {built([]object{{"column": 0, "descending": true}}, 2), "true true"},
-		"built, with the oldest first": {built([]object{{"column": 0}}, 2), "<nil> true"},
-		"built, below its limit":       {built([]object{{"column": 1, "descending": true}, {"column": 0, "descending": true}}, 1000), "<nil> <nil>"},
-		"SQL":                          {a.question(connection, "SELECT made_at, id FROM items ORDER BY made_at DESC LIMIT 2"), "true true"},
-		"SQL without a limit":          {a.question(connection, "SELECT made_at, id FROM items ORDER BY id"), "<nil> <nil>"},
+		"built, with the newest first": {built([]object{{"column": 0, "descending": true}}, 2), "true true <nil>"},
+		"built, with the oldest first": {built([]object{{"column": 0}}, 2), "<nil> true <nil>"},
+		"built, below its limit":       {built([]object{{"column": 1, "descending": true}, {"column": 0, "descending": true}}, 1000), "<nil> <nil> <nil>"},
+		"SQL":                          {a.question(connection, "SELECT made_at, id FROM items ORDER BY made_at DESC LIMIT 2"), "true true <nil>"},
+		"SQL without a limit":          {a.question(connection, "SELECT made_at, id FROM items ORDER BY id"), "<nil> <nil> <nil>"},
 	} {
 		schedule := func() { a.admin.schedule(test.question, daily) } // Then the second answer is a stored one.
 		for _, prepare := range []func(){func() {}, schedule} {
 			prepare()
 			for range 2 {
 				got := parse(t, a.admin.send("POST", "/api/questions/"+test.question+"/run", object{"stored": true}).want(http.StatusOK).body)
-				if is := fmt.Sprint(got.columns[0]["newest_first"], " ", got.last["limited"]); is != test.want {
+				if is := fmt.Sprint(got.columns[0]["newest_first"], " ", got.last["limited"], " ", got.last["unsorted"]); is != test.want {
 					t.Errorf("%s: %s, want %s", name, is, test.want)
 				}
 			}
 		}
+	}
+	// Nobody knows then which rows these are.
+	got := parse(t, a.admin.send("POST", "/api/questions/"+built([]object{}, 2)+"/run", object{}).want(http.StatusOK).body)
+	if is := fmt.Sprint(got.last["limited"], " ", got.last["unsorted"]); is != "true true" {
+		t.Errorf("in no order: %s", is)
 	}
 }
 

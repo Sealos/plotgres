@@ -74,7 +74,16 @@ export function formatDuration(milliseconds: number): string {
   return `${String(Math.floor(whole / 60))} min ${String(whole % 60)} s`;
 }
 
-export function rowsText({ rowCount, truncated }: ResultSet): string {
+/** `hasRowLimit` is whether only a row limit can have left out rows. An offset, which SQL can have, leaves out the first ones. */
+export function rowsText({ rowCount, truncated, limited }: ResultSet, hasRowLimit = false): string {
   const rows = `${rowCount.toLocaleString("en")} ${rowCount === 1 ? "row" : "rows"}`;
-  return truncated ? `First ${rows}` : rows;
+  return truncated || (hasRowLimit && limited === true) ? `First ${rows}` : rows;
+}
+
+/** Said beside the number of rows if these are not all, or perhaps not all. */
+export function missingRowsText({ truncated, limited }: ResultSet, hasRowLimit = false): string | undefined {
+  if (truncated) {
+    return "Limit reached, more rows exist";
+  }
+  return limited !== true ? undefined : `${hasRowLimit ? "Row limit reached" : "Limited by the question"}, more rows can exist`;
 }

@@ -33,7 +33,7 @@ import { toSent } from "./tableColumns";
 import { type QuestionEditorProps, useQuestionDraft } from "./useQuestionDraft";
 import { useFittingView } from "./useFittingView";
 import { useGivenValues } from "./useGivenValues";
-import { hasColumnsOf, suggestChart } from "./visualization";
+import { hasColumnsOf, rowKindOfSql, suggestChart } from "./visualization";
 
 /** The workspace of a question whose SQL this person may write. */
 export function SqlQuestion(props: QuestionEditorProps) {
@@ -109,7 +109,10 @@ export function SqlQuestion(props: QuestionEditorProps) {
   const isSaved = ({ sql, from }: SqlRequest) => saved?.scheduled === true && !changed && from === 0 && sql === saved.sql;
 
   const result = resultOf(execution);
-  const suggestion = useMemo(() => result && suggestChart(result), [result]);
+  const asked = answer.about?.query;
+  // For a scheduled question that is a version.
+  const rowKind = rowKindOfSql(typeof asked === "string" ? asked : saved?.sql);
+  const suggestion = useMemo(() => result && suggestChart(result, rowKind), [result, rowKind]);
 
   /** Shows a version without what this person changed. */
   function show(newest: Question) {
@@ -224,6 +227,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
             label={title}
             chart={draft.chart}
             columns={draft.columns}
+            rows={rowKind}
             onChange={(chart) => { change({ chart, showAs: "chart" }); }}
           /></WithEvents>
         )}

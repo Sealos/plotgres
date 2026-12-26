@@ -1,5 +1,5 @@
 import type { Visualization } from "../api/types";
-import { type Column, columnNames, newPlaces } from "../builder/definition";
+import { type Column, columnNames, newPlaces, type RowKind } from "../builder/definition";
 import { isWholeGoal, placeSeries } from "../charts/axes";
 import { colorSlots } from "../charts/colors";
 import { groupOfBoxes, hasBoxes } from "../charts/boxModel";
@@ -216,7 +216,8 @@ export const cohortsAs = (type: Type): NamedChartSpec => (type === "pivot"
   ? { type, x: "cohort", group: "periods_later", combine: "sum", totals: false, series: [{ column: "percent" }] } // The sum of shares says nothing.
   : { type, x: "periods_later", group: "cohort", combine: "sum", series: [{ column: "percent" }] });
 
-const isIdentifier = (name: string) => /(^|_)id$/i.test(name);
+/** Whether a column only names something. "orderId" has two words. */
+const isIdentifier = ({ name, type }: ResultColumn) => type === "uuid" || /(^|[^a-z])(id|uuid|guid)$/i.test(name.replace(/([a-z\d])([A-Z])/g, "$1_$2"));
 
 /**
  * Whether rows share a place on the axis that `group` tells apart. More groups than colours would
@@ -280,19 +281,65 @@ function isFewNames(result: ResultSet, column: ResultColumn): boolean {
 
 /**
  * A chart to start from: numbers over time as lines, over anything else as bars, and a number
- * alone as a card. Undefined if the result has no numbers to draw.
+ * alone as a card. Undefined if nothing in the result is worth drawing without being asked. `rows` is what the question says about them.
  */
-export const suggestChart = (result: ResultSet): NamedChartSpec | undefined => (hasCohorts(result) ? cohortChart : hasBoxes(result) ? boxesOf(groupOfBoxes(result)) : suggestMap(result) ?? suggestSeries(result));
+export function suggestChart(result: ResultSet, rows?: RowKind): NamedChartSpec | undefined {
+  if (hasCohorts(result)) {
+    return cohortChart;
+  }
+  if (hasBoxes(result)) {
+    return boxesOf(groupOfBoxes(result));
+  }
+  const map = suggestMap(result);
+  const start = map === undefined ? suggestSeries(result, (column) => rows === "summarized" || !isUnclear(result, column, rows)) : undefined;
+  return map ?? (start !== undefined && (rows === "summarized" || isClear(result, start, rows)) ? start : undefined);
+}
 
-/** The same without maps. */
-export function suggestSeries(result: ResultSet): NamedChartSpec | undefined {
+/** The same as rowKindOf for SQL, which nobody here understands: only that it groups. If that is in a comment, the suggestion is less strict. */
+export const rowKindOfSql = (sql: string | undefined): RowKind | undefined => (/\bgroup\s+by\b/i.test(sql ?? "") ? "summarized" : undefined);
+
+function hasRepeats(result: ResultSet, column: ResultColumn): boolean {
+  const index = result.columns.indexOf(column);
+  const values = new Set<Value>();
+  for (let row = 0; row < result.rowCount; row++) {
+    values.add(result.value(row, index));
+    if (values.size <= row) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether an axis of these values would have a place for each row and say nothing. SQL can count something for each customer_id. Then
+ * each one is there once, and it is no key of the rows.
+ */
+const isUnclear = (result: ResultSet, column: ResultColumn, rows: RowKind | undefined) =>
+  isIdentifier(column) && (rows === "listed" || /^(id|uuid|guid)$/i.test(column.name) || hasRepeats(result, column));
+
+/** Whether a chart of rows that perhaps are not summarized shows amounts, and not only what the rows are called. */
+function isClear(result: ResultSet, { type, x, series }: NamedChartSpec, rows: RowKind | undefined): boolean {
+  const columnOf = (name: string) => result.columns.find((column) => column.name === name);
+  if (series.some(({ column }) => { const value = columnOf(column); return value === undefined || isIdentifier(value); })) {
+    return false;
+  }
+  if (type === "kpi") {
+    return rows !== "listed" || result.rowCount <= 1;
+  }
+  const axis = columnOf(x);
+  // Over time, rows can meet and still show something. Several bars for one name show nothing.
+  return axis !== undefined && !isUnclear(result, axis, rows) && (rows !== "listed" || isTemporal(axis.type) || !hasRepeats(result, axis));
+}
+
+/** The same without maps, for whatever can be drawn, also if it is not worth it. `isAxis` is which columns are good for the axis, if there is a choice. */
+export function suggestSeries(result: ResultSet, isAxis: (column: ResultColumn) => boolean = () => true): NamedChartSpec | undefined {
   const { columns } = result;
   const named = namedColumns(columns);
   const numeric = named.filter(({ type }) => isNumeric(type));
-  const x = named.find(({ type }) => isTemporal(type)) ?? named.find(({ type }) => !isNumeric(type)) ?? numeric[0];
+  const x = named.find(({ type }) => isTemporal(type)) ?? named.find((column) => !isNumeric(column.type) && isAxis(column)) ?? numeric[0];
   const others = numeric.filter((column) => column !== x);
   // Identifiers are numbers, but not amounts.
-  const amounts = others.filter(({ name }) => !isIdentifier(name));
+  const amounts = others.filter((column) => !isIdentifier(column));
   const series = (amounts.length > 0 ? amounts : others).slice(0, 8);
   if (x !== undefined && series.length === 0 && columns.length === 1 && x === numeric[0]) {
     return { type: "kpi", x: "", series: [{ column: x.name }] };
