@@ -141,12 +141,12 @@ func flightKey(principal, identity string, c query.Connection, j job) string {
 // join returns a flight with one of these keys, or a new one, which the caller must run. Nobody
 // can join one without keys.
 func (all *flights) join(ctx context.Context, keys flightKeys, out output, b *batches) (f *flight, first bool) {
-	return all.joinWith(ctx, keys, out, b, nil)
+	return all.joinWith(ctx, keys, out, b, newID(), nil)
 }
 
 // joinWith is join for visitors. start makes the answer of a new flight. Whoever joins uses it
-// too, and has to leave it at the end.
-func (all *flights) joinWith(ctx context.Context, keys flightKeys, out output, b *batches, start func() *answer) (f *flight, first bool) {
+// too, and has to leave it at the end. A new flight gets the identifier id.
+func (all *flights) joinWith(ctx context.Context, keys flightKeys, out output, b *batches, id string, start func() *answer) (f *flight, first bool) {
 	all.mu.Lock()
 	defer all.mu.Unlock()
 	f = all.byKey[keys.own]
@@ -160,7 +160,7 @@ func (all *flights) joinWith(ctx context.Context, keys flightKeys, out output, b
 		}
 		return f, false
 	}
-	f = &flight{flights: all, id: newID(), keys: keys, own: keys.own, out: out, batches: b, first: true, news: make(chan struct{}), settled: make(chan struct{})}
+	f = &flight{flights: all, id: id, keys: keys, own: keys.own, out: out, batches: b, first: true, news: make(chan struct{}), settled: make(chan struct{})}
 	f.ctx, f.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	if start != nil {
 		f.answer = start()

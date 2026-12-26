@@ -820,25 +820,33 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 			return
 		}
 	}
-	f, first := s.flights.joinWith(ctx, keys, out, b, start)
+	f, first := s.flights.joinWith(ctx, keys, out, b, newID(), start)
 	if f.answer != nil {
 		defer f.answer.leave() // After it was delivered.
 	}
 	asks := time.Now()
-	// Whoever joins another person's query has an execution of their own, which they can cancel. It runs nothing.
+	// Whoever joins another person's query has an execution of their own, which they can cancel. It runs nothing. If they have to run the
+	// query themselves after all, that has the same identifier, because it is the one that the client knows.
 	waits, joinedID := ctx, ""
+	var joined *query.Execution
+	again := func(keys flightKeys) {
+		id := joinedID
+		if id == "" {
+			id = newID()
+		}
+		f, first = s.flights.joinWith(ctx, keys, out, b, id, nil)
+	}
 	for !first {
 		id := f.id
 		if f.own != keys.own {
 			if joinedID == "" {
 				joinedID = newID()
-				var execution *query.Execution
-				if waits, execution, err = s.queries.Begin(ctx, joinedID, principal); err != nil {
+				if waits, joined, err = s.queries.Begin(ctx, joinedID, principal); err != nil {
 					f.leave(false)
 					refuse(joinedID, err)
 					return
 				}
-				defer execution.Close()
+				defer joined.Close()
 			}
 			id = joinedID
 		}
@@ -846,24 +854,33 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 		leave, err := s.queries.Join(principal)
 		if err != nil {
 			f.leave(false)
-			refuse(f.id, err)
+			refuse(id, err)
 			return
 		}
 		settled := f.wait(waits, out, keys.own, id)
 		leave()
 		switch {
 		case settled && f.tooLarge:
-			f, first = s.flights.join(ctx, flightKeys{}, out, b)
+			again(flightKeys{})
 			continue
 		case waits.Err() == nil && (!settled || f.failedForOne(keys.own)): // As if they had come just now.
-			f, first = s.flights.join(ctx, keys, out, b)
+			again(keys)
 			continue
 		}
 		break
 	}
-	if !first && f.own != keys.own { // The entry of the one who ran it has another name.
+	var stopped error
+	if joined != nil { // From here on nobody can cancel it, and whoever did so before was told that it worked.
+		stopped = joined.End(waits, nil)
+	}
+	canceled := stopped != nil && ctx.Err() == nil // By them, and they are still there.
+	if canceled && first {                         // It never runs, and another tab of theirs can wait for it already.
+		f.err = stopped
+		f.finish()
+	}
+	if canceled && first || !first && f.own != keys.own { // The entry of the one who ran it has another name.
 		o := outcome{status: statusCanceled}
-		if waits.Err() == nil { // Otherwise the query may still run.
+		if stopped == nil { // Otherwise the query may still run.
 			o = outcomeOf(f.summary, f.err)
 		}
 		o.duration = time.Since(asks)
@@ -872,15 +889,12 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 			return
 		}
 	}
-	if waits.Err() != nil && ctx.Err() == nil { // They cancelled it.
-		refuse(joinedID, query.ErrCanceled)
+	if canceled {
+		refuse(joinedID, stopped)
 		return
 	}
 	if first {
 		defer context.AfterFunc(ctx, func() { f.leave(true) })()
-		if joinedID != "" { // The client can still have the first identifier.
-			defer context.AfterFunc(waits, func() { s.queries.CancelOwn(principal, f.id) })()
-		}
 		s.execute(f, user, j, connection)
 		if f.answer != nil && f.keeping && f.err == nil {
 			f.answer.summary = f.summary

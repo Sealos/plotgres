@@ -468,11 +468,11 @@ func TestAnswersAreLoadedOnce(t *testing.T) {
 func TestVisitorsJoinUntilTheEnd(t *testing.T) {
 	all, kept := newFlights(), newAnswers()
 	start := func() *answer { return kept.start("link") }
-	f, _ := all.joinWith(t.Context(), flightKeys{own: "key"}, &recorder{}, newBatches(httptest.NewRecorder()), start)
+	f, _ := all.joinWith(t.Context(), flightKeys{own: "key"}, &recorder{}, newBatches(httptest.NewRecorder()), newID(), start)
 	if err := errors.Join(f.Columns(t.Context(), nil), f.Row(t.Context(), [][]byte{[]byte("a")})); err != nil {
 		t.Fatal(err)
 	}
-	late, first := all.joinWith(t.Context(), flightKeys{own: "key"}, nil, nil, start)
+	late, first := all.joinWith(t.Context(), flightKeys{own: "key"}, nil, nil, newID(), start)
 	if first || late != f {
 		t.Fatal("the query runs again")
 	}

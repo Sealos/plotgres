@@ -169,6 +169,12 @@ func newID() string {
 // start records an execution that has its place, before it runs. The access of the user was
 // checked when it began to wait, and is watched since. Each execution must be finished.
 func (h *history) start(ctx context.Context, id string, user server.User, j job) error {
+	if ctx.Err() != nil {
+		return recordError(ctx.Err())
+	}
+	// A cancellation does not interrupt it: the entry could be there all the same, and nobody would finish it.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
+	defer cancel()
 	h.mu.Lock()
 	if h.closed {
 		h.mu.Unlock()

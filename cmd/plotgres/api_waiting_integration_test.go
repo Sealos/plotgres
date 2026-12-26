@@ -4,12 +4,15 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/library"
@@ -353,6 +356,115 @@ func TestStoppingASharedQuery(t *testing.T) {
 	if got := fourthRest(); !strings.Contains(got, `"row_count":1`) || fourth.executions() != "succeeded" {
 		t.Errorf("the fourth one ends with %s", got)
 	}
+}
+
+// runs starts a query and returns once it runs.
+func (p *person) runs(ctx context.Context, path string) (id string, rest func() string) {
+	p.a.t.Helper()
+	response := p.start(ctx, "POST", path, object{})
+	next, rest := lines(p.a.t, response)
+	for line := next(); !strings.Contains(line, `"state":"running"`); line = next() {
+		if line == "" {
+			p.a.t.Fatal("the query does not run")
+		}
+	}
+	return response.Header.Get("Plotgres-Execution-Id"), rest
+}
+
+// Whoever has to run a query after all, because the first person stopped it, keeps the identifier that they got. Their other tabs can
+// join, and do not depend on the one that began it.
+func TestTakingOverASharedQuery(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection("default_access", "view")
+	slow, unlock := a.lock(4760)
+	path := "/api/questions/" + a.question(connection, slow) + "/run"
+	one, other := a.person("One", server.RoleViewer), a.person("Other", server.RoleViewer)
+	has := func(id, status string) {
+		t.Helper()
+		for deadline := time.Now().Add(20 * time.Second); scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.executions WHERE id = $1 AND status = $2", id, status) != 1; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("the query %s is not %s", id, status)
+			}
+		}
+	}
+	takeOver := func(ctx context.Context) (id string) {
+		t.Helper()
+		first, _ := one.runs(t.Context(), path)
+		a.awaitActive(1)
+		id, _ = other.runs(ctx, path)
+		one.send("POST", "/api/executions/"+first+"/cancel", nil).want(http.StatusNoContent)
+		has(id, "running")
+		a.awaitActive(1)
+		return id
+	}
+
+	id := takeOver(t.Context())
+	other.send("POST", "/api/executions/"+id+"/cancel", nil).want(http.StatusNoContent)
+	has(id, "canceled")
+	a.awaitActive(0)
+
+	tab, closeTab := context.WithCancel(t.Context())
+	defer closeTab()
+	id = takeOver(tab)
+	same, rest := other.runs(t.Context(), path)
+	if same != id {
+		t.Errorf("the second tab runs %s and not %s", same, id)
+	}
+	closeTab()
+	time.Sleep(200 * time.Millisecond) // Long enough to end the query, if that were wrong.
+	a.awaitActive(1)
+	unlock()
+	if got := rest(); !strings.Contains(got, `"row_count":1`) {
+		t.Errorf("the second tab ends with %s", got)
+	}
+}
+
+// A cancellation can come at any moment. Whoever hears that it worked gets no rows, the history says the same, and the next one who
+// asks gets an answer.
+func TestCancellingASharedQueryAtAnyMoment(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection("default_access", "view")
+	path := "/api/questions/" + a.question(connection, "SELECT pg_sleep(0.15)::text, repeat('x', 1000) FROM generate_series(1, 1)") + "/run"
+	one, other := a.person("One", server.RoleViewer), a.person("Other", server.RoleViewer)
+	canceled := 0
+	for round := range 40 {
+		first, restOfFirst := one.runs(t.Context(), path)
+		id, rest := other.runs(t.Context(), path)
+		var stopping sync.WaitGroup
+		if round%2 == 0 { // They then run it themselves.
+			stopping.Go(func() { one.send("POST", "/api/executions/"+first+"/cancel", nil) })
+			time.Sleep(time.Duration(round) * 200 * time.Microsecond)
+		} else { // About when it ends.
+			time.Sleep(130*time.Millisecond + time.Duration(round)*time.Millisecond)
+		}
+		worked := other.send("POST", "/api/executions/"+id+"/cancel", nil).status == http.StatusNoContent
+		stopping.Wait()
+		got := rest()
+		if worked {
+			canceled++
+		}
+		if failed := strings.Contains(got, "query_canceled"); failed != worked || strings.Contains(got, "xxx") == worked {
+			t.Fatalf("round %d: cancelled %t, and the answer is %.300s", round, worked, got)
+		}
+		var status string
+		if err := a.metadata.QueryRow(t.Context(), "SELECT coalesce((SELECT status::text FROM plotgres.executions WHERE id = $1), '')", id).Scan(&status); err != nil {
+			t.Fatal(err)
+		}
+		// One that is cancelled while it waits for its own place has no entry, as always.
+		if ok := map[bool][]string{true: {"canceled", ""}, false: {"succeeded"}}[worked]; !slices.Contains(ok, status) {
+			t.Fatalf("round %d: cancelled %t, and the history has %q", round, worked, status)
+		}
+		restOfFirst()
+		ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
+		_, again := other.runs(ctx, path)
+		if got := again(); !strings.Contains(got, `"row_count":1`) {
+			t.Fatalf("round %d: the next one ends with %.300s", round, got)
+		}
+		stop()
+	}
+	t.Logf("%d of 40 cancelled", canceled)
 }
 
 // Whoever may not see an answer any more while they wait for the query of somebody else gets a refusal and no rows. The others get
