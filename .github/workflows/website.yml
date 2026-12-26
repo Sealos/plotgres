@@ -11,6 +11,9 @@ name: Website
 # matter: they may have failed, or been skipped for a later one. GitHub deletes what
 # nobody used for 7 days, and then the demo is built and tested again. In a pull request
 # that cannot have changed it, it is left out, see scripts/changes.sh.
+#
+# The pictures of Plotgres are taken from a container with the code of the commit, and come
+# from the cache in the same way.
 on:
   pull_request:
   push:
@@ -18,6 +21,7 @@ on:
     paths:
       - .github/workflows/website.yml
       - LICENSE
+      - Dockerfile
       - Makefile
       - cmd/**
       - docs/**
@@ -27,6 +31,7 @@ on:
       - internal/**
       - scripts/build-demo-server.sh
       - scripts/go-licences.sh
+      - scripts/website-images.sh
       - web/**
       - website/**
 
@@ -41,15 +46,108 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
+  pictures:
     runs-on: ubuntu-24.04
-    # Three minutes with the demo. The rest is for tests that wait until they fail, twice.
-    timeout-minutes: 20
+    timeout-minutes: 15
+    outputs:
+      taken: ${{ steps.changes.outputs.pictures }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2 # See scripts/changes.sh.
+      - id: changes
+        run: scripts/changes.sh >>"$GITHUB_OUTPUT"
+      - id: before
+        if: steps.changes.outputs.pictures == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          # Only what the script writes, or the cache would bring back an older version of any other picture.
+          path: |
+            docs/images/access.webp
+            docs/images/connection.webp
+            docs/images/dashboard-dark.webp
+            docs/images/dashboard-light.webp
+            docs/images/question-dark.webp
+            docs/images/question-light.webp
+            website/public/social.png
+          key: pictures-${{ hashFiles('.github/workflows/website.yml', 'Dockerfile', 'Makefile', 'cmd/**', 'docs/getting-started.md', 'docs/installation.md', 'go.mod', 'go.sum', 'internal/**', 'scripts/website-images.sh', 'web/**', 'website/scripts/**', 'website/src/examples.ts', 'website/src/site.ts') }}
+      - id: take
+        env:
+          NEEDED: ${{ steps.changes.outputs.pictures == 'true' && steps.before.outputs.cache-hit != 'true' }}
+        run: echo "needed=$NEEDED" >>"$GITHUB_OUTPUT"
+      - if: steps.take.outputs.needed == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - if: steps.take.outputs.needed == 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # CI writes the cache, see ci.yml. Waiting for it would take longer than compiling again.
+      - if: steps.take.outputs.needed == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: plotgres:pictures
+          cache-from: type=gha,scope=image-amd64
+      # Plotgres uses the fonts of the computer. This machine has none that people see on theirs.
+      # Many fonts for code draw >= as one sign, which nobody should copy from a picture.
+      - name: Install the fonts of the pictures
+        if: steps.take.outputs.needed == 'true'
+        run: |
+          sudo apt-get update --quiet=2
+          sudo apt-get install --quiet=2 --no-install-recommends fonts-inter fonts-noto-mono
+          mkdir -p ~/.config/fontconfig
+          cat >~/.config/fontconfig/fonts.conf <<'END'
+          <?xml version="1.0"?>
+          <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+          <fontconfig>
+            <alias binding="same"><family>system-ui</family><prefer><family>Inter</family></prefer></alias>
+            <alias binding="same"><family>sans-serif</family><prefer><family>Inter</family></prefer></alias>
+            <alias binding="same"><family>monospace</family><prefer><family>Noto Sans Mono</family></prefer></alias>
+          </fontconfig>
+          END
+          fc-cache
+          fc-match system-ui
+          fc-match monospace
+      - if: steps.take.outputs.needed == 'true'
+        run: make site-images SITE_IMAGE=plotgres:pictures
+      - if: steps.changes.outputs.pictures == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pictures
+          path: |
+            docs/images/access.webp
+            docs/images/connection.webp
+            docs/images/dashboard-dark.webp
+            docs/images/dashboard-light.webp
+            docs/images/question-dark.webp
+            docs/images/question-light.webp
+            website/public/social.png
+          retention-days: 7
+
+  build:
+    needs: pictures
+    # Also without the pictures: GitHub takes a skipped job for a success.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    # Three minutes with the demo. The rest is for tests that wait until they fail, twice.
+    timeout-minutes: 20
+    steps:
+      - env:
+          RESULT: ${{ needs.pictures.result }}
+        run: |
+          echo "The pictures: $RESULT"
+          [[ $RESULT == success ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # See scripts/changes.sh.
+      # Otherwise those of the repository are good enough to check a pull request.
+      - if: needs.pictures.outputs.taken == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pictures
       - id: changes
         run: scripts/changes.sh >>"$GITHUB_OUTPUT"
       - id: tested

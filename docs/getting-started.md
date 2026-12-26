@@ -113,7 +113,7 @@ A dashboard runs its questions again each time somebody opens it, except those t
 
 This is the same dashboard with three more questions:
 
-![A dashboard in Plotgres with four cards: orders per month as a line, revenue by category as stacked bars, revenue by country as a ring, and the latest orders as a table.](images/dashboard-light.webp)
+![A dashboard in Plotgres with four cards: orders per month as a line, revenue by category as stacked bars, revenue by country on a map, and the latest orders as a table.](images/dashboard-light.webp)
 
 ## Invite a colleague
 
