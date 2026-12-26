@@ -146,7 +146,8 @@ test("lists fit the window with long names", async ({ page, library }) => {
     await page.waitForLoadState("networkidle");
     for (const width of [768, 820, 1000, 1120, 1280]) {
       await page.setViewportSize({ width, height: 800 });
-      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${list} at ${String(width)}`).toBeLessThanOrEqual(0);
+      // The page draws itself anew when there is no more room for a column.
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${list} at ${String(width)}`).toBeLessThanOrEqual(0);
     }
   }
 });
