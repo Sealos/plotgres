@@ -1,0 +1,275 @@
+{
+ "set": "products",
+ "machine": "small",
+ "description": "1 processor and 1 GB for all containers together",
+ "host": "AMD EPYC 7763 64-Core Processor with 4 processors and 16 GB, Ubuntu 24.04.5 LTS, Linux 7.0.0-1020-azure, Docker 28.0.4",
+ "started": "2026-12-24T22:41:46.620Z",
+ "commit": "1a43b6e0a6d323f1201af58926dcf8e29c0af686",
+ "ref": "master",
+ "isTrial": false,
+ "checksum": "718097401471",
+ "products": [
+  {
+   "name": "plotgres",
+   "image": "plotgres:dev",
+   "containers": [
+    {
+     "name": "database",
+     "role": "database",
+     "image": "postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5"
+    },
+    {
+     "name": "plotgres",
+     "role": "application",
+     "image": "plotgres:dev"
+    }
+   ],
+   "rounds": [
+    {
+     "disk": 30.719488,
+     "download": 12.433662,
+     "otherDisk": 318.976512,
+     "firstStart": 1.0845613330000017,
+     "start": 0.617169675000012,
+     "firstAnswer": 0.7458626470000017,
+     "idleMemory": 33.370112,
+     "idleResident": 30.257152,
+     "idleOtherMemory": 59.551744,
+     "idleProcessor": 0.3365029123707308,
+     "idleOtherProcessor": 0.14340468692380867,
+     "workMemory": 47.570944,
+     "workOtherMemory": 157.093888,
+     "workProcessor": 5.001588835797756,
+     "workOtherProcessor": 11.536178416187079,
+     "card": 53.280012500006706,
+     "slowCard": 132.5049996000599,
+     "dashboard": 171.14910949999467,
+     "question": 12.935768999974243,
+     "queries": 1,
+     "throughput": 68.42665330313226,
+     "throughputMemory": 55.775232,
+     "processorPerCard": 2.6150277777777777,
+     "largeFirst": 0.011308789999922738,
+     "largeSeconds": 0.6592949769999832,
+     "largeMemory": 60.276736,
+     "afterMemory": 54.403072,
+     "failures": 0
+    },
+    {
+     "disk": 30.719488,
+     "download": 12.433662,
+     "otherDisk": 318.976512,
+     "firstStart": 1.0845613330000017,
+     "start": 0.5988649679999799,
+     "firstAnswer": 0.7227333919999656,
+     "idleMemory": 33.91488,
+     "idleResident": 31.121408,
+     "idleOtherMemory": 56.926208,
+     "idleProcessor": 0.35289543266970896,
+     "idleOtherProcessor": 0.08667735759358179,
+     "workMemory": 45.645824,
+     "workOtherMemory": 121.966592,
+     "workProcessor": 4.679065755771875,
+     "workOtherProcessor": 10.551601658936915,
+     "card": 52.118611500016414,
+     "slowCard": 132.39354244983974,
+     "dashboard": 164.0766340000555,
+     "question": 11.605267000035383,
+     "queries": 1,
+     "throughput": 69.84231206101595,
+     "throughputMemory": 55.361536,
+     "processorPerCard": 2.510060416666667,
+     "largeFirst": 0.011171821999829263,
+     "largeSeconds": 0.6340406249999069,
+     "largeMemory": 58.830848,
+     "afterMemory": 53.661696,
+     "failures": 0
+    },
+    {
+     "disk": 30.719488,
+     "download": 12.433662,
+     "otherDisk": 318.976512,
+     "firstStart": 1.0845613330000017,
+     "start": 0.5955837240000256,
+     "firstAnswer": 0.7344659879999236,
+     "idleMemory": 34.025472,
+     "idleResident": 31.244288,
+     "idleOtherMemory": 57.761792,
+     "idleProcessor": 0.3406050696426363,
+     "idleOtherProcessor": 0.07029347906139681,
+     "workMemory": 49.164288,
+     "workOtherMemory": 156.758016,
+     "workProcessor": 4.639742249235225,
+     "workOtherProcessor": 10.967329348550422,
+     "card": 52.87209700001404,
+     "slowCard": 133.08474995009598,
+     "dashboard": 162.3238290003501,
+     "question": 11.558542999904603,
+     "queries": 1,
+     "throughput": 70.82388400847405,
+     "throughputMemory": 55.238656,
+     "processorPerCard": 2.588944065484311,
+     "largeFirst": 0.009097690999973566,
+     "largeSeconds": 0.6134077349998989,
+     "largeMemory": 55.885824,
+     "afterMemory": 54.030336,
+     "failures": 0
+    }
+   ],
+   "problems": [],
+   "idle": {
+    "database": 57.761792,
+    "plotgres": 34.025472
+   }
+  },
+  {
+   "name": "metabase",
+   "image": "metabase/metabase:v0.66.3@sha256:cc45c3508f7d15b4cddcb5e23350d696ab58241a43fcecd9f19beb32465fcb2a",
+   "containers": [
+    {
+     "name": "database",
+     "role": "database",
+     "image": "postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5"
+    },
+    {
+     "name": "metabase",
+     "role": "application",
+     "image": "metabase/metabase:v0.66.3@sha256:cc45c3508f7d15b4cddcb5e23350d696ab58241a43fcecd9f19beb32465fcb2a"
+    }
+   ],
+   "rounds": [],
+   "problems": [
+    "metabase, install: fetch failed; metabase exited, code 137, out of memory"
+   ]
+  },
+  {
+   "name": "redash",
+   "image": "redash/redash:26.9.0@sha256:fced015dbdb8bf171cbffe73e7841c9331c088b0fbf9542427cf4e72daa7f3c3",
+   "containers": [
+    {
+     "name": "database",
+     "role": "database",
+     "image": "postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5"
+    },
+    {
+     "name": "queue",
+     "role": "queue",
+     "image": "redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
+    },
+    {
+     "name": "server",
+     "role": "application",
+     "image": "redash/redash:26.9.0@sha256:fced015dbdb8bf171cbffe73e7841c9331c088b0fbf9542427cf4e72daa7f3c3"
+    },
+    {
+     "name": "scheduler",
+     "role": "application",
+     "image": "redash/redash:26.9.0@sha256:fced015dbdb8bf171cbffe73e7841c9331c088b0fbf9542427cf4e72daa7f3c3"
+    },
+    {
+     "name": "worker",
+     "role": "application",
+     "image": "redash/redash:26.9.0@sha256:fced015dbdb8bf171cbffe73e7841c9331c088b0fbf9542427cf4e72daa7f3c3"
+    }
+   ],
+   "rounds": [
+    {
+     "disk": 1700.946432,
+     "download": 537.116994,
+     "otherDisk": 359.185408,
+     "firstStart": 17.583898331000004,
+     "start": 15.302867934999988,
+     "firstAnswer": 22.406333204000024,
+     "idleMemory": 1006.682112,
+     "idleResident": 992.263168,
+     "idleOtherMemory": 39.97696,
+     "idleProcessor": 0.557030140055784,
+     "idleOtherProcessor": 0.5764085214532222,
+     "workMemory": 1055.08864,
+     "workOtherMemory": 47.427584,
+     "workProcessor": 56.93900630177793,
+     "workOtherProcessor": 21.667888318026982,
+     "card": 96561.81916199997,
+     "slowCard": 101620.63556560005,
+     "queries": 0.45569620253164556,
+     "throughput": 0.006142070937901788,
+     "throughputMemory": 1055.514624,
+     "processorPerCard": 78988.63949999998,
+     "afterMemory": 1026.084864,
+     "failures": 79
+    },
+    {
+     "disk": 1700.946432,
+     "download": 537.116994,
+     "otherDisk": 359.185408,
+     "firstStart": 17.583898331000004,
+     "start": 14.920139582000207,
+     "firstAnswer": 59.793309665000066,
+     "idleMemory": 1011.52768,
+     "idleResident": 990.713856,
+     "idleOtherMemory": 38.05184,
+     "idleProcessor": 0.593737732553626,
+     "idleOtherProcessor": 0.5609735822687321,
+     "workMemory": 1040.556032,
+     "workOtherMemory": 46.53056,
+     "workProcessor": 57.36752025673808,
+     "workOtherProcessor": 23.280779949930743,
+     "card": 21594.8422254998,
+     "slowCard": 23658.539162549983,
+     "dashboard": 37918.46043550002,
+     "question": 3508.581382999895,
+     "queries": 0.41975308641975306,
+     "throughput": 0.9861657700538651,
+     "throughputMemory": 1054.191616,
+     "processorPerCard": 611.6665316455696,
+     "afterMemory": 1013.850112,
+     "failures": 2
+    },
+    {
+     "disk": 1700.946432,
+     "download": 537.116994,
+     "otherDisk": 359.185408,
+     "firstStart": 17.583898331000004,
+     "start": 14.766236715000122,
+     "firstAnswer": 33.728725800999904,
+     "idleMemory": 1015.406592,
+     "idleResident": 993.281024,
+     "idleOtherMemory": 39.79264,
+     "idleProcessor": 0.7631931759508932,
+     "idleOtherProcessor": 0.6221478801119492,
+     "workMemory": 1040.949248,
+     "workOtherMemory": 45.133824,
+     "workProcessor": 57.03769045794474,
+     "workOtherProcessor": 23.428104856125984,
+     "card": 29742.104337499943,
+     "slowCard": 32491.87828719979,
+     "dashboard": 46098.11064750003,
+     "queries": 0.3625,
+     "throughput": 0.9937953149450331,
+     "throughputMemory": 1055.563776,
+     "processorPerCard": 605.0484050632914,
+     "afterMemory": 1019.342848,
+     "failures": 1
+    }
+   ],
+   "problems": [
+    "redash, round 1, the large result: Error: redash: /api/query_results: status 4 ",
+    "redash, round 1: server: 2 processes ended for want of memory",
+    "redash, round 1: worker: 13 processes ended for want of memory",
+    "redash, round 2, the large result: Error: redash: /api/query_results: status 4 ",
+    "redash, round 2: server: 2 processes ended for want of memory",
+    "redash, round 2: worker: 2 processes ended for want of memory",
+    "redash, round 3, the large result: Error: redash: /api/query_results: status 4 ",
+    "redash, round 3: server: 2 processes ended for want of memory",
+    "redash, round 3: worker: 1 processes ended for want of memory"
+   ],
+   "idle": {
+    "database": 31.78496,
+    "queue": 8.00768,
+    "server": 259.248128,
+    "scheduler": 245.727232,
+    "worker": 510.431232
+   }
+  }
+ ]
+}

@@ -2,8 +2,8 @@ name: Benchmark
 
 # Measures what Plotgres needs, beside its last release, once a week for master. After a release, CI starts it for
 # the tag, and then it also measures Metabase and Redash. No pull request and no release waits for it: a failed run
-# exists to tell somebody. The results of a complete run without a problem go to the branch benchmark-results, from
-# which the website takes them. See docs/benchmarks.md and docs/adr/0042-benchmarks.md.
+# exists to tell somebody. The results of a complete run without a problem go to the folder benchmark on
+# master, from which the website takes them. See docs/benchmarks.md and docs/adr/0042-benchmarks.md.
 on:
   schedule:
     - cron: "11 3 * * 1"
@@ -72,7 +72,7 @@ jobs:
           retention-days: 90
 
   # The only job that can write. No pull request starts this workflow. What it gets from the jobs above are numbers,
-  # which publish.ts checks.
+  # which publish.ts checks. It commits to master without a review, and only in the folder benchmark.
   publish:
     if: github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')
     needs: measure
@@ -81,7 +81,7 @@ jobs:
     permissions:
       contents: write
     concurrency:
-      group: benchmark-results
+      group: benchmark-publish
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,7 +95,7 @@ jobs:
           path: results
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/publish-benchmark.sh results benchmark-results
+        run: scripts/publish-benchmark.sh results
 
   # A push with the token of a workflow starts no other workflow, so the website has to be told.
   show:

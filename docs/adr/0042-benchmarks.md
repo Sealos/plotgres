@@ -65,18 +65,20 @@ Metabase and Redash are measured after a release and by hand. Their versions are
 
 ### Where the numbers go
 
-**A branch of its own, `benchmark-results`,** has the values of each round of each run, a page with all of them, and nothing else. A workflow adds one commit for each run that is complete and has no problem. Any other run changes nothing, and is only in the list of runs. The website takes the newest tables from the branch when it is built, and [benchmarks](../benchmarks.md) on GitHub names it. The text there is written by hand.
+**The folder [benchmark](../../benchmark/README.md) on `master`** has the values of each round of each run, and a page with all of them. A workflow adds one commit for each run that is complete and has no problem. Any other run changes nothing, and is only in the list of runs. The website takes the newest tables from the folder when it is built, and [benchmarks](../benchmarks.md) on GitHub links to it. The text there is written by hand.
 
-- One job writes, after all measurements, and has only the right to write to the repository. It runs nothing that was built or downloaded: it reads numbers, and `publish.ts` accepts only numbers and simple names. Another job, with only the right to start a workflow, then starts the one of the website, because a push with the token of a workflow starts nothing.
+Until 26 December 2026, the results were on a branch of their own, `benchmark-results`. Then the branch was deleted, probably while old branches were cleared, and the links on the start page led nowhere until it was restored. It stays, because the guides of 0.6.1 and 0.7.0 link to it, and gets nothing new after 0.7.0.
+
+- One job writes, after all measurements, and has only the right to write to the repository. Its commits reach `master` without a review, so its script adds nothing but this folder. It runs nothing that was built or downloaded: it reads numbers, and `publish.ts` accepts only numbers and simple names. Another job, with only the right to start a workflow, then starts the one of the website, because a push with the token of a workflow starts nothing.
 - No pull request starts the workflow. By hand, only people who may write to the repository can, and it writes only for `master` and the tags of releases.
-- The website is also built without the branch, or if GitHub does not answer. The page then says where the results are.
+- The commit starts no checks, because the token of a workflow made it. It has only numbers, and the next commit tests it too. If somebody merges at the same moment, the push is refused and the job begins again with the new `master`. It never overwrites anything.
 
-| | The branch | A pull request for `docs/benchmarks.md` | The archives of the runs |
-|---|---|---|---|
-| Work for people | None | Somebody merges it each week. Its checks do not start by themselves, because the token of a workflow made it | None |
-| `master` | Untouched | A commit with numbers each week | Untouched |
-| Settings of the repository | None | Workflows must be allowed to open pull requests | None |
-| Earlier results | All, in one place | In the history of one file | Gone after 90 days |
+| | The folder | A branch of its own | A pull request for `docs/benchmarks.md` | The archives of the runs |
+|---|---|---|---|---|
+| Work for people | None | None | Somebody merges it each week. Its checks do not start by themselves, because the token of a workflow made it | None |
+| `master` | A commit with numbers each week, about 60 kB | Untouched | A commit with numbers each week | Untouched |
+| Settings of the repository | None, as long as `master` accepts the push of a workflow | None | Workflows must be allowed to open pull requests | None |
+| Earlier results | All, in one place, and in each clone | All, until somebody deletes the branch | In the history of one file | Gone after 90 days |
 
 ## Alternatives
 

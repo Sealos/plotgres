@@ -3,7 +3,7 @@
 //
 // usage: node e2e/benchmark/publish.ts NEW ALL
 //
-// NEW is a folder with the results of each part of the run, and ALL is the branch with the results of all runs.
+// NEW is a folder with the results of each part of the run, and ALL is the folder benchmark, with the results of all runs.
 import { cpSync, existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
@@ -54,7 +54,7 @@ export function page(runs: readonly { folder: string; parts: Partial<Record<Part
   const table = (machine: "team" | "small") => sorted.flatMap(({ folder, parts: { [`versions-${machine}` as const]: results } }) => {
     const rounds = results?.products.find(({ name }) => name === "plotgres")?.rounds;
     return results === undefined || rounds === undefined ? [] : [line([
-      `[${results.started.slice(0, 10)}](https://github.com/Sealos/plotgres/tree/benchmark-results/runs/${folder})`, versionOf(results), results.host.split(" with ")[0] ?? "",
+      `[${results.started.slice(0, 10)}](https://github.com/Sealos/plotgres/tree/master/benchmark/runs/${folder})`, versionOf(results), results.host.split(" with ")[0] ?? "",
       ...columns.map(([name]) => median(rounds.flatMap((round) => round[name] ?? [])).toFixed(metrics[name].digits)),
     ])];
   });
@@ -88,9 +88,8 @@ export function publish(from: string, to: string) {
   const runs = globSync("*", { cwd: join(to, "runs") }).map((name) => ({
     folder: name, parts: Object.fromEntries(parts.map((part) => [part, join(to, "runs", name, `${part}.json`)] as const).filter(([, file]) => existsSync(file)).map(([part, file]) => [part, read(file)])),
   }));
-  const results = page(runs);
-  writeFileSync(join(to, "results.md"), results);
-  writeFileSync(join(to, "README.md"), `# Results of the benchmarks\n\nA workflow writes this branch. [Benchmarks](https://github.com/Sealos/plotgres/blob/master/docs/benchmarks.md) says how to read the numbers and what they cannot tell. The values of each round are in \`runs\`.\n\n${results}`);
+  // scripts/show-benchmark.sh puts what follows the mark into the website.
+  writeFileSync(join(to, "README.md"), `# Results of the benchmarks\n\nA workflow writes this folder. [Benchmarks](../docs/benchmarks.md) says how to read the numbers and what they cannot tell. The values of each round are in [runs](runs).\n\n<!-- results -->\n${page(runs)}`);
 }
 
 if (import.meta.main) {

@@ -23,6 +23,7 @@ on:
       - LICENSE
       - Dockerfile
       - Makefile
+      - benchmark/**
       - cmd/**
       - docs/**
       - e2e/demo/**
@@ -168,8 +169,7 @@ jobs:
         run: scripts/picture-fonts.sh
       - if: steps.demo.outputs.build == 'true'
         run: make demo
-      - if: github.ref == 'refs/heads/master'
-        run: scripts/show-benchmark.sh
+      - run: scripts/show-benchmark.sh
       - run: make site-check
       - if: steps.demo.outputs.build == 'true'
         run: |
