@@ -90,9 +90,10 @@ for (const { file, content } of [
   });
 }
 
+// The size differs a little between computers that build the demo, because they compress differently.
 for (const { told, connection, why } of [
-  { told: "to save data", connection: { saveData: true, effectiveType: "4g", downlink: 10 }, why: "It loads about 14 MB. Your browser is set to save data." },
-  { told: "that the connection is slow", connection: { saveData: false, effectiveType: "3g", downlink: 0.7 }, why: "It loads about 14 MB. Your connection seems to be slow, so this can take minutes." },
+  { told: "to save data", connection: { saveData: true, effectiveType: "4g", downlink: 10 }, why: /^It loads about 1[3-6] MB\. Your browser is set to save data\.$/ },
+  { told: "that the connection is slow", connection: { saveData: false, effectiveType: "3g", downlink: 0.7 }, why: /^It loads about 1[3-6] MB\. Your connection seems to be slow, so this can take minutes\.$/ },
 ]) {
   test(`says how much it loads first, if the browser says ${told}`, async ({ page }) => {
     const asked = watchFiles(page);
@@ -125,7 +126,7 @@ test("the size it asks about is that of what is missing", async ({ page }) => {
   }, cacheName);
   await tellConnection(page, { saveData: true });
   await page.goto(demo);
-  await expect(page.getByRole("status").filter({ hasText: "It loads about 6 MB." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /It loads about [5-7] MB\./ })).toBeVisible();
 });
 
 for (const [name, connection] of Object.entries({
