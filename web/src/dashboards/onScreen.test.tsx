@@ -22,15 +22,14 @@ describe("the next card", () => {
   const orderOf = (distances: Record<string, number>) => {
     const all = ["a", "b", "c", "d", "e", "f"].map((key) => ({ key }));
     const queue = [...all];
-    return all.map(() => takeNearest(queue, new Map(Object.entries(distances)))?.key).join("");
+    return all.map(() => takeNearest(queue, () => new Map(Object.entries(distances)))?.key).join("");
   };
 
   it("is one on the screen, and then what is nearest, in the order of the dashboard", () => {
     expect(orderOf({})).toBe("abcdef");
     expect(orderOf({ a: 900, b: 400, c: 0, d: 0, e: 300, f: 400 })).toBe("cdebfa");
-    // One that the page does not have yet was added just now.
-    expect(orderOf({ a: 100, b: 200, c: 0, d: 50, e: 1 })).toBe("cfedab");
-    expect(takeNearest<{ key: string }>([], new Map())).toBeUndefined();
+    // One that the page does not have is on a tab that is not open.
+    expect(orderOf({ a: 100, b: 200, d: 50, e: 0, f: 1 })).toBe("efdabc");
   });
 
   it("is on the screen before any connection gets its share, and never more than that", () => {
@@ -47,10 +46,20 @@ describe("the next card", () => {
     expect(queue.map(({ key }) => key)).toEqual(["a4"]);
   });
 
-  it("is looked for only if there is a place", () => {
+  it("is looked for on the page only if several could be it", () => {
     const look = vi.fn(() => new Map<string, number>());
-    expect(takeNext([job("f")], new Set(["a", "b", "c", "d", "e"].map((key) => job(key))), look)).toBeUndefined();
+    const some = (...keys: string[]) => keys.map((key) => job(key));
+    // No place at all, none on this connection, nobody waits, only one waits, and only one of two has a place.
+    expect(takeNext(some("f", "g"), new Set(["a", "b", "c", "d", "e"].map((key) => job(key, key))), look)).toBeUndefined();
+    expect(takeNext(some("d", "e"), new Set(some("a", "b", "c")), look)).toBeUndefined();
+    expect(takeNext([], new Set<CardJob>(), look)).toBeUndefined();
+    expect(takeNext(some("a"), new Set<CardJob>(), look)?.key).toBe("a");
+    expect(takeNext([job("d"), job("e", "other")], new Set(some("a", "b", "c")), look)?.key).toBe("e");
+    expect(takeNearest<{ key: string }>([], look)).toBeUndefined();
+    expect(takeNearest([{ key: "a" }], look)?.key).toBe("a");
     expect(look).not.toHaveBeenCalled();
+    expect(takeNext(some("a", "b"), new Set<CardJob>(), look)?.key).toBe("a");
+    expect(look).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -103,6 +112,17 @@ describe("a dashboard that is longer than the screen", () => {
       expect(await answer(key)).toEqual([]);
     }
     expect(started.current?.running).toBe(false);
+  });
+
+  it("runs what waits for a tab that was left after the open one", async () => {
+    placeCards(keys);
+    render(<MemoryRouter><SessionContext value={testSession()}><Page /></SessionContext></MemoryRouter>);
+    act(() => { started.current?.start(["old1", "old2", "old3", "old4", "old5"].map((key) => job(key))); });
+    act(() => { started.current?.start([job("h"), job("a")]); });
+    expect(asked).toEqual(["old1", "old2", "old3"]);
+    expect(await answer("old1")).toEqual(["a"]);
+    expect(await answer("old2")).toEqual(["h"]);
+    expect(await answer("old3")).toEqual(["old4"]);
   });
 
   it("begins with the cards on the screen when all of them run again", () => {

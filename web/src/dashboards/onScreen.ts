@@ -3,7 +3,8 @@ export type Distances = ReadonlyMap<string, number>;
 
 /**
  * Looks at the page, and does not remember anything: a card is somewhere else after each scroll, and also when one above it
- * gets another height. The queues ask only when a place is free. Every page with cards has their keys as `data-card`.
+ * gets another height. It makes the browser work out the layout, so the queues ask only when a place is free and several cards
+ * could get it. Every page with cards has their keys as `data-card`.
  */
 export function distancesFromScreen(): Distances {
   return new Map([...document.querySelectorAll("[data-card]")].map((place) => {
@@ -14,11 +15,18 @@ export function distancesFromScreen(): Distances {
   }));
 }
 
-/** One that the page does not have yet was added just now, by somebody who wants to see it. */
-export const distanceOf = (distances: Distances, key: string): number => distances.get(key) ?? 0;
+/**
+ * One that is not on the page comes last: in the editor, it is on a tab that is not open any more. One that was just added is not
+ * there yet either. It gets a place that is free at once, and has its own place on the page before the next one is.
+ */
+export const distanceOf = (distances: Distances, key: string): number => distances.get(key) ?? Infinity;
 
 /** Takes the first of those that are nearest to the screen out of a queue. */
-export function takeNearest<Item extends { key: string }>(queue: Item[], distances: Distances): Item | undefined {
+export function takeNearest<Item extends { key: string }>(queue: Item[], look: () => Distances): Item | undefined {
+  if (queue.length < 2) {
+    return queue.shift();
+  }
+  const distances = look();
   let best = 0;
   for (const [index, { key }] of queue.entries()) {
     if (distanceOf(distances, key) < distanceOf(distances, queue[best]?.key ?? "")) {

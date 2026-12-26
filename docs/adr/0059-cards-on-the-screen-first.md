@@ -25,7 +25,7 @@ The cards on the screen were there after 0.8, 0.8 and 0.6 seconds, in place of 2
 - Running a card only when it comes near the screen would save queries on the database of the customer if somebody never scrolls. But then the page would show results of different ages after each refresh, a print would have to start queries first, and somebody who scrolls would always wait. The number of queries for a dashboard that is looked at to its end is the same.
 - A query that runs is not stopped for a card that comes onto the screen. Its work would be lost, and it would have to run again.
 
-**The page is asked where the cards are at the moment when a place is free.** An `IntersectionObserver` would tell of it later, and has told nothing yet when the first cards start, for example after Back leads to the middle of a page. Nothing has to be remembered, so nothing can be out of date. It reads the places of all cards once for each query that begins.
+**The page is asked where the cards are at the moment when a place is free.** An `IntersectionObserver` would tell of it later, and has told nothing yet when the first cards start, for example after Back leads to the middle of a page. Nothing has to be remembered, so nothing can be out of date. It reads the places of all cards once for each query that begins while several cards wait for that place. A row that is completely under the bar at the top of the page counts as on the screen.
 
 The page of a public link does the same, with its two places.
 
@@ -34,6 +34,6 @@ The page of a public link does the same, with its two places.
 ## Consequences
 
 - Another site can make the frame of an embedded dashboard as high as the whole dashboard. All cards are on the screen for the page in the frame, so they run in their order.
-- A page with cards has to put their keys into `data-card`. A card without it counts as one on the screen.
+- A page with cards has to put their keys into `data-card`. A card without it runs last, as one of a tab that somebody left in the editor.
 - A card that the server refuses or that fails says so in its place, on or off the screen, until somebody refreshes. That is as before, and so is the number of queries that one browser runs at once.
 - The order within the server is not changed: it does not know what is on a screen.

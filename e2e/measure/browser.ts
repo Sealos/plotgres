@@ -208,11 +208,12 @@ export async function measureBrowser<Version extends Measured>({ versions, parts
     const begun = runs.length;
     const wanted = new Set((await placesOnScreen(page)).map((place) => order.get(version)?.[place] ?? ""));
     return () => {
-      const last = runs.findLastIndex((card) => wanted.has(card));
+      const since = runs.slice(begun);
+      const last = since.findLastIndex((card) => wanted.has(card));
       if (last < 0) {
-        throw new Error(`${version.name}: no card on the screen ran`);
+        throw new Error(`${version.name}: no card on the screen ran since then`);
       }
-      return runs.slice(begun, Math.max(last, begun)).filter((card) => !wanted.has(card)).length;
+      return since.slice(0, last).filter((card) => !wanted.has(card)).length;
     };
   };
 
@@ -277,12 +278,15 @@ export async function measureBrowser<Version extends Measured>({ versions, parts
     };
     /** Changes the filter and waits for what is on the screen, and then for everything. */
     const changed = async (what: string, act: () => Promise<unknown>) => {
-      const from = await now(page);
+      const [from, begun] = [await now(page), seen.runs.length];
       const others = await othersFirst(version, seen);
       await act();
       await page.waitForFunction(() => document.querySelector("section[aria-busy=true]") !== null);
       add(`${what}: ms to all cards on the screen`, version, await drawn(page, "screen") - from);
       add(`${what}: ms to all ${String(cards)} cards`, version, await drawn(page, "all") - from);
+      if (new Set(seen.runs.slice(begun)).size !== cards) {
+        throw new Error(`${version.name}: not every card ran again`);
+      }
       return others();
     };
     await changed("Change a filter at the top", () => change(1));

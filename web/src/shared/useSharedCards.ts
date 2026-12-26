@@ -55,7 +55,7 @@ export function useSharedCards({ door, dashboard, cards, values, onOutdated }: O
   const runNext = useCallback(() => {
     const { queue } = work.current;
     while (work.current.active < parallel) {
-      const next = takeNearest(queue, distancesFromScreen());
+      const next = takeNearest(queue, distancesFromScreen);
       if (next === undefined) {
         return;
       }

@@ -78,16 +78,17 @@ export function takeNext<Job extends CardJob>(queue: Job[], active: ReadonlySet<
   for (const { question } of active) {
     running.set(question.connection.id, (running.get(question.connection.id) ?? 0) + 1);
   }
-  const distances = look();
-  let best: { index: number; order: readonly number[] } | undefined;
-  for (const [index, { key, question }] of queue.entries()) {
+  const possible = queue.flatMap(({ key, question }, index) => {
     const count = running.get(question.connection.id) ?? 0;
-    if (count < parallelCards) {
-      const distance = distanceOf(distances, key);
-      const order = [distance === 0 ? 0 : 1, count, distance];
-      if (best === undefined || isBefore(order, best.order)) {
-        best = { index, order };
-      }
+    return count < parallelCards ? [{ index, key, count }] : [];
+  });
+  const distances: Distances = possible.length > 1 ? look() : new Map();
+  let best: { index: number; order: readonly number[] } | undefined;
+  for (const { index, key, count } of possible) {
+    const distance = distanceOf(distances, key);
+    const order = [distance === 0 ? 0 : 1, count, distance];
+    if (best === undefined || isBefore(order, best.order)) {
+      best = { index, order };
     }
   }
   return best && queue.splice(best.index, 1)[0];
