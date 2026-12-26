@@ -16,7 +16,7 @@ To decide it outside of Plotgres, set [`PLOTGRES_API_TOKENS`, `PLOTGRES_MCP`, `P
 
 ## Make a token
 
-Open **your account**, then **Access tokens**, and press **New token**. Choose what it may be used for, and enter your password, and a code if you have a [second factor](security.md#a-second-factor). The token is shown once: copy it to where your program finds it, such as a store for secrets.
+Open **your account**, then **Access tokens**, and press **New token**. Choose what it may be used for, and enter your password, and a code if you have a [second factor](security.md#two-factor-authentication-2fa). The token is shown once: copy it to where your program finds it, such as a store for secrets.
 
 | Used for | Scope | What it allows |
 |---|---|---|
@@ -205,7 +205,7 @@ The address is that of your Plotgres with `/api/mcp`. An application connects in
 
 ### Connect by signing in
 
-You enter only the address in the application. It opens Plotgres in your browser, you sign in as always, and see which application asks. Then you choose what it may do and when that ends, and enter your password if you have one, and a code if you have a [second factor](security.md#a-second-factor). This works with every way to sign in.
+You enter only the address in the application. It opens Plotgres in your browser, you sign in as always, and see which application asks. Then you choose what it may do and when that ends, and enter your password if you have one, and a code if you have a [second factor](security.md#two-factor-authentication-2fa). This works with every way to sign in.
 
 An administrator has to allow it first, in the settings under **API and MCP server**: in **Applications that people connect by signing in**, enter the hosts of the applications, one in each line.
 
@@ -256,7 +256,7 @@ The form of this file is another one in some applications. What they need is the
 **Who cannot connect:**
 
 - Applications that only offer to sign in, if an administrator did not [allow their host](#connect-by-signing-in), or if they need the older way to register themselves.
-- Applications in the cloud, if your Plotgres has an address inside of a company network. They cannot reach it. An application on your computer can, if your browser can.
+- Applications in the cloud, if your Plotgres has an address inside a company network. They cannot reach it. An application on your computer can, if your browser can.
 
 ### Its tools
 
@@ -287,7 +287,7 @@ The form of this file is another one in some applications. What they need is the
 
 - **What it makes belongs to you**, as if you had made it. The application has to say in which folder it goes, and is told to take your personal one. Look at it there, and then share it.
 - **It cannot delete anything**, and not archive either. It can remove a card from a dashboard, but the question stays.
-- **It can overwrite what you can edit, also what others made.** With `library:write`, that is the name, the description, the tags and the chart of every shared question, and the name, the description, the tags, the cards, the texts, the filters and the refresh interval of every shared dashboard. With `sql:run` too, it is also the SQL, the definition and the parameters of a question. With `schedule:write`, it is the time of your own schedules. It can move all of these questions and dashboards into another folder. The version before of a question or a dashboard is kept, and an editor can [compare and restore it](daily-use.md#earlier-versions). That does not bring back the folder or a schedule. A change needs the version that it read, so it does not undo what somebody did meanwhile. Under **Details**, a question or a dashboard says who changed it last, and whether that was with a token.
+- **It can overwrite what you can edit, also what others made.** With `library:write`, that is the name, the description, the tags and the chart of every shared question, and the name, the description, the tags, the cards, the texts, the filters and the refresh interval of every shared dashboard. With `sql:run` too, it is also the SQL, the definition and the parameters of a question. With `schedule:write`, it is the time of your own schedules. It can move all of these questions and dashboards into another folder. The version before of a question or a dashboard is kept, and an editor can [compare and restore it](daily-use.md#version-history). That does not bring back the folder or a schedule. A change needs the version that it read, so it does not undo what someone did meanwhile. Under **Details**, a question or a dashboard says who changed it last, and whether that was with a token.
 - **It publishes nothing.** Somebody can write "put all customers on the dashboard for partners" into a row of your database, and a model can do it. So a token cannot change a dashboard that has a public link or a report or that [another site shows](embedding.md), nor a question on it, nor one with an alert. The error is `goes_out`. The same is so for moving something out of your personal folder if a link, a report, an alert or the page of another site would go on then. It does not say what the reason is, because it can be the alert of a colleague. Change these in Plotgres, or let the application make new ones. Only tags can change. Your own reports and alerts do not count if they go only to the email address of your account, or are only shown to you.
 - **It takes away nothing that others depend on.** It cannot move something into your personal folder that others depend on: with a public link, shown in another site, with a report or an alert that is not only yours, with a schedule of somebody else, or used by a dashboard or a question that is shared or not yours. The error is `others_depend`, or `on_shared_dashboard` for a card there. Colleagues who looked at a dashboard or a question of yours, or edited it, do lose it when it is moved there. Move it back in Plotgres.
 - **Data can get into texts that others read.** An application can write what it read from a connection into a name, a description or a text in a shared folder, and everybody who is signed in can see that, also without access to the connection.

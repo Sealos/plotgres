@@ -220,7 +220,7 @@ it("lists the tables before a link is made, for the cards that it shows", async 
   expect(tables.queryByText(/There can be more/)).toBeNull();
 });
 
-it("names the pasted lists whose values visitors get", async () => {
+it("names the lookup tables whose values visitors get", async () => {
   const other: Card = { ...card, id: "b", title: "Salaries", y: 4 };
   open("/dashboards/d1", "editor", {
     "GET /api/dashboards/d1": () => Response.json({ ...dashboard, cards: [card, other] }),
@@ -237,14 +237,14 @@ it("names the pasted lists whose values visitors get", async () => {
   });
   await share();
   const tables = within(await screen.findByRole("list", { name: "Tables by connection" }));
-  const names = () => within(tables.getByRole("list", { name: "Pasted lists of Shop" })).getAllByRole("listitem").map(({ textContent }) => textContent);
+  const names = () => within(tables.getByRole("list", { name: "Lookup tables of Shop" })).getAllByRole("listitem").map(({ textContent }) => textContent);
   expect(names()).toEqual(["goals", "vip"]);
-  expect(tables.getByText("And values of 1 pasted list whose name your access does not let you see.")).toBeDefined();
-  expect(screen.getByText(/^The link uses these tables/).textContent).toContain("1 table and 3 pasted lists.");
+  expect(tables.getByText("And values of 1 lookup table whose name your access does not let you see.")).toBeDefined();
+  expect(screen.getByText(/^The link uses these tables/).textContent).toContain("1 table and 3 lookup tables.");
   fireEvent.change(screen.getByLabelText("Show"), { target: { value: "b" } });
-  expect(tables.queryByRole("list", { name: "Pasted lists of Shop" })).toBeNull();
+  expect(tables.queryByRole("list", { name: "Lookup tables of Shop" })).toBeNull();
   expect(tables.queryByText("No tables.")).toBeNull();
-  expect(tables.getByText(/^Values of 1 pasted list whose name/)).toBeDefined();
+  expect(tables.getByText(/^Values of 1 lookup table whose name/)).toBeDefined();
 });
 
 it("lists the tables of the lists of filters once visitors may see these", async () => {
@@ -353,7 +353,7 @@ it("waits a few seconds for the tables before a link can be made, and then asks"
   }
 });
 
-it("makes a link, shows it once with the code for other sites, and withdraws it", async () => {
+it("makes a link, shows it once with the code for other sites, and revokes it", async () => {
   let sharing: DashboardSharing = { ...off, enabled: true, embed_origins: ["https://a.example"] };
   const { sent } = open("/dashboards/d1", "editor", {
     [`GET ${path}`]: () => Response.json(sharing),
@@ -376,17 +376,17 @@ it("makes a link, shows it once with the code for other sites, and withdraws it"
   expect((await screen.findByLabelText<HTMLInputElement>("Public link")).value).toBe(`${origin}/shared#secret-token`);
   expect(sent(`POST ${path}`)).toEqual([{ card_id: "a", expires_in_days: null }]);
   expect(await screen.findByText("Public")).toBeDefined();
-  fireEvent.change(screen.getByLabelText("Colours inside of another site"), { target: { value: "dark" } });
+  fireEvent.change(screen.getByLabelText("Colours in another site"), { target: { value: "dark" } });
   expect(screen.getByLabelText<HTMLTextAreaElement>("Code for another site").value).toContain(`<iframe src="${origin}/embed?theme=dark#secret-token" title="By city"`);
 
-  press("Withdraw the link to By city");
-  press("Withdraw link");
+  press("Revoke the link to By city");
+  press("Revoke link");
   await waitFor(() => { expect(screen.queryByText("Public")).toBeNull(); });
   expect(screen.queryByLabelText("Public link")).toBeNull();
   expect(screen.getByRole("button", { name: "Make public link" })).toBeDefined();
 });
 
-it("asks before a click outside takes a new link away, and keeps it when another one is withdrawn", async () => {
+it("asks before a click outside takes a new link away, and keeps it when another one is revoked", async () => {
   const older = { ...link, id: "l0", card_id: "a" };
   let links: ShareLink[] = [older];
   open("/dashboards/d1", "editor", {
@@ -414,9 +414,9 @@ it("asks before a click outside takes a new link away, and keeps it when another
   await share();
   await makeLink();
   await screen.findByLabelText("Public link");
-  fireEvent.click(await screen.findByRole("button", { name: "Withdraw the link to By city" }));
-  press("Withdraw link");
-  await waitFor(() => { expect(screen.queryByRole("button", { name: "Withdraw the link to By city" })).toBeNull(); });
+  fireEvent.click(await screen.findByRole("button", { name: "Revoke the link to By city" }));
+  press("Revoke link");
+  await waitFor(() => { expect(screen.queryByRole("button", { name: "Revoke the link to By city" })).toBeNull(); });
   expect(screen.getByLabelText<HTMLInputElement>("Public link").value).toContain("secret-token");
 
   clickOutside();
@@ -450,7 +450,7 @@ it("writes code that a title cannot break out of", () => {
   expect(linkAddress("https://p.example", "t")).toBe("https://p.example/shared#t");
 });
 
-it("lets an administrator allow links, list the sites and withdraw any link", async () => {
+it("lets an administrator allow links, list the sites and revoke any link", async () => {
   const settings = { enabled: false, enabled_source: "app", embed_origins: [] as string[], embed_origins_source: "app" };
   let links = [link, { ...link, id: "l2", works: false }];
   const server = open("/settings", "administrator", {
@@ -471,9 +471,9 @@ it("lets an administrator allow links, list the sites and withdraw any link", as
   expect(within(region).getByText("Does not work")).toBeDefined();
   expect(within(region).getByText("Turned off")).toBeDefined();
 
-  fireEvent.click(within(region).getAllByRole("button", { name: "Withdraw the link to Sales" })[0] ?? region);
-  press("Withdraw link");
-  await waitFor(() => { expect(screen.getAllByRole("button", { name: "Withdraw the link to Sales" })).toHaveLength(1); });
+  fireEvent.click(within(region).getAllByRole("button", { name: "Revoke the link to Sales" })[0] ?? region);
+  press("Revoke link");
+  await waitFor(() => { expect(screen.getAllByRole("button", { name: "Revoke the link to Sales" })).toHaveLength(1); });
 });
 
 it("asks for the tables of a link only when an administrator opens them", async () => {

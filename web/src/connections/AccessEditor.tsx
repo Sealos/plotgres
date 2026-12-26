@@ -77,7 +77,7 @@ export function AccessEditor({ connection }: { connection: ConnectionDetails }) 
                 </form>
               )}
               {items.length === 0 ? (
-                <EmptyState title="No exceptions">{groups.length === 0 ? "Everyone has the default access." : "Nobody has an access of their own. The groups below give some."}</EmptyState>
+                <EmptyState title="No overrides">{groups.length === 0 ? "Everyone has the default access." : "Nobody has an access of their own. The groups below give some."}</EmptyState>
               ) : (
                 <ListTable
                   label="Users with their own access"
@@ -212,7 +212,7 @@ function Groups({ connection, groups, members, onChanged }: {
           columns={[
             { header: "User", cell: ({ user_id, name, email, active }) => <><Link to={`/users/${user_id}/access`}>{name}</Link> <span className={styles.email}>{email}</span>{active === false && <> <Badge tone="warning">Deactivated</Badge></>}</> },
             { header: "Role", cell: ({ role }) => roleNames[role], wideOnly: true },
-            { header: "Because of", cell: ({ group, role, access }) => (role === "administrator" ? "Their role, whatever the group gives" : `${group}: ${accessNames[cappedBy(role, access)]}`) },
+            { header: "Source", cell: ({ group, role, access }) => (role === "administrator" ? "Their role, whatever the group gives" : `${group}: ${accessNames[cappedBy(role, access)]}`) },
           ]}
         />
       )}

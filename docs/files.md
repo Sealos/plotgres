@@ -1,6 +1,8 @@
-# Keep content in files
+# Git sync (Dashboards as code)
 
-Questions, dashboards, folders and events can be kept in files, and so can connections, groups and people. Then a change goes through your git repository: somebody proposes it, others read it, and a pipeline applies it.
+*Keep content in files, in your git repository.* Plotgres does not watch the repository by itself: a pipeline or a person starts `plotgres export` and `plotgres apply`.
+
+Questions, dashboards, folders and events can be kept in files, and so can connections, groups and people. Then a change goes through your git repository: someone proposes it, others read it, and a pipeline applies it.
 
 - `plotgres export` writes what is in Plotgres into a directory.
 - `plotgres apply` makes Plotgres like the files. Before it does anything, it shows what it would do.
@@ -251,13 +253,13 @@ jobs:
 
 The easiest way to learn a field is to make something in Plotgres and export it.
 
-**Never in files:** results, the values of [pasted lists](daily-use.md#pasted-lists), secrets, what is in personal folders, events that [programs send](daily-use.md#events) with the addresses for them, and what sends or publishes something: schedules, alerts, reports, public links and dashboards in other sites. Questions whose rows are events, groups at a sign-in provider, and the settings of Plotgres, such as the model and the key for the help with SQL, are not in files either.
+**Never in files:** results, the values of [lookup tables](daily-use.md#lookup-tables-csv), secrets, what is in personal folders, events that [programs send](daily-use.md#event-markers) with the addresses for them, and what sends or publishes something: schedules, alerts, reports, public links and dashboards in other sites. Questions whose rows are events, groups at a sign-in provider, and the settings of Plotgres, such as the model and the key for the AI SQL assistant, are not in files either.
 
 ## What happens when
 
 | | What `plotgres apply` does |
 |---|---|
-| Somebody changed an item in Plotgres | It becomes like the file again. For a question or a dashboard, the report says that somebody changed it, and the change is in the [history](daily-use.md#earlier-versions) |
+| Someone changed an item in Plotgres | It becomes like the file again. For a question or a dashboard, the report says that someone changed it, and the change is in the [history](daily-use.md#version-history) |
 | It was deleted in Plotgres | It is made again |
 | It is in the archive, or somebody moved it to their own personal folder | It stays there, and the report says so |
 | The file is gone | The item stays, and the files do not manage it any more. With `--archive-missing`, a question or a dashboard goes to the archive. Nothing else is ever removed |
@@ -309,7 +311,7 @@ It has to be in the directory that [`PLOTGRES_SECRETS_DIRECTORY`](configuration.
 
 1. Export with `library:read` and `admin:read`.
 2. Set the secrets that the connections name at the other server.
-3. If questions read [pasted lists](daily-use.md#pasted-lists), run `plotgres apply --part administration` there first, and paste the lists. Their values are not in the files.
+3. If questions read [lookup tables](daily-use.md#lookup-tables-csv), run `plotgres apply --part administration` there first, and paste the lists. Their values are not in the files.
 4. Run `plotgres apply`.
 
 This is no [backup](installation.md#back-up): the history, results, schedules, alerts and links are not in the files.

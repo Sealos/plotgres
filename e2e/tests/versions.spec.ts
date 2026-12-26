@@ -13,8 +13,8 @@ test("a question is compared with an earlier version and restored", async ({ pag
   await library.dashboard([{ question }]);
   await page.goto(`/questions/${question.id}`);
   await page.getByRole("button", { name: "More for this question" }).click();
-  await page.getByRole("menuitem", { name: "Versions" }).click();
-  const dialog = page.getByRole("dialog", { name: "Versions of" }); // It has the present name, which changes.
+  await page.getByRole("menuitem", { name: "Version history" }).click();
+  const dialog = page.getByRole("dialog", { name: "Version history of" }); // It has the present name, which changes.
   await expect(dialog.getByRole("heading", { name: `${question.name} new` })).toBeVisible();
   await expect(dialog.getByText("SQL changed: 2 lines added, 1 removed")).toBeVisible();
   await expect(dialog.getByText("Created")).toBeVisible();
@@ -45,8 +45,8 @@ test("a dashboard gets a card back", async ({ page, library }) => {
   await library.send("PUT", `/api/dashboards/${board.id}`, { name, description: "", refresh_seconds: null, cards: [], version: 1 });
   await page.goto(`/dashboards/${board.id}`);
   await page.getByRole("button", { name: "More for this dashboard" }).click();
-  await page.getByRole("menuitem", { name: "Versions" }).click();
-  const dialog = page.getByRole("dialog", { name: "Versions of" });
+  await page.getByRole("menuitem", { name: "Version history" }).click();
+  const dialog = page.getByRole("dialog", { name: "Version history of" });
   await expect(dialog.getByText("Card “Five” removed")).toBeVisible();
   await expect(dialog.getByText("A card that you cannot see removed")).toBeVisible();
   await expect(dialog.getByText("Six")).toHaveCount(0);

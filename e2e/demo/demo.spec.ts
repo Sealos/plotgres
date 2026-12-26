@@ -154,7 +154,7 @@ test("the note stays above the app when a long dashboard scrolls", async ({ page
 
 test("somebody tries it, comes back, and starts again", async ({ page }) => {
   await page.goto("/plotgres/");
-  await page.getByRole("link", { name: "Try it in your browser" }).click();
+  await page.getByRole("link", { name: "Try the demo" }).click();
   await expect(title(page, "Coffee and tea")).toBeVisible();
   await expect(note(page)).toContainText("Your changes stay here.");
   for (const card of charts) {
@@ -909,7 +909,7 @@ test("each person sees their own rows", async ({ page }) => {
     await page.getByRole("link", { name: "My visits" }).first().click();
     await expect(visits.getByText(own)).toBeVisible();
     await expect(visits.getByText("Casa del Té")).toBeHidden();
-    await bar.getByRole("button", { name: "Stop looking" }).click();
+    await bar.getByRole("button", { name: "Exit preview" }).click();
     await expect(bar).toBeHidden();
   };
   await seeAs("Lena Brandt", "Rösterei am Hafen");
@@ -961,7 +961,7 @@ for (const input of ["mouse", "finger", "keyboard"] as const) {
         const now = new Date();
         return new Date(now.getFullYear(), now.getMonth() - 1).toLocaleDateString("en-US", { month: "short", year: "numeric" });
       });
-      const menu = page.getByRole("menu", { name: /^Next steps for/ });
+      const menu = page.getByRole("menu", { name: /^Drill down into/ });
       await drawing.scrollIntoViewIfNeeded();
       if (input === "keyboard") {
         await page.getByRole("region", { name: "Revenue by month", exact: true }).getByRole("application").focus();
@@ -969,7 +969,7 @@ for (const input of ["mouse", "finger", "keyboard"] as const) {
         await page.keyboard.press("End");
         await page.keyboard.press("Enter");
         // On the first day of a month there may be no order of this month yet.
-        if (await menu.getAttribute("aria-label") !== `Next steps for ${lastMonth}`) {
+        if (await menu.getAttribute("aria-label") !== `Drill down into ${lastMonth}`) {
           await page.keyboard.press("Escape");
           await page.keyboard.press("ArrowLeft");
           await page.keyboard.press("Enter");
@@ -981,7 +981,7 @@ for (const input of ["mouse", "finger", "keyboard"] as const) {
           const position = { x, y: height * 0.6 };
           await (input === "finger" ? drawing.tap({ position }) : drawing.click({ position }));
           const name = await menu.getAttribute("aria-label", { timeout: 1000 }).catch(() => null);
-          if (name === `Next steps for ${lastMonth}`) {
+          if (name === `Drill down into ${lastMonth}`) {
             break;
           }
           if (name !== null) {
@@ -990,7 +990,7 @@ for (const input of ["mouse", "finger", "keyboard"] as const) {
           }
         }
       }
-      await expect(menu).toHaveAttribute("aria-label", `Next steps for ${lastMonth}`);
+      await expect(menu).toHaveAttribute("aria-label", `Drill down into ${lastMonth}`);
       await choose(menu, "What changed?");
       const changed = page.getByRole("dialog", { name: `What changed in ${lastMonth}?` });
       await expect(changed.getByRole("tab", { name: "By country", selected: true })).toBeVisible();

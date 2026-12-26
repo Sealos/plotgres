@@ -4,7 +4,7 @@ What helps when you work with Plotgres every day. [Getting started](getting-star
 
 ## Finding your way
 
-The rail at the left leads to dashboards, questions and the other pages. In a window of at least 1340 pixels it has words beside its icons. **Hide the words** or **Show the words** below them changes that at any width. Plotgres remembers it for you in this browser. In a low window, its entries stand closer together, and scroll if they still do not fit. Beside it is a list: what else there is of the same kind, or what narrows the list on the page.
+The rail at the left leads to dashboards, questions and the other pages. In a window of at least 1340 pixels it has words beside its icons. **Collapse sidebar** or **Expand sidebar** below them changes that at any width. Plotgres remembers it for you in this browser. In a low window, its entries stand closer together, and scroll if they still do not fit. Beside it is a list: what else there is of the same kind, or what narrows the list on the page.
 
 - **What you opened stays in the line of tabs**, also after a reload. The current tab is the title of the page, and the buttons of the page are at the end of the line. If there is no room for all of them, a menu after them has every open tab. After twelve, the one that you opened first gives way.
 - **Go to**, with Ctrl+K, finds dashboards, questions, folders, pages and what you can create. It starts with what you opened last, and so do the lists. Only this browser knows what that was.
@@ -27,7 +27,7 @@ Six themes are ready: **Butter**, which everybody has at first, **Fjord**, **Mea
 
 Plotgres works out all other shades, so that every text can be read whatever you choose. You can have 20 themes of your own. If you delete the one that you use, you go back to Butter.
 
-The colours of charts, success, warnings and errors are the same in every theme, because they mean something. Public links, dashboards inside of other sites and emails do not change either.
+The colours of charts, success, warnings and errors are the same in every theme, because they mean something. Public links, dashboards in other sites and emails do not change either.
 
 ### Share a theme
 
@@ -51,7 +51,7 @@ All fields are required, and there can be no others. The name has 1 to 60 charac
 
 **Library** has questions and dashboards together, in folders. Folders only keep things in order: who may see the data of a question is decided by its connection, in whatever folder it is.
 
-- **Folders** can be up to four levels deep. Editors create them, and rename, move or delete the open one with the menu at the top. When you delete a folder, you choose what happens to its contents: they move to the folder above, or go to the archive. Its [events](#events) always move to the folder above. If that is the first folder, they then stand on every chart.
+- **Folders** can be up to four levels deep. Editors create them, and rename, move or delete the open one with the menu at the top. When you delete a folder, you choose what happens to its contents: they move to the folder above, or go to the archive. Its [events](#event-markers) always move to the folder above. If that is the first folder, they then stand on every chart.
 - **To move something**, drag it onto a folder, or use **Move to a folder** in the menu of its line. For several at once, choose them with the boxes before their names.
 - **When you save something new**, Plotgres asks for the folder and suggests the one that you chose last.
 - **Personal** is a folder that only you and administrators can see. Nobody else finds what is in it, also not in the history or on a dashboard. Move something to a folder of the team to share it. Public links and reports from before it was private then work again. A dashboard that others see cannot have a private question, so Plotgres asks whether to share the question first.
@@ -61,7 +61,7 @@ All fields are required, and there can be no others. The name has 1 to 60 charac
 - **Details**, in the same menu, says who owns something, who changed it last, on which dashboards a question is, and which alerts and reports depend on it. **Duplicate** makes a copy of a question, which you can change without affecting anyone. If you change a question that dashboards show, a line above the answer says how many.
 - **Before you delete something**, the dialog names what depends on it, as far as you may see it: dashboards, also those where a click opens it, filters, other questions, alerts, reports and public links. The message afterwards has **Undo**.
 - **Archive** has what was deleted. **Restore** in its line brings it back to where it was, with its cards, its schedule, its alerts, its reports and its public links, which are paused until then. Changes that you had not saved stay in the tab of your browser in the meantime. A private question whose dashboard was shared in the meantime needs a decision: share it too, or take it off the dashboard. The owner and administrators can also delete it there for good.
-- **The search** of the library looks into all folders inside of the open one. At the top, it also finds what is in your personal folder, which is marked as private.
+- **The search** of the library looks into all folders inside the open one. At the top, it also finds what is in your personal folder, which is marked as private.
 - **The search** of a list, and **Go to**, look for the words that you type in names, descriptions, tags, connections and the names of authors. If you may write SQL on a connection, they also find questions by their SQL: a table, a column or a comment. If nothing fits, they show what does without a typing error.
 - **The lists** of dashboards, questions and the library can be narrowed to a folder and to tags at the same time. The address of the page has the folder, the tags and the search, so you can send it to a colleague. They see only what they may see.
 
@@ -124,9 +124,11 @@ There are no suggestions for names, emails and other columns with many different
 
 The column must come from a table, also through a subquery or `WITH`, and not from a function or a calculation. An administrator can turn off the common values for a connection.
 
-### Help with SQL
+<a id="help-with-sql"></a>
 
-If an administrator [set up a language model](configuration.md#help-with-sql) and allowed it for the connection, **Help with SQL** stands beside the editor. You need the access **SQL**.
+### AI SQL assistant
+
+If an administrator [set up a language model](configuration.md#ai-sql-assistant) and allowed it for the connection, **AI SQL assistant** stands beside the editor. You need the access **SQL**.
 
 - **Describe what you want** gets a proposal. If there is SQL in the editor, the model starts from it. You see the difference to your SQL, and choose **Use this SQL** or **Discard**. Undo in the editor brings yours back.
 - **Explain this SQL** says in words what the query returns.
@@ -136,7 +138,7 @@ If an administrator [set up a language model](configuration.md#help-with-sql) an
 
 **You can read exactly what is sent.** The first time on a connection you have to, and later **Show what is sent** has it. After an answer, **Show what was sent** does. It goes to the model that the dialog names:
 
-- what you write, and all the SQL in the editor. **If your SQL has a name, an email or another value in it, that is sent too.** A [pasted list](#pasted-lists) that you use as `{{list:name}}` gets another name there, such as `list_1`, and so does its name in the rest of your SQL and text. **A name of a list that you only mention, without `{{list:name}}` anywhere, is sent as you typed it**: Plotgres cannot know that the word is one. A word that is also the name of a table or a column, or a word of SQL such as `count`, stays as it is, and so does a name directly beside other letters, as in Japanese or Chinese text without spaces
+- what you write, and all the SQL in the editor. **If your SQL has a name, an email or another value in it, that is sent too.** A [lookup table](#lookup-tables-csv) that you use as `{{list:name}}` gets another name there, such as `list_1`, and so does its name in the rest of your SQL and text. **A name of a list that you only mention, without `{{list:name}}` anywhere, is sent as you typed it**: Plotgres cannot know that the word is one. A word that is also the name of a table or a column, or a word of SQL such as `count`, stays as it is, and so does a name directly beside other letters, as in Japanese or Chinese text without spaces
 - the names, types, keys and comments of tables that the connection can read
 - of an error, only its code and its place, because its text can quote your data
 
@@ -160,7 +162,11 @@ Choose a table in the schema, beside the SQL editor or on the page of its connec
 - The rows are in no particular order, and only the columns are there that the connection may read.
 - It is a query like any other: it has the limits of the connection, and appears in [your recent queries](#your-recent-queries). Closing it stops the query.
 
-## Questions without SQL
+<a id="questions-without-sql"></a>
+
+## Visual query builder
+
+*Build questions without SQL.*
 
 **Create**, then **Question**, asks for a table and shows its first 1,000 rows. The panel on the left changes the question, from top to bottom, and the result follows:
 
@@ -195,7 +201,11 @@ A formula makes a number of others in the same row, such as price × quantity. C
 - **To calculate with sums**, such as revenue by the number of orders, save the question that has them, and start another one from it.
 - A question has at most 20 formulas, with at most 10 values in each.
 
-### See who comes back
+<a id="see-who-comes-back"></a>
+
+### Retention (cohorts)
+
+*See who comes back.*
 
 Do new customers come back? **Show cohorts**, at the end of the panel, answers that for a table with a date. A cohort is everybody who came for the first time in the same month or week. You choose:
 
@@ -237,14 +247,18 @@ CREATE INDEX CONCURRENTLY ON orders (customer_id, ordered_at);
 
 Or give the question a [schedule](#schedules), so that people see the stored result at once. On a very large table, a materialized view with one row for each person and month is quicker still. Use it as the table here.
 
-### See how values spread
+<a id="see-how-values-spread"></a>
 
-An average hides a lot. **Show boxes**, at the end of the panel, shows how the numbers of a column spread, as a [box plot](#box-plots). You choose:
+### Distribution (box plot)
+
+*See how values spread.*
+
+An average hides a lot. **Add box plot**, at the end of the panel, shows how the numbers of a column spread, as a [box plot](#box-plots). You choose:
 
 - **Values of** is the column with the numbers, or a [formula](#calculate-between-columns).
 - **A box for each** is a column, such as the country. Of a date or a time you also choose the period. Without one, there is a single box for all rows.
 
-Filters work as always. A click on a box leads to the [rows behind it](#next-steps), or splits it by another column. The boxes are in the order of their names or periods.
+Filters work as always. A click on a box leads to the [rows behind it](#the-drill-down-menu), or splits it by another column. The boxes are in the order of their names or periods.
 
 PostgreSQL reads and sorts all rows that the filters leave. On a very large table that takes a while, so give the question a [schedule](#schedules).
 
@@ -258,17 +272,44 @@ Where you choose a table, **Questions** at the end of the list has those that we
 - **Everyone who runs it has to see both.** So a shared question cannot start from a private one.
 - **Details**, in the menu of a question, has the questions that read it.
 
-## Pasted lists
+### Views as a semantic layer
 
-Under **Lists**, you can paste cells from a spreadsheet, such as 200 customer numbers or the targets of each month, and use them like a table. Plotgres sends them along with each query. **The database that you query is not changed.** You need the access **Explore** to the connection.
+Plotgres has no modelling language of its own. PostgreSQL has one that all your tools can use: a view. Say once in a view what revenue or an active customer is, and every question starts from the same definition, in the visual query builder and in SQL.
 
-Choose **New list**, paste the cells or open a CSV file, and look at the preview:
+```sql
+CREATE SCHEMA metrics;
+
+CREATE VIEW metrics.paid_orders AS
+SELECT o.id, o.paid_at, c.country, o.total - o.refunded AS revenue
+FROM orders o JOIN customers c ON c.id = o.customer_id
+WHERE o.status = 'paid';
+
+GRANT USAGE ON SCHEMA metrics TO plotgres_reader;
+GRANT SELECT ON metrics.paid_orders TO plotgres_reader;
+```
+
+- **Give good names** to views and columns, because people choose from them. Press **Refresh schema** in Plotgres after you add one.
+- **Show only the views**, unless you use row-level security. If the role of the connection may read only the schema `metrics`, nobody can ask the raw tables by mistake. [Hide a table or a column](security.md#hide-a-table-or-a-column) has the details.
+- **A view has no foreign keys**, so Plotgres does not know what belongs together. Put the columns that people need into the view, or choose yourself what to join.
+- **With row-level security**, a view needs care. It reads with the rights of its owner, whom the policies usually do not hold for, so everybody would see all rows through it. From PostgreSQL 15 on, create it `WITH (security_invoker = true)`. Then the policies hold for whoever asks. The role needs `SELECT` on the tables below the view too, and if it may use their schema, it can also ask them directly. PostgreSQL 14 has no such setting: there, let only those read the view who may see all of its rows.
+- **If a view is slow**, make it a materialized view, and refresh it on your own schedule. It [has no policies](security.md#tell-the-database-who-runs-a-query), so do not use one for rows that only some people may see.
+- **Changing a view changes every question that reads it.** Keep the SQL of your views in git, beside your [dashboards as code](files.md).
+
+<a id="pasted-lists"></a>
+
+## Lookup tables (CSV)
+
+*Paste a list from a spreadsheet, or open a CSV file, and use it like a table.*
+
+Under **Lookup tables**, you can paste cells from a spreadsheet, such as 200 customer numbers or the targets of each month, and use them like a table. Plotgres sends them along with each query. **The database that you query is not changed.** You need the access **Explore** to the connection.
+
+Choose **New lookup table**, paste the cells or open a CSV file, and look at the preview:
 
 - **Names and types.** Say whether the first row has the names of the columns. Each column has a type: text, whole number, number, day, day and time, or yes or no. Change it if the list has another one than the column that you compare it with.
 - **Numbers and days** are understood as spreadsheets in several countries write them, such as 1.234,50 and 24.12.2026. If something can mean two things, such as 1.234 or 03/04/2026, the page asks you.
 - **Zeros in front stay**, as in the postal code 01067: such a column is text.
 - **What does not fit** is named with its row and its column. Nothing is saved until it does.
-- **Only for me** makes the list private. Then nobody else sees it, not even administrators, and only your private questions can use it. **Share with the team**, in its menu, changes that for good.
+- **Only for me** makes the list private. Then nobody else sees it, not even administrators, and only your private questions can use it. **Share with the team**, in its menu, changes that permanently.
 
 **In SQL**, write `{{list:name}}` where a table goes. The editor suggests the lists and their columns:
 
@@ -316,7 +357,7 @@ WHERE paid
 
 - **Each part has at least one parameter.** With several, it is there only if all of them have a value.
 - **The rest must be valid SQL without it.** So start with a condition that is always there. If there is none, write `WHERE true`. If you forget it, the editor offers the corrected SQL.
-- **A part cannot be inside of another one.**
+- **A part cannot be inside another one.**
 - **Arrays mean what they always do.** `ARRAY[[1, 2], [3, 4]]` and `a[b[1]]` are no optional parts, and neither is what is in quotes or in a comment.
 
 ### Periods
@@ -387,7 +428,7 @@ How they work:
 - An empty line begins a new paragraph. Other line breaks stay as you made them. A line below an item belongs to it if it begins with two spaces.
 - Everything else stays as you typed it, also HTML. A link that could do something else than open a page is not a link.
 - Without **Format it**, every sign means only itself. That is how texts are that were written before there was any formatting.
-- The text looks the same through a public link, inside of another site and in a report by email.
+- The text looks the same through a public link, in another site and in a report by email.
 
 ## Tabs of a dashboard
 
@@ -459,9 +500,11 @@ The values are in the address of the page, for example `?since=2026-01-01&countr
 
 **Take care with personal data.** An address stays in the history of the browser, and reverse proxies often write it to their logs. Do not filter by an email address or a name if that must not happen. Plotgres itself does not log or store the values.
 
-## Earlier versions
+<a id="earlier-versions"></a>
 
-Whoever can change a question or a dashboard finds **Versions** in its menu: who saved it and when, whether a program did it, and what changed. **Compare** shows the difference to what is there now, or to any other version. For SQL, it shows the lines.
+## Version history
+
+Whoever can change a question or a dashboard finds **Version history** in its menu: who saved it and when, whether a program did it, and what changed. **Compare** shows the difference to what is there now, or to any other version. For SQL, it shows the lines.
 
 **Restore** saves an earlier version once more, as the newest one. What was there before stays in the list, so you can go back again. The dashboards that show the question, its alerts and its public links then use the restored version. Save or discard your own changes first.
 
@@ -486,7 +529,7 @@ A result ends at 10,000 rows or 50 MB, unless an administrator changed the conne
 - **With an order**, such as the ten countries with the highest sales, the limit is most often what you want. The table and the chart have a short note, also on dashboards, public links and paper.
 - **Without an order**, the database decides which rows you get, and they can be others the next time. The note is then a warning. Add a sort rule, or summarize the rows. Plotgres does not see an order inside a view or a function of the database.
 
-**Press the heading of a column** to sort the rows by it, once more for the other direction, and a third time for the order of the query. Numbers, dates and durations are sorted by their value and not as text, and `NULL` comes last. This is only on your screen: nothing is saved, and files keep the order of the query. If the result ended at a limit, also at one of the question itself, only its rows are sorted, and the table says so. A question [without SQL](#questions-without-sql) can then sort all rows in the database, or keep the order. With a limit, other rows can come then, so it asks first. In SQL, write `ORDER BY`. Shift and a press select the column, to copy it.
+**Press the heading of a column** to sort the rows by it, once more for the other direction, and a third time for the order of the query. Numbers, dates and durations are sorted by their value and not as text, and `NULL` comes last. This is only on your screen: nothing is saved, and files keep the order of the query. If the result ended at a limit, also at one of the question itself, only its rows are sorted, and the table says so. A question [without SQL](#visual-query-builder) can then sort all rows in the database, or keep the order. With a limit, other rows can come then, so it asks first. In SQL, write `ORDER BY`. Shift and a press select the column, to copy it.
 
 If a badge says "Rows of an earlier query" or "Rows of earlier values", you changed something after the last run. Run again.
 
@@ -535,7 +578,7 @@ Open **Chart** above the result. Plotgres suggests one from the result: lines ov
 | Gauge | [One number](#gauges) between a lowest and a highest one |
 | Box plot | [How numbers spread](#box-plots): the middle half, the median and what is far away |
 | Pivot table | The values of one column as rows, and those of another one as columns. **Shade by value** colours the cells, as in a heat map |
-| Cohorts | [Who comes back](#see-who-comes-back). Only for a result that has its columns |
+| Cohorts | [Retention](#retention-cohorts): who comes back. Only for a result that has its columns |
 
 The table button above a chart shows the rows behind it, with the [settings of the table](#tables). A column that is hidden there stays hidden, also if the chart draws it.
 
@@ -650,7 +693,7 @@ A gauge shows one number, from the [first row](#one-number-from-several-rows), b
 
 ### Box plots
 
-A box plot shows how numbers spread, for each group. Without SQL, choose [How values spread](#see-how-values-spread) in the question.
+A box plot shows how numbers spread, for each group. Without SQL, choose [Distribution (box plot)](#distribution-box-plot) in the question.
 
 - **The box** has the middle half of the values: a quarter is below it, and a quarter above. Its ends are the first and the third quartile.
 - **The line in the box** is the median: half of the values are below it.
@@ -719,11 +762,13 @@ SELECT month, revenue, target FROM revenue_with_targets ORDER BY month
 - **With groups**, all rows of a place need the same goal. Where they differ, it is left out, and a note says so.
 - **A new alert** offers the goals of the chart as its limits. It copies the number: if you change the goal later, the alert stays as it is.
 
-### Events
+<a id="events"></a>
 
-**Events** say what happened on a day: a release, a new price, a campaign. Every chart with dates or times on its horizontal axis shows them as thin dotted lines. Point at the mark at the top of a line, press it, or reach it with the Tab key and the arrows, to read what it was. A press below the mark is one on the chart, which [leads further](#go-deeper-with-a-click). With the keyboard, the parts of a chart are one stop of the Tab key, and its events the next. Events close to each other share a line, whose mark says how many they are.
+### Event markers
 
-Editors and administrators write them under **Events**, with a name, a day and, if it matters, a time and a description. Without a time, an event is for the whole day, in every time zone. Everybody can read the list.
+**Event markers** (annotations) say what happened on a day: a release, a new price, a campaign. Every chart with dates or times on its horizontal axis shows them as thin dotted lines. Point at the mark at the top of a line, press it, or reach it with the Tab key and the arrows, to read what it was. A press below the mark is one on the chart, which [leads further](#drill-down). With the keyboard, the parts of a chart are one stop of the Tab key, and its events the next. Events close to each other share a line, whose mark says how many they are.
+
+Editors and administrators write them under **Event markers**, with a name, a day and, if it matters, a time and a description. Without a time, an event is for the whole day, in every time zone. Everybody can read the list.
 
 **The folder decides two things:**
 
@@ -739,7 +784,7 @@ SELECT released_at, 'Version ' || version AS name FROM releases ORDER BY release
 - The question runs with the access of whoever looks at a chart. Whoever may not see it does not learn that there are such events.
 - It runs once for a dashboard, however many charts it has. Its parameters have their defaults.
 - The first 500 rows are used, or fewer if the rows are very long, so begin with the newest. A note says if there are more, or if rows have no name or no date.
-- If the question is in the archive, its events are missing until somebody restores it. A note on the charts and under **Events** says so.
+- If the question is in the archive, its events are missing until someone restores it. A note on the charts and under **Event markers** says so.
 
 **Programs can send events**, for example a deployment script. Press **From a program** and then **New address**. It has a name, such as Deployments, which everybody sees beside its events, and one folder of the team. Its secret is shown once:
 
@@ -774,14 +819,14 @@ The runner has to reach your server. Each run of the workflow is one event, also
 - **With the secret, a program adds events to this folder and changes its own**, and nothing else. It reads nothing, and the answer is empty.
 - **If your program cannot send a header**, put the secret at the end of the address: `https://plotgres.example.com/api/incoming-events/plotgres_evt_…`. It still has to send this JSON. Addresses end up in logs, so read [what your proxy may log](security.md#addresses-for-events).
 - The address stops when the person who made it is deactivated or may not write events any more, and when its folder is deleted. The list says so. The program then gets the status 401, as with a wrong secret.
-- **New secret**, in the menu of the address, replaces the one before at once. **Withdraw** ends the address, and can delete what it sent. Administrators see the addresses of everybody and can withdraw them.
+- **New secret**, in the menu of the address, replaces the one before at once. **Revoke** ends the address, and can delete what it sent. Administrators see the addresses of everybody and can revoke them.
 - One person can have 20 addresses. An address sends at most 100 new events in 24 hours, and keeps the 500 that it sent last. Charts show the latest 2,000 of all programs, besides those of people.
 - You can correct such an event, but the program replaces that if it sends the same `id` again. If you move it to another folder, the program does not change it any more.
 - Visitors see such an event only if [somebody chose it](sharing.md#make-a-public-link). If the program changes it afterwards, they stop to see it until somebody chooses it again.
 
 **Where the line stands:** in a chart by month, an event is at the month that it was in, because the point or the bar stands for all of it. In a chart with single times, it is at its time, as the clocks in the time zone of the connection show it.
 
-To leave events out, turn off **Events** in the settings of a chart, or for all charts of a dashboard while you edit it, under **Name and refresh**. The latest 1,000 events that people wrote are shown, and the latest 2,000 of programs. Events are only on charts, also [on paper](#print-or-save-as-pdf): tables, pivot tables, maps, exported files, reports and alerts have none. Visitors of a public link see none, [unless you choose it](sharing.md#make-a-public-link).
+To leave events out, turn off **Event markers** in the settings of a chart, or for all charts of a dashboard while you edit it, under **Name and refresh**. The latest 1,000 events that people wrote are shown, and the latest 2,000 of programs. Events are only on charts, also [on paper](#print-or-save-as-pdf): tables, pivot tables, maps, exported files, reports and alerts have none. Visitors of a public link see none, [unless you choose it](sharing.md#make-a-public-link).
 
 ### Totals and incomplete results
 
@@ -799,11 +844,17 @@ What is needed rarely is folded away: the legend, values in the chart, names and
 - **Lowest** and **Highest** fix the ends of the vertical axis. Bars and areas always include zero. A note says how many values are outside. They are those of the axis on the left. An axis on the right follows them: zero and the lines behind the chart stay the same for both. Then an end that you fixed has its number only if there is room beside the next line. If the ends leave out zero, or leave no room for values of the right axis below or above it, each axis has its own scale.
 - **Dates** can be written as months or years only. If different dates would then look the same, they are written in full, and a note says so.
 
-## Go deeper with a click
+<a id="go-deeper-with-a-click"></a>
+
+## Drill-down
+
+*Press a part of a chart to look closer.*
 
 Press a bar, a point, a slice or a cell to go on from it. What happens depends on the card, and an editor of the dashboard decides it.
 
-### Next steps
+<a id="next-steps"></a>
+
+### The drill-down menu
 
 For a question made without SQL, a click opens a menu. Nothing changes until you choose. You need the access level Explore on the connection, so viewers do not have it.
 
@@ -819,8 +870,8 @@ For a question made without SQL, a click opens a menu. Nothing changes until you
 - **They are the rows of the group.** For a running total or a share, these are the rows of that month, and not of all months before it.
 - **The rows are those of now.** If the number comes from a [schedule](#schedules), or the data changed since, there can be more or fewer. For a stored result, the list says so.
 - **If the result was cut at a limit**, a bar that adds up several rows has only those that arrived, and so has the list behind it. If nobody can say what belongs to it, the menu says that. Choose a single row in the table then.
-- **In a table**, press a cell, and then **Go deeper** below the table. If the question lists rows, only the rows with the same value are offered.
-- **On a map**, press a place, and then **Go deeper** in its details.
+- **In a table**, press a cell, and then **Drill down** below the table. If the question lists rows, only the rows with the same value are offered.
+- **On a map**, press a place, and then **Drill down** in its details.
 
 ### What changed?
 
@@ -841,7 +892,7 @@ While you edit a dashboard, choose **What a click does** in the menu of a card.
 
 | | What happens |
 |---|---|
-| **Offer next steps** | The menu above. Every card begins with it. For a question in SQL, it is called **Nothing** |
+| **Offer drill-down** | The menu above. Every card begins with it. For a question in SQL, it is called **Nothing** |
 | **Filter this dashboard** | The value goes into the filters that you choose. The same click again takes it out, and so does Back |
 | **Open a dashboard** | With its filters set from the values that you choose |
 | **Open a question** | With its parameters set in the same way |
@@ -936,7 +987,7 @@ Alerts from before this choice, up to version 0.2.0, go on reading the first row
 
 ### What else to know
 
-- **If Plotgres cannot tell**, the check has failed, and is never counted as normal. This happens if the value is `NULL` or a text, if there is no row or no such column, or if the question fails and the alert looks for something else. It also happens if the query did not run because of Plotgres, for example because of its limits, a parameter without a default, or a question [without SQL](#questions-without-sql) whose columns are gone. That is not "the question fails". Use `coalesce(…, 0)` in the query if `NULL` means zero to you, and `::numeric` for numbers that are stored as text.
+- **If Plotgres cannot tell**, the check has failed, and is never counted as normal. This happens if the value is `NULL` or a text, if there is no row or no such column, or if the question fails and the alert looks for something else. It also happens if the query did not run because of Plotgres, for example because of its limits, a parameter without a default, or a question [without SQL](#visual-query-builder) whose columns are gone. That is not "the question fails". Use `coalesce(…, 0)` in the query if `NULL` means zero to you, and `::numeric` for numbers that are stored as text.
 - **Messages.** Recipients are told once when the condition is met, at every check, or again after a pause. They are also told when an alert cannot be checked, and once when all is normal again. A recipient whom you add while the condition is met is told at the next check. They go to email addresses, which needs [a mail server](configuration.md#email), and to the [channels of Slack](configuration.md#slack), the [channels of Microsoft Teams](configuration.md#microsoft-teams) and the [webhooks](configuration.md#webhooks) that an administrator allows. Without recipients, the alert only shows its state in the list.
 - **If a message cannot be sent**, the recipient is told again at a later check that still needs attention, at most once a day.
 - **At most 200 messages a day** come from all alerts of a person together. Those above that are not sent. The alert and its history say so, and the recipients are told once there is room.
@@ -1001,7 +1052,7 @@ Only you and administrators see your reports. Administrators see all of them und
 
 ## Share a dashboard
 
-**Share**, above a dashboard, has the address for people with an account. If an administrator allows it, you can also make a public link for everybody else, and show the dashboard inside of another site. See [Share a dashboard](sharing.md). Another site can also show each of its visitors [only their own rows](embedding.md).
+**Share**, above a dashboard, has the address for people with an account. If an administrator allows it, you can also make a public link for everybody else, and show the dashboard in another site. See [Share a dashboard](sharing.md). Another site can also show each of its visitors [only their own rows](embedding.md).
 
 ## Export as CSV
 
@@ -1012,9 +1063,11 @@ Only you and administrators see your reports. Administrators see all of them und
 - `NULL` is an empty field. An empty text is `""`. In a file with a single column, both are `""`.
 - **Formulas.** A text that a spreadsheet would run as a formula gets a `'` in front. This is safe only if the spreadsheet separates the fields at commas. In some countries it separates them at semicolons. Then the second half of a text such as `a;=1+1` can become a cell of its own, and a formula. If other people can write into the data, do not open the file with a double click. Import it, and choose the comma as the only separator.
 
-## Export to Excel
+<a id="export-to-excel"></a>
 
-**Export to Excel**, beside it, makes a workbook with the same limits. It looks as the table on your screen: hidden columns are missing, and the others have their order, headings, widths and formats. For every column under its own name, export as CSV.
+## Export as Excel
+
+**Export as Excel**, beside it, makes a workbook with the same limits. It looks as the table on your screen: hidden columns are missing, and the others have their order, headings, widths and formats. For every column under its own name, export as CSV.
 
 - **Numbers, dates, times and booleans are real ones**, so you can calculate and sort. Money, durations and everything else are texts. `NULL` is an empty cell.
 - **A text never becomes a formula**, also not when somebody edits its cell.

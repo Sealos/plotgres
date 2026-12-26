@@ -126,7 +126,7 @@ func sqlHelpModel(getenv func(string) string) (*SQLHelp, error) {
 	switch c.Provider {
 	case "":
 		if address+model+source != "" {
-			return nil, errors.New("PLOTGRES_SQL_HELP_PROVIDER is required for the help with SQL: anthropic or chat_completions; PLOTGRES_SQL_HELP_URL, PLOTGRES_SQL_HELP_MODEL and PLOTGRES_SQL_HELP_KEY do nothing without it")
+			return nil, errors.New("PLOTGRES_SQL_HELP_PROVIDER is required for the AI SQL assistant: anthropic or chat_completions; PLOTGRES_SQL_HELP_URL, PLOTGRES_SQL_HELP_MODEL and PLOTGRES_SQL_HELP_KEY do nothing without it")
 		}
 		return nil, nil
 	case SQLHelpAnthropic, SQLHelpChatCompletions:

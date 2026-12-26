@@ -497,7 +497,7 @@ function tableOptions(index: CatalogIndex | undefined): readonly Suggestion[] {
     options = [
       ...index.relations.map((relation) => tableSuggestion(relation, needsSchema(relation.schema, relation.table.name, index))),
       ...[...index.schemas.keys()].map((name): Suggestion => ({ kind: "schema", label: quoteName(name), detail: "schema" })),
-      ...index.lists.map(({ name, columns }): Suggestion => ({ kind: "list", label: `{{list:${name}}}`, detail: "pasted list", info: columns.map((column) => column.name).join(", ") })),
+      ...index.lists.map(({ name, columns }): Suggestion => ({ kind: "list", label: `{{list:${name}}}`, detail: "lookup table", info: columns.map((column) => column.name).join(", ") })),
     ];
     tableOptionsOf.set(index, options);
   }

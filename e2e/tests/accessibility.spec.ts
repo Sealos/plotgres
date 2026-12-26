@@ -113,12 +113,12 @@ test.describe("as an editor", () => {
     await expectAccessible(page, async () => { await expect(page.getByRole("grid", { name: "Rows of orders" })).toBeVisible(); });
   });
 
-  test("the help with SQL can be used by everyone", async ({ page, library }) => {
+  test("the AI SQL assistant can be used by everyone", async ({ page, library }) => {
     const connection = await library.connection({ default_access: "sql", allow_sql_help: true });
     await page.goto(`/questions/new?connection=${connection.id}`);
     await expect(page.getByRole("textbox", { name: /^SQL of/ })).toBeFocused();
     await page.keyboard.insertText("select 1");
-    await page.getByRole("button", { name: "Help with SQL" }).click();
+    await page.getByRole("button", { name: "AI SQL assistant" }).click();
     await expectAccessible(page, async () => { await expect(page.getByRole("menuitem", { name: /^Describe/ })).toBeVisible(); });
     await page.getByRole("menuitem", { name: /^Describe/ }).click();
     const dialog = page.getByRole("dialog");
@@ -129,7 +129,7 @@ test.describe("as an editor", () => {
     await expectAccessible(page, async () => { await expect(dialog.getByRole("button", { name: "Use this SQL" })).toBeVisible(); });
   });
 
-  test("pasted lists can be used by everyone", async ({ page, library }) => {
+  test("lookup tables can be used by everyone", async ({ page, library }) => {
     const connection = await library.connection({ default_access: "explore" });
     const name = unique("goals").replaceAll(" ", "_");
     await library.send("POST", "/api/lists", { connection_id: connection.id, name, text: "customer\tgoal\n1\t2,5\n2\t" });
@@ -139,7 +139,7 @@ test.describe("as an editor", () => {
     await page.getByRole("button", { name, exact: true }).click();
     await expectAccessible(page, async () => { await expect(rows).toBeVisible(); });
     await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
-    await page.getByRole("button", { name: "New list" }).click();
+    await page.getByRole("button", { name: "New lookup table" }).click();
     await page.getByLabel("Cells", { exact: true }).fill("place\tamount\nBonn\t1.234");
     await expectAccessible(page, async () => { await expect(page.getByText(/can mean 1\.234 or 1234/)).toBeVisible(); });
   });

@@ -129,7 +129,7 @@ test.describe("as an editor", () => {
     }
   });
 
-  test("someone without an account sees a shared dashboard until the link is withdrawn", async ({ page, browser, library, browserErrors }) => {
+  test("someone without an account sees a shared dashboard until the link is revoked", async ({ page, browser, library, browserErrors }) => {
     browserErrors.expect(/status of 404/);
     await library.send("PUT", "/api/sharing", { enabled: true, embed_origins: ["https://intranet.example.com"] });
     const { dashboard } = await sales(library);
@@ -177,8 +177,8 @@ test.describe("as an editor", () => {
     await screenshot(visitor, "shared-phone");
     expect(await visitor.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
-    await page.getByRole("dialog").getByRole("button", { name: /^Withdraw the link/ }).click();
-    await page.getByRole("button", { name: "Withdraw link" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Revoke the link/ }).click();
+    await page.getByRole("button", { name: "Revoke link" }).click();
     await expect(page.getByText("The link does not work any more.").first()).toBeVisible();
     await visitor.reload();
     await expect(visitor.getByRole("heading", { name: "This link does not work" })).toBeVisible();
@@ -333,7 +333,7 @@ test.describe("as an editor", () => {
     await screenshot(visitor, "shared-click");
   });
 
-  test("tabs and formatted texts through a public link, which the owner of the dashboard withdraws", async ({ page, browser, library, browserErrors }) => {
+  test("tabs and formatted texts through a public link, which the owner of the dashboard revokes", async ({ page, browser, library, browserErrors }) => {
     browserErrors.expect(/status of 404/);
     await library.send("PUT", "/api/sharing", { enabled: true });
     const question = await library.question(await library.connection(), "select 7 as seven");
@@ -360,9 +360,9 @@ test.describe("as an editor", () => {
 
     await page.goto(`/dashboards/${mine.id}`);
     await page.getByRole("button", { name: "Share" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: /^Withdraw the link/ }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Revoke the link/ }).click();
     await expect(page.getByRole("alertdialog")).toContainText("made it.");
-    await page.getByRole("button", { name: "Withdraw link" }).click();
+    await page.getByRole("button", { name: "Revoke link" }).click();
     await expect(page.getByText("The link does not work any more.").first()).toBeVisible();
     await visitor.reload();
     await expect(visitor.getByRole("heading", { name: "This link does not work" })).toBeVisible();

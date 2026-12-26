@@ -311,7 +311,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
               </Menu>
             )}
             {props.offersHelp === true && (
-              <Menu label="Help with SQL" trigger={(trigger) => <Button {...trigger} variant="quiet">Help with SQL</Button>}>
+              <Menu label="AI SQL assistant" trigger={(trigger) => <Button {...trigger} variant="quiet">AI SQL assistant</Button>}>
                 <MenuItem onSelect={() => { setWanted({ kind: "describe", sql }); }}>
                   <span className={styles.choice}>
                     Describe what you want

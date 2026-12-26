@@ -88,7 +88,7 @@ export function prepareBoxes(result: ResultSet, { x, yMin, yMax, format: formats
   if (!hasBoxes(result)) {
     return {
       state: "incompatible",
-      reason: `A box plot draws what PostgreSQL worked out: the columns ${boxColumns.join(", ")}. In the query builder, choose "How values spread" in the question. The guide has the SQL that returns them.`,
+      reason: `A box plot draws what PostgreSQL worked out: the columns ${boxColumns.join(", ")}. In the query builder, choose "Distribution (box plot)" in the question. The guide has the SQL that returns them.`,
     };
   }
   const place = x === "" ? undefined : nameOf(x, result);

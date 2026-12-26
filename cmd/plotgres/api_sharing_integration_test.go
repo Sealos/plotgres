@@ -112,7 +112,7 @@ func (v *visitor) only() answer {
 // gone checks that the answer is the one for a link that never existed.
 func (r answer) gone(what string) {
 	r.t.Helper()
-	const want = `{"error":{"code":"link_not_found","message":"This link does not work. It can be incomplete, too old or withdrawn. Ask the person who gave it to you.","request_id":"`
+	const want = `{"error":{"code":"link_not_found","message":"This link does not work. It can be incomplete, too old or revoked. Ask the person who gave it to you.","request_id":"`
 	if r.status != http.StatusNotFound || !strings.HasPrefix(r.body, want) || len(r.body) != len(want)+26+len("\"}}\n") {
 		r.t.Errorf("%s: %d %s", what, r.status, r.body)
 	}
@@ -1178,8 +1178,8 @@ func TestTheLimitOfLinks(t *testing.T) {
 		s.editor.share(s.dashboardID, object{"expires_in_days": 1})
 	}
 	_, last := s.editor.share(s.dashboardID, object{})
-	refused(s.editor, "Withdraw one first")
-	refused(s.admin, "Withdraw one first")
+	refused(s.editor, "Revoke one first")
+	refused(s.admin, "Revoke one first")
 	refused(other, "other people made all")
 	s.editor.send("DELETE", "/api/share-links/"+last, nil).want(http.StatusNoContent)
 	other.share(s.dashboardID, object{})

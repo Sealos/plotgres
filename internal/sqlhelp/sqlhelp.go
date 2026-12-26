@@ -34,9 +34,9 @@ const signOfLife = 10 * time.Second
 const testTime = 50 * time.Second
 
 var (
-	errOff         = &server.APIError{Status: http.StatusConflict, Code: "sql_help_off", Message: "Help with SQL is not set up."}
+	errOff         = &server.APIError{Status: http.StatusConflict, Code: "sql_help_off", Message: "The AI SQL assistant is not set up."}
 	errNotAllowed  = &server.APIError{Status: http.StatusConflict, Code: "sql_help_not_allowed", Message: "The schema of this connection may not be sent. An administrator can allow it in the settings of the connection."}
-	errSetByServer = &server.APIError{Status: http.StatusConflict, Code: "sql_help_set_by_server", Message: "The environment variables of the server set up the help with SQL, so it cannot be changed here."}
+	errSetByServer = &server.APIError{Status: http.StatusConflict, Code: "sql_help_set_by_server", Message: "The environment variables of the server set up the AI SQL assistant, so it cannot be changed here."}
 	errReceiver    = &server.APIError{Status: http.StatusConflict, Code: "receiver_changed", Message: "It would go to another model than the page says. Look at what is sent, and to whom, and send it again."}
 	errTooManyTest = &server.APIError{Status: http.StatusTooManyRequests, Code: "too_many_tests", Message: "Too many tests. Wait a minute and try again."}
 	errKeyRequired = server.Invalid("key_required", "Enter the key again.")

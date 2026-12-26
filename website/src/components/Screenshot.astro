@@ -1,7 +1,7 @@
 ---
 import { Image } from "astro:assets";
 
-/** An image for each theme. The browser loads only the one it shows. */
+/** An image for each theme. The browser loads only the one it shows. Pressing it opens the whole picture, of which a phone shows a part. */
 interface Props {
   light: ImageMetadata;
   dark: ImageMetadata;
@@ -10,21 +10,31 @@ interface Props {
   sizes: string;
   /** The part that a phone shows, where the whole would be too small to read. */
   crop: { ratio: string; position: string };
+  /** Whether people see it as soon as the page opens. */
+  first?: boolean;
 }
 
-const { light, dark, alt, sizes, crop } = Astro.props;
+const { light, dark, alt, sizes, crop, first = false } = Astro.props;
+const themes: readonly [string, ImageMetadata][] = [["light", light], ["dark", dark]];
+/** A phone shows a part of the picture, as wide as the screen, so the whole is wider. */
+const [across = 1, down = 1] = crop.ratio.split("/").map(Number);
+const onPhone = Math.ceil((light.width / light.height) / (across / down) * 92);
 const widths = [640, 960, 1280, 1920].filter((width) => width < light.width).concat(light.width);
 ---
 
 {
-  [["light", light], ["dark", dark]].map(([theme, src]) => (
-    <Image class={`only-${theme}`} src={src as ImageMetadata} alt={alt} widths={widths} sizes={`(width < 48rem) 230vw, ${sizes}`} style={`--ratio: ${crop.ratio}; --position: ${crop.position}`} loading="lazy" quality={70} />
+  themes.map(([theme, src]) => (
+    <a class={`shot only-${theme}`} href={src.src} aria-label={`Tap to see all of it. ${alt}`}><Image src={src} alt="" widths={widths} sizes={`(width < 48rem) ${String(onPhone)}vw, ${sizes}`} style={`--ratio: ${crop.ratio}; --position: ${crop.position}`} loading="lazy" fetchpriority={first ? "high" : "auto"} quality={70} /><span class="hint" aria-hidden="true">Tap to see all of it</span></a>
   ))
 }
 
 <style is:global>
-  .only-light,
-  .only-dark {
+  .shot {
+    display: block;
+    position: relative;
+  }
+
+  .shot img {
     display: block;
     width: 100%;
     height: auto;
@@ -32,9 +42,25 @@ const widths = [640, 960, 1280, 1920].filter((width) => width < light.width).con
     border-radius: var(--radius-panel);
   }
 
+  .shot .hint {
+    display: none;
+    position: absolute;
+    right: var(--space-2);
+    bottom: var(--space-2);
+    padding: 0.2rem 0.5rem;
+    border: 1px solid var(--color-control-border);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font-size: 0.8125rem;
+  }
+
   @media (width < 48rem) {
-    .only-light,
-    .only-dark {
+    .shot .hint {
+      display: inline;
+    }
+
+    .shot img {
       aspect-ratio: var(--ratio);
       object-fit: cover;
       object-position: var(--position) 0;

@@ -60,13 +60,13 @@ test.describe("as an editor", () => {
     const canvas = months.getByRole("img");
     await expect(canvas).toBeVisible();
     await pressMiddle(canvas);
-    const menu = page.getByRole("menu", { name: /^Next steps for / });
+    const menu = page.getByRole("menu", { name: /^Drill down into / });
     await expect(menu.getByRole("menuitem", { name: "Show by day" })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "Split by status" })).toBeVisible();
     await screenshot(page, "click-next-steps");
 
     const name = await menu.getAttribute("aria-label");
-    const month = new Date(`${name?.replace("Next steps for ", "") ?? ""} 1 UTC`.replace(/^(\w+) (\d+) 1/, "$1 1 $2")).toISOString().slice(0, 10);
+    const month = new Date(`${name?.replace("Drill down into ", "") ?? ""} 1 UTC`.replace(/^(\w+) (\d+) 1/, "$1 1 $2")).toISOString().slice(0, 10);
     const [, expected = ""] = (await library.export(connection, `select count(*) from orders where ordered_at >= '${month}' and ordered_at < '${month}'::date + interval '1 month'`)).trim().split("\n");
     await menu.getByRole("menuitem", { name: "Show the rows behind it" }).click();
     const rows = page.getByRole("dialog", { name: /^The rows behind / });
@@ -98,7 +98,7 @@ test.describe("as an editor", () => {
     await expect(parts.getByRole("status")).toHaveText(/^Jul.* 2024: /);
     await page.keyboard.press("End");
     await page.keyboard.press("Enter");
-    const menu = page.getByRole("menu", { name: "Next steps for Jun 2026" });
+    const menu = page.getByRole("menu", { name: "Drill down into Jun 2026" });
     await expect(menu.getByRole("menuitem", { name: "Show the rows behind it" })).toBeFocused();
     // The others come with the answer of the server. Until then, there is nowhere to go.
     await expect(menu.getByRole("menuitem", { name: "Show by day" })).toBeVisible();
@@ -160,9 +160,9 @@ test.describe("as an editor", () => {
     // From far above the line to deep inside of the area, in small steps that cross the line.
     for (const part of [0.1, 0.3, 0.35, 0.4, 0.45, 0.6, 0.85]) {
       await canvas.click({ position: { x: (box?.width ?? 0) / 2, y: (box?.height ?? 0) * part } });
-      await expect(page.getByRole("menu", { name: /^Next steps for / }).getByRole("menuitem").first()).toBeFocused();
+      await expect(page.getByRole("menu", { name: /^Drill down into / }).getByRole("menuitem").first()).toBeFocused();
       await page.keyboard.press("Escape");
-      await expect(page.getByRole("menu", { name: /^Next steps for / })).toHaveCount(0);
+      await expect(page.getByRole("menu", { name: /^Drill down into / })).toHaveCount(0);
     }
   });
 
@@ -172,8 +172,8 @@ test.describe("as an editor", () => {
     const pivot = await library.built(connection, definition, { name: unique("Orders by status"), visualization: { type: "pivot", x_column: "country", group_column: "status", series: [{ column: "count", label: "" }] } });
     const [, expected = ""] = (await library.export(connection, "select count(*) from orders join customers on customers.id = customer_id where country = 'IT' and status = 'returned'")).trim().split("\n");
     await page.goto(`/questions/${pivot.id}`);
-    await page.getByRole("button", { name: `IT, returned: ${expected}. Go deeper` }).click();
-    const menu = page.getByRole("menu", { name: "Next steps for IT, returned" });
+    await page.getByRole("button", { name: `IT, returned: ${expected}. Drill down` }).click();
+    const menu = page.getByRole("menu", { name: "Drill down into IT, returned" });
     await expect(menu.getByRole("menuitem", { name: "Only IT" })).toBeVisible();
     await menu.getByRole("menuitem", { name: "Show the rows behind it" }).click();
     const rows = page.getByRole("dialog", { name: "The rows behind IT, returned" });
@@ -182,9 +182,9 @@ test.describe("as an editor", () => {
 
     await page.getByRole("tab", { name: "Table" }).click();
     await page.getByRole("gridcell", { name: "returned", exact: true }).first().click();
-    await expect(page.getByRole("menu", { name: /^Next steps/ })).toHaveCount(0);
+    await expect(page.getByRole("menu", { name: /^Drill down/ })).toHaveCount(0);
     await page.keyboard.press("Enter");
-    await page.getByRole("dialog", { name: "status" }).getByRole("button", { name: "Go deeper" }).click();
+    await page.getByRole("dialog", { name: "status" }).getByRole("button", { name: "Drill down" }).click();
     await page.getByRole("menuitem", { name: "Only returned" }).click();
     await expect(page).toHaveURL(/\/questions\/build\?/);
     // The new question has the pivot table too, with a single column.
@@ -199,7 +199,7 @@ test.describe("as an editor", () => {
     const canvas = card(page, "Orders by month").getByRole("img");
     await expect(canvas).toBeVisible();
     await pressMiddle(canvas);
-    const menu = page.getByRole("menu", { name: /^Next steps for / });
+    const menu = page.getByRole("menu", { name: /^Drill down into / });
     await expect(menu.getByRole("menuitem", { name: "Split by status" })).toBeVisible();
     await expect(async () => { // It moves there.
       const box = await menu.boundingBox();
@@ -227,7 +227,7 @@ test.describe("with a finger", () => {
       { question: lines, y: 12, width: 12, height: 6 },
     ], { name: unique("Shop") });
     await page.goto(`/dashboards/${dashboard.id}`);
-    const menu = page.getByRole("menu", { name: /^Next steps/ });
+    const menu = page.getByRole("menu", { name: /^Drill down/ });
     /** A place of a chart in the window, in parts of its width and height. */
     const placeOn = async (name: string, across: number, down: number) => {
       const drawing = card(page, name).getByRole("img");

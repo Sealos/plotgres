@@ -86,7 +86,7 @@ it("knows the values that the schema allows, the narrowest ones first", () => {
   expect(of("body", { json_path: ["a"], json_type: "text" })).toEqual([]);
 });
 
-describe("pasted lists", () => {
+describe("lookup tables", () => {
   const list = { name: "vip", table: { name: "vip", kind: "view" as const, columns: [{ name: "kunde", position: 1, type: "bigint", type_oid: 20 }, { name: "note", position: 2, type: "text", type_oid: 25 }] }, types: { 20: { category: "number" as const }, 25: { category: "text" as const } } };
   const joined = fromSent({
     source: { alias: "orders", schema: "public", table: "orders" }, columns: [{ alias: "orders", column: "id" }],

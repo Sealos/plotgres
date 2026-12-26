@@ -52,7 +52,7 @@ export function RowsBehind({ label, asked: { connectionId, definition, parameter
       actions={
         <>
           <Button pending={exporting} onClick={() => { void startExport(requestFor("export")); }}>Export as CSV</Button>
-          <Button pending={exporting} onClick={() => { void startExport(requestFor("export", "xlsx")); }}>Export for Excel</Button>
+          <Button pending={exporting} onClick={() => { void startExport(requestFor("export", "xlsx")); }}>Export as Excel</Button>
           <Button variant="primary" onClick={onClose}>Close</Button>
         </>
       }

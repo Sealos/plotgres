@@ -4,7 +4,7 @@ From a new installation to a dashboard that a colleague can open. You need a [ru
 
 ## A database to ask
 
-Plotgres reads a PostgreSQL database that you already have. For this guide you can also use a small example: a shop with invented orders.
+Plotgres reads a PostgreSQL database that you already have. For this guide you can also use a small example: a sample shop with made-up orders.
 
 ### The example
 
@@ -20,7 +20,7 @@ It prints nothing if it worked. Then [connect it](#connect-it) with the values t
 
 If there is a database `shop` or a role `plotgres_reader` already, the file stops and changes nothing. If they are from an earlier try, [remove the example](#remove-the-example) and begin again. If they are your own, write other names in the file.
 
-The password `change-me` is acceptable here only because nobody else can reach this PostgreSQL and its data is invented. [Remove the example](#remove-the-example) when you are done.
+The password `change-me` is acceptable here only because nobody else can reach this PostgreSQL and its data is sample data. [Remove the example](#remove-the-example) when you are done.
 
 ### Your own database
 
@@ -65,7 +65,7 @@ After you save it, the list of connections says what its default access means, a
 
 ## Ask a first question
 
-A question is a saved query, with a table or a chart. This one is written in SQL. **New question** beside the connection [builds one without SQL](daily-use.md#questions-without-sql). Press **Write SQL** beside the connection. On the left you see the tables. Enter:
+A question is a saved query, with a table or a chart. This one is written in SQL. **New question** beside the connection [builds one without SQL](daily-use.md#visual-query-builder). Press **Write SQL** beside the connection. On the left you see the tables. Enter:
 
 ```sql
 SELECT date_trunc('month', ordered_at)::date AS month, count(*) AS orders
@@ -162,7 +162,7 @@ Somebody says that a dashboard is empty? As an administrator, you can look at it
 
 1. Open **Users**, then the user, and press **See as this user**.
 2. Look at the library, the dashboards and the questions. You see what this person sees, with their access and, with [row-level security](security.md#tell-the-database-who-runs-a-query), their rows. The bar at the top says as whom you look.
-3. Press **Stop looking** in the bar. It also ends by itself after 15 minutes.
+3. Press **Exit preview** in the bar. It also ends by itself after 15 minutes.
 
 You can only look, and what is private to the person is not shown. The audit log says that you did it. [What it does exactly](security.md#see-plotgres-as-somebody-else).
 
@@ -170,7 +170,7 @@ Then **create a second administrator**. If the only one forgets the password, [n
 
 ## Remove the example
 
-First delete it in Plotgres: the dashboard and the questions, then the same in the **Archive** of the library with **Delete for good**, and then the connection. A connection that still has questions cannot be deleted. Then run this in the folder of `compose.yaml`. It deletes the example database:
+First delete it in Plotgres: the dashboard and the questions, then the same in the **Archive** of the library with **Delete permanently**, and then the connection. A connection that still has questions cannot be deleted. Then run this in the folder of `compose.yaml`. It deletes the example database:
 
 ```sh
 docker compose exec -T postgres psql -U plotgres --set ON_ERROR_STOP=1 \

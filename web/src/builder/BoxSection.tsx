@@ -16,7 +16,7 @@ export function StartBox() {
   return (
     <section aria-labelledby={`${sectionId("box")}-title`} className={styles.section}>
       <header>
-        <h2 id={`${sectionId("box")}-title`}>How values spread</h2>
+        <h2 id={`${sectionId("box")}-title`}>Distribution (box plot)</h2>
         <Button
           variant="quiet"
           icon="plus"
@@ -27,7 +27,7 @@ export function StartBox() {
             window.setTimeout(() => { document.getElementById(sectionId("box"))?.querySelector("select")?.focus(); });
           }}
         >
-          Show boxes
+          Add box plot
         </Button>
       </header>
     </section>
@@ -58,10 +58,10 @@ export function BoxSection({ box }: { box: Box }) {
   return (
     <section aria-labelledby={`${id}-title`} className={styles.section}>
       <header>
-        <h2 id={`${id}-title`}>How values spread</h2>
+        <h2 id={`${id}-title`}>Distribution (box plot)</h2>
         <IconButton
           icon="close"
-          label="Remove boxes"
+          label="Remove box plot"
           onClick={() => {
             onChange(stopBox(definition, tables));
             focusSection("filters");

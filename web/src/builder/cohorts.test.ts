@@ -77,10 +77,10 @@ describe("cohorts in the builder", () => {
   });
 
   it("have words for people", () => {
-    expect(stepsOf(asked)).toEqual([{ step: "Table", does: "orders" }, { step: "Who comes back", does: "customer_id, by the month of ordered_at, 12 months" }]);
+    expect(stepsOf(asked)).toEqual([{ step: "Table", does: "orders" }, { step: "Retention (cohorts)", does: "customer_id, by the month of ordered_at, 12 months" }]);
     const content = (definition: Definition) => ({ definition, parameters: [], visualization: tableVisualization }) as unknown as Parameters<typeof compareQuestions>[0];
     expect(compareQuestions(content(asked), content({ ...asked, cohort: { ...cohort, period: "week" } }))).toEqual([
-      "Who comes back changed from “customer_id, by the month of ordered_at, 12 months” to “customer_id, by the week of ordered_at, 12 weeks”",
+      "Retention (cohorts) changed from “customer_id, by the month of ordered_at, 12 months” to “customer_id, by the week of ordered_at, 12 weeks”",
     ]);
   });
 });

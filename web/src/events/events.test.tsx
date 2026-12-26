@@ -386,8 +386,8 @@ it("makes an address for a program, and shows its secret once", async () => {
   expect((await screen.findByLabelText<HTMLInputElement>("Secret")).value).toBe(`${secret}2`);
   press("Done");
   press("More for Deployments");
-  fireEvent.click(within(screen.getByRole("menu", { name: "Deployments" })).getByRole("menuitem", { name: "Withdraw" }));
+  fireEvent.click(within(screen.getByRole("menu", { name: "Deployments" })).getByRole("menuitem", { name: "Revoke" }));
   fireEvent.click(screen.getByLabelText("Delete the 12 events that it sent too"));
-  press("Withdraw");
+  press("Revoke");
   await waitFor(() => { expect(sent("DELETE /api/event-addresses/x1?events=delete")).toHaveLength(1); });
 });

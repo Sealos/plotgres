@@ -390,7 +390,7 @@ webhooks:
   # PLOTGRES_WEBHOOK_SECRETS_FILE: path in the container, see extraVolumes.
   signingSecretsFile: ""
 
-# -- Help with SQL ---------------------------------------------------------------
+# -- AI SQL assistant ------------------------------------------------------------
 # A language model that helps people who write SQL. Off without a provider. An administrator
 # can also set one up in Plotgres, and decides there for each connection whether its schema
 # may be sent.

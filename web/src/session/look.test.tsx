@@ -73,7 +73,7 @@ it("starts on the page of a user and ends in the bar, and keeps the unsaved work
   expect(screen.queryByRole("button", { name: "Create" })).toBeNull();
   expect(sessionStorage.getItem("plotgres.draft.u1.new")).toBe("{}");
 
-  fireEvent.click(within(shown).getByRole("button", { name: "Stop looking" }));
+  fireEvent.click(within(shown).getByRole("button", { name: "Exit preview" }));
   await screen.findByRole("button", { name: "See as this user" });
   expect(screen.queryByRole("region", { name: "Seeing as somebody else" })).toBeNull();
   expect(router.state.location.pathname).toBe("/users/u2");
@@ -124,7 +124,7 @@ it.each([[false], [true]])("prints and saves pictures only for whoever sees Plot
 it.each([[false], [true]])("offers help with SQL only to whoever may change something, looking: %s", async (looking) => {
   start("/questions/new?kind=sql", { looking });
   await screen.findByRole("button", { name: /^Run/ });
-  expect(screen.queryAllByRole("button", { name: "Help with SQL" })).toHaveLength(looking ? 0 : 1);
+  expect(screen.queryAllByRole("button", { name: "AI SQL assistant" })).toHaveLength(looking ? 0 : 1);
 });
 
 it("shows the page of the administrator again when the time is over", async () => {

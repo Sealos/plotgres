@@ -149,7 +149,7 @@ func keyID(link server.Link) *string {
 // ErrLinkGone answers alike for every link that does not work, whatever the reason, and for
 // one that never existed.
 var ErrLinkGone = &server.APIError{Status: http.StatusNotFound, Code: "link_not_found",
-	Message: "This link does not work. It can be incomplete, too old or withdrawn. Ask the person who gave it to you."}
+	Message: "This link does not work. It can be incomplete, too old or revoked. Ask the person who gave it to you."}
 
 // QueueLink asks in a batch whether the link, or the embed, works now, and for this user. The function that it returns is
 // for after the batch, and returns ErrLinkGone if not. An earlier statement has locked the user.

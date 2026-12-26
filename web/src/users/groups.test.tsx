@@ -73,7 +73,7 @@ it("shows where the access to each connection comes from", async () => {
   // Once in a column of its own, and once below the access, for phones.
   expect(await table.findAllByText(/Group “Analysts” at Example Inc\./)).toHaveLength(2);
   expect(table.getByRole("row", { name: /^Shop/ }).textContent).toContain("Default: None");
-  expect(table.getByRole("row", { name: /^Stock/ }).textContent).toContain("Exception");
+  expect(table.getByRole("row", { name: /^Stock/ }).textContent).toContain("Override");
   expect(table.getByRole("row", { name: /^Stock/ }).textContent).not.toContain("Readers");
 });
 

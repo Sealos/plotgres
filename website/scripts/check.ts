@@ -1,5 +1,6 @@
 // Checks the built website and the examples of the documentation.
 //   - every link inside the website leads to a page, and its anchor to an element
+//   - the anchors of headings that were renamed are still there
 //   - every link to a file on GitHub leads to a file of this repository
 //   - every page forbids requests to other hosts, asks for none, and allows what it needs itself
 //   - every page has one title, a description, and an alternative text for each image
@@ -103,6 +104,21 @@ function neededSources(file: string, elements: Element[]): Record<string, string
     "base-uri": ["'none'"],
     "form-action": ["'none'"],
   };
+}
+
+/** Anchors of headings that have another name now. Release notes and other websites link to them, so they stay. */
+const earlierAnchors: Record<string, readonly string[]> = {
+  "daily-use": ["help-with-sql", "questions-without-sql", "see-who-comes-back", "see-how-values-spread", "pasted-lists", "earlier-versions", "events", "go-deeper-with-a-click", "next-steps", "export-to-excel"],
+  configuration: ["help-with-sql"],
+  api: ["help-with-sql", "pasted-lists"],
+  security: ["a-second-factor", "earlier-versions", "dashboards-inside-of-other-sites", "help-with-sql-leaves-plotgres", "pasted-lists"],
+  sharing: ["show-it-inside-of-another-site"],
+  "who-it-is-for": ["it-fits-if", "it-does-not-fit-if"],
+};
+for (const [page, ids] of Object.entries(earlierAnchors)) {
+  for (const id of ids.filter((each) => anchors.get(`${page}/index.html`)?.has(each) !== true)) {
+    problems.push(`${page}/index.html: the earlier anchor #${id} is gone, and old links lead to it`);
+  }
 }
 
 let links = 0;

@@ -34,7 +34,7 @@ interface Leaving {
 
 /** What happened, for the charts over time. Everybody reads the list, and editors change it. */
 export function EventsPage() {
-  usePageTitle("Events");
+  usePageTitle("Event markers");
   const { api, user } = useSession();
   const toast = useToast();
   const { folders } = useFolders();
@@ -77,7 +77,7 @@ export function EventsPage() {
 
   return (
     <>
-      <PageHeader title="Events" actions={list.data !== undefined && list.data.events.length + list.data.questions.length > 0 && buttons}>
+      <PageHeader title="Event markers" actions={list.data !== undefined && list.data.events.length + list.data.questions.length > 0 && buttons}>
         {(list.data?.events.length ?? 0) > 0 && <SearchField label="Search events" value={search} onChange={setSearch} />}
       </PageHeader>
       <ResourceView resource={list} loading="Loading the events" failed="The events could not be loaded">

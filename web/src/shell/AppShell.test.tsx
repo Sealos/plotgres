@@ -27,9 +27,9 @@ function show(role: Role) {
 }
 
 it.each<[Role, string[]]>([
-  ["viewer", ["Dashboards", "Questions", "Library", "Alerts", "Reports", "Events"]],
-  ["editor", ["Dashboards", "Questions", "Library", "Alerts", "Reports", "Events", "Lists", "Connections"]],
-  ["administrator", ["Dashboards", "Questions", "Library", "Alerts", "Reports", "Events", "Lists", "Connections", "Users", "Activity", "Settings"]],
+  ["viewer", ["Dashboards", "Questions", "Library", "Alerts", "Reports", "Event markers"]],
+  ["editor", ["Dashboards", "Questions", "Library", "Alerts", "Reports", "Event markers", "Lookup tables", "Connections"]],
+  ["administrator", ["Dashboards", "Questions", "Library", "Alerts", "Reports", "Event markers", "Lookup tables", "Connections", "Users", "Activity", "Settings"]],
 ])("shows a %s what the role can use", (role, labels) => {
   expect(show(role).map((link) => link.textContent)).toEqual(labels);
 });

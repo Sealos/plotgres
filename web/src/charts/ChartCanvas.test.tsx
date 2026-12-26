@@ -17,7 +17,7 @@ it("can be used with the keyboard before it is drawn", () => {
   const failed = vi.fn((event: Event) => { event.preventDefault(); });
   window.addEventListener("error", failed);
   render(
-    <PartContext value={{ choose, action: "Go deeper", isChosen: false }}>
+    <PartContext value={{ choose, action: "Drill down", isChosen: false }}>
       <ChartCanvas chart={prepared.chart} hidden={new Set()} averaged={new Set()} events={[]} />
     </PartContext>,
   );

@@ -76,7 +76,7 @@ export function CardClicks({ card: { question, click }, run, folderId, onFilter,
   const handler = useMemo<PartHandler | undefined>(() => (isThere ? {
     choose,
     isChosen: kind !== "steps",
-    action: kind === "steps" ? "Go deeper" : kind === "rows" ? "Show the rows" : kind === "filter" ? "Filter by this" : `Open ${target ?? ""}`,
+    action: kind === "steps" ? "Drill down" : kind === "rows" ? "Show the rows" : kind === "filter" ? "Filter by this" : `Open ${target ?? ""}`,
   } : undefined), [isThere, choose, kind, target]);
   return (
     <PartContext value={handler}>
