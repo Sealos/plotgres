@@ -76,6 +76,13 @@ it("offers to move a private dashboard in the place of an address that nobody el
   expect(await screen.findByRole("dialog", { name: /^Move/ })).toBeDefined();
 });
 
+it("offers no move to a viewer, who cannot do it", async () => {
+  open("/dashboards/d1", "viewer", { "GET /api/dashboards/d1": () => Response.json({ ...dashboard, folder_id: "personal" }) });
+  await share();
+  expect(await screen.findByText("This dashboard is in your personal folder. Only you and administrators can open its address.")).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Move to a folder" })).toBeNull();
+});
+
 it("opens from a link of the first steps, and only once", async () => {
   serve({
     "GET /api/account": () => Response.json({ id: "u1", name: "Ada", email: "ada@example.com", role: "viewer" }),

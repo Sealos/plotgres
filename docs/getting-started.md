@@ -98,7 +98,7 @@ This is the same dashboard with three more questions:
 
 ## Invite a colleague
 
-The last of the first steps is done when somebody else has opened a dashboard and seen a result. Until then, it offers what is missing: add a person, give them access to the data, or send them the address. Plotgres finds this out from [the history of queries](configuration.md#history-and-audit-log), which it has anyway, and tells only administrators. Your own look [as somebody else](#see-what-somebody-sees) does not count. If you use Plotgres alone, press **I work alone**.
+The last of the first steps is done when somebody else has seen the result of a question that is on a team dashboard. Until then, it offers what is missing: add a person, give them access to the data, or send them the address. Plotgres finds this out from [the history of queries](configuration.md#history-and-audit-log), which it has anyway, and tells only administrators. Your own look [as somebody else](#see-what-somebody-sees) does not count, and neither does a [stored result](daily-use.md#schedules), which is not in the history. If you use Plotgres alone, press **I work alone**. The cross hides the steps too.
 
 Each person gets a link to choose a password. Plotgres sends it if you set up [email](configuration.md#email). Otherwise you give it to them yourself. People can also [sign in through a provider](sign-in.md), such as Google.
 

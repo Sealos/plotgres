@@ -71,7 +71,7 @@ jobs:
             docs/images/question-dark.webp
             docs/images/question-light.webp
             website/public/social.png
-          key: pictures-${{ hashFiles('.github/workflows/website.yml', 'Dockerfile', 'Makefile', 'cmd/**', 'docs/getting-started.md', 'docs/installation.md', 'go.mod', 'go.sum', 'internal/**', 'scripts/website-images.sh', 'web/**', 'website/scripts/**', 'website/src/examples.ts', 'website/src/site.ts') }}
+          key: pictures-${{ hashFiles('.github/workflows/website.yml', 'Dockerfile', 'Makefile', 'cmd/**', 'docs/examples/**', 'docs/getting-started.md', 'docs/installation.md', 'go.mod', 'go.sum', 'internal/**', 'scripts/website-images.sh', 'web/**', 'website/scripts/**', 'website/src/examples.ts', 'website/src/site.ts') }}
       - id: take
         env:
           NEEDED: ${{ steps.changes.outputs.pictures == 'true' && steps.before.outputs.cache-hit != 'true' }}

@@ -18,10 +18,11 @@ import (
 // program or a visitor is not a colleague who looked. A result that was stored before leaves no trace there.
 const seenByAnother = `
 	SELECT EXISTS (
-		SELECT FROM plotgres.executions e
+		SELECT FROM plotgres.users u
+		JOIN plotgres.executions e ON e.user_id = u.id -- So that whoever is alone does not read their whole history.
 		JOIN plotgres.cards c ON c.question_id = e.question_id
 		JOIN plotgres.dashboards d ON d.id = c.dashboard_id
-		WHERE e.user_id <> $1 AND e.status = 'succeeded' AND e.started_at >= d.created_at
+		WHERE u.id <> $1 AND e.status = 'succeeded' AND e.started_at >= d.created_at
 			AND e.looked_as_id IS NULL AND e.share_link_id IS NULL AND e.token_id IS NULL AND NOT e.scheduled AND NOT e.for_list
 			AND `
 
@@ -70,7 +71,7 @@ func findSharing(ctx context.Context, tx pgx.Tx, userID string) (found sharing, 
 		FROM plotgres.dashboards d
 		JOIN plotgres.cards c ON c.dashboard_id = d.id
 		JOIN plotgres.questions q ON q.id = c.question_id
-		WHERE `+access.Shared("d")+` AND q.archived_at IS NULL
+		WHERE `+access.Shared("d")+`
 		GROUP BY d.id, q.connection_id
 		ORDER BY d.created_at, d.id, q.connection_id`)
 	sources, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (s source, err error) {

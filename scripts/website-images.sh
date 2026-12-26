@@ -49,7 +49,6 @@ services:
     environment: { PLOTGRES_PUBLIC_URL: "http://localhost:$port" }
     ports: !override ["127.0.0.1:$port:8080"]
 END
-shop=$(example getting-started.md 'docker compose exec -T postgres psql')
 
 # Registries sometimes refuse a request for a moment.
 for attempt in 1 2 3; do
@@ -57,7 +56,8 @@ for attempt in 1 2 3; do
   if ((attempt == 3)); then docker compose logs --tail 50 >&2; exit 1; fi
   sleep $((attempt * 10))
 done
-bash -euo pipefail -c "$shop"
+# The file that the document downloads, from this copy.
+docker compose exec -T postgres psql -U plotgres --quiet --set ON_ERROR_STOP=1 <docs/examples/shop.sql
 
 token=$(docker compose logs --no-log-prefix plotgres | sed -n 's/.*"setup_token":"\([^"]*\)".*/\1/p' | tail -1)
 (cd website && SETUP_TOKEN=$token node scripts/images.ts "http://localhost:$port") || {

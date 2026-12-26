@@ -56,9 +56,9 @@ export function ShareDialog({ open, dashboard, sharing, onMove, onClose }: Share
             <>
               <p>
                 {`This dashboard is in ${dashboard.owner.id === user.id ? "your personal folder. Only you and administrators" : `the personal folder of ${dashboard.owner.name}. Only they and administrators`} can open its address.`}
-                {" "}To share it, move it to a team folder first.
+                {sharing !== undefined && " To share it, move it to a team folder first."}
               </p>
-              <div><Button icon="folder" onClick={onMove}>Move to a folder</Button></div>
+              {sharing !== undefined && <div><Button icon="folder" onClick={onMove}>Move to a folder</Button></div>}
             </>
           ) : (
             <CopyField

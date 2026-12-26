@@ -66,6 +66,10 @@ func TestFirstStepsEndWithAColleague(t *testing.T) {
 	}
 	a.exec("UPDATE plotgres.executions SET started_at = now() WHERE user_id = '" + editor.id + "'")
 	expect("as before", "true true <nil> false")
+	a.exec("UPDATE plotgres.executions SET status = 'failed'")
+	a.admin.send("DELETE", "/api/questions/"+question, nil).want(http.StatusNoContent)
+	expect("its question is in the archive", "false true "+name+" true")
+	a.exec("UPDATE plotgres.executions SET status = 'succeeded'")
 	a.admin.send("DELETE", "/api/dashboards/"+board["id"].(string), nil).want(http.StatusNoContent)
 	expect("the dashboard is in the archive", "false true <nil> false")
 }
