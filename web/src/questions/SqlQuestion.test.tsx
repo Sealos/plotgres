@@ -542,7 +542,7 @@ describe("the help with SQL", () => {
     routes["POST /api/connections/c1/run"] = failing;
     open(testQuestion());
     expect(await screen.findByText("Go to the error")).toBeDefined();
-    expect(screen.queryByText(/Help with/)).toBeNull();
+    expect(screen.queryByText(/Help with|AI SQL assistant/)).toBeNull();
     expect(requests.some(({ route }) => route.includes("sql-help"))).toBe(false);
   });
 

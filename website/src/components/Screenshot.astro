@@ -16,12 +16,15 @@ interface Props {
 
 const { light, dark, alt, sizes, crop, first = false } = Astro.props;
 const themes: readonly [string, ImageMetadata][] = [["light", light], ["dark", dark]];
+/** A phone shows a part of the picture, as wide as the screen, so the whole is wider. */
+const [across = 1, down = 1] = crop.ratio.split("/").map(Number);
+const onPhone = Math.ceil((light.width / light.height) / (across / down) * 92);
 const widths = [640, 960, 1280, 1920].filter((width) => width < light.width).concat(light.width);
 ---
 
 {
   themes.map(([theme, src]) => (
-    <a class={`shot only-${theme}`} href={src.src} aria-label={`Open the whole picture. ${alt}`}><Image src={src} alt="" widths={widths} sizes={`(width < 48rem) 230vw, ${sizes}`} style={`--ratio: ${crop.ratio}; --position: ${crop.position}`} loading="lazy" fetchpriority={first ? "high" : "auto"} quality={70} /><span class="hint" aria-hidden="true">Tap to see all of it</span></a>
+    <a class={`shot only-${theme}`} href={src.src} aria-label={`Tap to see all of it. ${alt}`}><Image src={src} alt="" widths={widths} sizes={`(width < 48rem) ${String(onPhone)}vw, ${sizes}`} style={`--ratio: ${crop.ratio}; --position: ${crop.position}`} loading="lazy" fetchpriority={first ? "high" : "auto"} quality={70} /><span class="hint" aria-hidden="true">Tap to see all of it</span></a>
   ))
 }
 

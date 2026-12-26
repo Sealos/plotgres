@@ -104,12 +104,7 @@ main > section > h2 {
     --axis: 4rem;
   }
 
-  /* It gets the focus only from the link that skips the header. */
-main:focus {
-  outline: none;
-}
-
-main > section {
+  main > section {
     padding-left: var(--axis);
     border-left: 1px solid var(--color-control-border);
   }

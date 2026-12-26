@@ -86,7 +86,7 @@ function Finder({ onClose, userId, create, pages }: Omit<GoToProps, "open">) {
     ...create.map(({ label, onSelect }): Choice => ({
       key: `create ${label}`, icon: "plus", name: `New ${inSentence(label)}`, detail: "Create", onChoose: onSelect,
     })),
-    ...pages.map(({ label, path, icon }): Choice => ({ key: path, icon, name: label, detail: "Page", onChoose: to(path) })),
+    ...pages.map(({ label, path, icon, tags }): Choice => ({ key: path, icon, name: label, detail: "Page", tags: tags ?? [], onChoose: to(path) })),
   ].filter(({ key, name, detail, tags = [] }) => matches(text, name, detail, ...tags) || byServer.has(key.replace(/^\w+\//, "")) || foundThere.has(key));
   /** What was opened last comes first, also among what fits the text. Without this page, so that Enter goes back to the one before. */
   const opened = found.filter((choice) => place(choice) >= 0 && `/${choice.key}` !== pathname).sort((a, b) => place(a) - place(b)).slice(0, text === "" ? 5 : mostShown);

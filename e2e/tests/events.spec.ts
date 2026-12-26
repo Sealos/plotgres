@@ -88,7 +88,7 @@ test.describe("as an editor", () => {
 
     await page.goto(`/dashboards/${dashboard.id}/edit`);
     await page.getByRole("button", { name: "Name and refresh" }).click();
-    await page.getByRole("dialog", { name: "Name and refresh" }).getByLabel("Events").uncheck();
+    await page.getByRole("dialog", { name: "Name and refresh" }).getByLabel("Event markers").uncheck();
     await page.getByRole("button", { name: "Apply" }).click();
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("button", { name: "Share" })).toBeVisible();

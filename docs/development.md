@@ -289,6 +289,8 @@ The kinds with `Picture` in `kinds.go` are also drawn for [emails](adr/0058-pict
 - Call `questions.Service.ListChanged` in the transaction of whatever changes a list.
 - `internal/lists/reading_test.go` has a line for each way to write a number or a day. Add one before you change how something is read.
 
+<a id="help-with-sql"></a>
+
 ## AI SQL assistant
 
 [ADR 54](adr/0054-help-with-sql.md) has the reasons.

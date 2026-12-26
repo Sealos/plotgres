@@ -538,7 +538,7 @@ describe("the words of alerts", () => {
 
   it("describe messages, pauses and addresses", () => {
     const check: CheckWithMessages = { id: "k", checked_at: "", state: "normal", value: null, problem: null, notified: true, dropped: 0, messages: [] };
-    expect(describeMessages(check)).toEqual(["Notifications sent"]);
+    expect(describeMessages(check)).toEqual(["Notifications created"]);
     expect(pauseOptions(90).map(({ label }) => label)).toEqual(["1 hour", "90 minutes", "4 hours", "1 day", "7 days"]);
     expect(addressesIn(" a@b.c;\n d@e.f, a@b.c ")).toEqual(["a@b.c", "d@e.f"]);
   });

@@ -288,10 +288,10 @@ GRANT USAGE ON SCHEMA metrics TO plotgres_reader;
 GRANT SELECT ON metrics.paid_orders TO plotgres_reader;
 ```
 
-- **Give good names** to views and columns, because people choose from them. Read the schema again in Plotgres after you add one.
+- **Give good names** to views and columns, because people choose from them. Press **Refresh schema** in Plotgres after you add one.
 - **Show only the views**, unless you use row-level security. If the role of the connection may read only the schema `metrics`, nobody can ask the raw tables by mistake. [Hide a table or a column](security.md#hide-a-table-or-a-column) has the details.
 - **A view has no foreign keys**, so Plotgres does not know what belongs together. Put the columns that people need into the view, or choose yourself what to join.
-- **With row-level security**, a view needs care. It reads with the rights of its owner, whom the policies usually do not hold for, so everybody would see all rows through it. From PostgreSQL 15 on, create it `WITH (security_invoker = true)`. Then the policies hold for whoever asks, and the role needs `SELECT` on the tables below the view too, so it can also ask those directly.
+- **With row-level security**, a view needs care. It reads with the rights of its owner, whom the policies usually do not hold for, so everybody would see all rows through it. From PostgreSQL 15 on, create it `WITH (security_invoker = true)`. Then the policies hold for whoever asks. The role needs `SELECT` on the tables below the view too, and if it may use their schema, it can also ask them directly. PostgreSQL 14 has no such setting: there, let only those read the view who may see all of its rows.
 - **If a view is slow**, make it a materialized view, and refresh it on your own schedule. It [has no policies](security.md#tell-the-database-who-runs-a-query), so do not use one for rows that only some people may see.
 - **Changing a view changes every question that reads it.** Keep the SQL of your views in git, beside your [dashboards as code](files.md).
 
@@ -826,7 +826,7 @@ The runner has to reach your server. Each run of the workflow is one event, also
 
 **Where the line stands:** in a chart by month, an event is at the month that it was in, because the point or the bar stands for all of it. In a chart with single times, it is at its time, as the clocks in the time zone of the connection show it.
 
-To leave events out, turn off **Events** in the settings of a chart, or for all charts of a dashboard while you edit it, under **Name and refresh**. The latest 1,000 events that people wrote are shown, and the latest 2,000 of programs. Events are only on charts, also [on paper](#print-or-save-as-pdf): tables, pivot tables, maps, exported files, reports and alerts have none. Visitors of a public link see none, [unless you choose it](sharing.md#make-a-public-link).
+To leave events out, turn off **Event markers** in the settings of a chart, or for all charts of a dashboard while you edit it, under **Name and refresh**. The latest 1,000 events that people wrote are shown, and the latest 2,000 of programs. Events are only on charts, also [on paper](#print-or-save-as-pdf): tables, pivot tables, maps, exported files, reports and alerts have none. Visitors of a public link see none, [unless you choose it](sharing.md#make-a-public-link).
 
 ### Totals and incomplete results
 

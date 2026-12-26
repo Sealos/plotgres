@@ -38,6 +38,8 @@ export interface NavigationItem {
   icon: IconName;
   /** The key that leads there after G, if another page has the first letter of the name. */
   letter?: string;
+  /** Other words that "Go to" finds it by. */
+  tags?: readonly string[];
 }
 
 const items: readonly (NavigationItem & { roles: readonly Role[] })[] = [
@@ -46,9 +48,9 @@ const items: readonly (NavigationItem & { roles: readonly Role[] })[] = [
   { label: "Library", path: "/library", icon: "folder", letter: "B", roles: ["administrator", "editor", "viewer"] },
   { label: "Alerts", path: "/alerts", icon: "bell", letter: "L", roles: ["administrator", "editor", "viewer"] },
   { label: "Reports", path: "/reports", icon: "mail", roles: ["administrator", "editor", "viewer"] },
-  { label: "Event markers", path: "/events", icon: "event", roles: ["administrator", "editor", "viewer"] },
+  { label: "Event markers", path: "/events", icon: "event", tags: ["events"], roles: ["administrator", "editor", "viewer"] },
   // What people pasted, to use it like a table. Whoever only looks at answers needs none.
-  { label: "Lookup tables", path: "/lists", icon: "list", letter: "I", roles: ["administrator", "editor"] },
+  { label: "Lookup tables", path: "/lists", icon: "list", letter: "I", tags: ["pasted lists"], roles: ["administrator", "editor"] },
   // Editors browse the schema of the connections they may explore.
   { label: "Connections", path: "/connections", icon: "connections", roles: ["administrator", "editor"] },
   { label: "Users", path: "/users", icon: "users", roles: ["administrator"] },

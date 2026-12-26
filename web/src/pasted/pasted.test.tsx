@@ -49,7 +49,7 @@ describe("a new list", () => {
     // Only connections that this person may explore.
     expect([...screen.getByLabelText<HTMLSelectElement>("Connection").options].map(({ text }) => text)).toEqual(["Shop"]);
     await screen.findByDisplayValue("vip_kunden");
-    press("Save list");
+    press("Save lookup table");
     await waitFor(() => { expect(bodies(server, "POST /api/lists")).toHaveLength(1); });
     expect(bodies(server, "POST /api/lists")[0]).toMatchObject({ connection_id: "c1", name: "vip_kunden", private: true, text: "kunde\tziel\n1\t2,5\n2\t", header: true, separator: "tab", is_file: false });
     await waitFor(() => { expect(screen.queryByRole("dialog", { name: "New lookup table" })).toBeNull(); });
@@ -65,11 +65,11 @@ describe("a new list", () => {
     fill("Cells", "x");
     expect(await screen.findByText(/Row 2, ziel: “1.234” can mean 1.234 or 1234/)).toBeDefined();
     expect(screen.getByText(/3 values do not fit their columns/)).toBeDefined();
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save list" }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save lookup table" }).disabled).toBe(true);
     server.routes["POST /api/lists/read"] = () => Response.json({ ...reading, asks_numbers: true, numbers: "comma" });
     fill("Numbers are written", "comma");
     await waitFor(() => { expect(bodies(server, "POST /api/lists/read").at(-1)).toMatchObject({ numbers: "comma" }); });
-    await waitFor(() => { expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save list" }).disabled).toBe(false); });
+    await waitFor(() => { expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save lookup table" }).disabled).toBe(false); });
   });
 
   it("keeps the preview when a choice does not work, so that it can be changed", async () => {
@@ -80,7 +80,7 @@ describe("a new list", () => {
     server.routes["POST /api/lists/read"] = () => Response.json({ error: { code: "invalid_list", message: "Two columns are called kunde. Give them different names." } }, { status: 422 });
     fill("Column 2", "kunde");
     expect(await screen.findByText(/Two columns are called kunde/)).toBeDefined();
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save list" }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save lookup table" }).disabled).toBe(true);
     const asked = server.sent("POST /api/lists/read").length;
     fill("Column 2", "Kunde's");
     expect(await screen.findByText(/The name of the column Kunde's cannot have an apostrophe/)).toBeDefined();
@@ -88,7 +88,7 @@ describe("a new list", () => {
     server.routes["POST /api/lists/read"] = (body) => Response.json({ ...reading, columns: (body as { columns: unknown }).columns });
     fill("Column 2", "kunde_2");
     await waitFor(() => { expect(screen.queryByText(/Two columns are called kunde/)).toBeNull(); });
-    await waitFor(() => { expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save list" }).disabled).toBe(false); });
+    await waitFor(() => { expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save lookup table" }).disabled).toBe(false); });
   });
 
   it("opens a file, whose name it takes, and says why something cannot be read", async () => {
@@ -152,7 +152,7 @@ describe("a list that is there", () => {
     expect(await screen.findByText("For partners, with a public link and in another site")).toBeDefined();
     fill("Cells", "kunde\n1");
     expect(await screen.findByText(/ziel is not there any more/)).toBeDefined();
-    press("Replace list");
+    press("Replace lookup table");
     await waitFor(() => { expect(bodies(server, "PUT /api/lists/l1")[0]).toMatchObject({ version: 3, columns: [{ name: "kunde", type: "integer" }] }); });
   });
 
@@ -199,7 +199,7 @@ describe("a list that is there", () => {
     expect(await screen.findByText("Orders of VIPs")).toBeDefined();
     expect(screen.getByText("Contracts, with the events on charts, which are its rows")).toBeDefined();
     expect(screen.queryByText(/make a lookup table of the team with this name/)).toBeNull();
-    press("Delete list");
+    press("Delete lookup table");
     await waitFor(() => { expect(server.sent("DELETE /api/lists/l1")).toHaveLength(1); });
     await act("Share with the team");
     press("Share");

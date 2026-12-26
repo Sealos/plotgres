@@ -86,7 +86,7 @@ export function PasteForm({ list, onCancel, onSaved }: { list: PastedList | unde
   /** Other text is read anew. What somebody chose about the one before says nothing about it. */
   function take(text: string, isFile: boolean) {
     setReading(undefined);
-    setFailure(text.length > mostCharacters ? "This is too much for a list. Leave out rows or columns that you do not need." : undefined);
+    setFailure(text.length > mostCharacters ? "This is too much for a lookup table. Leave out rows or columns that you do not need." : undefined);
     setPasted({ text: text.length > mostCharacters ? "" : text, is_file: isFile });
   }
   async function open({ target }: ChangeEvent<HTMLInputElement>) {
@@ -127,13 +127,13 @@ export function PasteForm({ list, onCancel, onSaved }: { list: PastedList | unde
       await (list === undefined
         ? api.request("/api/lists", { method: "POST", body: { ...body, connection_id: connectionId, name, private: isPrivate } })
         : api.request(`/api/lists/${list.id}`, { method: "PUT", body: { ...body, version: list.version } }));
-      toast("success", list === undefined ? `The list ${name} was saved. In SQL it is ${inSql(name)}.` : `The list ${list.name} was replaced.`);
+      toast("success", list === undefined ? `The lookup table ${name} was saved. In SQL it is ${inSql(name)}.` : `The lookup table ${list.name} was replaced.`);
       if (!signal.aborted) {
         onSaved();
       }
     } catch (error) {
       if (signal.aborted) {
-        toast("error", `The list was not saved. ${describeError(error)}`);
+        toast("error", `The lookup table was not saved. ${describeError(error)}`);
       } else {
         setErrors(toFormErrors(error, refusals));
       }
@@ -164,7 +164,7 @@ export function PasteForm({ list, onCancel, onSaved }: { list: PastedList | unde
             rows={4}
             spellCheck={false}
             value={pasted.text}
-            hint="Copy cells in a spreadsheet and paste them here. A list can have 2,000 rows and 20 columns."
+            hint="Copy cells in a spreadsheet and paste them here. A lookup table can have 2,000 rows and 20 columns."
             onChange={(event) => { take(event.target.value, false); }}
           />
           <div>
@@ -237,7 +237,7 @@ export function PasteForm({ list, onCancel, onSaved }: { list: PastedList | unde
                 onChange={(event) => { setName(event.target.value.toLowerCase().replace(/[^a-z0-9_]+/g, "_")); }}
               />
               <Select name="connection" label="Connection" value={connectionId} options={connections.map(({ id, name: label }) => ({ value: id, label }))}
-                hint="The list can be used only there."
+                hint="The lookup table can be used only there."
                 onChange={(event) => { setConnectionId(event.target.value); }}
               />
             </div>
@@ -251,7 +251,7 @@ export function PasteForm({ list, onCancel, onSaved }: { list: PastedList | unde
       <FormProblems />
       <div>
         <Button onClick={onCancel}>Cancel</Button>{" "}
-        <Button type="submit" variant="primary" pending={pending} disabled={failure !== undefined || (reading?.problem_count ?? 0) > 0}>{list === undefined ? "Save list" : "Replace list"}</Button>
+        <Button type="submit" variant="primary" pending={pending} disabled={failure !== undefined || (reading?.problem_count ?? 0) > 0}>{list === undefined ? "Save lookup table" : "Replace lookup table"}</Button>
       </div>
     </Form>
   );

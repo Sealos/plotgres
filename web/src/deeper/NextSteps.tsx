@@ -58,7 +58,7 @@ function Steps({ chosen: { part, at, load, rowsOnly = false }, onClose }: { chos
     const find = async () => {
       const asked = await load(signal);
       if (asked?.definition.cohort !== undefined) {
-        throw new Unclear("This question shows who comes back. There is no drill-down for that yet.");
+        throw new Unclear("This question shows retention (cohorts). There is no drill-down for that yet.");
       }
       if (asked === undefined || resultNames(asked.definition).length !== part.result.columns.length) {
         throw new Unclear("The question changed since this result. Refresh it and try again.");

@@ -143,7 +143,7 @@ function Connection({ connection, names, hidden, pasted, hiddenPasted, doubts }:
       {pasted.length > 0 && (
         <>
           <p>{`${valuesOf} ${pasted.length === 1 ? "this lookup table" : "these lookup tables"}:`}</p>
-          <ul aria-label={`Pasted lists of ${connection.name}`} className={styles.tableNames}>
+          <ul aria-label={`Lookup tables of ${connection.name}`} className={styles.tableNames}>
             {pasted.map((name) => <li key={name}><code>{name}</code></li>)}
           </ul>
         </>

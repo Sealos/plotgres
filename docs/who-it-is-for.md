@@ -41,7 +41,7 @@ Plotgres had its first release in December 2026, and there has been no external 
 1. Connect it with [a role that can only read](security.md#a-read-only-role-for-your-data). Then a mistake in Plotgres cannot change your data.
 2. [Make backups](installation.md#back-up) of its own database and keep its key, before you build a lot in it.
 3. [Update](installation.md#update) when there is a new release, and read its notes first.
-4. Put it behind your VPN or a [proxy](reverse-proxy.md) if only your team needs it.
+4. If only your team needs it, let nobody else reach it, for example with your VPN or a firewall. A [reverse proxy](reverse-proxy.md) alone does not do that: it encrypts, and lets everybody through.
 
 ## Everything is in one edition
 

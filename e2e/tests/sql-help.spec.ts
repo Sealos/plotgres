@@ -115,7 +115,7 @@ test.describe("as an editor", () => {
     await startOn(page, await library.connection({ default_access: "sql" }), "select nothing");
     await page.keyboard.press("ControlOrMeta+Enter");
     await expect(page.getByRole("button", { name: "Go to the error" })).toBeVisible();
-    await expect(page.getByText(/Help with/)).toHaveCount(0);
+    await expect(page.getByText(/Help with|AI SQL assistant/)).toHaveCount(0);
     expect(asked.filter((address) => /sql-?help/i.test(address))).toEqual([]);
   });
 });

@@ -85,7 +85,7 @@ it("goes on with boxes, and says in the versions what changed", () => {
   const draft = draftOf({ kind: "split", split_by: "customer_id", column: -1, definition: { ...asked, columns: [newColumn({ alias: "orders", column: "customer_id" })] } }, { startsFrom: undefined, connectionId: "c", definition: asked, parameters: [], values: {}, chart: boxesOf("country"), columns: [] }, 3);
   expect(draft.chart).toEqual(boxesOf("customer_id"));
   const content = (definition: Definition) => ({ definition, parameters: [] }) as unknown as Parameters<typeof compareQuestions>[0];
-  expect(compareQuestions(content({ ...list, columns: [by] }), content({ ...asked, row_limit: list.row_limit }))).toEqual(["Shows how values spread now"]);
+  expect(compareQuestions(content({ ...list, columns: [by] }), content({ ...asked, row_limit: list.row_limit }))).toEqual(["Shows a distribution (box plot) now"]);
 });
 
 it("keeps the settings of the table for the group when its period or its formula gets another name", () => {

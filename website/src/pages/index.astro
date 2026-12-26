@@ -13,13 +13,13 @@ import { base, repository, sourceUrl, tagline } from "../site.ts";
 const page = (path: string) => `${base}${path}/`;
 
 /** From the newest run of the benchmarks on the branch benchmark-results, for version 0.6.1. Change them together. */
-const measured = { run: `${repository}/blob/benchmark-results/README.md`, version: "0.6.1", download: "14 MB", idle: "39 MB", metabase: "1.6 GB" };
+const measured = { run: `${repository}/tree/benchmark-results/runs/2026-12-26T0040-50c48ea`, version: "0.6.1", download: "14 MB", idle: "39 MB", metabase: "1.6 GB" };
 
 const uses = [
   ["Visual query builder", "Build questions without SQL: choose a table, then filter and summarize it, also with formulas such as price × quantity. A question can start from the answer to another one."],
   ["SQL editor", "Write SQL with suggestions, and with an AI SQL assistant if you set up a language model. Turn a date or a name into a field, so that others can change it without touching the SQL."],
   ["Charts and dashboards", "Draw lines, bars, areas, pies, scatter plots, funnels, gauges, box plots, pivot tables or maps, or show one number. Put them on a dashboard with tabs, and with filters for all of them. It can refresh by itself, works on a phone, and can be printed or saved as a PDF."],
-  ["Drill-down", "Press a part of a chart to filter the dashboard. If its question comes from the visual query builder, also see the rows behind it, or ask what changed since last month, and read which countries or products the difference comes from."],
+  ["Drill-down", "Press a part of a chart to see the rows behind it, or what changed since last month, and which countries or products the difference comes from. That needs a question from the visual query builder. A chart can filter its dashboard instead."],
   ["Retention (cohorts)", "See how many new customers come back, month after month."],
   ["Event markers", "Mark releases, price changes and campaigns, or let your deployment script do it. They appear as vertical markers on your charts, so that nobody has to ask what happened on that day."],
   ["Lookup tables (CSV)", "Paste customer numbers or monthly targets from a spreadsheet, and use them like a table. Nothing is written to your database."],
@@ -39,6 +39,7 @@ const facts = [
   ["Works with programs", "An API with access tokens, for scripts and other tools. AI applications can ask questions and build dashboards through its MCP server, with the access that you give them. Both are off until you allow them."],
   ["Changes your data", "It only wants to read, and runs each query in a read-only transaction. What its database user may do is the real limit, so give it one that can only read."],
   ["Shows each person only their rows", "It can tell your database who is asking, and your row-level security decides. Whoever writes SQL can get around that. It is much harder once your database checks who asks, for which Plotgres writes the SQL."],
+  ["How mature it is", "It is new: its first release was in December 2026, and nobody from outside has audited its security. Give it a role that can only read, and make backups."],
 ];
 
 const more = [
@@ -96,7 +97,7 @@ const start = example("installation.md", "docker compose up");
       <li>
         <strong>{measured.idle}</strong>
         <p>
-          Memory when idle. Metabase needed {measured.metabase} in the same benchmark.
+          Memory when idle. Metabase needed {measured.metabase} in the same benchmark, mostly because we gave it a heap of 2 GB, as it advises.
           <a href={measured.run}>All numbers, for version {measured.version}</a>, and <a href={page("benchmarks")}>how we measure</a>.
         </p>
       </li>

@@ -237,12 +237,12 @@ it("names the lookup tables whose values visitors get", async () => {
   });
   await share();
   const tables = within(await screen.findByRole("list", { name: "Tables by connection" }));
-  const names = () => within(tables.getByRole("list", { name: "Pasted lists of Shop" })).getAllByRole("listitem").map(({ textContent }) => textContent);
+  const names = () => within(tables.getByRole("list", { name: "Lookup tables of Shop" })).getAllByRole("listitem").map(({ textContent }) => textContent);
   expect(names()).toEqual(["goals", "vip"]);
   expect(tables.getByText("And values of 1 lookup table whose name your access does not let you see.")).toBeDefined();
   expect(screen.getByText(/^The link uses these tables/).textContent).toContain("1 table and 3 lookup tables.");
   fireEvent.change(screen.getByLabelText("Show"), { target: { value: "b" } });
-  expect(tables.queryByRole("list", { name: "Pasted lists of Shop" })).toBeNull();
+  expect(tables.queryByRole("list", { name: "Lookup tables of Shop" })).toBeNull();
   expect(tables.queryByText("No tables.")).toBeNull();
   expect(tables.getByText(/^Values of 1 lookup table whose name/)).toBeDefined();
 });

@@ -36,7 +36,7 @@ This guide is for the texts of the app, its messages and these documents. One wo
 | **Retention** | who comes back | The chart of how many people come back. A **cohort** is one of its groups, so a heading can say "Retention (cohorts)" |
 | **Distribution** | boxes, how values spread | How numbers spread in each group. The chart is a **box plot**, so a heading can say "Distribution (box plot)" |
 | **Version history** | revisions, backups | The earlier versions of a question or a dashboard |
-| **Two-factor authentication (2FA)** | second factor, MFA | The setting that asks for a **code** from an app after the password |
+| **Two-factor authentication (2FA)** | MFA, second factor as the name of the setting | The setting that asks for a **code** from an app after the password. What somebody sets up or resets, the app with its key, is their **second factor** |
 | **Drill-down** | go deeper, next steps | What a click on a part of a chart offers: the rows behind it, or a closer look. The button is **Drill down** |
 | **AI SQL assistant** | help with SQL | A language model that proposes, explains and corrects SQL |
 | **Git sync** | content in files | Questions, dashboards and connections as files, which `plotgres apply` and `plotgres export` bring together with Plotgres. Always say that a pipeline or a person starts it |

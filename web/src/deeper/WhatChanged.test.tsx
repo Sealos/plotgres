@@ -95,7 +95,7 @@ describe("what changed between two periods", () => {
       "GET /api/questions/q1": () => Response.json({ ...question, visualization: lines, definition: { ...definition, columns: [], cohort } }),
       "POST /api/dashboards/d1/cards/a/run": () => ndjson([sourceLine(3), { columns: [{ name: "cohort", type: "date", period: "month" }, { name: "people", type: "bigint" }] }, ["2026-06-01", "1108"], { ...lastLine, row_count: 1 }]),
     } });
-    expect(await within(menu).findByText("This question shows who comes back. There is no drill-down for that yet.")).toBeDefined();
+    expect(await within(menu).findByText("This question shows retention (cohorts). There is no drill-down for that yet.")).toBeDefined();
     expect(within(menu).queryByRole("menuitem", { hidden: true })).toBeNull();
     expect(sent("POST /api/connections/c1/builder/steps")).toEqual([]);
   });

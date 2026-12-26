@@ -142,7 +142,7 @@ test.describe("as an editor", () => {
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("Enter");
     const menu = page.getByRole("menu", { name: /^Drill down/ });
-    await expect(menu.getByText("This question shows who comes back. There is no drill-down for that yet.")).toBeVisible();
+    await expect(menu.getByText("This question shows retention (cohorts). There is no drill-down for that yet.")).toBeVisible();
     await expect(menu.getByRole("menuitem")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);

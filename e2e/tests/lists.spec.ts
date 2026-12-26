@@ -33,7 +33,7 @@ test.describe("as an editor", () => {
     await page.setViewportSize(phone);
     await screenshot(page, "lists-new-phone", { fullPage: false });
     await page.setViewportSize({ width: 1280, height: 720 });
-    await dialog.getByRole("button", { name: "Save list" }).click();
+    await dialog.getByRole("button", { name: "Save lookup table" }).click();
     await expect(dialog).toBeHidden();
     await page.getByRole("searchbox", { name: "Search lookup tables" }).fill(name);
     await page.getByRole("button", { name, exact: true }).click();
@@ -94,13 +94,13 @@ test.describe("as an editor", () => {
     await act("Replace");
     await paste(page, "Kunde\tZiel\n5\t10,5");
     await expect(page.getByText(/Seit, PLZ are not there any more/)).toBeVisible();
-    await page.getByRole("button", { name: "Replace list" }).click();
+    await page.getByRole("button", { name: "Replace lookup table" }).click();
     await expect(page.getByRole("dialog")).toBeHidden();
     await act("Delete");
     await expect(page.getByRole("alertdialog")).toContainText(question);
     await screenshot(page, "lists-delete", { fullPage: false });
     browserErrors.expect(/status of 422/); // Its question does not run without it.
-    await page.getByRole("alertdialog").getByRole("button", { name: "Delete list" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete lookup table" }).click();
     await expect(page.getByRole("alertdialog")).toBeHidden();
     await page.goto(address);
     await expect(page.getByText(new RegExp(`The list ${name} does not exist on this connection`)).first()).toBeVisible();
@@ -112,11 +112,11 @@ test.describe("as an editor", () => {
     await page.getByRole("button", { name: "New lookup table" }).click();
     await paste(page, "Ort\tMenge\nBonn\t1.234\nKiel\t2.500");
     await expect(page.getByText(/Row 2, Menge: “1\.234” can mean 1\.234 or 1234/)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Save list" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Save lookup table" })).toBeDisabled();
     await screenshot(page, "lists-unclear", { fullPage: false });
     await page.getByLabel("Numbers are written").selectOption("comma");
     await expect(page.getByRole("region", { name: "Preview" })).toContainText("2500");
-    await expect(page.getByRole("button", { name: "Save list" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Save lookup table" })).toBeEnabled();
     await page.getByLabel("Type of Ort").selectOption("date");
     await expect(page.getByText(/Row 2, Ort: “Bonn” is not a day/)).toBeVisible();
   });
@@ -132,7 +132,7 @@ test.describe("as an editor", () => {
     await page.getByLabel("Name", { exact: true }).fill(name);
     await page.getByLabel("Connection").selectOption(connection.name);
     await page.getByLabel("Only for me").check();
-    await page.getByRole("button", { name: "Save list" }).click();
+    await page.getByRole("button", { name: "Save lookup table" }).click();
     await expect(page.getByRole("dialog")).toBeHidden();
     await page.getByRole("searchbox", { name: "Search lookup tables" }).fill(name);
     const row = page.getByRole("row", { name });

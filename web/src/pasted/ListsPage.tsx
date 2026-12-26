@@ -118,7 +118,7 @@ export function ListsPage() {
       </Dialog>
       <ShareDialog list={open?.what === "share" ? about : undefined} onClose={close} onShared={lists.reload} />
       <DeleteDialog
-        kind="list"
+        kind="lookup table"
         item={open?.what === "delete" && about !== undefined ? { path: `/api/lists/${about.id}`, name: about.name } : undefined}
         onClose={close}
         onDeleted={lists.reload}

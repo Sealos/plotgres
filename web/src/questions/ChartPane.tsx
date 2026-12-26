@@ -552,7 +552,7 @@ function Details({ result, spec, onChange }: SettingsProps) {
       {hasAxes(type) && hasDates && (
         <Checkbox
           name="chart-events"
-          label="Events"
+          label="Event markers"
           hint="Mark releases and other events on the chart."
           checked={spec.events !== false}
           onChange={(event) => { onChange(withoutHidden(withOptional(spec, "events", event.target.checked ? undefined : false))); }}
