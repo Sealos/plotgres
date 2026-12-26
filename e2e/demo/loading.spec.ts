@@ -161,8 +161,9 @@ test("starting again after a failure gets new files, and from the note it keeps 
   await expect.poll(kept).toBe(4);
   const asked = watchFiles(page);
   await page.getByRole("button", { name: "Start again" }).click();
+  const again = page.waitForEvent("load");
   await page.getByRole("dialog").getByRole("button", { name: "Start again" }).click();
-  await page.waitForEvent("load");
+  await again;
   await opened(page);
   expect(asked).toEqual([]);
 

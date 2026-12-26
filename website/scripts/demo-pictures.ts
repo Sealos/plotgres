@@ -11,6 +11,7 @@ import { withPage } from "./browser.ts";
 
 const root = join(import.meta.dirname, "../../web/demo/dist");
 const base = "/plotgres/demo/";
+const language = "en-US";
 /** What index.html says too. */
 const [width, height, scale] = [1200, 780, 2];
 const figure = "Revenue last month";
@@ -32,6 +33,8 @@ try {
   await withPage(async (page) => {
     await page.resize(width, height, scale);
     await page.setTheme("light", true);
+    // Numbers and dates are written as in the language of the browser, which is that of the computer otherwise.
+    await page.send("Emulation.setUserAgentOverride", { userAgent: await page.evaluate<string>("navigator.userAgent"), acceptLanguage: language });
     await page.open(`http://127.0.0.1:${(server.address() as AddressInfo).port}${base}`);
     const drawn = charts.map((name) => `section[aria-label="${name}"] :is([role=img], [aria-label^="Bar chart"])`);
     const deadline = Date.now() + 90_000;
