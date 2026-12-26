@@ -195,3 +195,73 @@ test.describe("as an editor", () => {
     await screenshot(page, "click-phone-rows");
   });
 });
+
+test.describe("with a finger", () => {
+  test.use({ role: "editor", viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("a tap opens the menu of a bar, a slice and a line, and a scroll or a pinch does not", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "explore" });
+    const bars = await library.built(connection, monthly, { name: "Bars", ...chart("bar", "ordered_at_month", "count") });
+    const slices = await library.built(connection, byCountry, { name: "Slices", parameters: [countries], ...chart("pie", "country", "count") });
+    const lines = await library.built(connection, monthly, { name: "Lines", ...chart("line", "ordered_at_month", "count") });
+    const dashboard = await library.dashboard([
+      { question: bars, width: 12, height: 6 },
+      { question: slices, y: 6, width: 12, height: 6 },
+      { question: lines, y: 12, width: 12, height: 6 },
+    ], { name: unique("Shop") });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    const menu = page.getByRole("menu", { name: /^Next steps/ });
+    /** A place of a chart in the window, in parts of its width and height. */
+    const placeOn = async (name: string, across: number, down: number) => {
+      const drawing = card(page, name).getByRole("img");
+      await expect(drawing).toBeVisible();
+      await drawing.evaluate((element) => { element.scrollIntoView({ block: "center" }); });
+      const box = await drawing.boundingBox();
+      return { x: Math.round((box?.x ?? 0) + (box?.width ?? 0) * across), y: Math.round((box?.y ?? 0) + (box?.height ?? 0) * down) };
+    };
+
+    for (const [name, across, down] of [["Bars", 0.6, 0.7], ["Slices", 0.5, 0.5], ["Lines", 0.5, 0.5]] as const) {
+      const { x, y } = await placeOn(name, across, down);
+      if (name === "Slices") {
+        // Somewhere on the way out from the middle of the ring.
+        let right = 5;
+        await expect(async () => {
+          right += 15;
+          await page.touchscreen.tap(x + right, y);
+          await expect(menu).toBeVisible({ timeout: 300 });
+        }).toPass({ intervals: [0] });
+      } else {
+        await page.touchscreen.tap(x, y);
+      }
+      // These come from the server, after everything that the browser sends for a tap.
+      await expect(menu.getByRole("menuitem", { name: /^Split by/ }).first()).toBeVisible();
+      await expect(menu).toBeVisible();
+      await page.touchscreen.tap(100, 16); // The name of the dashboard, which stays above the cards.
+      await expect(menu).toBeHidden();
+    }
+
+    // Beside the ring there is nothing to open, so a tap is what it is anywhere else: it takes the focus from a field.
+    await page.evaluate(() => { document.body.append(Object.assign(document.createElement("input"), { ariaLabel: "Field" })); });
+    const beside = await placeOn("Slices", 0.02, 0.02);
+    const field = page.getByRole("textbox", { name: "Field" });
+    await field.evaluate((element) => { element.focus({ preventScroll: true }); });
+    await page.touchscreen.tap(beside.x, beside.y);
+    await expect(field).not.toBeFocused();
+    await expect(menu).toHaveCount(0);
+
+    const { x, y } = await placeOn("Bars", 0.6, 0.7);
+    const browser = await page.context().newCDPSession(page);
+    const scrolled = () => page.evaluate(() => window.scrollY);
+    // Slowly, and so fast that it is over before a tap would be.
+    for (const speed of [400, 4000]) {
+      const before = await scrolled();
+      await browser.send("Input.synthesizeScrollGesture", { x, y, yDistance: -200, speed, gestureSourceType: "touch", preventFling: true });
+      await expect.poll(scrolled).toBeGreaterThan(before + 100);
+      await expect(menu).toHaveCount(0);
+      await page.evaluate((top) => { window.scrollTo(0, top); }, before);
+    }
+    await browser.send("Input.synthesizePinchGesture", { x, y, scaleFactor: 2, gestureSourceType: "touch" });
+    await expect.poll(() => page.evaluate(() => window.visualViewport?.scale)).toBeGreaterThan(1.5);
+    await expect(menu).toHaveCount(0);
+  });
+});
