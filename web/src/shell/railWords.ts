@@ -2,22 +2,24 @@ import { useState } from "react";
 
 const keyOf = (userId: string) => `plotgres.words.${userId}`;
 
-function read(userId: string): boolean {
+/** What the person chose, or undefined. */
+function read(userId: string): boolean | undefined {
   try {
-    return localStorage.getItem(keyOf(userId)) !== "hidden";
+    const stored = localStorage.getItem(keyOf(userId));
+    return stored === null ? undefined : stored !== "hidden";
   } catch {
-    return true; // Storage is blocked.
+    return undefined; // Storage is blocked.
   }
 }
 
-/** Whether the rail has words beside its icons, which each person chooses for this browser. At first it has. */
-export function useRailWords(userId: string): [boolean, (shown: boolean) => void] {
+/** Whether the rail has words beside its icons. Each person chooses for this browser, and until then it depends on the room. */
+export function useRailWords(userId: string, hasRoom: boolean): [boolean, (shown: boolean) => void] {
   const [chosen, setChosen] = useState(() => ({ userId, shown: read(userId) }));
   if (chosen.userId !== userId) {
     setChosen({ userId, shown: read(userId) });
   }
   return [
-    chosen.shown,
+    chosen.shown ?? hasRoom,
     (shown) => {
       setChosen({ userId, shown });
       try {

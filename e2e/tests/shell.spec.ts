@@ -154,7 +154,7 @@ for (const role of ["administrator", "editor", "viewer"] as const) {
       const bar = page.getByRole("navigation", { name: "Main" });
       const account = page.getByRole("button", { name: /^Account/ });
       // With and without words beside the icons.
-      for (const width of [1440, 1280]) {
+      for (const width of [1280, 1024]) {
         for (const height of [360, 520, 600, 640, 720]) {
           await page.setViewportSize({ width, height });
           const size = `${String(width)}×${String(height)}`;

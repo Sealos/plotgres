@@ -577,7 +577,7 @@
 }
 
 /* With words beside the icons, for whoever does not know these yet. */
-@media (width >= 90rem) {
+@media (width >= 48rem) {
   .shell[data-words] {
     --rail: 10rem;
 

@@ -107,8 +107,7 @@ export function AppShell({
   const going = useGoing(items);
   const wide = useWide();
   const widest = useWidest();
-  const [words, setWords] = useRailWords(user.id ?? "");
-  const hasWords = widest && words;
+  const [hasWords, setWords] = useRailWords(user.id ?? "", widest);
   const [start, setStart] = useState<HTMLElement | null>(null);
   const [end, setEnd] = useState<HTMLElement | null>(null);
   const [column, setColumn] = useState<HTMLElement | null>(null);
@@ -155,9 +154,7 @@ export function AppShell({
                 ))}
               </ul>
             </nav>
-            {widest && (
-              <IconButton icon="panel" label={hasWords ? "Hide the words" : "Show the words"} side="right" className={cx(styles.tool)} onClick={() => { setWords(!words); }} />
-            )}
+            <IconButton icon="panel" label={hasWords ? "Hide the words" : "Show the words"} side="right" className={cx(styles.tool)} onClick={() => { setWords(!hasWords); }} />
             {onShowShortcuts !== undefined && (
               <IconButton icon="keyboard" label="Keyboard" keys="?" side="right" className={cx(styles.tool)} onClick={onShowShortcuts} />
             )}
