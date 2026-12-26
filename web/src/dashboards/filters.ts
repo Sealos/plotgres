@@ -51,7 +51,11 @@ export const filteredCards = (filters: readonly Filter[], cards: readonly (Pick<
   cards.filter(({ status, question }) => status === "ready" && question !== undefined).map((card) => ({
     key: card.id,
     name: nameOf(card),
-    filters: (card.mappings ?? []).filter((mapping) => parameterOf(mapping, card.question, filters) !== undefined).map(({ filter }) => filter),
+    // The card refuses the value of a filter as soon as one of its mappings does not fit.
+    filters: filters.map(({ name }) => name).filter((name) => {
+      const fed = (card.mappings ?? []).filter(({ filter }) => filter === name);
+      return fed.length > 0 && fed.every((mapping) => parameterOf(mapping, card.question, filters) !== undefined);
+    }),
   }));
 
 type Addressed = Pick<Filter, "name" | "multiple">;

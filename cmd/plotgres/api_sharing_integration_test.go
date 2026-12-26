@@ -522,42 +522,48 @@ func TestVisitorsSetOnlyTheFiltersOfTheirCard(t *testing.T) {
 	changed.want(http.StatusOK)
 }
 
-// The page says on each card which filters do not act on it, so a card has to say if one does not fit any more.
+// The page says on each card which filters do not act on it, so a card has to say if one does not fit any more: exactly when
+// it refuses the value.
 func TestVisitorsLearnWhichFiltersDoNotFit(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t, publicLinksOn)
+	a.places()
 	id := a.connection()
-	kept := a.question(id, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text")})
-	changed := a.question(id, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text")})
+	const both = "SELECT concat({{city}}::text, {{town}}::text)"
+	declared := []object{parameter("city", "text"), parameter("town", "text")}
+	question := a.question(id, both, "parameters", declared)
+	built := a.admin.send("POST", "/api/questions", builtOn(id, object{
+		"source": object{"alias": "places", "schema": "public", "table": "places"}, "columns": []object{{"aggregate": "count"}},
+		"filters": []object{{"alias": "places", "column": "name", "operator": "equals", "parameter": "name"}},
+	}, "parameters", []object{parameter("name", "text")})).want(http.StatusCreated).id()
 	dashboard := a.admin.send("POST", "/api/dashboards", object{"name": "D", "filters": []object{filter("city", "text")}, "cards": []object{
-		with(cardFor(kept), "mappings", feeds("city", "city")), with(cardFor(changed), "mappings", feeds("city", "city"), "y", 4),
+		with(cardFor(built), "mappings", feeds("name", "city")), with(cardFor(question), "mappings", feeds("city", "city", "town", "city"), "y", 4),
 	}}).want(http.StatusCreated).decode()
 	link, _ := a.admin.share(dashboard["id"].(string), object{})
-	outdated := func() (found []any) {
-		_, cards := link.cards()
-		for _, c := range cards {
-			if fmt.Sprint(c["filters"]) != "[city]" {
-				t.Errorf("a card has the filters %v", c["filters"])
-			}
-			found = append(found, c["outdated_filters"])
-		}
-		return found
-	}
-	if got := fmt.Sprint(outdated()); got != "[<nil> <nil>]" {
-		t.Errorf("before the change: %s", got)
-	}
-	for i, change := range [][]any{
-		{"sql", "SELECT 'all'", "parameters", []object{}},
-		{"sql", "SELECT coalesce({{city}}::text, 'all')", "parameters", []object{parameter("city", "integer")}},
+	version := 1
+	for _, c := range []struct {
+		what     string
+		change   []any // of the question of the second card
+		outdated string
+	}{
+		{"both fit", nil, "<nil>"},
+		{"one of two is gone", []any{"sql", "SELECT {{city}}::text", "parameters", []object{parameter("city", "text")}}, "[city]"},
+		{"one is declared, and only in a comment", []any{"sql", "SELECT {{city}}::text -- {{town}}", "parameters", declared}, "[city]"},
+		{"both are back", []any{"sql", both, "parameters", declared}, "<nil>"},
+		{"one has another type", []any{"sql", "SELECT concat({{city}}::text, {{town}}::text)", "parameters", []object{parameter("city", "text"), parameter("town", "integer")}}, "[city]"},
+		{"both are gone", []any{"sql", "SELECT 'all'", "parameters", []object{}}, "[city]"},
 	} {
-		a.admin.send("PUT", "/api/questions/"+changed, questionOn(id, "", append(change, "version", i+1)...)).want(http.StatusOK)
-		if got := fmt.Sprint(outdated()); got != "[<nil> [city]]" {
-			t.Errorf("after change %d: %s", i+1, got)
+		if c.change != nil {
+			a.admin.send("PUT", "/api/questions/"+question, questionOn(id, "", append(c.change, "version", version)...)).want(http.StatusOK)
+			version++
 		}
-		// It gets the value all the same, and shows no rows that are not filtered.
 		shown, cards := link.cards()
-		if got := link.run(shown, cards[1], object{"city": "7"}); strings.Contains(got.body, `["all"]`) {
-			t.Errorf("after change %d, it shows %s", i+1, got.body)
+		if got := fmt.Sprint(cards[0]["filters"], cards[0]["outdated_filters"], cards[1]["filters"], cards[1]["outdated_filters"]); got != "[city] <nil> [city] "+c.outdated {
+			t.Errorf("%s: %s", c.what, got)
+		}
+		got := link.run(shown, cards[1], object{"city": "7"})
+		if hasRows := strings.Contains(got.body, `["77"]`); hasRows != (c.outdated == "<nil>") {
+			t.Errorf("%s: a run with a value gives %d %s", c.what, got.status, got.body)
 		}
 	}
 }

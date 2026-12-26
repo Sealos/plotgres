@@ -191,7 +191,7 @@ function Cards({ door, title, embedded, dashboard, values, onChange, onOutdated 
           title={title}
           description={embedded || dashboard.name === "" ? "" : dashboard.description}
           tab={tabs.find(({ key }) => key === tab)?.name}
-          filters={[summaryOf(filters, known), summaryOf(fixed, {})].filter((part) => part !== "").join(" · ")}
+          filters={summaryOf([...filters, ...fixed], known)}
           cards={onTab.map((card) => toPaper(card, states.get(card.key), dashboard.name === "" ? "" : card.title, shown(card.key), unfiltered.get(card.key)))}
         />
       </MapBackgroundContext>

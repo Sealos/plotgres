@@ -11,6 +11,7 @@ import { type Handler, serve } from "../test/server";
 import { rebase, rebaseFilters, sharedName, toDashboardInput, toEdited } from "./cards";
 import { addressOfQuestion, filteredCards, givenTo, listFrom, outdatedCards, putFilter, removeFilter, suggestFilter, targetsOn, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
 import { describeUnfiltered, reachOf } from "./reach";
+import { summaryOf } from "./values";
 
 const parameter = (name: string, changes: Partial<Parameter> = {}): Parameter => ({ name, label: "", type: "text", default_value: null, required: false, ...changes });
 const filter = (name: string, changes: Partial<DashboardFilter> = {}): DashboardFilter => ({ id: `f-${name}`, name, label: "", type: "text", default_value: null, locked: false, ...changes });
@@ -46,6 +47,9 @@ describe("filters", () => {
     // A mapping that does not fit any more filters nothing.
     const outdated = card("Old", 8, [parameter("city", { type: "integer" })], [{ parameter: "city", filter: "city" }]);
     expect(reachOf(["city"], filteredCards(filters, [orders, outdated]))).toEqual({ city: { filtered: ["Orders"], others: ["Old"] } });
+    // Nor does one of two: then the card refuses the value.
+    const half = card("Half", 8, [parameter("city")], [{ parameter: "city", filter: "city" }, { parameter: "town", filter: "city" }]);
+    expect(reachOf(["city"], filteredCards(filters, [orders, half]))).toEqual({ city: { filtered: ["Orders"], others: ["Half"] } });
   });
 
   it("are named on the cards that do not follow them, while they have a value", () => {
@@ -59,6 +63,7 @@ describe("filters", () => {
     // Two with the same label are told apart.
     const alike = [filter("city", { label: "City" }), filter("town", { label: "City" })].map(({ name, label }) => ({ name, label, type: "text" as const, defaultValue: null, required: false }));
     expect(describeUnfiltered(alike, { town: "Rome" }, cards).get("Places")).toBe("Not filtered by City (town)");
+    expect(summaryOf(alike, { city: "Oslo", town: "Rome" })).toBe("City (city): Oslo · City (town): Rome");
     // Also on a tab where it acts on no card: paper and the full screen have its value at the top.
     expect(describeUnfiltered(fields, { city: "Rome" }, filteredCards(filters, [places]))).toEqual(new Map([["Places", "Not filtered by City"]]));
   });
@@ -224,17 +229,27 @@ describe("the filters of an open dashboard", () => {
     await waitFor(() => { expect(screen.queryByText("Not filtered by City", { selector: "section p" })).toBeNull(); });
   });
 
-  it("are named on a card whose question lost their parameter since the dashboard was loaded", async () => {
-    const newer = testQuestion({ id: "q-Places", version: 4, parameters: [] });
+  it("name a card whose question lost their parameter since the dashboard was loaded, once an answer brings the newer one", async () => {
     const fed = { ...places, mappings: [{ parameter: "city", filter: "city" }] };
-    const { dashboard } = start("/dashboards/d1?city=Rome", {
-      "GET /api/dashboards/d1": () => Response.json({ ...dashboard, cards: [orders, fed] }),
+    const { dashboard } = start("/dashboards/d1", {
+      "GET /api/dashboards/d1": () => Response.json({ ...dashboard, filters: [filter("city", { label: "City" })], cards: [{ ...orders, mappings: [{ parameter: "city", filter: "city" }] }, fed] }),
       [placesRun]: () => ndjson([sourceLine(4), columnsLine(["n", "text"]), ["1"], lastLine]),
-      "GET /api/questions/q-Places": () => Response.json(newer),
+      "GET /api/questions/q-Places": () => Response.json(testQuestion({ id: "q-Places", version: 4, parameters: [] })),
     });
-    expect(await within(await screen.findByRole("region", { name: "Places" })).findByText("Not filtered by City")).toBeDefined();
-    // Below both filters: since never acted on it.
-    expect(screen.getAllByText("All cards except Places")).toHaveLength(2);
+    expect(await screen.findByText("All cards except Places")).toBeDefined();
+    // It has no value, so the rows are what they say.
+    expect(screen.queryByText(/^Not filtered by/)).toBeNull();
+  });
+
+  it("are refused with a value by a card whose question lost their parameter", async () => {
+    const message = "The filter City does not fit this card any more, because its question changed.";
+    const fed = { ...places, mappings: [{ parameter: "city", filter: "city" }] };
+    const { dashboard, sent } = start("/dashboards/d1?city=Rome", {
+      "GET /api/dashboards/d1": () => Response.json({ ...dashboard, cards: [orders, fed] }),
+      [placesRun]: () => Response.json({ error: { code: "filter_outdated", message } }, { status: 422 }),
+    });
+    expect(await within(await screen.findByRole("region", { name: "Places" })).findByText(message)).toBeDefined();
+    expect(sent(placesRun)).toEqual([{ version: 1, filters: { city: "Rome" } }]);
   });
 
   it("lead to the questions while none of them asks for a value", async () => {
