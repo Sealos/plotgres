@@ -1,4 +1,4 @@
-.row {
+.note {
   max-width: 100%;
   color: var(--color-text);
   font-size: var(--text-label);
@@ -8,9 +8,21 @@
   text-wrap: balance;
 }
 
-.row[data-oldest] {
+.note[data-warning] {
   padding: 0 0.375rem;
   border-radius: var(--radius-control);
   background: var(--color-warning-soft);
   color: var(--color-warning);
+}
+
+/* Looks as the whole sentence does. */
+.short {
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: help;
 }

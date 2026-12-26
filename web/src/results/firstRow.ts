@@ -64,3 +64,16 @@ export function textOfFirstRow({ rows, more = false, limited = false, date, peri
   const text = each ? `the ${place ?? "first"} of ${of(unit)}` : place !== undefined ? `the ${place} ${unit}, from the first of ${of("row")}` : `the first of ${of("row")}`;
   return date === undefined ? text.replace(/^t/, "T") : `${writePeriod(date, period)}, ${text}`;
 }
+
+/** Longer dates, such as those with a time, leave no room for anything else. */
+const longestDate = 14;
+
+/** Shorter forms of textOfFirstRow for a small card, such as "Oldest: Jul 2024" and "Oldest". The whole text is a press away. */
+export function shortTextsOfFirstRow({ rows, more = false, limited = false, date, period, place }: FirstRow): readonly string[] {
+  const row = place === "oldest" ? "Oldest" : place === "latest" ? "Latest" : "First row";
+  const written = date === undefined ? "" : writePeriod(date, period);
+  if (written !== "" && written.length <= longestDate) {
+    return [`${row}: ${written}`, row];
+  }
+  return place === undefined && !more && !limited ? [`First of ${rows.toLocaleString("en")} rows`, row] : [row];
+}

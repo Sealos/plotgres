@@ -19,6 +19,34 @@
   overflow: auto;
 }
 
+/* The drawing and what is said below it. */
+.body {
+  display: contents;
+}
+
+/*
+ * A large number and its note come first. If a small card has no room for what is below them, all of it scrolls. Nothing here
+ * counts lines, because they are higher with other fonts.
+ */
+.body[data-figure] {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-height: 0;
+  overflow: auto;
+}
+
+.body[data-figure] .plot {
+  flex: 1 0 0;
+  min-height: min(100%, 4rem);
+}
+
+.body[data-figure] .caption {
+  flex: none;
+  overflow: visible;
+}
+
 /* The names and shares of the slices are a list beside it, largest first. */
 .chart[data-pie] {
   display: grid;
@@ -75,7 +103,10 @@
   top: 0;
 }
 
+/* On a small card it scrolls, and never lies outside of the card. One line of it can always be read. */
 .caption {
+  min-height: 1lh;
+  overflow: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

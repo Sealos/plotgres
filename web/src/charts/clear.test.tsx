@@ -105,11 +105,11 @@ describe("a period that is not over yet", () => {
     const kpi: ChartSpec = { ...line, type: "kpi" };
     render(<Chart result={resultOf([month, count], months, during)} spec={kpi} label="Orders" />);
     const row = screen.getByText("Oct 2026, the oldest of 3 months");
-    expect(row.dataset.oldest).toBe("true");
+    expect(row.dataset.warning).toBe("true");
     // Beside the number, and not among the notes below the chart.
     expect(row.closest("figcaption")).toBeNull();
     render(<Chart result={resultOf([month, count], months.toReversed(), during)} spec={kpi} label="Orders" />);
-    expect(screen.getByText("Dec 2026, the latest of 3 months").dataset.oldest).toBeUndefined();
+    expect(screen.getByText("Dec 2026, the latest of 3 months").dataset.warning).toBeUndefined();
     expect(screen.getByText("Dec 2026 is not over yet, so its values can still change.").closest("figcaption")).not.toBeNull();
   });
 
@@ -124,8 +124,8 @@ describe("a period that is not over yet", () => {
       const ready = prepareChart(resultOf([count], [["851"]], { firstRow }), { ...line, type: "kpi" });
       return ready.state === "ready" && ready.chart.type === "kpi" ? [ready.chart.row, ready.notes] : undefined;
     };
-    expect(row({ place: "oldest" })).toEqual([{ text: "The oldest of several values", isOldest: true }, []]);
-    expect(row({})).toEqual([{ text: "The first of several values", isOldest: false }, []]);
+    expect(row({ place: "oldest" })).toEqual([{ text: "The oldest of several values", short: ["Oldest of several", "Oldest"], isOldest: true }, []]);
+    expect(row({})).toEqual([{ text: "The first of several values", short: ["First of several"], isOldest: false }, []]);
     expect(row(undefined)).toEqual([undefined, []]);
   });
 

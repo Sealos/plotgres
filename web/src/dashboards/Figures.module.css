@@ -5,6 +5,48 @@
   height: 100%;
 }
 
+/* With a warning below the numbers. */
+.warned {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: 100%;
+}
+
+.warning {
+  padding: 0 var(--card-x) var(--space-3);
+}
+
+/* As many lines as it needs, and no more: for lines that look better, WebKit takes others, and the room for the numbers is counted without them. */
+.warning > p {
+  text-wrap: wrap;
+}
+
+.warning > p > span {
+  white-space: normal;
+}
+
+/* In a small card, only what matters keeps its room, and the numbers never go below the warning. */
+.warned[data-tight] .figures {
+  overflow: auto;
+}
+
+.warned[data-tight] .figures > div {
+  padding-bottom: var(--space-1);
+}
+
+.warned[data-tight] .warning {
+  display: flex;
+  padding-bottom: var(--space-2);
+}
+
+[data-paper] .warned {
+  height: auto;
+}
+
+[data-paper] .warning {
+  padding: var(--space-1) 0 0;
+}
+
 .figures > div {
   display: flex;
   flex-direction: column;
@@ -52,7 +94,7 @@
 }
 
 .figures dd {
-  font-size: clamp(0.75rem, var(--fitting), 1.875rem);
+  font-size: clamp(0.75rem, min(var(--fitting), var(--most, 1.875rem)), 1.875rem);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.03em;
