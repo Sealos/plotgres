@@ -63,7 +63,7 @@ test.describe("as an editor", () => {
     const check = async (before: string, name: string) => {
       const all = await counted(library, connection, "country", before);
       const together = total(all);
-      await expect(table.getByRole("row", { name: /^Together/ })).toHaveText(new RegExp(`^Together${written(together.before)}${written(together.now)}${signed(together.now - together.before).replace("+", "\\+")}$`));
+      await expect(table.getByRole("row", { name: /^Total/ })).toHaveText(new RegExp(`^Total${written(together.before)}${written(together.now)}${signed(together.now - together.before).replace("+", "\\+")}$`));
       await expect(table.getByRole("columnheader", { name })).toBeVisible();
       const [largest] = all.sort((a, b) => Math.abs(b.now - b.before) - Math.abs(a.now - a.before));
       const [first] = await table.getByRole("rowgroup").nth(1).getByRole("row").all();
@@ -75,7 +75,7 @@ test.describe("as an editor", () => {
       return all;
     };
     const all = await check("2026-05-01", "May 2026");
-    await expect(dialog.getByText("This is where the change is, and not why it happened.")).toBeVisible();
+    await expect(dialog.getByText("This shows where the numbers changed, not why.")).toBeVisible();
     await screenshot(page, "changed-country");
 
     const button = table.getByRole("button", { name: /show the rows of .*, Jun 2026$/ }).first();

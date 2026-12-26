@@ -81,7 +81,7 @@ If you still have the old key, add it to the list again, and everything works as
 | Slack, and the addresses and signing secrets for Microsoft Teams and webhooks | Alerts and reports do not arrive there | Enter them again |
 | The key for the help with SQL | The help says that an administrator has to enter it again | Enter it again |
 | Second factors | Codes from the app do not work, also for administrators | Use a recovery code and set it up again, or have it reset |
-| Keys of other sites | Dashboards there show **This cannot be shown** | Make new keys, and give them to the sites |
+| Keys of other sites | Dashboards there show **This dashboard is not available** | Make new keys, and give them to the sites |
 | Pasted lists | Questions that use them fail | Replace each list by pasting it again. A private one only its owner can |
 | Values in the history of alerts | They are missing | Nothing brings them back |
 

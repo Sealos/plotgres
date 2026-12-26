@@ -173,7 +173,7 @@ export function usePrinting({ pending, sheet, hidesAddress = false }: Printable)
     <>
       {awaited > 0 && (
         <div role="status" className={styles.waiting}>
-          <span>{awaited === 1 ? "Waiting for 1 answer before printing." : `Waiting for ${String(awaited)} answers before printing.`}</span>
+          <span>{awaited === 1 ? "Waiting for 1 result before printing." : `Waiting for ${String(awaited)} results before printing.`}</span>
           <Button onClick={begin}>{awaited === 1 ? "Print without it" : "Print without them"}</Button>
           <Button variant="quiet" onClick={remove}>Cancel</Button>
         </div>

@@ -122,20 +122,20 @@ func (a *alert) message(check told, origin string) delivery.Message {
 	m := delivery.Message{
 		About: &delivery.About{Kind: delivery.Alert, ID: a.id, Name: a.name, State: string(check.state), Time: check.at},
 		Link:  &delivery.Link{Label: "Open the question", URL: origin + "/questions/" + a.questionID},
-		Note:  "This alert belongs to " + check.owner + " in Plotgres, who decides where it is sent. You need an account there to open the link.",
+		Note:  "This alert belongs to " + check.owner + ", who decides where it is sent. You need a Plotgres account to open the link.",
 	}
 	var what string
 	switch check.state {
 	case Normal:
 		if check.answersAgain {
-			m.Title, what = "Alert has answers again: "+a.name, "Plotgres can check this alert again. Its condition is not met."
+			m.Title, what = "Alert is working again: "+a.name, "Plotgres can check this alert again. Its condition is not met."
 			break
 		}
 		m.Title, what = "Back to normal: "+a.name, "The condition of this alert is not met any more."
 	case Triggered:
 		m.Title, what = "Alert: "+a.name, "The condition of this alert is met."
 	case Failed:
-		m.Title, what = "Alert without an answer: "+a.name, "Plotgres could not check this alert, so nobody knows whether its condition is met."
+		m.Title, what = "Alert could not be checked: "+a.name, "Plotgres could not check this alert, so its condition may be met. The owner can see the reason in Plotgres, under Alerts."
 	case Cancelled: // It has no messages.
 	}
 	m.Paragraphs = []string{what, "Checked on " + check.at.UTC().Format("2 January 2006 at 15:04") + " UTC."}

@@ -32,7 +32,7 @@ The names and the signature follow [Standard Webhooks](https://www.standardwebho
   "fields": [{"name": "items", "value": "3 on 2026-01-31"}],
   "sections": [],
   "link": {"label": "Open the question", "url": "https://plotgres.example.com/questions/2b0f"},
-  "note": "This alert belongs to Ada in Plotgres, who decides where it is sent. You need an account there to open the link."
+  "note": "This alert belongs to Ada, who decides where it is sent. You need a Plotgres account to open the link."
 }
 ```
 

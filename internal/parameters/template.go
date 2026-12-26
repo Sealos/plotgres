@@ -71,8 +71,8 @@ type mistake struct {
 
 const (
 	malformedPlaceholder = "a parameter is written {{name}}, or {{name.start}} and {{name.end}} for a period, with a name of at most 63 letters, digits and underscores, and stands apart from words and numbers"
-	nestedPart           = "an optional part [[ … ]] cannot be inside of another one"
-	partInBrackets       = "an optional part [[ … ]] cannot be inside of other brackets, such as those of an array"
+	nestedPart           = "an optional part [[ … ]] cannot be inside another one"
+	partInBrackets       = "an optional part [[ … ]] cannot be inside other brackets, such as those of an array"
 	unclosedPart         = "this optional part is not closed, it is written [[ … ]]"
 	partWithoutParameter = "an optional part [[ … ]] needs a parameter that decides whether it is there"
 	malformedList        = "a list is written {{list:name}}, with its name as it is under Lists, and stands apart from words and numbers"

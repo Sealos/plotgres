@@ -41,7 +41,7 @@ function Settings() {
   const email = useResource<EmailAnswer>(emailPath);
   return (
     <>
-      <PageHeader title="Settings" description="How people sign in, where messages go, and what programs and other sites may do. What has no button here is set with environment variables where Plotgres runs, and applies once Plotgres is started again." />
+      <PageHeader title="Settings" description="How people sign in, where messages go, and what programs and other sites may do. Settings without a button are environment variables: change them on the server, then restart Plotgres." />
       <SectionList>
         <SignInSettings />
         {!inDemo && <GroupSettings />}

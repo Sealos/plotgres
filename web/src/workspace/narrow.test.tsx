@@ -110,14 +110,14 @@ it("shows the SQL of a question that is built each time it is asked for", async 
     fireEvent.click(await screen.findByRole("button", { name: "Change" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Show the SQL", hidden: true }));
     expect(screen.getByRole("tab", { name: "SQL", selected: true })).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Answer" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Result" })).toBeNull();
   }
 });
 
 it("uncovers the answer of a question that is built with the keys that run it", async () => {
   show(<BuilderQuestion connections={connections} onCreated={vi.fn()} />);
-  expect(await screen.findByRole("button", { name: "Answer" })).toBeDefined();
-  fireEvent.keyDown(screen.getByRole("button", { name: "Answer" }), { key: "Enter", ctrlKey: true });
+  expect(await screen.findByRole("button", { name: "Result" })).toBeDefined();
+  fireEvent.keyDown(screen.getByRole("button", { name: "Result" }), { key: "Enter", ctrlKey: true });
   expect(screen.getByRole("button", { name: "Change" })).toBeDefined();
 });
 

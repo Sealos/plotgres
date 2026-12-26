@@ -118,7 +118,7 @@ test.describe("as an editor", () => {
     await expect(page.getByRole("region", { name: "Preview" })).toContainText("2500");
     await expect(page.getByRole("button", { name: "Save list" })).toBeEnabled();
     await page.getByLabel("Type of Ort").selectOption("date");
-    await expect(page.getByText(/Row 2, Ort: “Bonn” is no day/)).toBeVisible();
+    await expect(page.getByText(/Row 2, Ort: “Bonn” is not a day/)).toBeVisible();
   });
 
   test("a file is opened, and its list can be private", async ({ page, library }) => {

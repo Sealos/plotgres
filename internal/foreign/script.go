@@ -215,7 +215,7 @@ func checkVisible(field, value string) error {
 		at++
 		if isInvisible(r) {
 			return server.Invalid("invalid_"+field, fmt.Sprintf("Character %d of “%s” is invisible (U+%04X). SQL for such a name has to be written by hand, "+
-				"after somebody made sure that it is the right one.", at, visible(value), r))
+				"after someone has made sure that it is the right one.", at, visible(value), r))
 		}
 	}
 	return nil

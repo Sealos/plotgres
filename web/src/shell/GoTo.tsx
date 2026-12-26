@@ -20,6 +20,9 @@ interface GoToProps {
   pages: readonly NavigationItem[];
 }
 
+/** "Dashboard" becomes "dashboard", and "SQL query" stays as it is. */
+const inSentence = (label: string) => (/^[A-Z]{2}/.test(label) ? label : `${label.charAt(0).toLowerCase()}${label.slice(1)}`);
+
 /** Finds everything that can be opened or created, by its name. */
 export function GoTo({ open, onClose, ...props }: GoToProps) {
   return (
@@ -81,7 +84,7 @@ function Finder({ onClose, userId, create, pages }: Omit<GoToProps, "open">) {
       key: `folder ${id}`, icon: "folder", name: nameOfFolder(folders, id), detail: "Folder", onChoose: to(`/library?folder=${id}`),
     })),
     ...create.map(({ label, onSelect }): Choice => ({
-      key: `create ${label}`, icon: "plus", name: `New ${label.charAt(0).toLowerCase()}${label.slice(1)}`, detail: "Create", onChoose: onSelect,
+      key: `create ${label}`, icon: "plus", name: `New ${inSentence(label)}`, detail: "Create", onChoose: onSelect,
     })),
     ...pages.map(({ label, path, icon }): Choice => ({ key: path, icon, name: label, detail: "Page", onChoose: to(path) })),
   ].filter(({ key, name, detail, tags = [] }) => matches(text, name, detail, ...tags) || byServer.has(key.replace(/^\w+\//, "")) || foundThere.has(key));

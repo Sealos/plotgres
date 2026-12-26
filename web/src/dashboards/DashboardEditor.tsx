@@ -491,7 +491,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
         {inTabs(<>
           {onOpen.length === 0 && (
             <EmptyState title="No cards yet">
-              Add a saved question to show its answer, or a text to explain what is on the dashboard.
+              Add a saved question to show its result, or a text to explain what is on the dashboard.
             </EmptyState>
           )}
           {mounted && (

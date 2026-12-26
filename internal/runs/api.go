@@ -258,7 +258,7 @@ func (s *Service) Collect(r *http.Request, a Ask, limits CollectLimits) (*Collec
 }
 
 func (s *Service) collectTimedOut() *failure {
-	return simple("query_timed_out", fmt.Sprintf("The query was stopped after %g seconds, which is the most that it can take here, whatever the connection allows. "+
+	return simple("query_timed_out", fmt.Sprintf("The query was stopped after %g seconds, which is the limit here, whatever the connection allows. "+
 		"The time in which it waited for other queries counts too.", s.CollectTimeout.Seconds()))
 }
 

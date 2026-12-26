@@ -1,6 +1,6 @@
 # Domain model
 
-This document defines Plotgres vocabulary, metadata schema and permission rules. Code, API and interface use the same words.
+This document defines Plotgres vocabulary, metadata schema and permission rules. Code, API and interface use the same words. [Words and writing](writing.md) has the names that people read, and how to change one.
 
 ## Vocabulary
 
@@ -10,7 +10,7 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Theme** | The colours that a user sees: a ready one, or one of their own, made of three colours. |
 | **Password link** | A secret URL with which a user chooses a password. It works once and expires. An administrator hands it over, or Plotgres sends it. |
 | **Provider** | A service outside of Plotgres that confirms who someone is, such as Google. |
-| **Look** | An administrator who sees Plotgres as somebody else, for a short time and without changing anything. It belongs to one session. |
+| **Look** | An administrator who sees Plotgres as someone else, for a short time and without changing anything. It belongs to one session. |
 | **Identity** | What a provider calls a user: its issuer and a subject. With it, the user signs in without a password. |
 | **Group** | People who get the same. One that is **made in Plotgres** has the people that administrators put into it, and gives access levels on connections. One **at a provider** has the people that the provider names, and administrators, or the settings of the server, say what it gives: a role, and access levels. |
 | **Delivery** | A message to a person, to a channel of Slack or Microsoft Teams, or to a webhook, which is sent in the background. It has an **owner**: the person who gets it, or whose work it reports. |
@@ -20,13 +20,13 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Question** | A saved query on one connection, plus one visualization. Written in SQL or built visually. |
 | **Formula** | A number in a built question that is made of others in the same row. |
 | **Source** of a built question | The table that it starts from, or another question that it **reads** like a table. |
-| **Pasted list** | Rows that somebody pasted from a spreadsheet, which questions on one connection read like a table. The interface calls it a list. A **list of values** is something else: what people choose a parameter from. |
+| **Pasted list** | Rows that someone pasted from a spreadsheet, which questions on one connection read like a table. The interface calls it a list. A **list of values** is something else: what people choose a parameter from. |
 | **Parameter** | A typed, named input of a question. |
 | **Visualization** | How a question's result is drawn. |
 | **Cohort** | Everybody who came for the first time in the same month or week. A built question can show how many of them come back. |
 | **Goal** | A line across a chart, with a number that is the same everywhere or comes from a column. |
 | **Dashboard** | An arrangement of cards. |
-| **Tab** | A page of a dashboard with cards of its own. Filters are for all of them. |
+| **Tab** | A part of a dashboard with cards of its own. Filters are for all of them. |
 | **Version** | What a question or a dashboard was after somebody saved it. It can be compared and restored. |
 | **Library** | All questions and dashboards, in folders. |
 | **Folder** | Holds questions, dashboards and other folders of the team. It gives and takes no access. |
@@ -41,7 +41,7 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Filter** | A dashboard-wide input, mapped to parameters of its cards. |
 | **Part** of a chart | What somebody can press: a bar, a point, a slice or a cell. It stands for rows of the result. |
 | **Click** of a card | What pressing a part does: filter the dashboard, open another dashboard or a question with its values, show the rows behind it, or offer next steps. |
-| **Next step** | A question that goes on from a part of the answer of another one that was built. |
+| **Next step** | A question that goes on from a part of the result of another one that was built. |
 | **Public link** | A revocable secret URL that shows one dashboard, or one card of it, without signing in. |
 | **Visitor** | Someone who opened a public link, or an embed. |
 | **Embed** | A dashboard that another site shows to its visitors, each with the filter values that the site signed for them. |
@@ -240,7 +240,7 @@ Rules that the schema alone does not express:
 - An execution is cancelled by the instance that runs it. Others ask it with `cancel_requested_at`.
 - An execution ends when its user could not start it any more: the session is gone or expired, the user is not active, or the level is too low. The instance that runs it looks for that.
 - A schedule has at most one run that has not ended. `due_at` says when an instance has to look at it, and an instance that runs it keeps moving that time. See [ADR 11](adr/0011-scheduled-jobs.md).
-- A job has the access that the owner of its schedule has when it runs. Schedules of a deactivated user stand still.
+- A job has the access that the owner of its schedule has when it runs. Schedules of a deactivated user are paused.
 - Audit events refer to nothing with foreign keys, because they outlive it. They are stored in the transaction of the change.
 - Executions, scheduled runs, checks of alerts, runs of reports and audit events are deleted after a time that is [configured](configuration.md#history-and-audit-log).
 - A delivery does not have the text of its message, because that can contain a link which opens an account. The text is made when it is sent.
@@ -276,7 +276,7 @@ The effective access level of a user on a connection is the grant if there is on
 | Sign in, change own name and password, connect a provider, see and end own sessions, see own history, cancel own queries | any user |
 | List and open questions, run them, export their result | `view` on the connection. If the question is private, also its owner or an administrator, for this and everything below. To run it, the same for each question that it reads |
 | Browse the schema, preview rows, see the size and state of materialized views, run and save builder questions, see the SQL generated from them, see the rows behind a value, what changed between two periods and the next steps | editor with `explore` |
-| Write, run, explain and save SQL; see the SQL of a SQL question and of a materialized view; convert a builder question to SQL | editor with `sql` |
+| Write, run, explain and save SQL; see the SQL of an SQL query and of a materialized view; convert a question of the query builder to SQL | editor with `sql` |
 | Delete a question, which moves it to the archive, and restore it | editor with the level needed to edit it |
 | Delete something in the archive for good | its owner or an administrator, who may also edit it |
 | Duplicate a question | editor with the level needed to edit it |

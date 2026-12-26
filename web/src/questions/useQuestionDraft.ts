@@ -279,7 +279,7 @@ export function useQuestionDraft<D extends Draft>(
       if (!hasNewerDraft(user.id, draftName, draft)) {
         void navigate("/questions", { replace: true });
       } else {
-        toast("success", 'What you wrote meanwhile is still here. "Save as a new question" keeps it.');
+        toast("success", 'What you wrote in the meantime is still here. "Save as a new question" keeps it.');
       }
     },
   };

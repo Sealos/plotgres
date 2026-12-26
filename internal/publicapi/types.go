@@ -152,7 +152,7 @@ type dashboard struct {
 	Tabs    []string `json:"tabs" doc:"The names of its tabs, in their order. Without any, all cards are on one page."`
 	Cards   []card   `json:"cards" doc:"In reading order, one tab after the other."`
 
-	RefreshSeconds *int   `json:"refresh_seconds" doc:"How often it runs its questions again while somebody looks at it, or null."`
+	RefreshSeconds *int   `json:"refresh_seconds" doc:"How often it runs its questions again while someone looks at it, or null."`
 	FolderID       string `json:"folder_id" doc:"The folder in which it is, or personal."`
 	URL            string `json:"url" doc:"The address of its page. If the server has no PLOTGRES_PUBLIC_URL, it is only the path, such as /dashboards/ and the identifier."`
 }

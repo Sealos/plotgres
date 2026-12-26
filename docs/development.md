@@ -550,6 +550,7 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 
 ## Web app
 
+- What things are called, and how a text, a button and an error are written, is in [Words and writing](writing.md).
 - The folders of `web/src` are in layers, and import only from their own and from those below: `web/layers.js` lists them, and `pnpm lint` checks it. Put a new folder there. If a lower layer needs something from a higher one, move that down, usually to `app`. The few files that do not follow this yet are listed beside the layers. Tests may import everything.
 - `SessionGate` shows the setup or the sign-in in place of the page, without another address. When a session ends, it asks for the password in a dialog, so the page behind it keeps its state. Pages get the user and the API client from `useSession`. The client belongs to that user: once someone else signs in at the same browser, the server refuses its requests and the page changes to the new user.
 - `/sign-in/<provider>` has the button that goes to an identity provider, and `/sign-in/<provider>/callback` receives its answer. Both are outside of `SessionGate` too. When a session ended, a provider opens in another tab, and this one notices the new session.
@@ -612,7 +613,7 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - **Bytes, elements of the page, files, round trips and the order of queries** are the same on every computer, so these are what to compare. The seconds are not. For them both versions take turns, `REPEATS` times (5), and only the two medians of one run can be compared.
 - Both servers have one processor. In the part with 40 people, each round trip to the database of Plotgres takes 5 ms longer, as if it was on another machine.
 - It uses three ports from `MEASURE_PORT` (8092) on, and the browser of Playwright, or the one at `BROWSER_PATH`.
-- `make measure-browser` is the same with other parts, for what somebody waits for in the browser, see [below](#in-the-browser).
+- `make measure-browser` is the same with other parts, for what people wait for in the browser, see [below](#in-the-browser).
 - Nothing in CI runs it. `TestCardNeedsFewRoundTrips` has a limit for the round trips of a card, and `TestCardOfVisitorNeedsFewRoundTrips` for one of a visitor, so that they do not become more unnoticed. If it fails, look for a statement that could go with others: a `pgx.Batch`, and `store.SendLast` for the last one of a transaction.
 
 ### In the browser
@@ -623,7 +624,7 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 |---|---|
 | `routes` | JavaScript and styles that the most important pages load when they are the first one |
 | `start` | Opening the dashboard with an empty cache and again: JavaScript and styles as they were sent, and when the first chart, the cards on the screen and all cards are drawn |
-| `board` | On a desktop and on a phone: the same times, the memory of JavaScript, the work of the page, canvases and elements. Then somebody opens it and scrolls to its end at once |
+| `board` | On a desktop and on a phone: the same times, the memory of JavaScript, the work of the page, canvases and elements. Then someone opens it and scrolls to its end at once |
 | `filter` | A changed filter, at the top and at the end of the page, and 10 quick changes: how many requests and queries begin, and how many of these PostgreSQL stopped |
 | `result` | 20,000 rows as a table and as a chart |
 | `slow` | `start` with a processor that is 4 times slower and the values of Chrome for "Slow 4G" |

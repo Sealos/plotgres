@@ -316,7 +316,7 @@ func checkFree(ctx context.Context, tx pgx.Tx, user server.User, connectionID, n
 	case isTaken:
 		return &server.APIError{Status: http.StatusConflict, Code: "name_taken", Message: fmt.Sprintf("There is a list called %s on this connection already. Replace that one, or choose another name.", name)}
 	case owned >= maxOwned:
-		return server.Invalid("too_many_lists", fmt.Sprintf("You have %d lists, which is the most that one person can have. Delete some first.", owned))
+		return server.Invalid("too_many_lists", fmt.Sprintf("You already have %d lists, which is the limit. Delete some first.", owned))
 	}
 	return nil
 }

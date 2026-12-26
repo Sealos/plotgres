@@ -156,7 +156,7 @@ it("says why a group cannot be removed", async () => {
 
 it("sets and removes the time", async () => {
   const server = open("/settings");
-  const label = "People with something from these groups sign in again";
+  const label = "Require people in these groups to sign in again";
   await screen.findByLabelText(label);
   expect(screen.getByLabelText<HTMLSelectElement>(label).value).toBe("8");
   choose(label, "24");

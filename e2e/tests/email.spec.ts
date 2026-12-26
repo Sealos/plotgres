@@ -23,7 +23,7 @@ test("a new user gets the link by email", async ({ page, browser }) => {
   await expect(page.getByText(`on its way to ${email}`).first()).toBeVisible();
 
   const mail = await mailTo(email);
-  expect(mail).toMatchObject({ subject: "Choose your password for Plotgres", from: "Plotgres <plotgres@example.com>" });
+  expect(mail).toMatchObject({ subject: "Welcome to Plotgres: choose your password", from: "Plotgres <plotgres@example.com>" });
   expect(mail.link.startsWith(`${url}/choose-password#`)).toBe(true);
   expect(mail.text).toContain(`Hello ${name},`);
   expect(mail.html).toContain("Nora &lt;b&gt;New&lt;/b&gt;");

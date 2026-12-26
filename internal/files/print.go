@@ -61,7 +61,7 @@ func (r *Report) Print(w io.Writer, clean func(string) string) (changes, problem
 			line("    It is not in the files any more. It stays, and is not managed by them.")
 		}
 		if c.ChangedHere {
-			line("    Somebody changed it in Plotgres since the last run. This replaces the change. The version before stays in its history.")
+			line("    Someone changed it in Plotgres since the last run. This replaces the change. The previous version stays in its history.")
 		}
 		for _, note := range c.Notes {
 			line("    %s", note)

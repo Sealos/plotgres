@@ -31,7 +31,7 @@ export function RecipientFields({ recipients: { addresses, setAddresses, add, is
           <TextArea name="recipients" label="Email addresses" optional={optional} rows={3} value={addresses} onChange={(event) => { setAddresses(event.target.value); }} hint={hint} />
           <AddPeople known={addressesIn(addresses)} onAdd={add} />
         </>
-      ) : <p>This Plotgres cannot send email. {channels.length === 0 && nowhere}</p>}
+      ) : <p>Plotgres is not set up to send email. {channels.length === 0 && nowhere}</p>}
       {groups.map(({ channel, legend }) => ({ legend, channel, all: channels.filter((one) => one.channel === channel) })).filter(({ all }) => all.length > 0).map(({ channel, legend, all }) => (
         <fieldset key={channel} className={owned.choices}>
           <legend>{legend}</legend>

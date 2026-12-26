@@ -110,7 +110,7 @@ func (s *Service) check(ctx context.Context, run *jobs.Run, a *alert) (finding, 
 	case errors.As(err, &known):
 		return a.condition.judgeFailure(known), &jobs.Failure{Message: known.Message, Final: !known.Passing, Err: known.Err}
 	}
-	const message = "Something went wrong. The server log has the details."
+	const message = "Something went wrong. An administrator can find the details in the server log."
 	return failed(message), &jobs.Failure{Message: message, Err: err}
 }
 

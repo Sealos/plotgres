@@ -187,9 +187,9 @@ func (s *Service) settlePrivate(ctx context.Context, tx pgx.Tx, items []item, ch
 		}
 		return nil
 	}
-	message := fmt.Sprintf("%s is private, and the dashboard %s that has it was shared meanwhile.", private[0].name, first)
+	message := fmt.Sprintf("%s is private, and the dashboard %s that has it was shared in the meantime.", private[0].name, first)
 	if len(private) > 1 {
-		message = fmt.Sprintf("%d of these questions are private, and dashboards that have them were shared meanwhile. The first is %s on %s.", len(private), private[0].name, first)
+		message = fmt.Sprintf("%d of these questions are private, and dashboards that have them were shared in the meantime. The first is %s on %s.", len(private), private[0].name, first)
 	}
 	return &server.APIError{Status: http.StatusConflict, Code: "restored_question_private",
 		Message: message + " Share what is private too, or keep it private and take it off the dashboard."}

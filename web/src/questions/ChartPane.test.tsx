@@ -35,11 +35,11 @@ const optionsOf = (label: string) => [...(screen.getByLabelText<HTMLSelectElemen
 
 it("asks how to combine rows only when they can meet", async () => {
   const saved = show();
-  expect(screen.queryByLabelText("Rows for the same place")).toBeNull();
+  expect(screen.queryByLabelText("Combine rows")).toBeNull();
   expect(optionsOf("Group by")).toEqual(["None", "channel", "orders", "costs"]);
   set("Group by", "channel");
   expect(await screen.findByText(/^2 rows have the same/)).toBeDefined();
-  set("Rows for the same place", "sum");
+  set("Combine rows", "sum");
   expect(await screen.findByText("1 value adds up several rows.")).toBeDefined();
   set("Value", "costs");
   expect(saved()).toMatchObject({ type: "line", group_column: "channel", combine: "sum", series: [{ column: "costs" }] });
@@ -53,7 +53,7 @@ it("changes to a pivot table that adds up, with totals", async () => {
   set("Columns", "channel");
   expect(await screen.findByRole("rowheader", { name: "Total" })).toBeDefined();
   expect(saved()).toMatchObject({ type: "pivot", x_column: "day", group_column: "channel", combine: "sum", show_totals: true });
-  set("Rows for the same place", "none");
+  set("Combine rows", "none");
   expect(screen.getByLabelText<HTMLInputElement>("Totals").disabled).toBe(true);
 });
 

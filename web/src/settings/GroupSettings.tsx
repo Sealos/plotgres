@@ -20,7 +20,7 @@ export function GroupSettings() {
           <PageSection
             id="groups"
             title="Groups at providers"
-            description="Groups at a sign-in provider can give people a role, and access to connections. They are read each time that somebody signs in there. Any other sign-in, such as with a password, ends what they gave, except for a lower role."
+            description="Groups at a sign-in provider can give people a role, and access to connections. They are read each time that someone signs in there. Any other sign-in, such as with a password, ends what they gave, except for a lower role."
           >
             <p>What each group gives is in the <Link to="/users/groups">list of groups</Link>, with those that you make here. No sign-in ends what those give.</p>
             {answer.providers.length === 0 && answer.groups.length === 0 ? (
@@ -86,7 +86,7 @@ function SessionTime({ hours, onChanged }: { hours: number | null; onChanged: ()
     <Form pending={pending} errors={errors} onSubmit={(values) => { void save(values); }}>
       <Select
         name="session_hours"
-        label="People with something from these groups sign in again"
+        label="Require people in these groups to sign in again"
         defaultValue={hours === null ? "" : String(hours)}
         options={sessionOptions(hours)}
         hint="Someone who left a group keeps what it gives until they sign in again, in any way, or longer if its groups cannot be read then. A shorter time applies at once, also to you, and pauses access tokens. Alerts, reports and public links go on after it, until that person signs in or you deactivate them."

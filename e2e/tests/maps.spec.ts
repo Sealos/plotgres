@@ -96,6 +96,6 @@ test.describe("as a viewer", () => {
     const nowhere = await library.question(await library.connection(), "select 120000 as lat, 480000 as lng", { name: unique("Elsewhere"), visualization: { ...visualization, group_column: null, size_column: null, series: [] } });
     const dashboard = await library.dashboard([{ question: nowhere }]);
     await page.goto(`/dashboards/${dashboard.id}`);
-    await expect(page.getByText("1 place is not on Earth: its coordinates are no degrees.")).toBeVisible();
+    await expect(page.getByText("1 place is not on Earth: its coordinates are not valid degrees.")).toBeVisible();
   });
 });

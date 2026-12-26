@@ -181,7 +181,7 @@ func TestRestoringAPrivateQuestionOfASharedDashboard(t *testing.T) {
 	question, dashboard := prepare()
 	refused := restore(question, "")
 	refused.wantError(http.StatusConflict, "restored_question_private")
-	if !strings.Contains(refused.body, "was shared meanwhile") || strings.Contains(refused.body, "before you make it private") {
+	if !strings.Contains(refused.body, "was shared in the meantime") || strings.Contains(refused.body, "before you make it private") {
 		t.Errorf("the refusal is %s", refused.body)
 	}
 	restore(question, "other").wantError(http.StatusUnprocessableEntity, "invalid_private_questions")

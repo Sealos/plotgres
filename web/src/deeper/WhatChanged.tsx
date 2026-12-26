@@ -120,7 +120,7 @@ function Parts({ changed, title, names, format, onRows }: PanelProps) {
   return (
     <>
       <p className={styles.where}>{whereIsIt(changed, title, format)}</p>
-      <p className={styles.note}>This is where the change is, and not why it happened.</p>
+      <p className={styles.note}>This shows where the numbers changed, not why.</p>
       {lines.length > 0 && (
         <table className={styles.parts}>
           <caption className="visually-hidden">{`Change by ${title}`}</caption>
@@ -159,7 +159,7 @@ function Parts({ changed, title, names, format, onRows }: PanelProps) {
           </tbody>
           <tfoot>
             <tr>
-              <th scope="row">Together</th>
+              <th scope="row">Total</th>
               <td>{format.number(changed.before)}</td>
               <td>{format.number(changed.now)}</td>
               <td><Difference change={changed.change} format={format} /></td>
@@ -298,7 +298,7 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
         execution={(column === current ? running : outcome) ?? { state: "idle" }}
         idle={null}
         errorAction={again("Try again")}
-        draw={() => (column === current ? null : <p className={styles.note}>These numbers cannot be added up: one of them is no finite number, or the connection returns too few rows.</p>)}
+        draw={() => (column === current ? null : <p className={styles.note}>These numbers cannot be added up: one of them is not a finite number, or the connection returns too few rows.</p>)}
       />
     );
   };

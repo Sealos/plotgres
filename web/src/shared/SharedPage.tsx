@@ -141,7 +141,7 @@ function Shared({ door, values, embedded, signed, onChange, onSites }: SharedPro
       ) : error !== undefined ? (
         <main>
           {isExpired(error) ? <EmptyState title="This has been open for too long">Load the page again to see it.</EmptyState>
-            : isGone(error) && signed ? <EmptyState title="This cannot be shown">Something is missing or has ended. If it stays like this, tell the people who run this site.</EmptyState>
+            : isGone(error) && signed ? <EmptyState title="This dashboard is not available">If this continues, contact the people who run this site.</EmptyState>
             : isGone(error) ? <EmptyState title="This link does not work">{error.message}</EmptyState> : (
             <ErrorState title="This could not be loaded" action={<Button onClick={reload}>Try again</Button>}>{error.message}</ErrorState>
           )}
@@ -257,7 +257,7 @@ function toPaper({ key, kind, body = "", format, visualization, events, x, y, wi
     content: kind === "text" ? { kind: "text", text: body, isFormatted: format === "markdown" }
       // An answer that is loaded again can be for other values of the filters.
       : loading || (answer === undefined && error === undefined) ? { kind: "note", text: noAnswerYet }
-      : answer === undefined ? { kind: "note", text: `This card has no answer. ${error ?? ""}` }
+      : answer === undefined ? { kind: "note", text: `This card has no result. ${error ?? ""}` }
       : {
         kind: "rows",
         result: answer.result,

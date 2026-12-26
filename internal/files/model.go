@@ -330,7 +330,7 @@ func (s *set) add(f File) error {
 		return errors.New("the file is larger than 4 MB")
 	}
 	if !utf8.ValidString(f.Content) || strings.Contains(f.Content, "\x00") {
-		return errors.New("it is no text in UTF-8")
+		return errors.New("it is not text in UTF-8")
 	}
 	if privateKey.MatchString(f.Content) {
 		return errors.New("it has a private key. Take it out of the file and out of the repository, make another one, and name only the place where the server finds it")
@@ -395,7 +395,7 @@ func (s *set) addSource(fields map[string]any) error {
 	// First, because the fields of another format can be others.
 	format := fmt.Sprint(fields["format"])
 	if format != fmt.Sprint(Format) {
-		return fmt.Errorf("the field format has to be %d. This Plotgres knows no other one. If the files are from a newer Plotgres, update the server first", Format)
+		return fmt.Errorf("the field format has to be %d. This version of Plotgres knows no other. If the files are from a newer Plotgres, update the server first", Format)
 	}
 	next := source{}
 	if err := read(fields, &next); err != nil {

@@ -106,7 +106,7 @@ export function QuestionsPage() {
                 action={canCreate && <LinkButton to={newQuestionPath("builder")} variant="primary">Ask the first one</LinkButton>}
               >
                 {canCreate
-                  ? "Choose a table, then filter and summarize it. The answer is a table or a chart, and dashboards are made of them."
+                  ? "Choose a table, then filter and summarize it. The result is a table or a chart, and dashboards are made of them."
                   : "Nobody has saved a question that you may see."}
               </EmptyState>
             );

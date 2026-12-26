@@ -95,7 +95,7 @@ it("compares a version with what is there now, and with another one", async () =
 
 it("restores a version, and loads the list again", async () => {
   const onRestored = open();
-  restored = () => Response.json({ version: 4, left_out: ["A card that you cannot see."], ends: ["The filter City goes."] });
+  restored = () => Response.json({ version: 4, left_out: ["A card that you cannot see."], ends: ["The filter City is removed."] });
   await items();
   previewed = () => Response.json({
     left_out: ["A card that you cannot see."], ends: ["The public link to the card Zebra ends."], outside: ["This dashboard has a public link."],
@@ -115,7 +115,7 @@ it("restores a version, and loads the list again", async () => {
     { route: "POST /api/questions/q1/versions/1/restore", body: { version: 3, preview: true } }, { route: "POST /api/questions/q1/versions/1/restore", body: { version: 3 } }]);
   expect(requests.filter(({ route }) => route.startsWith("GET"))).toHaveLength(2);
   expect(screen.getByText("A card that you cannot see.")).toBeDefined();
-  expect(screen.getByText("The filter City goes.")).toBeDefined();
+  expect(screen.getByText("The filter City is removed.")).toBeDefined();
 });
 
 it("says why a version cannot be restored", async () => {

@@ -91,7 +91,7 @@ func (q *rdQuestion) convertSQL() error {
 	find := func(text string) (*rdInput, string, error) {
 		text = strings.TrimSpace(strings.TrimPrefix(text, "&"))
 		if text == "" || strings.ContainsRune("#^/>=", rune(text[0])) {
-			return nil, "", cannot("it has the condition {{%s}}, which is no parameter", cut(text, 60))
+			return nil, "", cannot("it has the condition {{%s}}, which is not a parameter", cut(text, 60))
 		}
 		if input, ok := inputs[text]; ok && !input.isRange() {
 			return input, "", nil
@@ -214,7 +214,7 @@ func (q *rdQuestion) quoted(p piece, find func(string) (*rdInput, string, error)
 				separator = ","
 			}
 			if input.Multi.Prefix != "" || input.Multi.Suffix != "" {
-				return "", cannot("%s has several values with quotes inside of a text", input.Name)
+				return "", cannot("%s has several values with quotes inside a text", input.Name)
 			}
 			return "array_to_string({{" + input.name + "}}::text[], '" + strings.ReplaceAll(separator, "'", "''") + "')", nil
 		}

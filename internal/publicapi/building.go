@@ -36,14 +36,14 @@ type join struct {
 	Table        string           `json:"table,omitempty"`
 	LeftColumns  []string         `json:"left_columns" doc:"Together with right_columns, pairs that must be equal."`
 	RightColumns []string         `json:"right_columns"`
-	List         string           `json:"list,omitempty" doc:"The name of a list that somebody pasted, on the same connection, in place of schema and table."`
+	List         string           `json:"list,omitempty" doc:"The name of a list that someone pasted, on the same connection, in place of schema and table."`
 }
 
 // field is a column of a table, or something inside of a JSON column.
 type field struct {
 	Alias       string           `json:"alias,omitempty" doc:"The table that has the column. Without one, it is the source."`
 	Column      string           `json:"column,omitempty" doc:"Only the aggregate count can be without a column: then it counts rows."`
-	JSONPath    []string         `json:"json_path,omitempty" doc:"The keys to a value inside of a json or jsonb column. It needs json_type."`
+	JSONPath    []string         `json:"json_path,omitempty" doc:"The keys to a value inside a json or jsonb column. It needs json_type."`
 	JSONType    builder.JSONType `json:"json_type,omitempty" enum:"text,number,boolean,date,timestamp"`
 	JSONLenient bool             `json:"json_lenient,omitempty" doc:"Makes a value that does not fit json_type empty, in place of an error."`
 	Formula     string           `json:"formula,omitempty" doc:"The name of a formula, in place of a column."`
@@ -76,7 +76,7 @@ type condition struct {
 	Operands   []string         `json:"operands,omitempty" doc:"Always texts, such as 12.5 or 2026-01-31. between has two, in and not_in one or more, in_period a word such as last-7-days, is_empty and is_not_empty none."`
 	Parameter  string           `json:"parameter,omitempty" doc:"The parameter of the question that gives the value, in place of operands. Without a value, the filter is skipped."`
 	Group      int              `json:"group,omitempty" doc:"Filters with the same number, from 1, count as one: any of them must be true, or all of them with match_any."`
-	List       string           `json:"list,omitempty" doc:"The name of a list that somebody pasted, on the same connection. in and not_in then compare with its column list_column, in place of operands."`
+	List       string           `json:"list,omitempty" doc:"The name of a list that someone pasted, on the same connection. in and not_in then compare with its column list_column, in place of operands."`
 	ListColumn string           `json:"list_column,omitempty"`
 }
 
@@ -101,7 +101,7 @@ type definition struct {
 
 type cohort struct {
 	Who     cohortColumn       `json:"who" doc:"Tells people apart, such as the customer of an order."`
-	Time    cohortColumn       `json:"time" doc:"When they came. Filters on this column only choose which cohorts are shown. All others also decide what counts as the first time of somebody."`
+	Time    cohortColumn       `json:"time" doc:"When they came. Filters on this column only choose which cohorts are shown. All others also decide what counts as the first time of someone."`
 	Period  builder.TimeBucket `json:"period" enum:"week,month"`
 	Periods int                `json:"periods" doc:"How many cohorts are shown, the newest ones, and how many periods of each. From 2 to 60."`
 }
@@ -572,7 +572,7 @@ type cardPlace struct {
 
 // cardSize is how programs place a card.
 type cardSize struct {
-	Width  dashboards.Width  `json:"width,omitempty" enum:"quarter,third,half,two_thirds,three_quarters,full" doc:"How much of the width of the dashboard it takes. Cards flow from the left to the right as words do, so two of half are side by side. Without it, a key figure takes a quarter, any other question half, and a text all."`
+	Width  dashboards.Width  `json:"width,omitempty" enum:"quarter,third,half,two_thirds,three_quarters,full" doc:"How much of the width of the dashboard it takes. Cards flow from the left to the right as words do, so two of half are side by side. Without it, a KPI card takes a quarter, any other question half, and a text all."`
 	Height dashboards.Height `json:"height,omitempty" enum:"small,medium,large"`
 	Place  *cardPlace        `json:"place,omitempty" doc:"Exactly where it is, in place of width and height. Usually these two are enough."`
 }
@@ -610,7 +610,7 @@ type cardChange struct {
 type newDashboard struct {
 	Name           string    `json:"name"`
 	Description    string    `json:"description,omitempty"`
-	RefreshSeconds *int      `json:"refresh_seconds,omitempty" doc:"How often it runs its questions again while somebody looks at it, from 10. Without it, it does not."`
+	RefreshSeconds *int      `json:"refresh_seconds,omitempty" doc:"How often it runs its questions again while someone looks at it, from 10. Without it, it does not."`
 	Filters        []filter  `json:"filters,omitempty" doc:"Inputs for the whole dashboard. A filter does nothing until a card names it in parameters."`
 	Tabs           []string  `json:"tabs,omitempty" doc:"The names of its tabs, in their order. Most dashboards need none. With tabs, only the open one runs its questions, and the filters are for all of them."`
 	Cards          []newCard `json:"cards,omitempty" doc:"In the order in which people read them."`

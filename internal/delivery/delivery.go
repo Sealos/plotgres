@@ -208,7 +208,7 @@ func (o *Outbox) tellFinished(ctx context.Context, tx pgx.Tx, d claimed) error {
 func (o *Outbox) SendNow(ctx context.Context, to Destination, message Message) error {
 	c := o.channels[to.Channel]
 	if c == nil {
-		return &Error{Reason: "This Plotgres cannot send messages through this channel.", Permanent: true}
+		return &Error{Reason: "Plotgres is not set up to send messages through this channel.", Permanent: true}
 	}
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
@@ -436,7 +436,7 @@ func (o *Outbox) fail(ctx context.Context, d claimed, cause error) error {
 	failure := new(Error)
 	level := slog.LevelWarn
 	if !errors.As(cause, &failure) {
-		failure = &Error{Reason: "Something went wrong. The server log has the details."}
+		failure = &Error{Reason: "Something went wrong. An administrator can find the details in the server log."}
 		level = slog.LevelError
 	}
 	o.logger.LogAttrs(ctx, level, "message not sent", append(d.attrs(), slog.Any("error", cause))...)

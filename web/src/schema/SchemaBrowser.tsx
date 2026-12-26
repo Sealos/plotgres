@@ -84,7 +84,7 @@ export function SchemaBrowser({ connectionId, catalog, loading = false, error, o
             onChange={(event) => { setQuery(event.target.value); }}
           />
         </label>
-        <IconButton icon="refresh" label="Read the schema again" pending={loading} onClick={onRefresh} />
+        <IconButton icon="refresh" label="Refresh schema" pending={loading} onClick={onRefresh} />
         {actions}
       </div>
       {error !== undefined && (

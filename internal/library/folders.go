@@ -28,8 +28,8 @@ var (
 	errNoFolder   = server.Invalid("unknown_folder", "This folder does not exist any more. Choose another one.")
 	errTopFolder  = server.Invalid("top_folder", "The folder at the top cannot be renamed, moved or deleted.")
 	errTooDeep    = server.Invalid("folder_too_deep", fmt.Sprintf("Folders can be at most %d levels deep.", maxLevels))
-	errInItself   = server.Invalid("folder_in_itself", "A folder cannot be inside of itself.")
-	errNameTaken  = &server.APIError{Status: http.StatusConflict, Code: "folder_name_taken", Message: "There already is a folder with this name in the same place."}
+	errInItself   = server.Invalid("folder_in_itself", "A folder cannot be inside itself.")
+	errNameTaken  = &server.APIError{Status: http.StatusConflict, Code: "folder_name_taken", Message: "There is already a folder with this name in the same place."}
 	errManyFolder = &server.APIError{Status: http.StatusConflict, Code: "too_many_folders", Message: fmt.Sprintf("There are already %d folders, which is the limit. Delete one first.", maxFolders)}
 	errNotEmpty   = &server.APIError{Status: http.StatusConflict, Code: "folder_not_empty", Message: "This folder is not empty. Say what should happen to its contents."}
 )

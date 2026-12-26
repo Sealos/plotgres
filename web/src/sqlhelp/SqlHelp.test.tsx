@@ -97,7 +97,7 @@ it("stops, and says what failed", async () => {
     return answering(address, init);
   }));
   press("Send");
-  expect(await screen.findByText("Waiting for the model. Nothing runs meanwhile.")).toBeDefined();
+  expect(await screen.findByText("Waiting for the model. Nothing runs until it answers.")).toBeDefined();
   press("Stop");
   await waitFor(() => { expect(screen.getByRole("button", { name: "Send" })).toBeDefined(); });
   expect(signal?.aborted).toBe(true);

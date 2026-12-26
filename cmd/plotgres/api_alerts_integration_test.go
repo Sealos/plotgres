@@ -183,11 +183,11 @@ func TestAlertIsToldOnceAndWhenItIsNormalAgain(t *testing.T) {
 	if last := a.check(id); last["state"] != "failed" || !strings.Contains(last["problem"].(string), "NULL") {
 		t.Errorf("the check of NULL is %v", last)
 	}
-	sent = append(sent, "ada Alert without an answer: Stock", "bo Alert without an answer: Stock")
+	sent = append(sent, "ada Alert could not be checked: Stock", "bo Alert could not be checked: Stock")
 	a.awaitMail(mail, sent...)
 	a.stock("2")
 	a.check(id)
-	a.awaitMail(mail, append(sent, "ada Alert has answers again: Stock", "bo Alert has answers again: Stock")...)
+	a.awaitMail(mail, append(sent, "ada Alert is working again: Stock", "bo Alert is working again: Stock")...)
 	want := []string{"normal 1", "triggered 10.5 told", "triggered 10.5", "normal 1 told", "failed told", "normal 2 told"}
 	if got := a.admin.checks(id); !slices.Equal(got, want) {
 		t.Errorf("the history is %q, want %q", got, want)

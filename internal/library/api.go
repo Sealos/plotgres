@@ -50,14 +50,14 @@ var ErrNoPlace = server.Invalid("folder_required",
 // ErrGoesOut is for a change by a token that others would get without opening Plotgres. It is the same for every reason,
 // because the person may not know of all of them, such as the alert of a colleague.
 var ErrGoesOut = &server.APIError{Status: http.StatusConflict, Code: "goes_out",
-	Message: "What is here also leaves Plotgres by itself, or can do so again: through a public link, inside of another site, or through a report or an alert that is not only for you. " +
-		"A token cannot change that, because nobody would look at it before. This does not say what it is, because it can be of somebody else. " +
+	Message: "What is here also leaves Plotgres by itself, or can do so again: through a public link, inside another site, or through a report or an alert that is not only for you. " +
+		"A token cannot change that, because nobody would look at it before. This does not say what it is, because it can belong to someone else. " +
 		"Make a new question or a new dashboard, or ask the person to change this one in Plotgres."}
 
 // ErrOthersDepend is for a token that takes something away from others. It does not say from whom either.
 var ErrOthersDepend = &server.APIError{Status: http.StatusConflict, Code: "others_depend",
-	Message: "Others depend on what you want to move into the personal folder, and would lose it: through a public link, inside of another site, through a report, an alert or a schedule that is not only for you, " +
-		"or because a shared dashboard or question, or one of somebody else, uses it. A token cannot take it away from them. The person can do it in Plotgres."}
+	Message: "Others depend on what you want to move into the personal folder, and would lose it: through a public link, inside another site, through a report, an alert or a schedule that is not only for you, " +
+		"or because a shared dashboard or question, or one that belongs to someone else, uses it. A token cannot take it away from them. The person can do it in Plotgres."}
 
 // KeepInside returns ErrGoesOut if a token changes something that others get without opening Plotgres. A model can be
 // led by what it reads, and must not be able to publish data in that way. People can: they see that something is

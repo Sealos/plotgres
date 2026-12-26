@@ -96,7 +96,7 @@ export function clickedValues(part: ChartPart, values: readonly ClickValue[]): {
     const column = result.columns.findIndex((each) => each.name === name);
     const described = result.columns[column];
     if (described === undefined || result.columns.some((each, index) => index !== column && each.name === name)) {
-      return { problem: `The result has no column ${name} any more, or several. Somebody who can edit the dashboard can choose another one.` };
+      return { problem: `The result has no column ${name} any more, or several. Someone who can edit the dashboard can choose another one.` };
     }
     const heading = headingOf(described);
     const texts = distinct(part, column);

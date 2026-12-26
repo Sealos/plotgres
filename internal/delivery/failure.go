@@ -125,8 +125,8 @@ func composeFailed(ctx context.Context, tx pgx.Tx, r Request) (Message, error) {
 	}
 	return Message{
 		Title:      "Plotgres could not send a message to " + where,
-		Paragraphs: []string{"Hello " + name + ",", "a message of yours to " + where + " was not sent, and there is no other attempt."},
+		Paragraphs: []string{"Hello " + name + ",", "Plotgres could not send your message to " + where + ", and will not try again."},
 		Fields:     []Field{{Name: field, Value: recipient}, {Name: "Reason", Value: reason}},
-		Note:       "You get this at most once a day for each channel, also if more messages are not sent.",
+		Note:       "You get this email at most once a day for each channel, even if more messages are not sent.",
 	}, nil
 }

@@ -438,7 +438,7 @@ it("keeps the focus where a control goes away or moves", async () => {
   const limit = screen.getByRole("button", { name: "Remove the row limit" });
   limit.focus();
   fireEvent.click(limit);
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add an order" }));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add sort rule" }));
 });
 
 it("keeps what is open while the panel is hidden", async () => {
@@ -581,7 +581,7 @@ it("does not ask another connection than the one that unsaved work was made on, 
     const { unmount } = open(undefined, "explore", props);
     expect(await toast("Your unsaved changes are back. They were made on another connection, so nothing runs until you press Run.")).toBeDefined();
     await screen.findByText("Now it is known to work.", { selector: "li p" });
-    expect(screen.getByText("Press Run to see the answer.")).toBeDefined();
+    expect(screen.getByText("Press Run to see the result.")).toBeDefined();
     expect(ran()).toEqual([]);
     if (visit === 0) {
       unmount();
@@ -1055,16 +1055,16 @@ it("fills in periods without rows for a change, and says so", async () => {
   await waitFor(() => { expect(ran().at(-1)).toMatchObject({ fill_periods: true }); });
   expect(screen.getByText("Compares with the month right before. A month without rows counts as 0.")).toBeDefined();
   press(/^city by month/);
-  fireEvent.click(await screen.findByRole("checkbox", { name: "Show every month, also without rows" }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Show every month, even without rows" }));
   await waitFor(() => { expect(ran().at(-1)).toMatchObject({ fill_periods: false }); });
-  fireEvent.click(screen.getByRole("checkbox", { name: "Show every month, also without rows" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Show every month, even without rows" }));
   await waitFor(() => { expect(ran().at(-1)).toMatchObject({ fill_periods: true }); });
   // A passing edit does not turn it off.
   fireEvent.change(screen.getByLabelText("Each"), { target: { value: "" } });
   await waitFor(() => { expect(ran().at(-1)).toMatchObject({ columns: [{ time_bucket: "" }, { window_function: "change" }] }); });
-  expect(screen.queryByRole("checkbox", { name: /also without rows/ })).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: /even without rows/ })).toBeNull();
   fireEvent.change(screen.getByLabelText("Each"), { target: { value: "day" } });
-  expect(await screen.findByRole("checkbox", { name: "Show every day, also without rows" })).toHaveProperty("checked", true);
+  expect(await screen.findByRole("checkbox", { name: "Show every day, even without rows" })).toHaveProperty("checked", true);
   await waitFor(() => { expect(ran().at(-1)).toMatchObject({ fill_periods: true, columns: [{ time_bucket: "day" }, { window_function: "change" }] }); });
 });
 

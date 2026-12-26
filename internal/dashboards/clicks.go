@@ -638,7 +638,7 @@ func (change clickChange) resolve(ctx context.Context, c click) (click, error) {
 		}
 	case clickRows:
 		if change.card.Question.Kind != questions.KindBuilder {
-			return c, invalidClick("The rows behind a value can be shown only for questions made without SQL. Make a question that lists the rows, and let a click open it with the value.")
+			return c, invalidClick("The rows behind a value can be shown only for questions made in the query builder. Make a question that lists the rows, and let a click open it with the value.")
 		}
 		if change.before.Kind != clickRows && !change.card.Question.Access.Allows(access.Explore) {
 			return c, &server.APIError{Status: http.StatusForbidden, Code: "forbidden", Message: "To show the rows behind a value, you need the access level Explore on the connection of the question."}

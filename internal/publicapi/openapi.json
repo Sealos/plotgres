@@ -9,7 +9,7 @@
             }
           }
         },
-        "description": "What went wrong. 401: the token does not work. 403: the token, the role or the access is not enough. 404: it does not exist, or the token may not know about it. 409: something changed meanwhile. 422: the input is not accepted, or the query failed. 429: too much at once, see Retry-After."
+        "description": "What went wrong. 401: the token does not work. 403: the token, the role or the access is not enough. 404: it does not exist, or the token may not know about it. 409: something changed in the meantime. 422: the input is not accepted, or the query failed. 429: too much at once, see Retry-After."
       }
     },
     "schemas": {
@@ -159,7 +159,7 @@
             "type": "boolean"
           },
           "json_path": {
-            "description": "The keys to a value inside of a json or jsonb column. It needs json_type.",
+            "description": "The keys to a value inside a json or jsonb column. It needs json_type.",
             "items": {
               "type": "string"
             },
@@ -310,7 +310,7 @@
             "type": "string"
           },
           "width": {
-            "description": "How much of the width of the dashboard it takes. Cards flow from the left to the right as words do, so two of half are side by side. Without it, a key figure takes a quarter, any other question half, and a text all.",
+            "description": "How much of the width of the dashboard it takes. Cards flow from the left to the right as words do, so two of half are side by side. Without it, a KPI card takes a quarter, any other question half, and a text all.",
             "enum": [
               "quarter",
               "third",
@@ -467,7 +467,7 @@
           },
           "time": {
             "$ref": "#/components/schemas/cohortColumn",
-            "description": "When they came. Filters on this column only choose which cohorts are shown. All others also decide what counts as the first time of somebody."
+            "description": "When they came. Filters on this column only choose which cohorts are shown. All others also decide what counts as the first time of someone."
           },
           "who": {
             "$ref": "#/components/schemas/cohortColumn",
@@ -537,7 +537,7 @@
             "type": "boolean"
           },
           "json_path": {
-            "description": "The keys to a value inside of a json or jsonb column. It needs json_type.",
+            "description": "The keys to a value inside a json or jsonb column. It needs json_type.",
             "items": {
               "type": "string"
             },
@@ -554,7 +554,7 @@
             "type": "string"
           },
           "list": {
-            "description": "The name of a list that somebody pasted, on the same connection. in and not_in then compare with its column list_column, in place of operands.",
+            "description": "The name of a list that someone pasted, on the same connection. in and not_in then compare with its column list_column, in place of operands.",
             "type": "string"
           },
           "list_column": {
@@ -668,7 +668,7 @@
             "type": "string"
           },
           "refresh_seconds": {
-            "description": "How often it runs its questions again while somebody looks at it, or null.",
+            "description": "How often it runs its questions again while someone looks at it, or null.",
             "type": [
               "integer",
               "null"
@@ -889,7 +889,7 @@
             "type": "boolean"
           },
           "json_path": {
-            "description": "The keys to a value inside of a json or jsonb column. It needs json_type.",
+            "description": "The keys to a value inside a json or jsonb column. It needs json_type.",
             "items": {
               "type": "string"
             },
@@ -1238,7 +1238,7 @@
             "type": "boolean"
           },
           "json_path": {
-            "description": "The keys to a value inside of a json or jsonb column. It needs json_type.",
+            "description": "The keys to a value inside a json or jsonb column. It needs json_type.",
             "items": {
               "type": "string"
             },
@@ -1356,7 +1356,7 @@
             "type": "array"
           },
           "list": {
-            "description": "The name of a list that somebody pasted, on the same connection, in place of schema and table.",
+            "description": "The name of a list that someone pasted, on the same connection, in place of schema and table.",
             "type": "string"
           },
           "right_columns": {
@@ -1502,7 +1502,7 @@
             "type": "string"
           },
           "width": {
-            "description": "How much of the width of the dashboard it takes. Cards flow from the left to the right as words do, so two of half are side by side. Without it, a key figure takes a quarter, any other question half, and a text all.",
+            "description": "How much of the width of the dashboard it takes. Cards flow from the left to the right as words do, so two of half are side by side. Without it, a KPI card takes a quarter, any other question half, and a text all.",
             "enum": [
               "quarter",
               "third",
@@ -1543,7 +1543,7 @@
             "type": "string"
           },
           "refresh_seconds": {
-            "description": "How often it runs its questions again while somebody looks at it, from 10. Without it, it does not.",
+            "description": "How often it runs its questions again while someone looks at it, from 10. Without it, it does not.",
             "type": "integer"
           },
           "tabs": {
@@ -2896,7 +2896,7 @@
         "summary": "Read a dashboard"
       },
       "patch": {
-        "description": "What is left out stays. What also leaves Plotgres by itself, through a public link, inside of another site, or through a report or an alert that is of somebody else or tells others, cannot be changed with a token, except for its tags: that is 409 with goes_out. Needs the scope library:write.",
+        "description": "What is left out stays. What also leaves Plotgres by itself, through a public link, inside another site, or through a report or an alert that belongs to someone else or tells others, cannot be changed with a token, except for its tags: that is 409 with goes_out. Needs the scope library:write.",
         "operationId": "patch_dashboards_id",
         "parameters": [
           {
@@ -3252,7 +3252,7 @@
         "summary": "Read a question"
       },
       "patch": {
-        "description": "What is left out stays. Needs the access sql, or explore for the kind builder. What also leaves Plotgres by itself, through a public link, inside of another site, or through a report or an alert that is of somebody else or tells others, cannot be changed with a token, except for its tags: that is 409 with goes_out. Needs the scope library:write.",
+        "description": "What is left out stays. Needs the access sql, or explore for the kind builder. What also leaves Plotgres by itself, through a public link, inside another site, or through a report or an alert that belongs to someone else or tells others, cannot be changed with a token, except for its tags: that is 409 with goes_out. Needs the scope library:write.",
         "operationId": "patch_questions_id",
         "parameters": [
           {
@@ -3448,7 +3448,7 @@
         "summary": "Read when a question runs by itself"
       },
       "put": {
-        "description": "Needs a personal token, and the access sql, or explore for the kind builder. It goes on when the token has ended. A schedule of somebody else is not changed. Needs the scope schedule:write.",
+        "description": "Needs a personal token, and the access sql, or explore for the kind builder. It goes on when the token has ended. A schedule that belongs to someone else is not changed. Needs the scope schedule:write.",
         "operationId": "put_questions_id_schedule",
         "parameters": [
           {

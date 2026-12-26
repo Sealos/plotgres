@@ -328,7 +328,7 @@ test.describe("as an editor", () => {
     await expect(visitor).toHaveURL(new RegExp(`/shared#${token}\\?land=IT$`));
     await expect(card.getByRole("listitem")).toHaveCount(1);
     await expect(card.getByRole("button", { name: /^IT: .*\. Filter by this$/ })).toBeFocused();
-    await expect(visitor.getByText("Filtered by IT. The same again takes the filter out.")).toBeAttached();
+    await expect(visitor.getByText("Filtered by IT. Select it again to remove the filter.")).toBeAttached();
     await expect(visitor.getByRole("menu")).toHaveCount(0);
     await screenshot(visitor, "shared-click");
   });
@@ -782,7 +782,7 @@ test.describe("inside of a site with signed tokens", () => {
     });
 
     await page.goto("/settings#embedding");
-    const settings = page.getByRole("region", { name: "Dashboards inside of other sites" });
+    const settings = page.getByRole("region", { name: "Embedded dashboards" });
     await settings.getByLabel("Allow other sites to show dashboards with signed tokens").check();
     await settings.getByRole("button", { name: "Save" }).click();
     await expect(page.getByText("Saved. Other sites can show dashboards with a token.").first()).toBeVisible();
@@ -850,7 +850,7 @@ test.describe("inside of a site with signed tokens", () => {
       const stranger = await otherSite(() => `<iframe src="${url}/embed/signed#x"></iframe>`);
       const refused = await ada.context().newPage();
       await refused.goto(stranger.origin);
-      await expect(refused.frameLocator("iframe").getByText("This cannot be shown")).toHaveCount(0);
+      await expect(refused.frameLocator("iframe").getByText("This dashboard is not available")).toHaveCount(0);
       await stranger.close();
       expect((await ada.request.get(`${url}/dashboards/${dashboard.id}`)).headers()["content-security-policy"]).toContain("frame-ancestors 'none'");
 
@@ -859,7 +859,7 @@ test.describe("inside of a site with signed tokens", () => {
       const late = await ada.request.get(`${url}/api/embed/dashboard`, { headers: { "Plotgres-Embed": await token } });
       expect(late.status()).toBe(404);
       await ada.reload();
-      await expect(inside.getByText("This cannot be shown")).toBeVisible();
+      await expect(inside.getByText("This dashboard is not available")).toBeVisible();
       await screenshot(ada, "embedded-gone");
     } finally {
       await site.close();

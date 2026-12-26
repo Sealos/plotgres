@@ -265,7 +265,7 @@ func (v rdVisualization) convertCounter(q *foundQuestion) {
 	column := o.text("counterColName")
 	row := o.number("rowNumber")
 	if o.flag("countRow") || column == "" || row != nil && *row != 1 && *row != 0 {
-		q.asTable("The number counts rows, or is not in the first row. Plotgres takes a key figure from the first row. It is a table here.", "Let the SQL return the number in its first row, and choose the key figure.")
+		q.asTable("The number counts rows, or is not in the first row. Plotgres takes the number of a KPI card from the first row. It is a table here.", "Let the SQL return the number in its first row, and choose the KPI card.")
 		return
 	}
 	c := chart(questions.KPI)

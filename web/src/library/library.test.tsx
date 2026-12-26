@@ -424,7 +424,7 @@ describe("the archive", () => {
     };
     const mixed = await ask("Delete", "Orders", "Rome");
     expect(within(mixed).getByRole("heading").textContent).toBe("Delete 2 items?");
-    expect(mixed.textContent).toContain("You can restore them from the archive of the library. Until then, the cards of the question say that it is in the archive, and its schedule and alerts stand still.");
+    expect(mixed.textContent).toContain("You can restore them from the archive of the library. Until then, the cards of the question say that it is in the archive, and its schedule and alerts are paused.");
     fireEvent.click(within(mixed).getByRole("button", { name: "Delete items" }));
     expect(await screen.findByText("2 items are in the archive now.")).toBeDefined();
     fireEvent.click(screen.getByRole("link", { name: "Archive" }));
@@ -617,7 +617,7 @@ describe("tags", () => {
   });
 
   it("become one only after the administrator pressed again", async () => {
-    refuse["/api/tags/rename"] = { status: 409, code: "tag_exists", message: "There already is a tag with this name." };
+    refuse["/api/tags/rename"] = { status: 409, code: "tag_exists", message: "There is already a tag with this name." };
     open("/library");
     await table("Library");
     press("More for the library");

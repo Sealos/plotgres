@@ -83,7 +83,7 @@ test.describe("as a viewer", () => {
 
     await dialog.getByLabel("Email addresses").fill("someone@example.org");
     await dialog.getByRole("button", { name: "Save report" }).click();
-    await expect(dialog.getByText("This Plotgres may not send messages to someone@example.org.")).toBeVisible();
+    await expect(dialog.getByText("The settings of Plotgres do not allow messages to someone@example.org.")).toBeVisible();
     await dialog.getByLabel("Email addresses").fill(recipient);
     await page.setViewportSize(phone);
     await screenshot(page, "report-form-phone");

@@ -155,7 +155,7 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 	known := new(rpcError)
 	if err != nil && !errors.As(err, &known) {
 		s.logger.LogAttrs(r.Context(), slog.LevelError, "a request to the MCP server failed", append(server.RequestAttrs(r.Context()), slog.Any("error", err))...)
-		known = &rpcError{http.StatusInternalServerError, codeInternal, "Something went wrong. The server log has the details.", nil}
+		known = &rpcError{http.StatusInternalServerError, codeInternal, "Something went wrong. An administrator can find the details in the server log.", nil}
 	}
 	if err != nil {
 		if !isModern && known.Code == codeUnknownMethod {

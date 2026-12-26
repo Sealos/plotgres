@@ -60,7 +60,7 @@ All fields are required, and there can be no others. The name has 1 to 60 charac
 - **Favourites**, **Mine** and **Recent** are other ways to look at the library. Mark a favourite with the menu of its line. Only you see yours, and only this browser knows what you opened last.
 - **Details**, in the same menu, says who owns something, who changed it last, on which dashboards a question is, and which alerts and reports depend on it. **Duplicate** makes a copy of a question, which you can change without affecting anyone. If you change a question that dashboards show, a line above the answer says how many.
 - **Before you delete something**, the dialog names what depends on it, as far as you may see it: dashboards, also those where a click opens it, filters, other questions, alerts, reports and public links. The message afterwards has **Undo**.
-- **Archive** has what was deleted. **Restore** in its line brings it back to where it was, with its cards, its schedule, its alerts, its reports and its public links, which stand still until then. Changes that you had not saved stay in the tab of your browser meanwhile. A private question whose dashboard was shared meanwhile needs a decision: share it too, or take it off the dashboard. The owner and administrators can also delete it there for good.
+- **Archive** has what was deleted. **Restore** in its line brings it back to where it was, with its cards, its schedule, its alerts, its reports and its public links, which are paused until then. Changes that you had not saved stay in the tab of your browser in the meantime. A private question whose dashboard was shared in the meantime needs a decision: share it too, or take it off the dashboard. The owner and administrators can also delete it there for good.
 - **The search** of the library looks into all folders inside of the open one. At the top, it also finds what is in your personal folder, which is marked as private.
 - **The search** of a list, and **Go to**, look for the words that you type in names, descriptions, tags, connections and the names of authors. If you may write SQL on a connection, they also find questions by their SQL: a table, a column or a comment. If nothing fits, they show what does without a typing error.
 - **The lists** of dashboards, questions and the library can be narrowed to a folder and to tags at the same time. The address of the page has the folder, the tags and the search, so you can send it to a colleague. They see only what they may see.
@@ -132,7 +132,7 @@ If an administrator [set up a language model](configuration.md#help-with-sql) an
 - **Explain this SQL** says in words what the query returns.
 - **Help with this error**, below an error of PostgreSQL, proposes SQL without it.
 
-**The answers can be wrong**, also if they look right. A model can take the wrong table, count something twice or forget a condition. Read the SQL, and compare its result with something that you know. Nothing runs by itself, and SQL that you take has the same rights and limits as if you had written it.
+**The answers can be wrong**, even if they look right. A model can take the wrong table, count something twice or forget a condition. Read the SQL, and compare its result with something that you know. Nothing runs by itself, and SQL that you take has the same rights and limits as if you had written it.
 
 **You can read exactly what is sent.** The first time on a connection you have to, and later **Show what is sent** has it. After an answer, **Show what was sent** does. It goes to the model that the dialog names:
 
@@ -162,7 +162,7 @@ Choose a table in the schema, beside the SQL editor or on the page of its connec
 
 ## Questions without SQL
 
-**Create**, then **Question**, asks for a table and shows its first 1,000 rows. The panel on the left changes the question, from top to bottom, and the answer follows:
+**Create**, then **Question**, asks for a table and shows its first 1,000 rows. The panel on the left changes the question, from top to bottom, and the result follows:
 
 - **Table** adds others. Those that a foreign key connects come first. Tables of [another database](combine-databases.md) have no such keys, so Plotgres suggests them by the names of their columns, and you confirm. If it says that rows are repeated, counts and sums of the first table can be too high: the place where this happens has a warning.
 - **Filter** keeps the rows that fit. A date starts with **is within**, which takes a [period](#periods) such as the last 7 days. For **is**, **is not**, **is any of** and **is none of**, the values that the column has can be chosen, or [those that the schema allows](#values-while-you-write), also if no row has them. Without a value, a filter is left out, and the panel and the result say **Not applied**. If you clear a value to type another one, the rows from before stay until then. Give it a value or remove it before you save, export or continue in SQL. **Between** needs both values.
@@ -170,14 +170,14 @@ Choose a table in the schema, beside the SQL editor or on the page of its connec
 - **New formula**, at the end of the lists for columns and calculations, [calculates between columns](#calculate-between-columns).
 - **Summarize** counts and calculates, and **For each** says for what: each country, or each month. The first calculation replaces the list of rows.
 - **Show it as**, in a calculation, compares its results: a running total, the change since the period before, a percentage, or a rank. A sentence below says how it treats groups and gaps.
-- **Show every month, also without rows**, in a group by time, adds the months that have none, with 0 for counts and sums. A change turns this on, because it compares only with the month right before, and is empty if that one is missing. It works for hours, days, weeks, quarters and years too. A gap of more than 1,000 of them stays open, so that one wrong date does no harm, and nothing is added if there would be more than a million rows. The result then says **Some periods without rows are missing**.
+- **Show every month, even without rows**, in a group by time, adds the months that have none, with 0 for counts and sums. A change turns this on, because it compares only with the month right before, and is empty if that one is missing. It works for hours, days, weeks, quarters and years too. A gap of more than 1,000 of them stays open, so that one wrong date does no harm, and nothing is added if there would be more than a million rows. The result then says **Some periods without rows are missing**.
 - **A list** in **For each**, such as tags, makes a group for each of its values. An order with three tags is in three groups, so the groups together can be more than the total.
 - **A value inside JSON** can be used like a column. Plotgres suggests names from some of the rows. Choose how to read it: as a text, number, date, or true or false. The list says how it will read each one, and how many of the values that it saw do not fit. A value that is something else is left empty, unless you want an error.
 - **Ask for this value each time**, in a filter, makes a field of it. With **is any of** and **is none of**, the field takes [several values](#several-values), and with **is within** a period. It can have a [list to choose from](#lists-to-choose-from). If the field is empty and has no default, the filter is left out.
 
 **Run**, **Export as CSV** and **Save** first take over what you are typing, also in an open list, and wait until lists that [follow another value](#lists-to-choose-from) were checked.
 
-If an answer takes more than four seconds, later changes wait until you press **Run**. Ctrl+Enter runs and Ctrl+S saves, as in the SQL editor.
+If a result takes more than four seconds, later changes wait until you press **Run**. Ctrl+Enter runs and Ctrl+S saves, as in the SQL editor.
 
 The tab **SQL** shows what Plotgres asks the database. With the level SQL, **Continue in SQL** opens it as a new question, and the first one stays as it is.
 
@@ -250,7 +250,7 @@ PostgreSQL reads and sorts all rows that the filters leave. On a very large tabl
 
 ### Start from another question
 
-Where you choose a table, **Questions** at the end of the list has those that were built on the same connection. The new question uses the answer of the other one like a table.
+Where you choose a table, **Questions** at the end of the list has those that were built on the same connection. The new question uses the result of the other one like a table.
 
 - **It follows the other one.** If that one changes, so does what is made from it. If a column that is used gets another name, the question says which one is missing.
 - **Fields of the other question** have their defaults. If one must have a value and has no default, it cannot be used.
@@ -431,7 +431,7 @@ Choose **Print or save as PDF** in the menu of a dashboard or of a question, or 
 - **The cards** are drawn again for paper, in light colours. They keep their places where they can be read. Otherwise they move below each other. A card goes to the next page rather than be cut, if it fits on one.
 - **Charts** show what they show on the screen: series that you switched off are missing, and a map has the part that you moved it to. Events have numbers, and their names are below the chart.
 - **Tables** have as many columns as fit, and up to 32 rows on a dashboard. Beside another card they have fewer. On the page of a question they have up to 500 rows, on several pages. A long value takes several lines, so there can be fewer rows. It ends only after 300 characters, with dots, as on the screen. Only the names below the axis of a chart are shortened if there is no room for them: the table has them whole. A line says what is missing. For all of it, [export the rows](#export-as-csv).
-- **It waits until every card has its answer.** If that takes too long, print without them. A card without an answer has a note in its place.
+- **It waits until every card has its result.** If that takes too long, print without them. A card without a result has a note in its place.
 
 The sheet is made for A4 or Letter, upright. On other paper everything gets larger or smaller. If it is very narrow, words and numbers in tables go on in the next line, but nothing is lost. The menu of the browser itself prints the same, but cannot wait: cards that are still loading have a note. While you edit a dashboard, or look at the SQL or the plan of a question, or [see Plotgres as somebody else](security.md#see-plotgres-as-somebody-else), the browser prints the page as it is.
 
@@ -597,7 +597,7 @@ GRANT USAGE ON SCHEMA public TO plotgres_reader;
 GRANT SELECT ON public.spatial_ref_sys TO plotgres_reader;
 ```
 
-Otherwise the search path of this user names another schema before `pg_catalog`, the table `spatial_ref_sys` does not have the reference system, or one of the places is far outside of the area of its own. PostGIS then fails for all of them. If it does so after the first 2 MiB of a result, the query fails. Leave such places out, or return them with `ST_AsEWKT(place)`.
+Otherwise the search path of this user names another schema before `pg_catalog`, the table `spatial_ref_sys` does not have the reference system, or one of the places is far outside the area of its own. PostGIS then fails for all of them. If it does so after the first 2 MiB of a result, the query fails. Leave such places out, or return them with `ST_AsEWKT(place)`.
 
 In a table and in a report by email, places are in words, such as “52.37° N, 4.9° E”. The files that a report attaches have GeoJSON, with large shapes simplified. An exported file has what PostgreSQL writes. For something readable there, use `ST_AsText(place)` or `ST_AsGeoJSON(place)` in the query.
 
@@ -612,10 +612,10 @@ SELECT country, count(*) AS orders FROM customers JOIN orders ON customer_id = c
 ```
 
 - **Codes and names** both work: `DE`, `DEU`, `276`, `Germany`, `Deutschland` or `Allemagne`. The codes are those of ISO 3166. Names are found in English, Czech, Danish, Dutch, Finnish, French, German, Italian, Norwegian, Polish, Portuguese, Spanish, Swedish and Turkish. Capitals and accents do not matter.
-- **What is no country is named** below the map, with how many rows have it. It is never left out in silence. If there are more than ten such names, **Show the other names** lists the rest.
+- **What is not a country is named** below the map, with how many rows have it. It is never left out in silence. If there are more than ten such names, **Show the other names** lists the rest.
 - **Some short names mean two countries**, so they are named there too: *Congo* and *Korea*. Write `Congo-Kinshasa` or `South Korea`, or the code. *England* is a part of a country, and *America* has many.
 - **Five shades** go from the lowest to the highest numbers, with about as many countries in each. The legend has the numbers of each shade, and grey has none. Point at a country, or go through them with the arrow button, to read its number. On paper, the numbers are below the map, the largest 60 of them.
-- **Several rows for one country** are added up. Under **Rows for the same place** you can take the average, the smallest or the largest. `DE` and `Germany` are the same country.
+- **Several rows for one country** are added up. Under **Combine rows** you can take the average, the smallest or the largest. `DE` and `Germany` are the same country.
 - **Small countries**, such as Malta, have a point too.
 
 Only countries have shapes here, and no states, provinces or cities. For those, use a [map](#maps) with places from your database.
@@ -885,7 +885,7 @@ Open a saved question that you may edit, and choose **Schedule** in its menu: ev
 - **Old** means that there should be a newer result by now. The last run failed or is late, and the earlier result stays. You see the reason if you own the schedule or may edit the question. A run that fails because of the query is tried again at the next regular time.
 - **A period such as "last 7 days"** means other days tomorrow. Then the stored result is not shown any more: the question runs for the first person who opens it, and that answer is the stored one for everybody else. For a heavy question, choose a time soon after midnight.
 - **Only the default values of the parameters are used.** With other values, also from a [filter of a dashboard](#filters-of-a-dashboard), the question runs as always.
-- **It runs with your access**, as it is at that time. If you lose the access to the connection, it fails. If you are deactivated, it stands still until an administrator gives the schedule to someone else. Whoever saves the schedule becomes its owner.
+- **It runs with your access**, as it is at that time. If you lose the access to the connection, it fails. If you are deactivated, it is paused until an administrator gives the schedule to someone else. Whoever saves the schedule becomes its owner.
 - **If you change the SQL, a default or the connection**, the stored result is deleted. A new name or chart keeps it.
 - A result that is too large is not stored. Return fewer rows, for example by summarizing them.
 - Connections that tell the database who runs a query cannot have schedules, and administrators can turn them off for others.
@@ -894,7 +894,7 @@ Administrators see all schedules under **Activity**, with their runs and failure
 
 ## Alerts
 
-An alert runs a question at certain times, and tells people when its answer needs attention. Everyone who may open a saved question can make one: press the bell on its page. On a phone, **Alerts** can be in the menu. All your alerts are under **Alerts** in the navigation, where **New alert** asks for the question first.
+An alert runs a question at certain times, and tells people when its result needs attention. Everyone who may open a saved question can make one: press the bell on its page. On a phone, **Alerts** can be in the menu. All your alerts are under **Alerts** in the navigation, where **New alert** asks for the question first.
 
 **Choose what to look for:**
 
@@ -924,11 +924,11 @@ A time series is the same as [in a report](#reports): periods of the builder, a 
 
 - An alert on a number **below** a limit can so be met at the beginning of each month, when little has happened yet. Filter the present month out in the question if you do not want that. The value then says “not over yet”, also for periods of SQL, which Plotgres knows as [charts](#charts) do.
 - Rows whose date is `NULL` do not count. If the result has only one row and that has no date, it is read all the same, as for a count that found nothing.
-- In some cases nobody can say which row is the latest. Then the check has no answer, and says why:
+- In some cases nobody can say which row is the latest. Then the check fails, and says why:
   - Several rows have the latest date, with different numbers. Let the question return one row for each date, or filter it.
   - A date is `infinity`, which often means “still valid”.
   - Every date is after now.
-  - Rows are missing, because the result reached the limit of the connection or of the question. It has an answer if the question sorts by that date before anything else, with the newest first. In SQL, name the column of the result, as in `ORDER BY day DESC`, without its table: Plotgres does not recognize `ORDER BY o.day DESC`.
+  - Rows are missing, because the result reached the limit of the connection or of the question. The check works if the question sorts by that date before anything else, with the newest first. In SQL, name the column of the result, as in `ORDER BY day DESC`, without its table: Plotgres does not recognize `ORDER BY o.day DESC`.
 
 Plotgres sees a limit only at the end of the SQL. One inside, as in `FROM (SELECT … ORDER BY day LIMIT 100)`, is a part of what you ask.
 
@@ -944,7 +944,7 @@ Alerts from before this choice, up to version 0.2.0, go on reading the first row
 - **Mute** stops the messages until a time, and the checks go on. If the condition is still met afterwards, recipients are told then. **Pause** stops the checks too.
 - **The history** shows each check, its value with the date of the row, and whether the messages were sent. If somebody cancels the query of a check, it says nothing: nobody is told, and the state stays.
 - **Only the default values of the parameters are used**, as for [schedules](#schedules).
-- **It runs with your access**, as it is at that time. If you lose it, the checks fail and nothing is sent any more. If you are deactivated, the alert stands still until an administrator gives it to someone else.
+- **It runs with your access**, as it is at that time. If you lose it, the checks fail and nothing is sent any more. If you are deactivated, the alert is paused until an administrator gives it to someone else.
 - A new condition begins anew: what was found before does not count.
 - Connections that tell the database who runs a query cannot have alerts. If an administrator does not allow stored results for a connection, messages and the history have no values. If a question moves to another connection, earlier values keep the rules of the one that they came from.
 
@@ -991,8 +991,8 @@ A report sends a dashboard to people regularly, by email, to Slack or Microsoft 
 
 **What ends or changes a report:**
 
-- **It runs with your access**, as it is at that time. Cards that you may not see any more are missing. If none is left, nothing is sent. If you are deactivated, the report stands still until an administrator gives it to someone else.
-- **If its dashboard is deleted**, the report stands still, and goes on when someone restores the dashboard from the archive. If the dashboard is moved to a personal folder, only the reports of the owner of the dashboard are still sent, and not those of anybody else, not even of administrators.
+- **It runs with your access**, as it is at that time. Cards that you may not see any more are missing. If none is left, nothing is sent. If you are deactivated, the report is paused until an administrator gives it to someone else.
+- **If its dashboard is deleted**, the report is paused, and goes on when someone restores the dashboard from the archive. If the dashboard is moved to a personal folder, only the reports of the owner of the dashboard are still sent, and not those of anybody else, not even of administrators.
 - **Pause** stops it, and drops what waits to be sent. So do other values of the filters. Other changes drop only the messages that they concern, such as those to a recipient whom you remove.
 - Connections that tell the database who runs a query, and those where an administrator does not allow stored results, cannot be in a report.
 - All reports of a person together send at most 200 messages a day.

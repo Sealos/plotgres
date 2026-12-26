@@ -57,14 +57,14 @@ async function look() {
   await screen.findByLabelText("Address");
   type("Address", "https://metabase.example.org");
   type("Key of an administrator", "secret");
-  press("Look at what is there");
+  press("Preview import");
   await screen.findByText("What was found");
 }
 
 it("asks before anything is sent, and keeps the result private at first", async () => {
   const { sent } = open();
   await screen.findByLabelText("Address");
-  press("Look at what is there");
+  press("Preview import");
   expect(await screen.findByText("Enter the key.")).toBeDefined();
   expect(sent(preview)).toEqual([]);
   await look();
@@ -140,7 +140,7 @@ it("says when a choice shows others what is private there", () => {
 });
 
 it("says what an update ends and who sees it, before and afterwards", async () => {
-  const today = item("1", "Today", { action: "update", local_id: "d1", ends: ["The filter Nation goes."], outside: ["This dashboard has a public link."] });
+  const today = item("1", "Today", { action: "update", local_id: "d1", ends: ["The filter Nation is removed."], outside: ["This dashboard has a public link."] });
   const server = open();
   server.routes[preview] = () => Response.json(report({ dashboards: [today] }));
   server.routes["POST /api/imports"] = () => Response.json(report({ dashboards: [today] }));
@@ -152,7 +152,7 @@ it("says what an update ends and who sees it, before and afterwards", async () =
   expect(screen.getAllByRole("listitem").filter(({ textContent }) => textContent.includes("Leave out"))).toHaveLength(1);
   press("Import");
   expect(await screen.findByText("This went or stopped with it:")).toBeDefined();
-  expect(screen.getByText("The filter Nation goes.")).toBeDefined();
+  expect(screen.getByText("The filter Nation is removed.")).toBeDefined();
 });
 
 it("does not start an import of which the server knows that it would fail", async () => {

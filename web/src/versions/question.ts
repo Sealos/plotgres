@@ -91,7 +91,7 @@ const visualizationWords: Words<Visualization> = {
   longitude_column: setting("Longitude"),
   size_column: setting("Size of the points"),
   compare_column: setting("Comparison of the KPI card"),
-  combine: setting("Rows for the same place", (value: Combine) => combinations[value]),
+  combine: setting("How rows are combined", (value: Combine) => combinations[value]),
   stacked: toggle("Stacking"),
   show_legend: toggle("Legend"),
   show_labels: toggle("Values in the chart"),

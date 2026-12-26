@@ -125,7 +125,7 @@ func TestFormulaProblems(t *testing.T) {
 	}
 	text := Definition{Source: Source{Alias: "customers", Schema: "shop", Table: "customers"}, Columns: []Column{{Field: Field{Formula: "f"}}},
 		Formulas: []Formula{{"f", []FormulaOperand{constant("1", ""), value("customers", "name", Plus)}}}}
-	if _, err := Compile(shop(), text); err == nil || !strings.Contains(err.Error(), "is no number") {
+	if _, err := Compile(shop(), text); err == nil || !strings.Contains(err.Error(), "is not a number") {
 		t.Errorf("a text: %v", err)
 	}
 }

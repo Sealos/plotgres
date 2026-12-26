@@ -264,7 +264,7 @@ export function QuestionWorkspace({
           notes={isThere ? missingEvents(content.events) : []}
           at={stored === undefined ? (rows?.askedAt ?? Date.now()) : Date.parse(stored.at)}
           shown={memory}
-          content={isThere ? { kind: "rows", ...content } : { kind: "note", text: "This question had no answer yet when it was printed." }}
+          content={isThere ? { kind: "rows", ...content } : { kind: "note", text: "This question had no result yet when it was printed." }}
         />
       );
     },
@@ -282,7 +282,7 @@ export function QuestionWorkspace({
     ) : (
       // A phone shows one of the two, so this is how a question is changed there.
       <Button icon={browserOpen ? "table" : "administration"} onClick={() => { setBrowserOpen(!browserOpen); }}>
-        {browserOpen ? "Answer" : "Change"}
+        {browserOpen ? "Result" : "Change"}
       </Button>
     )
   );

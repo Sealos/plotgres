@@ -38,13 +38,13 @@
  *    "[[ AND a[b[{{i}}]]]]" ends with its last two. A "]]" that closes nothing is left to
  *    PostgreSQL. Inside of brackets, PostgreSQL has "[[" only right after ARRAY, "[" or ",".
  *    Anywhere else it is malformed there, because it was meant to be a part.
- * 8. A part cannot be inside of another one. What is not closed is malformed at its start.
+ * 8. A part cannot be inside another one. What is not closed is malformed at its start.
  * 9. A bracket pair of a part that is there becomes two spaces, and a part that is left
  *    out becomes one, so that the words around it stay apart.
  *
  *   list = "{{" blank* "list:" blank* name blank* "}}"
  *
- * 10. A list that somebody pasted is read like a table: "FROM {{list:vip}} AS v". It is no
+ * 10. A list that someone pasted is read like a table: "FROM {{list:vip}} AS v". It is no
  *    parameter, so it has no value and does not decide about an optional part. Rules 2 to 5
  *    hold for it too.
  */

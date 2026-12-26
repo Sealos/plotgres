@@ -105,7 +105,7 @@ func (c *mbConverter) write(ctx context.Context, out *text, sql string, tags map
 			out.add(p.text)
 		case open:
 			if out.optional != nil {
-				return because("Its SQL has an optional part [[ … ]] inside of another one.", "Copy the SQL by hand and use two parts.")
+				return because("Its SQL has an optional part [[ … ]] inside another one.", "Copy the SQL by hand and use two parts.")
 			}
 			out.optional, out.decides = &strings.Builder{}, false
 		case closing:
@@ -126,7 +126,7 @@ func (c *mbConverter) write(ctx context.Context, out *text, sql string, tags map
 			expression, err := p.join(func(name string) (string, error) {
 				t, ok := tags[name]
 				if !ok || !slices.Contains([]string{"text", "number", "date", "boolean"}, t.Type) {
-					return "", because("Its SQL has a tag inside of quotes that is no value.", "Copy the SQL by hand.")
+					return "", because("Its SQL has a tag inside quotes that is not a value.", "Copy the SQL by hand.")
 				}
 				return c.variable(t, out), nil
 			})
@@ -586,7 +586,7 @@ func (c *mbConverter) built(ctx context.Context, query mbQuery, wanted []fieldTa
 			return "", because("The SQL that Metabase makes of this question has braces or brackets that mean a parameter in Plotgres.", "Copy the SQL by hand.")
 		}
 	}
-	c.question.approximate("It was made without SQL. Plotgres has the SQL that Metabase made of it, so it is changed as SQL here, and not in the query builder.", "")
+	c.question.approximate("It was built without SQL in Metabase. Plotgres has the SQL that Metabase made from it, so you change it as SQL here, not in the query builder.", "")
 	refs, columns := []fieldRef{}, map[string]string{}
 	for _, target := range wanted {
 		if _, done := columns[target.ref.key()]; done {

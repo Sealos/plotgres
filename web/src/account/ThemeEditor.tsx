@@ -19,7 +19,7 @@ export interface Draft {
 
 const colors = [
   { name: "accent", label: "Accent", hint: "Buttons, and where you are." },
-  { name: "ground", label: "Background tint", hint: "Only its hue counts, and how strong it is. The background stays light, or dark." },
+  { name: "ground", label: "Background tint", hint: "Sets the hue and strength of the tint. The background stays light or dark." },
   { name: "rail", label: "Left bar", hint: "A light colour gets darker." },
 ] as const;
 const withoutProblem = { invalid_name: "name", invalid_accent: "accent", invalid_ground: "ground", invalid_rail: "rail", invalid_contrast: "contrast" };

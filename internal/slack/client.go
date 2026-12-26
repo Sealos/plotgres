@@ -121,7 +121,7 @@ func judge(method config.SlackMethod, response *http.Response, answer []byte) er
 		said = ""
 	}
 	if response.StatusCode == http.StatusTooManyRequests || said == "ratelimited" || said == "rate_limited" {
-		return &delivery.Error{Reason: "Slack takes no more messages for a moment, because there were too many.", RetryAfter: outbound.RetryAfter(response.Header)}
+		return &delivery.Error{Reason: "Slack is not accepting messages for a moment, because there were too many.", RetryAfter: outbound.RetryAfter(response.Header)}
 	}
 	if said == "" {
 		return &delivery.Error{Reason: fmt.Sprintf("Slack gave an answer that Plotgres does not understand, with the HTTP status %d.", response.StatusCode)}

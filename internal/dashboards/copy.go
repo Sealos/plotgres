@@ -195,7 +195,7 @@ func (c copying) question(q questions.Question) (string, error) {
 			advice = "You may not change it, so it cannot be copied either. It has to be shared first."
 		}
 		return "", &server.APIError{Status: http.StatusConflict, Code: "private_question",
-			Message: fmt.Sprintf("%s is in a personal folder, and would be on a dashboard that somebody else can see too. %s", q.Name, advice)}
+			Message: fmt.Sprintf("%s is in a personal folder, and would be on a dashboard that someone else can see too. %s", q.Name, advice)}
 	case c.WithQuestions:
 		c.left.Shared++
 	}

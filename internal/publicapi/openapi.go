@@ -46,7 +46,7 @@ func (s *Service) describe() []byte {
 			"schemas": schemas,
 			"responses": object{"Error": object{
 				"description": "What went wrong. 401: the token does not work. 403: the token, the role or the access is not enough. 404: it does not exist, or the token may not know about it. " +
-					"409: something changed meanwhile. 422: the input is not accepted, or the query failed. 429: too much at once, see Retry-After.",
+					"409: something changed in the meantime. 422: the input is not accepted, or the query failed. 429: too much at once, see Retry-After.",
 				"content": object{"application/json": object{"schema": schemaFor(reflect.TypeFor[errorBody](), schemas)}},
 			}},
 		},

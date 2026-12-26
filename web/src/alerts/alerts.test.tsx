@@ -66,7 +66,7 @@ describe("the form of an alert", () => {
     expect(screen.getByLabelText<HTMLSelectElement>("Column").value).toBe("pieces");
     expect(screen.getByLabelText<HTMLSelectElement>("Row").value).toBe("");
     fill("Name", "Stock is low");
-    fill("Tell people when", "below");
+    fill("Alert when", "below");
     fill("Lower limit", "1,5");
     press("Save alert");
     expect(await dialog.findByText("Enter a number, for example 1000 or 0.5.")).toBeDefined();
@@ -125,8 +125,8 @@ describe("the form of an alert", () => {
     expect(labels("Row")).toEqual(["The latest by Month of ordered at", "The first row"]);
     expect(screen.getByLabelText<HTMLSelectElement>("Row").value).toBe("ordered_at_month");
     fill("Name", "Few orders");
-    fill("Tell people when", "below");
-    expect(screen.getByText(/Later dates, such as those of a forecast, do not count\..* can still grow/)).toBeDefined();
+    fill("Alert when", "below");
+    expect(screen.getByText(/Later dates, such as those of a forecast, do not count\..* can grow/)).toBeDefined();
     fill("Lower limit", "700");
     press("Try it");
     expect(await screen.findByText("The condition is met now. Number of rows: 593 on Dec 2026.")).toBeDefined();
@@ -162,7 +162,7 @@ describe("the form of an alert", () => {
     fireEvent.click(await screen.findByRole("button", { name: "New alert" }));
     await screen.findByLabelText("Name");
     fill("Name", "Few orders");
-    fill("Tell people when", "below");
+    fill("Alert when", "below");
     fill("Lower limit", "700");
     fill("Row", "");
     press("Try it");
@@ -252,7 +252,7 @@ describe("the form of an alert", () => {
     press("More for this question");
     press("Alerts", "menuitem");
     fireEvent.click(await screen.findByRole("button", { name: "New alert" }));
-    expect(await screen.findByText(/This Plotgres cannot send email/)).toBeDefined();
+    expect(await screen.findByText(/Plotgres is not set up to send email/)).toBeDefined();
     expect(screen.getByLabelText<HTMLInputElement>("The value, or the number of rows").disabled).toBe(true);
   });
 });
@@ -277,9 +277,9 @@ describe("saving an alert that is refused", () => {
 
   it.each([["with email", ["email"]], ["without email", []]])("shows at which channel, %s", async (_, channels) => {
     const server = await edit(channels, slackTo("#sales", "#gone"));
-    server.routes["PUT /api/alerts/a1"] = refusal("channel_not_allowed", "This Plotgres may not send messages to #gone in Slack.");
+    server.routes["PUT /api/alerts/a1"] = refusal("channel_not_allowed", "The settings of Plotgres do not allow messages to #gone in Slack.");
     save();
-    await screen.findByText(/may not send messages to #gone/);
+    await screen.findByText(/do not allow messages to #gone/);
     const gone = screen.getByLabelText("#gone");
     expect(gone.getAttribute("aria-invalid")).toBe("true");
     expect(document.getElementById(gone.getAttribute("aria-describedby") ?? "")?.textContent).toContain("#gone in Slack");
@@ -481,7 +481,7 @@ describe("the list of alerts", () => {
     press("History", "menuitem");
     const checks = await screen.findByRole("table", { name: "Checks" });
     expect(checks.textContent).toContain("bo@example.com: not sent. No such mailbox.");
-    expect(checks.textContent).toContain("No answer");
+    expect(checks.textContent).toContain("Check failed");
     expect(checks.textContent).toContain("Nobody was told2 messages were not sent, because all alerts of a person together send at most 200 a day");
     expect(within(checks).getByText("Cancelled")).toBeDefined();
   });

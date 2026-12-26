@@ -58,7 +58,7 @@ it("stops the query when it is closed or cancelled", async () => {
   expect(requests[1]?.signal.aborted).toBe(true);
   expect(await screen.findByText("The query was stopped before it finished.")).toBeDefined();
   answer = () => ndjson([columnsLine(["n", "integer"]), { ...lastLine, row_count: 0 }]);
-  fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
   expect(await screen.findByText("This table in My data has no rows that the connection can read.")).toBeDefined();
 });
 

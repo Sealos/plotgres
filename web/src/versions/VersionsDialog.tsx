@@ -74,7 +74,7 @@ function Versions<Content, Saved extends Restored>({ path, kind, blocked, warnin
     if (toApiError(failure).code === "version_conflict") {
       setRound((before) => before + 1); // Then the list has the newer one.
       setRestoring(undefined);
-      toast("error", "Someone else saved a newer version meanwhile. Look at it first.");
+      toast("error", "Someone else has saved a newer version. Look at it first.");
     } else {
       setError(describeError(failure));
     }

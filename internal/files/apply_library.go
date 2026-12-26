@@ -108,7 +108,7 @@ func (a *applying) applyFolders(ctx context.Context) error {
 		parent, parentErr := library.Top, error(nil)
 		if f.Parent != "" {
 			if parent, parentErr = a.folder(f.Parent); parentWanted != nil && !state[f.Parent] {
-				parentErr = wrongf("the folder %s is inside of itself", f.ID)
+				parentErr = wrongf("the folder %s is inside itself", f.ID)
 			}
 		}
 		c, err := a.begin(w, func(id string) (bool, error) { _, ok := here[id]; return ok && id != library.Top, nil }, func() (string, error) {
@@ -294,7 +294,7 @@ func (a *applying) compare(ctx context.Context, w *wanted) (*change, error) {
 			f.Connection = a.outsideOf(Connection, id) // The file can have its name.
 		}
 		if (f.SQL != nil) != (now.(*questionFile).SQL != nil) { //nolint:forcetypeassert // Of the same kind.
-			c.Problem = "A question in SQL cannot become one without SQL, or the other way round. Give the new one another id."
+			c.Problem = "A question written in SQL cannot become one of the query builder, or the other way round. Give the new one another id."
 			return c, nil
 		}
 	}
@@ -328,7 +328,7 @@ func (a *applying) current(ctx context.Context, kind Kind, id string) (now conte
 		return nil, 0, nil, err
 	}
 	if d.Hides {
-		return nil, 0, nil, wrong("it has something here that you cannot see, which this would remove. Somebody with access to all of it has to apply the files")
+		return nil, 0, nil, wrong("it has something here that you cannot see, which this would remove. Someone with access to all of it has to apply the files")
 	}
 	for _, c := range d.Cards {
 		if c.KeepsFilters {

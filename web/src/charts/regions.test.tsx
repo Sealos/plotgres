@@ -141,14 +141,14 @@ describe("a map of regions", () => {
     expect(screen.getByText(/no country is called "Atlantis"/)).toBeDefined();
   });
 
-  it("lists all names that are no country when somebody asks, and on paper as many as reasonable", async () => {
+  it("lists all names that are not countries when somebody asks, and on paper as many as reasonable", async () => {
     const names = Array.from({ length: 75 }, (_, index) => `Nowhere ${String(index + 1)}`);
     const spec = { type: "regions", x: "country", series: [{ column: "orders" }] } as const;
     const { unmount } = render(<Chart result={resultOf(["DE", ...names], ["1", ...names.map(() => "1")])} spec={spec} label="Orders" />);
     expect(await screen.findByText(/"Nowhere 10" and 65 more/)).toBeDefined();
-    screen.getByText("Show the other 65 names that are no country").click();
-    expect(screen.getByRole("group", { name: "Names that are no country" }).textContent).toMatch(/^"Nowhere 11", .*"Nowhere 75"$/);
-    expect(screen.getByRole("group", { name: "Names that are no country" }).tabIndex).toBe(0);
+    screen.getByText("Show the other 65 names that are not countries").click();
+    expect(screen.getByRole("group", { name: "Names that are not countries" }).textContent).toMatch(/^"Nowhere 11", .*"Nowhere 75"$/);
+    expect(screen.getByRole("group", { name: "Names that are not countries" }).tabIndex).toBe(0);
     unmount();
     const paper = { kind: "paper", height: 300, rows: 10 } as const;
     const long = render(<PaperContext value={paper}><Chart result={resultOf([...names.slice(0, 10), "x".repeat(500)], names.slice(0, 11).map(() => "1"))} spec={spec} label="Orders" /></PaperContext>);

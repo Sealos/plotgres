@@ -137,7 +137,7 @@ export const shortcuts: readonly { title: string; /** Not on phones, which do no
       ["Mod+K", "Go to a dashboard, a question or a page"],
       ["/", "Search the list"],
       ["C", "Create something"],
-      ["G", "Then the letter in the rail: go to that page"],
+      ["G", "Then the letter shown in the navigation: go to that page"],
       ["?", "Show this list"],
       ["Mod", "Hold it to see the keys of every button"],
     ],

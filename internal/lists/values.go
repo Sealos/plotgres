@@ -215,10 +215,10 @@ func read(t parameters.Type, text string, by ways) (value, problem string) {
 			value = second
 		}
 		if value == "" && t == parameters.Date {
-			return "", "is no day, such as 2026-12-24 or 24.12.2026"
+			return "", "is not a day, such as 2026-12-24 or 24.12.2026"
 		}
 		if value == "" {
-			return "", "is no day with a time, such as 2026-12-24 18:30"
+			return "", "is not a day with a time, such as 2026-12-24 18:30"
 		}
 	case parameters.Boolean:
 		value, ok := readBoolean(text)
@@ -239,11 +239,11 @@ func problemOfNumber(t parameters.Type, text, value string) string {
 	case leadingZero.MatchString(text):
 		return "begins with a zero, which a number loses. Keep the column as text"
 	case value == "" && t == parameters.Integer:
-		return "is no whole number"
+		return "is not a whole number"
 	case value == "":
-		return "is no number"
+		return "is not a number"
 	case t == parameters.Integer && strings.Contains(value, "."):
-		return "has decimals, so it is no whole number"
+		return "has decimals, so it is not a whole number"
 	case t == parameters.Integer && !fitsInteger(value):
 		return "is too large for a whole number. Choose number or text"
 	}

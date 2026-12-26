@@ -119,10 +119,10 @@ func (s *Service) composeInvitation(ctx context.Context, tx pgx.Tx, r delivery.R
 	}
 	name, link, err := s.linkFor(ctx, tx, linksFromAdministrators, userID, recipient, passwordLinkLifetime)
 	return delivery.Message{
-		Title:      "Choose your password for Plotgres",
-		Paragraphs: []string{"Hello " + name + ",", "You have an account on Plotgres at " + s.publicOrigin + ". Choose a password to sign in. Your email there is " + recipient + "."},
+		Title:      "Welcome to Plotgres: choose your password",
+		Paragraphs: []string{"Hello " + name + ",", "An account was created for you on Plotgres at " + s.publicOrigin + ". Choose a password, and then sign in with the email " + recipient + "."},
 		Link:       link,
-		Note:       "The link works once and for 24 hours. A newer one replaces it. If you do not know what this is about, ignore this message.",
+		Note:       "The link works once, within 24 hours. A newer link replaces it. If you did not expect this email, you can ignore it.",
 	}, err
 }
 
@@ -143,10 +143,10 @@ func (s *Service) composeInvitationToProvider(ctx context.Context, tx pgx.Tx, us
 	}
 	return delivery.Message{
 		Title: "You have an account on Plotgres",
-		Paragraphs: []string{"Hello " + name + ",", "You have an account on Plotgres at " + s.publicOrigin + ". You need no password for it. Sign in with " +
-			strings.Join(providers, " or ") + ", with your account there that has the email " + recipient + "."},
+		Paragraphs: []string{"Hello " + name + ",", "An account was created for you on Plotgres at " + s.publicOrigin + ". You do not need a password. Sign in with " +
+			strings.Join(providers, " or ") + ", using your account there with the email " + recipient + "."},
 		Link: &delivery.Link{Label: "Open Plotgres", URL: s.publicOrigin},
-		Note: "If you do not know what this is about, ignore this message.",
+		Note: "If you did not expect this email, you can ignore it.",
 	}, nil
 }
 
@@ -157,7 +157,7 @@ func (s *Service) composePasswordReset(ctx context.Context, tx pgx.Tx, r deliver
 		Title:      "Choose a new password for Plotgres",
 		Paragraphs: []string{"Hello " + name + ",", "An administrator reset your password for Plotgres at " + s.publicOrigin + ". The old one does not work any more. Choose a new one to sign in."},
 		Link:       link,
-		Note:       "The link works once and for 24 hours. A newer one replaces it.",
+		Note:       "The link works once, within 24 hours. A newer link replaces it.",
 	}, err
 }
 
@@ -168,7 +168,7 @@ func (s *Service) composePasswordForgotten(ctx context.Context, tx pgx.Tx, r del
 		Title:      "Choose a new password for Plotgres",
 		Paragraphs: []string{"Hello " + name + ",", "Someone asked for a new password for your account on Plotgres at " + s.publicOrigin + ". If it was you, choose one now."},
 		Link:       link,
-		Note:       "The link works once and for one hour. If it was not you, ignore this message: your password stays as it is.",
+		Note:       "The link works once, within one hour. If it was not you, ignore this email: your password stays as it is.",
 	}, err
 }
 

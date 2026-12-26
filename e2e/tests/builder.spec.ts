@@ -72,7 +72,7 @@ test.describe("someone who may explore but not write SQL", () => {
 
     for (const width of [820, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
-      const uncover = page.getByRole("button", { name: "Answer", exact: true });
+      const uncover = page.getByRole("button", { name: "Result", exact: true });
       if (width < 768 && await uncover.isVisible()) {
         await uncover.click(); // The panel covers it on a phone.
       }
@@ -463,7 +463,7 @@ test.describe("on a phone", () => {
     await add(page, "Add a filter", "status");
     await page.getByRole("checkbox", { name: "paid" }).check();
     await screenshot(page, "builder-phone");
-    await page.getByRole("button", { name: "Answer" }).click();
+    await page.getByRole("button", { name: "Result" }).click();
     await expect(page.getByRole("status").filter({ hasText: /^1 row$/ })).toBeVisible();
   });
 
@@ -479,12 +479,12 @@ test.describe("on a phone", () => {
     await expect(page.getByRole("status").filter({ hasText: /^24 rows$/ })).toBeVisible();
     await page.getByRole("button", { name: "Change", exact: true }).click();
     await page.getByRole("button", { name: /^ordered_at by month/ }).click();
-    await expect(page.getByRole("checkbox", { name: "Show every month, also without rows" })).toBeChecked();
+    await expect(page.getByRole("checkbox", { name: "Show every month, even without rows" })).toBeChecked();
     await screenshot(page, "builder-phone-periods");
     await page.getByRole("button", { name: /^Number of rows, change/ }).click();
     await page.getByLabel("Show it as").selectOption("Rank, from the largest");
     await expect(page.getByText("1 is the largest. Equal values share a rank.")).toBeVisible();
-    await page.getByRole("button", { name: "Answer" }).click();
+    await page.getByRole("button", { name: "Result" }).click();
     await expect(page.getByRole("columnheader", { name: /^Number of rows, rank/ })).toBeVisible();
   });
 });

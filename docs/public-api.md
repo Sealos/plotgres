@@ -9,8 +9,8 @@ An administrator opens **Settings**, then **API and MCP server**:
 - **Allow access tokens** turns on the API.
 - **Allow the MCP server** also lets [AI applications](#the-mcp-server) use Plotgres. It is a switch of its own, and needs the first one.
 - **Applications that people connect by signing in** are the hosts of [applications that need no token](#connect-by-signing-in). At first there are none.
-- **Longest time of a token** is after how many days a new token expires at the latest. At first it is 90.
-- **Pause tokens after days without a sign-in** is for [people who leave](#when-people-leave). At first it is 30.
+- **Maximum lifetime of a token** is after how many days a new token expires at the latest. At first it is 90.
+- **Pause tokens after this many days without a sign-in** is for [people who leave](#when-people-leave). At first it is 30.
 
 To decide it outside of Plotgres, set [`PLOTGRES_API_TOKENS`, `PLOTGRES_MCP`, `PLOTGRES_MCP_APPLICATION_HOSTS`, `PLOTGRES_API_TOKEN_MAX_DAYS` and `PLOTGRES_API_TOKEN_SIGN_IN_DAYS`](configuration.md#all-settings). Then it cannot be changed in the app.
 

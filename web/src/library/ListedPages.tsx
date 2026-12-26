@@ -57,8 +57,8 @@ function ListedPage({ title, note, empty, items, buttons, canOpen, columns, dial
       <div className={styles.chosen}>
         <span role="status">{selected.length > 0 && `${countOf(selected.length)} chosen`}</span>
         {selected.length > 0 && buttons(selected)}
-        {selected.length < found.length && <Button variant="quiet" onClick={() => { setChosen(new Set(found.map(({ id }) => id))); }}>Choose all</Button>}
-        {selected.length > 0 && <Button variant="quiet" onClick={() => { setChosen(new Set()); }}>Choose none</Button>}
+        {selected.length < found.length && <Button variant="quiet" onClick={() => { setChosen(new Set(found.map(({ id }) => id))); }}>Select all</Button>}
+        {selected.length > 0 && <Button variant="quiet" onClick={() => { setChosen(new Set()); }}>Clear selection</Button>}
       </div>
       <ResourceView resource={items} loading="Loading the list" failed="The list could not be loaded">
         {() => found.length === 0 ? (
@@ -209,7 +209,7 @@ function RestoreDialog({ name, isOne, reason, onRestore, onClose }: { name: stri
           <span>{isOne ? "Share it, in the folder of the dashboard" : "Share them, each in the folder of its dashboard"}</span>
         </label>
       </fieldset>
-      {choice === "share" && <p>If the dashboard has a public link, everybody who has that sees the answers too.</p>}
+      {choice === "share" && <p>If the dashboard has a public link, everyone who has it sees the results too.</p>}
     </ConfirmDialog>
   );
 }

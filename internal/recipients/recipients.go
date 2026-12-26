@@ -46,7 +46,7 @@ func Check(ctx context.Context, outbox *delivery.Outbox, given []Recipient, what
 			r.Recipient = address
 		}
 		if !outbox.Has(r.Channel) {
-			return nil, server.Invalid("invalid_channel", "This Plotgres cannot send messages through this channel.")
+			return nil, server.Invalid("invalid_channel", "Plotgres is not set up to send messages through this channel.")
 		}
 		if accepted, err := outbox.Accepts(ctx, delivery.Destination(r)); err != nil {
 			return nil, err
@@ -64,15 +64,15 @@ func Check(ctx context.Context, outbox *delivery.Outbox, given []Recipient, what
 func refused(r Recipient) error {
 	switch {
 	case r.Channel == delivery.Teams:
-		return server.Invalid("channel_not_allowed", "This Plotgres may not send messages to "+r.Recipient+" in Teams.")
+		return server.Invalid("channel_not_allowed", "The settings of Plotgres do not allow messages to "+r.Recipient+" in Teams.")
 	case r.Channel == delivery.Webhook:
-		return server.Invalid("channel_not_allowed", "This Plotgres may not send messages to the webhook "+r.Recipient+".")
+		return server.Invalid("channel_not_allowed", "The settings of Plotgres do not allow messages to the webhook "+r.Recipient+".")
 	case r.Channel != delivery.Slack:
-		return server.Invalid("recipient_not_allowed", "This Plotgres may not send messages to "+r.Recipient+".")
+		return server.Invalid("recipient_not_allowed", "The settings of Plotgres do not allow messages to "+r.Recipient+".")
 	case r.Recipient == delivery.SlackWebhook:
-		return server.Invalid("channel_not_allowed", "This Plotgres may not send messages to the channel of the webhook any more.")
+		return server.Invalid("channel_not_allowed", "The settings of Plotgres do not allow messages to the channel of the webhook any more.")
 	}
-	return server.Invalid("channel_not_allowed", "This Plotgres may not send messages to "+r.Recipient+" in Slack.")
+	return server.Invalid("channel_not_allowed", "The settings of Plotgres do not allow messages to "+r.Recipient+" in Slack.")
 }
 
 // Text is how the audit log has the recipients.

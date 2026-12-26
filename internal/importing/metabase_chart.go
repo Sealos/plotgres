@@ -67,7 +67,7 @@ func (c *mbCard) draw(q *foundQuestion) {
 			return
 		}
 		if len(slices) > 1 {
-			q.asTable("The pie has rings inside of each other, which Plotgres does not have. It is a table here.", chooseChart)
+			q.asTable("The pie has rings inside each other, which Plotgres does not have. It is a table here.", chooseChart)
 			return
 		}
 		q.Visualization = chart(questions.Pie)
@@ -79,7 +79,7 @@ func (c *mbCard) draw(q *foundQuestion) {
 			value = c.Columns[0].Name
 		}
 		if value == "" {
-			q.asTable("It is not known which column has the number. It is a table here.", "Choose the key figure in the question, and its column.")
+			q.asTable("It is not known which column has the number. It is a table here.", "Choose the KPI card in the question, and its column.")
 			return
 		}
 		q.Visualization = chart(questions.KPI)

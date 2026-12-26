@@ -1204,7 +1204,7 @@ func (s *Service) explain(r *http.Request, j job, statement parameters.Statement
 		return f
 	}
 	return log(slog.LevelError, "execution failed", err,
-		&failure{status: http.StatusInternalServerError, Code: "internal_error", Message: "Something went wrong. The server log has the details."})
+		&failure{status: http.StatusInternalServerError, Code: "internal_error", Message: "Something went wrong. An administrator can find the details in the server log."})
 }
 
 func simple(code, message string) *failure {
@@ -1268,7 +1268,7 @@ func explainSQL(j job, statement parameters.Statement, sql *query.SQLError) *fai
 	}
 	f.Detail, f.Hint = sql.Detail, sql.Hint
 	if sql.InPlaces && f.Hint == "" {
-		f.Hint = "Plotgres asks PostGIS for the longitude and latitude of each place, and that failed after the first rows were sent. Look for places outside of the area of their reference system, or return the column with ST_AsEWKT."
+		f.Hint = "Plotgres asks PostGIS for the longitude and latitude of each place, and that failed after the first rows were sent. Look for places outside the area of their reference system, or return the column with ST_AsEWKT."
 	}
 	if j.kind == questions.KindSQL { // Nobody wrote the SQL of the others.
 		f.Position = statement.Position(sql.Position)

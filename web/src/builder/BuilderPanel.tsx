@@ -6,7 +6,7 @@ import { useLatest } from "../app/late";
 import type { PublicTables } from "../schema/publicTables";
 import type { Catalog, CatalogTable } from "../sql/catalog";
 import type { ParameterDeclaration } from "../sql/parameters";
-import { Button, ErrorState, Icon, IconButton, LoadingState, useToast } from "../ui";
+import { Button, ErrorState, Icon, LoadingState, useToast } from "../ui";
 import styles from "./BuilderPanel.module.css";
 import type { Choices, Compiled } from "./choices";
 import { BoxSection, StartBox } from "./BoxSection";
@@ -147,8 +147,7 @@ export function BuilderPanel(props: BuilderPanelProps) {
       {isLoading && <p role="status" className={styles.note}>Reading the question</p>}
       {content}
       <footer className={styles.footer}>
-        <span>{catalog !== undefined && "Something is missing?"}</span>
-        <IconButton icon="refresh" label="Read the tables again" pending={schema.loading ?? false} onClick={schema.onRefresh} />
+        <Button variant="quiet" icon="refresh" pending={schema.loading ?? false} onClick={schema.onRefresh}>Refresh schema</Button>
       </footer>
     </section>
   );

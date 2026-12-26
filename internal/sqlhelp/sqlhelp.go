@@ -229,7 +229,7 @@ func (w *lines) write(l line) {
 }
 
 func (w *lines) fail(r *http.Request, err error) {
-	known := &server.APIError{Code: "internal_error", Message: "Something went wrong. The server log has the details."}
+	known := &server.APIError{Code: "internal_error", Message: "Something went wrong. An administrator can find the details in the server log."}
 	_ = errors.As(err, &known)
 	w.write(line{Error: &lineError{known.Code, known.Message, server.RequestID(r.Context())}})
 }

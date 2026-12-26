@@ -30,8 +30,8 @@ export function EmbeddingSettings() {
         <div className={styles.group}>
           <PageSection
             id="embedding"
-            title="Dashboards inside of other sites"
-            description="For a site where your customers sign in, for example. Its server signs a token for each visitor, which says whose rows they see. This is no public link: without a token, nobody sees anything."
+            title="Embedded dashboards"
+            description="Show dashboards in another site, such as one where your customers sign in. Its server signs a token for each visitor, which says whose rows they see. This is not a public link: without a token, nobody sees anything."
           >
             <Switch key={String(settings.enabled)} settings={settings} onChange={embedding.replace} />
             {settings.keys.length === 0

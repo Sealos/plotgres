@@ -227,7 +227,7 @@ func TestFilesKeepEverything(t *testing.T) {
 
 	// Where they come from, nothing changes, also not before anything was applied.
 	output := from.must("apply", "-dry-run", directory)
-	if !strings.Contains(output, "Everything is like the files already.") {
+	if !strings.Contains(output, "Everything already matches the files.") {
 		t.Errorf("a dry run at home:\n%s", output)
 	}
 
@@ -248,7 +248,7 @@ func TestFilesKeepEverything(t *testing.T) {
 	again := t.TempDir()
 	to.must("export", again)
 	sameFiles(t, "the other installation", files, contentsOf(t, again))
-	if output := to.must("apply", directory, "-dry-run"); !strings.Contains(output, "Everything is like the files already.") {
+	if output := to.must("apply", directory, "-dry-run"); !strings.Contains(output, "Everything already matches the files.") {
 		t.Errorf("a second run:\n%s", output)
 	}
 	// It works there, with the password that the file only names.
@@ -311,7 +311,7 @@ func TestFilesThatPeopleWrite(t *testing.T) {
 	if link := editor.send("GET", "/api/questions/"+a.named("questions", "Two"), nil).want(http.StatusOK).body; !strings.Contains(link, `"dashboard_name":"Board"`) {
 		t.Errorf("the link to a dashboard that was made later: %s", link)
 	}
-	wantLines(t, files.must("apply", directory, "-dry-run"), "Everything is like the files already.")
+	wantLines(t, files.must("apply", directory, "-dry-run"), "Everything already matches the files.")
 
 	// The same items with another name, in another folder, and with another order of cards.
 	link := editor.send("POST", "/api/dashboards/"+board+"/share-links", object{"card_id": cardsOf(saved)[1]["id"]})
@@ -336,11 +336,11 @@ func TestFilesThatPeopleWrite(t *testing.T) {
 	if fmt.Sprint(now["filters"].([]any)[0].(object)["id"]) != fmt.Sprint(saved["filters"].([]any)[0].(object)["id"]) || cardsOf(now)[0]["id"] != cardsOf(saved)[0]["id"] {
 		t.Error("a filter or a card lost its identifier")
 	}
-	wantLines(t, files.must("apply", directory, "-dry-run"), "Everything is like the files already.")
+	wantLines(t, files.must("apply", directory, "-dry-run"), "Everything already matches the files.")
 
 	// Somebody changes it here. The next run says so, replaces it, and keeps the version before.
 	editor.send("PUT", "/api/questions/"+question, questionOn(connection, "SELECT 5 AS n", "name", "Mine", "version", scan[int](t, a.metadata, "SELECT version FROM plotgres.questions WHERE id = $1", question))).want(http.StatusOK)
-	wantLines(t, files.must("apply", directory, "-dry-run"), `~ question "First"`, "Somebody changed it in Plotgres since the last run")
+	wantLines(t, files.must("apply", directory, "-dry-run"), `~ question "First"`, "Someone changed it in Plotgres since the last run")
 	files.must("apply", directory, "-yes")
 	if got := editor.send("GET", "/api/questions/"+question+"/versions", nil).want(http.StatusOK).body; !strings.Contains(got, `"name":"Mine"`) {
 		t.Error("the change of a person is lost")
@@ -353,7 +353,7 @@ func TestFilesThatPeopleWrite(t *testing.T) {
 	if cards := cardsOf(editor.send("GET", "/api/dashboards/"+board, nil).want(http.StatusOK).decode()); len(cards) != 2 || cards[0]["status"] != "ready" {
 		t.Errorf("the dashboard after its question came again: %v", cards)
 	}
-	wantLines(t, files.must("apply", directory, "-dry-run"), "Everything is like the files already.")
+	wantLines(t, files.must("apply", directory, "-dry-run"), "Everything already matches the files.")
 	editor.send("DELETE", "/api/questions/"+a.named("questions", "Two"), nil).want(http.StatusNoContent)
 	wantLines(t, files.must("apply", directory, "-dry-run"), `= question "Two"`, "It is in the archive here")
 }
@@ -389,7 +389,7 @@ func TestFilesThatDisappear(t *testing.T) {
 	if n := scan[int](t, a.metadata, "SELECT (SELECT count(*) FROM plotgres.questions WHERE archived_at IS NOT NULL) + (SELECT count(*) FROM plotgres.dashboards WHERE archived_at IS NOT NULL)"); n != 2 {
 		t.Errorf("%d items are in the archive", n)
 	}
-	wantLines(t, files.must("apply", directory, "-yes", "-archive-missing"), "Everything is like the files already.")
+	wantLines(t, files.must("apply", directory, "-yes", "-archive-missing"), "Everything already matches the files.")
 
 	// Also if no file of the library is left, but others are.
 	all := a.admin.issue("All", fileScopes...)
@@ -556,7 +556,7 @@ func TestFilesWithMistakesChangeNothing(t *testing.T) {
 	put(t, directory, "bad6.yaml", "kind: folder\nid: bad6\nname: Bad 6\nparent: bad6\n")
 	put(t, directory, "bad7.yaml", "kind: folder\nid: bad7\nname: numbers\n")
 	output := files.mustFail("apply", directory, "-yes")
-	wantLines(t, output, "There already is a folder with this name", "There is no connection Nowhere that you can use.", "It needs the question bad1, which could not be saved.", "people", "which needs this one", "inside of itself", "Nothing was applied")
+	wantLines(t, output, "There is already a folder with this name", "There is no connection Nowhere that you can use.", "It needs the question bad1, which could not be saved.", "people", "which needs this one", "inside itself", "Nothing was applied")
 	if n := scan[int](t, a.metadata, "SELECT (SELECT count(*) FROM plotgres.questions) + (SELECT count(*) FROM plotgres.imported_items) + (SELECT count(*) FROM plotgres.folders)"); n != 1 {
 		t.Errorf("something stayed: %d", n)
 	}
@@ -733,7 +733,7 @@ func TestTwoRunsOfFiles(t *testing.T) {
 		}()
 	}
 	for range 2 {
-		if got := <-results; !strings.Contains(got, "Applied.") && !strings.Contains(got, "Something has changed since the dry run") && !strings.Contains(got, "Everything is like the files already.") {
+		if got := <-results; !strings.Contains(got, "Applied.") && !strings.Contains(got, "Something has changed since the dry run") && !strings.Contains(got, "Everything already matches the files.") {
 			t.Errorf("a run says\n%s", got)
 		}
 	}
@@ -862,7 +862,7 @@ func TestPartsThatATokenOnlyReads(t *testing.T) {
 	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.imported_items WHERE NOT present") + scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.questions WHERE archived_at IS NOT NULL"); n != 0 {
 		t.Errorf("a token that only reads the library changed %d things of it", n)
 	}
-	wantLines(t, readsLibrary.must("apply", directory, "-yes", "-part", "administration"), "Everything is like the files already.")
+	wantLines(t, readsLibrary.must("apply", directory, "-yes", "-part", "administration"), "Everything already matches the files.")
 
 	// Attack: files without any item, to change where people are sent from what the source manages.
 	address := func() string {

@@ -415,7 +415,7 @@ func endings(now body, before, after uses, words versions.Wording, again *restor
 		name := nameOfText(c)
 		cards = append(cards, name)
 		if links > 0 {
-			end("%s to the card %s %s, because %s does not have that card. %s, also if the card comes back.",
+			end("%s to the card %s %s, because %s does not have that card. %s, even if the card comes back.",
 				plural(links, "The public link", "The %d public links"), name, plural(links, "ends", "end"), words.Version, plural(links, "Its address does not work again", "Their addresses do not work again"))
 		}
 	}
@@ -432,16 +432,16 @@ func endings(now body, before, after uses, words versions.Wording, again *restor
 			cards = append(cards, plural(count.cards, "one "+why.of, "%d "+why.all))
 		}
 		if count.links > 0 {
-			end("%s to cards %s %s, because %s does not have those cards. %s, also if the cards come back.", plural(count.links, "A public link", "%d public links"),
+			end("%s to cards %s %s, because %s does not have those cards. %s, even if the cards come back.", plural(count.links, "A public link", "%d public links"),
 				why.all, plural(count.links, "ends", "end"), words.Version, plural(count.links, "Its address does not work again", "Their addresses do not work again"))
 		}
 	}
 	if gone > 0 {
-		end("%s: %s.", plural(gone, "This card goes", "These cards go"), strings.Join(cards, ", "))
+		end("%s: %s.", plural(gone, "This card is removed", "These cards are removed"), strings.Join(cards, ", "))
 	}
 	for _, t := range before.content.Tabs {
 		if !slices.ContainsFunc(after.content.Tabs, func(other tab) bool { return other.ID == t.ID }) {
-			end("The tab %s goes.", t.Name)
+			end("The tab %s is removed.", t.Name)
 		}
 	}
 
@@ -457,10 +457,10 @@ func endings(now body, before, after uses, words versions.Wording, again *restor
 		next, stays := withID(after.content.Filters, f.ID)
 		// No value of a row is a period.
 		if links := before.tableLinks[f.ID]; links > 0 && (!stays || f.Type != parameters.Period && next.Type == parameters.Period) {
-			tables = append(tables, fmt.Sprintf("%s %s. That does not work after this, until somebody chooses another filter.", plural(links, "The table of 1 question links here and sets", "The tables of %d questions link here and set"), nameOf(f.ID)))
+			tables = append(tables, fmt.Sprintf("%s %s. That does not work after this, until someone chooses another filter.", plural(links, "The table of 1 question links here and sets", "The tables of %d questions link here and set"), nameOf(f.ID)))
 		}
 		if count := before.clicks[f.ID]; count > 0 && !stays {
-			tables = append(tables, fmt.Sprintf("%s %s. That does not work after this, until somebody chooses another filter.", plural(count, "A click on 1 other dashboard leads here and sets", "Clicks on %d other dashboards lead here and set"), nameOf(f.ID)))
+			tables = append(tables, fmt.Sprintf("%s %s. That does not work after this, until someone chooses another filter.", plural(count, "A click on 1 other dashboard leads here and sets", "Clicks on %d other dashboards lead here and set"), nameOf(f.ID)))
 		}
 		switch {
 		case stays && isKnown && again.hides(f.ID):
@@ -471,13 +471,13 @@ func endings(now body, before, after uses, words versions.Wording, again *restor
 		case !isKnown:
 			secretFilters++
 		case again.hides(f.ID):
-			end("The filter %s goes, because no card is left on which it acts: those of the version do not come back, and those of now go.", f.title())
+			end("The filter %s is removed, because no card is left on which it acts: the cards of the earlier version do not come back, and the present ones are removed.", f.title())
 		default:
-			end("The filter %s goes, because %s does not have it.", f.title(), words.Version)
+			end("The filter %s is removed, because %s does not have it.", f.title(), words.Version)
 		}
 	}
 	if secretFilters > 0 {
-		end("%s, because no card is left on which %s.", plural(secretFilters, "A filter that you cannot see goes", "%d filters that you cannot see go"), plural(secretFilters, "it acts", "they act"))
+		end("%s, because no card is left on which %s.", plural(secretFilters, "A filter that you cannot see is removed", "%d filters that you cannot see are removed"), plural(secretFilters, "it acts", "they act"))
 	}
 	effects.Ends = append(effects.Ends, tables...)
 	for _, use := range before.reports {
@@ -511,13 +511,13 @@ func endings(now body, before, after uses, words versions.Wording, again *restor
 			open = append(open, nameOf(f.ID))
 		}
 	}
-	const chosen = " That stays so until somebody chooses the filters there again, also if the filter comes back."
+	const chosen = " That stays so until someone chooses the filters there again, even if the filter comes back."
 	shows := slices.ContainsFunc(slices.Collect(maps.Values(before.audience)), func(a *audience) bool { return a.embedShows })
 	switch {
 	case losesSigned && shows:
-		end("Another site shows this dashboard. Its visitors see nothing after this, because a signed filter goes." + chosen)
+		end("Another site shows this dashboard. Its visitors see nothing after this, because a signed filter is removed." + chosen)
 	case losesSigned:
-		end("%s It can show nothing after this either, because a signed filter goes."+chosen, setUp("this dashboard"))
+		end("%s It can show nothing after this either, because a signed filter is removed."+chosen, setUp("this dashboard"))
 	case len(doubtful) > 0:
 		effects.Ends = append(effects.Ends, doubt("this dashboard", shows, doubtful))
 	case len(open) > 0:
@@ -744,7 +744,7 @@ func findShowing(ctx context.Context, tx pgx.Tx, questionIDs []string) (readers,
 
 // errMeanwhile is for a dashboard that began to show a question, and is seen from outside, after somebody looked.
 var errMeanwhile = &server.APIError{Status: http.StatusConflict, Code: "version_conflict",
-	Message: "Somebody has just used one of these questions on a dashboard that others see. Try again."}
+	Message: "Someone has just used one of these questions on a dashboard that others see. Try again."}
 
 // checkShowing looks whether a dashboard with a public link or an embed shows one of the questions, or takes a list of values
 // from it, and is not watched. Saving such a dashboard does not wait for whoever watches the question.

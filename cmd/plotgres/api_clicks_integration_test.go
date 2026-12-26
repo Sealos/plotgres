@@ -377,7 +377,7 @@ func TestRestoringSaysWhichClicksStop(t *testing.T) {
 	card := with(cardFor(a.question(connection, "SELECT 1 AS n")), "click", click)
 	editor.dashboardIn(library.Top, card, with(card, "y", 4))
 	owner.dashboardIn(library.Personal, card) // Nobody else learns of this one.
-	const want = "A click on 1 other dashboard leads here and sets the filter Order. That does not work after this, until somebody chooses another filter."
+	const want = "A click on 1 other dashboard leads here and sets the filter Order. That does not work after this, until someone chooses another filter."
 	if got := said(editor.restoreVersion("/api/dashboards/"+target, 1, 2).want(http.StatusOK).decode(), "ends"); !strings.Contains(got, want) {
 		t.Errorf("it ends %s", got)
 	}

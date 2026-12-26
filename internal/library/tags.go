@@ -148,7 +148,7 @@ func renameTag(ctx context.Context, tx pgx.Tx, from, to string, merge bool) erro
 	if taken, err := exists(to); err != nil {
 		return fmt.Errorf("find a tag: %w", err)
 	} else if taken && !merge {
-		return &server.APIError{Status: http.StatusConflict, Code: "tag_exists", Message: "There already is a tag with this name. Merge the two if they mean the same."}
+		return &server.APIError{Status: http.StatusConflict, Code: "tag_exists", Message: "There is already a tag with this name. Merge the two if they mean the same."}
 	}
 	for _, kind := range []Kind{Question, Dashboard} {
 		_, reference := kind.table()

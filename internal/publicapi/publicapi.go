@@ -83,7 +83,7 @@ var (
 
 const cutDetails = " An error before the first row has an HTTP status. If the query fails after that, the connection is cut, so that a part is never taken for all of it."
 
-const goesOutDetails = " What also leaves Plotgres by itself, through a public link, inside of another site, or through a report or an alert that is of somebody else or tells others, cannot be changed with a token, except for its tags: that is 409 with goes_out."
+const goesOutDetails = " What also leaves Plotgres by itself, through a public link, inside another site, or through a report or an alert that belongs to someone else or tells others, cannot be changed with a token, except for its tags: that is 409 with goes_out."
 
 func (s *Service) endpoints() []endpoint {
 	route := func(method, path string, least server.Access, scopes []server.Scope, handler http.HandlerFunc) server.Route {
@@ -114,7 +114,7 @@ func (s *Service) endpoints() []endpoint {
 		{Route: route(http.MethodGet, "/questions/{id}/schedule", server.SignedIn, reading, on(s, http.StatusOK, read(s.QuestionSchedule))),
 			summary: "Read when a question runs by itself", answer: scheduleState{}},
 		{Route: route(http.MethodPut, "/questions/{id}/schedule", server.Editor, scheduling, on(s, http.StatusOK, s.ScheduleQuestion)),
-			summary: "Run a question by itself, and store its result", details: "Needs a personal token, and the access sql, or explore for the kind builder. It goes on when the token has ended. A schedule of somebody else is not changed.", body: schedule{}, answer: scheduleState{}},
+			summary: "Run a question by itself, and store its result", details: "Needs a personal token, and the access sql, or explore for the kind builder. It goes on when the token has ended. A schedule that belongs to someone else is not changed.", body: schedule{}, answer: scheduleState{}},
 		{Route: route(http.MethodGet, "/questions/{id}/alerts", server.Editor, scheduling, on(s, http.StatusOK, read(s.listAlerts))),
 			summary: "List your alerts on a question", answer: alertList{}},
 		{Route: route(http.MethodPost, "/questions/{id}/alerts", server.Editor, scheduling, on(s, http.StatusCreated, s.CreateAlert)),

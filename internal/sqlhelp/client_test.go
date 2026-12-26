@@ -82,7 +82,7 @@ func TestFailuresOfAModel(t *testing.T) {
 		"model":            {chat, 404, `{"error": {"message": "zebra", "type": "not_found_error"}}`, "does not know the model or the address (HTTP status 404, not_found_error)."},
 		"another type":     {chat, 400, `{"error": {"type": "Zebra said"}}`, "did not accept the request (HTTP status 400)."},
 		"no JSON":          {chat, 502, "<html>zebra", "has a problem (HTTP status 502)."},
-		"busy":             {anthropic, 429, "", "takes no more requests for a moment"},
+		"busy":             {anthropic, 429, "", "not accepting requests for a moment"},
 		"redirect":         {chat, 302, "", "redirect, which Plotgres does not follow"},
 		"cut off":          {anthropic, 200, `{"type": "message", "content": [{"type": "text", "text": "zebra"}], "stop_reason": "max_tokens"}`, "cut off"},
 		"declined":         {anthropic, 200, `{"type": "message", "content": [], "stop_reason": "refusal"}`, "declined"},

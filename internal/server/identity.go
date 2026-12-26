@@ -137,7 +137,7 @@ var ErrNotSignedIn = errors.New("not signed in")
 var ErrRoleTooLow = &APIError{http.StatusForbidden, "forbidden", "Your role does not allow this."}
 
 // ErrOnlyLooking is for everything that is not possible while somebody looks as another person.
-var ErrOnlyLooking = &APIError{http.StatusForbidden, "only_looking", "You see Plotgres as somebody else, so you can only look. End that first."}
+var ErrOnlyLooking = &APIError{http.StatusForbidden, "only_looking", "You see Plotgres as someone else, so you can only look. Go back to your own account first."}
 
 // ErrSignInRequired answers a request without a valid session.
 var ErrSignInRequired = &APIError{http.StatusUnauthorized, "sign_in_required", "Sign in to continue."}

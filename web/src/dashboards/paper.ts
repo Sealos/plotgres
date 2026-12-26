@@ -26,10 +26,10 @@ function contentOf(card: Card, last: CardRun | undefined): PaperCard["content"] 
   }
   const { execution } = run;
   if (execution.state === "cancelled") {
-    return note("This card has no answer, because its query was cancelled.");
+    return note("This card has no result, because its query was cancelled.");
   }
   if (execution.state === "failed") {
-    return note(`This card has no answer. ${execution.error.message}`);
+    return note(`This card has no result. ${execution.error.message}`);
   }
   return { kind: "rows", result: execution.result, spec: toChartSpec(question.visualization), columns: question.visualization.columns };
 }
