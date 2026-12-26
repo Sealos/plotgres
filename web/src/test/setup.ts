@@ -1,6 +1,8 @@
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
 
+import { forgetAhead } from "../api/ahead";
+
 // Tests wait for a state, however long that takes on a busy machine: parts that load on first
 // use can need many seconds. This only ends the wait for something that never comes.
 configure({ asyncUtilTimeout: 20_000 });
@@ -97,3 +99,5 @@ Element.prototype.scrollIntoView = () => {
 };
 
 afterEach(cleanup);
+// A page that a test did not wait for can leave an answer to its request.
+afterEach(forgetAhead);

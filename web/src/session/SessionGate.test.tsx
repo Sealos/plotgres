@@ -519,3 +519,48 @@ describe("unsaved SQL that has no page any more", () => {
     expect(await screen.findByText(/If it is in the archive, restore it to go on with it/)).toBeDefined();
   });
 });
+
+describe("the first page", () => {
+  const account = "GET /api/account";
+  const ada = () => Response.json({ id: "u1", name: "Ada", email: "ada@example.com", role: "editor" });
+  const open = (path: string, routes: Record<string, Handler>) => {
+    const server = serve({ "GET /api/setup": () => Response.json({ needed: false }), ...routes });
+    return { ...server, router: createMemoryRouter(pages, { initialEntries: [path] }) };
+  };
+
+  // The first address leads to another page, for which the router begins again.
+  it.each([["/", "Dashboards"], ["/account", "Your account"]])("asks at %s who is signed in while its code still loads, and only once", async (path, title) => {
+    const { sent, router } = open(path, { [account]: ada });
+    // Nothing is on the screen yet, and SessionGate comes only with it.
+    expect(sent(account)).toHaveLength(1);
+    render(<RouterProvider router={router} />);
+    expect(await screen.findByRole("heading", { name: title })).toBeDefined();
+    expect(sent(account)).toHaveLength(1);
+  });
+
+  it("does not use an answer about a session that ended in another tab since", async () => {
+    const { sent, routes, router } = open("/dashboards", { [account]: ada });
+    expect(sent(account)).toHaveLength(1);
+    routes[account] = signInRequired;
+    localStorage.setItem("plotgres.sign-out", `${String(Date.now())}.5`);
+    render(<RouterProvider router={router} />);
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeDefined();
+    expect(sent(account)).toHaveLength(2);
+  });
+
+  it("can ask again if the server did not answer", async () => {
+    const { routes, router } = open("/dashboards", { [account]: () => Promise.reject(new TypeError("Failed to fetch")) });
+    render(<RouterProvider router={router} />);
+    const again = await screen.findByRole("button", { name: "Try again" });
+    routes[account] = signInRequired;
+    fireEvent.click(again);
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeDefined();
+  });
+
+  it("asks for nobody where no session is needed", async () => {
+    const { sent, router } = open("/forgot-password", { [account]: ada });
+    render(<RouterProvider router={router} />);
+    await screen.findByRole("heading");
+    expect(sent(account)).toHaveLength(0);
+  });
+});
