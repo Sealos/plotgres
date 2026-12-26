@@ -32,3 +32,11 @@ test.each([
   expect(parts).toEqual([...whole]);
   expect(loaded).toBeCloseTo(packed.length);
 });
+
+test.each([
+  ["compressed file that is too short", packed.slice(0, -400)],
+  ["unpacked file that is too short", whole.slice(0, -1)],
+  ["page in the place of the file", new TextEncoder().encode("<!doctype html>".repeat(100))],
+])("a %s fails", async (_, bytes) => {
+  await expect(new Response(await unpack(inPieces(bytes), sizes, () => undefined)).arrayBuffer()).rejects.toThrow();
+});

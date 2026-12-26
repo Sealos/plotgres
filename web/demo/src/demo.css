@@ -100,6 +100,11 @@
   }
 }
 
+/* It gets the focus from a button that goes away. */
+#demo-title:focus {
+  outline: none;
+}
+
 #demo-text {
   font-variant-numeric: tabular-nums;
 }
@@ -123,6 +128,13 @@
     height: auto;
     border-radius: var(--radius-panel);
     opacity: 0.55;
+  }
+}
+
+/* Then nothing is coming. */
+@media (scripting: none) {
+  #demo-preview:not([hidden]) {
+    display: none;
   }
 }
 

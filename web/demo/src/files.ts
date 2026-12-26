@@ -12,38 +12,45 @@ const addresses: Record<FileName, string> = { initdb, postgres, postgresFiles, s
 const wasm = { headers: { "Content-Type": "application/wasm" } };
 
 const total = Object.values(__SIZES__).reduce((sum, { packed }) => sum + packed, 0);
-/** What a first visit loads, in megabytes: these files, and about one for the web app. */
-export const megabytesToLoad = Math.round(total / 1e6) + 1;
-
 const cacheName = "plotgres-demo-files";
-/** Undefined if the browser blocks it, as some do in private windows. */
-const openCache = async () => ("caches" in globalThis ? caches.open(cacheName).catch(() => undefined) : undefined);
-
-/**
- * Whether an earlier visit left all files here. GitHub Pages lets browsers keep them for ten minutes only, and with each
- * publication all of them count as new. Their names depend on their content, so a copy with the same name is never old.
- */
-export async function areFilesKept(): Promise<boolean> {
-  const cache = await openCache();
-  if (cache === undefined) {
-    return false;
+/** Undefined if the browser blocks it, as some do in private windows. Some do not even let it ask. */
+async function openCache(): Promise<Cache | undefined> {
+  try {
+    return await caches.open(cacheName);
+  } catch {
+    return undefined;
   }
-  const found = await Promise.all(Object.values(addresses).map((address) => cache.match(address)));
-  return !found.includes(undefined);
 }
 
-/** Without a cache, or if it is full, the file is loaded again at the next visit. */
-async function find(address: string, cache: Cache | undefined): Promise<Response> {
+/** Whoever starts again because the demo does not work gets new files too. */
+export async function deleteFiles() {
+  try {
+    await caches.delete(cacheName);
+  } catch {
+    // Then none are kept.
+  }
+}
+
+/**
+ * How many bytes of the files no earlier visit left here. GitHub Pages lets browsers keep them for ten minutes only, and
+ * with each publication all of them count as new. Their names depend on their content, so a copy is never old.
+ */
+export async function missingBytes(): Promise<number> {
+  const cache = await openCache();
+  const sizes = await Promise.all((Object.keys(addresses) as FileName[]).map(async (name) =>
+    (await cache?.match(addresses[name]).catch(() => undefined)) === undefined ? __SIZES__[name].packed : 0));
+  return sizes.reduce((sum, size) => sum + size, 0);
+}
+
+/** `stored` ends when the copy is there, or could not be made. Then the file is loaded again at the next visit. */
+async function find(address: string, cache: Cache | undefined): Promise<{ response: Response; stored?: Promise<void> | undefined }> {
   const kept = await cache?.match(address).catch(() => undefined);
   if (kept !== undefined) {
-    return kept;
+    return { response: kept };
   }
   const response = await fetch(address);
-  if (response.ok) {
-    // It is only kept once all of it has arrived.
-    cache?.put(address, response.clone()).catch(() => undefined);
-  }
-  return response;
+  // It is only kept once all of it has arrived.
+  return { response, stored: response.ok ? cache?.put(address, response.clone()).catch(() => undefined) : undefined };
 }
 
 /** Deletes the files of older demos. */
@@ -57,8 +64,7 @@ export function loadFiles(onProgress: (loaded: number, total: number) => void) {
   let loaded = 0;
   const opened = openCache();
   opened.then((cache) => cache && tidy(cache)).catch(() => undefined);
-  const load = async (name: FileName): Promise<ReadableStream<Uint8Array<ArrayBuffer>>> => {
-    const response = await find(addresses[name], await opened);
+  const unpacked = async (name: FileName, response: Response): Promise<ReadableStream<Uint8Array<ArrayBuffer>>> => {
     if (!response.ok || response.body === null) {
       throw new Error(`${name} could not be loaded: ${String(response.status)}`);
     }
@@ -67,12 +73,15 @@ export function loadFiles(onProgress: (loaded: number, total: number) => void) {
       onProgress(loaded, total);
     });
   };
-  /** If a file cannot be used, its copy may be the reason, so the next attempt gets a new one. */
+  /** No copy stays of a file that cannot be used, or that has another size, so the next attempt gets a new one. */
   const read = async <T>(name: FileName, how: (response: Response) => Promise<T>): Promise<T> => {
+    const cache = await opened;
+    const { response, stored } = await find(addresses[name], cache);
     try {
-      return await how(new Response(await load(name), wasm));
+      return await how(new Response(await unpacked(name, response), wasm));
     } catch (error) {
-      await (await opened)?.delete(addresses[name]).catch(() => undefined);
+      await stored;
+      await cache?.delete(addresses[name]).catch(() => undefined);
       throw error;
     }
   };

@@ -1,6 +1,6 @@
 // Takes the pictures that the demo shows while it loads, from the demo itself: the dashboard that opens first, light and
-// dark. `make demo` runs it last, so they are never older than what they announce. It needs Google Chrome, or another
-// Chromium in CHROME.
+// dark. `make demo` runs it last, so they always fit the demo beside them, but their data ends on the day of the build. It
+// needs Google Chrome, or another Chromium in CHROME.
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -13,6 +13,7 @@ const root = join(import.meta.dirname, "../../web/demo/dist");
 const base = "/plotgres/demo/";
 /** What index.html says too. */
 const [width, height, scale] = [1200, 780, 2];
+const figure = "Revenue last month";
 const charts = ["Revenue by month", "Revenue by country"];
 const types: Record<string, string> = { ".css": "text/css", ".html": "text/html", ".js": "text/javascript", ".svg": "image/svg+xml" };
 
@@ -34,9 +35,9 @@ try {
     await page.open(`http://127.0.0.1:${(server.address() as AddressInfo).port}${base}`);
     const drawn = charts.map((name) => `section[aria-label="${name}"] :is([role=img], [aria-label^="Bar chart"])`);
     const deadline = Date.now() + 90_000;
-    while (!(await page.evaluate<boolean>(`${JSON.stringify(drawn)}.every((chart) => document.querySelector(chart) !== null)`))) {
+    while (!(await page.evaluate<boolean>(`${JSON.stringify(drawn)}.every((chart) => document.querySelector(chart) !== null) && /€\\d/.test(document.querySelector(${JSON.stringify(`section[aria-label="${figure}"]`)})?.innerText)`))) {
       if (Date.now() > deadline) {
-        throw new Error(`The first dashboard of the demo does not have its charts. The page says:\n${await page.evaluate<string>("document.body.innerText")}`);
+        throw new Error(`The first dashboard of the demo does not have its figure and charts. The page says:\n${await page.evaluate<string>("document.body.innerText")}`);
       }
       await setTimeout(200);
     }

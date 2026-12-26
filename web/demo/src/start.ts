@@ -3,7 +3,7 @@ import "../../src/styles/tokens.css";
 import "../../src/styles/base.css";
 import "./demo.css";
 import { redirectFetch } from "./fetch";
-import { areFilesKept, megabytesToLoad } from "./files";
+import { deleteFiles, missingBytes } from "./files";
 import { type FromServer, reasonOf, type ToServer } from "./messages";
 import ServerWorker from "./server.worker?worker";
 import { deleteAllStores } from "./stores";
@@ -21,6 +21,7 @@ function element<T extends HTMLElement>(id: string, type: new () => T): T {
 
 const text = element("demo-text", HTMLParagraphElement);
 const detail = element("demo-detail", HTMLParagraphElement);
+const title = element("demo-title", HTMLHeadingElement);
 const progress = element("demo-progress", HTMLProgressElement);
 const actions = element("demo-actions", HTMLParagraphElement);
 const retry = element("demo-retry", HTMLButtonElement);
@@ -228,9 +229,14 @@ async function askFirst() {
   const { connection } = navigator as Navigator & { connection?: Connection };
   const saves = connection?.saveData === true;
   const isSlow = (connection?.effectiveType ?? "4g") !== "4g" && (connection?.downlink ?? 0) < 2;
-  if (!(saves || isSlow) || (await areFilesKept().catch(() => false))) {
+  if (!(saves || isSlow)) {
     return;
   }
+  const missing = await missingBytes();
+  if (missing === 0) {
+    return;
+  }
+  const megabytes = Math.round(missing / 1e6) + 1; // One is for the web app.
   const [before, about] = [text.textContent, detail.textContent];
   const show = (asks: boolean) => {
     progress.hidden = asks;
@@ -238,13 +244,18 @@ async function askFirst() {
     website.hidden = asks;
     pictures.hidden = !asks;
   };
-  text.textContent = `The demo loads about ${String(megabytesToLoad)} MB`;
-  detail.textContent = saves ? "Your browser is set to save data." : "Your connection seems to be slow, so this can take minutes.";
+  text.textContent = "Load the demo now?";
+  // One text, so that screen readers say all of it, also with the button.
+  detail.textContent = `It loads about ${String(megabytes)} MB. ${saves ? "Your browser is set to save data." : "Your connection seems to be slow, so this can take minutes."}`;
+  retry.setAttribute("aria-describedby", detail.id);
   retry.textContent = "Load the demo";
   reset.hidden = true;
   show(true);
+  retry.focus();
   await new Promise<void>((resolve) => { retry.onclick = () => { resolve(); }; });
+  title.focus(); // Before the button goes away.
   show(false);
+  retry.removeAttribute("aria-describedby");
   text.textContent = before;
   detail.textContent = about;
 }
@@ -286,7 +297,8 @@ function inOtherTab(message: string) {
 }
 
 restoreAddress();
-reset.onclick = startAgain;
+// Offered only when the demo does not work, and a file can be the reason. From the note, the files stay.
+reset.onclick = () => { void deleteFiles().then(startAgain); };
 element("demo-again", HTMLButtonElement).onclick = () => { dialog.showModal(); };
 dialog.onclose = () => {
   if (dialog.returnValue === "yes") {
