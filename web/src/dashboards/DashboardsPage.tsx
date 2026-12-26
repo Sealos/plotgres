@@ -112,12 +112,12 @@ export function DashboardsPage() {
                 title="Start with a database"
                 action={<LinkButton to="/connections/new" variant="primary">Connect a database</LinkButton>}
               >
-                Connect a PostgreSQL database, ask a question about it, and put the answer on a dashboard.
+                Connect a PostgreSQL database, ask a question about it, and put the result on a dashboard.
               </EmptyState>
             ) : (
               <EmptyState title="No dashboards yet" action={canEdit && create("Create a dashboard")}>
                 {canEdit
-                  ? "A dashboard shows the answers of several questions together, with the data of this moment."
+                  ? "A dashboard shows the results of several questions together, with the data of this moment."
                   : "Nobody has made a dashboard yet. Until then, look at the questions."}
               </EmptyState>
             );

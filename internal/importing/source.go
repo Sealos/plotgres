@@ -145,7 +145,7 @@ func (s *source) ask(ctx context.Context, method, path string, body []byte, targ
 	defer func() { _ = response.Body.Close() }()
 	switch code := response.StatusCode; {
 	case code >= 300 && code < 400:
-		return sourceError("source_redirects", "%s answers at another address than this one. Enter the one that the browser shows once the page is open, also with https:// if it has that.", s.product.name())
+		return sourceError("source_redirects", "%s answers at another address than this one. Enter the one that the browser shows once the page is open, including https:// if it has that.", s.product.name())
 	case code == http.StatusUnauthorized, code == http.StatusForbidden:
 		return sourceError("source_refused", "%s does not accept this key, or the key is not that of an administrator.", s.product.name())
 	case code == http.StatusNotFound:
@@ -190,7 +190,7 @@ func (s *source) explain(ctx context.Context, err error) error {
 	case errors.Is(err, context.DeadlineExceeded), isTimeout(err):
 		return s.tooSlow()
 	}
-	return sourceError("source_unreachable", "Plotgres cannot read from this address. Look whether it begins with http:// or with https://.")
+	return sourceError("source_unreachable", "Plotgres cannot read from this address. Check whether it begins with http:// or with https://.")
 }
 
 func isTimeout(err error) bool {

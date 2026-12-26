@@ -422,7 +422,7 @@ test.describe("on a phone", () => {
     await add(page, "Add a filter", "status");
     await page.getByRole("checkbox", { name: "paid" }).check();
     await screenshot(page, "builder-phone");
-    await page.getByRole("button", { name: "Answer" }).click();
+    await page.getByRole("button", { name: "Result" }).click();
     await expect(page.getByRole("status").filter({ hasText: /^1 row$/ })).toBeVisible();
   });
 
@@ -438,12 +438,12 @@ test.describe("on a phone", () => {
     await expect(page.getByRole("status").filter({ hasText: /^24 rows$/ })).toBeVisible();
     await page.getByRole("button", { name: "Change", exact: true }).click();
     await page.getByRole("button", { name: /^ordered_at by month/ }).click();
-    await expect(page.getByRole("checkbox", { name: "Show every month, also without rows" })).toBeChecked();
+    await expect(page.getByRole("checkbox", { name: "Show every month, even without rows" })).toBeChecked();
     await screenshot(page, "builder-phone-periods");
     await page.getByRole("button", { name: /^Number of rows, change/ }).click();
     await page.getByLabel("Show it as").selectOption("Rank, from the largest");
     await expect(page.getByText("1 is the largest. Equal values share a rank.")).toBeVisible();
-    await page.getByRole("button", { name: "Answer" }).click();
+    await page.getByRole("button", { name: "Result" }).click();
     await expect(page.getByRole("columnheader", { name: /^Number of rows, rank/ })).toBeVisible();
   });
 });

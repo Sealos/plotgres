@@ -760,9 +760,9 @@ func TestARestoreSaysWhichLinksEnd(t *testing.T) {
 		t.Errorf("a preview changed %s to %s", before, state())
 	}
 	link.open().want(http.StatusOK)
-	const want = "The public link to the card Zebra ends, because the version does not have that card. Its address does not work again, also if the card comes back.\n" +
-		"2 public links to cards whose questions you cannot see end, because the version does not have those cards. Their addresses do not work again, also if the cards come back.\n" +
-		"These cards go: Zebra, one whose question you cannot see.\nThe tab Later goes."
+	const want = "The public link to the card Zebra ends, because the version does not have that card. Its address does not work again, even if the card comes back.\n" +
+		"2 public links to cards whose questions you cannot see end, because the version does not have those cards. Their addresses do not work again, even if the cards come back.\n" +
+		"These cards are removed: Zebra, one whose question you cannot see.\nThe tab Later is removed."
 	if got := said(preview.decode(), "ends"); got != want || strings.Contains(preview.body, "Okapi") {
 		t.Errorf("the editor reads\n%s", preview.body)
 	}
@@ -807,13 +807,13 @@ func TestARestoreSaysWhichFiltersGo(t *testing.T) {
 			who = editor
 		}
 		restored := who.restoreVersion(path, 1, 3).want(http.StatusOK).decode()
-		want := "This card goes: New.\n" +
-			"The filter Customer goes, because no card is left on which it acts: those of the version do not come back, and those of now go.\n" +
-			"The filter City goes, because no card is left on which it acts: those of the version do not come back, and those of now go.\n" +
-			"The table of 1 question links here and sets the filter Customer. That does not work after this, until somebody chooses another filter.\n" +
+		want := "This card is removed: New.\n" +
+			"The filter Customer is removed, because no card is left on which it acts: the cards of the earlier version do not come back, and the present ones are removed.\n" +
+			"The filter City is removed, because no card is left on which it acts: the cards of the earlier version do not come back, and the present ones are removed.\n" +
+			"The table of 1 question links here and sets the filter Customer. That does not work after this, until someone chooses another filter.\n" +
 			// Nobody learns of the report of somebody else.
 			map[bool]string{true: "The report Weekly stops, because the filter Customer acts on no card that its owner can see after this.\n"}[who == p.admin] +
-			"Another site shows this dashboard. Its visitors see nothing after this, because a signed filter goes. That stays so until somebody chooses the filters there again, also if the filter comes back."
+			"Another site shows this dashboard. Its visitors see nothing after this, because a signed filter is removed. That stays so until someone chooses the filters there again, even if the filter comes back."
 		if got := said(restored, "ends"); got != want {
 			t.Errorf("%s: it says\n%s", lost, got)
 		}
@@ -861,7 +861,7 @@ func TestARestoreLooksAtReportsAndEmbedsAsTheyWork(t *testing.T) {
 	p.admin.send("POST", "/api/library/archive", these(ref("question", p.question))).want(http.StatusNoContent)
 	p.admin.send("POST", "/api/library/move", moveTo(library.Personal, ref("dashboard", board))).want(http.StatusNoContent)
 	got := said(p.admin.restoreVersion(path, 1, 2).want(http.StatusOK).decode(), "ends")
-	if !strings.Contains(got, "This card goes: one whose question is in the archive.") || !strings.Contains(got, "It can show nothing after this either, because a signed filter goes.") {
+	if !strings.Contains(got, "This card is removed: one whose question is in the archive.") || !strings.Contains(got, "It can show nothing after this either, because a signed filter is removed.") {
 		t.Errorf("it says\n%s", got)
 	}
 }
@@ -964,7 +964,7 @@ func TestARestoreKeepsPrivateItemsSecret(t *testing.T) {
 	owner.send("POST", "/api/questions", private(questionOn(p.orders, "SELECT 1 AS id", "visualization", object{"type": "table", "columns": []object{
 		{"column": "id", "link": object{"kind": "dashboard", "dashboard_id": made["id"], "filters": []object{{"filter_id": known(made)[0], "column": "id"}}}}}}))).want(http.StatusCreated)
 	owner.report(made["id"], weekly("name", "Okapi", "filters", object{"customer": []string{"ada"}}))
-	if got := preview(colleague, board, 2); strings.Contains(got, "report") || strings.Contains(got, "table") || !strings.Contains(got, "The filter customer goes") {
+	if got := preview(colleague, board, 2); strings.Contains(got, "report") || strings.Contains(got, "table") || !strings.Contains(got, "The filter customer is removed") {
 		t.Errorf("a colleague reads %s", got)
 	}
 	if got := preview(owner, board, 2); !strings.Contains(got, "The report Okapi stops") || !strings.Contains(got, "The table of 1 question links") {
@@ -1038,7 +1038,7 @@ func TestARestoreSaysThatAHiddenFilterGoes(t *testing.T) {
 	question := a.question(secret, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text")})
 	a.admin.send("PUT", path, object{"name": "Board", "version": 1, "filters": []object{filter("city", "text", "label", "Quagga")}, "cards": []object{with(cardFor(question), "mappings", feeds("city", "city"))}}).want(http.StatusOK)
 	restored := editor.restoreVersion(path, 1, 2).want(http.StatusOK).decode()
-	if got := said(restored, "ends"); got != "This card goes: one whose question you cannot see.\nA filter that you cannot see goes, because no card is left on which it acts." || strings.Contains(encoded(t, restored), "Quagga") {
+	if got := said(restored, "ends"); got != "This card is removed: one whose question you cannot see.\nA filter that you cannot see is removed, because no card is left on which it acts." || strings.Contains(encoded(t, restored), "Quagga") {
 		t.Errorf("it says\n%s", got)
 	}
 }

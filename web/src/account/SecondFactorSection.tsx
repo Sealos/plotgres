@@ -30,7 +30,7 @@ export function SecondFactorSection({ factor, onChanged }: { factor: NonNullable
     <PageSection ref={region} id="second-factor" title="Second factor" description="A code from an app on your phone, asked for after your password. Whoever learns your password still cannot sign in.">
       {since === null ? (
         <>
-          <p>You have none.{required ? " This server asks for one the next time you sign in with your password." : ""}</p>
+          <p>Not set up.{required ? " This server asks for one the next time you sign in with your password." : ""}</p>
           <div><Button icon="key" onClick={() => { setAsking("setup"); }}>Set up an app</Button></div>
         </>
       ) : (

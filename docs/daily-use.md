@@ -131,7 +131,7 @@ If an administrator [set up a language model](configuration.md#help-with-sql) an
 - **Explain this SQL** says in words what the query returns.
 - **Help with this error**, below an error of PostgreSQL, proposes SQL without it.
 
-**The answers can be wrong**, also if they look right. A model can take the wrong table, count something twice or forget a condition. Read the SQL, and compare its result with something that you know. Nothing runs by itself, and SQL that you take has the same rights and limits as if you had written it.
+**The answers can be wrong**, even if they look right. A model can take the wrong table, count something twice or forget a condition. Read the SQL, and compare its result with something that you know. Nothing runs by itself, and SQL that you take has the same rights and limits as if you had written it.
 
 **You can read exactly what is sent.** The first time on a connection you have to, and later **Show what is sent** has it. After an answer, **Show what was sent** does. It goes to the model that the dialog names:
 
@@ -161,7 +161,7 @@ Choose a table in the schema, beside the SQL editor or on the page of its connec
 
 ## Questions without SQL
 
-**Create**, then **Question**, asks for a table and shows its first 1,000 rows. The panel on the left changes the question, from top to bottom, and the answer follows:
+**Create**, then **Question**, asks for a table and shows its first 1,000 rows. The panel on the left changes the question, from top to bottom, and the result follows:
 
 - **Table** adds others. Those that a foreign key connects come first. Tables of [another database](combine-databases.md) have no such keys, so Plotgres suggests them by the names of their columns, and you confirm. If it says that rows are repeated, counts and sums of the first table can be too high: the place where this happens has a warning.
 - **Filter** keeps the rows that fit. A date starts with **is within**, which takes a [period](#periods) such as the last 7 days. For **is**, **is not**, **is any of** and **is none of**, the values that the column has can be chosen, or [those that the schema allows](#values-while-you-write), also if no row has them. Without a value, a filter is left out, and the panel and the result say **Not applied**. If you clear a value to type another one, the rows from before stay until then. Give it a value or remove it before you save, export or continue in SQL. **Between** needs both values.
@@ -169,14 +169,14 @@ Choose a table in the schema, beside the SQL editor or on the page of its connec
 - **New formula**, at the end of the lists for columns and calculations, [calculates between columns](#calculate-between-columns).
 - **Summarize** counts and calculates, and **For each** says for what: each country, or each month. The first calculation replaces the list of rows.
 - **Show it as**, in a calculation, compares its results: a running total, the change since the period before, a percentage, or a rank. A sentence below says how it treats groups and gaps.
-- **Show every month, also without rows**, in a group by time, adds the months that have none, with 0 for counts and sums. A change turns this on, because it compares only with the month right before, and is empty if that one is missing. It works for hours, days, weeks, quarters and years too. A gap of more than 1,000 of them stays open, so that one wrong date does no harm, and nothing is added if there would be more than a million rows. The result then says **Some periods without rows are missing**.
+- **Show every month, even without rows**, in a group by time, adds the months that have none, with 0 for counts and sums. A change turns this on, because it compares only with the month right before, and is empty if that one is missing. It works for hours, days, weeks, quarters and years too. A gap of more than 1,000 of them stays open, so that one wrong date does no harm, and nothing is added if there would be more than a million rows. The result then says **Some periods without rows are missing**.
 - **A list** in **For each**, such as tags, makes a group for each of its values. An order with three tags is in three groups, so the groups together can be more than the total.
 - **A value inside JSON** can be used like a column. Plotgres suggests names from some of the rows. Choose how to read it: as a text, number, date, or true or false. The list says how it will read each one, and how many of the values that it saw do not fit. A value that is something else is left empty, unless you want an error.
 - **Ask for this value each time**, in a filter, makes a field of it. With **is any of** and **is none of**, the field takes [several values](#several-values), and with **is within** a period. It can have a [list to choose from](#lists-to-choose-from). If the field is empty and has no default, the filter is left out.
 
 **Run**, **Export as CSV** and **Save** first take over what you are typing, also in an open list, and wait until lists that [follow another value](#lists-to-choose-from) were checked.
 
-If an answer takes more than four seconds, later changes wait until you press **Run**. Ctrl+Enter runs and Ctrl+S saves, as in the SQL editor.
+If a result takes more than four seconds, later changes wait until you press **Run**. Ctrl+Enter runs and Ctrl+S saves, as in the SQL editor.
 
 The tab **SQL** shows what Plotgres asks the database. With the level SQL, **Continue in SQL** opens it as a new question, and the first one stays as it is.
 
@@ -249,7 +249,7 @@ PostgreSQL reads and sorts all rows that the filters leave. On a very large tabl
 
 ### Start from another question
 
-Where you choose a table, **Questions** at the end of the list has those that were built on the same connection. The new question uses the answer of the other one like a table.
+Where you choose a table, **Questions** at the end of the list has those that were built on the same connection. The new question uses the result of the other one like a table.
 
 - **It follows the other one.** If that one changes, so does what is made from it. If a column that is used gets another name, the question says which one is missing.
 - **Fields of the other question** have their defaults. If one must have a value and has no default, it cannot be used.
@@ -429,7 +429,7 @@ Choose **Print or save as PDF** in the menu of a dashboard or of a question, or 
 - **The cards** are drawn again for paper, in light colours. They keep their places where they can be read. Otherwise they move below each other. A card goes to the next page rather than be cut, if it fits on one.
 - **Charts** show what they show on the screen: series that you switched off are missing, and a map has the part that you moved it to. Events have numbers, and their names are below the chart.
 - **Tables** have as many columns as fit, and up to 32 rows on a dashboard. Beside another card they have fewer. On the page of a question they have up to 500 rows, on several pages. A long value takes several lines, so there can be fewer rows. It ends only after 300 characters, with dots, as on the screen. Only the names below the axis of a chart are shortened if there is no room for them: the table has them whole. A line says what is missing. For all of it, [export the rows](#export-as-csv).
-- **It waits until every card has its answer.** If that takes too long, print without them. A card without an answer has a note in its place.
+- **It waits until every card has its result.** If that takes too long, print without them. A card without a result has a note in its place.
 
 The sheet is made for A4 or Letter, upright. On other paper everything gets larger or smaller. If it is very narrow, words and numbers in tables go on in the next line, but nothing is lost. The menu of the browser itself prints the same, but cannot wait: cards that are still loading have a note. While you edit a dashboard, or look at the SQL or the plan of a question, or [see Plotgres as somebody else](security.md#see-plotgres-as-somebody-else), the browser prints the page as it is.
 
@@ -593,7 +593,7 @@ SELECT country, count(*) AS orders FROM customers JOIN orders ON customer_id = c
 - **What is no country is named** below the map, with how many rows have it. It is never left out in silence. If there are more than ten such names, **Show the other names** lists the rest.
 - **Some short names mean two countries**, so they are named there too: *Congo* and *Korea*. Write `Congo-Kinshasa` or `South Korea`, or the code. *England* is a part of a country, and *America* has many.
 - **Five shades** go from the lowest to the highest numbers, with about as many countries in each. The legend has the numbers of each shade, and grey has none. Point at a country, or go through them with the arrow button, to read its number. On paper, the numbers are below the map, the largest 60 of them.
-- **Several rows for one country** are added up. Under **Rows for the same place** you can take the average, the smallest or the largest. `DE` and `Germany` are the same country.
+- **Several rows for one country** are added up. Under **Combine rows** you can take the average, the smallest or the largest. `DE` and `Germany` are the same country.
 - **Small countries**, such as Malta, have a point too.
 
 Only countries have shapes here, and no states, provinces or cities. For those, use a [map](#maps) with places from your database.
@@ -872,7 +872,7 @@ Administrators see all schedules under **Activity**, with their runs and failure
 
 ## Alerts
 
-An alert runs a question at certain times, and tells people when its answer needs attention. Everyone who may open a saved question can make one: press the bell on its page. On a phone, **Alerts** can be in the menu. All your alerts are under **Alerts** in the navigation, where **New alert** asks for the question first.
+An alert runs a question at certain times, and tells people when its result needs attention. Everyone who may open a saved question can make one: press the bell on its page. On a phone, **Alerts** can be in the menu. All your alerts are under **Alerts** in the navigation, where **New alert** asks for the question first.
 
 **Choose what to look for:**
 
@@ -902,11 +902,11 @@ A time series is the same as [in a report](#reports): periods of the builder, a 
 
 - An alert on a number **below** a limit can so be met at the beginning of each month, when little has happened yet. Filter the present month out in the question if you do not want that. The value then says “not over yet”, also for periods of SQL, which Plotgres knows as [charts](#charts) do.
 - Rows whose date is `NULL` do not count. If the result has only one row and that has no date, it is read all the same, as for a count that found nothing.
-- In some cases nobody can say which row is the latest. Then the check has no answer, and says why:
+- In some cases nobody can say which row is the latest. Then the check fails, and says why:
   - Several rows have the latest date, with different numbers. Let the question return one row for each date, or filter it.
   - A date is `infinity`, which often means “still valid”.
   - Every date is after now.
-  - Rows are missing, because the result reached the limit of the connection or of the question. It has an answer if the question sorts by that date before anything else, with the newest first. In SQL, name the column of the result, as in `ORDER BY day DESC`, without its table: Plotgres does not recognize `ORDER BY o.day DESC`.
+  - Rows are missing, because the result reached the limit of the connection or of the question. The check works if the question sorts by that date before anything else, with the newest first. In SQL, name the column of the result, as in `ORDER BY day DESC`, without its table: Plotgres does not recognize `ORDER BY o.day DESC`.
 
 Plotgres sees a limit only at the end of the SQL. One inside, as in `FROM (SELECT … ORDER BY day LIMIT 100)`, is a part of what you ask.
 

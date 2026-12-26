@@ -528,7 +528,7 @@ func TestMessagesWhilePasswordsAreOff(t *testing.T) {
 	}
 	for _, message := range sent {
 		text := strings.Join(message.Paragraphs, " ")
-		if message.Link.URL != origin || !strings.Contains(text, "Sign in with Google, with your account there that has the email "+message.to) {
+		if message.Link.URL != origin || !strings.Contains(text, "Sign in with Google, using your account there with the email "+message.to) {
 			t.Errorf("message = %+v, link = %+v", message, message.Link)
 		}
 	}

@@ -38,7 +38,7 @@ function Settings() {
   const email = useResource<EmailAnswer>(emailPath);
   return (
     <>
-      <PageHeader title="Settings" description="How people sign in, where messages go, and what programs and other sites may do. What has no button here is set where Plotgres runs: the name beside it is the one to change there, before Plotgres is started again." />
+      <PageHeader title="Settings" description="How people sign in, where messages go, and what programs and other sites may do. Settings without a button are environment variables: change them on the server, then restart Plotgres." />
       <SignInSettings />
       {!inDemo && <GroupSettings />}
       <ResourceView resource={email} loading="Loading the settings for email" failed="The settings for email could not be loaded">

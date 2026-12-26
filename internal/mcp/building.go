@@ -70,9 +70,9 @@ func buildingTools() []tool {
 			"What others depend on cannot be moved into the personal folder. " + asData,
 			scopes: writing, does: changes, editor: true, input: publicapi.InputSchema(publicapi.Moving{}), run: (*Service).moveItems},
 		{name: "schedule_question", title: "Run a question on a schedule", description: "Lets a question run by itself, with the default values of its parameters, and stores the result, so that it is there at once for everybody. " +
-			"It goes on until somebody ends it in Plotgres. " + asData,
+			"It goes on until someone ends it in Plotgres. " + asData,
 			scopes: []server.Scope{server.ScopeSchedule}, does: changes, editor: true, input: publicapi.InputSchema(questionSchedule{}), run: (*Service).scheduleQuestion},
-		{name: "create_alert", title: "Make an alert for the person", description: "Watches a question, and tells the person when something is true of its result, in Plotgres or with an email to them. It cannot tell anybody else: that can be set in Plotgres. " +
+		{name: "create_alert", title: "Make an alert for the person", description: "Watches a question, and tells the person when something is true of its result, in Plotgres or with an email to them. It cannot tell anyone else: that can be set in Plotgres. " +
 			"It goes on until the person ends it there. " + asData,
 			scopes: []server.Scope{server.ScopeSchedule}, does: adds, editor: true, input: publicapi.InputSchema(questionAlert{}), run: (*Service).createAlert},
 	}

@@ -227,7 +227,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
       {canCombine(spec) && !areCohorts && (
         <Select
           name="chart-combine"
-          label="Rows for the same place"
+          label="Combine rows"
           value={combineOf(spec)}
           options={combinations}
           onChange={(event) => { change({ combine: event.target.value as Combine }); }}
@@ -503,7 +503,7 @@ function Details({ result, spec, onChange }: SettingsProps) {
         <Checkbox
           name="chart-events"
           label="Events"
-          hint="Lines that say what happened."
+          hint="Mark releases and other events on the chart."
           checked={spec.events !== false}
           onChange={(event) => { onChange(withoutHidden(withOptional(spec, "events", event.target.checked ? undefined : false))); }}
         />

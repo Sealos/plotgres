@@ -232,7 +232,7 @@ func TestMaps(t *testing.T) {
 func TestTexts(t *testing.T) {
 	for text, note := range map[string]string{
 		"## Money\n* a\n* **b** and `c_d`\n\nsnake_case, 3 > 2 [there](https://example.org)": "",
-		"| a | b |\n|---|---|": "Some signs", "![logo](https://example.org/a.png)": "Some signs", "some _word_": "Some signs", "a<br>b": "Some signs",
+		"| a | b |\n|---|---|": "Some formatting", "![logo](https://example.org/a.png)": "Some formatting", "some _word_": "Some formatting", "a<br>b": "Some formatting",
 		"[Sales](/dashboard/3)": "without a host",
 	} {
 		d := &foundDashboard{}

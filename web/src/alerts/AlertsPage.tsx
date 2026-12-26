@@ -35,7 +35,7 @@ export function AlertsPage() {
           if (items.length === 0) {
             return (
               <EmptyState title="No alerts yet" action={create}>
-                An alert tells people when the answer of a question needs attention. Choose the question first. The bell on its page does the same.
+                An alert tells people when the result of a question needs attention. Choose the question first. The bell on its page does the same.
               </EmptyState>
             );
           }

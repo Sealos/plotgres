@@ -27,7 +27,7 @@ var (
 const MaxOutside = 200
 
 var errChanged = &server.APIError{Status: http.StatusConflict, Code: "events_changed",
-	Message: "One of these events was changed, moved or deleted meanwhile. Look at the list again."}
+	Message: "One of these events was changed, moved or deleted in the meantime. Look at the list again."}
 
 // drawnOutside is SQL for whether the chosen event e can still be shown on the dashboard d: it is private now, or in a
 // folder whose events are not drawn there, if not.

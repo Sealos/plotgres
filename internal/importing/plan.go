@@ -645,7 +645,7 @@ func (p *plan) decideDashboard(d *foundDashboard, l localItem, here map[string][
 			d.approximate(fmt.Sprintf("The card %q is left out, because its question is private and others see this dashboard.", q.Name), "Share the question and import again.")
 			return true
 		case q.Private && ownerOf(q, p.userID) != ownerOf(r, p.userID):
-			d.approximate(fmt.Sprintf("The card %q is left out, because its question is private to somebody else.", q.Name), "Share the question and import again.")
+			d.approximate(fmt.Sprintf("The card %q is left out, because its question is private to someone else.", q.Name), "Share the question and import again.")
 			return true
 		case q.Private && p.in.FolderID != library.Personal: // Otherwise everything is private.
 			private = "It has a question that stays private."

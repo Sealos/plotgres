@@ -110,7 +110,7 @@ func Answer(logger *slog.Logger, answer func(*http.Request) (any, error)) http.H
 }
 
 func writeInternalError(w http.ResponseWriter, r *http.Request) {
-	WriteError(w, r, http.StatusInternalServerError, "internal_error", "Something went wrong. The server log has the details.")
+	WriteError(w, r, http.StatusInternalServerError, "internal_error", "Something went wrong. An administrator can find the details in the server log.")
 }
 
 func methodNotAllowed(w http.ResponseWriter, r *http.Request, allowed ...string) {

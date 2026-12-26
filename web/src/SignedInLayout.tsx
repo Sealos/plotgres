@@ -126,7 +126,7 @@ function Shell({ connections, library }: { connections: Resource<{ connections: 
 
   const create: CreateAction[] = [];
   if (user.role !== "viewer") {
-    for (const [kind, label] of [["builder", "Question"], ["sql", "Question in SQL"]] as const) {
+    for (const [kind, label] of [["builder", "Question"], ["sql", "SQL query"]] as const) {
       if (connections.data?.connections.some(({ access }) => canEdit(kind, access)) === true) {
         create.push({ label, onSelect: () => { void navigate(newQuestionPath(kind)); } });
       }

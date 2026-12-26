@@ -381,7 +381,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
                 },
               }
             }
-            note={isWaiting ? "The last answer took a while, so changes wait until you press Run." : undefined}
+            note={isWaiting ? "The last result took a while, so changes wait until you press Run." : undefined}
             open={openPart}
             onOpen={setOpenPart}
             wanted={wanted}
@@ -401,10 +401,10 @@ export function BuilderQuestion(props: QuestionEditorProps) {
             <EmptyState title="Ask a question">Choose a table. Its rows appear here, and then you can filter and summarize them.</EmptyState>
           ) : (
             <EmptyState
-              title="No answer yet"
+              title="No result yet"
               action={problem === undefined || itemOf(problem.part) === undefined ? undefined : <Button onClick={() => { goTo(problem.part); }}>Go to it</Button>}
             >
-              {explained ?? "Press Run to see the answer."}
+              {explained ?? "Press Run to see the result."}
             </EmptyState>
           )
         }

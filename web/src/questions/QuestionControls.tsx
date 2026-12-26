@@ -121,7 +121,7 @@ interface QuestionDialogsProps<D extends Draft> {
   editing: QuestionDraft<D>;
   /** What the person looks at. */
   view: ResultView;
-  /** The chart for the last result, until somebody chooses one. */
+  /** The chart for the last result, until someone chooses one. */
   suggestion: NamedChartSpec | undefined;
   /** The last result, if there is one. */
   result: ResultSet | undefined;

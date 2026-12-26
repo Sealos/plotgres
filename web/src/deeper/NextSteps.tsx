@@ -61,7 +61,7 @@ function Steps({ chosen: { part, at, load, rowsOnly = false }, onClose }: { chos
         throw new Unclear("This question shows who comes back. There are no next steps for that yet.");
       }
       if (asked === undefined || resultNames(asked.definition).length !== part.result.columns.length) {
-        throw new Unclear("The question changed since this answer. Refresh it and try again.");
+        throw new Unclear("The question changed since this result. Refresh it and try again.");
       }
       const isSummary = isSummarized(asked.definition);
       const columns = isSummary ? groupColumns(asked.definition) : part.column === undefined ? [] : [part.column];

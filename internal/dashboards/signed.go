@@ -259,7 +259,7 @@ func settleSigned(ctx context.Context, tx pgx.Tx, before map[string]signedBoard)
 	return s, nil
 }
 
-const chooseAgain = " That stays so until somebody chooses the filters there again."
+const chooseAgain = " That stays so until someone chooses the filters there again."
 
 // setUp is about an embed that does not work now.
 func setUp(dashboard string) string {

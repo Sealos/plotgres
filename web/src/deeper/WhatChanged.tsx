@@ -109,7 +109,7 @@ function Parts({ changed, title, names, format, onRows }: PanelProps) {
   return (
     <>
       <p className={styles.where}>{whereIsIt(changed, title, format)}</p>
-      <p className={styles.note}>This is where the change is, and not why it happened.</p>
+      <p className={styles.note}>This shows where the numbers changed, not why.</p>
       {lines.length > 0 && (
         <table className={styles.parts}>
           <caption className="visually-hidden">{`Change by ${title}`}</caption>
@@ -148,7 +148,7 @@ function Parts({ changed, title, names, format, onRows }: PanelProps) {
           </tbody>
           <tfoot>
             <tr>
-              <th scope="row">Together</th>
+              <th scope="row">Total</th>
               <td>{format.number(changed.before)}</td>
               <td>{format.number(changed.now)}</td>
               <td><Difference change={changed.change} format={format} /></td>
@@ -318,7 +318,7 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
         <Notes asked={asked} compare={compare} extent={extent} isCut={part.result.truncated || part.result.limited === true} write={write} />
         {/* Whoever is in here keeps the order of the columns, also when the last answer comes. */}
         <div ref={parts} onFocus={() => { hold(selected); }} onPointerDown={() => { hold(selected); }}>
-          {selected === undefined ? <p className={styles.note}>No column of these tables is known to have few different values. Choose one above.</p> : (
+          {selected === undefined ? <p className={styles.note}>Choose a column above to see where the change is.</p> : (
             <Tabs
               label="Columns"
               selected={String(selected)}

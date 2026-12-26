@@ -27,7 +27,7 @@ export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () 
       <Checkbox
         name="single-keys"
         label="Keys that work alone"
-        hint="Such as C or W, without another key. Turn them off if you speak to your computer. This browser remembers it."
+        hint="Shortcuts such as C or W, without another key. Turn them off if you use voice control. This browser remembers your choice."
         checked={isOn}
         onChange={(event) => { setSingleKeys(event.target.checked); }}
       />

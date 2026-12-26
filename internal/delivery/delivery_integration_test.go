@@ -215,7 +215,7 @@ func TestFailuresThatAreFinalOrUnknown(t *testing.T) {
 	b.channel.send = func(context.Context) error { return errors.New("a detail for the log") }
 	b.add(time.Hour)
 	b.attempt()
-	b.want("waiting 1 1 Something went wrong. The server log has the details.")
+	b.want("waiting 1 1 Something went wrong. An administrator can find the details in the server log.")
 	if !strings.Contains(b.logs.String(), "a detail for the log") {
 		t.Error("the log does not have the cause")
 	}

@@ -16,7 +16,7 @@ async function look(page: Page, { address, key }: { address: string; key: string
   }
   await page.getByLabel("Address", { exact: true }).fill(address);
   await page.getByLabel("Key of an administrator", { exact: true }).fill(key);
-  await page.getByRole("button", { name: "Look at what is there" }).click();
+  await page.getByRole("button", { name: "Preview import" }).click();
   await expect(page.getByRole("heading", { name: "What was found" })).toBeVisible();
 }
 

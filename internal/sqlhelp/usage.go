@@ -36,10 +36,10 @@ func (s *Service) count(ctx context.Context, connectionID, userID string, k kind
 			return fmt.Errorf("count the requests for help: %w", err)
 		}
 		if own >= s.limits.PerUser {
-			return tooMany(fmt.Sprintf("You asked %d times within an hour, which is the most. Try again later.", own))
+			return tooMany(fmt.Sprintf("You have reached the limit of %d requests in an hour. Try again later.", own))
 		}
 		if all >= s.limits.Total {
-			return tooMany(fmt.Sprintf("All people together asked %d times within a day, which is the most. Try again later.", all))
+			return tooMany(fmt.Sprintf("Everyone together has reached the limit of %d requests in a day. Try again later.", all))
 		}
 		err = tx.QueryRow(ctx, "INSERT INTO plotgres.sql_help_uses (user_id, kind, sent_bytes) VALUES ($1, $2, $3) RETURNING id::text", userID, k, bytes).Scan(&id)
 		if err != nil {

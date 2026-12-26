@@ -310,7 +310,7 @@ test.describe("as a viewer", () => {
     await page.goto(`/dashboards/${dashboard.id}?city=Bari`);
     await expect(page.getByRole("region", { name: "Broken" }).getByText("The query failed", { exact: true })).toBeVisible();
     await page.keyboard.press("ControlOrMeta+p");
-    const waiting = page.getByText("Waiting for 1 answer before printing.");
+    const waiting = page.getByText("Waiting for 1 result before printing.");
     await expect(waiting).toBeVisible();
     await page.getByRole("button", { name: "Cancel", exact: true }).last().click();
     await expect(waiting).toBeHidden();
@@ -321,7 +321,7 @@ test.describe("as a viewer", () => {
     release();
     await expect.poll(() => timesPrinted(page)).toBe(1);
     const text = allText(await savedPdf(page));
-    for (const part of [dashboard.name, "Today", "City: Bari", "late Bari", "This card has no answer.", "failed because of a value"]) {
+    for (const part of [dashboard.name, "Today", "City: Bari", "late Bari", "This card has no result.", "failed because of a value"]) {
       expect(text, part).toContain(squeezed(part));
     }
     expect(text).not.toContain(squeezed("never asked for"));
@@ -335,7 +335,7 @@ test.describe("as a viewer", () => {
     await expect.poll(() => timesPrinted(page)).toBe(2);
     const early = allText(await savedPdf(page));
     expect(early).toContain("City:Lucca");
-    expect(early).toContain(squeezed("This card had no answer yet when it was printed."));
+    expect(early).toContain(squeezed("This card had no result yet when it was printed."));
     expect(early).not.toContain("lateBari");
     release();
   });

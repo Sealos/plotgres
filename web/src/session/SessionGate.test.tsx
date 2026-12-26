@@ -441,7 +441,7 @@ describe("a schema that is read again", () => {
     return page;
   };
   const refuse = (status: number) => () => Response.json({ error: { code: "no", message: "It did not work." } }, { status });
-  const refresh = () => { fireEvent.click(screen.getByRole("button", { name: "Read the schema again" })); };
+  const refresh = () => { fireEvent.click(screen.getByRole("button", { name: "Refresh schema" })); };
 
   it.each([403, 404])("goes away with the access to it (%i)", async (status) => {
     const { routes } = await open();

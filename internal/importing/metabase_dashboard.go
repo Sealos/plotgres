@@ -204,7 +204,7 @@ func (d *foundDashboard) checkText(c *foundCard, product Product) {
 		return
 	}
 	if otherMarkdown.MatchString(c.Text) {
-		d.approximate("Some signs of a text are shown as they were written. Plotgres formats headings, lists, bold, italic, code and links.", "")
+		d.approximate("Some formatting of a text is shown as plain characters. Plotgres formats headings, lists, bold, italic, code and links.", "")
 	}
 	if ownLink.MatchString(c.Text) {
 		d.approximate(fmt.Sprintf("A text has a link without a host. It led to a page of %s, and leads to one of Plotgres here.", product.name()), "Write the whole address, or link the dashboard here.")

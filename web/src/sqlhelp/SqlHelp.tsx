@@ -170,7 +170,7 @@ export function SqlHelp({ connectionId, wanted, onTake, onClose }: SqlHelpProps)
           <>
             {proposal.sql !== "" && (isSame ? <p>The proposal is the same as your SQL.</p> : <ChangedLines name={wanted.sql.trim() === "" ? "Proposed SQL" : "Difference to your SQL"} before={wanted.sql.trim()} after={proposal.sql} />)}
             {proposal.text !== "" && <p className={styles.answer}>{proposal.text}</p>}
-            <p className={styles.note}>The answer can be wrong, also if it looks right. {canTake ? "Read the SQL before you run it: nothing runs until you do." : "Compare it with what you know about the data."}</p>
+            <p className={styles.note}>The answer can be wrong, even if it looks right. {canTake ? "Read the SQL before you run it: nothing runs until you do." : "Compare it with what you know about the data."}</p>
             {answer?.sent !== undefined && (showsSent ? <Sent sending={answer.sent} /> : <div><Button variant="quiet" onClick={() => { setShowsSent(true); }}>Show what was sent</Button></div>)}
           </>
         )}

@@ -16,7 +16,7 @@ const ValidLook = `(l.ends_at > now()
 
 // ErrLookChanged is for a request that was sent as somebody else than the session is for now: a look began or ended since.
 // It has the code of a request for another person, so that a page is loaded again.
-var ErrLookChanged = &server.APIError{Status: 409, Code: "other_user", Message: "This browser shows Plotgres as somebody else now. Load the page again."}
+var ErrLookChanged = &server.APIError{Status: 409, Code: "other_user", Message: "This browser shows Plotgres as someone else now. Load the page again."}
 
 // QueueLook asks in a batch whether the look of a user works now. The function that it returns is for after the batch, and
 // returns ErrLookChanged if not. Earlier statements have locked both people.

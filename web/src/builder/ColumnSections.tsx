@@ -313,7 +313,7 @@ function ColumnItem({ section, column, index }: { section: "columns" | "summarie
       {section === "groups" && column.time_bucket !== "" && hasPeriods(definition) && (
         <Checkbox
           name="fill"
-          label={`Show every ${bucketNames[column.time_bucket]}, also without rows`}
+          label={`Show every ${bucketNames[column.time_bucket]}, even without rows`}
           hint={fillHelp(column.time_bucket)}
           checked={definition.fill_periods}
           onChange={(event) => { onChange({ ...definition, fill_periods: event.target.checked }); }}
@@ -367,9 +367,9 @@ export function OrderSection() {
     <Section
       section="sorts"
       title="Sort"
-      add="Add an order"
+      add="Add sort rule"
       groups={[{
-        label: "Columns of the answer",
+        label: "Columns of the result",
         options: columns.flatMap((column, index) => (sorted.has(index) || !isSortable(choices, tables, column) ? [] : [{ key: String(index), label: nameOf(column) }])),
       }].filter(({ options }) => options.length > 0)}
       empty="There is no other column to sort by."
@@ -392,12 +392,12 @@ export function OrderSection() {
                 key={sort.column}
                 section="sorts"
                 part={`sorts[${String(index)}]`}
-                name={`the order by ${name}`}
+                name={`the sort rule for ${name}`}
                 text={
                   <>
                     <span className={styles.words}>{name}</span>
                     <select
-                      aria-label={`Order of ${name}`}
+                      aria-label={`Sort order of ${name}`}
                       className={styles.direction}
                       value={sort.descending ? "down" : "up"}
                       onChange={(event) => {

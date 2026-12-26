@@ -481,7 +481,7 @@ func TestImportMeetsWhatIsPrivate(t *testing.T) {
 	second := a.person("Second", server.RoleAdministrator)
 	report := o.run(second, nil)
 	wantAction(t, report, "dashboards", "Shop today", "create")
-	if notes := fmt.Sprint(itemOf(t, report, "dashboards", "Shop today")["notes"]); !strings.Contains(notes, "private to somebody else") {
+	if notes := fmt.Sprint(itemOf(t, report, "dashboards", "Shop today")["notes"]); !strings.Contains(notes, "private to someone else") {
 		t.Errorf("the notes are %s", notes)
 	}
 
@@ -884,8 +884,8 @@ func TestImportAndEmbeds(t *testing.T) {
 	s.change(func(d object) {
 		d["parameters"] = append(d["parameters"].([]any)[:1:1], d["parameters"].([]any)[2:]...)
 	})
-	const want = "The filter Nation goes, because the new version does not have it.\n" +
-		"Another site shows this dashboard. Its visitors see nothing after this, because a signed filter goes. That stays so until somebody chooses the filters there again, also if the filter comes back."
+	const want = "The filter Nation is removed, because the new version does not have it.\n" +
+		"Another site shows this dashboard. Its visitors see nothing after this, because a signed filter is removed. That stays so until someone chooses the filters there again, even if the filter comes back."
 	if ends, outside := s.says("dashboards", "Shop today"); ends != want || outside != "" {
 		t.Errorf("it ends %q, and others see %q", ends, outside)
 	}
@@ -915,7 +915,7 @@ func newEmbeddedShop(t *testing.T) (s *outsideShop, visitor *embedded) {
 // A signed filter keeps customers apart, so it goes on only if it acts on the same for certain, however it was recognised.
 func TestImportEndsDoubtfulSignatures(t *testing.T) {
 	t.Parallel()
-	const why = "because the signed filter Country may act on something else now. That stays so until somebody chooses the filters there again."
+	const why = "because the signed filter Country may act on something else now. That stays so until someone chooses the filters there again."
 	const board, question = "Another site shows this dashboard. Its visitors see nothing after this, " + why, "Another site shows the dashboard Shop today. Its visitors see nothing after this, " + why
 	card := func(d object) object { return d["dashcards"].([]any)[1].(object) }
 	column := func(s *outsideShop) { s.replace("/api/card", `"alias": "c.country"`, `"alias": "o.status"`) }
@@ -935,7 +935,7 @@ func TestImportEndsDoubtfulSignatures(t *testing.T) {
 		"a comment in the SQL": {func(s *outsideShop) {
 			s.replace("/api/card", "SELECT c.country, o.status", "SELECT  c.country, /* its state */ o.status")
 		}, true, "", "Another site shows the dashboard Shop today. Its visitors see the new version, without the cards on which a signed filter does not act."},
-		"the card was made anew": {func(s *outsideShop) { s.change(func(d object) { card(d)["id"] = 99 }) }, false, "This card goes: Orders by country.\n" + board, ""},
+		"the card was made anew": {func(s *outsideShop) { s.change(func(d object) { card(d)["id"] = 99 }) }, false, "This card is removed: Orders by country.\n" + board, ""},
 		"another card with the same filter": {func(s *outsideShop) {
 			s.change(func(d object) {
 				second := with(card(d), "id", 98, "row", 40)
@@ -1208,7 +1208,7 @@ func TestImportAndPublicLinks(t *testing.T) {
 	visitor, _ := s.admin.share(id, object{"card_id": total})
 	visitor.open().want(http.StatusOK)
 	s.change(func(d object) { d["dashcards"].([]any)[2].(object)["id"] = 77 })
-	const want = "The public link to the card Total ends, because the new version does not have that card. Its address does not work again, also if the card comes back.\nThis card goes: Total."
+	const want = "The public link to the card Total ends, because the new version does not have that card. Its address does not work again, even if the card comes back.\nThis card is removed: Total."
 	if ends, outside := s.says("dashboards", "Shop today"); ends != want || outside != importedPublic {
 		t.Errorf("it ends %q, and others see %q", ends, outside)
 	}

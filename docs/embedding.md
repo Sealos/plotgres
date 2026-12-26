@@ -31,7 +31,7 @@ The dashboard has to be in a folder of the team, and not in a personal one.
 An administrator does this once, under **Settings**:
 
 1. Under **Public links**, add your site to **Sites that may show dashboards in a frame**, for example `https://portal.example.com`. The list is for both. Public links themselves can stay off. All other pages of Plotgres still refuse to be shown in a frame.
-2. Under **Dashboards inside of other sites**, turn on **Allow other sites to show dashboards with signed tokens**. [`PLOTGRES_SIGNED_EMBEDDING`](configuration.md#all-settings) does the same outside of the app.
+2. Under **Embedded dashboards**, turn on **Allow other sites to show dashboards with signed tokens**. [`PLOTGRES_SIGNED_EMBEDDING`](configuration.md#all-settings) does the same outside of the app.
 3. Press **New key**, and enter your password, and a code if you have a [second factor](security.md#a-second-factor). You get a secret and an identifier. **The secret is shown only once.** Give both to the server of your site, for example as environment variables. Never put the secret into a page or an app: whoever has it can see the data of all customers.
 
 ## Choose what is signed
@@ -180,8 +180,8 @@ The page in the frame never says why, because a customer reads it. **The log of 
 | You see | Reason |
 |---|---|
 | Nothing, and the console of the browser names `frame-ancestors` | Your site is not in the list, or embedding is off. With several frames inside of each other, all of the sites have to be in the list |
-| **This cannot be shown** | Something is wrong with the token, the key or the embed. The log has the reason |
-| **This cannot be shown**, but only for customers with many values | The token has more than 8,192 characters. The log says how many |
+| **This dashboard is not available** | Something is wrong with the token, the key or the embed. The log has the reason |
+| **This dashboard is not available**, but only for customers with many values | The token has more than 8,192 characters. The log says how many |
 | **This has been open for too long** | The token ended and your page sent no other. Or the clock of your server is wrong |
 | A card with **This card cannot be shown now** | The question fails, or the signed value does not fit the type of the filter |
 | A card is missing | A signed filter does not act on it. The dialog under **Share** says which cards these are |

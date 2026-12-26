@@ -353,7 +353,7 @@ func (q *foundQuestion) takeTable(own rdVisualization, all, kept []rdVisualizati
 		}
 		for _, c := range table.Visualization.Columns {
 			if c.Hidden && !slices.ContainsFunc(q.Visualization.Columns, func(here questions.Column) bool { return here.Column == c.Column && here.Hidden }) {
-				q.approximate(fmt.Sprintf("Another table of the query hides the column %s, and is not imported.", strconv.Quote(cut(c.Column, 63))), "Look whether the column should be hidden here too, before you share the question.")
+				q.approximate(fmt.Sprintf("Another table of the query hides the column %s, and is not imported.", strconv.Quote(cut(c.Column, 63))), "Check whether the column should be hidden here too, before you share the question.")
 			}
 		}
 	}

@@ -131,7 +131,7 @@ describe("a card of a question made without SQL", () => {
     start(built, undefined, { more: { "GET /api/questions/q1": () => Response.json({ ...built, definition, version: 9 }) } });
     fireEvent.focus(await cell("Orders by land", "IT"));
     fireEvent.click(screen.getByRole("button", { name: "Go deeper" }));
-    expect(await screen.findByText("The question changed since this answer. Refresh it and try again.")).toBeDefined();
+    expect(await screen.findByText("The question changed since this result. Refresh it and try again.")).toBeDefined();
   });
 
   it("offers nothing to somebody who may not explore, and nothing where an editor said so", async () => {

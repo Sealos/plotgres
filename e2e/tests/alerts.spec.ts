@@ -51,7 +51,7 @@ test.describe("as a viewer", () => {
     await screenshot(page, "alert-form");
     await dialog.getByLabel("Email addresses").fill("someone@example.org");
     await dialog.getByRole("button", { name: "Save alert" }).click();
-    await expect(dialog.getByText("This Plotgres may not send messages to someone@example.org.")).toBeVisible();
+    await expect(dialog.getByText("The settings of Plotgres do not allow messages to someone@example.org.")).toBeVisible();
     await dialog.getByLabel("Email addresses").fill(recipient);
     await dialog.getByLabel("The value, or the number of rows").check();
     await screenshot(page, "alert-form-messages");

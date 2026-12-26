@@ -29,4 +29,4 @@ export function useFollowingFocus(answer: unknown, isLoading: boolean) {
 
 /** What a screen reader says after a click that filters. Everybody else sees the filter change. */
 export const saidOfFilter = (did: "set" | "removed", label: string) =>
-  (did === "set" ? `Filtered by ${label}. The same again takes the filter out.` : "The filter is out again.");
+  (did === "set" ? `Filtered by ${label}. Select it again to remove the filter.` : "Filter removed.");

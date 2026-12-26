@@ -161,7 +161,7 @@ export function AlertForm({ questionId, questionName, alert, settings, channels,
       </p>
       <FormFields saving={pending}>
         <TextField name="name" label="Name" data-autofocus maxLength={longestName} value={name} onChange={(event) => { setName(event.target.value); }}
-          hint="Every message has it, so write nothing secret." />
+          hint="It appears in every message, so do not include anything confidential." />
         {/* Only on request, because the recipients then know what the question is called. */}
         {name === "" && suggestedName !== "" && (
           <div className={styles.try}>
@@ -169,9 +169,9 @@ export function AlertForm({ questionId, questionName, alert, settings, channels,
             <span>{suggestedName}</span>
           </div>
         )}
-        <Select name="condition" label="Tell people when" options={optionsOf(conditionNames)} value={kind}
+        <Select name="condition" label="Alert when" options={optionsOf(conditionNames)} value={kind}
           onChange={(event) => { setKind(event.target.value as ConditionKind); }}
-          {...(kind === "failure" ? { hint: "PostgreSQL returns an error for the query, the query takes too long, or the database cannot be reached. For any other reason, the check has no answer." } : {})} />
+          {...(kind === "failure" ? { hint: "PostgreSQL returns an error for the query, the query takes too long, or the database cannot be reached. If anything else goes wrong, the check fails and this condition is not met." } : {})} />
         {comparesNumber(kind) && (
           <ComparedNumber questionId={questionId} readsAtOnce={alert === undefined} fields={fields} titles={titles} column={column} onColumn={setColumn} latestBy={latestBy} onLatestBy={setRow}
             oldestBy={isFirstMeant ? null : oldestBy} onKeepFirst={() => { setRow(firstRow); setFirstMeant(true); }} mayGrow={hasLower}
@@ -201,7 +201,7 @@ export function AlertForm({ questionId, questionName, alert, settings, channels,
       <TimingWords timing={timing} />
       <FormFields saving={pending}>
         <Select name="repeat" label="While the condition is met, send a message" options={optionsOf(repeatNames)} value={repeat}
-          onChange={(event) => { setRepeat(event.target.value as Repetition["kind"]); }} hint="There is also one when it is normal again, and when Plotgres cannot tell." />
+          onChange={(event) => { setRepeat(event.target.value as Repetition["kind"]); }} hint="There is also a message when it is back to normal, and when a check fails." />
         {repeat === "after_pause" && (
           <Select name="pause" label="Pause" options={pauseOptions(pause)} value={String(pause)} onChange={(event) => { setPause(Number(event.target.value)); }} />
         )}
@@ -298,7 +298,7 @@ function ComparedNumber({ questionId, readsAtOnce, fields, titles, column, onCol
         options={[...having(latestBy, dates).map((name) => ({ value: name, label: `The latest by ${title(name)}` })), { value: firstRow, label: "The first row" }]}
         hint={latestBy === firstRow
           ? "In the order of the question."
-          : `The row with the latest date up to now. Later dates, such as those of a forecast, do not count. A period that has begun does, also while it is not over.${mayGrow ? " So the number of this month or day can still grow, and be below a limit until then." : ""} ${dates.some(({ name, type }) => name === latestBy && type === "timestamp without time zone") ? " These times have no time zone, so they count as times in that of the connection." : ""} If the latest row is not certain, the check has no answer.`} />
+          : `Uses the most recent row up to now, including a period that is still running. Later dates, such as those of a forecast, do not count.${mayGrow ? " The number of a period that is still running can grow, and be below a limit until it is over." : ""} ${dates.some(({ name, type }) => name === latestBy && type === "timestamp without time zone") ? " These times have no time zone, so they count as times in that of the connection." : ""} If Plotgres cannot tell which row is the latest, the check fails.`} />
       {latestBy === firstRow && oldestBy !== null && (
         <div className={styles.try}>
           <span className={styles.warning} role="status">{`The first row is the oldest one by ${title(oldestBy)}.`}</span>

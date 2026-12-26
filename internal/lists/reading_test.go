@@ -68,15 +68,15 @@ func TestRead(t *testing.T) {
 		"of which one is chosen":   {Pasted{Text: "m\tn\n12.2026\t1,5", Numbers: WithComma}, "m text, n number / 12.2026|1.5"},
 		"which another one shows":  {Pasted{Text: "a\tb\n1.234\t0,5"}, "a number, b number / 1234|0.5"},
 		"two ways in one column":   {Pasted{Text: "n\n1.5\n1,5"}, "n text / 1.5 / 1,5"},
-		"two ways as numbers":      {Pasted{Text: "n\n1.5\n1,5", Columns: column(parameters.Number), Numbers: WithPoint}, "n number / 1.5 / - ! 3 n: 1,5 is no number"},
+		"two ways as numbers":      {Pasted{Text: "n\n1.5\n1,5", Columns: column(parameters.Number), Numbers: WithPoint}, "n number / 1.5 / - ! 3 n: 1,5 is not a number"},
 		"hidden digits":            {Pasted{Text: "n\n1,23E+05"}, "n text / 1,23E+05"},
 		"a phone number":           {Pasted{Text: "n\n+49 89 123"}, "n text / +49 89 123"},
 		"a longer address":         {Pasted{Text: "ip\tn\n192.168.100.200\t1,234"}, "ip text, n number / 192.168.100.200|- ! 2 n: 1,234 can mean 1234 or 1.234. Choose how numbers are written"},
 		"an address":               {Pasted{Text: "n\n10.0.0.1"}, "n text / 10.0.0.1"},
-		"a currency":               {Pasted{Text: "n\n12,50 €", Columns: column(parameters.Number)}, "n number / - ! 2 n: 12,50 € is no number"},
+		"a currency":               {Pasted{Text: "n\n12,50 €", Columns: column(parameters.Number)}, "n number / - ! 2 n: 12,50 € is not a number"},
 		"too large":                {Pasted{Text: "n\n12345678901234567890"}, "n number / 12345678901234567890"},
 		"zeros in front":           {Pasted{Text: "n\n007", Columns: column(parameters.Integer)}, "n integer / - ! 2 n: 007 begins with a zero, which a number loses. Keep the column as text"},
-		"decimals as whole":        {Pasted{Text: "n\n1,5", Columns: column(parameters.Integer)}, "n integer / - ! 2 n: 1,5 has decimals, so it is no whole number"},
+		"decimals as whole":        {Pasted{Text: "n\n1,5", Columns: column(parameters.Integer)}, "n integer / - ! 2 n: 1,5 has decimals, so it is not a whole number"},
 
 		"German days":             {Pasted{Text: "Tag\n24.12.2026\n1.2.2026"}, "Tag date / 2026-12-24 / 2026-02-01"},
 		"Swedish days":            {Pasted{Text: "Dag\n2026-12-24"}, "Dag date / 2026-12-24"},
@@ -86,7 +86,7 @@ func TestRead(t *testing.T) {
 		"days in two ways":        {Pasted{Text: "a\tb\n24/12/2026\t12/24/2026"}, "a date, b date / -|- ! 2 a: 24/12/2026 is written in another way than days in another column. Choose how days are written ! 2 b: 12/24/2026 is written in another way than days in another column. Choose how days are written"},
 		"which is cleared up":     {Pasted{Text: "d\n03/04/2026", Days: MonthFirst}, "d date / 2026-03-04"},
 		"a day that is not there": {Pasted{Text: "d\n31.02.2026"}, "d text / 31.02.2026"},
-		"a year of two digits":    {Pasted{Text: "d\n24.12.26", Columns: column(parameters.Date)}, "d date / - ! 2 d: 24.12.26 is no day, such as 2026-12-24 or 24.12.2026"},
+		"a year of two digits":    {Pasted{Text: "d\n24.12.26", Columns: column(parameters.Date)}, "d date / - ! 2 d: 24.12.26 is not a day, such as 2026-12-24 or 24.12.2026"},
 		"times":                   {Pasted{Text: "t\n24.12.2026 18:30\n24.12.2026"}, "t timestamp / 2026-12-24 18:30:00 / 2026-12-24 00:00:00"},
 		"half days":               {Pasted{Text: "t\n12/24/2026 12:05 AM\n12/24/2026, 3:05 pm"}, "t timestamp / 2026-12-24 00:05:00 / 2026-12-24 15:05:00"},
 		"a time with a zone":      {Pasted{Text: "t\n2026-12-24T18:30:00Z"}, "t text / 2026-12-24T18:30:00Z"},
@@ -145,7 +145,7 @@ func TestReadRefuses(t *testing.T) {
 		"a backslash":      {Pasted{Text: "a\n1", Columns: []Column{{Name: `a\b`}}}, "cannot have an apostrophe"},
 		"an open quote":    {Pasted{Text: "a;b\n1;\"x\n2;y", Separator: Semicolon}, "Row 2 has a quote"},
 		"an unknown type":  {Pasted{Text: "a\n1", Columns: []Column{{Type: "uuid"}}}, "must be text"},
-		"no text":          {Pasted{Text: "a\x00b"}, "no text"},
+		"no text":          {Pasted{Text: "a\x00b"}, "cannot be read"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := Read(test.in); err == nil || !strings.Contains(err.Error(), test.want) {

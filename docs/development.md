@@ -550,6 +550,7 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 
 ## Web app
 
+- What things are called, and how a text, a button and an error are written, is in [Words and writing](writing.md).
 - The folders of `web/src` are in layers, and import only from their own and from those below: `web/layers.js` lists them, and `pnpm lint` checks it. Put a new folder there. If a lower layer needs something from a higher one, move that down, usually to `app`. The few files that do not follow this yet are listed beside the layers. Tests may import everything.
 - `SessionGate` shows the setup or the sign-in in place of the page, without another address. When a session ends, it asks for the password in a dialog, so the page behind it keeps its state. Pages get the user and the API client from `useSession`. The client belongs to that user: once someone else signs in at the same browser, the server refuses its requests and the page changes to the new user.
 - `/sign-in/<provider>` has the button that goes to an identity provider, and `/sign-in/<provider>/callback` receives its answer. Both are outside of `SessionGate` too. When a session ended, a provider opens in another tab, and this one notices the new session.

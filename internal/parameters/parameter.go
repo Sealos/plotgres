@@ -198,7 +198,7 @@ func (t Template) Check(declared []Parameter) error {
 		case isPeriod && p.side == "":
 			return server.Invalid("invalid_parameters", fmt.Sprintf("%[1]s is a period, which has two sides. Write column >= {{%[1]s.start}} AND column < {{%[1]s.end}}.", p.name))
 		case !isPeriod && p.side != "":
-			return server.Invalid("invalid_parameters", fmt.Sprintf("The SQL uses {{%s}}, but %s is no period. Change its type, or write {{%[2]s}}.", p.key(), p.name))
+			return server.Invalid("invalid_parameters", fmt.Sprintf("The SQL uses {{%s}}, but %s is not a period. Change its type, or write {{%[2]s}}.", p.key(), p.name))
 		case multiple[p.name]:
 			if err := t.checkMultiple(p); err != nil {
 				return err

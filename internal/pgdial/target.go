@@ -193,7 +193,7 @@ func (t Target) clientPair() (*tls.Certificate, error) {
 // InvalidError. name is what the field is called. Certificates are stored and shown as they are,
 // so a private key must never get in there: many files have both.
 func PlainCertificates(name, text string) (string, error) {
-	const withKey = " also has a private key, or something else that is no certificate. Enter only the parts from BEGIN CERTIFICATE to END CERTIFICATE"
+	const withKey = " also has a private key, or something else that is not a certificate. Enter only the parts from BEGIN CERTIFICATE to END CERTIFICATE"
 	if strings.Contains(text, "PRIVATE KEY") { // Also one that is damaged, which pem.Decode skips.
 		if name == clientCertificateName {
 			return "", InvalidError("the " + name + withKey + ", and the key into the field for the key of the certificate")

@@ -128,7 +128,7 @@ export function useCardRuns() {
     if (about.query === asked.query || signal.aborted) {
       return { execution, about, question, stored, periods };
     }
-    const changed: Outcome = { state: "failed", error: { message: "The question of this card was changed just now. Refresh to see its answer." } };
+    const changed: Outcome = { state: "failed", error: { message: "The question of this card was changed just now. Refresh to see its result." } };
     try {
       const newer = await api.request<Question>(`/api/questions/${question.id}`, { signal });
       return newer.version === about.query ? { execution, about, question: newer, stored, periods } : { execution: changed, about: askedBy(newer, values), question: newer };

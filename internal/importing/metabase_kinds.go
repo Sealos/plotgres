@@ -36,7 +36,7 @@ func (c *mbCard) convertFunnel(q *foundQuestion) {
 	}
 	// Metabase follows the order that somebody chose only as long as it is about the same column.
 	if s.has("funnel.rows") && s.text("funnel.order_dimension") == step {
-		q.approximate("Somebody chose the order of its steps, or left some out. Plotgres shows all of them in the order of the rows.", "Sort and filter the steps in the SQL.")
+		q.approximate("Someone chose the order of its steps, or left some out. Plotgres shows all of them in the order of the rows.", "Sort and filter the steps in the SQL.")
 	}
 }
 

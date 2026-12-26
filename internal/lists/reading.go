@@ -84,7 +84,7 @@ func invalid(format string, args ...any) error {
 func Read(in Pasted) (*Reading, error) {
 	text := strings.TrimPrefix(in.Text, "\ufeff")
 	if !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
-		return nil, invalid("This is no text that can be read. Save the file as CSV with UTF-8.")
+		return nil, invalid("This text cannot be read. Save the file as CSV with UTF-8.")
 	}
 	if in.Numbers != "" && in.Numbers != WithPoint && in.Numbers != WithComma || in.Days != "" && in.Days != DayFirst && in.Days != MonthFirst {
 		return nil, invalid("Numbers are written with a point or a comma, and days with the day or the month first.")
@@ -97,7 +97,7 @@ func Read(in Pasted) (*Reading, error) {
 	}
 	rows, unclosed := split(text, found.Separator)
 	if unclosed > 0 {
-		return nil, invalid("Row %d has a quote that does not end, or text behind one.", unclosed)
+		return nil, invalid("Row %d has a quote that does not end, or text after one.", unclosed)
 	}
 	if len(rows) == 0 {
 		return nil, invalid("Paste some cells first.")

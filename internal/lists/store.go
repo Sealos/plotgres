@@ -212,7 +212,7 @@ func Shared(ctx context.Context, db access.DB, questionIDs []string) (map[string
 }
 
 // errChanged is for a list that was replaced between two moments of one request.
-var errChanged = &server.APIError{Status: http.StatusConflict, Code: "list_changed", Message: "Somebody changed a list just now. Run it again."}
+var errChanged = &server.APIError{Status: http.StatusConflict, Code: "list_changed", Message: "Someone changed a list just now. Run it again."}
 
 // Load reads the values of lists that Find or QueueOfQuestions returned a moment ago.
 func (s *Store) Load(ctx context.Context, known []Known) (parameters.Lists, error) {

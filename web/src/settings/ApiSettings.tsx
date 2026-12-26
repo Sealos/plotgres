@@ -130,25 +130,25 @@ function SettingsForm({ settings, onChange }: { settings: Settings; onChange: (s
         />
         <TextField
           name="max_days"
-          label="Longest time of a token, in days"
+          label="Maximum lifetime of a token, in days"
           type="number"
           min={1}
           max={3650}
           required
           defaultValue={String(settings.max_days)}
           disabled={isTimeFixed}
-          hint={explained("For new tokens. Those that exist keep their end.", isTimeFixed && "PLOTGRES_API_TOKEN_MAX_DAYS")}
+          hint={explained("For new tokens. Existing tokens keep their end date.", isTimeFixed && "PLOTGRES_API_TOKEN_MAX_DAYS")}
         />
         <TextField
           name="sign_in_days"
-          label="Pause tokens after days without a sign-in"
+          label="Pause tokens after this many days without a sign-in"
           type="number"
           min={0}
           max={3650}
           required
           defaultValue={String(settings.sign_in_days)}
           disabled={isPauseFixed}
-          hint={explained("For people without a password, and those with something from a group, because Plotgres does not hear when they leave. A shorter time under Groups counts too. Signing in makes their tokens work again. 0 turns it off.", isPauseFixed && "PLOTGRES_API_TOKEN_SIGN_IN_DAYS")}
+          hint={explained("For people who have no password, or who get a role or access from a group of a provider, because Plotgres is not told when they leave. If the time under Groups is shorter, that counts. Signing in makes their tokens work again. 0 turns this off.", isPauseFixed && "PLOTGRES_API_TOKEN_SIGN_IN_DAYS")}
         />
         {settings.sign_in_days === 0 && (
           <p>

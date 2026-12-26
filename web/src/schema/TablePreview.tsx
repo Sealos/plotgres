@@ -44,7 +44,7 @@ function Rows({ connectionId, schema, table: { name, kind } }: Previewed & { con
       </div>
       <div className={styles.rows}>
         {isUnfilled(kind, execution) ? (
-          <EmptyState title="This view has no data yet">A materialized view keeps its rows. Somebody has to fill it with REFRESH MATERIALIZED VIEW in the database first.</EmptyState>
+          <EmptyState title="This view has no data yet">A materialized view keeps its rows. Someone has to fill it with REFRESH MATERIALIZED VIEW in the database first.</EmptyState>
         ) : (
           <Answer
             execution={execution}

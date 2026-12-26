@@ -24,9 +24,9 @@ test.describe("as an editor", () => {
 
     await settings(page).getByLabel("Group by").selectOption("category");
     await expect(page.getByText(/rows have the same "month" and "category"/)).toBeVisible();
-    await settings(page).getByLabel("Rows for the same place").selectOption("Average");
+    await settings(page).getByLabel("Combine rows").selectOption("Average");
     await expect(page.getByText(/are averages of several rows/)).toBeVisible();
-    await settings(page).getByLabel("Rows for the same place").selectOption("Add up");
+    await settings(page).getByLabel("Combine rows").selectOption("Add up");
     await settings(page).getByLabel("Stacked").check();
 
     await settings(page).getByText("Axes", { exact: true }).click();
@@ -42,7 +42,7 @@ test.describe("as an editor", () => {
 
     await page.reload();
     await expect(drawing).toBeVisible();
-    await expect(settings(page).getByLabel("Rows for the same place")).toHaveValue("sum");
+    await expect(settings(page).getByLabel("Combine rows")).toHaveValue("sum");
     await settings(page).getByText("Axes", { exact: true }).click();
     await expect(settings(page).getByLabel("Vertical title")).toHaveValue("Revenue in euros");
   });

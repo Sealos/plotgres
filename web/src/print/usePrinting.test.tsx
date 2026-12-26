@@ -20,7 +20,7 @@ it("waits for the answers, also with the keyboard, and then prints what is there
   const { rerender } = render(<Page pending={2} text="Old" />);
   // The browser does not open its own dialog.
   expect(press()).toBe(false);
-  expect(await screen.findByText("Waiting for 2 answers before printing.")).toBeDefined();
+  expect(await screen.findByText("Waiting for 2 results before printing.")).toBeDefined();
   expect(screen.queryByText("Old on paper")).toBeNull();
   rerender(<Page text="New" />);
   await waitFor(() => { expect(print).toHaveBeenCalledTimes(1); });

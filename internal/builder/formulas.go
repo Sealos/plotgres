@@ -163,7 +163,7 @@ func (b *compiler) term(part string, o FormulaOperand) *term {
 		return nil
 	}
 	if e.t.category != catalog.CategoryNumber {
-		b.fail(part+".column", "is no number, so nothing can be calculated with it")
+		b.fail(part+".column", "is not a number, so it cannot be used in a calculation")
 		return nil
 	}
 	t := term{expression: e, isWhole: integerBits[e.t.name] != 0, tables: []string{o.Alias}, addends: [][]string{{o.Alias}}}

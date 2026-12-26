@@ -86,7 +86,7 @@ function SessionTime({ hours, onChanged }: { hours: number | null; onChanged: ()
     <Form pending={pending} errors={errors} onSubmit={(values) => { void save(values); }}>
       <Select
         name="session_hours"
-        label="People with something from these groups sign in again"
+        label="Require people in these groups to sign in again"
         defaultValue={hours === null ? "" : String(hours)}
         options={sessionOptions(hours)}
         hint="Someone who left a group keeps what it gives until they sign in again, in any way, or longer if its groups cannot be read then. A shorter time applies at once, also to you, and pauses access tokens. Alerts, reports and public links go on after it, until that person signs in or you deactivate them."

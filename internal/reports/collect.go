@@ -523,7 +523,7 @@ func (c *collection) explain(card dashboards.ShownCard, err error) error {
 		}
 		c.omit(card, why, known.Message)
 	default:
-		const message = "Something went wrong. The server log has the details."
+		const message = "Something went wrong. An administrator can find the details in the server log."
 		c.logger.LogAttrs(c.r.Context(), slog.LevelError, "a card of a report failed", slog.String("card_id", card.ID), slog.Any("error", err))
 		c.passing = message
 		c.omit(card, whyAway, message)

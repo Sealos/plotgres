@@ -65,7 +65,7 @@ const moment = new Intl.DateTimeFormat("en", { day: "numeric", month: "short", y
 /** "Dec 25, 2026, 14:32 GMT+1". On paper, nobody knows what "today" was. */
 export const writeMoment = (at: number) => moment.format(at);
 
-export const noAnswerYet = "This card had no answer yet when it was printed.";
+export const noAnswerYet = "This card had no result yet when it was printed.";
 
 /** Pixels of one of the 12 columns. The sheet has 650, see Sheet.module.css. */
 const columnWidth = 650 / gridColumns;

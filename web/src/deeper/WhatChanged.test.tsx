@@ -104,7 +104,7 @@ describe("what changed between two periods", () => {
     expect(rows).toEqual([
       ["Country", "May 2026", "Jun 2026", "Change"],
       ["IT", "1,020", "640", "−380 down"], ["ES", "100", "49", "−51 down"], ["no country", "20", "nothing", "−20 down"], ["6 others", "380", "419", "+39 up"],
-      ["Together", "1,520", "1,108", "−412 down"],
+      ["Total", "1,520", "1,108", "−412 down"],
     ]);
     expect(comparisons(sent(run))).toEqual(["channel with 2026-05-01", "country with 2026-05-01"]);
     // So the lists are those that the question reads.

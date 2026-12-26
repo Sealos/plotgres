@@ -193,7 +193,7 @@ const fieldNames: Record<string, string> = {
   events_deleted: "Its events were deleted",
   group_session_hours: "Hours until they sign in again",
   api_tokens: "Access tokens",
-  token_max_days: "Longest time of a token in days",
+  token_max_days: "Maximum lifetime of a token in days",
   token_sign_in_days: "Days without a sign-in until tokens pause",
   mcp: "MCP server",
   application_hosts: "Applications that people connect by signing in",

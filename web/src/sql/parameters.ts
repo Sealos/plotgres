@@ -104,11 +104,11 @@ export function optionalPartsIn(tokens: readonly Token[]) {
       if (part === undefined) {
         part = { from, names: new Set(), isUsed: false };
       } else {
-        malformed.push({ from, to: from + 2, message: "An optional part [[ … ]] cannot be inside of another one." });
+        malformed.push({ from, to: from + 2, message: "An optional part [[ … ]] cannot be inside another one." });
       }
     } else if (text === "[") {
       if (isDouble && !followsArray && before?.text !== "[" && before?.text !== ",") {
-        malformed.push({ from, to: from + 2, message: "An optional part [[ … ]] cannot be inside of other brackets, such as those of an array." });
+        malformed.push({ from, to: from + 2, message: "An optional part [[ … ]] cannot be inside other brackets, such as those of an array." });
       }
       open++;
       continue;

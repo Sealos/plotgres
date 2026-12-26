@@ -188,7 +188,7 @@ it("offers what people wrote for visitors, however much programs sent", async ()
 
 it("shows visitors nothing unless somebody chooses it, and names what they will see", async () => {
   const { sent } = open("/dashboards/d1", {
-    "POST /api/dashboards/d1/share-links": () => Response.json({ error: { code: "events_changed", message: "One of these events was changed, moved or deleted meanwhile. Look at the list again." } }, { status: 409 }),
+    "POST /api/dashboards/d1/share-links": () => Response.json({ error: { code: "events_changed", message: "One of these events was changed, moved or deleted in the meantime. Look at the list again." } }, { status: 409 }),
   });
   fireEvent.click(await screen.findByRole("button", { name: "Share" }));
   const choice = await screen.findByLabelText<HTMLInputElement>("Visitors may see events");
@@ -201,7 +201,7 @@ it("shows visitors nothing unless somebody chooses it, and names what they will 
   };
   await make();
   await waitFor(() => { expect(sent("POST /api/dashboards/d1/share-links")).toEqual([{ card_id: null, expires_in_days: 30 }]); });
-  await screen.findByText(/moved or deleted meanwhile/);
+  await screen.findByText(/moved or deleted in the meantime/);
   fireEvent.click(choice);
   // Neither what is private nor what comes from a question.
   const shown = screen.getByRole("list", { name: "Events that visitors see" });
@@ -273,7 +273,7 @@ async function embedThatChanges(before: readonly WrittenEvent[], after: readonly
     "PUT /api/dashboards/d1/embed": () => {
       if (isRefused) {
         isRefused = false;
-        return Response.json({ error: { code: "events_changed", message: "One of these events was changed, moved or deleted meanwhile. Look at the list again." } }, { status: 409 });
+        return Response.json({ error: { code: "events_changed", message: "One of these events was changed, moved or deleted in the meantime. Look at the list again." } }, { status: 409 });
       }
       return Response.json(answer(after));
     },

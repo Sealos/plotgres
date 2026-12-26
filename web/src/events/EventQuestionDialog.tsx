@@ -65,7 +65,7 @@ function Columns({ question, ...props }: { question: Question; saved: EventQuest
     return <LoadingState>Asking the question for its columns</LoadingState>;
   }
   if (outcome.state !== "succeeded") {
-    return <ErrorState title="The question has no answer">{outcome.state === "failed" ? outcome.error.message : "It was cancelled."}</ErrorState>;
+    return <ErrorState title="The question has no result">{outcome.state === "failed" ? outcome.error.message : "It was cancelled."}</ErrorState>;
   }
   const { columns } = outcome.result;
   const times = columns.filter(({ type }) => isTemporal(type));

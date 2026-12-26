@@ -133,7 +133,7 @@ func (s *Service) explainStored(asked *http.Request, err error) *failure {
 	}
 	s.logger.LogAttrs(ctx, slog.LevelError, "a stored result could not be delivered", append(server.RequestAttrs(ctx), slog.Any("error", err))...)
 	return &failure{status: http.StatusInternalServerError, Code: "internal_error", RequestID: server.RequestID(ctx),
-		Message: "Something went wrong. The server log has the details."}
+		Message: "Something went wrong. An administrator can find the details in the server log."}
 }
 
 // recorded also stores the rows that a query returns, if the question has a schedule. So the

@@ -34,7 +34,7 @@ function Import() {
   const sources = useResource<{ sources: readonly ImportSource[] }>("/api/imports/sources");
   return (
     <>
-      <PageHeader title="Import" description="Brings connections, questions in SQL and dashboards from Metabase or Redash. Nothing is changed there." />
+      <PageHeader title="Import" description="Brings connections, SQL queries and dashboards from Metabase or Redash. Nothing is changed there." />
       {inDemo ? (
         <EmptyState title="Not in the demo">The demo runs in your browser, so it cannot read another product. Install Plotgres to try it.</EmptyState>
       ) : (
@@ -187,7 +187,7 @@ function OriginForm({ sources, pending, errors, onLook }: {
   const [moved, setMoved] = useState(false);
   const isElsewhere = source !== undefined && address.trim() !== source.address;
   return (
-    <PageSection title="Where from" description="Plotgres reads everything and shows what it would do. It imports only after that, when you say so.">
+    <PageSection title="Where from" description="Plotgres reads everything and shows what it would do. Nothing is imported until you confirm.">
       <Form
         pending={pending}
         errors={errors}
@@ -236,7 +236,7 @@ function OriginForm({ sources, pending, errors, onLook }: {
           />
         )}
         <PasswordField name="key" label="Key of an administrator" autoComplete="off" hint={`${hints[product]} Plotgres never stores it. Delete it there afterwards.`} />
-        <div><Button type="submit" variant="primary" pending={pending}>Look at what is there</Button></div>
+        <div><Button type="submit" variant="primary" pending={pending}>Preview import</Button></div>
         {pending && <LoadingState visible>{`Reading ${productNames[product]}. This can take a few minutes if it has much.`}</LoadingState>}
       </Form>
     </PageSection>

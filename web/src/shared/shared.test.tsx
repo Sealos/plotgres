@@ -102,7 +102,7 @@ it("filters the page with a click, only with filters that can be changed here", 
   await waitFor(() => { expect(sent(run)).toEqual([{ version: 4, filters: {} }, { version: 4, filters: { city: "Oslo" } }]); });
   expect(readAddress(window.location.hash).values).toEqual({ city: ["Oslo"] });
   // It says only what they pressed.
-  expect(screen.getByText("Filtered by Oslo. The same again takes the filter out.").getAttribute("role")).toBe("status");
+  expect(screen.getByText("Filtered by Oslo. Select it again to remove the filter.").getAttribute("role")).toBe("status");
   await screen.findByRole("gridcell", { name: "Oslo" });
   press("Oslo");
   await waitFor(() => { expect(sent(run)).toHaveLength(3); });
@@ -401,7 +401,7 @@ describe("with a token of another site", () => {
 
   it("does not speak of a link when it cannot be shown", async () => {
     openSigned({ "GET /api/embed/dashboard": gone });
-    expect(await screen.findByText("This cannot be shown")).toBeDefined();
+    expect(await screen.findByText("This dashboard is not available")).toBeDefined();
     expect(screen.queryByText(/link/i)).toBeNull();
   });
 });

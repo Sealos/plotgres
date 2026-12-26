@@ -375,5 +375,5 @@ func TestAnswersAgainForEachRecipient(t *testing.T) {
 		}
 	}
 	a.post()
-	a.awaitMail(mail, "ada Alert has answers again: Stock", "bo Back to normal: Stock")
+	a.awaitMail(mail, "ada Alert is working again: Stock", "bo Back to normal: Stock")
 }

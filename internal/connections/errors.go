@@ -23,7 +23,7 @@ var (
 	errClientKeyUnreadable = &server.APIError{Status: http.StatusConflict, Code: "client_key_unreadable",
 		Message: "The stored client key of this connection cannot be read. An administrator has to enter it again."}
 	errSSHKeyRequired = server.Invalid("ssh_key_required",
-		"Enter the SSH key, also if it is the same as before, because the SSH host, port, user or key of the host changed.")
+		"Enter the SSH key, even if it is the same as before, because the SSH host, port, user or key of the host changed.")
 	errSSHKeyUnreadable = &server.APIError{Status: http.StatusConflict, Code: "ssh_key_unreadable",
 		Message: "The stored SSH key of this connection cannot be read. An administrator has to enter it again."}
 	errHostKeyRequired = server.Invalid("ssh_host_key_required",

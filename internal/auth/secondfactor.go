@@ -35,7 +35,7 @@ const (
 var (
 	// errChangedMeanwhile is for a password that was right when it was checked.
 	errChangedMeanwhile = &server.APIError{Status: http.StatusConflict, Code: "password_changed",
-		Message: "Your password has changed meanwhile. Try again."}
+		Message: "Your password has changed in the meantime. Try again."}
 	errCodeRequired = &server.APIError{Status: http.StatusForbidden, Code: "second_factor_required",
 		Message: "Enter the code from your authenticator app too."}
 	errSetupRequired = &server.APIError{Status: http.StatusForbidden, Code: "second_factor_setup_required",
@@ -46,10 +46,10 @@ var (
 	errCodeUsed = &server.APIError{Status: http.StatusForbidden, Code: "code_used",
 		Message: "This code was used already, and each works once. Wait until the app shows the next one, and enter that."}
 	errCodesStopped = &server.APIError{Status: http.StatusTooManyRequests, Code: "codes_stopped",
-		Message: "Too many wrong codes. Codes of the app do not work for a while, up to an hour. A recovery code works at once. " +
-			"If this was not you, somebody knows your password: change it."}
+		Message: "Too many wrong codes. Codes from the app do not work for a while, up to an hour. A recovery code works at once. " +
+			"If this was not you, someone knows your password: change it."}
 	errInvalidTicket = &server.APIError{Status: http.StatusConflict, Code: "setup_expired",
-		Message: "This took too long, or your password or second factor changed meanwhile. Start again."}
+		Message: "This took too long, or your password or second factor changed in the meantime. Start again."}
 	errSecondFactorUnreadable = &server.APIError{Status: http.StatusConflict, Code: "second_factor_unreadable",
 		Message: "The second factor cannot be read, because the server has another encryption key. Use a recovery code, or ask an administrator to reset it."}
 	errNoSecondFactor     = &server.APIError{Status: http.StatusConflict, Code: "no_second_factor", Message: "There is no second factor."}

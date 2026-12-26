@@ -405,7 +405,7 @@ func (s *state) exportLibrary(ctx context.Context, add func(Kind, string, conten
 		leaveOut(fmt.Sprintf("Events that programs sent (%d). They come from the programs, not from files.", sent))
 	}
 	if own > 0 {
-		leaveOut(fmt.Sprintf("%d in your personal folder. Move them to a folder of the team first if they belong into the files.", own))
+		leaveOut(fmt.Sprintf("%d in your personal folder. Move them to a folder of the team first if they belong in the files.", own))
 	}
 	return nil
 }

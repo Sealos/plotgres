@@ -129,7 +129,7 @@ func (c *client) post(ctx context.Context, path string, body, answer any) error 
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode == http.StatusOK {
 		if err := json.NewDecoder(response.Body).Decode(answer); err != nil {
-			return errors.New("the answer is not one of Plotgres. Is PLOTGRES_URL right, and the server at least of this version?")
+			return errors.New("the response is not from Plotgres. Check PLOTGRES_URL, and that the server has at least this version")
 		}
 		return nil
 	}
@@ -294,7 +294,7 @@ func replaceFile(root *os.Root, name, before, content string) error {
 		return err
 	}
 	if string(now) != before {
-		return fmt.Errorf("%s changed meanwhile. Run the command again", name)
+		return fmt.Errorf("%s changed in the meantime. Run the command again", name)
 	}
 	about, err := root.Lstat(name)
 	if err != nil {
@@ -374,7 +374,7 @@ func applyFiles(ctx context.Context, args []string, getenv func(string) string, 
 	case problems > 0:
 		return fmt.Errorf("%s. Nothing was applied", counted(problems, "problem"))
 	case changes == 0:
-		_, err = fmt.Fprintln(output, "Everything is like the files already.")
+		_, err = fmt.Fprintln(output, "Everything already matches the files.")
 		if command.dryRun || err != nil {
 			return err
 		}

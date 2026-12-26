@@ -443,7 +443,7 @@ func (s *Service) claimNext(ctx context.Context, tx pgx.Tx) (*Run, time.Duration
 		problem = nil
 		return end("canceled", "The owner was deactivated.")
 	case paused, failures >= s.limits.attempts:
-		return end("failed", "It was lost too often.")
+		return end("failed", "Plotgres stopped too often while this ran.")
 	case !next.After(now):
 		return end("replaced", "The next regular time came first.")
 	}
@@ -701,7 +701,7 @@ func final(err error) bool {
 // message is what people see of an error.
 func message(err error) string {
 	const most = 1000 // characters, as the table allows
-	text := "Something went wrong. The server log has the details."
+	text := "Something went wrong. An administrator can find the details in the server log."
 	if failure := new(Failure); errors.As(err, &failure) && failure.Message != "" {
 		text = failure.Message
 	}

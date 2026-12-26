@@ -126,7 +126,7 @@ func refusal(status int, answer []byte) error {
 	case status == http.StatusRequestEntityTooLarge:
 		reason = "The request is too large for the model"
 	case status == http.StatusTooManyRequests:
-		reason = "The server of the model takes no more requests for a moment"
+		reason = "The server of the model is not accepting requests for a moment"
 	case status >= 300 && status < 400:
 		reason = "The server of the model answered with a redirect, which Plotgres does not follow"
 	case status >= 500:

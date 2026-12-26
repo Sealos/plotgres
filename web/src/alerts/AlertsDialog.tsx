@@ -86,7 +86,7 @@ function Content({ questionId, questionName, isNew = false, alert, result, axis,
       ) : (
         <>
           {data.alerts.length === 0
-            ? <p>An alert runs this question regularly, and tells people when its answer needs attention.</p>
+            ? <p>An alert runs this question regularly, and tells people when its result needs attention.</p>
             : <AlertList alerts={data.alerts} onEdit={setEditing} onChanged={alerts.reload} />}
           <NewAlert refusal={data.refusal} onNew={() => { setEditing("new"); }} />
         </>

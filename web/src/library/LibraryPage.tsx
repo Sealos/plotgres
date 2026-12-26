@@ -185,7 +185,7 @@ function FolderPage({ view }: { view: LibraryView | undefined }) {
             <span>{countOf(selected.length)} chosen</span>
             <Button icon="folder" onClick={() => { act("move", selected.map(chosenFrom)); }}>Move to a folder</Button>
             <Button onClick={() => { act("delete", selected.map(chosenFrom)); }}>Delete</Button>
-            <Button variant="quiet" onClick={() => { setChosen(new Set()); }}>Choose none</Button>
+            <Button variant="quiet" onClick={() => { setChosen(new Set()); }}>Clear selection</Button>
           </>
         )}
       </div>

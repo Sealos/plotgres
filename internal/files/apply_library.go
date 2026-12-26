@@ -108,7 +108,7 @@ func (a *applying) applyFolders(ctx context.Context) error {
 		parent, parentErr := library.Top, error(nil)
 		if f.Parent != "" {
 			if parent, parentErr = a.folder(f.Parent); parentWanted != nil && !state[f.Parent] {
-				parentErr = wrongf("the folder %s is inside of itself", f.ID)
+				parentErr = wrongf("the folder %s is inside itself", f.ID)
 			}
 		}
 		c, err := a.begin(w, func(id string) (bool, error) { _, ok := here[id]; return ok && id != library.Top, nil }, func() (string, error) {
@@ -328,7 +328,7 @@ func (a *applying) current(ctx context.Context, kind Kind, id string) (now conte
 		return nil, 0, nil, err
 	}
 	if d.Hides {
-		return nil, 0, nil, wrong("it has something here that you cannot see, which this would remove. Somebody with access to all of it has to apply the files")
+		return nil, 0, nil, wrong("it has something here that you cannot see, which this would remove. Someone with access to all of it has to apply the files")
 	}
 	for _, c := range d.Cards {
 		if c.KeepsFilters {

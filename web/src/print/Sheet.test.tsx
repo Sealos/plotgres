@@ -34,8 +34,8 @@ it("says that a result went on, and shows the rows in the order of the screen", 
 });
 
 it("says what is missing in place of a card", () => {
-  render(<DashboardSheet title="Team" cards={[{ key: "a", title: "Late", place, content: { kind: "note", text: "This card has no answer." } }]} />);
-  expect(within(screen.getByRole("region", { name: "Late" })).getByText("This card has no answer.")).toBeDefined();
+  render(<DashboardSheet title="Team" cards={[{ key: "a", title: "Late", place, content: { kind: "note", text: "This card has no result." } }]} />);
+  expect(within(screen.getByRole("region", { name: "Late" })).getByText("This card has no result.")).toBeDefined();
 });
 
 it("has a chart as somebody left it on the screen: the same colours, no series that is off, and no buttons to press", () => {

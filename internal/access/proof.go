@@ -58,7 +58,7 @@ func (p Proof) Confirm(w http.ResponseWriter, r *http.Request, n Needs, password
 	return !n.Password || p.confirm(w, r, password, code)
 }
 
-var errPasswordChanged = &server.APIError{Status: http.StatusConflict, Code: "password_changed", Message: "Your password has changed meanwhile. Try again."}
+var errPasswordChanged = &server.APIError{Status: http.StatusConflict, Code: "password_changed", Message: "Your password has changed in the meantime. Try again."}
 
 // StillHolds returns an error if the password is another one than when Needs was asked. Someone who changes it wants to
 // end what others could make with the old one. Recheck must have locked the user, so that this comes before or after it.

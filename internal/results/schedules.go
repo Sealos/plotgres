@@ -233,7 +233,7 @@ func (s *Service) Put(r *http.Request, id string, schedule jobs.Schedule) (Sched
 }
 
 var errOfSomebodyElse = &server.APIError{Status: http.StatusConflict, Code: "schedule_of_other",
-	Message: "This question already has a schedule of somebody else. Whoever changes it in Plotgres becomes its owner, and a token does not do that."}
+	Message: "This question already has a schedule that belongs to someone else, and a token cannot take it over. If you change it in Plotgres, you become its owner."}
 
 func (s *Service) save(r *http.Request, id string, schedule jobs.Schedule) (b *body, err error) {
 	if schedule.Frequency == jobs.Interval {

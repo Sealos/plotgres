@@ -5,7 +5,7 @@ import type { Alert, AlertInput, Check, CheckWithMessages, Condition, ConditionK
 export const conditionNames: Record<ConditionKind, string> = {
   above: "A number is above a limit",
   below: "A number is below a limit",
-  outside: "A number is outside of a range",
+  outside: "A number is outside a range",
   rows: "The question returns rows",
   no_rows: "The question returns no rows",
   failure: "The question fails",
@@ -39,7 +39,7 @@ export const checkLatest = ({ name, condition, schedule, repeat, include, destin
 export const keepFirst = ({ name, condition, schedule, repeat, include, destinations }: AlertInput): AlertInput =>
   ({ name, condition, schedule, repeat, include, destinations, first_row_meant: true });
 
-export const stateNames: Record<Check["state"], string> = { normal: "Normal", triggered: "Triggered", failed: "No answer", cancelled: "Cancelled" };
+export const stateNames: Record<Check["state"], string> = { normal: "Normal", triggered: "Triggered", failed: "Check failed", cancelled: "Cancelled" };
 export const stateTones: Record<Check["state"], "success" | "danger" | "warning" | "neutral"> = { normal: "success", triggered: "danger", failed: "warning", cancelled: "neutral" };
 
 /** "593 on Dec 2026", or an empty text without a value. */

@@ -189,7 +189,7 @@ func TestRetries(t *testing.T) {
 	if got := next(); got != "60" || w.runs(id) != "failed 5" {
 		t.Errorf("after the last attempt: %s minutes, %s", got, w.runs(id))
 	}
-	if got := get[string](w, "SELECT error FROM plotgres.schedule_runs"); got != "Something went wrong. The server log has the details." {
+	if got := get[string](w, "SELECT error FROM plotgres.schedule_runs"); got != "Something went wrong. An administrator can find the details in the server log." {
 		t.Errorf("people see %q", got)
 	}
 	if !strings.Contains(w.logs.String(), "secret detail") {

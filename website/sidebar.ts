@@ -9,7 +9,7 @@ const slugs = (pattern: string) =>
 
 const pages = {
   use: ["who-it-is-for", "installation", "getting-started", "daily-use", "import", "combine-databases", "sharing", "embedding", "files", "public-api", "webhooks", "kubernetes", "terraform", "configuration", "sign-in", "reverse-proxy", "security"],
-  contribute: ["development", "benchmarks", "domain-model", "api"],
+  contribute: ["development", "writing", "benchmarks", "domain-model", "api"],
 };
 
 const listed = new Set(Object.values(pages).flat());

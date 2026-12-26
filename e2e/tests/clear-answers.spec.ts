@@ -35,7 +35,7 @@ test.describe("as an administrator", () => {
     const dialog = page.getByRole("dialog", { name: "Alerts" });
     await dialog.getByLabel("Name", { exact: true }).fill("Few orders");
     await expect(dialog.getByLabel("Row", { exact: true })).toHaveValue("ordered_at_month");
-    await dialog.getByLabel("Tell people when").selectOption("below");
+    await dialog.getByLabel("Alert when").selectOption("below");
     await dialog.getByLabel("Lower limit").fill("1000000");
     await dialog.getByRole("button", { name: "Try it" }).click();
     await expect(dialog.getByText(/The condition is met now\. Number of rows: \d+ on Jun 2026\./)).toBeVisible();

@@ -281,7 +281,7 @@ func TestMessagesHaveOnlyWhatWasChosen(t *testing.T) {
 		t.Errorf("after an alarm: %s", got)
 	}
 	again = true
-	if got := everything(Normal); !strings.Contains(got, "answers again") || strings.Contains(got, "any more") || strings.Contains(got, "Back to normal") {
+	if got := everything(Normal); !strings.Contains(got, "working again") || strings.Contains(got, "any more") || strings.Contains(got, "Back to normal") {
 		t.Errorf("after failures: %s", got)
 	}
 	a.include = inclusion{Question: true, Condition: true, Value: true}
