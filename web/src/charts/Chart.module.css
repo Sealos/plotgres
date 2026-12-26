@@ -70,6 +70,11 @@
   border-radius: var(--radius-control);
 }
 
+/* Below the drawing it would make its box a pixel too high. A finger would then scroll the box, and not the page. */
+.canvas[data-parts] > [role="status"] {
+  top: 0;
+}
+
 .caption {
   display: flex;
   flex-wrap: wrap;
