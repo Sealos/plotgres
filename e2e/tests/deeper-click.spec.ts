@@ -33,6 +33,23 @@ async function pressMiddle(canvas: Locator) {
   await canvas.click({ position: { x: (box?.width ?? 0) / 2, y: (box?.height ?? 0) / 2 } });
 }
 
+/**
+ * Moves fingers over the page, from where `at` says that they are at 0 to where they are at 1. The gestures that Chromium makes
+ * by itself have no movement in some of its versions, and then scroll no page at all.
+ */
+async function moveFingers(page: Page, steps: number, at: (part: number) => { x: number; y: number }[]) {
+  const browser = await page.context().newCDPSession(page);
+  // More than one finger needs a number for each.
+  const send = (type: "touchStart" | "touchMove" | "touchEnd", touchPoints: { x: number; y: number }[]) =>
+    browser.send("Input.dispatchTouchEvent", { type, touchPoints: touchPoints.map((point, id) => ({ ...point, id })) });
+  await send("touchStart", at(0));
+  for (let step = 1; step <= steps; step++) {
+    await send("touchMove", at(step / steps));
+  }
+  await send("touchEnd", []);
+  await browser.detach();
+}
+
 test.describe("as an editor", () => {
   test.use({ role: "editor" });
 
@@ -264,17 +281,22 @@ test.describe("with a finger", () => {
     await expect(menu).toBeHidden();
 
     const { x, y } = await placeOn("Bars", 0.6, 0.7);
-    const browser = await page.context().newCDPSession(page);
     const scrolled = () => page.evaluate(() => window.scrollY);
+    const before = await scrolled();
     // Slowly, and so fast that it is over before a tap would be.
-    for (const speed of [400, 4000]) {
-      const before = await scrolled();
-      await browser.send("Input.synthesizeScrollGesture", { x, y, yDistance: -200, speed, gestureSourceType: "touch", preventFling: true });
+    for (const steps of [20, 4]) {
+      await moveFingers(page, steps, (part) => [{ x, y: y - 200 * part }]);
       await expect.poll(scrolled).toBeGreaterThan(before + 100);
       await expect(menu).toHaveCount(0);
+      await expect(async () => { // After a fast one, the page rolls on for a while.
+        const top = await scrolled();
+        await page.evaluate(() => new Promise((resolve) => { requestAnimationFrame(() => { requestAnimationFrame(resolve); }); }));
+        expect(await scrolled()).toBe(top);
+      }).toPass();
       await page.evaluate((top) => { window.scrollTo(0, top); }, before);
+      await expect.poll(scrolled).toBe(before);
     }
-    await browser.send("Input.synthesizePinchGesture", { x, y, scaleFactor: 2, gestureSourceType: "touch" });
+    await moveFingers(page, 20, (part) => [{ x: x - 20 - 60 * part, y }, { x: x + 20 + 60 * part, y }]);
     await expect.poll(() => page.evaluate(() => window.visualViewport?.scale)).toBeGreaterThan(1.5);
     await expect(menu).toHaveCount(0);
   });
