@@ -6,8 +6,8 @@ import { PaperContext } from "../charts/paper";
 import { PaperTable } from "../charts/PaperTable";
 import type { TableColumn } from "../api/types";
 import { arrangement, viewOf } from "../results/looks";
-import type { ResultSet } from "../results/resultSet";
-import { LoadingState } from "../ui";
+import { limitNote, type ResultSet } from "../results/resultSet";
+import { Badge, LoadingState } from "../ui";
 import styles from "./CardFrame.module.css";
 import { Figures, isFigures } from "./Figures";
 
@@ -45,7 +45,14 @@ export const CardResult = memo(function CardResult({ result, spec, columns = noC
   // The table has room to say that periods are missing.
   const view = viewOf(result, arranged);
   if (isFigures(view) && result.hasGaps !== true) {
-    return <Figures result={view} />;
+    // A row that was sorted to the top, such as the latest one, was chosen by the author.
+    const limit = limitNote(result, "table");
+    return limit?.isWarning !== true ? <Figures result={view} /> : (
+      <div className={styles.figures}>
+        <Figures result={view} />
+        <p className={styles.limit}><Badge tone="warning">{limit.text}</Badge></p>
+      </div>
+    );
   }
   if (paper !== undefined) {
     return <PaperTable result={result} label={title} settings={columns} />;

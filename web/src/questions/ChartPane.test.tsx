@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { type ComponentProps, useState } from "react";
 import { expect, it, vi } from "vitest";
 
@@ -408,4 +408,22 @@ it("offers the first step also for rows without any number", () => {
   show(result({ name: "text", city: "text" }, ["Ada", "Rome"]), undefined, { rows: "listed" });
   expect(screen.getByRole("heading", { name: "Summarize the rows first" })).toBeDefined();
   expect(screen.queryByText(/choose a chart in its settings/)).toBeNull();
+});
+
+it("says that the columns of a chart are gone also if nothing else is suggested, with a way out", () => {
+  const onSummarize = vi.fn();
+  show(result({ id: "integer", joined_at: "date" }, ["1", "2026-01-01"], ["2", "2026-01-02"]), { type: "bar", x: "city", series: [{ column: "sales" }] }, { rows: "listed", onSummarize });
+  expect(screen.getByText(/^The result does not have the columns that this chart needs/)).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "Add a calculation" }));
+  expect(onSummarize).toHaveBeenCalledOnce();
+});
+
+it("does not tell people to summarize what they cannot change, or what is summarized", () => {
+  show(result({ id: "integer", count: "bigint" }, ["1", "5"], ["2", "6"]), undefined, { isFixed: true });
+  expect(screen.getByRole("radio", { name: "Bar chart", checked: true })).toBeDefined();
+  expect(screen.queryByRole("heading", { name: "Summarize the rows first" })).toBeNull();
+  cleanup();
+  show(result({ region: "text", user_id: "integer" }, ["North", "5"], ["South", "6"]), undefined, { rows: "summarized", onSummarize: vi.fn() });
+  expect(screen.getByRole("heading", { name: "Nothing clear to draw" })).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Add a calculation" })).toBeNull();
 });

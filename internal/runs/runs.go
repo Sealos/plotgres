@@ -365,7 +365,7 @@ func (s *Service) defined(r *http.Request, connectionID string, d *builder.Defin
 		case d.Comparison != nil:
 			j.headings, j.order = nil, questions.Order{}
 		case d.Behind != nil:
-			j.headings, j.order = nil, questions.Order{Limit: int64(d.Behind.Limit)} // The columns are those of the tables.
+			j.headings, j.order = nil, questions.OrderOfRowsBehind(*d) // The columns are those of the tables.
 		}
 		return s.build(r, &j, func(r *http.Request, renew bool) (questions.Built, error) {
 			return s.compiler.Build(r, connectionID, *d, declared, values, now, renew)

@@ -97,6 +97,9 @@ export function limitNote({ rowCount, truncated, limited, unsorted }: Pick<Resul
   if (limited !== true || truncated) {
     return undefined;
   }
+  if (of === "table" && rowCount === 1 && unsorted === true) {
+    return { text: "The database chose this row. A limit can have left out others", isWarning: true };
+  }
   const rows = `${rowCount.toLocaleString("en")} ${unsorted === true ? "unsorted " : ""}${rowCount === 1 ? "row" : "rows"}`;
   const start = of === "chart" ? `Drawn from ${rows}. ` : unsorted === true ? "These rows are unsorted. " : "";
   return { text: `${start}A limit can have left out ${start === "" ? "other rows" : "others"}`, isWarning: unsorted === true };
@@ -127,6 +130,13 @@ export function displayText(value: string, type: string): string {
   }
   return value;
 }
+
+/**
+ * Whether a column only names something, so that nobody adds it up. "orderId" has two words. What counts them, such as
+ * count_distinct_customer_id of the builder, is an amount.
+ */
+export const isIdentifier = ({ name, type = "" }: { name: string; type?: string }) =>
+  type === "uuid" || (/(^|[^a-z])(id|uuid|guid)$/i.test(name.replace(/([a-z\d])([A-Z])/g, "$1_$2")) && !/^(count|number|sum|total|unique|distinct)[^a-z]/i.test(name));
 
 /** Whole words, or endings, that only look like "id" or "zip": amount_paid, highestBid, size_gzip, sales_per_year. */
 const noReference = /(^|[^a-z])(bid|aid|valid|invalid|void|solid|liquid|fluid|grid|hybrid|covid|gzip)$|paid$|per[^a-z]?year$/i;

@@ -18,7 +18,7 @@ interface TabsProps<Id extends string> {
   fill?: boolean;
   /** Shown in the line of the tabs, at its end. */
   aside?: ReactNode;
-  /** Shown before it, or in a line of its own where there is little room. */
+  /** Shown in a line of its own below them. */
   note?: ReactNode;
 }
 
@@ -65,8 +65,8 @@ export function Tabs<Id extends string>({ label, tabs, selected, onSelect, fill 
             </button>
           ))}
         </div>
-        {note !== undefined && <div className={styles.note}>{note}</div>}
         {aside !== undefined && <div className={styles.aside}>{aside}</div>}
+        {note !== undefined && <div className={styles.note}>{note}</div>}
       </div>
       {tabs.map(
         (tab) =>

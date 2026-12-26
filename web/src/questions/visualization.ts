@@ -9,7 +9,7 @@ import { kindOf, mostGoals } from "../charts/kinds";
 import { readPlace } from "../charts/geometry";
 import { canCombine, type ChartSpec, hasOneSeries, mostGroups } from "../charts/model";
 import { isPlaceType } from "../results/places";
-import { isNumeric, isTemporal, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
+import { isIdentifier, isNumeric, isTemporal, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
 import type { Axis } from "../results/timeline";
 import type { NamedChartSpec } from "./chartSpec";
 
@@ -216,9 +216,6 @@ export const cohortsAs = (type: Type): NamedChartSpec => (type === "pivot"
   ? { type, x: "cohort", group: "periods_later", combine: "sum", totals: false, series: [{ column: "percent" }] } // The sum of shares says nothing.
   : { type, x: "periods_later", group: "cohort", combine: "sum", series: [{ column: "percent" }] });
 
-/** Whether a column only names something. "orderId" has two words. */
-const isIdentifier = ({ name, type }: ResultColumn) => type === "uuid" || /(^|[^a-z])(id|uuid|guid)$/i.test(name.replace(/([a-z\d])([A-Z])/g, "$1_$2"));
-
 /**
  * Whether rows share a place on the axis that `group` tells apart. More groups than colours would
  * hide the small ones. Over time that is still better than one line through all of them, and
@@ -292,11 +289,14 @@ export function suggestChart(result: ResultSet, rows?: RowKind): NamedChartSpec 
   }
   const map = suggestMap(result);
   const start = map === undefined ? suggestSeries(result, (column) => rows === "summarized" || !isUnclear(result, column, rows)) : undefined;
-  return map ?? (start !== undefined && (rows === "summarized" || isClear(result, start, rows)) ? start : undefined);
+  return map ?? (start !== undefined && isClear(result, start, rows) ? start : undefined);
 }
 
 /** The same as rowKindOf for SQL, which nobody here understands: only that it groups. If that is in a comment, the suggestion is less strict. */
 export const rowKindOfSql = (sql: string | undefined): RowKind | undefined => (/\bgroup\s+by\b/i.test(sql ?? "") ? "summarized" : undefined);
+
+/** The same for people who cannot change the question: whatever can be drawn, because nobody there can summarize the rows. */
+export const suggestAny = (result: ResultSet): NamedChartSpec | undefined => (hasCohorts(result) || hasBoxes(result) ? suggestChart(result) : suggestMap(result) ?? suggestSeries(result));
 
 function hasRepeats(result: ResultSet, column: ResultColumn): boolean {
   const index = result.columns.indexOf(column);
@@ -317,14 +317,20 @@ function hasRepeats(result: ResultSet, column: ResultColumn): boolean {
 const isUnclear = (result: ResultSet, column: ResultColumn, rows: RowKind | undefined) =>
   isIdentifier(column) && (rows === "listed" || /^(id|uuid|guid)$/i.test(column.name) || hasRepeats(result, column));
 
-/** Whether a chart of rows that perhaps are not summarized shows amounts, and not only what the rows are called. */
+/** Whether a chart shows amounts, and not only what the rows are called. */
 function isClear(result: ResultSet, { type, x, series }: NamedChartSpec, rows: RowKind | undefined): boolean {
+  if (type === "kpi" && result.rowCount <= 1) {
+    return true; // One number alone was asked for, whatever its name is.
+  }
   const columnOf = (name: string) => result.columns.find((column) => column.name === name);
   if (series.some(({ column }) => { const value = columnOf(column); return value === undefined || isIdentifier(value); })) {
     return false;
   }
+  if (rows === "summarized") {
+    return true;
+  }
   if (type === "kpi") {
-    return rows !== "listed" || result.rowCount <= 1;
+    return rows !== "listed";
   }
   const axis = columnOf(x);
   // Over time, rows can meet and still show something. Several bars for one name show nothing.

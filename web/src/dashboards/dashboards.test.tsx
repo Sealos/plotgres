@@ -11,6 +11,7 @@ import { resultFromColumns } from "../results/resultSet";
 import { ToastProvider } from "../ui";
 import { rebase, toDashboardInput, toEdited } from "./cards";
 import { DashboardEditor } from "./DashboardEditor";
+import { CardResult } from "./CardResult";
 import { Figures } from "./Figures";
 import { toDashboardDraft } from "./draft";
 import { DashboardView } from "./DashboardView";
@@ -236,6 +237,16 @@ describe("key figures", () => {
     vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(80);
     render(<Figures result={viewOf(resultFromColumns([{ name: "average_order_without_tax", type: "integer" }], [["5"]]))} />);
   };
+
+  it("say if the database chose their row, and not if the author did", () => {
+    const one = { ...resultFromColumns([{ name: "amount", type: "integer" }], [["5"]]), limited: true };
+    const { rerender } = render(<CardResult result={{ ...one, unsorted: true }} spec={undefined} title="Amount" />);
+    expect(screen.getByText("5")).toBeDefined();
+    expect(screen.getByText("The database chose this row. A limit can have left out others")).toBeDefined();
+    rerender(<CardResult result={one} spec={undefined} title="Amount" />);
+    expect(screen.getByText("5")).toBeDefined();
+    expect(screen.queryByText(/A limit can have left out/)).toBeNull();
+  });
 
   it("show a name that is cut as a whole when it is pressed", () => {
     show(true);

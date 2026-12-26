@@ -27,6 +27,7 @@ import {
 } from "./definition";
 import { columnGroups, fieldKey, fieldOf, formulaGroups, insideKey, insideOf, newFormulaKey, tableColumns } from "./fields";
 import { FieldSettings } from "./FieldSettings";
+import { isIdentifier } from "../results/resultSet";
 import { Item, Section } from "./Item";
 import { aggregateName, bucketNames, columnName, fillHelp, windowHelp, windowNames } from "./words";
 
@@ -122,8 +123,7 @@ function NoticesAboutAll() {
 
 /** The calculation that is most likely wanted. */
 function firstAggregate(name: string, aggregates: readonly { aggregate: Aggregate }[]): Aggregate {
-  const isIdentifier = /(^|_)id$/i.test(name);
-  const wanted: Aggregate = isIdentifier ? "count_distinct" : "sum";
+  const wanted: Aggregate = isIdentifier({ name }) ? "count_distinct" : "sum";
   const has = (aggregate: Aggregate) => aggregates.some((option) => option.aggregate === aggregate);
   return has(wanted) ? wanted : has("count_distinct") ? "count_distinct" : "count";
 }
@@ -352,7 +352,9 @@ const directions = {
 /** The order of the result, and how much of it. */
 export function OrderSection() {
   const { definition, onChange, tables, choices, problems, sectionId } = useBuilding();
-  const { columns, sorts, row_limit: limit, fill_periods: fillsPeriods } = definition;
+  const { columns, sorts, row_limit: limit } = definition;
+  // As the server decides it. Rows of another question most often keep its order, and groups do not.
+  const isUnsorted = sorts.length === 0 && !(definition.fill_periods && hasPeriods(definition)) && (isSummary(definition) || definition.source.question_id === "");
   const sorted = new Set(sorts.map(({ column }) => column));
   const nameOf = (column: Column) => (column.label === "" ? columnName(column, definition, tables.category(column)) : column.label);
   const directionsOf = (column: Column) => {
@@ -422,7 +424,7 @@ export function OrderSection() {
           inputMode="numeric"
           autoComplete="off"
           placeholder="That of the connection"
-          {...(limit > 0 && sorts.length === 0 && !fillsPeriods ? { hint: "Without a sort rule, the database decides which rows you get." } : {})}
+          {...(limit > 0 && isUnsorted ? { hint: "Without a sort rule, the database decides which rows you get." } : {})}
           value={limit === 0 ? "" : String(limit)}
           error={noticesAt(problems, "row_limit")[0]?.message}
           onChange={(event) => {

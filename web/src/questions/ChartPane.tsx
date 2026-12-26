@@ -19,7 +19,7 @@ import { changeType } from "./changeType";
 import styles from "./ChartPane.module.css";
 import { FormatFields, NumberField } from "./FormatFields";
 import { withOptional } from "./optional";
-import { canGroup, canStack, hasAxes, hasColumnsOf, type NamedChartSpec, namedColumns, type NamedGoalSpec, suggestChart, suggestSeries, withoutHidden } from "./visualization";
+import { canGroup, canStack, hasAxes, hasColumnsOf, type NamedChartSpec, namedColumns, type NamedGoalSpec, suggestAny, suggestChart, suggestSeries, withoutHidden } from "./visualization";
 
 const combinations: readonly { value: Combine; label: string }[] = [
   { value: "none", label: "Do not combine" },
@@ -39,20 +39,23 @@ interface ChartPaneProps {
   columns: readonly TableColumn[];
   /** What the question says about the rows, if anything. */
   rows?: RowKind | undefined;
+  /** Whether the question cannot be changed here. Then nobody is told to. */
+  isFixed?: boolean;
   /** Leads to where the rows are summarized. */
   onSummarize?: (() => void) | undefined;
 }
 
 /** A chart with its settings beside it. */
-export function ChartPane({ result, label, chart, onChange, columns, rows, onSummarize }: ChartPaneProps) {
-  const spec = useMemo(() => chart ?? suggestChart(result, rows), [chart, result, rows]);
+export function ChartPane({ result, label, chart, onChange, columns, rows, isFixed = false, onSummarize }: ChartPaneProps) {
+  const suggested = useMemo(() => (isFixed ? suggestAny(result) : suggestChart(result, rows)), [result, rows, isFixed]);
+  const spec = chart ?? suggested;
   const memory = use(ShownContext);
   const events = use(EventsContext);
   // The page prints what stands here, and the rows if they cannot be drawn.
   useEffect(() => { memory?.keep({ content: { result, spec, columns, events } }); }, [memory, result, spec, columns, events]);
   const [open, setOpen] = useState(false);
-  /** What fits the result, if the chart that was chosen does not. Perhaps it never did: somebody can choose any type. */
-  const fitting = useMemo(() => (chart === undefined || hasColumnsOf(result, chart) ? undefined : suggestChart(result, rows)), [chart, result, rows]);
+  /** Whether the chart that was chosen fits the result. Perhaps it never did: somebody can choose any type. */
+  const fits = useMemo(() => chart === undefined || hasColumnsOf(result, chart), [chart, result]);
   /** What a person can still draw if they choose it, although it is not suggested. */
   const possible = useMemo(() => (spec === undefined ? suggestSeries(result) : undefined), [spec, result]);
   const start = spec ?? possible;
@@ -63,11 +66,13 @@ export function ChartPane({ result, label, chart, onChange, columns, rows, onSum
       </EmptyState>
     );
   }
-  const advice = (
-    <EmptyState
-      title="Summarize the rows first"
-      action={onSummarize !== undefined && <Button icon="plus" onClick={onSummarize}>Add a calculation</Button>}
-    >
+  const summarize = rows !== "summarized" && onSummarize !== undefined && <Button icon="plus" onClick={onSummarize}>Add a calculation</Button>;
+  const advice = rows === "summarized" ? (
+    <EmptyState title="Nothing clear to draw">
+      The result has no amounts, only identifiers. To draw them, choose a chart in its settings.
+    </EmptyState>
+  ) : (
+    <EmptyState title="Summarize the rows first" action={summarize}>
       A chart needs a number for each place on its axis, for example a count for each month.
       {start !== undefined && " To draw these rows as they are, choose a chart in its settings."}
     </EmptyState>
@@ -95,10 +100,10 @@ export function ChartPane({ result, label, chart, onChange, columns, rows, onSum
           )}
         </form>
         <div className={styles.chart}>
-          {fitting !== undefined && (
+          {!fits && (
             <div className={styles.fitting}>
-              <p>The result does not have the columns that this chart needs.</p>
-              <Button onClick={() => { onChange(fitting); }}>Suggest a new chart</Button>
+              <p>The result does not have the columns that this chart needs.{suggested === undefined && " Choose others in its settings, or summarize the rows."}</p>
+              {suggested === undefined ? summarize : <Button onClick={() => { onChange(suggested); }}>Suggest a new chart</Button>}
             </div>
           )}
           {spec === undefined ? advice : <Chart result={result} spec={spec} label={label} columns={columns} onGroup={canGroup(spec.type) ? (group) => { onChange(withoutHidden({ ...spec, group, combine: "sum" })); } : undefined} />}

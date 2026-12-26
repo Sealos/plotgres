@@ -76,7 +76,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
       return undefined;
     }
     const { values } = resolved;
-    const about = { connectionId: connection.id, query: sql, values };
+    const about = { connectionId: connection.id, query: sql, sql, values };
     if (question.scheduled === true) {
       return { request: { ...savedRun(question, values, { stored: true }), questionVersion: question.version }, about };
     }
@@ -98,7 +98,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
     declarations: declarationsFor(draft.sql, draft.declarations),
     values,
   };
-  const aboutOf = (request: SqlRequest): Asked => ({ connectionId: draft.connectionId, query: draft.sql, values: request.values });
+  const aboutOf = (request: SqlRequest): Asked => ({ connectionId: draft.connectionId, query: draft.sql, sql: request.sql, values: request.values });
   const { execution, outdated } = answerFor(answer, asking);
   const planOutdated = plan && outdatedBy(plan.about, asking);
 
@@ -109,9 +109,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
   const isSaved = ({ sql, from }: SqlRequest) => saved?.scheduled === true && !changed && from === 0 && sql === saved.sql;
 
   const result = resultOf(execution);
-  const asked = answer.about?.query;
-  // For a scheduled question that is a version.
-  const rowKind = rowKindOfSql(typeof asked === "string" ? asked : saved?.sql);
+  const rowKind = rowKindOfSql(answer.about?.sql);
   const suggestion = useMemo(() => result && suggestChart(result, rowKind), [result, rowKind]);
 
   /** Shows a version without what this person changed. */

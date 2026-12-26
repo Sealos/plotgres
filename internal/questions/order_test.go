@@ -10,7 +10,7 @@ import (
 
 func TestOrderOfSQL(t *testing.T) {
 	for sql, want := range map[string]Order{
-		"SELECT 1":                               {unsorted: true},
+		"SELECT 1":                               {unsorted: true, single: true},
 		"SELECT day, n FROM t ORDER BY day DESC": {column: "day"},
 		"SELECT day, n FROM t\nORDER BY Day desc nulls last, n\nLIMIT 12;\n":     {Limit: 12, column: "day"},
 		`SELECT day AS "The ""day""" FROM t ORDER BY "The ""day""" DESC LIMIT 5`: {Limit: 5, column: `The "day"`},
@@ -22,7 +22,7 @@ func TestOrderOfSQL(t *testing.T) {
 		"SELECT day, n FROM t ORDER BY day DESC LIMIT 2 OFFSET 4":                {Limit: 2, maySkip: true},
 		"SELECT day, n FROM t ORDER BY day DESC OFFSET 4 LIMIT 2":                {Limit: 2, maySkip: true},
 		"SELECT * FROM (SELECT day FROM t ORDER BY day DESC LIMIT 12) x":         {},
-		"SELECT day, rank() OVER (ORDER BY day DESC) FROM t":                     {},
+		"SELECT day, rank() OVER (ORDER BY day DESC) FROM t":                     {unsorted: true},
 		"SELECT day FROM t -- ORDER BY day DESC":                                 {unsorted: true},
 		"SELECT day FROM t -- LIMIT 5":                                           {unsorted: true},
 		"SELECT day FROM t ORDER BY day DESC -- not region":                      {column: "day"},
@@ -48,6 +48,120 @@ func TestOrderOfSQL(t *testing.T) {
 	}
 }
 
+func TestSortsRows(t *testing.T) {
+	for sql, want := range map[string]bool{
+		"SELECT * FROM t LIMIT 10":            false,
+		"SELECT * FROM t ORDER BY a LIMIT 10": true,
+		"SELECT customer_id, array_agg(id ORDER BY id) FROM t GROUP BY customer_id LIMIT 10":                false,
+		"SELECT string_agg((a || b), ',' ORDER BY a), array_agg((a) ORDER BY a) FROM t GROUP BY c LIMIT 10": false,
+		"SELECT a, sum(b) OVER (PARTITION BY c ORDER BY d) FROM t LIMIT 10":                                 false,
+		"SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY a) FROM t GROUP BY b LIMIT 10":                  false,
+		"WITH r AS (SELECT * FROM t ORDER BY a) SELECT * FROM r LIMIT 10":                                   true,
+		"WITH r AS (SELECT * FROM t) SELECT * FROM r LIMIT 10":                                              false,
+		"SELECT * FROM (SELECT * FROM t ORDER BY a) x LIMIT 10":                                             true,
+		"SELECT * FROM ((SELECT * FROM t ORDER BY a)) x LIMIT 10":                                           true,
+		"SELECT * FROM (a JOIN (SELECT * FROM t ORDER BY a) x ON true) LIMIT 10":                            true,
+		"SELECT * FROM (SELECT array_agg(a ORDER BY a) FROM t GROUP BY b) x LIMIT 10":                       false,
+		"((SELECT 1) UNION (SELECT 2) ORDER BY 1) LIMIT 10":                                                 true,
+		"(SELECT * FROM t ORDER BY a) LIMIT 10":                                                             true,
+		"SELECT \"order\", o.order FROM t LIMIT 10":                                                         false,
+	} {
+		if got := !OrderOfSQL(sql).unsorted; got != want {
+			t.Errorf("%s: %t", sql, got)
+		}
+	}
+}
+
+func TestSingleRow(t *testing.T) {
+	for sql, want := range map[string]bool{
+		"SELECT count(*) FROM t LIMIT 1":                                         true,
+		"select Sum(a), max(b) AS b from t where c in (select d from u) limit 1": true,
+		"SELECT round(coalesce(avg(a), 0)::numeric(10, 2), 2) FROM t LIMIT 1":    true,
+		"SELECT count(*) FILTER (WHERE a > 1) FROM t LIMIT 1":                    true,
+		"SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY a) FROM t LIMIT 1":   true,
+		"WITH r AS (SELECT a FROM t GROUP BY a) SELECT count(*) FROM r LIMIT 1":  true,
+		"SELECT (SELECT count(*) FROM t) AS a, 1 AS b LIMIT 1":                   true,
+		"SELECT count(*) IS DISTINCT FROM 0 LIMIT 1":                             true,
+		"SELECT amount FROM t LIMIT 1":                                           false,
+		"SELECT amount FROM t WHERE a = (SELECT max(a) FROM t) LIMIT 1":          false,
+		"SELECT (SELECT max(a) FROM t) FROM u LIMIT 1":                           false,
+		"SELECT a, count(*) FROM t GROUP BY a LIMIT 1":                           false,
+		"SELECT count(*) OVER () FROM t LIMIT 1":                                 false,
+		"SELECT count(*) FILTER (WHERE a) OVER () FROM t LIMIT 1":                false,
+		"SELECT unnest(array_agg(a)) FROM t LIMIT 1":                             false,
+		"SELECT generate_series(1, 5) LIMIT 1":                                   false,
+		"SELECT count(*), generate_series(1, 5) FROM t LIMIT 1":                  false,
+		"SELECT count(*) FROM t ORDER BY generate_series(1, 5) LIMIT 1":          false,
+		"SELECT public.count(a) FROM t LIMIT 1":                                  false,
+		"SELECT \"count\"(a) FROM t LIMIT 1":                                     false,
+		"SELECT count(*) FROM t UNION ALL SELECT 2 LIMIT 1":                      false,
+		"(SELECT count(*) FROM t) LIMIT 1":                                       false,
+		"VALUES (1), (2) LIMIT 1":                                                false,
+		"TABLE t LIMIT 1":                                                        false,
+	} {
+		o := OrderOfSQL(sql)
+		if o.single != want {
+			t.Errorf("%s: %t", sql, o.single)
+		}
+		if got := o.Complete(query.Summary{Rows: 1}).Limited; got == want {
+			t.Errorf("%s: limited %t", sql, got)
+		}
+	}
+	// An offset leaves out a row also if there is only one.
+	if !OrderOfSQL("SELECT count(*) FROM t OFFSET 1").Complete(query.Summary{}).Limited {
+		t.Error("nothing is said of an offset")
+	}
+}
+
+// A question that reads another one gets its rows in the order of that one, if it has one there.
+func TestOrderOfTheSource(t *testing.T) {
+	id, count := builder.Column{Field: builder.Field{Alias: "q", Column: "id"}}, builder.Column{Aggregate: builder.Count}
+	month := builder.Column{Field: builder.Field{Alias: "o", Column: "at"}, TimeBucket: builder.Month}
+	table := builder.Definition{Source: builder.Source{Table: "o"}, Columns: []builder.Column{id}, RowLimit: 100}
+	with := func(d builder.Definition, change func(*builder.Definition)) builder.Definition {
+		change(&d)
+		return d
+	}
+	reading := func(d builder.Definition) builder.Source {
+		return builder.Source{QuestionID: "a", Nested: &builder.Nested{Definition: d}}
+	}
+	sorted := with(table, func(d *builder.Definition) { d.Sorts = []builder.Sort{{Column: 0}} })
+	for name, test := range map[string]struct {
+		source builder.Source
+		want   bool
+	}{
+		"a table":                     {table.Source, true},
+		"an unsorted question":        {reading(table), true},
+		"a sorted question":           {reading(sorted), false},
+		"a sorted one without limit":  {reading(with(sorted, func(d *builder.Definition) { d.RowLimit = 0 })), true},
+		"one that reads a sorted one": {reading(with(table, func(d *builder.Definition) { d.Source = reading(sorted) })), false},
+		"a summary of a sorted one": {reading(with(table, func(d *builder.Definition) {
+			d.Source, d.Columns = reading(sorted), []builder.Column{id, count}
+		})), true},
+		"months without gaps": {reading(with(table, func(d *builder.Definition) {
+			d.Columns, d.FillPeriods = []builder.Column{month, count}, true
+		})), false},
+		"cohorts":                 {reading(builder.Definition{Cohort: &builder.Cohort{}}), false},
+		"one that nobody may see": {builder.Source{QuestionID: "a"}, false},
+	} {
+		list := builder.Definition{Source: test.source, Columns: []builder.Column{id}, RowLimit: 10}
+		if got := OrderOfDefinition(list).unsorted; got != test.want {
+			t.Errorf("%s: %t", name, got)
+		}
+		groups := builder.Definition{Source: test.source, Columns: []builder.Column{id, count}, RowLimit: 10, Behind: &builder.Behind{Limit: 10}}
+		if !OrderOfDefinition(groups).unsorted {
+			t.Errorf("%s: groups are sorted", name)
+		}
+		if got := OrderOfRowsBehind(groups).unsorted; got != test.want {
+			t.Errorf("the rows behind groups of %s: %t", name, got)
+		}
+		groups.Columns = []builder.Column{month, count}
+		if OrderOfRowsBehind(groups).unsorted {
+			t.Errorf("the rows behind months of %s are unsorted", name)
+		}
+	}
+}
+
 func TestOrderOfDefinition(t *testing.T) {
 	month := builder.Column{Field: builder.Field{Alias: "o", Column: "at"}, TimeBucket: builder.Month}
 	d := builder.Definition{Columns: []builder.Column{{Aggregate: builder.Count}, month}, Sorts: []builder.Sort{{Column: 1, Descending: true}, {Column: 0}}, RowLimit: 10}
@@ -63,8 +177,11 @@ func TestOrderOfDefinition(t *testing.T) {
 		}
 	}
 	complete := func(d builder.Definition, s query.Summary) bool { return OrderOfDefinition(d).Complete(s).Unsorted }
-	unsorted, filled := d, d
+	unsorted, filled, single := d, d, d
 	unsorted.Sorts, filled.Sorts, filled.FillPeriods = nil, nil, true
+	withoutMonth := filled // The setting stays when the column goes.
+	withoutMonth.Columns = []builder.Column{{Aggregate: builder.Count}, {Field: month.Field}}
+	single.Sorts, single.Columns, single.RowLimit = nil, []builder.Column{{Aggregate: builder.Count}}, 1
 	for name, test := range map[string]struct {
 		definition builder.Definition
 		summary    query.Summary
@@ -75,6 +192,8 @@ func TestOrderOfDefinition(t *testing.T) {
 		"unsorted, with all rows":        {unsorted, query.Summary{Rows: 9}, false},
 		"unsorted, cut by Plotgres":      {unsorted, query.Summary{Rows: 9, Truncation: query.TruncatedRows}, true},
 		"by period, with a row for each": {filled, query.Summary{Rows: 10}, false},
+		"periods without a period":       {withoutMonth, query.Summary{Rows: 10}, true},
+		"a number alone":                 {single, query.Summary{Rows: 1}, false},
 	} {
 		if got := complete(test.definition, test.summary); got != test.want {
 			t.Errorf("%s: %t", name, got)

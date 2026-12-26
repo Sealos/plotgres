@@ -229,24 +229,16 @@
   }
 }
 
+/* In a line of its own, see Tabs. */
 .status {
-  padding: var(--space-1) 0;
+  padding: var(--space-1) var(--space-3);
   color: var(--color-text-muted);
   font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
-  text-align: right;
 }
 
-/* It has a line of its own there, see Tabs. */
-@container (width < 62rem) {
-  .status {
-    padding: var(--space-1) var(--space-3);
-    text-align: left;
-  }
-
-  .status[data-idle] {
-    padding-block: 0;
-  }
+.status[data-idle] {
+  padding-block: 0;
 }
 
 .limit {

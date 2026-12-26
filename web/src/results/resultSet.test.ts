@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 import { missingRowsText, rowsText } from "../workspace/execution";
-import { limitNote, resultFromColumns, type ResultSet } from "./resultSet";
+import { isIdentifier, limitNote, resultFromColumns, type ResultSet } from "./resultSet";
 
 const rows = (count: number, changes: Partial<ResultSet> = {}): ResultSet => ({
   ...resultFromColumns([{ name: "n", type: "integer" }], [Array.from({ length: count }, String)]),
@@ -25,5 +25,10 @@ it("warns of a limit only if nobody chose the rows, and leaves that of the conne
   expect(limitNote(rows(10, { limited: true }), "chart")).toEqual({ text: "Drawn from 10 rows. A limit can have left out others", isWarning: false });
   expect(limitNote(rows(1000, unsorted), "table")).toEqual({ text: "These rows are unsorted. A limit can have left out others", isWarning: true });
   expect(limitNote(rows(10, { limited: true }), "table")).toEqual({ text: "A limit can have left out other rows", isWarning: false });
+  expect(limitNote(rows(1, unsorted), "table")).toEqual({ text: "The database chose this row. A limit can have left out others", isWarning: true });
   expect(limitNote(rows(10, { truncated: true, unsorted: true }), "chart")).toBeUndefined();
 });
+
+it.each<[string, boolean]>([
+  ["id", true], ["customer_id", true], ["customerId", true], ["orderID", true], ["max_id", true], ["count_distinct_customer_id", false], ["paid", false], ["highestBid", false], ["total", false],
+])("knows whether %s only names something", (name, expected) => { expect(isIdentifier({ name })).toBe(expected); });

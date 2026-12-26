@@ -5,7 +5,6 @@ import { AlertStrip } from "../alerts/AlertStrip";
 import type { QuestionAlerts } from "../alerts/types";
 import type { Question, QuestionSchedule } from "../api/types";
 import { useResource } from "../api/useResource";
-import { fromSent, rowKindOf } from "../builder/definition";
 import { MissingValues } from "../editor/MissingValues";
 import { ParameterInputs } from "../editor/Parameters";
 import { useSettling } from "../editor/settling";
@@ -37,7 +36,7 @@ import { TablePane } from "./TablePane";
 import { toSent } from "./tableColumns";
 import { useFittingView } from "./useFittingView";
 import { useGivenValues } from "./useGivenValues";
-import { rowKindOfSql, toAxis, toChartSpec } from "./visualization";
+import { toAxis, toChartSpec } from "./visualization";
 
 const parameterRefusals = new Set(["unknown_parameter", "parameter_required", "invalid_parameter_value"]);
 
@@ -97,7 +96,6 @@ export function QuestionView({
       setAsked({ ...source, values: resolved.values });
     }
   }
-  const rows = useMemo(() => (question.definition === undefined ? rowKindOfSql(question.sql) : rowKindOf(fromSent(question.definition))), [question]);
   const { id, scheduled = false } = question;
   const schedule = useResource<QuestionSchedule>(scheduled && !isLooking ? schedulePath(id) : undefined);
   const alerts = useResource<QuestionAlerts>(isLooking ? undefined : alertsPath(id));
@@ -163,7 +161,7 @@ export function QuestionView({
         view={view}
         onViewChange={setView}
         table={(result) => <TablePane result={result} label={`Result of ${question.name}`} settings={question.visualization.columns} open={false} onChange={() => undefined} />}
-        chart={(result) => <WithEvents folderId={question.folder_id}><ChartPane result={result} label={question.name} chart={chart} onChange={setChart} rows={rows} columns={question.visualization.columns} /></WithEvents>}
+        chart={(result) => <WithEvents folderId={question.folder_id}><ChartPane result={result} label={question.name} chart={chart} onChange={setChart} isFixed columns={question.visualization.columns} /></WithEvents>}
         actions={
           <>
             {user.role !== "viewer" && <Button icon="dashboards" onClick={() => { setAdding(true); }}>Add to dashboard</Button>}
