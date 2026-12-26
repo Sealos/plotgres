@@ -367,7 +367,8 @@ test("an alert reads the latest month by the clock of the shop, and everybody se
   await page.goto(demo);
   await expect(title(page, "Coffee and tea")).toBeVisible();
   await page.getByRole("button", { name: "Share" }).click();
-  await expect(page.getByText("The demo is only in your browser, so nobody else could open a link to it.")).toBeVisible();
+  await expect(page.getByText(/^This demo runs only in your browser, so there is no address that others could open/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy address" })).toHaveCount(0);
   await expect(page.getByRole("list", { name: "Who does not see all cards" })).toHaveCount(0);
   await expect(page.getByText(/^Who sees all cards is not known/)).toHaveCount(0);
 });

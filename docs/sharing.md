@@ -4,11 +4,11 @@ There are three ways to share a dashboard. Open it and press **Share**.
 
 | With | How | They see |
 |---|---|---|
-| People who have an account | Send them the address of the page | The cards whose data they have access to |
+| People who have an account | Copy the address there, and send it to them | The cards whose data they have access to |
 | Everybody else | Make a public link | What the maker of the link has access to. Nobody has to sign in |
 | People who sign in at another site, such as your customers | [Let that site sign what each of them sees](embedding.md) | Only their own rows |
 
-**Share** says how many people with an account will not see some of the cards, because they have no access to a connection. It also names the filters whose [list of values](daily-use.md#lists-to-choose-from) these people do not get. Only administrators read who they are, and can give them access there.
+**Share** says how many people with an account will not see some of the cards, because they have no access to a connection. It also names the filters whose [list of values](daily-use.md#lists-to-choose-from) these people do not get. Only administrators read who they are, and can give them access there. If the dashboard is in a personal folder, only its owner and administrators can open the address, so **Share** offers to move it.
 
 Public links are off until an administrator allows them.
 

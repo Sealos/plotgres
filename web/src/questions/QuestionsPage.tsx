@@ -16,7 +16,7 @@ import { SearchField } from "../app/SearchField";
 import { Tags } from "../app/Tags";
 import { TimeAgo } from "../app/TimeAgo";
 import { useListSearch } from "../app/useListSearch";
-import { canEdit, newQuestionPath } from "../connections/access";
+import { canEdit, newQuestionPath, withoutConnection } from "../connections/access";
 import { hasDrafts } from "../session/drafts";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
@@ -95,6 +95,9 @@ export function QuestionsPage() {
       <ActiveFilters facets={facets} folders={folders} />
       <ResourceView resource={questions} loading="Loading the questions" failed="The questions could not be loaded">
         {({ questions: items }) => {
+          if (items.length === 0 && user.role !== "administrator" && connections?.connections.length === 0) {
+            return <EmptyState title="No access to data yet">{withoutConnection}</EmptyState>; // There can be questions.
+          }
           if (items.length === 0) {
             return (
               <EmptyState

@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router";
 import type { DashboardSummary } from "../api/types";
 import { ActiveFilters, PhoneFilters } from "../app/ActiveFilters";
 import { useConnections } from "../app/connections";
+import { withoutConnection } from "../connections/access";
 import { ItemMenu, useItemActions } from "../library/ItemActions";
 import { FacetsContext, readFacets, useDashboards, useFolders, useQuestions } from "../app/library";
 import { LinkButton } from "../app/LinkButton";
@@ -22,7 +23,8 @@ import { PageHeader } from "../shell/AppShell";
 import { Button, EmptyState, type ListColumn, ListTable, LoadingState, useWide } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { DashboardDialog } from "./DashboardDialog";
-import { FirstSteps, noteDismissed, readDismissed, stepsFor } from "./FirstSteps";
+import { FirstSteps, stepsFor } from "./FirstSteps";
+import { noteDismissed, readDismissed, useShowing } from "./showing";
 
 // Few people have some, and it needs all that a dashboard can be.
 const UnlistedDashboards = lazy(async () => ({ default: (await import("./UnsavedDashboard")).UnlistedDashboards }));
@@ -49,12 +51,15 @@ export function DashboardsPage() {
 
   const [dismissed, setDismissed] = useState(() => readDismissed(user.id));
   // Only once all of it is known, so that no step is shown that was done long ago.
-  const steps = dismissed || connections === undefined || questions.data === undefined || dashboards.data === undefined ? [] : stepsFor({
+  const known = dismissed || connections === undefined || questions.data === undefined || dashboards.data === undefined ? undefined : {
     role: user.role,
     connections: connections.connections,
     questions: questions.data.questions,
     dashboards: dashboards.data.dashboards,
-  });
+  };
+  const showing = useShowing(user, known !== undefined && stepsFor(known).length === 0);
+  const steps = known === undefined ? [] : stepsFor({ ...known, showing });
+  const hasNoConnection = !needsConnection && connections?.connections.length === 0;
 
   const isFindingSteps = !dismissed && ((connections === undefined && connectionsFailed === undefined) || (questions.data === undefined && questions.error === undefined));
 
@@ -93,6 +98,9 @@ export function DashboardsPage() {
       {steps.length > 0 && (
         <FirstSteps
           steps={steps}
+          canImport={user.role === "administrator"}
+          showing={showing}
+          ownDashboard={dashboards.data?.dashboards.find(({ owner, has_questions }) => owner.id === user.id && has_questions === true)}
           emptyDashboard={dashboards.data?.dashboards.find(({ owner }) => owner.id === user.id)}
           onNewDashboard={() => { setCreating(true); }}
           onDismiss={() => {
@@ -112,13 +120,14 @@ export function DashboardsPage() {
                 title="Start with a database"
                 action={<LinkButton to="/connections/new" variant="primary">Connect a database</LinkButton>}
               >
-                Connect a PostgreSQL database, ask a question about it, and put the answer on a dashboard.
+                Connect a PostgreSQL database, ask a question about it, and put the result on a dashboard.
               </EmptyState>
             ) : (
               <EmptyState title="No dashboards yet" action={canEdit && create("Create a dashboard")}>
                 {canEdit
-                  ? "A dashboard shows the answers of several questions together, with the data of this moment."
-                  : "Nobody has made a dashboard yet. Until then, look at the questions."}
+                  ? "A dashboard shows the results of several questions together, with the data of this moment."
+                  : hasNoConnection ? "Nobody has made a dashboard yet." : "Nobody has made a dashboard yet. Until then, look at the questions."}
+                {hasNoConnection && ` ${withoutConnection}`}
               </EmptyState>
             );
           }

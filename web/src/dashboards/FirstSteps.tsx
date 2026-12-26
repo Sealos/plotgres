@@ -1,11 +1,15 @@
 import type { ReactNode } from "react";
+import { Link } from "react-router";
 
-import type { ConnectionSummary, DashboardSummary, QuestionSummary } from "../api/types";
+import type { ConnectionSummary, DashboardSummary, Named, QuestionSummary } from "../api/types";
+import { guide } from "../app/guide";
 import { LinkButton } from "../app/LinkButton";
+import { opening } from "../app/opening";
 import { canEdit, newQuestionPath } from "../connections/access";
 import type { Role } from "../shell/navigation";
 import { Button, cx, Icon, IconButton } from "../ui";
 import styles from "./FirstSteps.module.css";
+import type { Showing } from "./showing";
 
 /** What there is, as far as this person may see it. */
 export interface Existing {
@@ -13,15 +17,17 @@ export interface Existing {
   connections: readonly ConnectionSummary[];
   questions: readonly QuestionSummary[];
   dashboards: readonly DashboardSummary[];
+  /** Only administrators learn it. Undefined while it is not known. */
+  showing?: Showing | undefined;
 }
 
 export interface Step {
-  name: "connect" | "ask" | "show";
+  name: "connect" | "ask" | "show" | "share";
   done: boolean;
 }
 
-/** The steps that this person may do, from a new installation to a dashboard. None if nothing is left of them. */
-export function stepsFor({ role, connections, questions, dashboards }: Existing): readonly Step[] {
+/** The steps that this person may do, from a new installation to a dashboard that a colleague saw. None if nothing is left of them. */
+export function stepsFor({ role, connections, questions, dashboards, showing }: Existing): readonly Step[] {
   const connects = role === "administrator";
   const asks = connects || (role === "editor" && connections.some(({ access }) => canEdit("builder", access)));
   const shows = role !== "viewer" && (asks || questions.length > 0);
@@ -30,49 +36,77 @@ export function stepsFor({ role, connections, questions, dashboards }: Existing)
     ...(asks ? [{ name: "ask", done: questions.length > 0 } as const] : []),
     ...(shows ? [{ name: "show", done: dashboards.some((dashboard) => dashboard.has_questions === true) } as const] : []),
   ];
-  return steps.every(({ done }) => done) ? [] : steps;
+  const isLeft = steps.some(({ done }) => !done);
+  if (!connects) {
+    return isLeft ? steps : [];
+  }
+  // Until it is known whether somebody saw a dashboard, nothing appears that then goes away again.
+  return isLeft || showing?.seen === false ? [...steps, { name: "share", done: showing?.seen === true }] : [];
 }
 
-const words: Record<Step["name"], { title: string; text: string }> = {
-  connect: { title: "Connect a database", text: "Any PostgreSQL that this server can reach, with a user that can only read." },
-  ask: { title: "Ask a question", text: "Choose a table, then filter and summarize it, or write SQL. Save the answer." },
-  show: { title: "Put it on a dashboard", text: "A dashboard shows the answers of several questions together." },
+const titles: Record<Step["name"], string> = {
+  connect: "Connect a database",
+  ask: "Ask a question",
+  show: "Put it on a dashboard",
+  share: "Share it with a teammate",
 };
 
-const dismissedKey = (userId: string) => `plotgres.steps.${userId}`;
-
-export function readDismissed(userId: string): boolean {
-  try {
-    return localStorage.getItem(dismissedKey(userId)) !== null;
-  } catch {
-    return false; // Storage is blocked.
+/** What is missing until somebody else sees a dashboard, and what to press. */
+function shareWith({ others, dashboard, has_access: hasAccess }: Showing, own: Named | undefined): { text: string; action: ReactNode } {
+  const name = dashboard?.name ?? own?.name ?? "";
+  const open = (id: string, label: string) => <LinkButton to={`/dashboards/${id}`} state={opening("share")} variant="primary">{label}</LinkButton>;
+  if (!others) {
+    return {
+      text: "Nobody else has an account yet. Add a person, and choose which data they can see.",
+      action: <LinkButton to="/users" state={opening("add-user")} variant="primary">Add a user</LinkButton>,
+    };
   }
-}
-
-export function noteDismissed(userId: string) {
-  try {
-    localStorage.setItem(dismissedKey(userId), "dismissed");
-  } catch {
-    // Storage is blocked: they stay away until the page is loaded again.
+  if (dashboard === null) {
+    return {
+      text: `${name === "" ? "Your dashboard" : name} is in a personal folder, so your teammates cannot open it. Move it to a team folder.`,
+      action: own === undefined ? <LinkButton to="/library" variant="primary">Open the library</LinkButton> : open(own.id, `Share ${own.name}`),
+    };
   }
+  return hasAccess
+    ? { text: `Send a teammate the address of ${name}. This step is done when they have opened it and seen a result.`, action: open(dashboard.id, `Share ${name}`) }
+    : { text: `Nobody else has access to the data of ${name}, so its cards would be empty for them.`, action: open(dashboard.id, "Give access") };
 }
 
 interface FirstStepsProps {
   steps: readonly Step[];
+  /** Whether this person may import from another product. */
+  canImport: boolean;
+  showing: Showing | undefined;
+  /** One with a question, which may be private. */
+  ownDashboard: Named | undefined;
   /** One without a question on it, to go on with. */
   emptyDashboard: DashboardSummary | undefined;
   onNewDashboard: () => void;
   onDismiss: () => void;
 }
 
-export function FirstSteps({ steps, emptyDashboard, onNewDashboard, onDismiss }: FirstStepsProps) {
+export function FirstSteps({ steps, canImport, showing, ownDashboard, emptyDashboard, onNewDashboard, onDismiss }: FirstStepsProps) {
   const next = steps.find(({ done }) => !done)?.name;
+  const share = showing === undefined ? undefined : shareWith(showing, ownDashboard);
+  const importing = canImport && <p>Coming from Metabase or Redash? <Link to="/import">Import your questions</Link></p>;
+  const texts: Record<Step["name"], ReactNode> = {
+    connect: <>Any PostgreSQL database that this server can reach. Use a <a href={guide("security/#a-read-only-role-for-your-data")} target="_blank" rel="noreferrer">read-only database user</a>, which can read your data and change nothing.</>,
+    ask: "Choose a table, then filter and summarize it, or write SQL. Save the question.",
+    show: "A dashboard shows the results of several questions together.",
+    share: (next === "share" ? share?.text : undefined) ?? "Send them the address. They see the data that you give them access to.",
+  };
+  /** Other ways, below the button. */
+  const more: Partial<Record<Step["name"], ReactNode>> = {
+    connect: <><p>No database at hand? <a href={guide("getting-started/#the-example")} target="_blank" rel="noreferrer">Use example data</a></p>{importing}</>,
+    ask: importing,
+  };
   const actions: Record<Step["name"], ReactNode> = {
     connect: <LinkButton to="/connections/new" variant="primary">Connect a database</LinkButton>,
     ask: <LinkButton to={newQuestionPath("builder")} variant="primary">Ask a question</LinkButton>,
     show: emptyDashboard === undefined
       ? <Button variant="primary" onClick={onNewDashboard}>Create a dashboard</Button>
       : <LinkButton to={`/dashboards/${emptyDashboard.id}/edit`} variant="primary">Add a question to {emptyDashboard.name}</LinkButton>,
+    share: <>{share?.action} <Button variant="quiet" onClick={onDismiss}>I work alone</Button></>,
   };
   return (
     <section aria-labelledby="first-steps" className={styles.steps}>
@@ -85,9 +119,10 @@ export function FirstSteps({ steps, emptyDashboard, onNewDashboard, onDismiss }:
           <li key={name} className={cx(done && styles.done)} aria-current={name === next ? "step" : undefined}>
             <span className={styles.mark}>{done ? <Icon name="check" /> : index + 1}</span>
             <div>
-              <h3>{words[name].title}{done && <span className="visually-hidden"> (done)</span>}</h3>
-              {!done && <p>{words[name].text}</p>}
+              <h3>{titles[name]}{done && <span className="visually-hidden"> (done)</span>}</h3>
+              {!done && <p>{texts[name]}</p>}
               {name === next && <div className={styles.action}>{actions[name]}</div>}
+              {name === next && more[name] !== undefined && <div className={styles.more}>{more[name]}</div>}
             </div>
           </li>
         ))}

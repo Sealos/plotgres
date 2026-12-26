@@ -49,6 +49,7 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodGet, Path: "/api/questions/{id}/usage", Access: server.SignedIn, Handler: http.HandlerFunc(s.usageOfQuestion)},
 		{Method: http.MethodGet, Path: "/api/dashboards/{id}/usage", Access: server.SignedIn, Handler: http.HandlerFunc(s.usageOfDashboard)},
 		{Method: http.MethodGet, Path: "/api/dashboards/{id}/audience", Access: server.Editor, Handler: http.HandlerFunc(s.listBlind)},
+		{Method: http.MethodGet, Path: "/api/first-steps", Access: server.Administrator, Handler: http.HandlerFunc(s.firstSteps)},
 	}
 }
 

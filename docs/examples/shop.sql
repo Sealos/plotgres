@@ -1,0 +1,24 @@
+-- The example of docs/getting-started.md: a small shop with invented orders, and a role that can only read it.
+-- For psql, as somebody who may create databases and roles. It stops if there is a database shop already.
+CREATE DATABASE shop;
+\connect shop
+CREATE TABLE products (
+  id int PRIMARY KEY, name text NOT NULL, category text NOT NULL, price numeric(8, 2) NOT NULL
+);
+CREATE TABLE orders (
+  id int PRIMARY KEY, product_id int NOT NULL REFERENCES products,
+  country text NOT NULL, quantity int NOT NULL, ordered_at timestamptz NOT NULL
+);
+INSERT INTO products VALUES
+  (1, 'House blend', 'Coffee', 9.50), (2, 'Green tea', 'Tea', 7.20), (3, 'Dark roast', 'Coffee', 11.00),
+  (4, 'Two mugs', 'Accessories', 24.00), (5, 'Black tea', 'Tea', 6.80), (6, 'Hand grinder', 'Accessories', 48.00);
+INSERT INTO orders
+SELECT n, 1 + floor(6 * power(n * 7 % 101 / 101.0, 1.5 - n / 25000.0)), (ARRAY['Italy', 'France', 'Spain', 'Germany', 'Austria'])[1 + n * 5 % 13 % 8 % 5], 1 + n * 3 % 7 % 4,
+  timestamptz '2025-01-01 08:00+00' + interval '540 days' * (power(n / 20000.0, 0.8) + 0.012 * sin(n / 800.0))
+FROM generate_series(1, 20000) AS n;
+ANALYZE;
+
+CREATE ROLE plotgres_reader LOGIN PASSWORD 'change-me' CONNECTION LIMIT 10;
+GRANT CONNECT ON DATABASE shop TO plotgres_reader;
+GRANT USAGE ON SCHEMA public TO plotgres_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO plotgres_reader;

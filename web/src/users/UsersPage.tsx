@@ -6,6 +6,7 @@ import { useResource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
 import { RowName } from "../app/RowName";
 import { SearchField } from "../app/SearchField";
+import { useOpened } from "../app/opening";
 import { matches } from "../app/search";
 import { TimeAgo } from "../app/TimeAgo";
 import { GroupList } from "../groups/GroupList";
@@ -49,7 +50,7 @@ function Users({ ownId }: { ownId: string }) {
   const passwords = useSignInMethods().methods?.password;
   const canEmail = useCanEmail();
   const [search, setSearch] = useState("");
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(useOpened("add-user"));
   const [created, setCreated] = useState<NewPasswordLink>();
 
   return (

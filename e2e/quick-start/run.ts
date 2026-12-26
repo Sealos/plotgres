@@ -8,6 +8,7 @@
 // and not from the newest release, so that a change can be tried before it is released.
 import { execFileSync, spawn } from "node:child_process";
 import { setTimeout } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 
 import { Document, replacing } from "./documents.ts";
 import { Machine, prompt, withDocker, withSystemd } from "./machine.ts";
@@ -15,6 +16,9 @@ import { expectEqual, Plotgres } from "./plotgres.ts";
 
 const installation = new Document("installation.md");
 const gettingStarted = new Document("getting-started.md");
+/** The command for the example, with the file that belongs to these documents: that of the address can be another one. */
+const makeExample = () => replacing(gettingStarted.code("A database to ask > The example", "sh"),
+  { "https://raw.githubusercontent.com/Sealos/plotgres/master/docs/examples/": "file:///examples/" });
 const prefix = process.env.DOCKER_PREFIX ?? "plotgres-dev";
 
 const everyPart = ["compose", "own-server", "shared-server", "without-docker"];
@@ -123,7 +127,9 @@ function withCompose(machine: Machine) {
   checkAddresses(plotgres);
 
   step("Getting started: a database, a question and a dashboard");
-  run(gettingStarted.code("A database to ask > The example", "sh"));
+  machine.copy(fileURLToPath(new URL("../../docs/examples", import.meta.url)), "/examples");
+  machine.asRoot("chmod -R a+rX /examples");
+  run(makeExample());
   const fields = gettingStarted.table("Connect it");
   const connection = {
     name: fields.Name, host: fields.Host, port: Number(fields.Port), database: fields.Database, username: fields.User, password: fields.Password,
@@ -187,7 +193,7 @@ function withCompose(machine: Machine) {
   expectEqual("the volumes that are left", run("docker volume ls --quiet"), "");
   run(start);
   // The example is not in the backup of Plotgres.
-  run(gettingStarted.code("A database to ask > The example", "sh"));
+  run(makeExample());
   restore();
   expectEqual("the dashboards on the new installation", plotgres.dashboards(), "Sales");
   expectEqual("the rows, with the password that was in the backup", ask(), rows);
