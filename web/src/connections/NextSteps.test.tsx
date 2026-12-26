@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, expect, it } from "vitest";
 
@@ -22,7 +22,8 @@ function open(access: AccessLevel, state?: unknown) {
 it("leads on from a new connection, and says that nobody else can use it yet", async () => {
   await open("none", justMade("c1"));
   const heading = screen.getByRole("heading", { name: "Shop is connected" });
-  expect(document.activeElement).toBe(heading);
+  // The focus moves right after the page is drawn.
+  await waitFor(() => { expect(document.activeElement).toBe(heading); });
   expect(screen.getByText(/^Only administrators can use it so far/)).toBeDefined();
   expect(screen.getByRole("link", { name: "Ask a question" }).getAttribute("href")).toBe("/questions/build?connection=c1");
   expect(screen.getByRole("link", { name: "Give people access" }).getAttribute("href")).toBe("/connections/c1/access");
