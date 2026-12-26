@@ -102,19 +102,21 @@ function ScreenCanvas({ chart, hidden, averaged, events }: ChartCanvasProps) {
     }
     /** The press that a mark has answered. ECharts tells of it before the canvas does. Lines and areas have no mark there. */
     let answered: unknown;
-    const press = (event: { offsetX: number; offsetY: number }) => {
+    const press = (event: Pressed) => {
+      endTouch(event);
       const { offsetX, offsetY } = event;
       const { left, top } = element.getBoundingClientRect();
       if (drawn.current !== undefined && chart.type !== "pie" && chart.type !== "scatter" && answered !== event) {
         latest.current?.(placeBeside(created, chart, hidden, offsetX, offsetY), { x: left + offsetX, y: top + offsetY });
       }
     };
-    const pressMark = ({ componentType, dataIndex, seriesId, event }: { componentType?: string; dataIndex?: number; seriesId?: string; event?: { offsetX?: number; offsetY?: number } }) => {
+    const pressMark = ({ componentType, dataIndex, seriesId, event }: { componentType?: string; dataIndex?: number; seriesId?: string; event?: Partial<Pressed> }) => {
       // Of a line, the place decides, and not the mark that happens to be near.
       if (componentType !== "series" || dataIndex === undefined || chart.type === "line" || chart.type === "area") {
         return;
       }
       answered = event;
+      endTouch(event);
       const { left, top } = element.getBoundingClientRect();
       const [x, y] = [event?.offsetX ?? 0, event?.offsetY ?? 0];
       const place = chart.type === "pie"
@@ -181,6 +183,19 @@ function ScreenCanvas({ chart, hidden, averaged, events }: ChartCanvasProps) {
       {hasEvents && <EventLines {...lines} />}
     </div>
   );
+}
+
+/** What the canvas tells of a press. */
+interface Pressed { offsetX: number; offsetY: number; event?: unknown }
+
+/**
+ * ECharts answers a touch as soon as it ends. The browser then sends the events of a mouse as well, and they would close the
+ * menu that just opened, as any press beside it does.
+ */
+function endTouch(pressed: Partial<Pressed> | undefined) {
+  if (pressed?.event instanceof Event && pressed.event.type === "touchend" && pressed.event.cancelable) {
+    pressed.event.preventDefault();
+  }
 }
 
 /** The places of the slices that are drawn. */

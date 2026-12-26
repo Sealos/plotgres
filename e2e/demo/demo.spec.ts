@@ -217,14 +217,14 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
     await page.getByRole("dialog").getByRole("checkbox", { name: "My products" }).check();
     await page.getByRole("button", { name: "Add 1 question" }).click();
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(page).toHaveURL(/\/demo\/dashboards\/[\da-f-]{36}$/);
+    await expect(page).toHaveURL(/\/demo\/dashboards\/[\da-f-]{36}\?tab-id=[\da-f-]{36}$/);
     await expect(page.getByRole("button", { name: "Refresh" })).toBeVisible();
   });
 
   // The address of the dashboard is inside the demo, so 404.html has to lead back to it.
   await page.reload();
   await expect(page.getByRole("region", { name: "My products" }).getByRole("gridcell", { name: "House blend" })).toBeVisible();
-  await expect(page).toHaveURL(/\/demo\/dashboards\/[\da-f-]{36}$/);
+  await expect(page).toHaveURL(/\/demo\/dashboards\/[\da-f-]{36}\?tab-id=[\da-f-]{36}$/);
 
   // The browser does not ask about unsaved changes, because everything is deleted anyway.
   await page.getByRole("link", { name: "Edit" }).click();
@@ -932,6 +932,19 @@ for (const input of ["mouse", "finger", "keyboard"] as const) {
           await (input === "finger" ? target.tap() : target.click());
         }
       };
+      /** With the keyboard, the arrow keys lead to an item from the first one, which gets the focus once the menu is open. */
+      const choose = async (list: Locator, name: string) => {
+        const item = list.getByRole("menuitem", { name });
+        await expect(item).toBeVisible();
+        if (input === "keyboard") {
+          await expect(list.getByRole("menuitem").or(list.getByRole("menuitemradio")).first()).toBeFocused();
+          await expect(async () => {
+            await page.keyboard.press("ArrowDown");
+            await expect(item).toBeFocused({ timeout: 100 });
+          }).toPass({ intervals: [0] });
+        }
+        await press(item);
+      };
       await page.goto(demo);
       const steps = page.getByRole("main").getByRole("listitem");
       await expect(steps.filter({ hasText: "In Revenue by month, click last month, then What changed? Italy grew the most." })).toBeVisible();
@@ -977,7 +990,7 @@ for (const input of ["mouse", "finger", "keyboard"] as const) {
         }
       }
       await expect(menu).toHaveAttribute("aria-label", `Next steps for ${lastMonth}`);
-      await press(menu.getByRole("menuitem", { name: "What changed?" }));
+      await choose(menu, "What changed?");
       const changed = page.getByRole("dialog", { name: `What changed in ${lastMonth}?` });
       await expect(changed.getByRole("tab", { name: "By country", selected: true })).toBeVisible();
       await expect(changed.getByText(/^(?:The largest part is|Two parts go against each other:) Italy: \+€/).first()).toBeVisible();
@@ -994,7 +1007,7 @@ for (const input of ["mouse", "finger", "keyboard"] as const) {
       const visits = page.getByRole("region", { name: "My next visits", exact: true });
       await expect(visits.getByText("Casa del Té")).toBeVisible();
       await press(page.getByRole("button", { name: input === "finger" ? "More" : "Account: Visitor", exact: true }));
-      await press(page.getByRole("menuitem", { name: "See as Lena Brandt" }));
+      await choose(page.getByRole("menu").filter({ hasText: "See as" }), "See as Lena Brandt");
       await expect(page.getByRole("region", { name: "Seeing as somebody else" })).toBeVisible();
       await press(page.getByRole("main").getByRole("link", { name: "My visits" }).first());
       await expect(visits.getByText("Rösterei am Hafen")).toBeVisible();
