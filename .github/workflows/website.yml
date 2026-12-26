@@ -62,10 +62,16 @@ jobs:
         if: steps.changes.outputs.pictures == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
+          # Only what the script writes, or the cache would bring back an older version of any other picture.
           path: |
-            docs/images
+            docs/images/access.webp
+            docs/images/connection.webp
+            docs/images/dashboard-dark.webp
+            docs/images/dashboard-light.webp
+            docs/images/question-dark.webp
+            docs/images/question-light.webp
             website/public/social.png
-          key: pictures-${{ hashFiles('.github/workflows/website.yml', 'Dockerfile', 'cmd/**', 'docs/getting-started.md', 'docs/installation.md', 'go.mod', 'go.sum', 'internal/**', 'scripts/website-images.sh', 'web/**', 'website/scripts/**') }}
+          key: pictures-${{ hashFiles('.github/workflows/website.yml', 'Dockerfile', 'Makefile', 'cmd/**', 'docs/getting-started.md', 'docs/installation.md', 'go.mod', 'go.sum', 'internal/**', 'scripts/website-images.sh', 'web/**', 'website/scripts/**', 'website/src/examples.ts', 'website/src/site.ts') }}
       - id: take
         env:
           NEEDED: ${{ steps.changes.outputs.pictures == 'true' && steps.before.outputs.cache-hit != 'true' }}
@@ -111,16 +117,28 @@ jobs:
         with:
           name: pictures
           path: |
-            docs/images
+            docs/images/access.webp
+            docs/images/connection.webp
+            docs/images/dashboard-dark.webp
+            docs/images/dashboard-light.webp
+            docs/images/question-dark.webp
+            docs/images/question-light.webp
             website/public/social.png
           retention-days: 7
 
   build:
     needs: pictures
+    # Also without the pictures: GitHub takes a skipped job for a success.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     # Three minutes with the demo. The rest is for tests that wait until they fail, twice.
     timeout-minutes: 20
     steps:
+      - env:
+          RESULT: ${{ needs.pictures.result }}
+        run: |
+          echo "The pictures: $RESULT"
+          [[ $RESULT == success ]]
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

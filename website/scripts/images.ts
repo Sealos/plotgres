@@ -105,7 +105,7 @@ await withPage(async (page) => {
       await setTimeout(200);
     }
   };
-  /** Takes a picture once the page has everything, so that none shows something that is loading or went wrong. */
+  /** The workflow of the website lists the names. Takes a picture once the page has everything, so that none shows something that is loading or went wrong. */
   const take = async (name: string, has: { charts?: string[]; text: string }) => {
     for (const chart of has.charts ?? []) {
       await waitFor(`${chart} on ${name}`, `document.querySelector(${JSON.stringify(`:is([role=img], [role=application])[aria-label*="${chart}"]`)})`);
