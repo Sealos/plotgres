@@ -31,6 +31,7 @@ on:
       - internal/**
       - scripts/build-demo-server.sh
       - scripts/go-licences.sh
+      - scripts/picture-fonts.sh
       - scripts/website-images.sh
       - web/**
       - website/**
@@ -71,7 +72,7 @@ jobs:
             docs/images/question-dark.webp
             docs/images/question-light.webp
             website/public/social.png
-          key: pictures-${{ hashFiles('.github/workflows/website.yml', 'Dockerfile', 'Makefile', 'cmd/**', 'docs/examples/**', 'docs/getting-started.md', 'docs/installation.md', 'go.mod', 'go.sum', 'internal/**', 'scripts/website-images.sh', 'web/**', 'website/scripts/**', 'website/src/examples.ts', 'website/src/site.ts') }}
+          key: pictures-${{ hashFiles('.github/workflows/website.yml', 'Dockerfile', 'Makefile', 'cmd/**', 'docs/examples/**', 'docs/getting-started.md', 'docs/installation.md', 'go.mod', 'go.sum', 'internal/**', 'scripts/picture-fonts.sh', 'scripts/website-images.sh', 'web/**', 'website/scripts/**', 'website/src/examples.ts', 'website/src/site.ts') }}
       - id: take
         env:
           NEEDED: ${{ steps.changes.outputs.pictures == 'true' && steps.before.outputs.cache-hit != 'true' }}
@@ -90,26 +91,9 @@ jobs:
           load: true
           tags: plotgres:pictures
           cache-from: type=gha,scope=image-amd64
-      # Plotgres uses the fonts of the computer. This machine has none that people see on theirs.
-      # Many fonts for code draw >= as one sign, which nobody should copy from a picture.
       - name: Install the fonts of the pictures
         if: steps.take.outputs.needed == 'true'
-        run: |
-          sudo apt-get update --quiet=2
-          sudo apt-get install --quiet=2 --no-install-recommends fonts-inter fonts-noto-mono
-          mkdir -p ~/.config/fontconfig
-          cat >~/.config/fontconfig/fonts.conf <<'END'
-          <?xml version="1.0"?>
-          <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
-          <fontconfig>
-            <alias binding="same"><family>system-ui</family><prefer><family>Inter</family></prefer></alias>
-            <alias binding="same"><family>sans-serif</family><prefer><family>Inter</family></prefer></alias>
-            <alias binding="same"><family>monospace</family><prefer><family>Noto Sans Mono</family></prefer></alias>
-          </fontconfig>
-          END
-          fc-cache
-          fc-match system-ui
-          fc-match monospace
+        run: scripts/picture-fonts.sh
       - if: steps.take.outputs.needed == 'true'
         run: make site-images SITE_IMAGE=plotgres:pictures
       - if: steps.changes.outputs.pictures == 'true'
@@ -156,7 +140,7 @@ jobs:
         with:
           path: web/demo/dist
           # The website is part of it, because the tests come from there to the demo.
-          key: demo-${{ hashFiles('.github/workflows/website.yml', 'LICENSE', 'Makefile', 'cmd/**', 'e2e/demo/**', 'e2e/package.json', 'e2e/pnpm-*.yaml', 'go.mod', 'go.sum', 'internal/**', 'scripts/build-demo-server.sh', 'scripts/go-licences.sh', 'web/**', 'website/**') }}
+          key: demo-${{ hashFiles('.github/workflows/website.yml', 'LICENSE', 'Makefile', 'cmd/**', 'e2e/demo/**', 'e2e/package.json', 'e2e/pnpm-*.yaml', 'go.mod', 'go.sum', 'internal/**', 'scripts/build-demo-server.sh', 'scripts/go-licences.sh', 'scripts/picture-fonts.sh', 'web/**', 'website/**') }}
       - id: demo
         env:
           NEEDED: ${{ steps.changes.outputs.demo == 'true' && steps.tested.outputs.cache-hit != 'true' }}
@@ -176,6 +160,9 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      # The demo takes pictures of itself.
+      - if: steps.demo.outputs.build == 'true'
+        run: scripts/picture-fonts.sh
       - if: steps.demo.outputs.build == 'true'
         run: make demo
       - if: github.ref == 'refs/heads/master'

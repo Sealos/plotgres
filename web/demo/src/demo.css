@@ -108,6 +108,43 @@
   color: var(--color-text-muted);
 }
 
+/* What is coming. Its size is known before it is there, so nothing moves. */
+#demo-preview:not([hidden]) {
+  display: grid;
+  gap: var(--space-2);
+  /* As large as the window has room for below the rest, but never tiny. */
+  width: min(100%, 56rem, max(20rem, (100dvh - 21rem) * 2400 / 1560));
+  margin: var(--space-4) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+
+  img {
+    width: 100%;
+    height: auto;
+    border-radius: var(--radius-panel);
+    opacity: 0.55;
+  }
+}
+
+.demo-dark,
+:root[data-theme="dark"] .demo-light {
+  display: none;
+}
+
+:root[data-theme="dark"] .demo-dark {
+  display: block;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .demo-light {
+    display: none;
+  }
+
+  :root:not([data-theme="light"]) .demo-dark {
+    display: block;
+  }
+}
+
 #demo-actions:not([hidden]) {
   display: flex;
   flex-wrap: wrap;
@@ -132,6 +169,20 @@
 #demo-dialog .demo-primary {
   background: var(--color-accent);
   color: var(--color-on-accent);
+}
+
+@media (width < 48rem) {
+  /* Room for the longest text, so that nothing moves when it comes. */
+  #demo-text {
+    min-height: 2lh;
+  }
+
+  /* For a finger. */
+  #demo-actions :is(button, a):not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+  }
 }
 
 #demo-dialog {

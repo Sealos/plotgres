@@ -19,7 +19,6 @@ import (
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/openid"
 	"github.com/Sealos/plotgres/internal/pgdial"
-	"github.com/Sealos/plotgres/internal/saml"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 	"github.com/Sealos/plotgres/web"
@@ -141,13 +140,13 @@ func printPasswordLink(ctx context.Context, email string, getenv func(string) st
 	defer metadata.Close()
 	logger := slog.New(slog.DiscardHandler)
 	// It has no channel, because this command sends nothing.
-	samlProvider, err := saml.NewProvider(cfg.SignIn.SAML, logger, metadata.Pool(), pgdial.NewDialer(cfg.AllowedHosts, cfg.AllowedNetworks), cfg.PublicOrigin)
+	provider, err := newSAMLProvider(cfg, logger, metadata.Pool(), pgdial.NewDialer(cfg.AllowedHosts, cfg.AllowedNetworks))
 	if err != nil {
 		return err
 	}
-	samlProvider.Load(ctx) // Only for its name, so it does not matter if it fails.
+	provider.Load(ctx) // Only for its name, so it does not matter if it fails.
 	authentication := auth.New(metadata.Pool(), logger, cfg.PublicOrigin, delivery.New(metadata.Pool(), logger), auth.Methods{
-		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: append(openid.Providers(cfg.SignIn.Providers).Methods(cfg.PublicOrigin), samlProvider.Methods()...),
+		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: append(openid.Providers(cfg.SignIn.Providers).Methods(cfg.PublicOrigin), provider.Methods()...),
 	})
 	recovery, err := authentication.RecoverAdministrator(ctx, email)
 	if err != nil {

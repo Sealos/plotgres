@@ -27,7 +27,6 @@ import (
 	"github.com/Sealos/plotgres/internal/files"
 	"github.com/Sealos/plotgres/internal/foreign"
 	"github.com/Sealos/plotgres/internal/groups"
-	"github.com/Sealos/plotgres/internal/importing"
 	"github.com/Sealos/plotgres/internal/jobs"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/lists"
@@ -42,7 +41,6 @@ import (
 	"github.com/Sealos/plotgres/internal/results"
 	"github.com/Sealos/plotgres/internal/retention"
 	"github.com/Sealos/plotgres/internal/runs"
-	"github.com/Sealos/plotgres/internal/saml"
 	"github.com/Sealos/plotgres/internal/secret"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/sharing"
@@ -76,7 +74,7 @@ type works []func(context.Context)
 type modules struct {
 	features       []feature
 	authentication *auth.Service
-	samlProvider   *saml.Provider
+	samlProvider   *samlProvider
 	lists          *lists.Service
 	runs           *runs.Service
 	retention      *retention.Job
@@ -176,14 +174,14 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	}
 	db := metadata.Pool()
 	providers := openid.Providers(cfg.SignIn.Providers)
-	samlProvider, err := saml.NewProvider(cfg.SignIn.SAML, logger, db, dialer, cfg.PublicOrigin)
+	provider, err := newSAMLProvider(cfg, logger, db, dialer)
 	if err != nil {
 		return nil, err
 	}
-	if err := samlProvider.Check(context.Background()); err != nil {
+	if err := provider.Check(context.Background()); err != nil {
 		return nil, fmt.Errorf("invalid configuration:\n%w", err)
 	}
-	m := &modules{samlProvider: samlProvider, calendars: &calendar.Source{}}
+	m := &modules{samlProvider: provider, calendars: &calendar.Source{}}
 	m.slack = slack.New(db, logger, keys, cfg.PublicOrigin, cfg.Slack)
 	m.webhooks = webhooks.New(db, logger, keys, cfg.PublicOrigin, dialer, cfg.TeamsWebhooks, cfg.Webhooks)
 	channels := append([]delivery.Channel{m.slack}, m.webhooks.Channels()...)
@@ -197,14 +195,13 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 
 	m.authentication = auth.New(db, logger, cfg.PublicOrigin, m.outbox, auth.Methods{
 		Keys: keys, RequireSecondFactor: cfg.SignIn.RequireSecondFactor,
-		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: append(providers.Methods(cfg.PublicOrigin), samlProvider.Methods()...),
+		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: append(providers.Methods(cfg.PublicOrigin), provider.Methods()...),
 	})
 	recheck, checkSession := m.authentication.Recheck, m.authentication.CheckOwnSession
 	m.add(feature{routes: m.authentication.Routes(), background: works{m.authentication.CleanUp, m.authentication.WatchLooks},
 		untilDrained: works{m.authentication.SendResetLinks}})
 	m.add(feature{routes: openid.New(m.authentication, logger, keys, dialer, cfg.PublicOrigin, providers).Routes()})
-	m.add(feature{routes: saml.New(db, m.authentication, logger, keys, cfg.PublicOrigin, samlProvider).Routes(),
-		records: []retention.Rule{saml.Retention()}, background: works{samlProvider.Run}})
+	m.add(samlFeature(db, m.authentication, logger, keys, cfg.PublicOrigin, provider))
 	m.add(feature{routes: groups.New(db, logger, checkSession).Routes()})
 	m.add(feature{routes: themes.New(db, logger, checkSession).Routes()})
 
@@ -258,7 +255,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	public := publicapi.New(logger, cfg.PublicOrigin, connected, asked, boards, folders, schemas, m.runs, stored, alerting)
 	m.add(feature{routes: public.Routes()})
 	m.add(feature{routes: mcp.New(logger, m.tokens.ForMCP, m.tokens.ResourceMetadata, public, connected, asked, boards, folders, schemas, m.runs).Routes()})
-	m.add(feature{routes: importing.New(db, logger, recheck, dialer.Dial, connected, asked, boards).Routes()})
+	m.add(feature{routes: importRoutes(db, logger, recheck, dialer, connected, asked, boards)})
 	m.add(feature{routes: files.New(db, logger, recheck, files.Secrets{Getenv: config.Getenv, Directory: cfg.SecretsDirectory}, m.authentication, connected, asked, boards, folders).Routes()})
 	m.sqlHelp = sqlhelp.New(db, logger, recheck, keys, dialer, schemas, cfg.SQLHelp, cfg.SQLHelpLimits, cfg.HistoryDays)
 	connected.UseSQLHelp(m.sqlHelp.IsOn)

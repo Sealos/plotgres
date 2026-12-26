@@ -32,9 +32,16 @@
       <p id="demo-actions" hidden>
         <button type="button" id="demo-retry">Try again</button>
         <button type="button" id="demo-reset">Start again from the beginning</button>
-        <a href="https://sealos.github.io/plotgres/">Back to the website</a>
+        <a id="demo-website" href="https://sealos.github.io/plotgres/">Back to the website</a>
+        <a id="demo-pictures" href="https://sealos.github.io/plotgres/#interface" hidden>See pictures instead</a>
       </p>
       <noscript><p>The demo needs JavaScript.</p></noscript>
+      <!-- website/scripts/demo-pictures.ts takes them. Only the one that is shown is loaded, because of "lazy". -->
+      <figure id="demo-preview">
+        <figcaption>This dashboard opens when it is ready</figcaption>
+        <img vite-ignore class="demo-light" src="/plotgres/demo/preview-light.webp" alt="Preview of the first dashboard: revenue last month, by month and by country" width="2400" height="1560" loading="lazy" fetchpriority="high" />
+        <img vite-ignore class="demo-dark" src="/plotgres/demo/preview-dark.webp" alt="Preview of the first dashboard: revenue last month, by month and by country" width="2400" height="1560" loading="lazy" fetchpriority="high" />
+      </figure>
     </main>
     <div id="root"></div>
     <dialog id="demo-dialog" aria-labelledby="demo-question">
