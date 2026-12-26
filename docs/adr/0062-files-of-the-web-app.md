@@ -4,7 +4,7 @@ Status: accepted. It builds on [2](0002-frontend.md) and [18](0018-public-links.
 
 ## Context
 
-Pages load their code when they open. The bundler makes a file of its own for each group of modules that another combination of pages needs, so a dashboard with charts loaded 56 files of code and styles, most of them smaller than 1 kB. An installation without a proxy has no HTTP/2, and then a browser asks for only six files at once. On a slow phone each round takes 150 ms or more.
+Pages load their code when they open. The bundler makes a file of its own for each group of modules that another combination of pages needs, so a dashboard with charts loaded 57 files of code and styles, most of them smaller than 1 kB. An installation without a proxy has no HTTP/2, and then a browser asks for only six files at once. On a slow phone each round takes 150 ms or more.
 
 They also came one after the other: the app, the page, who is signed in, the dashboard, and the code of the charts only after the first result.
 
@@ -26,20 +26,20 @@ A module is needed wherever a module is needed that imports it. So these files c
 
 ## What it gives
 
-Medians of 5 visits in turns, on 26 December 2026: headless Chrome with HTTP/1.1, 1.6 Mbit/s, 150 ms, a processor 4 times slower and nothing in the cache. The sizes are those of the code and styles, compressed.
+Medians of 3 visits in turns, on 26 December 2026: headless Chrome with HTTP/1.1, 1.6 Mbit/s, 150 ms, a processor 4 times slower and nothing in the cache. The sizes are those of the code and styles, compressed.
 
 | | Files | Size | Ready |
 |---|---|---|---|
-| Sign-in | 5 → 6 | 145 → 146 kB | 1.5 → 1.5 s |
-| List of dashboards | 5 → 6 | 145 → 146 kB | 1.4 → 1.4 s |
-| Dashboard with ten charts | 56 → 31 | 429 → 421 kB | 5.0 → 3.9 s |
-| Dashboard with tables | 56 → 31 | 267 → 259 kB | 3.1 → 2.3 s |
-| Question without SQL | 85 → 62 | 339 → 333 kB | 4.1 → 3.4 s |
-| Question in SQL | 86 → 62 | 454 → 446 kB | 6.2 → 5.5 s |
-| Settings | 26 → 27 | 173 → 179 kB | 2.1 → 1.9 s |
-| Public link with charts | 29 → 16 | 328 → 323 kB | 3.3 → 3.1 s |
+| Sign-in | 5 → 6 | 148 → 148 kB | 1.5 → 1.5 s |
+| List of dashboards | 5 → 6 | 148 → 148 kB | 1.4 → 1.4 s |
+| Dashboard with ten charts | 57 → 33 | 435 → 429 kB | 5.0 → 4.0 s |
+| Dashboard with tables | 57 → 33 | 273 → 268 kB | 3.7 → 2.9 s |
+| Question without SQL | 85 → 64 | 347 → 344 kB | 4.7 → 4.1 s |
+| Question in SQL | 86 → 64 | 460 → 455 kB | 6.2 → 5.6 s |
+| Settings | 26 → 27 | 176 → 183 kB | 2.1 → 2.0 s |
+| Public link with charts | 30 → 17 | 331 → 328 kB | 3.3 → 3.1 s |
 
-"Ready" is the first chart where there is one, and otherwise the title. Joining gave most of it: alone it took the dashboard to 4.2 s, and asking earlier alone to 4.6 s.
+"Ready" is the first chart or table where there is one, and otherwise the title. Joining gave most of it: alone it took the dashboard to 4.2 s, and asking earlier alone to 4.6 s.
 
 ## Other ways
 
