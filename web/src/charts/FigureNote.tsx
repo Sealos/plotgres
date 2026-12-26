@@ -1,9 +1,6 @@
 import { Tooltip } from "../ui";
 import styles from "./FigureNote.module.css";
 
-/** As in Tooltip.module.css: other browsers show none. */
-const hasTooltips = typeof CSS === "undefined" || CSS.supports("position-area", "bottom");
-
 interface FigureNoteProps {
   /** The whole sentence, and shorter forms of it for less room. */
   texts: readonly string[];
@@ -20,7 +17,7 @@ export function FigureNote({ texts: [whole = "", ...shorter], form, isWarning }:
   const short = shorter[form - 1];
   return (
     <p className={styles.note} data-warning={isWarning || undefined}>
-      {short === undefined ? whole : <Tooltip text={whole} onPress>{(props) => <button {...props} type="button" title={hasTooltips ? undefined : whole} className={styles.short}>{short}</button>}</Tooltip>}
+      {short === undefined ? whole : <Tooltip text={whole} onPress>{(props) => <button {...props} type="button" className={styles.short}>{short}</button>}</Tooltip>}
     </p>
   );
 }
