@@ -34,6 +34,8 @@ export interface ResultSet {
   readonly hasGaps?: boolean;
   /** There are as many rows as the question itself returns at most, so others can be left out. */
   readonly limited?: boolean;
+  /** Nothing is missing although it is limited, because the question returns only one row anyway. */
+  readonly singleRow?: boolean;
   /** Rows are missing or can be, and the question sorts by nothing, so the database decided which ones are here. */
   readonly unsorted?: boolean;
   value(row: number, column: number): Value;
@@ -73,7 +75,7 @@ export class ResultBuilder {
     }
   }
 
-  snapshot(truncated = false, partial = false, { hasGaps = false, limited = false, unsorted = false }: Pick<ResultSet, "hasGaps" | "limited" | "unsorted"> = {}): ResultSet {
+  snapshot(truncated = false, partial = false, { hasGaps = false, limited = false, singleRow = false, unsorted = false }: Pick<ResultSet, "hasGaps" | "limited" | "singleRow" | "unsorted"> = {}): ResultSet {
     const rows = this.#rows;
     return {
       ...this.#time,
@@ -83,6 +85,7 @@ export class ResultBuilder {
       partial,
       hasGaps,
       limited,
+      singleRow,
       unsorted,
       value: (row, column) => rows[row]?.[column] ?? null,
     };
@@ -93,8 +96,8 @@ export class ResultBuilder {
  * Said of rows that a limit of the question itself can have cut, or undefined. A limit in a chosen order, such as the ten largest, is most often meant,
  * so it is only a note. Without an order it is a warning: nobody chose these rows. `truncated` has words of its own, because then more rows certainly exist.
  */
-export function limitNote({ rowCount, truncated, limited, unsorted }: Pick<ResultSet, "rowCount" | "truncated" | "limited" | "unsorted">, of: "table" | "chart"): { text: string; isWarning: boolean } | undefined {
-  if (limited !== true || truncated) {
+export function limitNote({ rowCount, truncated, limited, singleRow, unsorted }: Pick<ResultSet, "rowCount" | "truncated" | "limited" | "singleRow" | "unsorted">, of: "table" | "chart"): { text: string; isWarning: boolean } | undefined {
+  if (limited !== true || singleRow === true || truncated) {
     return undefined;
   }
   if (of === "table" && rowCount === 1 && unsorted === true) {
@@ -136,7 +139,7 @@ export function displayText(value: string, type: string): string {
  * count_distinct_customer_id of the builder, is an amount.
  */
 export const isIdentifier = ({ name, type = "" }: { name: string; type?: string }) =>
-  type === "uuid" || (/(^|[^a-z])(id|uuid|guid)$/i.test(name.replace(/([a-z\d])([A-Z])/g, "$1_$2")) && !/^(count|number|sum|total|unique|distinct)[^a-z]/i.test(name));
+  type === "uuid" || (/(^|[^a-z])(id|uuid|guid)$/i.test(name.replace(/([a-z\d])([A-Z])/g, "$1_$2")) && !/^(count|sum|number_of)[^a-z]/i.test(name));
 
 /** Whole words, or endings, that only look like "id" or "zip": amount_paid, highestBid, size_gzip, sales_per_year. */
 const noReference = /(^|[^a-z])(bid|aid|valid|invalid|void|solid|liquid|fluid|grid|hybrid|covid|gzip)$|paid$|per[^a-z]?year$/i;

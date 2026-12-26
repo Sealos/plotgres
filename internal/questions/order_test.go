@@ -2,6 +2,7 @@ package questions
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Sealos/plotgres/internal/builder"
@@ -10,7 +11,7 @@ import (
 
 func TestOrderOfSQL(t *testing.T) {
 	for sql, want := range map[string]Order{
-		"SELECT 1":                               {unsorted: true, single: true},
+		"SELECT 1":                               {unsorted: true},
 		"SELECT day, n FROM t ORDER BY day DESC": {column: "day"},
 		"SELECT day, n FROM t\nORDER BY Day desc nulls last, n\nLIMIT 12;\n":     {Limit: 12, column: "day"},
 		`SELECT day AS "The ""day""" FROM t ORDER BY "The ""day""" DESC LIMIT 5`: {Limit: 5, column: `The "day"`},
@@ -60,6 +61,12 @@ func TestSortsRows(t *testing.T) {
 		"WITH r AS (SELECT * FROM t) SELECT * FROM r LIMIT 10":                                              false,
 		"SELECT * FROM (SELECT * FROM t ORDER BY a) x LIMIT 10":                                             true,
 		"SELECT * FROM ((SELECT * FROM t ORDER BY a)) x LIMIT 10":                                           true,
+		"SELECT array_agg((SELECT 1) + a ORDER BY a), b FROM t GROUP BY b LIMIT 10":                         false,
+		"SELECT array_agg((SELECT amount) ORDER BY id), b FROM t GROUP BY b LIMIT 10":                       false,
+		"SELECT * FROM t, ((SELECT 1) UNION (SELECT 2) ORDER BY 1) x LIMIT 10":                              true,
+		"SELECT * FROM ((SELECT 1) UNION (SELECT 2)) x LIMIT 10":                                            false,
+		"WITH a AS (SELECT 1) (SELECT n FROM t) UNION ALL SELECT 2 LIMIT 5":                                 false,
+		"WITH a AS (SELECT 1) (SELECT n FROM t ORDER BY n) UNION ALL SELECT 2 LIMIT 5":                      true,
 		"SELECT * FROM (a JOIN (SELECT * FROM t ORDER BY a) x ON true) LIMIT 10":                            true,
 		"SELECT * FROM (SELECT array_agg(a ORDER BY a) FROM t GROUP BY b) x LIMIT 10":                       false,
 		"((SELECT 1) UNION (SELECT 2) ORDER BY 1) LIMIT 10":                                                 true,
@@ -73,43 +80,70 @@ func TestSortsRows(t *testing.T) {
 }
 
 func TestSingleRow(t *testing.T) {
-	for sql, want := range map[string]bool{
-		"SELECT count(*) FROM t LIMIT 1":                                         true,
-		"select Sum(a), max(b) AS b from t where c in (select d from u) limit 1": true,
-		"SELECT round(coalesce(avg(a), 0)::numeric(10, 2), 2) FROM t LIMIT 1":    true,
-		"SELECT count(*) FILTER (WHERE a > 1) FROM t LIMIT 1":                    true,
-		"SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY a) FROM t LIMIT 1":   true,
-		"WITH r AS (SELECT a FROM t GROUP BY a) SELECT count(*) FROM r LIMIT 1":  true,
-		"SELECT (SELECT count(*) FROM t) AS a, 1 AS b LIMIT 1":                   true,
-		"SELECT count(*) IS DISTINCT FROM 0 LIMIT 1":                             true,
-		"SELECT amount FROM t LIMIT 1":                                           false,
-		"SELECT amount FROM t WHERE a = (SELECT max(a) FROM t) LIMIT 1":          false,
-		"SELECT (SELECT max(a) FROM t) FROM u LIMIT 1":                           false,
-		"SELECT a, count(*) FROM t GROUP BY a LIMIT 1":                           false,
-		"SELECT count(*) OVER () FROM t LIMIT 1":                                 false,
-		"SELECT count(*) FILTER (WHERE a) OVER () FROM t LIMIT 1":                false,
-		"SELECT unnest(array_agg(a)) FROM t LIMIT 1":                             false,
-		"SELECT generate_series(1, 5) LIMIT 1":                                   false,
-		"SELECT count(*), generate_series(1, 5) FROM t LIMIT 1":                  false,
-		"SELECT count(*) FROM t ORDER BY generate_series(1, 5) LIMIT 1":          false,
-		"SELECT public.count(a) FROM t LIMIT 1":                                  false,
-		"SELECT \"count\"(a) FROM t LIMIT 1":                                     false,
-		"SELECT count(*) FROM t UNION ALL SELECT 2 LIMIT 1":                      false,
-		"(SELECT count(*) FROM t) LIMIT 1":                                       false,
-		"VALUES (1), (2) LIMIT 1":                                                false,
-		"TABLE t LIMIT 1":                                                        false,
+	const certain, likely, no = "certain", "likely", "no"
+	for sql, want := range map[string]string{
+		"SELECT count(*) FROM t LIMIT 1": certain,
+		"select Sum(a), max(b) AS b, min(c) d, avg(e) \"The e\" from t where c in (select d from u group by d) limit 1;": certain,
+		"SELECT count(*) FILTER (WHERE a > 1) AS n, count(DISTINCT (a, b)) FROM t LIMIT 1":                               certain,
+		"SELECT count(*) AS limit FROM t HAVING count(*) > 1 LIMIT 1":                                                    certain,
+		"SELECT bool_and(a) LIMIT 1": certain,
+
+		// These most likely have one row, which is not certain.
+		"SELECT coalesce(sum(a), 0) FROM t LIMIT 1":                                  likely,
+		"SELECT round(avg(a)::numeric(10, 2), 2) FROM t LIMIT 1":                     likely,
+		"SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY a) FROM t LIMIT 1":       likely,
+		"SELECT string_agg(a, ',') FROM t LIMIT 1":                                   likely,
+		"SELECT max(a, b) FROM t LIMIT 1":                                            likely,
+		"SELECT sum(1, 2) FROM t LIMIT 1":                                            likely,
+		"SELECT count() FROM t LIMIT 1":                                              likely,
+		"SELECT public.count(a) FROM t LIMIT 1":                                      likely,
+		"SELECT 1 + count(*) FROM t LIMIT 1":                                         likely,
+		"SELECT count(*) + generate_series(1, 3) FROM t LIMIT 3":                     likely,
+		"SELECT count(*) IS DISTINCT FROM 0 LIMIT 1":                                 likely,
+		"SELECT count(*) AS limit, generate_series(1,3) FROM t LIMIT 3":              likely,
+		"SELECT count(*) AS group FROM t LIMIT 1":                                    likely,
+		"SELECT unnest(array_agg(a)) FROM t LIMIT 1":                                 likely,
+		"SELECT count(*) FROM t ORDER BY generate_series(1, 5) LIMIT 1":              likely,
+		"SELECT count(*) FROM t WINDOW w AS (ORDER BY generate_series(1,3)) LIMIT 1": likely,
+		"SELECT count(*) FROM t UNION ALL SELECT 2 LIMIT 1":                          likely,
+		"WITH r AS (SELECT a FROM t GROUP BY a) SELECT count(*) FROM r LIMIT 1":      likely,
+
+		"SELECT ((SELECT 10) + generate_series(1,3)) LIMIT 3":               no,
+		"WITH a AS (SELECT 1) (SELECT n FROM t) UNION ALL SELECT 2 LIMIT 5": no,
+		"WITH t AS (SELECT 1 AS n) TABLE t UNION ALL SELECT 2 LIMIT 1":      no,
+		"SELECT amount AS distinct FROM orders LIMIT 1":                     no,
+		"SELECT count(*) FROM orders AS within GROUP BY day LIMIT 1":        no,
+		"SELECT 1 LIMIT 1": no,
+		"SELECT (SELECT count(*) FROM t) AS a, 1 AS b LIMIT 1":          no,
+		"SELECT amount FROM t LIMIT 1":                                  no,
+		"SELECT amount FROM t WHERE a = (SELECT max(a) FROM t) LIMIT 1": no,
+		"SELECT (SELECT max(a) FROM t) FROM u LIMIT 1":                  no,
+		"SELECT a, count(*) FROM t GROUP BY a LIMIT 1":                  no,
+		"SELECT count(*) OVER () FROM t LIMIT 1":                        no,
+		"SELECT count(*) FILTER (WHERE a) OVER () FROM t LIMIT 1":       no,
+		"SELECT generate_series(1, 5) LIMIT 1":                          no,
+		"SELECT \"count\"(a) FROM t LIMIT 1":                            no,
+		"SELECT count FROM t LIMIT 1":                                   no,
+		"(SELECT count(*) FROM t) LIMIT 1":                              no,
+		"VALUES (1), (2) LIMIT 1":                                       no,
+		"TABLE t LIMIT 1":                                               no,
+		"":                                                              no,
 	} {
 		o := OrderOfSQL(sql)
-		if o.single != want {
-			t.Errorf("%s: %t", sql, o.single)
+		o.Limit = 1
+		got := o.Complete(query.Summary{Rows: 1})
+		// Alerts look at Limited, which does not depend on what the text seems to mean.
+		if !got.Limited || got.SingleRow != (want == certain) {
+			t.Errorf("%s: %+v", sql, got)
 		}
-		if got := o.Complete(query.Summary{Rows: 1}).Limited; got == want {
-			t.Errorf("%s: limited %t", sql, got)
+		// The order in it is that of a row that is not certain to be alone.
+		if sorts := strings.Contains(sql, "ORDER BY generate_series(1, 5)"); got.Unsorted != (want == no) && !sorts {
+			t.Errorf("%s: unsorted %t", sql, got.Unsorted)
 		}
 	}
 	// An offset leaves out a row also if there is only one.
-	if !OrderOfSQL("SELECT count(*) FROM t OFFSET 1").Complete(query.Summary{}).Limited {
-		t.Error("nothing is said of an offset")
+	if got := OrderOfSQL("SELECT count(*) FROM t OFFSET 1").Complete(query.Summary{}); !got.Limited || got.SingleRow {
+		t.Errorf("with an offset: %+v", got)
 	}
 }
 
@@ -159,6 +193,16 @@ func TestOrderOfTheSource(t *testing.T) {
 		if OrderOfRowsBehind(groups).unsorted {
 			t.Errorf("the rows behind months of %s are unsorted", name)
 		}
+		// PostgreSQL does not sort by these, see lister in the builder.
+		inJSON, repeated := month, groups
+		inJSON.JSONPath = []string{"at"}
+		repeated.Joins = []builder.Join{{Alias: "o", RightColumns: []string{"at"}}}
+		groups.Columns = []builder.Column{inJSON, count}
+		for _, d := range []builder.Definition{groups, repeated} {
+			if got := OrderOfRowsBehind(d).unsorted; got != test.want {
+				t.Errorf("the rows behind months that are not in the list, of %s: %t", name, got)
+			}
+		}
 	}
 }
 
@@ -198,6 +242,9 @@ func TestOrderOfDefinition(t *testing.T) {
 		if got := complete(test.definition, test.summary); got != test.want {
 			t.Errorf("%s: %t", name, got)
 		}
+	}
+	if got := OrderOfDefinition(single).Complete(query.Summary{Rows: 1}); got.Limited {
+		t.Error("alerts cannot decide on a number that is alone for certain")
 	}
 	d.Sorts = slices.Insert(d.Sorts, 0, builder.Sort{Column: 0, Descending: true})
 	columns[1].NewestFirst = false

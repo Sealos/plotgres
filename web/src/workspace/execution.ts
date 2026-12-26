@@ -81,9 +81,9 @@ export function rowsText({ rowCount, truncated, limited }: ResultSet, hasRowLimi
 }
 
 /** Said beside the number of rows if these are not all, or perhaps not all. */
-export function missingRowsText({ truncated, limited }: ResultSet, hasRowLimit = false): string | undefined {
+export function missingRowsText({ truncated, limited, singleRow }: ResultSet, hasRowLimit = false): string | undefined {
   if (truncated) {
     return "Limit reached, more rows exist";
   }
-  return limited !== true ? undefined : `${hasRowLimit ? "Row limit reached" : "Limited by the question"}, more rows can exist`;
+  return limited !== true || singleRow === true ? undefined : `${hasRowLimit ? "Row limit reached" : "Limited by the question"}, more rows can exist`;
 }

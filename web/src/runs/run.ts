@@ -74,6 +74,7 @@ interface LastLine {
   truncated: boolean;
   has_gaps?: boolean;
   limited?: boolean;
+  single_row?: boolean;
   unsorted?: boolean;
   error?: {
     code: string;
@@ -148,7 +149,7 @@ export async function run(
       if (last !== undefined) {
         const duration = last.duration_ms;
         if (last.error === undefined) {
-          return { state: "succeeded", result: rows.snapshot(last.truncated, false, { hasGaps: last.has_gaps ?? false, limited: last.limited ?? false, unsorted: last.unsorted ?? false }), duration };
+          return { state: "succeeded", result: rows.snapshot(last.truncated, false, { hasGaps: last.has_gaps ?? false, limited: last.limited ?? false, singleRow: last.single_row ?? false, unsorted: last.unsorted ?? false }), duration };
         }
         return last.error.code === "query_canceled"
           ? { state: "cancelled", duration }

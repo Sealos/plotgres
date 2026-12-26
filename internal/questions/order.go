@@ -24,7 +24,7 @@ type Order struct {
 	position int
 	// unsorted is whether it certainly sorts by nothing, so that the database decides which rows a limit leaves.
 	unsorted bool
-	// single is whether it certainly returns one row at most, so that a limit leaves out nothing.
+	// single is whether SQL certainly returns one row at most, so that a limit leaves out nothing.
 	single bool
 }
 
@@ -79,7 +79,7 @@ func OrderOfSQL(sql string) (o Order) {
 		}
 	}
 	o.maySkip = o.maySkip || skips
-	o.unsorted, o.single = !sortsRows(query), isSingleRow(query)
+	o.unsorted, o.single = !sortsRows(query) && !maySummarize(query), isSingleRow(query)
 	if order < 0 || skips || at(order+1) != "desc" {
 		return o
 	}
@@ -106,8 +106,9 @@ func OrderOfDefinition(d builder.Definition) Order {
 	o := Order{
 		Limit:    int64(d.RowLimit),
 		unsorted: len(d.Sorts) == 0 && !hasOwnOrder(d) && (d.IsAggregated() || !isSourceSorted(d.Source)),
-		// Without groups, calculations have one row.
-		single: len(d.Columns) > 0 && !slices.ContainsFunc(d.Columns, func(c builder.Column) bool { return c.Aggregate == "" }),
+	}
+	if len(d.Columns) > 0 && !slices.ContainsFunc(d.Columns, func(c builder.Column) bool { return c.Aggregate == "" }) {
+		o.Limit, o.unsorted = 0, false // Without groups, calculations have one row, and a limit leaves out nothing.
 	}
 	if headings := builder.Headings(d); len(d.Sorts) > 0 && d.Sorts[0].Descending && d.Sorts[0].Column >= 0 && d.Sorts[0].Column < len(headings) {
 		o.column = headings[d.Sorts[0].Column].Name
@@ -118,8 +119,7 @@ func OrderOfDefinition(d builder.Definition) Order {
 // OrderOfRowsBehind returns that of the rows behind a part of a built question. They have the columns of the tables, and
 // come with the newest first if the question has a period.
 func OrderOfRowsBehind(d builder.Definition) Order {
-	hasPeriod := slices.ContainsFunc(d.Columns, func(c builder.Column) bool { return c.TimeBucket != "" })
-	return Order{Limit: int64(d.Behind.Limit), unsorted: !hasPeriod && !isSourceSorted(d.Source)}
+	return Order{Limit: int64(d.Behind.Limit), unsorted: !d.SortsBehind() && !isSourceSorted(d.Source)}
 }
 
 // hasOwnOrder tells whether a definition sorts without being asked: periods without rows are put in their places, and cohorts and
@@ -157,7 +157,8 @@ func (o Order) Mark(columns []query.Column) {
 
 // Complete says in a summary whether the question itself can have left out rows, and whether nothing says which ones.
 func (o Order) Complete(s query.Summary) query.Summary {
-	s.Limited = (o.maySkip || o.Limit > 0 && s.Rows >= o.Limit && !o.single) && s.Truncation == query.Complete
+	s.Limited = (o.maySkip || o.Limit > 0 && s.Rows >= o.Limit) && s.Truncation == query.Complete
+	s.SingleRow = s.Limited && o.single && !o.maySkip
 	s.Unsorted = o.unsorted && (s.Limited || s.Truncation != query.Complete)
 	return s
 }

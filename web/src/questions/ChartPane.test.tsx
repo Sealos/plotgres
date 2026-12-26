@@ -426,4 +426,11 @@ it("does not tell people to summarize what they cannot change, or what is summar
   show(result({ region: "text", user_id: "integer" }, ["North", "5"], ["South", "6"]), undefined, { rows: "summarized", onSummarize: vi.fn() });
   expect(screen.getByRole("heading", { name: "Nothing clear to draw" })).toBeDefined();
   expect(screen.queryByRole("button", { name: "Add a calculation" })).toBeNull();
+  cleanup();
+  show(result({ region: "text" }, ["North"], ["South"]), undefined, { rows: "summarized" });
+  expect(screen.getByText("The result has no column with numbers.")).toBeDefined();
+  expect(screen.queryByText(/identifiers/)).toBeNull();
+  cleanup();
+  show(result({ region: "text" }, ["North"], ["South"]), { type: "bar", x: "city", series: [{ column: "sales" }] }, { isFixed: true });
+  expect(screen.getByText("The result does not have the columns that this chart needs.")).toBeDefined();
 });

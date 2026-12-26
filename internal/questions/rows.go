@@ -7,131 +7,144 @@ import (
 	"github.com/Sealos/plotgres/internal/parameters"
 )
 
-// sortsRows tells whether an order can be that of the rows: at the end of a query, or in a subquery or WITH, whose order
-// most often stays. The one of an aggregate, of OVER or of WITHIN GROUP says nothing about them.
-func sortsRows(g *parameters.Group) bool {
-	if isQuery(g) || len(g.Words) == 0 || g.Words[0] != "()" {
-		for i, word := range g.Words {
-			if strings.EqualFold(word, "order") && i+1 < len(g.Words) && strings.EqualFold(g.Words[i+1], "by") {
-				return true
-			}
-		}
-	}
-	return slices.ContainsFunc(g.Groups, holdsSorted)
-}
+// plainAggregates make one row of all if there is nothing else, and take one argument or *.
+var plainAggregates = []string{"count", "sum", "avg", "min", "max", "bool_and", "bool_or", "every"}
 
-// holdsSorted looks for such a query in parentheses that need not have one themselves, such as those of a join.
-func holdsSorted(g *parameters.Group) bool {
-	if isQuery(g) {
-		return sortsRows(g)
-	}
-	return slices.ContainsFunc(g.Groups, holdsSorted)
-}
+// afterList is what can follow the list of a SELECT.
+var afterList = []string{"from", "where", "having", "limit", "offset", "fetch", "for", ";"}
 
-// isQuery tells whether this is a query, which can begin with others in parentheses: (SELECT 1) UNION (SELECT 2).
-func isQuery(g *parameters.Group) bool {
-	for len(g.Words) > 0 && g.Words[0] == "()" {
-		g = g.Groups[0]
-	}
-	return len(g.Words) > 0 && slices.Contains([]string{"select", "with", "values", "table"}, strings.ToLower(g.Words[0]))
-}
-
-var aggregates = wordsOf(`count sum avg min max every bool_and bool_or string_agg array_agg json_agg jsonb_agg json_object_agg
-	jsonb_object_agg stddev stddev_pop stddev_samp variance var_pop var_samp corr mode percentile_cont percentile_disc`)
-
-// harmless can stand before parentheses and never makes several rows of one, as unnest and functions of a database can.
-var harmless = wordsOf(`select by on coalesce nullif greatest least round floor ceil ceiling abs trunc sqrt cast extract date_trunc date_part
-	to_char concat now numeric decimal varchar char and or not in any some all exists between like ilike is case when then else
-	distinct filter within group over`)
-
-func wordsOf(text string) map[string]bool {
-	words := map[string]bool{}
-	for _, word := range strings.Fields(text) {
-		words[word] = true
-	}
-	return words
-}
-
-// isSingleRow tells whether a query certainly returns one row at most: it has an aggregate and no groups, or reads no table.
-// It is false whenever that is not certain, also for a function that it does not know.
+// isSingleRow tells whether a query certainly returns one row at most. That is so only for the simplest form, because any
+// other function or operator can make several rows: SELECT count(*) FILTER (WHERE paid) AS paid, sum(total) FROM orders.
+// PostgreSQL refuses to make several rows inside an aggregate, so nothing has to be known of what is in its parentheses.
 func isSingleRow(query *parameters.Group) bool {
-	words := make([]string, len(query.Words))
-	for i, word := range query.Words {
-		words[i] = strings.ToLower(word)
-	}
-	start := slices.Index(words, "select")
-	if start < 0 || start > 0 && words[0] != "with" {
+	if !isWord(query, 0, "select") {
 		return false
 	}
-	end, order, hasTable := len(words), len(words), false
-	for i := start + 1; i < len(words); i++ {
-		switch words[i] {
-		case "union", "intersect", "except":
+	// Wherever they stand, and also if they are only names there.
+	for i := range query.Words {
+		if isWord(query, i, "union", "intersect", "except", "group", "window", "over", "order") {
 			return false
-		case "group":
-			if words[i-1] != "within" {
+		}
+	}
+	for i, groups := 1, 0; ; i++ {
+		if !isWord(query, i, plainAggregates...) || !isWord(query, i+1, "()") {
+			return false
+		}
+		// With none or several arguments, it is a function of the database that has the same name.
+		if arguments := query.Groups[groups].Words; len(arguments) == 0 || slices.Contains(arguments, ",") {
+			return false
+		}
+		i, groups = i+2, groups+1
+		if isWord(query, i, "filter") && isWord(query, i+1, "()") {
+			i, groups = i+2, groups+1
+		}
+		if isWord(query, i, "as") {
+			i++
+			if !isName(query, i) {
 				return false
 			}
-		case "from":
-			if words[i-1] != "distinct" { // IS DISTINCT FROM reads no table.
-				hasTable, end = true, min(end, i)
-			}
-		case "where", "having", "window", "limit", "offset", "fetch":
-			end = min(end, i)
-		case "order":
-			end, order = min(end, i), min(order, i)
+			i++
+		} else if isName(query, i) && !isWord(query, i, afterList...) {
+			i++
+		}
+		if !isWord(query, i, ",") {
+			return i >= len(query.Words) || isWord(query, i, afterList...)
 		}
 	}
-	isKnown, isAggregated := calls(query, start+1, end)
-	// A function that is only in the order can make several rows too.
-	isOrderKnown, isOrderAggregated := calls(query, order, len(words))
-	return isKnown && isOrderKnown && (isAggregated || isOrderAggregated || !hasTable)
 }
 
-// calls looks at what stands before the parentheses among these words. A subquery is a value, whatever is in it.
-func calls(g *parameters.Group, from, to int) (isKnown, isAggregated bool) {
-	at := -1 // The position in Groups.
-	for i, word := range g.Words[:to] {
-		if word != "()" {
-			continue
-		}
-		at++
-		if i < from {
-			continue
-		}
-		if i > 0 {
-			before := strings.ToLower(g.Words[i-1])
-			isQualified := i > 1 && g.Words[i-2] == "."
-			switch {
-			case aggregates[before] && !isQualified:
-				isAggregated = isAggregated || !isWindow(g.Words, i)
-			case harmless[before] && !isQualified:
-			case isNamed(before):
-				return false, false
-			}
-		}
-		if inner := g.Groups[at]; !isQuery(inner) {
-			known, aggregated := calls(inner, 0, len(inner.Words))
-			if !known {
-				return false, false
-			}
-			isAggregated = isAggregated || aggregated
+// sortsRows tells whether an order can be that of the rows: at the end of a query, or in a subquery or WITH, whose order
+// most often stays. The one of an aggregate, of OVER or of WITHIN GROUP says nothing about them.
+func sortsRows(query *parameters.Group) bool {
+	return hasOrder(query) || slices.ContainsFunc(partsOf(query), holdsSorted)
+}
+
+func hasOrder(g *parameters.Group) bool {
+	for i := range g.Words {
+		if isWord(g, i, "order") && isWord(g, i+1, "by") {
+			return true
 		}
 	}
-	return true, isAggregated
+	return false
 }
 
-// isWindow tells whether OVER follows the arguments at i, also after FILTER (...).
-func isWindow(words []string, i int) bool {
-	next := func(word string) bool { return i+1 < len(words) && strings.EqualFold(words[i+1], word) }
-	if next("filter") {
-		i += 2
+// part is what is in parentheses, and where they are.
+type part struct {
+	*parameters.Group
+	in *parameters.Group
+	at int
+}
+
+func partsOf(g *parameters.Group) []part {
+	parts := make([]part, 0, len(g.Groups))
+	for i, word := range g.Words {
+		if word == "()" {
+			parts = append(parts, part{g.Groups[len(parts)], g, i})
+		}
 	}
-	return next("over")
+	return parts
 }
 
-// isNamed tells whether a word is a name, also a quoted one, and not a character such as a comma.
-func isNamed(word string) bool {
-	c := word[0]
-	return c == '"' || c == '_' || c >= 'a' && c <= 'z' || c >= 0x80
+// holdsSorted also looks into parentheses that are no query themselves, such as those of a join.
+func holdsSorted(p part) bool {
+	return p.isQuery() && hasOrder(p.Group) || slices.ContainsFunc(partsOf(p.Group), holdsSorted)
+}
+
+// beforeQuery are the names that can stand before a query in parentheses. After any other, there are the arguments of a function.
+var beforeQuery = []string{"select", "from", "join", "lateral", "as", "materialized", "in", "exists", "any", "some", "all", "distinct", "union", "intersect", "except"}
+
+// isQuery tells whether there is a query in the parentheses, which can begin with another one: (SELECT 1) UNION (SELECT 2).
+func (p part) isQuery() bool {
+	if !isWord(p.Group, 0, "()") {
+		return isWord(p.Group, 0, "select", "with", "values", "table")
+	}
+	if isName(p.in, p.at-1) && !isWord(p.in, p.at-1, beforeQuery...) {
+		return false
+	}
+	return partsOf(p.Group)[0].isQuery() &&
+		(len(p.Words) == 1 || isWord(p.Group, 1, "union", "intersect", "except", "order", "limit", "offset", "fetch", "for"))
+}
+
+// aggregates are names that most likely are those of aggregates.
+var aggregates = append([]string{"string_agg", "array_agg", "json_agg", "jsonb_agg", "json_object_agg", "jsonb_object_agg", "stddev", "stddev_pop", "stddev_samp",
+	"variance", "var_pop", "var_samp", "corr", "mode", "percentile_cont", "percentile_disc"}, plainAggregates...)
+
+// maySummarize tells whether a query without groups seems to have an aggregate in its list, such as in round(avg(total), 2).
+// Then it most likely returns one row, which is not certain, so nobody is warned of a row that the database chose.
+func maySummarize(query *parameters.Group) bool {
+	start, end := -1, len(query.Words)
+	for i := range query.Words {
+		switch {
+		case isWord(query, i, "group") && isWord(query, i+1, "by"):
+			return false
+		case start < 0 && isWord(query, i, "select"):
+			start = i
+		case start >= 0 && end == len(query.Words) && isWord(query, i, "from"):
+			end = i
+		}
+	}
+	return start >= 0 && slices.ContainsFunc(partsOf(query), func(p part) bool { return p.at > start && p.at < end && p.isAggregated() })
+}
+
+// isAggregated tells whether these are the parentheses of an aggregate, or have one in them.
+func (p part) isAggregated() bool {
+	over := p.at + 1
+	if isWord(p.in, over, "filter") {
+		over += 2
+	}
+	return isWord(p.in, p.at-1, aggregates...) && !isWord(p.in, over, "over") || !p.isQuery() && slices.ContainsFunc(partsOf(p.Group), part.isAggregated)
+}
+
+// isWord tells whether the word at i is one of these, which are in small letters.
+func isWord(g *parameters.Group, i int, words ...string) bool {
+	return i >= 0 && i < len(g.Words) && slices.Contains(words, strings.ToLower(g.Words[i]))
+}
+
+// isName tells whether there is a name at i, also a quoted one, and not a character such as a comma.
+func isName(g *parameters.Group, i int) bool {
+	if i < 0 || i >= len(g.Words) {
+		return false
+	}
+	c := g.Words[i][0]
+	return c == '"' || c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
 }

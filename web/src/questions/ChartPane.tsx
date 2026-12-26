@@ -62,7 +62,7 @@ export function ChartPane({ result, label, chart, onChange, columns, rows, isFix
   if (start === undefined && (rows !== "listed" || result.rowCount === 0)) {
     return (
       <EmptyState title="Nothing to draw">
-        A chart needs a column with numbers and another one for its axis. Every column needs a name of its own.
+        {result.columns.some(({ type }) => isNumeric(type)) ? "A chart needs a column with numbers and another one for its axis. Every column needs a name of its own." : "The result has no column with numbers."}
       </EmptyState>
     );
   }
@@ -102,7 +102,7 @@ export function ChartPane({ result, label, chart, onChange, columns, rows, isFix
         <div className={styles.chart}>
           {!fits && (
             <div className={styles.fitting}>
-              <p>The result does not have the columns that this chart needs.{suggested === undefined && " Choose others in its settings, or summarize the rows."}</p>
+              <p>The result does not have the columns that this chart needs.{suggested === undefined && !isFixed && " Choose others in its settings, or summarize the rows."}</p>
               {suggested === undefined ? summarize : <Button onClick={() => { onChange(suggested); }}>Suggest a new chart</Button>}
             </div>
           )}

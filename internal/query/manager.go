@@ -222,6 +222,9 @@ type Summary struct {
 	// Limited means that the result has as many rows as the question itself returns at most, so
 	// others may be left out. It is not Truncation, which is a limit of Plotgres. runs sets it too.
 	Limited bool
+	// SingleRow means that nothing is missing although Limited is set, as far as the text of the SQL tells. It is for what
+	// people read: alerts do not rely on it, because one that is silent is worse than one that cannot decide.
+	SingleRow bool
 	// Unsorted means that rows are missing or can be, and that the question sorts by nothing, so the database
 	// decided which ones are here. runs sets it too.
 	Unsorted bool

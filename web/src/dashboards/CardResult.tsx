@@ -6,10 +6,10 @@ import { PaperContext } from "../charts/paper";
 import { PaperTable } from "../charts/PaperTable";
 import type { TableColumn } from "../api/types";
 import { arrangement, viewOf } from "../results/looks";
-import { limitNote, type ResultSet } from "../results/resultSet";
+import type { ResultSet } from "../results/resultSet";
 import { Badge, LoadingState } from "../ui";
 import styles from "./CardFrame.module.css";
-import { Figures, isFigures } from "./Figures";
+import { Figures, isFigures, warningOfFigures } from "./Figures";
 
 const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
 
@@ -45,12 +45,11 @@ export const CardResult = memo(function CardResult({ result, spec, columns = noC
   // The table has room to say that periods are missing.
   const view = viewOf(result, arranged);
   if (isFigures(view) && result.hasGaps !== true) {
-    // A row that was sorted to the top, such as the latest one, was chosen by the author.
-    const limit = limitNote(result, "table");
-    return limit?.isWarning !== true ? <Figures result={view} /> : (
+    const warning = warningOfFigures(result);
+    return warning === undefined ? <Figures result={view} /> : (
       <div className={styles.figures}>
         <Figures result={view} />
-        <p className={styles.limit}><Badge tone="warning">{limit.text}</Badge></p>
+        <p className={styles.limit}><Badge tone="warning">{warning}</Badge></p>
       </div>
     );
   }

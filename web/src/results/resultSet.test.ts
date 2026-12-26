@@ -13,6 +13,11 @@ it("says nothing of a whole result", () => {
   expect([rowsText(rows(1000), true), missingRowsText(rows(1000), true), limitNote(rows(1000), "chart")]).toEqual(["1,000 rows", undefined, undefined]);
 });
 
+it("says nothing of a limit on the only row that there is", () => {
+  const only = rows(1, { limited: true, singleRow: true });
+  expect([rowsText(only), missingRowsText(only), limitNote(only, "table")]).toEqual(["1 row", undefined, undefined]);
+});
+
 it("says that more rows can exist if the limit of the question was reached, and that they do after that of the connection", () => {
   expect([rowsText(rows(1000, unsorted), true), missingRowsText(rows(1000, unsorted), true)]).toEqual(["First 1,000 rows", "Row limit reached, more rows can exist"]);
   // SQL can have an offset, so these are perhaps not the first ones, and fewer than its limit.
@@ -30,5 +35,5 @@ it("warns of a limit only if nobody chose the rows, and leaves that of the conne
 });
 
 it.each<[string, boolean]>([
-  ["id", true], ["customer_id", true], ["customerId", true], ["orderID", true], ["max_id", true], ["count_distinct_customer_id", false], ["paid", false], ["highestBid", false], ["total", false],
+  ["id", true], ["customer_id", true], ["customerId", true], ["orderID", true], ["max_id", true], ["count_distinct_customer_id", false], ["unique_id", true], ["distinct_id", true], ["number_id", true], ["paid", false], ["highestBid", false], ["total", false],
 ])("knows whether %s only names something", (name, expected) => { expect(isIdentifier({ name })).toBe(expected); });

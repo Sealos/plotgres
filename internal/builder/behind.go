@@ -74,12 +74,23 @@ func (b *compiler) lister(d Definition) Definition {
 	}
 	for _, c := range d.Columns {
 		at := slices.IndexFunc(columns, func(other Column) bool { return other.Alias == c.Alias && other.Column == c.Column })
-		if c.TimeBucket != "" && len(c.JSONPath) == 0 && at >= 0 {
+		if d.sortsBehind(c) && at >= 0 {
 			list.Sorts = []Sort{{Column: at, Descending: true}}
 			break
 		}
 	}
 	return list
+}
+
+// SortsBehind tells whether the rows behind a part come in an order.
+func (d Definition) SortsBehind() bool { return slices.ContainsFunc(d.Columns, d.sortsBehind) }
+
+// sortsBehind tells whether a column is a period of a date that is a column of the list too. One inside JSON or of a formula is
+// not, and what a join compares is there only once, on its left.
+func (d Definition) sortsBehind(c Column) bool {
+	return c.TimeBucket != "" && c.Column != "" && len(c.JSONPath) == 0 && !slices.ContainsFunc(d.Joins, func(j Join) bool {
+		return j.Alias == c.Alias && slices.Contains(j.RightColumns, c.Column)
+	})
 }
 
 // behind writes the conditions for the part of a summary. Each compares the expression by which PostgreSQL made the groups, so

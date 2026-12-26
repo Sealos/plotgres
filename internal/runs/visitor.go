@@ -349,9 +349,10 @@ func (o *forVisitor) end(summary query.Summary, failed *failure) {
 		Truncated bool     `json:"truncated"`
 		HasGaps   bool     `json:"has_gaps,omitempty"`
 		Limited   bool     `json:"limited,omitempty"`
+		SingleRow bool     `json:"single_row,omitempty"`
 		Unsorted  bool     `json:"unsorted,omitempty"`
 		Error     *problem `json:"error,omitempty"`
-	}{o.rows, summary.Truncation != query.Complete && (o.rows == 0 || o.visualization.DrawnRows() == 0), summary.HasGaps, summary.Limited && o.visualization.DrawnRows() == 0, summary.Unsorted && o.visualization.DrawnRows() == 0, nil}
+	}{o.rows, summary.Truncation != query.Complete && (o.rows == 0 || o.visualization.DrawnRows() == 0), summary.HasGaps, summary.Limited && o.visualization.DrawnRows() == 0, summary.SingleRow && o.visualization.DrawnRows() == 0, summary.Unsorted && o.visualization.DrawnRows() == 0, nil}
 	if failed != nil {
 		known := toVisitor(failed.Code)
 		if !o.begun {

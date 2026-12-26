@@ -63,6 +63,31 @@ func TestTheOldestRowOfAList(t *testing.T) {
 	}
 }
 
+// What the text of SQL seems to mean is not enough for an alert. A question of the builder has one row for certain.
+func TestAlertsAndALimitOfOneRow(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.createItems()
+	connection := a.connection()
+	latest := object{"condition": object{"kind": "above", "column": "n", "upper": "100", "latest_by": "at"}}
+	written := a.question(connection, "SELECT count(*) AS n, max(made_at) AS at FROM items LIMIT 1")
+	got := a.admin.send("POST", "/api/questions/"+written+"/alerts/test", latest).want(http.StatusOK).decode()
+	if got["state"] != "failed" || !strings.Contains(fmt.Sprint(got["problem"]), "by a limit or an offset of its own") {
+		t.Errorf("SQL: %v", got)
+	}
+	ran := parse(t, a.admin.send("POST", "/api/questions/"+written+"/run", object{}).want(http.StatusOK).body)
+	if is := fmt.Sprint(ran.last["limited"], " ", ran.last["single_row"], " ", ran.last["unsorted"]); is != "true true <nil>" {
+		t.Errorf("SQL ends with %s", is)
+	}
+	items := object{"alias": "i", "schema": "public", "table": "items"}
+	columns := []object{{"aggregate": "count", "label": "n"}, {"aggregate": "maximum", "alias": "i", "column": "made_at", "label": "at"}}
+	built := a.admin.send("POST", "/api/questions", builtOn(connection, object{"source": items, "columns": columns, "row_limit": 1})).want(http.StatusCreated).id()
+	got = a.admin.send("POST", "/api/questions/"+built+"/alerts/test", latest).want(http.StatusOK).decode()
+	if got["state"] != "normal" {
+		t.Errorf("built: %v", got)
+	}
+}
+
 // The first rows of a table can be sorted on the page, which must not pass for the order of all.
 func TestAPreviewTellsItsLimit(t *testing.T) {
 	t.Parallel()

@@ -66,7 +66,7 @@ type Line =
   | { stored_at: string }
   | { state: "waiting" | "running" }
   | { columns: readonly ResultColumn[] }
-  | { row_count: number; truncated: boolean; has_gaps?: boolean; limited?: boolean; unsorted?: boolean; error?: { code: string; message: string } };
+  | { row_count: number; truncated: boolean; has_gaps?: boolean; limited?: boolean; single_row?: boolean; unsorted?: boolean; error?: { code: string; message: string } };
 
 /** What an answer is that asks to come again. */
 const busy = "busy";
@@ -161,7 +161,7 @@ export const runShared = (door: Door, key: string, body: { version: number; filt
             if (line.error !== undefined) {
               throw new ApiError(line.error.code, line.error.message);
             }
-            return { result: rows.snapshot(line.truncated, false, { hasGaps: line.has_gaps ?? false, limited: line.limited ?? false, unsorted: line.unsorted ?? false }), ...(storedAt === undefined ? {} : { storedAt }) };
+            return { result: rows.snapshot(line.truncated, false, { hasGaps: line.has_gaps ?? false, limited: line.limited ?? false, singleRow: line.single_row ?? false, unsorted: line.unsorted ?? false }), ...(storedAt === undefined ? {} : { storedAt }) };
           } else if (!("state" in line)) {
             rows.append([line]);
           }

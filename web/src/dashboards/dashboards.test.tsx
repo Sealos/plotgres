@@ -243,6 +243,9 @@ describe("key figures", () => {
     const { rerender } = render(<CardResult result={{ ...one, unsorted: true }} spec={undefined} title="Amount" />);
     expect(screen.getByText("5")).toBeDefined();
     expect(screen.getByText("The database chose this row. A limit can have left out others")).toBeDefined();
+    rerender(<CardResult result={{ ...one, limited: false, truncated: true }} spec={undefined} title="Amount" />);
+    expect(screen.getByText("5")).toBeDefined();
+    expect(screen.getByText("Cut at the limit, more rows exist")).toBeDefined();
     rerender(<CardResult result={one} spec={undefined} title="Amount" />);
     expect(screen.getByText("5")).toBeDefined();
     expect(screen.queryByText(/A limit can have left out/)).toBeNull();

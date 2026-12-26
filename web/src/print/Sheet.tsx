@@ -12,10 +12,10 @@ import { paperCells } from "../charts/paperCells";
 import { PartContext } from "../charts/part";
 import { ShownContext, type ShownMemory } from "../charts/shown";
 import { CardResult } from "../dashboards/CardResult";
-import { isFigures } from "../dashboards/Figures";
+import { isFigures, warningOfFigures } from "../dashboards/Figures";
 import { gap, gridColumns, rowHeight } from "../dashboards/grid";
 import { arrangement, viewOf } from "../results/looks";
-import { limitNote, type ResultSet } from "../results/resultSet";
+import type { ResultSet } from "../results/resultSet";
 import { FormattedText } from "../richtext/FormattedText";
 import { cx, ErrorBoundary } from "../ui";
 import { bandsOf, type LaidCard } from "./layout";
@@ -129,7 +129,7 @@ function measure(card: PaperCard): LaidCard & { shape: Shape; drawing: number; r
     needs = 2;
   } else if (content.kind === "rows" && shape === "figures") {
     needs = Math.min(Math.ceil(1.6 * content.result.columns.length), gridColumns);
-    height = around + (limitNote(content.result, "table")?.isWarning === true ? 72 : 50); // With its note.
+    height = around + (warningOfFigures(content.result) === undefined ? 50 : 72); // With its note.
   } else if (content.kind === "rows" && shape === "table") {
     const cells = paperCells(viewOf(content.result, arrangement(content.result.columns, content.columns)));
     needs = inColumns(cells.width(rowsOfPage));
