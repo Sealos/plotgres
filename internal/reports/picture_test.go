@@ -461,6 +461,16 @@ func TestWhatIsSaidBelowAPicture(t *testing.T) {
 			t.Errorf("%+v, want %s", p, want)
 		}
 	}
+	// A limit is worth a word only if it can have left out something.
+	for summary, want := range map[query.Summary]bool{{Limited: true}: true, {Limited: true, SingleRow: true}: false, {}: false} {
+		p, err := chartTable(t, drawn(questions.Bar, "day", "orders"), two, textRows([]string{"2026-01-01", "1"})).picture(t.Context(), "", summary)
+		if err != nil || p == nil {
+			t.Fatalf("%+v: %v", summary, err)
+		}
+		if got := strings.Contains(p.Note, "The question has a limit, so other rows can be missing."); got != want {
+			t.Errorf("%+v: %q", summary, p.Note)
+		}
+	}
 	rows := monthRows()
 	*rows[0][3] = "35" // The groups do not agree on the goal there any more.
 	p := pictureOf(t, chartTable(t, grouped(questions.Line), months, append(rows[:5], rows[6:]...)))

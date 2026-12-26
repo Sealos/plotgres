@@ -405,6 +405,15 @@ describe("sorting by a heading", () => {
     expect(onSort).toHaveBeenCalledTimes(2);
   });
 
+  it("says nothing of a limit on the only row that there is, also once it is sorted", () => {
+    const onSort = vi.fn();
+    render(<ResultsTable result={{ ...resultFromColumns([{ name: "n", type: "integer" }], [["5"]]), limited: true, singleRow: true }} label="Orders" onSort={onSort} />);
+    fireEvent.click(heading("^n"));
+    expect(screen.queryByText(/A limit can have left out/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Keep this order in the question" }));
+    expect(onSort).toHaveBeenCalledOnce();
+  });
+
   it("waits until every row is here", () => {
     const rows = new ResultBuilder(columns);
     rows.append([["2", "Rome"], ["1", "Oslo"]]);

@@ -62,7 +62,7 @@ export function PaperTable({ result, label, settings = noSettings }: { result: R
       {view.rowCount === 0 && <p className={styles.note}>The query ran and returned no rows.</p>}
       {/* Otherwise the first ones would seem to be the largest of all. */}
       {isSorted && view.truncated && <p className={styles.note}>{`Only the first ${view.rowCount.toLocaleString("en")} rows of the query are sorted, and more exist.`}</p>}
-      {isSorted && !view.truncated && result.limited === true && <p className={styles.note}>{`Only these ${view.rowCount.toLocaleString("en")} rows are sorted. A limit can have left out others.`}</p>}
+      {isSorted && limit !== undefined && <p className={styles.note}>{`Only these ${view.rowCount.toLocaleString("en")} rows are sorted. A limit can have left out others.`}</p>}
       {!isSorted && limit !== undefined && <p className={styles.note}>{limit.text}.</p>}
       {missing !== "" && <p className={styles.note}>{missing}</p>}
       {result.hasGaps === true && <p className={styles.note}>{gapsText}.</p>}

@@ -221,7 +221,7 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep, onWidth }:
   const [notice, setNotice] = useState("");
   /** Whether it asks before other rows come. */
   const [asking, setAsking] = useState(false);
-  const isLimited = result.limited === true && !result.truncated;
+  const isLimited = result.limited === true && result.singleRow !== true && !result.truncated;
   const limit = limitNote(result, "table");
   // Until someone uses the table, nothing in it looks selected.
   const [used, setUsed] = useState(false);

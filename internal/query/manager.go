@@ -230,6 +230,9 @@ type Summary struct {
 	Unsorted bool
 }
 
+// MayLackRows tells whether the question itself can have left out rows, for what people read.
+func (s Summary) MayLackRows() bool { return s.Limited && !s.SingleRow }
+
 // Options configure a Manager. Zero values have defaults for a server with 1 GB
 // of memory, except for Dialer and MetadataSystem, which are required.
 type Options struct {

@@ -182,7 +182,7 @@ func (t *table) follow(values [][]byte) {
 // neither in one that the question itself cut.
 func (t *table) endsWithLatest(summary query.Summary) bool {
 	return t.dates != nil && t.dates.Rises() && t.question.Visualization.Type.Kind().Report != questions.ReportShares && len(t.last) > 0 &&
-		summary.Truncation == query.Complete && !summary.Limited
+		summary.Truncation == query.Complete && !summary.MayLackRows()
 }
 
 // textsOf returns the values of a row that can be shown. See wordsAt for what is behind them.
@@ -645,7 +645,7 @@ func (t *table) trend(summary query.Summary) (line, note string) {
 		upToNow = " Up to now " + write(points[at-1]) + " (" + when(points[at-1]) + ")."
 	}
 	missing := ""
-	if summary.Limited {
+	if summary.MayLackRows() {
 		missing = " The question has a limit, so other rows can be missing."
 	}
 	return line, "From " + write(first) + " (" + when(first) + ") to " + write(last) + " (" + when(last) +

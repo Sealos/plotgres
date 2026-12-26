@@ -13,8 +13,9 @@ var plainAggregates = []string{"count", "sum", "avg", "min", "max", "bool_and", 
 // afterList is what can follow the list of a SELECT.
 var afterList = []string{"from", "where", "having", "limit", "offset", "fetch", "for", ";"}
 
-// isSingleRow tells whether a query certainly returns one row at most. That is so only for the simplest form, because any
-// other function or operator can make several rows: SELECT count(*) FILTER (WHERE paid) AS paid, sum(total) FROM orders.
+// isSingleRow tells whether a query certainly returns one row at most, unless the database has a function or a column of that
+// name. That is so only for the simplest form, because any other function or operator can make several rows:
+// SELECT count(*) FILTER (WHERE paid) AS paid, sum(total) FROM orders.
 // PostgreSQL refuses to make several rows inside an aggregate, so nothing has to be known of what is in its parentheses.
 func isSingleRow(query *parameters.Group) bool {
 	if !isWord(query, 0, "select") {
@@ -109,21 +110,25 @@ func (p part) isQuery() bool {
 var aggregates = append([]string{"string_agg", "array_agg", "json_agg", "jsonb_agg", "json_object_agg", "jsonb_object_agg", "stddev", "stddev_pop", "stddev_samp",
 	"variance", "var_pop", "var_samp", "corr", "mode", "percentile_cont", "percentile_disc"}, plainAggregates...)
 
-// maySummarize tells whether a query without groups seems to have an aggregate in its list, such as in round(avg(total), 2).
-// Then it most likely returns one row, which is not certain, so nobody is warned of a row that the database chose.
-func maySummarize(query *parameters.Group) bool {
-	start, end := -1, len(query.Words)
+// maybeSingleRow tells whether a query without groups most likely returns one row: it seems to have an aggregate in its list, such as in
+// round(avg(total), 2), or it reads no table itself, as with a subquery for each number. That is not certain, but nobody should be
+// warned then of a row that the database chose.
+func maybeSingleRow(query *parameters.Group) bool {
+	start, end, isCombined := -1, len(query.Words), false
 	for i := range query.Words {
 		switch {
 		case isWord(query, i, "group") && isWord(query, i+1, "by"):
 			return false
+		case isWord(query, i, "union", "intersect", "except"):
+			isCombined = true
 		case start < 0 && isWord(query, i, "select"):
 			start = i
 		case start >= 0 && end == len(query.Words) && isWord(query, i, "from"):
 			end = i
 		}
 	}
-	return start >= 0 && slices.ContainsFunc(partsOf(query), func(p part) bool { return p.at > start && p.at < end && p.isAggregated() })
+	readsNothing := end == len(query.Words) && !isCombined
+	return start >= 0 && (readsNothing || slices.ContainsFunc(partsOf(query), func(p part) bool { return p.at > start && p.at < end && p.isAggregated() }))
 }
 
 // isAggregated tells whether these are the parentheses of an aggregate, or have one in them.

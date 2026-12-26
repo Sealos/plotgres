@@ -79,7 +79,7 @@ func OrderOfSQL(sql string) (o Order) {
 		}
 	}
 	o.maySkip = o.maySkip || skips
-	o.unsorted, o.single = !sortsRows(query) && !maySummarize(query), isSingleRow(query)
+	o.unsorted, o.single = !sortsRows(query) && !maybeSingleRow(query), isSingleRow(query)
 	if order < 0 || skips || at(order+1) != "desc" {
 		return o
 	}
