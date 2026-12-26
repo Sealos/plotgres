@@ -1123,8 +1123,8 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
   // Nothing interrupts a line there, and bars move together. So this changes how the chart is read.
   const missing = period === undefined || type === "scatter" || result.partial === true || result.hasGaps === true ? 0 : missingPeriods(texts, period);
   if (period !== undefined && missing > 0) {
-    const [are, them] = missing === 1 ? ["has", "it"] : ["have", "them"];
-    notes.push(`${plural(missing, period, `${period}s`)} ${are} no rows${type === "bar" ? ` and ${missing === 1 ? "is" : "are"} left out` : `, and the ${series.length === 1 ? `${type} goes` : `${type}s go`} straight across ${them}`}.`);
+    const [have, them] = missing === 1 ? ["has", "it"] : ["have", "them"];
+    notes.push(`${plural(missing, period, `${period}s`)} ${have} no rows${type === "bar" ? ` and ${missing === 1 ? "is" : "are"} left out` : `, and the ${series.length === 1 ? `${type} goes` : `${type}s go`} straight across ${them}`}.`);
   }
   const isWhole = !result.truncated && result.partial !== true && isTemporal(xType);
   const moment = momentOf(result);
