@@ -514,6 +514,8 @@ describe("the list of alerts", () => {
     // The name goes to everyone who gets a message, so it is only suggested.
     expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("");
     fireEvent.click(dialog.getByRole("button", { name: "Use this name: Stock: pieces is above 20" }));
+    // The button is gone, so the focus goes where its text went.
+    expect(document.activeElement).toBe(screen.getByLabelText("Name"));
     fireEvent.click(dialog.getByRole("button", { name: "Add me" }));
     fireEvent.click(dialog.getByRole("button", { name: "Add a person" }));
     fireEvent.click(await dialog.findByRole("option", { name: /^Bo/ }));

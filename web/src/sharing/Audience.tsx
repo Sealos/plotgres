@@ -57,17 +57,17 @@ export function Audience({ dashboard }: { dashboard: Dashboard }) {
     const card = dashboard.cards.find((other) => other.id === id);
     return card === undefined ? "a card" : nameOf(card);
   };
-  /** Such as "do not see the data of Shop: Sales. They do not get the list of City." */
+  /** Such as "have no access to Shop, so they do not see the data of Sales. They also do not get the list of City." */
   const missing = ({ connection, cards, filters = [], count }: Blind) => {
-    const does = count === 1 ? "does" : "do";
+    const why = ` with an account ${count === 1 ? "has" : "have"} no access to ${connection.name}, so they do not`;
     const lists = dashboard.filters.filter(({ id }) => id !== undefined && filters.includes(id));
     const named = lists.map(({ name, label }) => (label.trim() === "" ? name : label)).join(", ");
     const only = lists.some(({ choices }) => choices?.only === true) ? " Where only values of the list are accepted, they have only the default." : " They can still type a value.";
     if (cards.length === 0) {
-      return ` with an account ${does} not get the values to choose from in ${named}, because they come from ${connection.name}.${only}`;
+      return `${why} get the values to choose from in ${named}.${only}`;
     }
     const names = cards.slice(0, 3).map(titleOf).join(", ") + (cards.length > 3 ? ` and ${String(cards.length - 3)} more` : "");
-    return ` with an account ${does} not see the data of ${connection.name}: ${names}.${lists.length === 0 ? "" : ` They also do not get the values to choose from in ${named}.${only}`}`;
+    return `${why} see the data of ${names}.${lists.length === 0 ? "" : ` They also do not get the values to choose from in ${named}.${only}`}`;
   };
   return (
     <>

@@ -2,6 +2,7 @@
 // Plotgres, and how both do when many people come at once. See docs/development.md.
 //
 // usage: make measure BEFORE=image AFTER=image [PARTS="pages cards crowd turns"]
+//        make measure-browser BEFORE=image AFTER=image [PARTS="routes start board filter result slow"]
 //
 // Bytes, elements, files and round trips are the same on every computer. The times are not, so both versions take
 // turns, and only the medians of the same run can be compared.
@@ -11,6 +12,7 @@ import { setTimeout } from "node:timers/promises";
 
 import { chromium } from "@playwright/test";
 
+import { browserParts, measureBrowser } from "./browser.ts";
 import { cards, dashboards, people, questions, seed } from "./seed.ts";
 
 const variable = (name: string, fallback: string) => {
@@ -120,6 +122,32 @@ const rows: Record<string, Record<string, string | number>> = {};
 const note = (what: string, version: Version, value: string | number) => {
   (rows[what] ??= {})[version.name] = typeof value === "number" ? Math.round(value) : value;
   console.log(`${version.name.padEnd(7)} ${what}: ${String(value)}`);
+};
+
+/** The median of a figure, and how far its values are apart if they differ. */
+const noteSpread = (what: string, version: Version, values: readonly number[]) => {
+  const [least, middle, most] = [Math.min(...values), median(values), Math.max(...values)].map(Math.round);
+  note(what, version, least === most ? middle ?? NaN : `${String(middle)} (${String(least)} to ${String(most)})`);
+};
+
+/** From the log of PostgreSQL, which has every query on the shop while the browser is measured. */
+const queries = () => {
+  const log = execFileSync("sh", ["-c", `docker logs ${prefix}-postgres 2>&1`], { encoding: "utf8", maxBuffer: 2 ** 28 });
+  /** The processes of PostgreSQL that run one. What is cancelled while a query is only prepared counts for nothing. */
+  const running = new Set<string>();
+  const found = { begun: 0, cancelled: 0 };
+  for (const [, process = "", text = ""] of log.matchAll(/^\S+ \S+ \S+ \[(\d+)\] (.*)$/gm)) {
+    if (/^LOG: {2}(?:execute|statement)/.test(text)) {
+      running.delete(process);
+      if (text.includes("pg_sleep(")) {
+        running.add(process);
+        found.begun++;
+      }
+    } else if (text.includes("canceling statement due to user request") && running.delete(process)) {
+      found.cancelled++;
+    }
+  }
+  return found;
 };
 
 async function roundTrips(version: Version, act: () => Promise<unknown>): Promise<number> {
@@ -265,6 +293,10 @@ try {
   }
   if (parts.includes("crowd")) {
     await measureCrowd();
+  }
+  if (browserParts.some((part) => parts.includes(part))) {
+    psql("postgres", "ALTER DATABASE shop SET log_statement = 'all'");
+    await measureBrowser({ versions, parts, repeats, browserPath: browser, host: `${prefix}-postgres`, queries, note: noteSpread });
   }
   console.table(rows);
 } finally {

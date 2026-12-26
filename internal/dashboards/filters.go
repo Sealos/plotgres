@@ -245,6 +245,12 @@ func (f filter) feedsInto(p parameters.Parameter) bool {
 	return f.Type == p.Type && (!f.Multiple || p.Multiple)
 }
 
+// fits reports whether a mapping of the filter still does something: whether the question uses this parameter, and it can
+// have every value of the filter. used is from questions.Question.UsedParameters.
+func (f filter) fits(parameter string, used []parameters.Parameter) bool {
+	return slices.ContainsFunc(used, func(p parameters.Parameter) bool { return p.Name == parameter && f.feedsInto(p) })
+}
+
 func findFilters(ctx context.Context, db access.DB, dashboardID string) ([]filter, error) {
 	batch := &pgx.Batch{}
 	found := queueFindFilters(batch, dashboardID)
@@ -882,7 +888,6 @@ func (c CardQuery) Values(given FilterValues, declared []parameters.Parameter) (
 		}
 	}
 	values := parameters.Values{}
-	found := map[string]bool{}
 	for _, p := range declared {
 		f, ok := c.fed[p.Name]
 		if !ok {
@@ -904,11 +909,10 @@ func (c CardQuery) Values(given FilterValues, declared []parameters.Parameter) (
 			}
 			values[p.Name] = value
 		}
-		found[p.Name] = true
 	}
 	for parameter, f := range c.fed {
 		// Rows that ignore a filter would look as if they were filtered.
-		if !found[parameter] && f.value(given) != nil {
+		if !f.fits(parameter, declared) && f.value(given) != nil {
 			return nil, errOutdatedFilter(f)
 		}
 	}

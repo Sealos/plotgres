@@ -49,6 +49,7 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodGet, Path: "/api/questions/{id}/usage", Access: server.SignedIn, Handler: http.HandlerFunc(s.usageOfQuestion)},
 		{Method: http.MethodGet, Path: "/api/dashboards/{id}/usage", Access: server.SignedIn, Handler: http.HandlerFunc(s.usageOfDashboard)},
 		{Method: http.MethodGet, Path: "/api/dashboards/{id}/audience", Access: server.Editor, Handler: http.HandlerFunc(s.listBlind)},
+		{Method: http.MethodGet, Path: "/api/first-steps", Access: server.Administrator, Handler: http.HandlerFunc(s.firstSteps)},
 	}
 }
 
@@ -74,7 +75,7 @@ type Summary struct {
 	UpdatedWithToken bool `json:"updated_with_token"`
 	// Favourite is whether the user who asks marked it.
 	Favourite bool `json:"favourite"`
-	// HasQuestions is whether a card shows a question, for the first steps of a new installation.
+	// HasQuestions is whether a card shows a question that is not in the archive, for the first steps of a new installation.
 	HasQuestions bool `json:"has_questions"`
 }
 
@@ -95,7 +96,7 @@ type body struct {
 func selectSummaries(ctx context.Context, db access.DB, condition string, args ...any) ([]Summary, error) {
 	rows, _ := db.Query(ctx, `
 		SELECT d.id, d.name, d.description, d.refresh_seconds, d.hide_events, d.version, u.id, u.name, `+library.FolderOf("d")+`, o.id, o.name, `+library.TagsOf(library.Dashboard, "d.id")+`, d.created_at, d.updated_at, e.id, e.name, d.updated_with_token, `+library.FavouriteOf(library.Dashboard, "d.id", "$1")+`,
-			EXISTS (SELECT FROM plotgres.cards c WHERE c.dashboard_id = d.id AND c.question_id IS NOT NULL)
+			EXISTS (SELECT FROM plotgres.cards c JOIN plotgres.questions q ON q.id = c.question_id WHERE c.dashboard_id = d.id AND q.archived_at IS NULL)
 		FROM plotgres.dashboards d JOIN plotgres.users u ON u.id = d.created_by
 		JOIN plotgres.users o ON o.id = `+library.OwnerOf("d")+`
 		LEFT JOIN plotgres.users e ON e.id = `+library.EditorOf("d")+`

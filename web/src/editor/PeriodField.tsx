@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 
 import { describePeriod, isDate, type Period, type PeriodUnit, periodUnits, readPeriod, usualPeriods, writePeriod } from "../sql/periods";
 import { Button, Checkbox, cx, Icon, Select, TextField } from "../ui";
@@ -14,16 +14,18 @@ interface PeriodFieldProps {
   optional?: boolean;
   error?: string | undefined;
   /** Such as the days that it means. */
-  hint?: string | undefined;
+  hint?: ReactNode;
+  /** What stands there without a value. */
+  empty?: string | undefined;
   onChange: (value: string) => void;
 }
 
 /** A period: one of the usual ones, any number of the last days or months, or from one day to another. */
-export function PeriodField({ name, label, value, fallback = null, optional = false, error, hint, onChange }: PeriodFieldProps) {
+export function PeriodField({ name, label, value, fallback = null, optional = false, error, hint, empty = "No value", onChange }: PeriodFieldProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const popover = useRef<HTMLDivElement>(null);
-  const text = value !== "" ? describePeriod(value) : fallback !== null ? describePeriod(fallback) : "No value";
+  const text = value !== "" ? describePeriod(value) : fallback !== null ? describePeriod(fallback) : empty;
   return (
     <Field name={name} label={label} optional={optional} error={error} hint={hint}>
       {({ className, "aria-invalid": isInvalid, ...control }) => (

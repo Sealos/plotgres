@@ -47,6 +47,8 @@ Values are listed by the size of their change, whatever its direction. If one ha
 
 **At most four are tried**, chosen as for the [next steps](0046-going-deeper-with-a-click.md#next-steps), without reading the table: first those by which the question already makes groups, then those that surely or probably have few values. Never a key, a name of a person or a free text. Every other column that can form groups can be chosen, also one with many values, because the others share a row. Only the primary key cannot, nor a column that a filter keeps at a single value.
 
+**Both numbers are always there.** If no column probably has few values, one query compares by the group that the part fixes, which is a single line, and people choose a column themselves. Without such a group, the first column is compared.
+
 **They are ordered by how much a few of their values explain.** If the change had nothing to do with a column, each value would have a part of it that fits its size before. The score of a column is how far its three values furthest from that are away, together. All columns split the same change, so the scores can be compared.
 
 - A column with a single value has all of the change, and says nothing. Its score is zero.

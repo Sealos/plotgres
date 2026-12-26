@@ -63,6 +63,9 @@ func writeSection(b *strings.Builder, s delivery.Section, addressOf func(*delive
 			ground = ";padding:0 6px;background:" + color
 		}
 		b.WriteString(` style="font-size:30px;line-height:1.25;font-weight:600` + ground + `">` + valueOf(f.Value, f.Look) + `</div>`)
+		if f.Row != "" {
+			b.WriteString(`<div style="font-size:14px;font-weight:600">` + html.EscapeString(f.Row) + `</div>`)
+		}
 		if f.Detail != "" {
 			b.WriteString(`<div class="quiet" style="color:#6b6759;font-size:14px">` + html.EscapeString(f.Detail) + `</div>`)
 		}

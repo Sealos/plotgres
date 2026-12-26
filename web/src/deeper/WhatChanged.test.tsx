@@ -7,8 +7,13 @@ import type { BuilderDraft } from "../questions/draft";
 import { tableVisualization } from "../questions/visualization";
 import { routes as pages } from "../routes";
 import { clearDrafts, draftNames, readDraft } from "../session/drafts";
-import { lastLine, ndjson, sourceLine, testQuestion } from "../test/api";
+import { fromSent } from "../builder/definition";
+import { resultFromColumns } from "../results/resultSet";
+import { SessionContext } from "../session/session";
+import { lastLine, ndjson, sourceLine, testQuestion, testSession } from "../test/api";
 import { type Handler, serve } from "../test/server";
+import type { AskedQuestion } from "./steps";
+import { WhatChanged } from "./WhatChanged";
 
 const at = { alias: "orders", column: "at", time_bucket: "month" as const };
 const definition = { source: { alias: "orders", schema: "public", table: "orders" }, columns: [at, { aggregate: "count" as const }], filters: [{ alias: "orders", column: "state", operator: "equals" as const, parameter: "state" }] };
@@ -116,12 +121,52 @@ describe("what changed between two periods", () => {
   it("compares with another period, and by another column", async () => {
     const { sent, dialog } = await start();
     await within(dialog).findByText(/^Compared by country/);
-    fireEvent.change(within(dialog).getByLabelText("Another column"), { target: { value: "2" } });
+    fireEvent.change(within(dialog).getByLabelText("Compare by"), { target: { value: "2" } });
     await within(dialog).findByText(/^Compared by note/);
     fireEvent.change(within(dialog).getByLabelText("Compare with"), { target: { value: "2026-04-01" } });
     await within(dialog).findByText(/^Down by 412, from 1,520 in Apr 2026/);
     await waitFor(() => { expect(comparisons(sent(run))).toEqual(["channel with 2026-05-01", "country with 2026-05-01", "note with 2026-05-01", "note with 2026-04-01", "country with 2026-04-01", "channel with 2026-04-01"]); });
     expect(within(dialog).getByRole("tab", { selected: true }).textContent).toBe("By note");
+  });
+
+  it("has both numbers and names the group also where no column is likely to say more", async () => {
+    const grouped = { ...definition, columns: [at, field("status"), { aggregate: "count" as const }] };
+    const byStatus = { columns: [columns.columns[0], { name: "status", type: "text" }, columns.columns[1]] };
+    const { menu, sent } = await open({ compare: { ...compare, measure: 2, tried: 0 }, more: {
+      "GET /api/questions/q1": () => Response.json({ ...question, definition: grouped }),
+      "POST /api/dashboards/d1/cards/a/run": () => ndjson([sourceLine(3), byStatus, ["2026-06-01", "returned", "1108"], ["2026-05-01", "returned", "1520"], { ...lastLine, row_count: 2 }]),
+      [run]: (body, headers) => ((body as Sent).compare?.by.column === "status" ? answer(["returned", "f", "210", "250", "1"]) : answers(body, headers)),
+    } });
+    fireEvent.click(await within(menu).findByRole("menuitem", { name: "What changed?", hidden: true }));
+    const dialog = await screen.findByRole("dialog", { name: "What changed for returned in Jun 2026?" });
+    expect(await within(dialog).findByText("Down by 40, from 250 in May 2026 to 210 in Jun 2026 (−16%)")).toBeDefined();
+    expect(within(dialog).queryByRole("tab")).toBeNull();
+    expect(within(dialog).getByText("To see where the change is, choose a column under “Compare by”, such as channel.")).toBeDefined();
+    expect(sent(run)[0]).toMatchObject({ compare: { by: { alias: "orders", column: "status" } } });
+    expect((sent(run)[0] as { compare: { by: object } }).compare.by).not.toHaveProperty("aggregate");
+    fireEvent.change(within(dialog).getByLabelText("Compare by"), { target: { value: "1" } });
+    expect(await within(dialog).findByRole("table", { name: "Change by country" })).toBeDefined();
+  });
+
+  it("counts the small groups that the period has, and not all that share the series on the chart", () => {
+    const groups = ["DE", "PT"];
+    const result = resultFromColumns([{ name: "at", type: "date", period: "month" }, { name: "country", type: "text" }, { name: "count", type: "bigint" }],
+      [groups.map(() => "2026-06-01"), groups, groups.map(() => "1")]);
+    const part = { result, rows: [0, 1], places: [0, 1], column: 2, label: "Jun 2026, Other (4)" };
+    const asked: AskedQuestion = { connectionId: "c1", definition: fromSent({ ...definition, columns: [at, field("country"), { aggregate: "count" }] }), parameters: [], values: {}, chart: undefined, columns: [] };
+    serve({ [run]: byCountry });
+    render(
+      <SessionContext value={testSession()}>
+        <WhatChanged part={part} asked={asked} groups={[{ column: 0, values: ["2026-06-01"] }, { column: 1, values: groups }]} compare={{ ...compare, measure: 2, over_time: fromSent(definition) }} onSplit={vi.fn()} onClose={vi.fn()} />
+      </SessionContext>,
+    );
+    expect(screen.getByRole("dialog", { name: "What changed for 2 smaller groups in Jun 2026?" })).toBeDefined();
+  });
+
+  it("starts with a column if nothing else has the numbers", async () => {
+    const { dialog } = await start({ compare: { ...compare, tried: 0 } });
+    expect(await within(dialog).findByRole("table", { name: "Change by channel" })).toBeDefined();
+    expect(within(dialog).getByLabelText<HTMLSelectElement>("Compare by").value).toBe("0");
   });
 
   it("leads to the rows of a value in one of the periods, and to all periods by the column", async () => {

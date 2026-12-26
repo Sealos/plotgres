@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MapBackgroundContext, type Tiles } from "../charts/mapBackground";
 import { tableVisualization } from "../questions/visualization";
 import { columnsLine, ndjson } from "../test/api";
+import { placeCards } from "../test/places";
 import { serve } from "../test/server";
 import { readAddress, writeAddress } from "./address";
 import type { SharedCard, SharedDashboard } from "./api";
@@ -128,6 +129,31 @@ it("shows a filter that the link does not let change, and never sends a value fo
   expect(sent(run)).toEqual([{ version: 4, filters: { city: "Oslo" } }]);
 });
 
+it("says on a card that it does not follow a filter that has a value, also one that nobody can change", async () => {
+  const country = { name: "country", label: "Country", type: "text" as const, default_value: "IT", required: false, fixed: true };
+  const other: SharedCard = { ...card, key: "k3", title: "Stock", filters: ["country"] };
+  open({
+    "GET /api/public/dashboard": () => Response.json({ ...dashboard, filters: [...dashboard.filters, country], cards: [card, other, note] }),
+    "POST /api/public/cards/k3/run": () => rows("8"),
+  }, { hash: "#the-token?city=Rome" });
+  await screen.findByText("8");
+  const said = (name: string) => within(screen.getByRole("region", { name })).queryByText(/^Not filtered/)?.textContent;
+  expect([said("Orders"), said("Stock"), said("Note")]).toEqual(["Not filtered by Country", "Not filtered by City", undefined]);
+  expect(screen.getByText("All cards except Stock")).toBeDefined();
+});
+
+it("does not say that a filter acts on a card whose question lost the parameter, and still sends the value, which that card refuses", async () => {
+  const lost: SharedCard = { ...card, key: "k3", title: "Stock", outdated_filters: ["city"] };
+  const { sent } = open({
+    "GET /api/public/dashboard": () => Response.json({ ...dashboard, cards: [card, lost, note] }),
+    "POST /api/public/cards/k3/run": () => Response.json({ error: { code: "query_failed", message: "This card cannot be shown now." } }, { status: 422 }),
+  }, { hash: "#the-token?city=Rome" });
+  await screen.findByText("This card cannot be shown now.");
+  expect(within(screen.getByRole("region", { name: "Stock" })).getByText("Not filtered by City")).toBeDefined();
+  expect(screen.getByText("All cards except Stock")).toBeDefined();
+  expect(sent("POST /api/public/cards/k3/run")).toEqual([{ version: 4, filters: { city: "Rome" } }]);
+});
+
 it("keeps one text that looks like a list as it is", async () => {
   const { sent } = open({}, { hash: `#the-token?city=${encodeURIComponent('["a","b"]')}` });
   expect((await screen.findByLabelText<HTMLInputElement>(/^City/)).value).toBe('["a","b"]');
@@ -242,6 +268,27 @@ it("runs only the open tab, and keeps it in the address", async () => {
   expect(sent(run)).toHaveLength(1);
   fireEvent.click(screen.getByRole("tab", { name: "Orders" }));
   await waitFor(() => { expect(sent(run)).toEqual([{ version: 4, filters: { city: "Oslo" } }, { version: 4, filters: { city: "Rome" } }]); });
+});
+
+it("runs the cards on the screen first, also when the filters change", async () => {
+  const keys = ["a", "b", "c", "d", "e"];
+  const scrollTo = placeCards(keys);
+  const asked: string[] = [];
+  open({
+    "GET /api/public/dashboard": () => Response.json({ ...dashboard, cards: keys.map((key, y) => ({ ...card, key, title: key, y })) } satisfies SharedDashboard),
+    ...Object.fromEntries(keys.map((key) => [`POST /api/public/cards/${key}/run`, () => {
+      asked.push(key);
+      return rows(key.toUpperCase());
+    }])),
+  });
+  expect(await screen.findByText("E")).toBeDefined();
+  expect(asked).toEqual(keys);
+  scrollTo("d");
+  fireEvent.change(screen.getByLabelText(/^City/), { target: { value: "Rome" } });
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  await waitFor(() => { expect(asked).toHaveLength(10); });
+  expect(asked.slice(5)).toEqual(["d", "c", "e", "b", "a"]);
+  vi.restoreAllMocks();
 });
 
 it("writes and reads addresses", () => {

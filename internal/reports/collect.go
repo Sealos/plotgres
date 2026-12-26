@@ -487,7 +487,7 @@ func (c *collection) add(card dashboards.ShownCard, refusal string) error {
 	c.draw(&section, table, card.Title, card.ID, summary)
 	var attached *delivery.File
 	if file != nil {
-		attached = c.attach(&section, file, card.Title, summary)
+		attached = c.attach(&section, table, file, card.Title, summary)
 	}
 	c.include(card, connectionID, section, attached)
 	return nil
@@ -577,7 +577,7 @@ func (c *collection) include(card dashboards.ShownCard, connectionID string, sec
 func sizeOf(section delivery.Section) int {
 	size := len(section.Title) + len(section.Text)
 	for _, f := range section.Figures {
-		size += len(f.Name) + len(f.Value) + len(f.Detail) + len(f.Look.Address)
+		size += len(f.Name) + len(f.Value) + len(f.Row) + len(f.Detail) + len(f.Look.Address)
 	}
 	if section.Table != nil {
 		for _, column := range section.Table.Columns {
@@ -597,8 +597,11 @@ func sizeOf(section delivery.Section) int {
 	return size
 }
 
-// attach returns the file of a card, and says in its section what it has.
-func (c *collection) attach(section *delivery.Section, file *runs.File, title string, summary query.Summary) *delivery.File {
+// attach returns the file of a card, and says in its section what it has. There is none if every column is hidden.
+func (c *collection) attach(section *delivery.Section, table *table, file *runs.File, title string, summary query.Summary) *delivery.File {
+	if len(table.shown) == 0 {
+		return nil
+	}
 	content, rows, whole := file.End(summary)
 	if rows == 0 && !whole {
 		section.FileNote = "Its file is too large for this message."

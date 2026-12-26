@@ -28,17 +28,7 @@
   margin-top: var(--space-3);
 }
 
-.fold > summary {
-  width: fit-content;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.fold p {
-  color: var(--color-text-muted);
-}
-
-.fold .problem {
+.fields p.problem {
   color: var(--color-danger);
 }
 
@@ -46,7 +36,7 @@
   margin-bottom: var(--space-2);
 }
 
-.fold code {
+.fields code {
   overflow-wrap: anywhere;
 }
 
@@ -75,6 +65,57 @@
 
 .finish > [role="status"]:empty {
   display: none;
+}
+
+/* It stays in view while somebody fills in the form, above the navigation of a phone. A low window has no room for that. */
+@media (height >= 34rem) {
+  .finish {
+    position: sticky;
+    z-index: 4;
+    bottom: 0;
+    gap: var(--space-2);
+    padding-block: var(--space-3);
+    background: var(--color-surface);
+  }
+
+  /* What is wrong stays readable beside the field that it is about. */
+  .finish > [role="status"] {
+    max-height: min(35dvh, 20rem);
+    overflow-y: auto;
+  }
+
+  /* The keyboard never leads to a field below it. */
+  .fields :is(input, select, textarea, button, summary) {
+    scroll-margin-block: calc(var(--bar) + var(--space-3)) 7rem;
+  }
+
+  .form:has(.result) .fields :is(input, select, textarea, button, summary) {
+    scroll-margin-bottom: calc(min(35dvh, 20rem) + 7rem);
+  }
+
+  @media (width < 48rem) {
+    .finish {
+      bottom: calc(var(--phone-bar) + env(safe-area-inset-bottom));
+    }
+
+    .fields :is(input, select, textarea, button, summary) {
+      scroll-margin-bottom: calc(var(--phone-bar) + 7rem);
+    }
+
+    .form:has(.result) .fields :is(input, select, textarea, button, summary) {
+      scroll-margin-bottom: calc(min(35dvh, 20rem) + var(--phone-bar) + 7rem);
+    }
+
+    /* In one line, so that more of the form is seen. */
+    .actions {
+      flex-wrap: nowrap;
+      gap: var(--space-1);
+    }
+
+    .actions > button {
+      padding-inline: var(--space-2);
+    }
+  }
 }
 
 .actions {

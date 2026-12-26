@@ -1,8 +1,11 @@
 package reports
 
 import (
+	"cmp"
+	"encoding/json"
 	"fmt"
 	"net/url"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -12,6 +15,7 @@ import (
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
+	"github.com/Sealos/plotgres/internal/runs"
 	"github.com/Sealos/plotgres/internal/timeline"
 )
 
@@ -213,19 +217,22 @@ func TestFigures(t *testing.T) {
 	compare := "last_year"
 	kpi := questions.Visualization{Type: questions.KPI, CompareColumn: &compare, NumberSuffix: " pcs", Series: []questions.Series{{Column: "orders", Label: "All orders"}}}
 	got = sectionOf(t, kpi, numbers, []string{"1234", "1000"}, []string{"1", "1"})
-	if want := []delivery.Figure{{Name: "All orders", Value: "1,234 pcs", Detail: "+234 pcs (+23.4%) from 1,000 pcs, last_year"}}; !reflect.DeepEqual(got.Figures, want) {
+	if want := []delivery.Figure{{Name: "All orders", Value: "1,234 pcs", Row: "The first of 2 rows", Detail: "+234 pcs (+23.4%) from 1,000 pcs, last_year"}}; !reflect.DeepEqual(got.Figures, want) {
 		t.Errorf("a key figure: %+v", got)
 	}
-	if got.Note != "From the first of 2 rows." {
+	if got.Note != "" {
 		t.Errorf("the note is %q", got.Note)
 	}
 	gaps, one := query.Summary{HasGaps: true}, "1"
 	pair := []*string{&one, &one}
-	if note := tableOf(t, kpi, numbers, pair, pair).section("", gaps).Note; note != "From the first of 2 rows. Some periods without rows are missing." {
+	if note := tableOf(t, kpi, numbers, pair, pair).section("", gaps).Note; note != "Some periods without rows are missing." {
 		t.Errorf("the note about gaps is %q", note)
 	}
 	if note := tableOf(t, questions.Visualization{Type: questions.Table}, numbers, pair, pair).section("", gaps).Note; note != "Some periods without rows are missing." {
 		t.Errorf("the note about gaps under a table is %q", note)
+	}
+	if cut := tableOf(t, questions.Visualization{Type: questions.Table}, numbers, pair).section("", query.Summary{Truncation: query.TruncatedBytes}); len(cut.Figures) != 2 || cut.Note != "From the first of more than 1 row." {
+		t.Errorf("a row of a cut result: %+v", cut)
 	}
 	// The web app draws nothing either.
 	for name, columns := range map[string][]query.Column{
@@ -469,15 +476,133 @@ func TestReportsMarkWhatIsNotOver(t *testing.T) {
 		t.Errorf("the trend at the limit is %q", got)
 	}
 	kpi := questions.Visualization{Type: questions.KPI, Series: []questions.Series{{Column: "n"}}}
-	if got := sectionNow(t, kpi, query.Summary{Truncation: query.TruncatedRows}, []query.Column{month, n}, months[:3]...).Note; got != "From the first of more than 3 rows, which is the oldest." {
-		t.Errorf("the note of a cut result is %q", got)
+	december := " is not over yet, so its values can still change."
+	for _, test := range []struct{ row, note string }{{"Dec 2026, the latest of 2 months", "Dec 2026" + december}, {"The latest of 2 months", "This period" + december}} {
+		got := sectionNow(t, kpi, query.Summary{}, []query.Column{month, n}, months[2], months[1])
+		if got.Figures[0].Row != test.row || got.Note != test.note {
+			t.Errorf("%q, %q, want %+v", got.Figures[0].Row, got.Note, test)
+		}
+		// What is hidden in the table is in no email.
+		kpi.Columns = []questions.Column{{Column: "month", Hidden: true}}
 	}
-	for want, rows := range map[string][][2]string{
-		"From the first of 3 rows, which is the oldest.":                                      months[:3],
-		"From the first of 2 rows. Dec 2026 is not over yet, so its values can still change.": {months[2], months[1]},
+	for _, hidden := range []string{"month", "n"} {
+		line := drawn(questions.Line, "month", "n")
+		line.Columns = []questions.Column{{Column: hidden, Hidden: true}}
+		if got := sectionNow(t, line, query.Summary{}, []query.Column{month, n}, months[:3]...); got.Trend != "" || got.TrendNote != "" {
+			t.Errorf("the trend has the hidden column %s: %q", hidden, got.TrendNote)
+		}
+	}
+}
+
+// Hiding a column in the table is how somebody keeps it out of messages.
+func TestFiguresFromHiddenColumns(t *testing.T) {
+	compare, target := "last_year", "target"
+	columns := []query.Column{{Name: "secret_sales", Type: "bigint"}, {Name: "last_year", Type: "numeric"}, {Name: "target", Type: "bigint"}}
+	kpi := questions.Visualization{Type: questions.KPI, CompareColumn: &compare, Series: []questions.Series{{Column: "secret_sales", Label: "Sales"}}}
+	gauge := questions.Visualization{Type: questions.Gauge, Goals: []questions.Goal{{Column: &target}}, Series: kpi.Series}
+	for name, test := range map[string]struct {
+		v      questions.Visualization
+		hidden string
+		want   delivery.Section
+	}{
+		"the number":               {kpi, "secret_sales", delivery.Section{Title: "Card", Note: hiddenFigure}},
+		"the number of a gauge":    {gauge, "secret_sales", delivery.Section{Title: "Card", Note: hiddenFigure}},
+		"what it is compared with": {kpi, "last_year", delivery.Section{Title: "Card", Figures: []delivery.Figure{{Name: "Sales", Value: "7,341"}}}},
+		"the goal of a gauge":      {gauge, "target", delivery.Section{Title: "Card", Figures: []delivery.Figure{{Name: "Sales", Value: "7,341"}}}},
+		"another column":           {kpi, "target", delivery.Section{Title: "Card", Figures: []delivery.Figure{{Name: "Sales", Value: "7,341", Detail: "+1,341 (+22.4%) from 6,000, last_year"}}}},
 	} {
-		if got := sectionNow(t, kpi, query.Summary{}, []query.Column{month, n}, rows...).Note; got != want {
-			t.Errorf("the note is %q, want %q", got, want)
+		test.v.Columns = []questions.Column{{Column: test.hidden, Hidden: true}}
+		if got := sectionOf(t, test.v, columns, []string{"7341", "6000", "8000"}); !reflect.DeepEqual(got, test.want) {
+			t.Errorf("%s: %+v, want %+v", name, got, test.want)
+		}
+	}
+}
+
+func TestAFileNeedsAColumn(t *testing.T) {
+	columns := []query.Column{{Name: "sales", Type: "bigint"}, {Name: "target", Type: "bigint"}}
+	for name, test := range map[string]struct {
+		hidden []questions.Column
+		want   string
+	}{
+		"every column is hidden": {[]questions.Column{{Column: "sales", Hidden: true}, {Column: "target", Hidden: true}}, ""},
+		"one is left":            {[]questions.Column{{Column: "sales", Hidden: true}}, "target\r\n8000\r\n"},
+	} {
+		v := questions.Visualization{Type: questions.KPI, Series: []questions.Series{{Column: "sales"}}, Columns: test.hidden}
+		c, table, file := &collection{names: map[string]bool{}}, newTable(&questions.Question{Visualization: v}, 3, ""), runs.NewFile(1000)
+		to := both{table, file}
+		if err := to.Columns(t.Context(), columns); err != nil {
+			t.Fatal(err)
+		}
+		if err := to.Row(t.Context(), [][]byte{[]byte("7341"), []byte("8000")}); err != nil {
+			t.Fatal(err)
+		}
+		section := table.section("Sales", query.Summary{Rows: 1})
+		got := c.attach(&section, table, file, "Sales", query.Summary{Rows: 1})
+		if (got != nil) != (test.want != "") || (section.FileNote != "") != (test.want != "") || got != nil && !strings.HasSuffix(string(got.Content), test.want) {
+			t.Errorf("%s: %+v with %q", name, got, section.FileNote)
+		}
+	}
+}
+
+// The bars beside a table, and the order of slices, would tell the values of a hidden column.
+func TestHiddenValuesHaveNoBarsAndNoOrder(t *testing.T) {
+	columns := []query.Column{{Name: "city", Type: "text"}, {Name: "sales", Type: "bigint"}}
+	rows := [][]string{{"Oslo", "10"}, {"Rome", "30"}, {"Bern", "20"}, {"Paris", "40"}} // One more than the table has room for.
+	for _, kind := range []questions.ChartType{questions.Bar, questions.Pie} {
+		v := drawn(kind, "city", "sales")
+		if got := sectionOf(t, v, columns, rows...); len(got.Table.Bars) != 3 {
+			t.Errorf("%s: without a hidden column, there are bars: %+v", kind, got.Table)
+		}
+		v.Columns = []questions.Column{{Column: "sales", Hidden: true}}
+		got := sectionOf(t, v, columns, rows...)
+		if want := [][]string{{"Oslo"}, {"Rome"}, {"Bern"}}; !reflect.DeepEqual(got.Table.Rows, want) || got.Table.Bars != nil {
+			t.Errorf("%s: %v with the bars %v, want %v without any", kind, got.Table.Rows, got.Table.Bars, want)
+		}
+	}
+}
+
+// The web app has the same cases.
+func TestTheRowOfAFigure(t *testing.T) {
+	content, err := os.ReadFile("../../web/src/results/firstRowCases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Now   time.Time
+		Cases []struct {
+			Name, Type, Period string
+			More, Oldest       bool
+			Limited            bool
+			GoingOn            bool `json:"going_on"`
+			Rows               []*string
+			Text               *string
+		}
+	}
+	if err := json.Unmarshal(content, &file); err != nil || len(file.Cases) == 0 {
+		t.Fatalf("%d cases, %v", len(file.Cases), err)
+	}
+	for _, test := range file.Cases {
+		var dates *timeline.Dates
+		if kind := cmp.Or(test.Type, "date"); timeline.IsTemporal(kind) {
+			dates = timeline.Follow(timeline.At(file.Now), query.Column{Name: "at", Type: kind, Period: test.Period})
+			for _, text := range test.Rows {
+				if text == nil {
+					dates.Add(nil)
+				} else {
+					dates.Add([]byte(*text))
+				}
+			}
+		}
+		summary, want := query.Summary{Limited: test.Limited}, ""
+		if test.More {
+			summary.Truncation = query.TruncatedRows
+		}
+		if test.Text != nil {
+			want = *test.Text
+		}
+		first := timeline.First(dates, len(test.Rows), summary)
+		if got := rowInWords(first); got != want || (first.Place == timeline.PlaceOldest) != test.Oldest || first.GoingOn != test.GoingOn {
+			t.Errorf("%s: %q and %+v, want %q", test.Name, got, first, want)
 		}
 	}
 }

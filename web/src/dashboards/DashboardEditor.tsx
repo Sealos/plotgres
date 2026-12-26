@@ -473,8 +473,13 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
         <Button aria-disabled={saving} onClick={() => { openUnlessSaving("details"); }}>Name and refresh</Button>
         {onOpen.length > 0 && (
           <p className={styles.help}>
-            Drag cards by their title, or use the arrow keys on <span className={styles.name}>Move</span>. The corner changes
-            the size, also with the arrow keys.
+            <span className={styles.byKeys}>
+              Drag cards by their title, or use the arrow keys on <span className={styles.name}>Move</span>. The corner changes
+              the size, also with the arrow keys.
+            </span>
+            <span className={styles.byTouch}>
+              Drag a card by its title to move it, and by its corner to change its size. On a phone, the dashboard shows one card below the other.
+            </span>
           </p>
         )}
       </div>
@@ -558,6 +563,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
       <TextDialog card={writing} onClose={() => { setWriting(undefined); }} onSubmit={writeText} />
       <FiltersDialog
         open={dialog === "filters"}
+        unsaved={changed}
         filters={details.filters ?? []}
         // With the questions as they are now, because their parameters can have changed.
         // Without those that this person could not see when they began, because saving leaves these as they are.

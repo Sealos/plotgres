@@ -5,6 +5,11 @@
   border-collapse: collapse;
 }
 
+/* Its columns depend on the room that is left for the list, beside the navigation and other columns. */
+.fit {
+  container-type: inline-size;
+}
+
 /* From one side of the page to the other. */
 .edge {
   width: calc(100% + 2 * var(--page-x));
@@ -36,6 +41,18 @@
   white-space: nowrap;
 }
 
+/* A long name of a server or a connection takes more lines, and not the room of the name. */
+.detail {
+  width: max-content;
+  max-width: clamp(6.5rem, 14cqi, 16rem);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.long {
+  max-width: clamp(9rem, 22cqi, 28rem);
+}
+
 /* As wide as all columns, or it would take the room of the name. */
 .list .room td {
   width: auto;
@@ -62,7 +79,7 @@
   position: sticky;
   /* Above the links in the lines, which are above the link of the whole line. */
   z-index: 2;
-  top: calc(var(--bar) + var(--look-bar));
+  top: calc(var(--bar) + var(--look-bar) + var(--above, 0px));
   box-shadow: inset 0 -1px var(--color-border);
 }
 
@@ -125,7 +142,7 @@
   box-shadow: inset 3px 0 0 var(--color-selected-mark);
 }
 
-.list td:last-child > :has(> [aria-haspopup="menu"]) {
+.list td:last-child :has(> [aria-haspopup="menu"]) {
   opacity: var(--tools);
   transition: opacity var(--quick);
 }
@@ -139,6 +156,31 @@
 @media (pointer: coarse) {
   .list tbody :is(th, td) {
     height: 2.75rem;
+  }
+}
+
+@media (width >= 48rem) {
+  /* It can break anywhere, so nothing else keeps it from being one letter wide. */
+  .edge th:first-child {
+    min-width: 8rem;
+  }
+}
+
+@container (width < 26rem) {
+  .needs26 {
+    display: none;
+  }
+}
+
+@container (width < 40rem) {
+  .needs40 {
+    display: none;
+  }
+}
+
+@container (width < 52rem) {
+  .needs52 {
+    display: none;
   }
 }
 

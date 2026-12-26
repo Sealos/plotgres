@@ -5,10 +5,11 @@ import type { Card, Question } from "../api/types";
 import { toChartSpec } from "../questions/chartSpec";
 import { FormattedText, type TextLink } from "../richtext/FormattedText";
 import { StoredAge } from "../schedules/ScheduleStrip";
-import { ErrorBoundary, LoadingState } from "../ui";
+import { cx, ErrorBoundary, LoadingState } from "../ui";
 import { Answer } from "../workspace/QuestionWorkspace";
 import styles from "./CardFrame.module.css";
 import { CardResult } from "./CardResult";
+import { lowest } from "./grid";
 import { type CardRun, newestQuestion, runFor } from "./useCardRuns";
 
 /** What a card shows, whether it is saved or not. */
@@ -48,20 +49,26 @@ interface CardFrameProps {
   showsAge?: boolean;
   /** The names of administrators, if the person has no access to a card. */
   ask?: readonly string[] | undefined;
+  /** Its height in rows. */
+  height?: number;
+  /** Which filters do not act on it, see describeUnfiltered. */
+  unfiltered?: string | undefined;
   /** Buttons beside the title. */
   actions?: ReactNode;
 }
 
 /** A card with its content. What goes wrong stays inside. */
-export function CardFrame({ card, run: last, heading, showsAge = false, ask, actions }: CardFrameProps) {
+export function CardFrame({ card, run: last, heading, showsAge = false, height = Infinity, ask, unfiltered, actions }: CardFrameProps) {
   const run = card.question && runFor(last, card.question);
   const title = titleOf(card);
+  const isLow = height <= lowest;
   const description = card.status === "ready" ? card.question?.description : undefined;
   return (
-    <section className={styles.card} data-kind={card.kind} aria-label={nameOf(card)} aria-busy={last?.refreshing === true}>
+    <section className={styles.card} data-kind={card.kind} data-low={isLow || undefined} aria-label={nameOf(card)} aria-busy={last?.refreshing === true}>
       {(title !== "" || actions !== undefined) && (
         <header className={styles.header}>
           <h2 title={title}>{heading ?? title}</h2>
+          {isLow && unfiltered !== undefined && <span title={unfiltered} className={cx(styles.age, styles.beside)}>{unfiltered}</span>}
           {showsAge && run?.execution.state === "succeeded" && (
             <span className={styles.age}>{run.stored === undefined ? "Live" : <StoredAge stored={run.stored} />}</span>
           )}
@@ -75,6 +82,7 @@ export function CardFrame({ card, run: last, heading, showsAge = false, ask, act
           <Content card={card} run={run} ask={ask} />
         </ErrorBoundary>
       </div>
+      {!isLow && unfiltered !== undefined && <p title={unfiltered} className={styles.unfiltered}>{unfiltered}</p>}
       {run?.refreshing === true && run.execution.state !== "running" && <div className={styles.refreshing} aria-hidden="true" />}
     </section>
   );

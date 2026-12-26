@@ -8,34 +8,17 @@ Plotgres reads a PostgreSQL database that you already have. For this guide you c
 
 ### The example
 
-If you installed Plotgres [with Compose](installation.md#with-a-new-postgresql), run this in the same folder. It creates a database called `shop` beside that of Plotgres, and a role that can only read it:
+If you installed Plotgres [with Compose](installation.md#with-a-new-postgresql), run this in the same folder. It downloads [a short file with SQL](https://github.com/Sealos/plotgres/blob/master/docs/examples/shop.sql) and runs it. That creates a database called `shop` beside that of Plotgres, and a role that can only read it:
 
 ```sh
-docker compose exec -T postgres psql -U plotgres --quiet --set ON_ERROR_STOP=1 <<'END'
-CREATE DATABASE shop;
-\connect shop
-CREATE TABLE products (
-  id int PRIMARY KEY, name text NOT NULL, category text NOT NULL, price numeric(8, 2) NOT NULL
-);
-CREATE TABLE orders (
-  id int PRIMARY KEY, product_id int NOT NULL REFERENCES products,
-  country text NOT NULL, quantity int NOT NULL, ordered_at timestamptz NOT NULL
-);
-INSERT INTO products VALUES
-  (1, 'House blend', 'Coffee', 9.50), (2, 'Green tea', 'Tea', 7.20), (3, 'Dark roast', 'Coffee', 11.00),
-  (4, 'Two mugs', 'Accessories', 24.00), (5, 'Black tea', 'Tea', 6.80), (6, 'Hand grinder', 'Accessories', 48.00);
-INSERT INTO orders
-SELECT n, 1 + floor(6 * power(n * 7 % 101 / 101.0, 1.5 - n / 25000.0)), (ARRAY['Italy', 'France', 'Spain', 'Germany', 'Austria'])[1 + n * 5 % 13 % 8 % 5], 1 + n * 3 % 7 % 4,
-  timestamptz '2025-01-01 08:00+00' + interval '540 days' * (power(n / 20000.0, 0.8) + 0.012 * sin(n / 800.0))
-FROM generate_series(1, 20000) AS n;
-ANALYZE;
-
-CREATE ROLE plotgres_reader LOGIN PASSWORD 'change-me' CONNECTION LIMIT 10;
-GRANT CONNECT ON DATABASE shop TO plotgres_reader;
-GRANT USAGE ON SCHEMA public TO plotgres_reader;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO plotgres_reader;
-END
+curl --fail --silent --show-error --location --output plotgres-example.sql \
+  https://raw.githubusercontent.com/Sealos/plotgres/master/docs/examples/shop.sql &&
+  docker compose exec -T postgres psql -U plotgres --quiet --set ON_ERROR_STOP=1 < plotgres-example.sql
 ```
+
+It prints nothing if it worked. Then [connect it](#connect-it) with the values there. Plotgres runs without Compose? First replace the password `change-me` in the file. Then run it with `psql` on a PostgreSQL for tests, as an administrator of that server.
+
+If there is a database `shop` or a role `plotgres_reader` already, the file stops and changes nothing. If they are from an earlier try, [remove the example](#remove-the-example) and begin again. If they are your own, write other names in the file.
 
 The password `change-me` is acceptable here only because nobody else can reach this PostgreSQL and its data is invented. [Remove the example](#remove-the-example) when you are done.
 
@@ -47,7 +30,7 @@ If PostgreSQL runs on the same machine as Plotgres, `localhost` does not work, b
 
 ## Connect it
 
-The start page lists the **First steps**: connect a database, ask a question, and put it on a dashboard. Each is ticked off once it is done, and the list goes away after the last one. Hide it if you do not need it.
+The start page lists the **First steps**: connect a database, ask a question, put it on a dashboard and, for administrators, share it with a teammate. Each is ticked off once it is done, and the list goes away after the last one. Hide it if you do not need it.
 
 Open **Connections**, then **New connection**. For the example, enter:
 
@@ -63,7 +46,7 @@ Open **Connections**, then **New connection**. For the example, enter:
 
 If you have the whole address of a database, such as `postgres://user:password@host:5432/database`, paste it into **Address**. It fills in the other fields. The password goes only into the field for the password, and Plotgres does not keep the address itself.
 
-What few connections need is folded away: **SSH tunnel**, **Client certificate**, **More rules** and **Limits**.
+What few connections need is folded away: **SSH tunnel**, **CA certificate**, **Client certificate**, **More rules** and **Limits**.
 
 For your own database, keep the TLS mode `verify-full` if you can. If your own authority or your cloud provider's signed the certificate of the server, paste the certificate of that authority into **CA certificate**. Use `disable` only on a network that you trust. The example is on the private network of Docker.
 
@@ -77,6 +60,8 @@ Press **Test connection**. Plotgres signs in and looks at what the role may do.
 - **The connection works**, and nothing else: go on with **Save connection**.
 - **This database user can do more than read**: you can save it, but a role that can only read is safer. The test finds the usual dangers, not all of them. [This query](security.md#check-what-the-role-can-do) shows more.
 - If Plotgres refuses the role because it can read the data of Plotgres itself or the files of that server, or because it can control the database server, use another role.
+
+After you save it, the list of connections says what its default access means, and whether it was tested. **Ask a question** starts one on it, and **Give people access** opens its settings for that.
 
 ## Ask a first question
 
@@ -116,6 +101,8 @@ This is the same dashboard with three more questions:
 ![A dashboard in Plotgres with four cards: orders per month as a line, revenue by category as stacked bars, revenue by country on a map, and the latest orders as a table.](images/dashboard-light.webp)
 
 ## Invite a colleague
+
+The last of the first steps is done when somebody else has opened a dashboard in a team folder and seen a result. Until then, it offers what is missing: add a person, give them access to the data, or send them the address. Your own look [as somebody else](#see-what-somebody-sees) does not count. Plotgres stores only when that first happened, not who it was or on which dashboard, and tells only administrators. If you use Plotgres alone, press **I work alone**.
 
 Each person gets a link to choose a password. Plotgres sends it if you set up [email](configuration.md#email). Otherwise you give it to them yourself. People can also [sign in through a provider](sign-in.md), such as Google.
 
@@ -187,7 +174,7 @@ First delete it in Plotgres: the dashboard and the questions, then the same in t
 
 ```sh
 docker compose exec -T postgres psql -U plotgres --set ON_ERROR_STOP=1 \
-  --command 'DROP DATABASE shop WITH (FORCE)' --command 'DROP ROLE plotgres_reader'
+  --command 'DROP DATABASE IF EXISTS shop WITH (FORCE)' --command 'DROP ROLE IF EXISTS plotgres_reader'
 ```
 
 ## Next

@@ -4,6 +4,8 @@ import { Link } from "react-router";
 import { toApiError, toFormErrors } from "../api/failures";
 import type { Dashboard } from "../api/types";
 import { type Resource, useResource } from "../api/useResource";
+import { personalFolder } from "../app/folders";
+import { guide } from "../app/guide";
 import { ResourceView } from "../app/ResourceView";
 import { nameOf } from "../dashboards/CardFrame";
 import { inDemo } from "../demo";
@@ -24,11 +26,15 @@ interface ShareDialogProps {
   dashboard: Dashboard;
   /** Absent for people who may not make it public. */
   sharing: Resource<DashboardSharing> | undefined;
+  /** Opens the choice of another folder. */
+  onMove: () => void;
   onClose: () => void;
 }
 
 /** The address for people with an account, and public links for everybody else. */
-export function ShareDialog({ open, dashboard, sharing, onClose }: ShareDialogProps) {
+export function ShareDialog({ open, dashboard, sharing, onMove, onClose }: ShareDialogProps) {
+  const { user } = useSession();
+  const isPrivate = dashboard.folder_id === personalFolder;
   /** The link that is shown now, for the only time. */
   const [created, setCreated] = useState<CreatedLink>();
   const isShown = created !== undefined && sharing?.data?.enabled === true && !sharing.data.private;
@@ -43,26 +49,35 @@ export function ShareDialog({ open, dashboard, sharing, onClose }: ShareDialogPr
         onClose();
       }}
     >
-      <section className={styles.section} aria-labelledby="share-people">
-        <h3 id="share-people">People with an account</h3>
-        <CopyField
-          name="address"
-          label="Address"
-          value={window.location.href}
-          hint="With the values of the filters that you see now. Everyone sees only the cards whose data they have access to."
-          copy="Copy address"
-          copied="The address was copied."
-        />
-        {sharing !== undefined && <Audience dashboard={dashboard} />}
-      </section>
-      {sharing !== undefined && (
+      {inDemo ? <NothingToShare /> : (
+        <section className={styles.section} aria-labelledby="share-people">
+          <h3 id="share-people">People with an account</h3>
+          <CopyField
+            name="address"
+            label="Address"
+            value={window.location.href}
+            hint={isPrivate
+              ? `Only ${dashboard.owner.id === user.id ? "you" : dashboard.owner.name} and administrators can open it, because this dashboard is in a personal folder.`
+              : `Everybody with an account can open it${dashboard.filters.length === 0 ? "" : ", with the filter values that you see now"}. Each person sees only the data that they have access to.`}
+            copy="Copy address"
+            copied="The address was copied."
+          />
+          {isPrivate && sharing !== undefined && (
+            <>
+              <p>To share it with others, move it to a team folder first.</p>
+              <div><Button icon="folder" onClick={onMove}>Move to a folder</Button></div>
+            </>
+          )}
+          {isLocal(window.location.hostname) && <p>This address works only on this computer. To let others open it, put Plotgres <a href={guide("reverse-proxy/")} target="_blank" rel="noreferrer">behind a reverse proxy</a>.</p>}
+          {sharing !== undefined && !isPrivate && <Audience dashboard={dashboard} />}
+        </section>
+      )}
+      {sharing !== undefined && !inDemo && (
         <section className={styles.section} aria-labelledby="share-public">
           <h3 id="share-public">Everybody with a public link</h3>
-          {inDemo ? <p>The demo is only in your browser, so nobody else could open a link to it.</p> : (
-            <ResourceView resource={sharing} loading="Loading the public links" failed="The public links could not be loaded">
-              {(data) => <PublicLinks dashboard={dashboard} sharing={data} created={created} onCreated={setCreated} onChanged={sharing.reload} />}
-            </ResourceView>
-          )}
+          <ResourceView resource={sharing} loading="Loading the public links" failed="The public links could not be loaded">
+            {(data) => <PublicLinks dashboard={dashboard} sharing={data} created={created} onCreated={setCreated} onChanged={sharing.reload} />}
+          </ResourceView>
         </section>
       )}
       {sharing !== undefined && !inDemo && open && (
@@ -74,6 +89,18 @@ export function ShareDialog({ open, dashboard, sharing, onClose }: ShareDialogPr
     </Dialog>
   );
 }
+
+/** In the place of an address that would work for nobody. */
+function NothingToShare() {
+  return (
+    <p>
+      This demo runs only in your browser, so there is no address that others could open. In an installation, you copy the address here for
+      people with an account, or make a public link for everybody else. <a href={guide("installation/")}>Install Plotgres</a>
+    </p>
+  );
+}
+
+const isLocal = (host: string) => host === "localhost" || host.endsWith(".localhost") || host === "127.0.0.1" || host === "[::1]";
 
 interface PublicLinksProps {
   dashboard: Dashboard;

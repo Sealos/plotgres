@@ -54,6 +54,7 @@ type Service struct {
 	flights     *flights
 	answers     *answers
 	lists       *listCache
+	firstView   *firstView
 	export      ExportLimits
 	// CollectTimeout is how long Collect can take, also while a query waits for its place. Clients of the MCP
 	// server give up at about that time, and nothing tells them that it goes on. It is a minute, and tests change
@@ -73,7 +74,7 @@ type TableFinder interface {
 // Retention.
 func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *query.Manager,
 	recheck access.Recheck, compiler *questions.Compiler, calendars *calendar.Source, results *results.Service, tables TableFinder, export ExportLimits, historyRows int) *Service {
-	return &Service{db, logger, connections, queries, recheck, compiler, calendars, newHistory(db, logger, historyRows), results, tables, &flights{byKey: map[string]*flight{}}, newAnswers(), newListCache(), export, time.Minute}
+	return &Service{db, logger, connections, queries, recheck, compiler, calendars, newHistory(db, logger, historyRows), results, tables, &flights{byKey: map[string]*flight{}}, newAnswers(), newListCache(), &firstView{asked: map[view]time.Time{}}, export, time.Minute}
 }
 
 // Routes returns the endpoints of this package.
@@ -86,7 +87,7 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPost, Path: "/api/connections/{id}/preview", Access: server.Editor, OnlyReads: true, Handler: s.handler(s.preview, s.stream)},
 		{Method: http.MethodPost, Path: "/api/questions/{id}/run", Access: server.SignedIn, OnlyReads: true, WhileLooking: true, Handler: s.handler(s.question, s.stream)},
 		{Method: http.MethodPost, Path: "/api/questions/{id}/export", Access: server.SignedIn, OnlyReads: true, Handler: s.handler(s.question, s.exportFile)},
-		{Method: http.MethodPost, Path: "/api/dashboards/{id}/cards/{card_id}/run", Access: server.SignedIn, OnlyReads: true, WhileLooking: true, Handler: s.handler(s.card, s.stream)},
+		{Method: http.MethodPost, Path: "/api/dashboards/{id}/cards/{card_id}/run", Access: server.SignedIn, OnlyReads: true, WhileLooking: true, Handler: s.handler(s.card, s.streamCard)},
 
 		{Method: http.MethodPost, Path: "/api/questions/{id}/parameters/{name}/choices", Access: server.SignedIn, OnlyReads: true, WhileLooking: true, Handler: http.HandlerFunc(s.listOfQuestion)},
 		{Method: http.MethodPost, Path: "/api/dashboards/{id}/filters/{filter_id}/choices", Access: server.SignedIn, OnlyReads: true, WhileLooking: true, Handler: http.HandlerFunc(s.listOfDashboard)},
@@ -168,6 +169,8 @@ type job struct {
 	visualization questions.Visualization
 	// began is query.Request.Began.
 	began func(now time.Time)
+	// delivered is called once a stream has sent a result with at least one row to its end, unless it is nil.
+	delivered func()
 	// source is what a stored result of this job would be about. It is nil if none is stored,
 	// for example because the values are not the default ones.
 	source *results.Source

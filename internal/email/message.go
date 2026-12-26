@@ -161,6 +161,7 @@ func sectionText(s delivery.Section) string {
 	add(s.PlainText())
 	for _, f := range s.Figures {
 		add(f.Name + ": " + f.Value)
+		add(f.Row)
 		add(f.Detail)
 	}
 	add(s.Trend)

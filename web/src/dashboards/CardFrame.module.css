@@ -34,8 +34,11 @@
   overflow: hidden;
   font-size: var(--text-heading);
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* The rest of a very long one is in its tooltip, and on the page of its question. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
 }
 
 /* It gives way to the title, and to the buttons that appear. */
@@ -61,15 +64,17 @@
   white-space: nowrap;
 }
 
-/* A few letters of it say nothing: then it goes to a second line, which is not shown. */
-.header:not(:has(button, .age)) {
+/* A few letters of it say nothing: then it goes to a line of its own, which has no height and is not shown. */
+.header:not(:has(button, .age)):has(p) {
   flex-wrap: wrap;
-  height: 2.25rem;
+  align-content: start;
+  row-gap: 0.375rem;
   overflow: hidden;
 }
 
 .header:not(:has(button, .age)) p {
   flex-basis: 5rem;
+  margin-bottom: -4rem;
 }
 
 /* Buttons are higher than the line, and do not move it. */
@@ -140,6 +145,79 @@
 /* Rows for other values of the filters, until the new ones are there. */
 .content[data-outdated] {
   opacity: 0.4;
+}
+
+/* Where text goes on below the edge there is a shadow, because many browsers show no bar until somebody scrolls. */
+.card[data-kind="text"] .content {
+  background:
+    linear-gradient(var(--color-surface) 40%, transparent) top / 100% 2.5rem no-repeat local,
+    linear-gradient(transparent, var(--color-surface) 60%) bottom / 100% 2.5rem no-repeat local,
+    linear-gradient(var(--color-border), transparent) top / 100% 0.75rem no-repeat scroll,
+    linear-gradient(transparent, var(--color-border)) bottom / 100% 0.75rem no-repeat scroll;
+  border-radius: inherit;
+}
+
+/* The end of what the card says about its rows. */
+.unfiltered {
+  flex: none;
+  max-width: none;
+  display: -webkit-box;
+  margin: 0 var(--card-x) var(--space-2);
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+/* On two lines beside the title, where a low card has no room below its rows. The title is on one. */
+.beside {
+  display: -webkit-box;
+  align-self: center;
+  max-width: 45%;
+  font-size: var(--text-small);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* The title stays readable. In a low card, the age gives way to the note. What is left beside a narrow title goes below it. */
+@container (width < 28rem) {
+  .header:has(.beside) .age:not(.beside) {
+    display: none;
+  }
+
+  .header:has(.beside) p {
+    visibility: hidden;
+  }
+}
+
+@container (width < 20rem) {
+  .header:has(.age) {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .header:has(.age) h2 {
+    flex: 1 1 0;
+  }
+
+  .header:has(.age) p {
+    display: none;
+  }
+
+  .header .age {
+    flex: 1 0 100%;
+    order: 1;
+    max-width: none;
+  }
+}
+
+.card[data-low] .header h2 {
+  -webkit-line-clamp: 1;
 }
 
 .note,

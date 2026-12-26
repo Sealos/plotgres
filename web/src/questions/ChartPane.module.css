@@ -157,24 +157,18 @@
   margin-bottom: var(--space-2);
 }
 
-/* The chart and its settings take turns on a phone, and wherever the settings would leave no room for the chart. */
-@container (width < 34rem) {
+/* The chart needs the width, so the settings are there on request. */
+@container (width < 46rem) {
   .pane {
     grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
   }
 
   .turn {
-    display: block;
     justify-self: start;
     margin: var(--space-2) var(--space-3) 0;
   }
 
-  .settings {
-    grid-row: 2;
-    border-left: 0;
-  }
-
-  /* The button is in the line of the one for the settings, because the chart needs the width. */
+  /* Its buttons are in the line of the one for the settings. */
   .chart {
     grid-row: 2;
     padding-right: var(--space-4);
@@ -182,9 +176,40 @@
     --toggle-right: 0;
     --toggle-direction: row;
   }
+}
 
-  .pane[data-settings] .chart,
-  .pane:not([data-settings]) .settings {
+@container (34rem <= width < 46rem) {
+  .besides {
+    display: block;
+  }
+
+  .pane[data-beside] {
+    grid-template-columns: minmax(0, 1fr) 15rem;
+  }
+
+  .settings {
+    grid-row: 1 / 3;
+    grid-column: 2;
+  }
+
+  .pane:not([data-beside]) .settings {
+    display: none;
+  }
+}
+
+/* They take turns on a phone, and wherever the settings would leave no room for the chart. */
+@container (width < 34rem) {
+  .instead {
+    display: block;
+  }
+
+  .settings {
+    grid-row: 2;
+    border-left: 0;
+  }
+
+  .pane[data-covers] .chart,
+  .pane:not([data-covers]) .settings {
     display: none;
   }
 }

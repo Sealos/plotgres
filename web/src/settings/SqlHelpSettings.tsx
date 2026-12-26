@@ -8,7 +8,8 @@ import { PageSection } from "../app/PageSection";
 import { ResourceView } from "../app/ResourceView";
 import { useSession } from "../session/session";
 import { type SqlHelpAnswer, sqlHelpPath, type SqlHelpSettings as Settings } from "../sqlhelp/types";
-import { Button, Checkbox, ConfirmDialog, Form, type FormErrors, FormFields, PasswordField, Select, TextField, textOf, useToast } from "../ui";
+import { Button, Checkbox, ConfirmDialog, Fold, Form, type FormErrors, FormFields, PasswordField, Select, TextField, textOf, useToast } from "../ui";
+import { fromVariables } from "./byServer";
 import styles from "./settings.module.css";
 
 const providerNames: Record<Settings["provider"], string> = {
@@ -47,7 +48,7 @@ export function SqlHelpSettings() {
         const { settings } = answer;
         return (
           <div className={styles.group}>
-            <PageSection ref={region} title="Help with SQL" description="A language model of your choice can propose, explain and correct SQL. It gets the names of tables and columns, never rows.">
+            <PageSection id="sql-help" ref={region} title="Help with SQL" description="A language model of your choice can propose, explain and correct SQL. It gets the names of tables and columns, never rows.">
               {settings === null && <p>It is off: no model is set up, and nothing is sent.</p>}
               {settings?.source === "environment" && <p>It is set where Plotgres runs, so it cannot be changed here.</p>}
               {settings !== null && <Facts settings={settings} answer={answer} />}
@@ -78,14 +79,13 @@ function Facts({ settings: { source, provider, address, model, has_key: hasKey }
     ["Key", hasKey ? "Set, not shown" : "None", "PLOTGRES_SQL_HELP_KEY"],
   ];
   const facts: [string, string, string | undefined][] = [
-    ...own.map(([name, value, variable]): [string, string, string | undefined] => [name, value, source === "environment" ? variable : undefined]),
     ["Limits", `${counted(limits.per_user, "request", "requests")} of one person in an hour and ${limits.total.toLocaleString("en")} of all people in a day, each with at most ${String(limits.kilobytes)} kB. An answer can take ${counted(limits.seconds, "second", "seconds")}.`, undefined],
     ["Connections", connections.length === 0 ? "None. Allow it in the settings of a connection, under More rules." : connections.join(", "), undefined],
     [usage.days === 1 ? "Last day" : `Last ${String(usage.days)} days`, usage.requests === 0 ? "No requests" : `${counted(usage.requests, "request", "requests")} of ${counted(usage.people, "person", "people")}, with ${usage.input_tokens.toLocaleString("en")} tokens sent and ${usage.output_tokens.toLocaleString("en")} answered, as the model counts them`, undefined],
   ];
-  return (
+  const list = (rows: typeof facts) => (
     <dl className={styles.facts}>
-      {facts.map(([name, value, variable]) => (
+      {rows.map(([name, value, variable]) => (
         <div key={name}>
           <dt>{name}</dt>
           <dd>{value} {variable !== undefined && <code className={styles.variable}>{variable}</code>}</dd>
@@ -93,6 +93,14 @@ function Facts({ settings: { source, provider, address, model, has_key: hasKey }
       ))}
     </dl>
   );
+  return source === "environment"
+    ? (
+      <>
+        {list(facts)}
+        <Fold title={fromVariables}>{list(own)}</Fold>
+      </>
+    )
+    : list([...own.map(([name, value]): (typeof facts)[number] => [name, value, undefined]), ...facts]);
 }
 
 function Test() {

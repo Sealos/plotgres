@@ -1,0 +1,50 @@
+/* In the line of the note, and quiet as it is. */
+.button {
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.button:hover {
+  color: var(--color-text);
+}
+
+/* A finger gets more than the text, and the line stays as it is. */
+@media (pointer: coarse) {
+  .button {
+    margin-block: -0.8125rem;
+    padding-block: 0.8125rem;
+  }
+}
+
+.cards {
+  width: 17rem;
+  font-size: var(--text-label);
+  overflow-wrap: anywhere;
+}
+
+.cards p {
+  color: var(--color-text-muted);
+}
+
+.cards ul {
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  color: var(--color-text);
+  list-style: none;
+}
+
+.cards li + li {
+  margin-top: 0.1875rem;
+}
+
+.cards ul + p {
+  margin-top: var(--space-3);
+}

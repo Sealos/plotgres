@@ -69,6 +69,14 @@ test.describe("as an editor", () => {
     await screenshot(page, "chart-narrow-window-settings");
     await page.getByRole("button", { name: "Show the chart" }).click();
     await expect(drawing).toBeVisible();
+    // With some more room, both fit, and the page remembers what somebody wants.
+    await page.setViewportSize({ width: 960, height: 700 });
+    await expect(settings(page)).toBeHidden();
+    await page.getByRole("button", { name: "Chart settings" }).click();
+    await expect(settings(page)).toBeVisible();
+    await expect(drawing).toBeVisible();
+    await page.getByRole("button", { name: "Hide the settings" }).click();
+    await expect(settings(page)).toBeHidden();
   });
 
   test("bars have a line on a second axis and goals", async ({ page, library }) => {

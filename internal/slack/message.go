@@ -2,6 +2,7 @@ package slack
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf16"
@@ -152,7 +153,7 @@ func blocksOf(s delivery.Section) []block {
 		figures := block{Type: "section"}
 		for i, f := range s.Figures {
 			if i < fieldsInSection {
-				figures.Fields = append(figures.Fields, plain(strings.TrimSpace(f.Name+"\n"+f.Value+"\n"+f.Detail), maxField))
+				figures.Fields = append(figures.Fields, plain(strings.TrimSpace(strings.Join(slices.DeleteFunc([]string{f.Name, f.Value, f.Row, f.Detail}, func(line string) bool { return line == "" }), "\n")), maxField))
 			}
 		}
 		blocks = append(blocks, figures)

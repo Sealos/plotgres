@@ -342,11 +342,16 @@ func (t *table) goals() string {
 // goalOfFigure is that of a gauge, whose goal can be in the same row.
 func (t *table) goalOfFigure(row []*string) string {
 	for _, g := range t.question.Visualization.Goals {
-		if at := t.numbersOf(g.Column); at >= 0 && row[at] != nil {
+		if at := t.numbersOf(g.Column); at >= 0 && !t.isHidden(at) && row[at] != nil {
 			return cmp.Or(g.Label, oneLine([]byte(t.columns[at].Heading()))) + ": " + styleOfAxis(t.question.Visualization, false).write(*row[at])
 		}
 	}
 	return strings.TrimSuffix(t.goals(), ".")
+}
+
+// isHidden reports whether somebody hid a column in the table.
+func (t *table) isHidden(column int) bool {
+	return !slices.ContainsFunc(t.shown, func(c questions.Shown) bool { return c.Position == column })
 }
 
 func (t *table) isDrawn(column int) bool {
@@ -370,9 +375,20 @@ func (t *table) single(forms ...questions.ReportForm) (series, at int) {
 
 func (t *table) trendOf() (series, at int) { return t.single(questions.ReportTrend) }
 func (t *table) barsOf() (series, at int) {
-	return t.single(questions.ReportBars, questions.ReportShares)
+	return t.unlessHidden(t.single(questions.ReportBars, questions.ReportShares))
 }
-func (t *table) slicesOf() (series, at int) { return t.single(questions.ReportShares) }
+func (t *table) slicesOf() (series, at int) { return t.unlessHidden(t.single(questions.ReportShares)) }
+
+// unlessHidden leaves out a series that is hidden in the table: the length of a bar and the order of the rows would tell its values.
+func (t *table) unlessHidden(series, at int) (visible, place int) {
+	if series >= 0 && t.isHidden(series) {
+		return -1, -1
+	}
+	return series, at
+}
+
+// hiddenFigure stands in the place of a number, because hiding a column is how somebody keeps it out of messages.
+const hiddenFigure = "The number is from a column that is hidden in the table, so it is left out of messages."
 
 // section shows the result, and says if periods without rows are missing in it.
 func (t *table) section(title string, summary query.Summary) delivery.Section {
@@ -391,21 +407,22 @@ func (t *table) section(title string, summary query.Summary) delivery.Section {
 func (t *table) content(summary query.Summary) delivery.Section {
 	var s delivery.Section
 	if s.Figures = t.figures(); len(s.Figures) > 0 {
-		if summary.Truncation != query.Complete {
-			s.Note = "From the first of more than " + rowsInWords(t.count)
-		} else if t.count > 1 {
-			s.Note = "From the first of " + rowsInWords(t.count)
-		}
-		if s.Note != "" && t.dates != nil && t.dates.FirstIsOldest() {
-			s.Note += ", which is the oldest"
-		}
-		if s.Note != "" {
-			s.Note += "."
-		}
-		if t.dates != nil && t.rows[0][t.timeline] != nil {
-			if at := *t.rows[0][t.timeline]; t.dates.GoingOn()(at) {
-				s.Note = strings.TrimSpace(s.Note + " " + readable.Date(at, t.columns[t.timeline].Period) + " is not over yet, so its values can still change.")
+		if t.question.Visualization.Type.Kind().Report != questions.ReportFigure {
+			if summary.Truncation != query.Complete {
+				s.Note = "From the first of more than 1 row."
 			}
+			return s
+		}
+		if t.isHidden(t.numbersOf(&t.question.Visualization.Series[0].Column)) {
+			return delivery.Section{Note: hiddenFigure}
+		}
+		first := timeline.First(t.dates, t.count, summary)
+		if t.dates != nil && t.isHidden(t.timeline) {
+			first.Date = "" // No message has it, whatever its channel.
+		}
+		s.Figures[0].Row = rowInWords(first)
+		if first.GoingOn {
+			s.Note = cmp.Or(readable.Date(first.Date, first.Period), "This period") + " is not over yet, so its values can still change."
 		}
 		return s
 	}
@@ -495,11 +512,39 @@ func (t *table) headingOf(c questions.Shown) string {
 	return oneLine([]byte(t.columns[c.Position].Heading()))
 }
 
-func rowsInWords(count int) string {
-	if count == 1 {
-		return "1 row"
+// rowInWords says from which row a figure is, such as "Jul 2024, the oldest of 24 months", or nothing if there is only one.
+// textOfFirstRow in web/src/results/firstRow.ts writes the same.
+func rowInWords(f timeline.FirstRow) string {
+	if f.IsOne() {
+		return ""
 	}
-	return numberStyle{}.group(strconv.Itoa(count)) + " rows"
+	date, place, unit := readable.Date(f.Date, f.Period), cmp.Or(f.Place, "first"), "date"
+	if f.Period != "" {
+		unit = f.Period
+	}
+	of := func(unit string) string {
+		count := plural(f.Rows, unit, unit+"s")
+		switch {
+		case f.More && unit == "row":
+			return "more than " + count
+		case f.More || f.Limited: // The next row can have the date of the last one again, and a limit can have left out nothing.
+			return "at least " + count
+		}
+		return count
+	}
+	var text string
+	switch {
+	case f.Each:
+		text = "the " + place + " of " + of(unit)
+	case f.Place != "":
+		text = "the " + place + " " + unit + ", from the first of " + of("row")
+	default:
+		text = "the first of " + of("row")
+	}
+	if date == "" {
+		return strings.ToUpper(text[:1]) + text[1:]
+	}
+	return date + ", " + text
 }
 
 var midnight = readable.Midnight
@@ -553,7 +598,7 @@ func (t *table) figures() []delivery.Figure {
 		if first[column] != nil {
 			f.Value = delivery.Shorten(style.write(*first[column]), maxCell)
 		}
-		if before >= 0 {
+		if before >= 0 && !t.isHidden(before) {
 			f.Detail = delivery.Shorten(style.compare(first[column], first[before], oneLine([]byte(t.columns[before].Heading()))), 2*maxCell)
 		}
 		if v.Type.Kind().Ranges { // It has no table for the goal of a column.
@@ -615,9 +660,9 @@ func (t *table) inOrder() []point {
 }
 
 // trend draws the line of a chart with one series. Each mark is the average of as many rows as
-// needed.
+// needed. Like a picture, it is not there if it has a column that is hidden in the table: its note names dates and values.
 func (t *table) trend(summary query.Summary) (line, note string) {
-	if series, _ := t.trendOf(); series < 0 || len(t.points) < 3 || summary.Truncation != query.Complete || t.count > maxPoints {
+	if series, at := t.trendOf(); series < 0 || t.isHidden(series) || t.isHidden(at) || len(t.points) < 3 || summary.Truncation != query.Complete || t.count > maxPoints {
 		return "", ""
 	}
 	points := t.inOrder()

@@ -522,6 +522,52 @@ func TestVisitorsSetOnlyTheFiltersOfTheirCard(t *testing.T) {
 	changed.want(http.StatusOK)
 }
 
+// The page says on each card which filters do not act on it, so a card has to say if one does not fit any more: exactly when
+// it refuses the value.
+func TestVisitorsLearnWhichFiltersDoNotFit(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, publicLinksOn)
+	a.places()
+	id := a.connection()
+	const both = "SELECT concat({{city}}::text, {{town}}::text)"
+	declared := []object{parameter("city", "text"), parameter("town", "text")}
+	question := a.question(id, both, "parameters", declared)
+	built := a.admin.send("POST", "/api/questions", builtOn(id, object{
+		"source": object{"alias": "places", "schema": "public", "table": "places"}, "columns": []object{{"aggregate": "count"}},
+		"filters": []object{{"alias": "places", "column": "name", "operator": "equals", "parameter": "name"}},
+	}, "parameters", []object{parameter("name", "text")})).want(http.StatusCreated).id()
+	dashboard := a.admin.send("POST", "/api/dashboards", object{"name": "D", "filters": []object{filter("city", "text")}, "cards": []object{
+		with(cardFor(built), "mappings", feeds("name", "city")), with(cardFor(question), "mappings", feeds("city", "city", "town", "city"), "y", 4),
+	}}).want(http.StatusCreated).decode()
+	link, _ := a.admin.share(dashboard["id"].(string), object{})
+	version := 1
+	for _, c := range []struct {
+		what     string
+		change   []any // of the question of the second card
+		outdated string
+	}{
+		{"both fit", nil, "<nil>"},
+		{"one of two is gone", []any{"sql", "SELECT {{city}}::text", "parameters", []object{parameter("city", "text")}}, "[city]"},
+		{"one is declared, and only in a comment", []any{"sql", "SELECT {{city}}::text -- {{town}}", "parameters", declared}, "[city]"},
+		{"both are back", []any{"sql", both, "parameters", declared}, "<nil>"},
+		{"one has another type", []any{"sql", "SELECT concat({{city}}::text, {{town}}::text)", "parameters", []object{parameter("city", "text"), parameter("town", "integer")}}, "[city]"},
+		{"both are gone", []any{"sql", "SELECT 'all'", "parameters", []object{}}, "[city]"},
+	} {
+		if c.change != nil {
+			a.admin.send("PUT", "/api/questions/"+question, questionOn(id, "", append(c.change, "version", version)...)).want(http.StatusOK)
+			version++
+		}
+		shown, cards := link.cards()
+		if got := fmt.Sprint(cards[0]["filters"], cards[0]["outdated_filters"], cards[1]["filters"], cards[1]["outdated_filters"]); got != "[city] <nil> [city] "+c.outdated {
+			t.Errorf("%s: %s", c.what, got)
+		}
+		got := link.run(shown, cards[1], object{"city": "7"})
+		if hasRows := strings.Contains(got.body, `["77"]`); hasRows != (c.outdated == "<nil>") {
+			t.Errorf("%s: a run with a value gives %d %s", c.what, got.status, got.body)
+		}
+	}
+}
+
 func TestConnectionsClosedToVisitors(t *testing.T) {
 	t.Parallel()
 	s := newShop(t)

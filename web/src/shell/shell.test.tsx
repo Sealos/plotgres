@@ -19,6 +19,8 @@ const questions = [question("q1", "Orders"), question("q2", "Revenue", { visuali
 let answers: Record<string, unknown>;
 beforeEach(() => {
   localStorage.clear();
+  // The window of these tests is as narrow as a tablet, which begins without it.
+  localStorage.setItem("plotgres.side", "shown");
   sessionStorage.clear();
   const whole = (item: DashboardSummary) => ({ ...item, filters: [], cards: [] });
   answers = {
@@ -333,7 +335,8 @@ describe("the list of questions", () => {
     localStorage.setItem("plotgres.recent.u1", "questions/q3 dashboards/d1 questions/gone");
     open("/questions");
     const table = await screen.findByRole("table", { name: "Questions" });
-    expect(within(table).getAllByRole("rowheader").map(({ textContent }) => textContent)).toEqual(["Opened last", "Visits", "Others", "Orders", "RevenueWithout tax"]);
+    // The kind of chart is only an icon where there is no column for it, so screen readers have it with the name.
+    expect(within(table).getAllByRole("rowheader").map(({ textContent }) => textContent)).toEqual(["Opened last", "Visits, Table", "Others", "Orders, Table", "Revenue, Bar chartWithout tax"]);
   });
 
   it("is narrowed by a kind of chart, and by a search", async () => {

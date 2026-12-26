@@ -23,6 +23,13 @@ it("has the name, the tab, the filters and the time, and never a hidden column",
   expect(document.body.textContent).not.toMatch(/salary|1,?111/);
 });
 
+it("says on a card which filters at the top do not act on it", () => {
+  const card: PaperCard = { key: "a", title: "People", place, unfiltered: "Not filtered by City", content: { kind: "rows", result: people, spec: undefined } };
+  render(<DashboardSheet title="Team" filters="City: Bari" cards={[card, { ...card, key: "b", title: "Bari", unfiltered: undefined }]} />);
+  expect(within(screen.getByRole("region", { name: "People" })).getByText("Not filtered by City")).toBeDefined();
+  expect(screen.getAllByText("Not filtered by City")).toHaveLength(1);
+});
+
 it("says that a result went on, and shows the rows in the order of the screen", () => {
   const memory = rememberShown()("");
   memory.keep({ sort: { name: "person", type: "text", column: 0, descending: true } });

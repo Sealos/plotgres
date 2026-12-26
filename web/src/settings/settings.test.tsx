@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import type { Delivery } from "../api/types";
 import { routes } from "../routes";
@@ -102,4 +102,23 @@ it("offers a link for a forgotten password only if there is email", async () => 
   // It must not sound as if there were an account.
   expect(screen.getByText(/^If there is an account for/)).toBeDefined();
   expect(server.sent("POST /api/password-reset")).toEqual([{ email: "bo@example.com" }]);
+});
+
+it("lists its sections in the order of the page, and leads to them", async () => {
+  // jsdom has no layout.
+  const scrolled = vi.fn();
+  Element.prototype.scrollIntoView = scrolled;
+  // This one arrives last.
+  let answer: (response: Response) => void = () => undefined;
+  openAt("/settings#messages", { "GET /api/email": () => new Promise<Response>((resolve) => { answer = resolve; }) });
+  fireEvent.click(await screen.findByRole("button", { name: "On this page" }));
+  const names = () => within(screen.getByRole("menu", { name: "On this page" })).getAllByRole("menuitem").map((item) => item.textContent);
+  await waitFor(() => { expect(names()).toContain("Slack"); });
+  expect(names()).not.toContain("Email");
+  answer(Response.json({ settings }));
+  await waitFor(() => { expect(names()).toContain("Email"); });
+  expect(names()).toEqual(["Sign-in", "Groups at providers", "Email", "Slack", "Messages"]);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Email" }));
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Email" }));
+  expect(scrolled.mock.contexts.at(-1)).toBe(document.activeElement);
 });

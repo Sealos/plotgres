@@ -1,4 +1,4 @@
-import { type ClipboardEvent, type KeyboardEvent, use, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { type ClipboardEvent, type KeyboardEvent, type ReactNode, use, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { isAborted } from "../api/errors";
@@ -23,7 +23,9 @@ interface ListFieldProps {
   fallback?: string | null;
   optional?: boolean;
   error?: string | undefined;
-  hint?: string | undefined;
+  hint?: ReactNode;
+  /** What stands there without a value. */
+  empty?: string | undefined;
   onChange: (value: string) => void;
 }
 
@@ -36,7 +38,7 @@ const pause = 200;
  * One value or several, chosen from a list or typed. It shows what is chosen, and opens a search
  * with a list. Several values count when that closes, so that each one does not start a query.
  */
-export function ListField({ name, label, type, value, multiple, source, fallback = null, optional = false, error, hint, onChange }: ListFieldProps) {
+export function ListField({ name, label, type, value, multiple, source, fallback = null, optional = false, error, hint, empty = "No value", onChange }: ListFieldProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
   /** How often the list was opened. */
@@ -47,7 +49,7 @@ export function ListField({ name, label, type, value, multiple, source, fallback
   const chosen = value === "" ? usual : valuesIn(value, multiple);
   const { labels, unchecked } = useLabels(source, chosen, usual);
   const shown = chosen.map((each) => labels.get(each) ?? each);
-  const text = shown.length === 0 ? "No value" : shown.length > 3 ? `${shown.slice(0, 2).join(", ")} +${String(shown.length - 2)}` : shown.join(", ");
+  const text = shown.length === 0 ? empty : shown.length > 3 ? `${shown.slice(0, 2).join(", ")} +${String(shown.length - 2)}` : shown.join(", ");
   // What is typed can be taken over after the list was asked, and then something else can have changed.
   const about = `${String(round)} ${source?.key ?? ""}`;
   const latest = useRef({ value, onChange, about });
@@ -66,7 +68,7 @@ export function ListField({ name, label, type, value, multiple, source, fallback
     popover.current?.togglePopover(false);
   };
   return (
-    <Field name={name} label={label} optional={optional} error={error} hint={hint ?? (unchecked.length === 0 ? undefined : `It could not be checked whether the list has ${unchecked.slice(0, 3).join(", ")}${unchecked.length > 3 ? " and others" : ""}.`)}>
+    <Field name={name} label={label} optional={optional} error={error} hint={unchecked.length === 0 ? hint : <>{`It could not be checked whether the list has ${unchecked.slice(0, 3).join(", ")}${unchecked.length > 3 ? " and others" : ""}. `}{hint}</>}>
       {({ className, "aria-invalid": isInvalid, ...control }) => (
         <>
           <button

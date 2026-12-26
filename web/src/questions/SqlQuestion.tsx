@@ -23,6 +23,7 @@ import { type SqlRequest, SqlWorkspace } from "../workspace/SqlWorkspace";
 import { ChartPane } from "./ChartPane";
 import { declarationsForPast, emptyDraft, eventsFolderOf, toParameters, toSqlDraft, withoutLists } from "./draft";
 import { explainSql, readExplain } from "./explain";
+import { FigureNotice } from "./FigureNotice";
 import { HistoryDialog } from "./HistoryDialog";
 import { MissingValues } from "../editor/MissingValues";
 import { WithEvents } from "../events/WithEvents";
@@ -183,13 +184,26 @@ export function SqlQuestion(props: QuestionEditorProps) {
         }}
         notice={noticeOf(editing, stored)}
         explanation={outdated === undefined && (
-          <MissingValues
-            declarations={asking.declarations}
-            sql={draft.sql}
-            values={answer.about?.values}
-            result={result}
-            onRequire={(name) => { change({ declarations: asking.declarations.map((each) => (each.name === name ? { ...each, required: true } : each)) }); }}
-          />
+          <>
+            {(draft.showAs === "chart" || view === "chart") && (
+              <FigureNotice
+                isSql
+                result={result}
+                chart={draft.chart}
+                onChange={(chart) => {
+                  change({ chart, showAs: "chart" });
+                  setView("chart");
+                }}
+              />
+            )}
+            <MissingValues
+              declarations={asking.declarations}
+              sql={draft.sql}
+              values={answer.about?.values}
+              result={result}
+              onRequire={(name) => { change({ declarations: asking.declarations.map((each) => (each.name === name ? { ...each, required: true } : each)) }); }}
+            />
+          </>
         )}
         runLabel={saved?.scheduled === true && !changed ? "Run now" : "Run"}
         onCancel={cancel}

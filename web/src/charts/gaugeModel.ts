@@ -2,6 +2,7 @@ import type { RuleColor } from "../api/types";
 import type { ResultSet, Value } from "../results/resultSet";
 import { goalLabel } from "./axes";
 import type { ColorSlot } from "./colors";
+import { type FigureRow, figureOf } from "./figureRow";
 import type { Format } from "./format";
 import type { Located, PreparedChart } from "./model";
 import type { ChartPart } from "./part";
@@ -25,6 +26,7 @@ export interface GaugeChart {
   type: "gauge";
   label: string;
   value: Value;
+  row: FigureRow | undefined;
   /** Where the number is, or undefined without one. */
   number: number | undefined;
   low: number;
@@ -69,6 +71,7 @@ function endsOf(numbers: readonly number[], lastStart: number | undefined, { yMi
 
 export function prepareGauge(result: ResultSet, { spec, series: [{ column, label, color }], goals, format }: Located): PreparedChart {
   const value = result.value(0, column);
+  const figure = figureOf(result);
   const toNumber = (text: Value) => (text === null || text === "" || !Number.isFinite(Number(text)) ? undefined : Number(text));
   const number = toNumber(value);
   const [first] = goals;
@@ -83,11 +86,10 @@ export function prepareGauge(result: ResultSet, { spec, series: [{ column, label
   // A number outside belongs to the range at that end, as long as there is one.
   const inside = number === undefined ? undefined : Math.min(Math.max(number, low), high);
   const current = inside === undefined ? -1 : ranges.findLastIndex(({ start, end }) => start <= inside && (inside < end || end === high));
-  const rows = `${result.rowCount.toLocaleString("en")} rows`;
   return {
     state: "ready",
     notes: [
-      ...(result.truncated ? [`From the first of more than ${rows}.`] : result.rowCount > 1 ? [`From the first of ${rows}.`] : []),
+      ...figure.notes,
       ...(number !== undefined && number > high ? [`The number is above the highest value of the gauge, ${format.number(String(high))}.`] : []),
       ...(number !== undefined && number < low ? [`The number is below the lowest value of the gauge, ${format.number(String(low))}.`] : []),
       ...(goalNumber !== undefined && (goalNumber < low || goalNumber > high) ? ["The goal is not between the ends of the gauge."] : []),
@@ -96,6 +98,7 @@ export function prepareGauge(result: ResultSet, { spec, series: [{ column, label
       type: "gauge",
       label,
       value,
+      row: figure.row,
       number,
       low,
       high,

@@ -48,6 +48,7 @@ import {
   type SqlDraft,
   toBuilderDraft,
 } from "./draft";
+import { FigureNotice } from "./FigureNotice";
 import { HistoryDialog } from "./HistoryDialog";
 import { noticeOf, QuestionDialogs, QuestionMenu, QuestionSubtitle } from "./QuestionControls";
 import { ResultButtons } from "./ResultButtons";
@@ -402,7 +403,23 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         outdated={outdated}
         rowLimit={{ onOpen: () => { goTo("row_limit"); } }}
         given={summaryOfSent(used, answer.about?.values)}
-        explanation={definition !== undefined && <UnfinishedFilters definition={definition} isHeld={isHeld} hasRows={result !== undefined || execution.state === "running"} onGoTo={goTo} />}
+        explanation={definition !== undefined && (
+          <>
+            <UnfinishedFilters definition={definition} isHeld={isHeld} hasRows={result !== undefined || execution.state === "running"} onGoTo={goTo} />
+            {(draft.showAs === "chart" || view === "chart") && (
+              <FigureNotice
+                result={result}
+                chart={shownChart}
+                onChange={(chart) => {
+                  change({ chart: toDraft(chart), showAs: "chart" });
+                  setView("chart");
+                }}
+                onNewestFirst={onSort && ((column) => { onSort(column, true); })}
+                canSort={canSort}
+              />
+            )}
+          </>
+        )}
         idle={
           definition === undefined ? (
             <EmptyState title="Ask a question">Choose a table. Its rows appear here, and then you can filter and summarize them.</EmptyState>

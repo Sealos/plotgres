@@ -4,11 +4,11 @@ There are three ways to share a dashboard. Open it and press **Share**.
 
 | With | How | They see |
 |---|---|---|
-| People who have an account | Send them the address of the page | The cards whose data they have access to |
+| People who have an account | Copy the address there, and send it to them | The cards whose data they have access to |
 | Everybody else | Make a public link | What the maker of the link has access to. Nobody has to sign in |
 | People who sign in at another site, such as your customers | [Let that site sign what each of them sees](embedding.md) | Only their own rows |
 
-**Share** says how many people with an account will not see some of the cards, because they have no access to a connection. It also names the filters whose [list of values](daily-use.md#lists-to-choose-from) these people do not get. Only administrators read who they are, and can give them access there.
+**Share** says how many people with an account will not see some of the cards, because they have no access to a connection. It also names the filters whose [list of values](daily-use.md#lists-to-choose-from) these people do not get. Only administrators read who they are, and can give them access there. If the dashboard is in a personal folder, only its owner and administrators can open the address. **Share** says so, and offers to move it.
 
 Public links are off until an administrator allows them.
 
@@ -25,7 +25,7 @@ Read [what a public link means for your data](security.md#public-links) first.
 Editors and administrators can make one, if they have access to every card that it would show. Under **Share**, choose the whole dashboard or one card, and when the link ends. Then copy the link. **It is shown only once**, because Plotgres keeps only a hash of it. If you lose it, make a new one.
 
 - Everybody who has the link sees the texts, the charts and the tables, and can change the filters. They see later changes of the dashboard too, so it is marked as **Public** for everyone who can edit it.
-- **Of a table they can read all columns that are not [hidden](daily-use.md#tables).** Of a chart, a map, a key figure and a pivot table they get only the columns that it draws, but all rows of them, except that a key figure has only its first row. If a link in the table has the value of a hidden column in its address, they get that column too. A column that gets another name in the query is not hidden any more, so leave out of the question what must never be public. A chart that names a column which its result does not have shows nothing.
+- **Of a table they can read all columns that are not [hidden](daily-use.md#tables).** Of a chart, a map, a key figure and a pivot table they get only the columns that it draws, but all rows of them, except that a key figure has only its first row. If it is the oldest of several, or only the first, the page says so. They do not learn how many rows there are, nor the date of this one. To show the latest month, sort the question with the newest first, and to show every month, draw a line. If a link in the table has the value of a hidden column in its address, they get that column too. A column that gets another name in the query is not hidden any more, so leave out of the question what must never be public. A chart that names a column which its result does not have shows nothing.
 - **Links in tables** to other sites work. Those to pages of Plotgres are left out, and nothing says that they exist.
 - **A click on a card** can filter the page, if you [chose that](daily-use.md#choose-what-a-click-does) and visitors can change each of these filters. Every other click does nothing for them: they see no rows behind a value, not what changed, no next steps and no other dashboard, and nothing says that there is one.
 - They do not see the SQL, the names of your databases or who made what, and cannot export. Descriptions of questions are left out too.

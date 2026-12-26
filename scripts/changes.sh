@@ -28,7 +28,7 @@ if [[ ${GITHUB_EVENT_NAME:-} == pull_request ]]; then
 		demo=false
 	fi
 	if [[ -n $changed ]] && ! grep --quiet --extended-regexp \
-		'^(cmd/|internal/|web/|website/(scripts/|src/(examples|site)\.ts)|docs/(installation|getting-started)\.md|go\.(mod|sum)|Dockerfile|Makefile|scripts/(website-images|changes)\.sh|\.github/workflows/website\.yml)' <<<"$changed"; then
+		'^(cmd/|internal/|web/|website/(scripts/|src/(examples|site)\.ts)|docs/((installation|getting-started)\.md|examples/)|go\.(mod|sum)|Dockerfile|Makefile|scripts/(website-images|changes)\.sh|\.github/workflows/website\.yml)' <<<"$changed"; then
 		pictures=false
 	fi
 fi

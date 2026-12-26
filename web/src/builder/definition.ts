@@ -57,7 +57,8 @@ export function fromSent({ source, joins = [], formulas = [], columns = [], filt
   };
 }
 
-const plainField = ({ alias = "", column = "", json_path = [], json_type = "", json_lenient = false, formula = "" }: Partial<Field>): Field => ({ alias, column, json_path, json_type, json_lenient, formula });
+/** Of anything that has a field, only that. */
+export const plainField = ({ alias = "", column = "", json_path = [], json_type = "", json_lenient = false, formula = "" }: Partial<Field>): Field => ({ alias, column, json_path, json_type, json_lenient, formula });
 
 /** Whether something has the shape of a definition, in which what is empty can be missing. It can come from the storage of the browser. */
 export function isDefinition(value: unknown): value is SentDefinition {
