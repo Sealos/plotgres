@@ -4,7 +4,7 @@ Plotgres is one container, or [one program without Docker](#without-docker). It 
 
 [Is it for you?](who-it-is-for.md) says who it's for and what is missing. Once it runs, [set up backups](#back-up).
 
-The image `latest` is the newest [release](https://github.com/Sealos/plotgres/releases). It does not change on your machine until you [update](#update). To stay on one version, write its number instead, for example `0.6.1`. <!-- x-release-please-version -->
+The image `latest` is the newest [release](https://github.com/Sealos/plotgres/releases). It does not change on your machine until you [update](#update). To stay on one version, write its number instead, for example `0.7.0`. <!-- x-release-please-version -->
 
 You need Docker with Compose, and `openssl` to create the secrets. The images are for amd64 and arm64.
 
@@ -358,7 +358,7 @@ curl --fail --location --remote-name-all "$from/$name.tar.gz" "$from/SHA256SUMS"
   sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-Go on only if it says `OK`. For a certain version, write `releases/download/v0.6.1` instead of `releases/latest/download`. <!-- x-release-please-version -->
+Go on only if it says `OK`. For a certain version, write `releases/download/v0.7.0` instead of `releases/latest/download`. <!-- x-release-please-version -->
 
 The checksums show that nothing was damaged on the way. They come from the same place as the archive, so they do not show who made it. The signature does. To check it, you need the [GitHub CLI](https://cli.github.com), signed in with any account. If you downloaded another version than the newest, write its number after `v`:
 
@@ -366,7 +366,7 @@ The checksums show that nothing was damaged on the way. They come from the same 
 
 ```sh
 gh attestation verify "$name.tar.gz" --repo Sealos/plotgres \
-  --signer-workflow Sealos/plotgres/.github/workflows/ci.yml --source-ref refs/tags/v0.6.1
+  --signer-workflow Sealos/plotgres/.github/workflows/ci.yml --source-ref refs/tags/v0.7.0
 ```
 
 <!-- x-release-please-end -->
