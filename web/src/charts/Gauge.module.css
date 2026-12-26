@@ -37,7 +37,12 @@
   color: var(--color-text-muted);
 }
 
-/* A low card with a note has no room for the drawing. */
+/* Its parts are among those of the gauge. */
+.rest {
+  display: contents;
+}
+
+/* A low card with a note has no room for the drawing, nor for what is below it. */
 .gauge[data-low] {
   align-content: safe center;
 }

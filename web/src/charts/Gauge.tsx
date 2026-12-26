@@ -4,6 +4,7 @@ import { FigureNote } from "./FigureNote";
 import { nullLabel } from "./format";
 import styles from "./Gauge.module.css";
 import type { GaugeChart, GaugeRange } from "./gaugeModel";
+import { LongNumber } from "./LongNumber";
 import { fitNote, sizeWithNote, useRoom } from "./noteRoom";
 import { PartContext, pointBelow } from "./part";
 
@@ -52,26 +53,28 @@ export function Gauge({ chart }: { chart: GaugeChart }) {
           {goal !== undefined && goal.number >= low && goal.number <= high && <path d={`M${at(shareOf(goal.number), 56)}L${at(shareOf(goal.number), 99)}`} style={{ fill: "none", stroke: "var(--color-text)", strokeWidth: 3 }} />}
         </svg>
         <p className={value === null ? styles.none : styles.value} style={{ fontSize: size }}>
-          {handler === undefined ? text : (
-            <button type="button" className={styles.part} aria-label={`${text}. ${handler.action}`} onClick={(event) => { handler.choose(part, pointBelow(event.currentTarget)); }}>{text}</button>
+          {handler === undefined ? <LongNumber>{text}</LongNumber> : (
+            <button type="button" className={styles.part} aria-label={`${text}. ${handler.action}`} onClick={(event) => { handler.choose(part, pointBelow(event.currentTarget)); }}><LongNumber>{text}</LongNumber></button>
           )}
         </p>
         <p className={isLow ? "visually-hidden" : styles.ends}><span>{write(low)}</span><span><span className="visually-hidden">to </span>{write(high)}</span></p>
       </div>
       {row !== undefined && <FigureNote texts={notes} form={form} isWarning={row.isOldest} />}
-      <p className={styles.label}>{label}</p>
-      {now !== undefined && <p className={styles.now}>{nameOf(now)}</p>}
-      {goal !== undefined && <p className={styles.label}>{goal.label}: {format.number(goal.text)}</p>}
-      {ranges.length > 1 && (
-        <ul className={styles.ranges} aria-label="Ranges">
-          {ranges.map((range, index) => (
-            <li key={index} data-current={index === current || undefined}>
-              <span className={styles.key} style={{ background: colorOf(range.color) }} />
-              {nameOf(range)}
-            </li>
-          ))}
-        </ul>
-      )}
+      <div className={isLow ? "visually-hidden" : styles.rest}>
+        <p className={styles.label}>{label}</p>
+        {now !== undefined && <p className={styles.now}>{nameOf(now)}</p>}
+        {goal !== undefined && <p className={styles.label}>{goal.label}: {format.number(goal.text)}</p>}
+        {ranges.length > 1 && (
+          <ul className={styles.ranges} aria-label="Ranges">
+            {ranges.map((range, index) => (
+              <li key={index} data-current={index === current || undefined}>
+                <span className={styles.key} style={{ background: colorOf(range.color) }} />
+                {nameOf(range)}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

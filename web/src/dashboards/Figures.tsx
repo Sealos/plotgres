@@ -1,7 +1,8 @@
 import { type CSSProperties, use, useLayoutEffect, useRef, useState } from "react";
 
 import { FigureNote } from "../charts/FigureNote";
-import { fitNote, linesOf, useRoom } from "../charts/noteRoom";
+import { LongNumber } from "../charts/LongNumber";
+import { fitNote, linesOf, linesOfNumber, useRoom } from "../charts/noteRoom";
 import { nullLabel } from "../charts/format";
 import { usePaperWidth } from "../charts/paper";
 import { PartContext, pointBelow } from "../charts/part";
@@ -38,7 +39,7 @@ export function FiguresWithWarning({ result, view, warning }: { result: ResultSe
   const { width, height, letters } = room ?? { width: 0, height: Infinity, letters: 12 };
   const padding = 2.8 * letters;
   const ofEach = Math.max(width / numbers.length - padding, letters);
-  const heightOf = (size: number) => size * 1.2 * Math.ceil((longest.length * digit * size) / ofEach - 0.01);
+  const heightOf = (size: number) => size * 1.2 * linesOfNumber(longest, ofEach, digit, size);
   const name = 1.5 * letters;
   const largest = Math.max(letters, Math.min(ofEach / (longest.length * digit), 2.5 * letters));
   // As long as everything fits as it is on a large card, nothing changes.
@@ -98,14 +99,14 @@ export function Figures({ result, hidesNames = false }: { result: View; hidesNam
         <div key={column}>
           {hidesNames ? <dt className="visually-hidden">{name}</dt> : <dt><Name>{name}</Name></dt>}
           <dd data-color={color}>
-            {address !== undefined ? <CellLink address={address}>{text}</CellLink> : handler === undefined ? text : (
+            {address !== undefined ? <CellLink address={address}><LongNumber>{text}</LongNumber></CellLink> : handler === undefined ? <LongNumber>{text}</LongNumber> : (
               <button
                 type="button"
                 className={styles.part}
                 aria-label={`${name}: ${text}. ${handler.action}`}
                 onClick={(event) => { handler.choose({ result: result.source, rows: [0], places: [], column: result.placed[column]?.position ?? column, label: name }, pointBelow(event.currentTarget)); }}
               >
-                {text}
+                <LongNumber>{text}</LongNumber>
               </button>
             )}
           </dd>

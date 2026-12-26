@@ -1,17 +1,20 @@
 import { type RefObject, use, useLayoutEffect, useState } from "react";
 
 import { textWidth } from "./names";
+import { numberParts } from "./numberParts";
 import { PaperContext } from "./paper";
 
-/** The space between two parts, in pixels, and a little more, because letters are higher than their line. */
-const between = 6;
+/** The space between two parts, in pixels: --space-1. */
+const between = 4;
+/** The size of a number that is comfortable to read, in letters of a note: 1.25rem. */
+const comfortable = 5 / 3;
 
 /** The room of a large number and its note, in pixels. */
 export interface Room {
   width: number;
   height: number;
-  /** What the less important parts below the note need. */
-  rest: number;
+  /** What each of the less important parts below the note needs. */
+  rest: readonly number[];
   /** The size of the letters of a note. */
   letters: number;
 }
@@ -19,7 +22,7 @@ export interface Room {
 /**
  * The room in an element whose size its content does not change, and undefined on paper, which has room for everything. `rest` is what
  * its parts with `data-rest` need, the space between them included. `content` changes when they do. On the dashboard of a phone, a card can
- * be as high as its content: with `growsOnPhones`, there is no limit then. The grid of the editor has fixed heights there too.
+ * be as high as its content: with `growsOnPhones`, there is no limit then.
  */
 export function useRoom(element: RefObject<HTMLElement | null>, { content = "", growsOnPhones = false }: { content?: string; growsOnPhones?: boolean } = {}): Room | undefined {
   const isPaper = use(PaperContext) !== undefined;
@@ -31,15 +34,15 @@ export function useRoom(element: RefObject<HTMLElement | null>, { content = "", 
     }
     const measure = () => {
       const { clientWidth: width, clientHeight } = current;
-      const grows = growsOnPhones && window.matchMedia("(width < 48rem)").matches && current.closest(".react-grid-item") === null;
+      const grows = growsOnPhones && window.matchMedia("(width < 48rem)").matches;
       const inRem = Number.parseFloat(getComputedStyle(current).getPropertyValue("--text-label")) || 0.75;
       const next: Room = {
         width,
         height: grows ? Infinity : clientHeight,
-        rest: [...current.querySelectorAll<HTMLElement>("[data-rest]")].reduce((sum, { offsetHeight }) => sum + offsetHeight + between, 0),
+        rest: [...current.querySelectorAll<HTMLElement>("[data-rest]")].map(({ offsetHeight }) => offsetHeight + between),
         letters: inRem * (Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16),
       };
-      const isSame = (before: Room | undefined) => before?.width === next.width && before.height === next.height && before.rest === next.rest && before.letters === next.letters;
+      const isSame = (before: Room | undefined) => before?.width === next.width && before.height === next.height && before.rest.join() === next.rest.join() && before.letters === next.letters;
       // Without a size, nothing is on the screen yet.
       setRoom((before) => (width === 0 || clientHeight === 0 ? undefined : isSame(before) ? before : next));
     };
@@ -80,11 +83,25 @@ export function linesOf(text: string, width: number, letters: number, weight = 6
   return lines;
 }
 
-/** How high a number is that is as large as its width allows, but no larger than is comfortable to read. `digit` is how wide one is, for its height. */
+/** How many lines a number takes, which breaks as LongNumber does. `digit` is how wide a digit is, for its height. */
+export function linesOfNumber(text: string, width: number, digit: number, size: number): number {
+  const most = Math.max(Math.floor(width / (digit * size) + 0.01), 1);
+  let [lines, last] = [1, 0];
+  for (const { length } of numberParts(text)) {
+    if (last + length <= most) {
+      last += length;
+    } else {
+      lines += (last === 0 ? 0 : 1) + Math.ceil(length / most) - 1;
+      last = length % most;
+    }
+  }
+  return lines;
+}
+
+/** How high a number is that is as large as its width allows, but no larger than is comfortable to read. */
 export function heightOfNumber(text: string, width: number, digit: number, lineHeight: number, letters: number): number {
-  const [least, comfortable] = [letters, letters * 1.7];
-  const size = Math.min(Math.max(width / (text.length * digit), least), comfortable);
-  return size * lineHeight * Math.ceil((text.length * digit * size) / width - 0.01);
+  const size = Math.min(Math.max(width / (text.length * digit), letters), letters * comfortable);
+  return size * lineHeight * linesOfNumber(text, width, digit, size);
 }
 
 /**
@@ -103,15 +120,20 @@ export function fitNote(texts: readonly string[], room: Room | undefined, number
   return { form, height: Math.ceil((forms[form] ?? 1) * line * letters) };
 }
 
-/** The note of a large number, and how large the number is beside it, as a value of CSS. `digit` is how wide a digit is, for its height. */
-export function sizeWithNote(texts: readonly string[], text: string, room: Room | undefined, digit: number): { form: number; size: string } {
-  const { form, height } = fitNote(texts, room, between + (room === undefined ? 0 : heightOfNumber(text, room.width, digit, lineOfNumber, room.letters)));
+/**
+ * The note of a large number, how large the number is beside it, as a value of CSS, and how many of the parts below them fit as a whole.
+ * `digit` is how wide a digit is, for its height.
+ */
+export function sizeWithNote(texts: readonly string[], text: string, room: Room | undefined, digit: number): { form: number; size: string; shown: number } {
+  const number = room === undefined ? 0 : heightOfNumber(text, room.width, digit, lineOfNumber, room.letters);
+  const { form, height } = fitNote(texts, room, between + number);
   const fitting = `${(100 / (Math.max(text.length, 6) * digit)).toFixed(1)}cqi`;
+  const { rest = [], letters = 12 } = room ?? {};
   const left = room === undefined ? 0 : room.height - height - between;
-  const most = left / lineOfNumber;
-  const beside = (left - (room?.rest ?? 0)) / lineOfNumber;
-  const usual = 1.25 * ((room?.letters ?? 12) / 12) * 16;
-  // It grows only into room that nothing else needs. The number and its note come first, and what is below them can be scrolled to.
-  const size = beside >= usual ? beside : Math.min(usual, most);
-  return { form, size: `clamp(0.75rem, min(${fitting}, ${beside >= usual ? "45cqb, " : ""}${size.toFixed(1)}px), 5rem)` };
+  const sums = rest.map((_, index) => rest.slice(0, index + 1).reduce((sum, each) => sum + each, 0));
+  const shown = room === undefined ? Infinity : sums.filter((sum) => sum <= left - number).length;
+  const isWhole = shown >= rest.length;
+  // It grows only into room that nothing else needs. The number and its note come first, and then what is below them, from the top.
+  const size = isWhole ? (left - (sums.at(-1) ?? 0)) / lineOfNumber : Math.min(comfortable * letters, left / lineOfNumber);
+  return { form, shown, size: `clamp(0.75rem, min(${fitting}, ${isWhole ? "45cqb, " : ""}${size.toFixed(1)}px), 5rem)` };
 }

@@ -1,8 +1,8 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { metadata } from "../environment.ts";
 import { expect, screenshot, test } from "../fixtures.ts";
-import { type Library, unique } from "../library.ts";
+import { chart, type Library, unique } from "../library.ts";
 import { mailTo } from "../mail.ts";
 import { elsewhere } from "../people.ts";
 import { connect } from "../sample.ts";
@@ -21,6 +21,49 @@ async function ordersIn(library: Library, connection: { id: string }, start: str
   const answer = await library.export(connection, `select count(*) from orders where ordered_at >= '${start}' and ordered_at < '${start}'::date + interval '1 month'`);
   return Number(answer.trim().split("\n")[1]).toLocaleString("en");
 }
+
+/** The lines in which a text stands. */
+const linesOf = (text: Locator) => text.evaluate((element) => {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  const lines: { top: number; text: string }[] = [];
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    for (let index = 0; index < (node.textContent ?? "").length; index++) {
+      const range = document.createRange();
+      range.setStart(node, index);
+      range.setEnd(node, index + 1);
+      const { top } = range.getBoundingClientRect();
+      const last = lines.at(-1);
+      if (last !== undefined && Math.abs(last.top - top) < 3) {
+        last.text += range.toString();
+      } else {
+        lines.push({ top, text: range.toString() });
+      }
+    }
+  }
+  return lines.map((line) => line.text);
+});
+
+/** The texts that can be seen below or beside a card. */
+const outsideOf = (card: Locator) => card.evaluate((element) => {
+  const frame = element.getBoundingClientRect();
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  const found: string[] = [];
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    let { bottom, right } = range.getBoundingClientRect();
+    for (let parent = node.parentElement; parent !== null && parent !== element; parent = parent.parentElement) {
+      if (getComputedStyle(parent).overflow !== "visible") {
+        const box = parent.getBoundingClientRect();
+        [bottom, right] = [Math.min(bottom, box.bottom), Math.min(right, box.right)];
+      }
+    }
+    if (bottom > frame.bottom + 1 || right > frame.right + 1) {
+      found.push(range.toString());
+    }
+  }
+  return found;
+});
 
 test.describe("as an administrator", () => {
   test.use({ role: "administrator" });
@@ -78,7 +121,7 @@ test.describe("as an administrator", () => {
       // With a filter that does not act on them, the cards have to say one thing more.
       for (const query of ["", "?region=North"]) {
         await page.goto(`/dashboards/${board.id}${query}`);
-        for (const [name, , number] of all) {
+        for (const [name, question, number] of all) {
           for (const title of [name, `${name}, wider`, `${name}, higher`]) {
             const where = `${title} at ${String(width)} ${query}`;
             const card = page.getByRole("region", { name: title, exact: true });
@@ -88,6 +131,15 @@ test.describe("as an administrator", () => {
             const [above, below] = [await value.boundingBox(), await note.boundingBox()];
             expect((above?.y ?? 0) + (above?.height ?? Infinity), where).toBeLessThanOrEqual((below?.y ?? 0) + 1);
             expect(await value.evaluate(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth), where).toBeLessThanOrEqual(1);
+            // No line ends inside of a group of digits: it would read as another number.
+            for (const line of (await linesOf(value)).slice(0, -1)) {
+              expect(line, where).toMatch(/,$|^[\d,]*,\d{3}$/);
+            }
+            // The name of a number is there as a whole or not at all.
+            const label = card.getByText("Orders", { exact: true }).last();
+            if (question !== chosen && await label.evaluate((element) => element.closest(".visually-hidden") === null)) {
+              await expect(label, where).toBeInViewport({ ratio: 0.99 });
+            }
           }
         }
       }
@@ -103,6 +155,30 @@ test.describe("as an administrator", () => {
     await page.keyboard.press("Tab");
     await short.focus();
     await expect(page.getByRole("tooltip", { name: oldest }).or(page.getByRole("tooltip").filter({ hasText: oldest })).first()).toBeVisible();
+  });
+
+  test("what is said below a chart stays inside of a small card", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "sql" });
+    const above = await library.question(connection, "select date_trunc('month', ordered_at)::date as month, 12345 as count from orders group by 1 order by 1", { name: unique("Above"), visualization: { ...kpi.visualization, type: "gauge", y_min: 0, y_max: 2000 } });
+    const gaps = "select date_trunc('month', ordered_at)::date as month, count(*) as count from orders where extract(month from ordered_at) not in (3, 4) group by 1 order by 1";
+    const line = await library.question(connection, gaps, { name: unique("Line"), ...chart("line", "month", "count") });
+    const bar = await library.question(connection, gaps, { name: unique("Bars"), ...chart("bar", "month", "count") });
+    const all = [["Gauge", above], ["Line", line], ["Bars", bar]] as const;
+    const board = await library.dashboard(all.flatMap(([title, question], index) => [
+      { question, title, x: 3 * index, width: 2, height: 2 }, { question, title: `${title}, wider`, x: 3 * index, y: 2, width: 3, height: 2 },
+    ]), { name: unique("Captions") });
+    for (const width of [1440, 820]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/dashboards/${board.id}`);
+      for (const [name] of all) {
+        for (const title of [name, `${name}, wider`]) {
+          const card = page.getByRole("region", { name: title, exact: true });
+          await expect(card.getByText(/^The number is above|have no rows/)).toBeAttached();
+          expect(await outsideOf(card), `${title} at ${String(width)}`).toEqual([]);
+        }
+        await expect(page.getByRole("region", { name: "Gauge", exact: true }).getByText("12,345", { exact: true })).toBeInViewport({ ratio: 0.99 });
+      }
+    }
   });
 
   test("the oldest month is named on a dashboard and in an email", async ({ page, library, browser }) => {

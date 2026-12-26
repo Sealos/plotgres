@@ -19,7 +19,7 @@
   overflow: auto;
 }
 
-/* On a small card, the notes below a large number go below the edge, and not the number. */
+/* On a small card, a large number keeps its room, and the notes below it get what is left. */
 .plot[data-figure] {
   min-height: min(100%, 3.5rem);
 }
@@ -80,7 +80,10 @@
   top: 0;
 }
 
+/* On a small card it scrolls, and never lies outside of the card. */
 .caption {
+  min-height: 0;
+  overflow: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

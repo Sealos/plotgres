@@ -34,6 +34,21 @@ it("a small key figure has a short note, and all of it for whoever asks", () => 
   expect(note.closest("p")?.dataset.warning).toBe("true");
 });
 
+it("the name of a number is there as a whole or only for screen readers, and a long number stays one text", () => {
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(18);
+  const long: ResultSet = { ...monthly, value: (row, column) => (column === 1 ? "1234567890.12" : monthly.value(row, column)) };
+  sized(80, 53);
+  const { unmount } = render(<CardResult result={long} spec={kpi} title="Orders" />);
+  expect(screen.getByText("orders").closest("p")?.className).toContain("visually-hidden");
+  const number = screen.getByText("1,234,567,890.12");
+  expect(number.textContent).toBe("1,234,567,890.12");
+  expect(number.querySelectorAll("wbr")).toHaveLength(4);
+  unmount();
+  sized(209, 140);
+  render(<CardResult result={{ ...long }} spec={kpi} title="Orders" />);
+  expect(screen.getByText("orders").closest("p")?.className).not.toContain("visually-hidden");
+});
+
 it("a gauge gives up its drawing before the note", async () => {
   sized(80, 53);
   const { container } = render(<CardResult result={monthly} spec={{ ...kpi, type: "gauge" }} title="Orders" />);

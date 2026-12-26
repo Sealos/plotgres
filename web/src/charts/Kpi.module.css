@@ -31,6 +31,17 @@
   overflow-wrap: anywhere;
 }
 
+.whole {
+  display: block;
+}
+
+/* As wide as if it could be seen, so that its height says when there is room for it again. */
+.unseen {
+  display: block;
+  width: 100cqi;
+  white-space: normal;
+}
+
 .change {
   color: var(--color-text);
   font-weight: 600;
