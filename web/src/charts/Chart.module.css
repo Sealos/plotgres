@@ -5,7 +5,6 @@
   gap: var(--space-1);
   height: 100%;
   min-height: 0;
-  --least-caption: calc(1.35 * var(--text-label));
 }
 
 .chart:hover,
@@ -20,24 +19,32 @@
   overflow: auto;
 }
 
-/* On a small card, a large number keeps its room, and the notes below it get what is left. */
-.plot[data-figure] {
-  min-height: min(100%, 3.5rem);
+/* The drawing and what is said below it. */
+.body {
+  display: contents;
 }
 
-.plot[data-figure]:has(+ .caption:not(:empty)) {
-  min-height: min(100% - var(--least-caption) - var(--space-1), 3.5rem);
+/*
+ * A large number and its note come first. If a small card has no room for what is below them, all of it scrolls. Nothing here
+ * counts lines, because they are higher with other fonts.
+ */
+.body[data-figure] {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-height: 0;
+  overflow: auto;
 }
 
-/* The narrowest cards have no room for both, and then the number and its warning are worth more. */
-@container (width < 6.5rem) {
-  .chart:has(> .plot[data-figure]) {
-    --least-caption: 0px;
-  }
+.body[data-figure] .plot {
+  flex: 1 0 0;
+  min-height: min(100%, 4rem);
+}
 
-  .plot[data-figure]:has(+ .caption:not(:empty)) {
-    min-height: min(100%, 3.5rem);
-  }
+.body[data-figure] .caption {
+  flex: none;
+  overflow: visible;
 }
 
 /* The names and shares of the slices are a list beside it, largest first. */
@@ -98,7 +105,7 @@
 
 /* On a small card it scrolls, and never lies outside of the card. One line of it can always be read. */
 .caption {
-  min-height: var(--least-caption);
+  min-height: 1lh;
   overflow: auto;
   display: flex;
   flex-wrap: wrap;

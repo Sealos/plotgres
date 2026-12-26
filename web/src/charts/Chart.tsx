@@ -247,38 +247,40 @@ export function Chart({ result, spec, label, columns, onGroup, isEdited = false 
           )))}
         </ul>
       )}
-      <div className={styles.plot} data-figure={(chart?.type === "kpi" || chart?.type === "gauge") && !asTable ? "" : undefined} style={hasHeight && paper !== undefined ? { minHeight: paper.height, display: "grid" } : undefined}>
-        <Suspense fallback={paper !== undefined ? <p {...waitingMark} /> : <LoadingState shape={asTable ? "rows" : "bars"}>{asTable ? "Loading the table" : "Drawing the chart"}</LoadingState>}>
-          <ErrorBoundary
-            key={asTable ? "table" : "chart"}
-            title={asTable ? "The table cannot be shown" : "The chart cannot be shown"}
-            resetKey={prepared}
-          >
-            {content}
-          </ErrorBoundary>
-        </Suspense>
+      <div className={styles.body} data-figure={(chart?.type === "kpi" || chart?.type === "gauge") && !asTable && paper === undefined ? "" : undefined}>
+        <div className={styles.plot} style={hasHeight && paper !== undefined ? { minHeight: paper.height, display: "grid" } : undefined}>
+          <Suspense fallback={paper !== undefined ? <p {...waitingMark} /> : <LoadingState shape={asTable ? "rows" : "bars"}>{asTable ? "Loading the table" : "Drawing the chart"}</LoadingState>}>
+            <ErrorBoundary
+              key={asTable ? "table" : "chart"}
+              title={asTable ? "The table cannot be shown" : "The chart cannot be shown"}
+              resetKey={prepared}
+            >
+              {content}
+            </ErrorBoundary>
+          </Suspense>
+        </div>
+        <figcaption className={styles.caption}>
+          {!asTable && result.truncated && kindOf(spec.type).rows !== 1 && (
+            <Badge tone="warning">Drawn from the first {result.rowCount.toLocaleString("en")} rows, more exist</Badge>
+          )}
+          {limit?.isWarning === true && <Badge tone="warning">{limit.text}</Badge>}
+          {!asTable && result.hasGaps === true && <Badge tone="warning">{gapsText}</Badge>}
+          {drawing !== undefined && isBlank(drawing, hidden) && (
+            <p>Every visible slice is zero, so there is nothing to draw.</p>
+          )}
+          {advice !== undefined && (
+            <div className={styles.advice} role="note">
+              <p>{advice.text}</p>
+              {onGroup !== undefined && advice.groups.slice(0, 3).map(({ name, heading }) => (
+                <Button key={name} onClick={() => { onGroup(name); }}>{`Group by ${heading}`}</Button>
+              ))}
+            </div>
+          )}
+          {notes.map((note) => <p key={note}>{note}</p>)}
+          {!asTable && "unplaced" in prepared && <Unplaced names={prepared.unplaced ?? []} />}
+          {pictureFailed && <p role="alert">The picture could not be made.</p>}
+        </figcaption>
       </div>
-      <figcaption className={styles.caption}>
-        {!asTable && result.truncated && kindOf(spec.type).rows !== 1 && (
-          <Badge tone="warning">Drawn from the first {result.rowCount.toLocaleString("en")} rows, more exist</Badge>
-        )}
-        {limit?.isWarning === true && <Badge tone="warning">{limit.text}</Badge>}
-        {!asTable && result.hasGaps === true && <Badge tone="warning">{gapsText}</Badge>}
-        {drawing !== undefined && isBlank(drawing, hidden) && (
-          <p>Every visible slice is zero, so there is nothing to draw.</p>
-        )}
-        {advice !== undefined && (
-          <div className={styles.advice} role="note">
-            <p>{advice.text}</p>
-            {onGroup !== undefined && advice.groups.slice(0, 3).map(({ name, heading }) => (
-              <Button key={name} onClick={() => { onGroup(name); }}>{`Group by ${heading}`}</Button>
-            ))}
-          </div>
-        )}
-        {notes.map((note) => <p key={note}>{note}</p>)}
-        {!asTable && "unplaced" in prepared && <Unplaced names={prepared.unplaced ?? []} />}
-        {pictureFailed && <p role="alert">The picture could not be made.</p>}
-      </figcaption>
       {paper === undefined && (
         <div className={styles.tools}>
           {canPicture && (

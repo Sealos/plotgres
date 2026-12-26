@@ -180,13 +180,26 @@ test.describe("as an administrator", () => {
           const card = page.getByRole("region", { name: title, exact: true });
           const said = card.getByText(/^The number is above|have no rows/);
           await expect(said).toBeAttached();
-          // At least a line of it can be read, and the others scrolled to. In the narrowest card, the number needs all the room.
-          if (title !== "Gauge" || width > 820) {
-            expect(await said.evaluate((element) => element.closest("figcaption")?.clientHeight), `${title} at ${String(width)}`).toBeGreaterThanOrEqual(14);
-          }
           expect(await outsideOf(card), `${title} at ${String(width)}`).toEqual([]);
         }
         await expect(page.getByRole("region", { name: "Gauge", exact: true }).getByText("12,345", { exact: true })).toBeInViewport({ ratio: 0.99 });
+      }
+      for (const [name] of all) {
+        // What has no room can be scrolled to, and then a whole line of it can be read.
+        for (const title of [name, `${name}, wider`]) {
+          const said = page.getByRole("region", { name: title, exact: true }).getByText(/^The number is above|have no rows/);
+          expect(await said.evaluate((element) => {
+            element.scrollIntoView({ block: "start" });
+            const line = Number.parseFloat(getComputedStyle(element).lineHeight);
+            let [top, bottom] = [element.getBoundingClientRect().top, element.getBoundingClientRect().bottom];
+            for (let parent = element.parentElement; parent !== null; parent = parent.parentElement) {
+              if (getComputedStyle(parent).overflowY !== "visible") {
+                [top, bottom] = [Math.max(top, parent.getBoundingClientRect().top), Math.min(bottom, parent.getBoundingClientRect().bottom)];
+              }
+            }
+            return (bottom - top) / line;
+          }), `${title} at ${String(width)}`).toBeGreaterThanOrEqual(0.95);
+        }
       }
     }
   });

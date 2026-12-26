@@ -16,6 +16,11 @@
   padding: 0 var(--card-x) var(--space-3);
 }
 
+/* As many lines as it needs, and no more: for lines that look better, WebKit takes others, and the room for the numbers is counted without them. */
+.warning > p {
+  text-wrap: wrap;
+}
+
 .warning > p > span {
   white-space: normal;
 }
