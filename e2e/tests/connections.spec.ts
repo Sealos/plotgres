@@ -1,6 +1,6 @@
 import { sample } from "../environment.ts";
 import { expect, screenshot, signedOut, signIn, test } from "../fixtures.ts";
-import { unique } from "../library.ts";
+import { listed, unique } from "../library.ts";
 
 test.use({ role: "administrator" });
 
@@ -161,7 +161,7 @@ test("questions on several connections can be told apart, also on a tablet", asy
   for (const connection of connections) {
     await library.question(connection, "select 1 as one", { name });
   }
-  await page.goto("/questions");
+  await page.goto(listed("questions", name));
   const row = page.getByRole("table", { name: "Questions" }).getByRole("row", { name });
   for (const width of [768, 820, 1000, 1100]) {
     await page.setViewportSize({ width, height: 800 });

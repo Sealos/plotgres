@@ -138,6 +138,12 @@ export class Library {
   }
 }
 
+/**
+ * The address of a list, searched for a name. All tests share one Plotgres, and a list shows only the first 200 of what they made,
+ * so without the search an item can be missing.
+ */
+export const listed = (list: "questions" | "dashboards" | "library", name: string) => `/${list}?search=${encodeURIComponent(name)}`;
+
 /** The settings of a chart in a saved question. */
 export const chart = (type: string, x: string, ...columns: string[]) => ({
   visualization: { type, x_column: x, show_legend: true, series: columns.map((column) => ({ column, label: "" })) },

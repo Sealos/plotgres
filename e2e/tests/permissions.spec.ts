@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { accounts, type Role } from "../environment.ts";
 import { expect, screenshot, test } from "../fixtures.ts";
+import { listed } from "../library.ts";
 
 const newUser = () => ({
   email: `${randomUUID()}@example.com`,
@@ -41,7 +42,7 @@ test.describe("what a viewer sees", () => {
     const question = await library.question(connection, "select id, name from products where id <= {{most}} order by id", {
       parameters: [{ name: "most", label: "Highest number", type: "integer", default_value: "2", required: true }],
     });
-    await page.goto("/questions");
+    await page.goto(listed("questions", question.name));
     const navigation = page.getByRole("navigation", { name: "Main" });
     await expect(navigation.getByRole("link")).toHaveText(["Dashboards", "Questions", "Library", "Alerts", "Reports", "Events"]);
     await expect(page.getByRole("button", { name: "Create" })).toBeHidden();

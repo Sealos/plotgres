@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { metadata, url } from "../environment.ts";
 import { expect, screenshot, test } from "../fixtures.ts";
-import { chart, unique } from "../library.ts";
+import { chart, listed, unique } from "../library.ts";
 import { mailTo } from "../mail.ts";
 import { connect } from "../sample.ts";
 
@@ -191,7 +191,7 @@ test.describe("as an administrator", () => {
       name, schedule: { frequency: "daily", time: "07:00", time_zone: "Europe/Rome" }, filters: {}, include_files: false,
       destinations: [{ channel: "email", recipient: "someone@example.com" }],
     });
-    await page.goto("/dashboards");
+    await page.goto(listed("dashboards", board.name));
     await expect(page.getByRole("link", { name: board.name })).toBeVisible(); // Keys do nothing before the page is there.
     await page.keyboard.press("g");
     await page.keyboard.press("r");

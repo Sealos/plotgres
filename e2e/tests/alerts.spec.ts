@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { metadata, url } from "../environment.ts";
 import { expect, screenshot, test } from "../fixtures.ts";
-import { unique } from "../library.ts";
+import { listed, unique } from "../library.ts";
 import { mailTo } from "../mail.ts";
 import { connect } from "../sample.ts";
 
@@ -110,7 +110,7 @@ test.describe("as an administrator", () => {
       name, condition: { kind: "no_rows" }, schedule: { frequency: "daily", time: "07:00", time_zone: "Europe/Rome" }, repeat: { kind: "once" },
       include: { question: false, condition: false, value: false }, destinations: [],
     });
-    await page.goto("/questions");
+    await page.goto(listed("questions", question.name));
     await expect(page.getByRole("link", { name: question.name })).toBeVisible(); // Keys do nothing before the page is there.
     // Two keys lead there, and the first letter belongs to the activity.
     await page.keyboard.press("g");

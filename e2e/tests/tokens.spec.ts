@@ -7,7 +7,7 @@ import { expectAccessible } from "../accessibility.ts";
 import { startApplication } from "../application.ts";
 import { accounts, url } from "../environment.ts";
 import { expect, screenshot, signedOut, test } from "../fixtures.ts";
-import { unique } from "../library.ts";
+import { listed, unique } from "../library.ts";
 
 // They change the settings of the whole server, which nothing else in these tests uses.
 test.describe.configure({ mode: "serial" });
@@ -270,7 +270,7 @@ test.describe("files", () => {
     expect(applied.applied).toBe(true);
 
     // The dashboard works, and whoever wants to change it reads that this does not last.
-    await page.goto("/dashboards");
+    await page.goto(listed("dashboards", sales));
     await page.getByRole("link", { name: sales }).first().click();
     await expect(page.getByText("From files")).toBeVisible();
     await expect(page.getByText("Loading")).toHaveCount(0);
@@ -281,7 +281,7 @@ test.describe("files", () => {
     await expectAccessible(page, async () => { await expect(note).toBeVisible(); });
     await screenshot(page, "files-dashboard-edit");
 
-    await page.goto("/questions");
+    await page.goto(listed("questions", revenue));
     await page.getByRole("link", { name: revenue }).first().click();
     await expect(note).toContainText("Change questions/revenue.yaml of");
     await expect(page.getByRole("button", { name: "Save", exact: true })).toBeVisible();

@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { expect, screenshot, test } from "../fixtures.ts";
-import { chart, unique } from "../library.ts";
+import { chart, listed, unique } from "../library.ts";
 
 const tabs = (page: Page) => page.getByRole("navigation", { name: "Open" }).getByRole("link");
 
@@ -99,7 +99,7 @@ test.describe("as an editor", () => {
 
   test("the list of questions says more about the one that is pointed at", async ({ page, library }) => {
     const question = await library.question(await library.connection({ default_access: "sql" }), "select 2 as two", { name: unique("Preview") });
-    await page.goto("/questions");
+    await page.goto(listed("questions", question.name));
     // The tab is the title of the page, so its name is not cut where there is room.
     const name = page.getByRole("navigation", { name: "Open" }).getByText("Questions", { exact: true });
     await expect.poll(() => name.evaluate((text) => text.scrollWidth - text.clientWidth)).toBe(0);
