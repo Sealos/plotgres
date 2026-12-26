@@ -677,14 +677,18 @@ func (m *model) missingPeriods() string {
 		}
 	}
 	slices.SortStableFunc(places, func(a, b place) int { return cmp.Compare(a.number, b.number) })
-	missing, crossed := 0, 0
+	missing, crossed, crossing := 0, 0, map[int]bool{}
 	for i := 1; i < len(places); i++ {
 		before, after := places[i-1], places[i]
 		between := int(max(after.number-before.number-1, 0))
 		missing += between
-		if slices.ContainsFunc(m.series, func(s drawnSeries) bool {
-			return !math.IsNaN(s.numbers[before.index]) && !math.IsNaN(s.numbers[after.index])
-		}) {
+		isCrossed := false
+		for line, s := range m.series {
+			if between > 0 && !math.IsNaN(s.numbers[before.index]) && !math.IsNaN(s.numbers[after.index]) {
+				crossing[line], isCrossed = true, true
+			}
+		}
+		if isCrossed {
 			crossed += between
 		}
 	}
@@ -705,14 +709,20 @@ func (m *model) missingPeriods() string {
 	if crossed < missing {
 		them = numberStyle{}.group(strconv.Itoa(crossed)) + " of them"
 	}
-	shape, goes := "line", "goes"
+	which, goes := "the line", "goes"
 	if m.form == pictures.Area {
-		shape = "area"
+		which = "the area"
 	}
 	if len(m.series) > 1 {
-		shape, goes = shape+"s", "go"
+		which += "s"
 	}
-	return text + ", and the " + shape + " " + goes + " straight across " + them + "."
+	if len(crossing) < len(m.series) {
+		which = numberStyle{}.group(strconv.Itoa(len(crossing))) + " of " + which
+	}
+	if len(crossing) > 1 {
+		goes = "go"
+	}
+	return text + ", and " + which + " " + goes + " straight across " + them + "."
 }
 
 // slices returns the slices of a pie, the largest first, and the small ones added up. It returns false if there are none, or if

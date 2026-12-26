@@ -15,6 +15,7 @@ import (
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
+	"github.com/Sealos/plotgres/internal/runs"
 	"github.com/Sealos/plotgres/internal/timeline"
 )
 
@@ -513,6 +514,32 @@ func TestFiguresFromHiddenColumns(t *testing.T) {
 		test.v.Columns = []questions.Column{{Column: test.hidden, Hidden: true}}
 		if got := sectionOf(t, test.v, columns, []string{"7341", "6000", "8000"}); !reflect.DeepEqual(got, test.want) {
 			t.Errorf("%s: %+v, want %+v", name, got, test.want)
+		}
+	}
+}
+
+func TestAFileNeedsAColumn(t *testing.T) {
+	columns := []query.Column{{Name: "sales", Type: "bigint"}, {Name: "target", Type: "bigint"}}
+	for name, test := range map[string]struct {
+		hidden []questions.Column
+		want   string
+	}{
+		"every column is hidden": {[]questions.Column{{Column: "sales", Hidden: true}, {Column: "target", Hidden: true}}, ""},
+		"one is left":            {[]questions.Column{{Column: "sales", Hidden: true}}, "target\r\n8000\r\n"},
+	} {
+		v := questions.Visualization{Type: questions.KPI, Series: []questions.Series{{Column: "sales"}}, Columns: test.hidden}
+		c, table, file := &collection{names: map[string]bool{}}, newTable(&questions.Question{Visualization: v}, 3, ""), runs.NewFile(1000)
+		to := both{table, file}
+		if err := to.Columns(t.Context(), columns); err != nil {
+			t.Fatal(err)
+		}
+		if err := to.Row(t.Context(), [][]byte{[]byte("7341"), []byte("8000")}); err != nil {
+			t.Fatal(err)
+		}
+		section := table.section("Sales", query.Summary{Rows: 1})
+		got := c.attach(&section, table, file, "Sales", query.Summary{Rows: 1})
+		if (got != nil) != (test.want != "") || (section.FileNote != "") != (test.want != "") || got != nil && !strings.HasSuffix(string(got.Content), test.want) {
+			t.Errorf("%s: %+v with %q", name, got, section.FileNote)
 		}
 	}
 }

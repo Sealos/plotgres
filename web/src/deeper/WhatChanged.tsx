@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { type Format, parseTime } from "../charts/format";
 import { type ChartPart, PartContext } from "../charts/part";
-import { labelOfPart, type PartGroup } from "../charts/partValues";
+import { type PartGroup, valueText } from "../charts/partValues";
 import { newColumn, plainField } from "../builder/definition";
 import { withoutLists } from "../questions/draft";
 import { writePeriod } from "../results/readable";
@@ -72,6 +72,14 @@ function totalText({ now, before, change, ...rest }: Changed, [nowName, beforeNa
   }
   const percent = percentOf({ change, before, ...rest });
   return `${way === "down" ? "Down" : "Up"} by ${format.number(change.replace(/^-/, ""))}, from ${format.number(before)} in ${beforeName} to ${format.number(now)} in ${nowName}${percent === undefined ? "" : ` (${percent})`}`;
+}
+
+/** What the numbers count of a group. The small ones share a series, and only those that the period has are compared. */
+function aboutGroup(part: ChartPart, { column, values = [], empty = false }: PartGroup): string {
+  const all = [...values, ...(empty ? [null] : [])];
+  const [only = null] = all;
+  return all.length === 1 ? valueText(part, column, only)
+    : `${all.length.toLocaleString("en")} ${column === part.places[1] ? "smaller groups" : `values of ${headingOf(part.result.columns[column] ?? { name: "" })}`}`;
 }
 
 /** What makes the comparison less than it seems. */
@@ -257,9 +265,7 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
   const selectedChange = selected === undefined ? undefined : found.get(selected);
   /** They are the same by every column, so they are there as soon as one answer is. */
   const totals = selectedChange ?? [...found.values()].find((changed) => changed !== undefined);
-  // Several groups that share a series are named as on the chart. A list of a few of them would not say what the numbers count.
-  const isShared = others.some(({ values = [], empty = false }) => values.length + (empty ? 1 : 0) > 1);
-  const about = others.length === 0 ? "" : isShared && part.group !== undefined ? part.group : labelOfPart({ result: part.result, rows: part.rows, places: part.places }, others.map(({ column }) => column));
+  const about = others.map((group) => aboutGroup(part, group)).join(", ");
   const overTime = compare.over_time;
   const by = selected === undefined ? undefined : columns[selected];
 

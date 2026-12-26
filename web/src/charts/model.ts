@@ -1165,7 +1165,6 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
         places: [xColumn, ...(group === undefined ? [] : [group.column])],
         column: located.series[group === undefined ? at : 0]?.column ?? 0,
         label: `${chart.xText(index)}${group === undefined ? "" : `, ${from.label}`}`,
-        ...(group === undefined ? {} : { group: from.label }),
       };
     },
     labels: spec.labels === true,

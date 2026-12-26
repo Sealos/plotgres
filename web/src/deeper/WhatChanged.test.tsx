@@ -148,11 +148,11 @@ describe("what changed between two periods", () => {
     expect(await within(dialog).findByRole("table", { name: "Change by country" })).toBeDefined();
   });
 
-  it("is about all groups that share a series, by the name that the chart gives them", () => {
-    const groups = ["DE", "ES", "FR", "PT"];
+  it("counts the small groups that the period has, and not all that share the series on the chart", () => {
+    const groups = ["DE", "PT"];
     const result = resultFromColumns([{ name: "at", type: "date", period: "month" }, { name: "country", type: "text" }, { name: "count", type: "bigint" }],
       [groups.map(() => "2026-06-01"), groups, groups.map(() => "1")]);
-    const part = { result, rows: [0, 1, 2, 3], places: [0, 1], column: 2, label: "Jun 2026, Other (4)", group: "Other (4)" };
+    const part = { result, rows: [0, 1], places: [0, 1], column: 2, label: "Jun 2026, Other (4)" };
     const asked: AskedQuestion = { connectionId: "c1", definition: fromSent({ ...definition, columns: [at, field("country"), { aggregate: "count" }] }), parameters: [], values: {}, chart: undefined, columns: [] };
     serve({ [run]: byCountry });
     render(
@@ -160,7 +160,7 @@ describe("what changed between two periods", () => {
         <WhatChanged part={part} asked={asked} groups={[{ column: 0, values: ["2026-06-01"] }, { column: 1, values: groups }]} compare={{ ...compare, measure: 2, over_time: fromSent(definition) }} onSplit={vi.fn()} onClose={vi.fn()} />
       </SessionContext>,
     );
-    expect(screen.getByRole("dialog", { name: "What changed for Other (4) in Jun 2026?" })).toBeDefined();
+    expect(screen.getByRole("dialog", { name: "What changed for 2 smaller groups in Jun 2026?" })).toBeDefined();
   });
 
   it("starts with a column if nothing else has the numbers", async () => {

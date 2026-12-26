@@ -51,11 +51,17 @@ export function missingPeriods(texts: readonly Value[], period: Period, shape: "
     return number === undefined ? [] : [{ number, index }];
   }).sort((a, b) => a.number - b.number);
   let [missing, crossed] = [0, 0];
+  const crossing = new Set<number>();
   for (const [at, { number, index }] of places.entries()) {
     const before = places[at - 1];
     const between = before === undefined ? 0 : Math.max(number - before.number - 1, 0);
     missing += between;
-    crossed += before !== undefined && lines.some((numbers) => (numbers[before.index] ?? null) !== null && (numbers[index] ?? null) !== null) ? between : 0;
+    if (before === undefined || between === 0) {
+      continue;
+    }
+    const across = [...lines.keys()].filter((line) => (lines[line]?.[before.index] ?? null) !== null && (lines[line]?.[index] ?? null) !== null);
+    across.forEach((line) => crossing.add(line));
+    crossed += across.length > 0 ? between : 0;
   }
   if (missing === 0) {
     return "";
@@ -66,7 +72,8 @@ export function missingPeriods(texts: readonly Value[], period: Period, shape: "
     return `${text} and ${missing === 1 ? "is" : "are"} left out.`;
   }
   const them = crossed < missing ? `${count(crossed)} of them` : missing === 1 ? "it" : "them";
-  return crossed === 0 ? `${text}.` : `${text}, and the ${lines.length === 1 ? `${shape} goes` : `${shape}s go`} straight across ${them}.`;
+  const which = crossing.size < lines.length ? `${count(crossing.size)} of the ${shape}s` : lines.length === 1 ? `the ${shape}` : `the ${shape}s`;
+  return crossed === 0 ? `${text}.` : `${text}, and ${which} ${crossing.size === 1 ? "goes" : "go"} straight across ${them}.`;
 }
 
 /** The shortest period that makes a readable number of points of these dates, or undefined if they are no dates. */
