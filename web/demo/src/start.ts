@@ -134,7 +134,11 @@ function keptTimeZone(): string {
   const storage = storageOf("localStorage");
   const name = "plotgres.demo.zone";
   const zone = storage?.getItem(name) ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  storage?.setItem(name, zone);
+  try {
+    storage?.setItem(name, zone);
+  } catch {
+    // The storage is full. The zone is known for this visit, and that is enough to start.
+  }
   return zone;
 }
 

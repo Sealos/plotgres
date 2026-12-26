@@ -194,6 +194,10 @@ interface Pressed { offsetX: number; offsetY: number; event?: unknown }
 function endTouch(pressed: Partial<Pressed> | undefined) {
   if (pressed?.event instanceof Event && pressed.event.type === "touchend" && pressed.event.cancelable) {
     pressed.event.preventDefault();
+    // Those events would also have taken the focus from a field, and the keyboard of a phone off the screen.
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
   }
 }
 
