@@ -84,11 +84,12 @@ function ScreenCanvas({ chart, hidden, averaged, events }: ChartCanvasProps) {
   /** Where the keyboard is, in the chart that it was in. */
   const [reached, setReached] = useState<{ chart: Drawing; place: PartPlace }>();
   const current = reached?.chart === chart ? reached.place : undefined;
-  const latest = useRef<(place: PartPlace | undefined, at: ScreenPoint) => void>(undefined);
+  const latest = useRef<(place: PartPlace | undefined, at: ScreenPoint, pressed?: Partial<Pressed>) => void>(undefined);
   useLayoutEffect(() => {
-    latest.current = (place, at) => {
+    latest.current = (place, at, pressed) => {
       const part = place && partOfPlace(chart, place);
       if (part !== undefined) {
+        endTouch(pressed);
         instance.current?.dispatchAction({ type: "hideTip" });
         handler?.choose(part, at);
       }
@@ -102,14 +103,14 @@ function ScreenCanvas({ chart, hidden, averaged, events }: ChartCanvasProps) {
     }
     /** The press that a mark has answered. ECharts tells of it before the canvas does. Lines and areas have no mark there. */
     let answered: unknown;
-    const press = (event: { offsetX: number; offsetY: number }) => {
+    const press = (event: Pressed) => {
       const { offsetX, offsetY } = event;
       const { left, top } = element.getBoundingClientRect();
       if (drawn.current !== undefined && chart.type !== "pie" && chart.type !== "scatter" && answered !== event) {
-        latest.current?.(placeBeside(created, chart, hidden, offsetX, offsetY), { x: left + offsetX, y: top + offsetY });
+        latest.current?.(placeBeside(created, chart, hidden, offsetX, offsetY), { x: left + offsetX, y: top + offsetY }, event);
       }
     };
-    const pressMark = ({ componentType, dataIndex, seriesId, event }: { componentType?: string; dataIndex?: number; seriesId?: string; event?: { offsetX?: number; offsetY?: number } }) => {
+    const pressMark = ({ componentType, dataIndex, seriesId, event }: { componentType?: string; dataIndex?: number; seriesId?: string; event?: Partial<Pressed> }) => {
       // Of a line, the place decides, and not the mark that happens to be near.
       if (componentType !== "series" || dataIndex === undefined || chart.type === "line" || chart.type === "area") {
         return;
@@ -120,7 +121,7 @@ function ScreenCanvas({ chart, hidden, averaged, events }: ChartCanvasProps) {
       const place = chart.type === "pie"
         ? { index: shownSlices(chart, hidden)[dataIndex] ?? -1, series: 0 }
         : { index: dataIndex, series: seriesOfId(chart, seriesId) };
-      latest.current?.(place, { x: left + x, y: top + y });
+      latest.current?.(place, { x: left + x, y: top + y }, event);
     };
     /** A line is too thin to say by itself that it can be pressed. */
     const point = ({ offsetX, offsetY }: { offsetX: number; offsetY: number }) => {
@@ -181,6 +182,19 @@ function ScreenCanvas({ chart, hidden, averaged, events }: ChartCanvasProps) {
       {hasEvents && <EventLines {...lines} />}
     </div>
   );
+}
+
+/** What the canvas tells of a press. */
+interface Pressed { offsetX: number; offsetY: number; event?: unknown }
+
+/**
+ * ECharts answers a touch as soon as it ends. The browser then sends the events of a mouse as well, and they would close the
+ * menu that just opened, as any press beside it does.
+ */
+function endTouch(pressed: Partial<Pressed> | undefined) {
+  if (pressed?.event instanceof Event && pressed.event.type === "touchend" && pressed.event.cancelable) {
+    pressed.event.preventDefault();
+  }
 }
 
 /** The places of the slices that are drawn. */
