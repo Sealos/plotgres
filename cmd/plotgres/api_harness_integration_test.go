@@ -265,7 +265,7 @@ func (p *person) start(ctx context.Context, method, path string, body any) incom
 	if p.address != "" {
 		r.Header.Set("X-Forwarded-For", p.address)
 	}
-	response, err := http.DefaultClient.Do(r)
+	response, err := ownClient.Do(r)
 	if err != nil {
 		p.a.t.Fatal(err)
 	}

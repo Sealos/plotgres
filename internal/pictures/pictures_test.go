@@ -18,6 +18,8 @@ import (
 	"unicode"
 
 	"golang.org/x/image/font/sfnt"
+
+	"github.com/Sealos/plotgres/internal/testrace"
 )
 
 func write(value, _, _ float64) string { return strconv.FormatFloat(value, 'g', 12, 64) }
@@ -71,6 +73,7 @@ func drawn(t *testing.T, name string, what interface {
 }
 
 func TestEveryForm(t *testing.T) {
+	testrace.SkipDrawing(t)
 	for _, form := range []struct {
 		name string
 		form Form
@@ -122,6 +125,7 @@ func TestEveryForm(t *testing.T) {
 }
 
 func TestNumbersOfAnySize(t *testing.T) {
+	testrace.SkipDrawing(t)
 	for name, values := range map[string][]float64{
 		"zeros":     {0, 0, 0},
 		"huge":      {1e300, -1e300, 5e299},
@@ -249,6 +253,7 @@ func BenchmarkUsual(b *testing.B) {
 
 // A dash that ends almost where a line bends once kept a loop going for ever, whatever the time for it.
 func TestDashesEnd(t *testing.T) {
+	testrace.SkipDrawing(t)
 	random := rand.New(rand.NewPCG(1, 2)) // The same each time.
 	c := newCanvas(t.Context(), 200, 200)
 	for range 2000 {

@@ -489,7 +489,7 @@ func (p *person) waiting(ctx context.Context, path string, body object) func() s
 		for name, value := range p.header {
 			r.Header.Set(name, value)
 		}
-		response, err := http.DefaultClient.Do(r)
+		response, err := ownClient.Do(r)
 		if err != nil {
 			return
 		}
