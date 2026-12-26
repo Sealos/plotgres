@@ -22,7 +22,6 @@ const conflict = () => Response.json({ error: { code: "version_conflict", messag
 
 function open(path: string, more: Record<string, Handler> = {}, folder_id = topFolder, role = "editor") {
   const question = testQuestion({ folder_id });
-  const router = createMemoryRouter(pages, { initialEntries: [path] });
   const server = serve({
     "GET /api/account": () => Response.json({ ...ada, email: "ada@example.com", role }),
     "GET /api/connections": () => Response.json({ connections: [{ id: "c1", name: "Shop", access: "sql" }] }),
@@ -39,6 +38,7 @@ function open(path: string, more: Record<string, Handler> = {}, folder_id = topF
     "POST /api/questions/q1/run": () => ndjson([sourceLine(3), columnsLine(["n", "integer"]), ["12"], lastLine]),
     ...more,
   });
+  const router = createMemoryRouter(pages, { initialEntries: [path] });
   render(<RouterProvider router={router} />);
   return { ...server, router };
 }

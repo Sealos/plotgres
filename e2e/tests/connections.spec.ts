@@ -136,7 +136,10 @@ test("a new connection leads on to a question and to access", async ({ page, lib
   await page.goBack();
   await next.getByRole("link", { name: "Ask a question" }).click();
   await expect(page).toHaveURL(/\/questions\/build\?connection=/);
-  await library.send("DELETE", `/api/connections/${new URL(page.url()).searchParams.get("connection") ?? ""}`);
+  const id = new URL(page.url()).searchParams.get("connection") ?? "";
+  // The page still asks about the connection, which goes away.
+  await page.goto("about:blank");
+  await library.send("DELETE", `/api/connections/${id}`);
 });
 
 test("lists fit the window with long names", async ({ page, library }) => {

@@ -7,6 +7,7 @@ import { Badge, Button, EmptyState, ErrorBoundary, IconButton, LoadingState } fr
 import { isDotted, isMixed, withGoals } from "./axes";
 import { areLying, Bars } from "./Bars";
 import styles from "./Chart.module.css";
+import { loadBoxes, loadCanvas, loadFunnel, loadGauge, loadMap } from "./code";
 import type { ColorSlot } from "./colors";
 import { canShowEvents, type ChartEvent, EventsContext, missingEvents } from "./events";
 import { kindOf } from "./kinds";
@@ -22,11 +23,11 @@ import { ShownContext, type ShownMemory } from "./shown";
 import { Unplaced } from "./Unplaced";
 import { useCountries } from "./useCountries";
 
-const ChartCanvas = lazy(() => import("./ChartCanvas"));
-const MapCanvas = lazy(() => import("./MapCanvas"));
-const Boxes = lazy(async () => ({ default: (await import("./Boxes")).Boxes }));
-const Funnel = lazy(async () => ({ default: (await import("./Funnel")).Funnel }));
-const Gauge = lazy(async () => ({ default: (await import("./Gauge")).Gauge }));
+const ChartCanvas = lazy(loadCanvas);
+const MapCanvas = lazy(loadMap);
+const Boxes = lazy(async () => ({ default: (await loadBoxes()).Boxes }));
+const Funnel = lazy(async () => ({ default: (await loadFunnel()).Funnel }));
+const Gauge = lazy(async () => ({ default: (await loadGauge()).Gauge }));
 const ChartPicture = lazy(() => import("../print/ChartPicture"));
 const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
 

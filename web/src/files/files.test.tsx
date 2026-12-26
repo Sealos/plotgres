@@ -16,7 +16,6 @@ const dashboard = {
 };
 
 function open(path: string, managed: typeof place | null, role: Role = "administrator") {
-  const router = createMemoryRouter(routes, { initialEntries: [path] });
   const server = serve({
     "GET /api/account": () => Response.json({ id: "1", name: "Ada", email: "ada@example.com", role }),
     "GET /api/connections": () => Response.json({ connections: [] }),
@@ -25,6 +24,7 @@ function open(path: string, managed: typeof place | null, role: Role = "administ
     "GET /api/files/managed/group/s": () => Response.json({ managed }),
     "GET /api/files/managed/dashboard/d": () => Response.json({ managed }),
   });
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
   render(<RouterProvider router={router} />);
   return server;
 }

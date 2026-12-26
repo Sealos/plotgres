@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { askAhead, forgetAhead } from "./ahead";
 import { createApiClient } from "./client";
 import { isAborted } from "./errors";
 
@@ -152,5 +153,58 @@ describe("a cancellation with a reason of the caller", () => {
     const next = api.stream("/api/rows", { signal: controller.signal }).next();
     setTimeout(() => { controller.abort(reason); });
     await expect(next).rejects.toBe(reason);
+  });
+});
+
+describe("a request that was sent ahead", () => {
+  /** Answers when it is told to, and gives up with its signal, as fetch does. */
+  function slowly() {
+    let answer: (response: Response) => void = () => undefined;
+    const set = setUp((_, { signal }) => new Promise((resolve, reject) => {
+      answer = resolve;
+      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+      signal?.addEventListener("abort", () => { reject(signal.reason); });
+    }));
+    return { ...set, answer: (response: Response) => { answer(response); } };
+  }
+
+  it("answers the first client that asks, and no other", async () => {
+    const { api, fetch } = setUp(() => Promise.resolve(Response.json({ id: "1" })));
+    askAhead("/api/account");
+    await api.request("/api/account");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await api.request("/api/account");
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("ends when whoever took it gives up, and its answer has no effect any more", async () => {
+    const { api, fetch, onSignedOut, answer } = slowly();
+    askAhead("/api/account");
+    const controller = new AbortController();
+    const request = api.request("/api/account", { signal: controller.signal });
+    const reason = new Error("Another page opened.");
+    controller.abort(reason);
+    await expect(request).rejects.toBe(reason);
+    expect(fetch.mock.calls[0]?.[1].signal?.aborted).toBe(true);
+    answer(await failure(401, "sign_in_required")());
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(onSignedOut).not.toHaveBeenCalled();
+  });
+
+  it("is left for others by a client that gave up before it asked", async () => {
+    const { api, fetch } = setUp(() => Promise.resolve(Response.json({ id: "1" })));
+    askAhead("/api/account");
+    await api.request("/api/account", { signal: AbortSignal.abort() }).catch(() => undefined);
+    expect(fetch.mock.calls[0]?.[1].signal?.aborted).toBe(false);
+    fetch.mockClear();
+    await api.request("/api/account");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("ends when it is forgotten", () => {
+    const { fetch } = slowly();
+    askAhead("/api/account");
+    forgetAhead();
+    expect(fetch.mock.calls[0]?.[1].signal?.aborted).toBe(true);
   });
 });

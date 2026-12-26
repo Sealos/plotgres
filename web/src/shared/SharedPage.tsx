@@ -2,6 +2,7 @@ import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEf
 
 import { type ApiError, isAborted } from "../api/errors";
 import { toApiError } from "../api/failures";
+import { loadAhead } from "../charts/code";
 import { EventsContext } from "../charts/events";
 import { askOnce, MapBackgroundContext } from "../charts/mapBackground";
 import { MapMemoryContext } from "../charts/mapMemory";
@@ -181,6 +182,7 @@ function Cards({ door, title, embedded, dashboard, values, onChange, onOutdated 
   const loadList = useCallback<LoadList>((name, { values: others, ...search }, signal) => listShared(door, name, { ...search, filters: others }, signal), [door]);
   const loadBackground = useMemo(() => askOnce(() => loadSharedTiles(door)), [door]);
   const states = useSharedCards({ door, dashboard, cards: onTab, values: known, onOutdated });
+  useEffect(() => { loadAhead(onTab.map(({ visualization }) => visualization?.type ?? "table")); }, [onTab]);
   const [shown] = useState(() => rememberShown());
   const printing = usePrinting({
     pending: () => onTab.filter(({ kind, key }) => kind === "question" && states.get(key)?.loading !== false).length,
