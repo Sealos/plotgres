@@ -1,5 +1,6 @@
 import { type ReactNode, type Ref, useId } from "react";
 
+import { useSection } from "./sectionsContext";
 import styles from "./PageSection.module.css";
 
 interface PageSectionProps {
@@ -7,7 +8,7 @@ interface PageSectionProps {
   description?: ReactNode;
   /** Can receive the focus when the button that had it goes away. */
   ref?: Ref<HTMLElement>;
-  /** For links to it. */
+  /** For links to it, and for the list of sections if the page has one. */
   id?: string;
   children: ReactNode;
 }
@@ -15,6 +16,7 @@ interface PageSectionProps {
 /** One of several things that a page is about, with its title beside it if there is room. */
 export function PageSection({ title, description, ref, id: anchor, children }: PageSectionProps) {
   const id = useId();
+  useSection(anchor, title);
   return (
     <section ref={ref} id={anchor} tabIndex={-1} aria-labelledby={id} className={styles.section}>
       <div>

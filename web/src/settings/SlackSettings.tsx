@@ -7,8 +7,9 @@ import { useResource } from "../api/useResource";
 import { PageSection } from "../app/PageSection";
 import { ResourceView } from "../app/ResourceView";
 import { useSession } from "../session/session";
-import { Button, ConfirmDialog, Form, type FormErrors, FormFields, PasswordField, Select, TextField, textOf, useToast } from "../ui";
+import { Button, ConfirmDialog, Fold, Form, type FormErrors, FormFields, PasswordField, Select, TextField, textOf, useToast } from "../ui";
 import styles from "./settings.module.css";
+import { fromVariables } from "./byServer";
 import { channelsIn, fieldsOfErrors, methodNames, type SlackAnswer, slackPath } from "./slack";
 
 /** Where messages to Slack go. An administrator can change it unless the server sets it. */
@@ -30,7 +31,7 @@ export function SlackSettings() {
     <ResourceView resource={slack} loading="Loading the settings for Slack" failed="The settings for Slack could not be loaded">
       {({ settings }) => (
         <div className={styles.group}>
-          <PageSection ref={region} title="Slack" description="For messages to channels. Tokens and addresses of webhooks are never shown.">
+          <PageSection id="slack" ref={region} title="Slack" description="For messages to channels. Tokens and addresses of webhooks are never shown.">
             {settings === null && <p>Slack is not connected.</p>}
             {settings?.source === "environment" && <p>It is set where Plotgres runs, so it cannot be changed here.</p>}
             {settings !== null && <Facts settings={settings} />}
@@ -53,7 +54,7 @@ function Facts({ settings: { source, method, default_channel: fallback, channels
       ["Default", fallback, "PLOTGRES_SLACK_DEFAULT_CHANNEL"],
       ["Channels", channels.join(", "), "PLOTGRES_SLACK_CHANNELS"],
     ];
-  return (
+  const list = (
     <dl className={styles.facts}>
       {facts.map(([name, value, variable]) => (
         <div key={name}>
@@ -63,6 +64,7 @@ function Facts({ settings: { source, method, default_channel: fallback, channels
       ))}
     </dl>
   );
+  return source === "environment" ? <Fold title={fromVariables}>{list}</Fold> : list;
 }
 
 function TestMessage({ settings: { method, default_channel: fallback, channels } }: { settings: Settings }) {
