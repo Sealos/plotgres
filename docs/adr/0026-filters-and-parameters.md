@@ -96,7 +96,9 @@ A list is written by hand, or comes from a column or from a saved question. It b
 
 - What is chosen counts at once, and what is typed with Enter or when the field is left. Half a word is no value.
 - A button "Apply" is there only if a card took more than 5 seconds. Then several changes should start the queries once. It stays for as long as the page is open. Visitors of a public link always have it, because they use the database of somebody else and their requests are limited.
-- A phone shows one line that says what is chosen, and opens the fields when it is pressed, if there are more than two.
+- A phone shows one line that says what is chosen, and opens the fields when it is pressed. They are open at first if the cards wait for a value.
+- An empty filter without a default says "No filter". "No value" reads as "rows without a value", and "All" could be wrong: the question then uses its own default, and in SQL its author decides what `NULL` means. The field of a parameter still says "No value", because there it is exactly that.
+- What matters is which cards do **not** follow a filter. So the field names them or counts, and these cards say it themselves while the filter has a value.
 
 ## Programs
 

@@ -30,7 +30,9 @@ interface ParameterInputsProps {
   /** Messages by name, from resolveParameters. */
   problems?: Readonly<Record<string, string>> | undefined;
   /** Notes below the fields, such as the days that a period means, by name. */
-  hints?: Readonly<Record<string, string>> | undefined;
+  hints?: Readonly<Record<string, ReactNode>> | undefined;
+  /** What stands in a field without a value, unless that is simply no value. */
+  empty?: string | undefined;
   /** Asks for the lists of the parameters that have one. */
   loadList?: LoadList | undefined;
   /** Enter in a field. The values are already those of the last onChange. */
@@ -64,7 +66,9 @@ interface ValueFieldProps {
   optional?: boolean;
   error?: string | undefined;
   /** Such as the days that a period means. */
-  hint?: string | undefined;
+  hint?: ReactNode;
+  /** What stands there without a value. */
+  empty?: string | undefined;
   multiple?: boolean | undefined;
   /** The list to choose from. */
   source?: ChoiceSource | undefined;
@@ -72,12 +76,12 @@ interface ValueFieldProps {
 }
 
 /** One value in the form that suits its type. */
-export function ValueField({ name, label, type, value, fallback = null, optional = false, error, hint, multiple = false, source, onChange }: ValueFieldProps) {
+export function ValueField({ name, label, type, value, fallback = null, optional = false, error, hint, empty = "No value", multiple = false, source, onChange }: ValueFieldProps) {
   if (multiple || source !== undefined) {
-    return <ListField {...{ name, label, type, value, multiple, source, fallback, optional, error, hint, onChange }} />;
+    return <ListField {...{ name, label, type, value, multiple, source, fallback, optional, error, hint, empty, onChange }} />;
   }
   if (type === "period") {
-    return <PeriodField {...{ name, label, value, fallback, optional, error, hint, onChange }} />;
+    return <PeriodField {...{ name, label, value, fallback, optional, error, hint, empty, onChange }} />;
   }
   const common = { name, label, optional, error, hint };
   if (type === "boolean") {
@@ -87,7 +91,7 @@ export function ValueField({ name, label, type, value, fallback = null, optional
         value={value}
         onChange={(event) => { onChange(event.target.value); }}
         options={[
-          { value: "", label: fallback === null ? "No value" : `Default: ${fallback}` },
+          { value: "", label: fallback === null ? empty : `Default: ${fallback}` },
           { value: "true", label: "True" },
           { value: "false", label: "False" },
         ]}
@@ -110,7 +114,7 @@ export function ValueField({ name, label, type, value, fallback = null, optional
 }
 
 /** One field for the value of each parameter, in a line. Enter submits. */
-export function ParameterInputs({ parameters, values, onChange, onCount, round, problems, hints = {}, loadList, onSubmit, label = "Parameters", actions }: ParameterInputsProps) {
+export function ParameterInputs({ parameters, values, onChange, onCount, round, problems, hints = {}, empty, loadList, onSubmit, label = "Parameters", actions }: ParameterInputsProps) {
   const { notes, counting, change, leave, submit } = useDependents({ parameters, values, onChange, onCount, onSubmit, loadList, round });
   return (
     <form
@@ -144,6 +148,7 @@ export function ParameterInputs({ parameters, values, onChange, onCount, round, 
             optional={!required && defaultValue === null}
             error={problems !== undefined && Object.hasOwn(problems, name) ? problems[name] : undefined}
             hint={(Object.hasOwn(notes, name) ? notes[name] : undefined) ?? (Object.hasOwn(hints, name) ? hints[name] : undefined)}
+            empty={empty}
             onChange={(value) => { change(parameter, value); }}
           />
         );

@@ -19,6 +19,8 @@ const questions = [question("q1", "Orders"), question("q2", "Revenue", { visuali
 let answers: Record<string, unknown>;
 beforeEach(() => {
   localStorage.clear();
+  // The window of these tests is as narrow as a tablet, which begins without it.
+  localStorage.setItem("plotgres.side", "shown");
   sessionStorage.clear();
   const whole = (item: DashboardSummary) => ({ ...item, filters: [], cards: [] });
   answers = {

@@ -7,10 +7,20 @@
   color: var(--color-text-muted);
   font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @media (width < 48rem) {
   .updated {
     font-size: var(--text-small);
+  }
+}
+
+/* With the list beside it, the name of the dashboard needs the room in the bar of a tablet. The menu has the same. */
+@container (width < 36rem) {
+  .spare {
+    display: none;
   }
 }

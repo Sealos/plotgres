@@ -2,10 +2,12 @@ import { useId, useState } from "react";
 
 import { ParameterInputs } from "../editor/Parameters";
 import type { LoadList } from "../sql/choices";
-import { type ParameterDeclaration, type ParameterInput, problemWith, resolveParameters } from "../sql/parameters";
+import { labelOf, type ParameterDeclaration, type ParameterInput, problemWith, resolveParameters } from "../sql/parameters";
 import { describeValue } from "../sql/values";
 import { Button, Icon, useWide } from "../ui";
 import styles from "./FilterBar.module.css";
+import { FilterReach } from "./FilterReach";
+import { noFilter, type Reach } from "./reach";
 import { sameValues, summaryOf } from "./values";
 
 interface FilterBarProps {
@@ -19,15 +21,12 @@ interface FilterBarProps {
   expensive: boolean;
   /** Such as the days that a period means, by the name of the filter. */
   hints?: Readonly<Record<string, string>>;
-  /** Which cards each one changes, by the name of the filter. */
-  reach?: Readonly<Record<string, string>>;
+  /** Which cards each one changes, by the name of the filter. Without one, it changes all of them. */
+  reach?: Readonly<Record<string, Reach>>;
   /** Asks for the lists of the filters that have one. */
   loadList?: LoadList;
   onApply: (values: ParameterInput) => void;
 }
-
-/** More of them would leave a phone no room for the cards. */
-const mostOnPhone = 2;
 
 /** Without the fields that are empty. */
 const entered = (values: ParameterInput): ParameterInput => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== ""));
@@ -41,7 +40,11 @@ const of = (input: ParameterInput, name: string) => (Object.hasOwn(input, name) 
 export function FilterBar({ filters, values, expensive, hints = {}, reach = {}, loadList, onApply }: FilterBarProps) {
   const id = useId();
   const wide = useWide();
-  const [open, setOpen] = useState(false);
+  /** Only a phone closes them, because it has little room above the cards. At first not if the cards wait for a value. */
+  const [open, setOpen] = useState(() => filters.some((filter) =>
+    problemWith(filter, of(values, filter.name)) !== undefined || (filter.required && filter.defaultValue === null && of(values, filter.name) === "")));
+  /** Whether the keyboard is on Reset, which then stays, so that the keyboard does not lose its place. */
+  const [onReset, setOnReset] = useState(false);
   const [fields, setFields] = useState(values);
   const [applied, setApplied] = useState(values);
   /** What this bar asked for last, which is then in the address. */
@@ -66,6 +69,7 @@ export function FilterBar({ filters, values, expensive, hints = {}, reach = {}, 
     }),
   );
   const changed = !sameValues(entered(fields), entered(values));
+  const canReset = changed || Object.keys(values).length > 0;
 
   const apply = (next: ParameterInput) => {
     const resolved = resolveParameters(filters, next);
@@ -89,27 +93,29 @@ export function FilterBar({ filters, values, expensive, hints = {}, reach = {}, 
     const { name, type, defaultValue } = filter;
     // A date has it in its label.
     const isOther = defaultValue !== null && type !== "date" && type !== "timestamp" && of(values, name) !== "" && of(values, name) !== defaultValue;
-    const parts = [of(hints, name), isOther ? `Default: ${describeValue(filter, defaultValue)}` : "", of(reach, name)].filter((part) => part !== "");
-    return parts.length === 0 ? [] : [[name, parts.join(" · ")]];
+    const parts = [of(hints, name), isOther ? `Default: ${describeValue(filter, defaultValue)}` : ""].filter((part) => part !== "").join(" · ");
+    const reached = Object.hasOwn(reach, name) ? reach[name] : undefined;
+    const note = reached === undefined ? parts : <>{parts}{parts !== "" && " · "}<FilterReach label={labelOf(filter)} reach={reached} /></>;
+    return note === "" ? [] : [[name, note]];
   }));
 
-  const collapses = !wide && filters.length > mostOnPhone;
   const summary = summaryOf(filters, values);
   return (
     <div className={styles.bar}>
-      {collapses && (
+      {!wide && (
         <button type="button" className={styles.toggle} aria-expanded={open} aria-controls={id} onClick={() => { setOpen(!open); }}>
           <Icon name="filter" />
-          <span className={styles.summary}><strong>Filters</strong> {summary === "" ? "None chosen" : summary}</span>
+          <span className={styles.summary}><strong>Filters</strong> {summary === "" ? "None set" : summary}</span>
           <Icon name="chevron-down" />
         </button>
       )}
-      <div id={id} hidden={collapses && !open}>
+      <div id={id} hidden={!wide && !open}>
         <ParameterInputs
           label="Filters"
           parameters={filters}
           values={fields}
           hints={below}
+          empty={noFilter}
           loadList={loadList}
           round={round}
           onChange={(next) => {
@@ -122,16 +128,19 @@ export function FilterBar({ filters, values, expensive, hints = {}, reach = {}, 
           actions={
             <>
               {expensive ? <Button type="submit" variant={changed ? "primary" : "secondary"}>Apply</Button> : <button type="submit" hidden />}
-              {/* It stays, so that the keyboard does not lose its place. */}
-              <Button
-                variant="quiet"
-                aria-disabled={!changed && Object.keys(values).length === 0}
-                // Leaving a field would apply it first.
-                onMouseDown={(event) => { event.preventDefault(); }}
-                onClick={reset}
-              >
-                Reset
-              </Button>
+              {(canReset || onReset) && (
+                <Button
+                  variant="quiet"
+                  aria-disabled={!canReset}
+                  onFocus={() => { setOnReset(true); }}
+                  onBlur={() => { setOnReset(false); }}
+                  // Leaving a field would apply it first.
+                  onMouseDown={(event) => { event.preventDefault(); }}
+                  onClick={reset}
+                >
+                  Reset
+                </Button>
+              )}
             </>
           }
         />

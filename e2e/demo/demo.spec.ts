@@ -171,7 +171,7 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
   });
 
   await test.step("filter the dashboard", async () => {
-    await page.getByRole("button", { name: "Country: No value" }).click();
+    await page.getByRole("button", { name: "Country: No filter" }).click();
     const list = page.getByRole("dialog", { name: "Country" });
     await expect(list.getByRole("option")).toHaveText(["Austria", "France", "Germany", "Italy", "Netherlands", "Spain"]);
     await list.getByRole("option", { name: "Italy" }).click();
@@ -296,7 +296,7 @@ test("periods, lists and optional parts work as with a server", async ({ page })
   await page.getByRole("button", { name: "Done" }).click();
   await expect(cells("Italy").first()).toBeVisible();
   await expect(cells("Germany")).toHaveCount(0);
-  await filters.getByRole("button", { name: "Customer: No value" }).click();
+  await filters.getByRole("button", { name: "Customer: No filter" }).click();
   await page.getByRole("dialog", { name: "Customer" }).getByRole("option").first().click();
   await expect(cells("Italy")).toHaveCount(1);
   // Another country takes the customer away.
@@ -536,7 +536,7 @@ test("a second dashboard joins two databases, and says which table is from where
   for (const card of cards) {
     await expect(chart(page, card)).toBeVisible();
   }
-  await page.getByRole("button", { name: "Country: No value" }).click();
+  await page.getByRole("button", { name: "Country: No filter" }).click();
   await page.getByRole("dialog", { name: "Country" }).getByRole("option", { name: "Spain" }).click();
   await expect(page).toHaveURL(/\?country=Spain$/);
   await expect(page.getByRole("region", { name: cards[0] ?? "" }).getByRole("img", { name: /by Country, with 1 point/ })).toBeVisible();

@@ -31,7 +31,7 @@ import { PageHeader } from "../shell/AppShell";
 import { useShortcuts } from "../shell/shortcuts";
 import type { ParameterInput } from "../sql/parameters";
 import { hintsFor } from "../sql/values";
-import { Badge, Button, EmptyState, IconButton, LoadingState, Menu, MenuItem, useWide } from "../ui";
+import { Badge, Button, cx, EmptyState, IconButton, LoadingState, Menu, MenuItem, useVeryWide, useWide } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import type { DashboardEditorProps } from "./DashboardEditor";
 import styles from "./DashboardPage.module.css";
@@ -40,9 +40,10 @@ import { DashboardTabs } from "./DashboardTabs";
 import { DashboardView } from "./DashboardView";
 import { dashboardDraftName, parseDashboardDraft } from "./draft";
 import { FilterBar } from "./FilterBar";
-import { describeReach, givenTo, periodsOf, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
+import { filteredCards, givenTo, periodsOf, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
 import { FullScreen } from "./FullScreen";
 import { paperCards } from "./paper";
+import { describeUnfiltered, reachOf } from "./reach";
 import { cardsOn, tabFor, tabParameter, toEditedTabs, withTab } from "./tabs";
 import { UnsavedDashboard } from "./UnsavedDashboard";
 import { asFresh, asRepeated, type CardJob, useCardRuns } from "./useCardRuns";
@@ -152,6 +153,8 @@ function OpenDashboard({
   const { api, user } = useSession();
   const navigate = usePageNavigate();
   const wide = useWide();
+  /** Whether there is room for words on all buttons, and for how old the numbers are. */
+  const roomy = useVeryWide();
   const { runs, start, stop, cancel, running, finishedAt } = useCardRuns();
   const [deleting, setDeleting] = useState(false);
   const undo = useUndoDelete();
@@ -185,6 +188,8 @@ function OpenDashboard({
   const tabs = useMemo(() => toEditedTabs(dashboard.tabs), [dashboard]);
   const tab = tabFor(tabs, address.get(tabParameter))?.key;
   const onTab = useMemo(() => cardsOn(dashboard.cards, tab), [dashboard, tab]);
+  const filtered = useMemo(() => filteredCards(dashboard.filters, onTab), [dashboard, onTab]);
+  const unfiltered = useMemo(() => describeUnfiltered(fields, values, filtered), [fields, values, filtered]);
   /** The saved cards that the editor shows, whose tab can be another one by now. */
   const [edited, setEdited] = useState<ReadonlySet<string>>();
   if (!editing && edited !== undefined) {
@@ -297,7 +302,7 @@ function OpenDashboard({
           tab={tabs.find(({ key }) => key === tab)?.name}
           filters={summaryOf(fields, values)}
           notes={missingEvents(chartEvents)}
-          cards={paperCards(onTab, shownRuns, shown, onLeaveScreen === undefined ? undefined : good.failed)}
+          cards={paperCards(onTab, shownRuns, shown, onLeaveScreen === undefined ? undefined : good.failed, unfiltered)}
         />
       </EventsContext>
     ),
@@ -355,7 +360,7 @@ function OpenDashboard({
   const view = onTab.length === 0 ? (
     <EmptyState title="There is nothing on this tab">{canEdit ? "Edit the dashboard to add something, or to move cards here." : "Nobody has added anything to it yet."}</EmptyState>
   ) : (
-    <EventsContext value={chartEvents}><DashboardView folderId={dashboard.folder_id} cards={onTab} runs={shownRuns} filters={dashboard.filters} values={values} ask={dashboard.ask} shown={shown} onFilter={onLeaveScreen === undefined ? filterBy : undefined} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} /></EventsContext>
+    <EventsContext value={chartEvents}><DashboardView folderId={dashboard.folder_id} cards={onTab} runs={shownRuns} filters={dashboard.filters} values={values} unfiltered={unfiltered} ask={dashboard.ask} shown={shown} onFilter={onLeaveScreen === undefined ? filterBy : undefined} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} /></EventsContext>
   );
   const content = tab === undefined ? view : (
     // Replaced, because the arrow keys open one tab after the other.
@@ -393,29 +398,29 @@ function OpenDashboard({
             {sharing.data?.public === true && <><Badge tone="warning">Public</Badge> </>}
             {sharing.data?.embedded === true && <><Badge tone="warning">In another site</Badge> </>}
             {refreshing ? "Refreshing" : updatedAt !== undefined && `Updated ${clock.format(updatedAt)}`}
-            {/* A phone has no room for it, and each card says it too. */}
-            {wide && !refreshing && oldest !== undefined && `, oldest result ${withinSentence(describeAge(oldest))}`}
+            {/* Others have no room for it, and each card says it too. */}
+            {roomy && !refreshing && oldest !== undefined && `, oldest result ${withinSentence(describeAge(oldest))}`}
           </span>
         }
         actions={
           <>
-            {running && (wide ? (
+            {running && (roomy ? (
               <Button icon="stop" onClick={cancelAll}>Cancel</Button>
             ) : (
               <IconButton icon="stop" label="Cancel" onClick={cancelAll} />
             ))}
             {/* Also while cards run or wait: they start again then. */}
-            {wide ? (
+            {roomy ? (
               <Button ref={refresh} variant="quiet" keys="R" pending={resource.loading} onClick={resource.reload}>Refresh</Button>
             ) : (
               <IconButton ref={refresh} icon="refresh" label="Refresh" pending={resource.loading} onClick={resource.reload} />
             )}
-            {!isLooking && (wide ? (
+            {!isLooking && (roomy ? (
               <Button variant="quiet" onClick={() => { setIsSharing(true); }}>Share</Button>
             ) : (
-              <IconButton icon="link" label="Share" onClick={() => { setIsSharing(true); }} />
+              <IconButton icon="link" label="Share" className={cx(styles.spare)} onClick={() => { setIsSharing(true); }} />
             ))}
-            {wide && !isLooking && <IconButton icon="mail" label="Reports" onClick={() => { setReporting(true); }} />}
+            {roomy && !isLooking && <IconButton icon="mail" label="Reports" onClick={() => { setReporting(true); }} />}
             {canEdit && wide && <LinkButton to={`${path}/edit${search}`} keys="E">Edit</LinkButton>}
             <Menu
               label="Dashboard"
@@ -425,6 +430,7 @@ function OpenDashboard({
               {!isLooking && <FilingItems item={{ kind: "dashboard", id: dashboard.id, name: dashboard.name, owner: dashboard.owner, folder_id: dashboard.folder_id }} canChange={canEdit} onAct={act} />}
               {dashboard.cards.length > 0 && <MenuItem onSelect={showFullScreen}>Full screen</MenuItem>}
               {printing.print !== undefined && <MenuItem onSelect={printing.print}>Print or save as PDF</MenuItem>}
+              {!isLooking && !roomy && <MenuItem onSelect={() => { setIsSharing(true); }}>Share</MenuItem>}
               {!isLooking && <MenuItem onSelect={() => { setReporting(true); }}>Reports</MenuItem>}
               {canEdit && <MenuItem onSelect={() => { setComparing(true); }}>Versions</MenuItem>}
               {canEdit && <MenuItem danger onSelect={() => { setDeleting(true); }}>Delete</MenuItem>}
@@ -452,7 +458,7 @@ function OpenDashboard({
                 const run = runs.get(onTab[index]?.id ?? "");
                 return run?.outdated === true ? undefined : run?.periods;
               }))}
-              reach={describeReach(dashboard.filters.filter(({ name }) => fields.some((field) => field.name === name)), onTab)}
+              reach={reachOf(fields.map(({ name }) => name), filtered)}
               // Not replaced, so that Back returns to the values before.
               onApply={(next) => { setAddress(withValuesIn(address, dashboard.filters, next), { preventScrollReset: true }); }}
             />

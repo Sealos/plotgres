@@ -9,6 +9,7 @@ import { fromSeveral, readList, type SentValue, toSentValue, toSeveral, writeLis
 import type { EditedCard } from "./cards";
 import { nameOf } from "./CardFrame";
 import { clickOf, noClick, withFilterNamed } from "./clicks";
+import type { FilteredCard } from "./reach";
 
 type Mapped = Pick<Card, "status" | "question" | "mappings">;
 
@@ -45,21 +46,13 @@ const mostNamed = 4;
 export const namesOfCards = (names: readonly string[]): string =>
   names.length > mostNamed + 1 ? `${names.slice(0, mostNamed).join(", ")} and ${String(names.length - mostNamed)} others` : names.join(", ");
 
-/**
- * Which of the cards on the screen each filter changes, by its name. Nothing if every filter changes every card that has a question,
- * because then nobody has to know. What a person cannot see is not named.
- */
-export function describeReach(filters: readonly Filter[], cards: readonly (Mapped & Parameters<typeof nameOf>[0])[]): Readonly<Record<string, string>> {
-  const asked = cards.filter(({ status, question }) => status === "ready" && question !== undefined);
-  const reached = filters.map(({ name }) => ({
-    name,
-    changed: asked.filter(({ question, mappings = [] }) => mappings.some((mapping) => mapping.filter === name && parameterOf(mapping, question, filters) !== undefined)),
+/** The cards that a person can see and that have a question. The others have no rows to filter. */
+export const filteredCards = (filters: readonly Filter[], cards: readonly (Pick<Card, "id"> & Mapped & Parameters<typeof nameOf>[0])[]): readonly FilteredCard[] =>
+  cards.filter(({ status, question }) => status === "ready" && question !== undefined).map((card) => ({
+    key: card.id,
+    name: nameOf(card),
+    filters: (card.mappings ?? []).filter((mapping) => parameterOf(mapping, card.question, filters) !== undefined).map(({ filter }) => filter),
   }));
-  return reached.every(({ changed }) => changed.length === asked.length) ? {} : Object.fromEntries(reached.map(({ name, changed }) => [
-    name,
-    changed.length === asked.length ? "Changes every card" : changed.length === 0 ? "Changes nothing on this tab" : `Changes ${namesOfCards(changed.map(nameOf))}`,
-  ]));
-}
 
 type Addressed = Pick<Filter, "name" | "multiple">;
 

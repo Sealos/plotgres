@@ -48,12 +48,14 @@ interface CardFrameProps {
   showsAge?: boolean;
   /** The names of administrators, if the person has no access to a card. */
   ask?: readonly string[] | undefined;
+  /** Which filters do not act on it, see describeUnfiltered. */
+  unfiltered?: string | undefined;
   /** Buttons beside the title. */
   actions?: ReactNode;
 }
 
 /** A card with its content. What goes wrong stays inside. */
-export function CardFrame({ card, run: last, heading, showsAge = false, ask, actions }: CardFrameProps) {
+export function CardFrame({ card, run: last, heading, showsAge = false, ask, unfiltered, actions }: CardFrameProps) {
   const run = card.question && runFor(last, card.question);
   const title = titleOf(card);
   const description = card.status === "ready" ? card.question?.description : undefined;
@@ -75,6 +77,7 @@ export function CardFrame({ card, run: last, heading, showsAge = false, ask, act
           <Content card={card} run={run} ask={ask} />
         </ErrorBoundary>
       </div>
+      {unfiltered !== undefined && <p title={unfiltered} className={styles.unfiltered}>{unfiltered}</p>}
       {run?.refreshing === true && run.execution.state !== "running" && <div className={styles.refreshing} aria-hidden="true" />}
     </section>
   );
