@@ -54,6 +54,7 @@ window.addEventListener("error", ({ target }) => {
     if (!renews && target instanceof HTMLScriptElement && target.type === "module" && text !== null) {
       text.textContent = "The demo could not be loaded. Reload the page to try again.";
       document.getElementById("demo-progress")?.remove();
+      document.getElementById("demo-preview")?.remove();
     }
   });
 }, true);

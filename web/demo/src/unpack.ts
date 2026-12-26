@@ -7,7 +7,8 @@ export interface Sizes {
 /**
  * Unpacks a gzip file. If the server says that gzip is only its encoding, the browser has
  * unpacked it already. Only the first bytes tell, because Firefox does not do it for every
- * type. `onLoaded` gets how much more of the compressed file has arrived.
+ * type. `onLoaded` gets how much more of the compressed file has arrived. The stream fails at
+ * the end if the file had another size, because then it is not the file that was asked for.
  */
 export async function unpack(
   body: ReadableStream<Uint8Array<ArrayBuffer>>,
@@ -27,7 +28,11 @@ export async function unpack(
     start = longer;
   }
   const isPacked = start[0] === 0x1f && start[1] === 0x8b;
-  const count = ({ length }: Uint8Array) => { onLoaded(isPacked ? length : (length * packed) / whole); };
+  let arrived = 0;
+  const count = ({ length }: Uint8Array) => {
+    arrived += length;
+    onLoaded(isPacked ? length : (length * packed) / whole);
+  };
   const all = new ReadableStream<Uint8Array<ArrayBuffer>>({
     start: (controller) => {
       count(start);
@@ -35,7 +40,9 @@ export async function unpack(
     },
     pull: async (controller) => {
       const { done, value } = await reader.read();
-      if (done) {
+      if (done && arrived !== (isPacked ? packed : whole)) {
+        controller.error(new Error(`A file has ${String(arrived)} bytes in place of ${String(isPacked ? packed : whole)}.`));
+      } else if (done) {
         controller.close();
       } else {
         count(value);
