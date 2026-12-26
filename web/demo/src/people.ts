@@ -5,10 +5,11 @@ import type { Call } from "./example";
 type Request = (method: string, path: string, body?: object) => Promise<{ id: string }>;
 interface Account { email: string; password: string }
 
-const text = `Everybody sees other numbers here. Each salesperson has their own visits, and a policy in the database decides which rows somebody sees. The connection "Visits" tells it who asks.
-See it as ${demoPeople.map(({ name }) => name).join(" or ")}: open your account in the navigation, and choose one of them.`;
+const names = demoPeople.map(({ name }) => `**See as ${name}**`).join(" or ");
+const text = `Everyone who opens this dashboard sees only their own visits: a policy in the database decides it. The connection "Visits" tells the database who asks.
+Click your account, **Visitor**, in the navigation and choose ${names}. On a phone, it is under **More**. Then open **My visits** again.`;
 
-/** Everything of this example, made by the operator. `connection` has the settings of one to the shop. */
+/** Everything of this example, made by the operator. Returns the identifier of the dashboard. `connection` has the settings of one to the shop. */
 export async function addPeople(request: Request, connection: object) {
   for (const { name, email } of demoPeople) {
     await request("POST", "/api/users", { name, email, role: "viewer", password: "nobody signs in with it" });
@@ -26,10 +27,11 @@ export async function addPeople(request: Request, connection: object) {
     visualization: { ...looks, type: "bar", x_column: "country", show_labels: true, series: [{ column: "expected", label: "Expected", color: null }] },
   });
   const card = (question_id: string, x: number, width: number) => ({ kind: "question", question_id, title: "", x, y: 2, width, height: 6 });
-  await request("POST", "/api/dashboards", {
+  const { id } = await request("POST", "/api/dashboards", {
     name: "My visits", description: "Each person sees their own rows", refresh_seconds: null, filters: [],
     cards: [{ kind: "text", title: "", body: text, x: 0, y: 0, width: 12, height: 2 }, card(visits, 0, 7), card(expected, 7, 5)],
   });
+  return id;
 }
 
 /** Somewhat less than a look of the server, which would end in the session of the operator. */

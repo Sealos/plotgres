@@ -9,7 +9,7 @@ export const visitor = { email: "visitor@example.com", password: "also only in t
 
 /* The server checks what is sent, so these types only help to write it. docs/api.md has all of it. */
 interface Visualization {
-  type: "table" | "line" | "area" | "bar" | "pie" | "map" | "cohort" | "funnel" | "gauge" | "boxplot" | "regions";
+  type: "table" | "line" | "area" | "bar" | "pie" | "kpi" | "map" | "cohort" | "funnel" | "gauge" | "boxplot" | "regions";
   x_column: string | null;
   group_column: string | null;
   latitude_column?: string;
@@ -19,6 +19,8 @@ interface Visualization {
   y_max?: number;
   number_suffix?: string;
   number_prefix?: string;
+  compare_column?: string;
+  date_style?: "month";
   goals?: { label: string; value: number }[];
   ranges?: { from: number; label: string; color: "red" | "orange" | "green" }[];
   stacked: boolean;
@@ -43,7 +45,18 @@ const table: Visualization = {
 
 type Place = readonly [x: number, y: number, width: number, height: number];
 interface Parameter { name: string; label: string; type: string; default_value: string | null; required: boolean }
-type Question = { name: string; description?: string; visualization: Visualization; place?: Place; parameters?: readonly Parameter[] } & (
+interface Question {
+  name: string;
+  description?: string;
+  visualization: Visualization;
+  /** Where it is on its tab. Without it, it is on no dashboard. */
+  place?: Place;
+  /** The first one if it is left out. */
+  tab?: string;
+  click?: object;
+  parameters?: readonly Parameter[];
+}
+type Asked = Question & (
   | { sql: string }
   | { definition: object }
 );
@@ -59,40 +72,36 @@ const joinCustomers = {
 } as const;
 const notCancelled = { alias: "orders", column: "status", operator: "not_equals", operands: ["cancelled"] } as const;
 
-const questions: readonly Question[] = [
+const questions: readonly Asked[] = [
   {
-    name: "Revenue per month by category",
-    sql: `SELECT date_trunc('month', ordered_at)::date AS month,
-  sum(quantity * unit_price) FILTER (WHERE category = 'Coffee') AS coffee,
-  sum(quantity * unit_price) FILTER (WHERE category = 'Tea') AS tea,
-  sum(quantity * unit_price) FILTER (WHERE category = 'Accessories') AS accessories
+    name: "Revenue last month",
+    sql: `SELECT round(sum(total) FILTER (WHERE ordered_at >= date_trunc('month', now()) - interval '1 month')) AS revenue,
+  round(sum(total) FILTER (WHERE ordered_at < date_trunc('month', now()) - interval '1 month')) AS "the month before"
 FROM orders
-JOIN order_lines ON order_id = orders.id
-JOIN products ON products.id = product_id
 JOIN customers ON customers.id = customer_id
 WHERE status <> 'cancelled'
-  AND ordered_at >= date_trunc('month', now()) - {{months}} * interval '1 month'
-  AND ({{country}}::text IS NULL OR country = {{country}})
-GROUP BY month
-ORDER BY month`,
-    parameters: [{ name: "months", label: "Months", type: "integer", default_value: "12", required: true }, country],
-    visualization: chart("bar", "month", { coffee: "Coffee", tea: "Tea", accessories: "Accessories" }, { stacked: true }),
-    place: [0, 0, 7, 6],
+  AND ordered_at >= date_trunc('month', now()) - interval '2 months'
+  AND ordered_at < date_trunc('month', now())
+  AND ({{country}}::text IS NULL OR country = {{country}})`,
+    parameters: [country],
+    visualization: { ...chart("kpi", "", { revenue: "Revenue" }), x_column: null, compare_column: "the month before", number_prefix: "€" },
+    place: [8, 0, 4, 3],
   },
   {
-    name: "Orders per day",
-    description: "The last 90 full days, and the average of the 7 days up to each",
-    sql: `SELECT day::date, count(orders.id) AS orders,
-  round(avg(count(orders.id)) OVER (ORDER BY day ROWS 6 PRECEDING), 1) AS average
-FROM generate_series(current_date - interval '90 days', current_date - interval '1 day', interval '1 day') AS day
-LEFT JOIN (orders JOIN customers ON customers.id = customer_id)
-  ON ordered_at >= day AND ordered_at < day + interval '1 day'
-  AND ({{country}}::text IS NULL OR country = {{country}})
-GROUP BY day
-ORDER BY day`,
+    name: "Revenue by month",
+    definition: {
+      source: orders,
+      joins: [joinCustomers],
+      columns: [
+        { alias: "orders", column: "ordered_at", time_bucket: "month", label: "Month" },
+        { alias: "orders", column: "total", aggregate: "sum", label: "Revenue" },
+      ],
+      filters: [notCancelled, ofCountry],
+      sorts: [{ column: 0 }],
+    },
     parameters: [country],
-    visualization: chart("line", "day", { orders: "Orders", average: "Average of 7 days" }),
-    place: [7, 0, 5, 6],
+    visualization: chart("bar", "Month", { Revenue: "" }, { number_prefix: "€" }),
+    place: [0, 3, 7, 5],
   },
   {
     name: "Revenue by country",
@@ -106,130 +115,9 @@ ORDER BY day`,
       filters: [notCancelled],
       sorts: [{ column: 1, descending: true }],
     },
-    visualization: chart("bar", "Country", { Revenue: "" }, { show_labels: true }),
-    place: [0, 6, 5, 5],
-  },
-  {
-    name: "Orders by channel",
-    definition: {
-      source: orders,
-      joins: [joinCustomers],
-      columns: [{ alias: "orders", column: "channel", label: "Channel" }, { aggregate: "count", label: "Orders" }],
-      filters: [ofCountry],
-      sorts: [{ column: 1, descending: true }],
-    },
-    parameters: [country],
-    visualization: chart("pie", "Channel", { Orders: "" }),
-    place: [5, 6, 3, 5],
-  },
-  {
-    name: "New customers per month",
-    definition: {
-      source: { alias: "customers", schema: "public", table: "customers" },
-      columns: [
-        { alias: "customers", column: "joined_at", time_bucket: "month", label: "Month" },
-        { aggregate: "count", label: "Customers" },
-      ],
-      filters: [ofCountry],
-      sorts: [{ column: 0 }],
-    },
-    parameters: [country],
-    visualization: chart("area", "Month", { Customers: "" }),
-    place: [8, 6, 4, 5],
-  },
-  {
-    name: "Customers on a map",
-    description: "The size is their number, the colour the revenue of each",
-    sql: `SELECT places.country, count(DISTINCT customers.id) AS customers,
-  round(sum(total) / count(DISTINCT customers.id), 2) AS "revenue of each", latitude, longitude
-FROM (VALUES ('Germany', 51.1, 10.4), ('France', 46.6, 2.5), ('Italy', 42.8, 12.8), ('Spain', 40.2, -3.6), ('Netherlands', 52.2, 5.5), ('Austria', 47.6, 14.1))
-  AS places (country, latitude, longitude)
-JOIN customers ON customers.country = places.country
-JOIN orders ON customer_id = customers.id AND status <> 'cancelled'
-GROUP BY places.country, latitude, longitude
-ORDER BY customers DESC`,
-    visualization: {
-      ...table, type: "map", latitude_column: "latitude", longitude_column: "longitude", size_column: "customers", group_column: "revenue of each",
-      series: [{ column: "country", label: "Country", color: null }],
-    },
-    place: [0, 17, 12, 7],
-  },
-  {
-    name: "Who orders again",
-    description: "Of the customers with their first order in a month, how many came back later",
-    definition: {
-      source: orders,
-      joins: [joinCustomers],
-      columns: [],
-      filters: [notCancelled, ofCountry],
-      cohort: { who: { alias: "orders", column: "customer_id" }, time: { alias: "orders", column: "ordered_at" }, period: "month", periods: 9 },
-    },
-    parameters: [country],
-    visualization: { ...table, type: "cohort", series: [{ column: "percent", label: "", color: null }] },
-    place: [0, 24, 12, 6],
-  },
-  {
-    name: "How much an order is worth",
-    description: "Half of the orders are in the box of their country",
-    definition: {
-      source: orders,
-      joins: [joinCustomers],
-      columns: [{ alias: "customers", column: "country", label: "Country" }],
-      filters: [notCancelled, ofCountry],
-      box: { alias: "orders", column: "total" },
-    },
-    parameters: [country],
-    visualization: { ...table, type: "boxplot", x_column: "Country", number_prefix: "€" },
-    place: [0, 30, 7, 8],
-  },
-  {
-    name: "Orders that arrived",
-    description: "Of those that are 2 to 6 weeks old",
-    sql: `SELECT round(100.0 * count(*) FILTER (WHERE status IN ('delivered', 'returned')) / nullif(count(*), 0), 1) AS arrived
-FROM orders
-JOIN customers ON customers.id = customer_id
-WHERE ordered_at BETWEEN now() - interval '6 weeks' AND now() - interval '2 weeks'
-  AND ({{country}}::text IS NULL OR country = {{country}})`,
-    parameters: [country],
-    visualization: {
-      ...table, type: "gauge", series: [{ column: "arrived", label: "Arrived", color: null }], y_min: 0, y_max: 100, number_suffix: " %", goals: [{ label: "Goal", value: 95 }],
-      ranges: [{ from: 0, label: "Too few", color: "red" }, { from: 70, label: "Fair", color: "orange" }, { from: 90, label: "Good", color: "green" }],
-    },
-    place: [7, 30, 5, 8],
-  },
-  {
-    name: "What becomes of an order",
-    sql: `SELECT step, orders FROM (
-  SELECT count(*) AS ordered,
-    count(*) FILTER (WHERE status <> 'cancelled') AS kept,
-    count(*) FILTER (WHERE status IN ('shipped', 'delivered', 'returned')) AS sent,
-    count(*) FILTER (WHERE status IN ('delivered', 'returned')) AS arrived,
-    count(*) FILTER (WHERE status = 'delivered') AS happy
-  FROM orders JOIN customers ON customers.id = customer_id
-  WHERE {{country}}::text IS NULL OR country = {{country}}
-) AS counts
-CROSS JOIN LATERAL (VALUES (1, 'Ordered', ordered), (2, 'Not cancelled', kept), (3, 'Sent', sent), (4, 'Arrived', arrived), (5, 'Not sent back', happy))
-  AS steps (place, step, orders)
-ORDER BY place`,
-    parameters: [country],
-    visualization: chart("funnel", "step", { orders: "Orders" }),
-    place: [0, 38, 6, 7],
-  },
-  {
-    name: "Revenue by country, as a map",
-    definition: {
-      source: orders,
-      joins: [joinCustomers],
-      columns: [
-        { alias: "customers", column: "country", label: "Country" },
-        { alias: "orders", column: "total", aggregate: "sum", label: "Revenue" },
-      ],
-      filters: [notCancelled, ofCountry],
-      sorts: [{ column: 1, descending: true }],
-    },
-    parameters: [country],
-    visualization: chart("regions", "Country", { Revenue: "" }, { number_prefix: "€" }),
-    place: [6, 38, 6, 7],
+    visualization: chart("bar", "Country", { Revenue: "" }, { show_labels: true, number_prefix: "€" }),
+    click: { kind: "filter", values: [{ column: "Country", filter: country.name }] },
+    place: [7, 3, 5, 5],
   },
   {
     name: "Best sellers",
@@ -247,7 +135,178 @@ GROUP BY products.id
 ORDER BY sold DESC NULLS LAST`,
     parameters: [country],
     visualization: table,
-    place: [0, 11, 6, 6],
+    place: [0, 8, 7, 6],
+  },
+  {
+    name: "Orders by channel",
+    definition: {
+      source: orders,
+      joins: [joinCustomers],
+      columns: [{ alias: "orders", column: "channel", label: "Channel" }, { aggregate: "count", label: "Orders" }],
+      filters: [ofCountry],
+      sorts: [{ column: 1, descending: true }],
+    },
+    parameters: [country],
+    visualization: chart("pie", "Channel", { Orders: "" }),
+    place: [7, 8, 5, 6],
+  },
+  {
+    name: "Revenue by month and category",
+    definition: {
+      source: { alias: "order_lines", schema: "public", table: "order_lines" },
+      joins: [
+        { type: "inner", left_alias: "order_lines", alias: "orders", schema: "public", table: "orders", left_columns: ["order_id"], right_columns: ["id"] },
+        { type: "inner", left_alias: "order_lines", alias: "products", schema: "public", table: "products", left_columns: ["product_id"], right_columns: ["id"] },
+        joinCustomers,
+      ],
+      formulas: [{
+        name: "revenue",
+        operands: [{ alias: "order_lines", column: "quantity" }, { operator: "times", alias: "order_lines", column: "unit_price" }],
+      }],
+      columns: [
+        { alias: "orders", column: "ordered_at", time_bucket: "month", label: "Month" },
+        { alias: "products", column: "category", label: "Category" },
+        { formula: "revenue", aggregate: "sum", label: "Revenue" },
+      ],
+      filters: [notCancelled, ofCountry],
+      sorts: [{ column: 0 }, { column: 1 }],
+    },
+    parameters: [country],
+    visualization: chart("bar", "Month", { Revenue: "" }, { group_column: "Category", stacked: true, number_prefix: "€" }),
+    tab: "Sales",
+    place: [0, 0, 7, 6],
+  },
+  {
+    name: "Orders per day",
+    description: "The last 90 full days, and the average of the 7 days up to each",
+    sql: `SELECT day::date, count(orders.id) AS orders,
+  round(avg(count(orders.id)) OVER (ORDER BY day ROWS 6 PRECEDING), 1) AS average
+FROM generate_series(current_date - interval '90 days', current_date - interval '1 day', interval '1 day') AS day
+LEFT JOIN (orders JOIN customers ON customers.id = customer_id)
+  ON ordered_at >= day AND ordered_at < day + interval '1 day'
+  AND ({{country}}::text IS NULL OR country = {{country}})
+GROUP BY day
+ORDER BY day`,
+    parameters: [country],
+    visualization: chart("line", "day", { orders: "Orders", average: "Average of 7 days" }),
+    tab: "Sales",
+    place: [7, 0, 5, 6],
+  },
+  {
+    name: "Order value by country",
+    description: "Each box holds the middle half of the orders",
+    definition: {
+      source: orders,
+      joins: [joinCustomers],
+      columns: [{ alias: "customers", column: "country", label: "Country" }],
+      filters: [notCancelled, ofCountry],
+      box: { alias: "orders", column: "total" },
+    },
+    parameters: [country],
+    visualization: { ...table, type: "boxplot", x_column: "Country", number_prefix: "€" },
+    tab: "Sales",
+    place: [0, 6, 6, 7],
+  },
+  {
+    name: "Revenue by country on a map",
+    definition: {
+      source: orders,
+      joins: [joinCustomers],
+      columns: [
+        { alias: "customers", column: "country", label: "Country" },
+        { alias: "orders", column: "total", aggregate: "sum", label: "Revenue" },
+      ],
+      filters: [notCancelled, ofCountry],
+      sorts: [{ column: 1, descending: true }],
+    },
+    parameters: [country],
+    visualization: chart("regions", "Country", { Revenue: "" }, { number_prefix: "€" }),
+    tab: "Sales",
+    place: [6, 6, 6, 7],
+  },
+  {
+    name: "New customers per month",
+    definition: {
+      source: { alias: "customers", schema: "public", table: "customers" },
+      columns: [
+        { alias: "customers", column: "joined_at", time_bucket: "month", label: "Month" },
+        { aggregate: "count", label: "Customers" },
+      ],
+      filters: [ofCountry],
+      sorts: [{ column: 0 }],
+    },
+    parameters: [country],
+    visualization: chart("area", "Month", { Customers: "" }),
+    tab: "Customers",
+    place: [0, 0, 5, 7],
+  },
+  {
+    name: "Customers on a map",
+    description: "Size: number of customers. Colour: revenue per customer",
+    sql: `SELECT places.country, count(DISTINCT customers.id) AS customers,
+  round(sum(total) / count(DISTINCT customers.id), 2) AS "revenue per customer", latitude, longitude
+FROM (VALUES ('Germany', 51.1, 10.4), ('France', 46.6, 2.5), ('Italy', 42.8, 12.8), ('Spain', 40.2, -3.6), ('Netherlands', 52.2, 5.5), ('Austria', 47.6, 14.1))
+  AS places (country, latitude, longitude)
+JOIN customers ON customers.country = places.country
+JOIN orders ON customer_id = customers.id AND status <> 'cancelled'
+GROUP BY places.country, latitude, longitude
+ORDER BY customers DESC`,
+    visualization: {
+      ...table, type: "map", latitude_column: "latitude", longitude_column: "longitude", size_column: "customers", group_column: "revenue per customer",
+      series: [{ column: "country", label: "Country", color: null }],
+    },
+    tab: "Customers",
+    place: [5, 0, 7, 7],
+  },
+  {
+    name: "Repeat customers",
+    description: "By the month of their first order, how many ordered again in each later month",
+    definition: {
+      source: orders,
+      joins: [joinCustomers],
+      columns: [],
+      filters: [notCancelled, ofCountry],
+      cohort: { who: { alias: "orders", column: "customer_id" }, time: { alias: "orders", column: "ordered_at" }, period: "month", periods: 9 },
+    },
+    parameters: [country],
+    visualization: { ...table, type: "cohort", series: [{ column: "percent", label: "", color: null }] },
+    tab: "Customers",
+    place: [0, 7, 12, 6],
+  },
+  {
+    name: "Order funnel",
+    sql: `SELECT step, orders FROM (
+  SELECT count(*) AS ordered,
+    count(*) FILTER (WHERE status <> 'cancelled') AS kept,
+    count(*) FILTER (WHERE status IN ('shipped', 'delivered', 'returned')) AS sent,
+    count(*) FILTER (WHERE status IN ('delivered', 'returned')) AS arrived,
+    count(*) FILTER (WHERE status = 'delivered') AS not_returned
+  FROM orders JOIN customers ON customers.id = customer_id
+  WHERE {{country}}::text IS NULL OR country = {{country}}
+) AS counts
+CROSS JOIN LATERAL (VALUES (1, 'Ordered', ordered), (2, 'Not cancelled', kept), (3, 'Sent', sent), (4, 'Arrived', arrived), (5, 'Not returned', not_returned))
+  AS steps (place, step, orders)
+ORDER BY place`,
+    parameters: [country],
+    visualization: chart("funnel", "step", { orders: "Orders" }),
+    tab: "Delivery",
+    place: [0, 0, 7, 7],
+  },
+  {
+    name: "Delivery rate",
+    description: "Of the orders from 2 to 6 weeks ago",
+    sql: `SELECT round(100.0 * count(*) FILTER (WHERE status IN ('delivered', 'returned')) / nullif(count(*), 0), 1) AS arrived
+FROM orders
+JOIN customers ON customers.id = customer_id
+WHERE ordered_at BETWEEN now() - interval '6 weeks' AND now() - interval '2 weeks'
+  AND ({{country}}::text IS NULL OR country = {{country}})`,
+    parameters: [country],
+    visualization: {
+      ...table, type: "gauge", series: [{ column: "arrived", label: "Arrived", color: null }], y_min: 0, y_max: 100, number_suffix: " %", goals: [{ label: "Goal", value: 95 }],
+      ranges: [{ from: 0, label: "Too few", color: "red" }, { from: 70, label: "Fair", color: "orange" }, { from: 90, label: "Good", color: "green" }],
+    },
+    tab: "Delivery",
+    place: [7, 0, 5, 7],
   },
   {
     name: "Orders to send",
@@ -268,11 +327,12 @@ ORDER BY sold DESC NULLS LAST`,
     },
     parameters: [country],
     visualization: table,
-    place: [6, 11, 6, 6],
+    tab: "Delivery",
+    place: [0, 7, 12, 6],
   },
   {
     name: "Orders of a customer",
-    description: "Not on the dashboard, because it needs a name",
+    description: "Not on a dashboard, because it needs a name",
     sql: `SELECT customers.name, country, ordered_at, channel, status, total
 FROM orders
 JOIN customers ON customers.id = customer_id
@@ -288,7 +348,7 @@ const tickets = { alias: "tickets", schema: "support", table: "tickets" };
 const customersOfTickets = { ...joinCustomers, left_alias: "tickets" };
 
 /** Each joins support.tickets, which is in the other database, with tables of the shop. */
-const combinedQuestions: readonly Question[] = [
+const combinedQuestions: readonly Asked[] = [
   {
     name: "Tickets by country and topic",
     description: "Tickets from Support, with the countries of the customers from Shop",
@@ -305,11 +365,11 @@ const combinedQuestions: readonly Question[] = [
     },
     parameters: [country],
     visualization: chart("bar", "Country", { Tickets: "" }, { group_column: "Topic", stacked: true }),
-    place: [0, 0, 7, 6],
+    place: [0, 2, 7, 6],
   },
   {
-    name: "Tickets about damage by product",
-    description: "Tickets from Support, with the products of their orders from Shop. An order can have several",
+    name: "Damage tickets by product",
+    description: "Tickets from Support, with the products of their orders from Shop. One order can have several products",
     definition: {
       source: tickets,
       joins: [
@@ -329,11 +389,11 @@ const combinedQuestions: readonly Question[] = [
     },
     parameters: [country],
     visualization: chart("bar", "Product", { Tickets: "" }, { show_labels: true }),
-    place: [7, 0, 5, 6],
+    place: [7, 2, 5, 6],
   },
   {
-    name: "Orders again after a rating",
-    description: "After how many of 100 tickets the customer ordered in the next 90 days, by the rating of the answer",
+    name: "Repeat orders by support rating",
+    description: "Of 100 closed tickets, after how many the customer ordered again within 90 days",
     sql: `SELECT rating, count(*) AS tickets,
   round(100 * avg(CASE WHEN EXISTS (
     SELECT FROM orders
@@ -349,11 +409,11 @@ GROUP BY rating
 ORDER BY rating`,
     parameters: [country],
     visualization: chart("bar", "rating", { ordered_again: "Ordered again, of 100" }, { show_labels: true }),
-    place: [0, 6, 5, 6],
+    place: [0, 8, 5, 6],
   },
   {
     name: "Late and damaged per 100 orders",
-    description: "Tickets from Support, about the orders of each month from Shop. For the latest orders, more can come",
+    description: "Tickets from Support, about the orders of each month from Shop. The latest months can still get more",
     sql: `SELECT date_trunc('month', ordered_at)::date AS month,
   round(100.0 * count(*) FILTER (WHERE topic = 'Late delivery') / count(DISTINCT orders.id), 1) AS late,
   round(100.0 * count(*) FILTER (WHERE topic = 'Damaged') / count(DISTINCT orders.id), 1) AS damaged
@@ -366,38 +426,56 @@ WHERE orders.status <> 'cancelled'
 GROUP BY month
 ORDER BY month`,
     parameters: [country],
-    visualization: chart("line", "month", { late: "Late", damaged: "Damaged" }),
-    place: [5, 6, 7, 6],
+    visualization: chart("line", "month", { late: "Late", damaged: "Damaged" }, { date_style: "month" }),
+    place: [5, 8, 7, 6],
   },
 ];
 
 /** The folder that everybody sees. It is there from the beginning. */
 const teamFolder = "00000000-0000-4000-8000-000000000001";
 
-/** What happened to the invented shop, this many days ago. The charts over time show it. */
+/** What happened to the sample shop, this many days ago. The charts over time show it. */
 const events = [
   { daysAgo: 47, name: "New packaging", description: "Fewer broken teapots, we hope" },
   { daysAgo: 130, name: "Opened the phone app to everyone", description: "" },
 ];
 
-interface Dashboard { name: string; description: string; text: string; textHeight: number; questions: readonly Question[] }
+/** The dashboards that a text can lead to, by their identifiers. */
+interface Others { visits: string; combined: string }
+interface Text { body: (others: Others) => string; tab?: string; place: Place }
+interface Dashboard { name: string; description: string; tabs?: readonly string[]; texts: readonly Text[]; questions: readonly Asked[] }
 
-const combinedName = "Shop and support";
+/** What the first dashboard is about. Each step works with a mouse, a finger and the keyboard, and e2e/demo follows them. */
+const walkthrough = ({ visits }: Others) => `### Why did revenue change, and where?
+1. In **Revenue by month**, click last month, then **What changed?** Italy grew the most.
+2. In **Revenue by country**, click Italy. The other cards follow.
+3. Open [My visits](/dashboards/${visits}) and see it as another person.
+
+Then [install Plotgres for your own database](https://sealos.github.io/plotgres/#install)`;
 
 const home: Dashboard = {
   name: "Coffee and tea",
-  description: "How the shop is doing",
-  text: `An invented shop, with orders until today. Try Italy as the country, press a part of “Revenue by country”, or edit this dashboard. The dashboard "${combinedName}" joins two databases.`,
-  textHeight: 1,
+  description: "A sample shop, with orders up to today",
+  tabs: ["Overview", "Sales", "Customers", "Delivery"],
+  texts: [
+    { body: walkthrough, place: [0, 0, 8, 3] },
+    {
+      tab: "Delivery",
+      body: ({ combined }) => `Tickets about late and damaged parcels are in another database. The dashboard [Shop and support](/dashboards/${combined}) joins the two.`,
+      place: [0, 13, 12, 2],
+    },
+  ],
   questions,
 };
 
 const combined: Dashboard = {
-  name: combinedName,
+  name: "Shop and support",
   description: "Questions that join two databases",
-  text: `Two databases in each question: support.tickets is in the database Support, and customers, orders and products are in the database Shop. Try Spain as the country.
-This demo reads the other database with file_fdw. An installation uses postgres_fdw: see sealos.github.io/plotgres/combine-databases`,
-  textHeight: 2,
+  texts: [{
+    body: () => `Each question uses two databases: support.tickets is in the database Support, and customers, orders and products are in the database Shop. Try Spain as the country.
+This demo reads the other database with file_fdw. An installation uses postgres_fdw: see [Combine databases](https://sealos.github.io/plotgres/combine-databases/).`,
+    place: [0, 0, 12, 2],
+  }],
   questions: combinedQuestions,
 };
 
@@ -425,34 +503,37 @@ async function fill(call: Call, timeZone: string) {
   const { id: connectionId } = await request("POST", "/api/connections", connection(shop, zone));
   await request("POST", "/api/connections", connection(support, zone));
   await request("POST", "/api/users", { ...visitor, name: "Visitor", role: "editor" });
-  await addPeople(request, connection(shop, zone));
+  const visits = await addPeople(request, connection(shop, zone));
 
   await request("POST", "/api/session", visitor);
   for (const { daysAgo, ...event } of events) {
     const day = new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10);
     await request("POST", "/api/events", { ...event, day, folder_id: teamFolder });
   }
-  for (const { name, description, text, textHeight, questions } of [home, combined]) {
-    const cards: object[] = [{ kind: "text", title: "", body: text, x: 0, y: 0, width: 12, height: textHeight }];
-    for (const { place, ...question } of questions) {
+  const add = async ({ name, description, tabs = [], texts, questions }: Dashboard, others: Others) => {
+    const cards: object[] = texts.map(({ body, tab, place: [x, y, width, height] }) => ({ kind: "text", title: "", body: body(others), tab: tab ?? tabs[0], x, y, width, height }));
+    for (const { place, tab, click, ...question } of questions) {
       const { id } = await request("POST", "/api/questions", {
         connection_id: connectionId, description: "", parameters: [], kind: "sql" in question ? "sql" : "builder", ...question,
       });
       if (place !== undefined) {
         const [x, y, width, height] = place;
-        cards.push({ kind: "question", question_id: id, title: "", x, y: y + textHeight, width, height,
+        cards.push({
+          kind: "question", question_id: id, title: "", tab: tab ?? tabs[0], click, x, y, width, height,
           mappings: question.parameters?.includes(country) === true ? [{ parameter: country.name, filter: country.name }] : [],
         });
       }
     }
-    await request("POST", "/api/dashboards", {
-      name, description, refresh_seconds: null, cards,
+    const { id } = await request("POST", "/api/dashboards", {
+      name, description, refresh_seconds: null, tabs: tabs.map((tab) => ({ name: tab })), cards,
       filters: [{
         name: country.name, label: country.label, type: country.type, default_value: null,
         choices: { from: "column", connection_id: connectionId, schema: "public", table: "customers", value_column: "country", only: true },
       }],
     });
-  }
+    return id;
+  };
+  await add(home, { visits, combined: await add(combined, { visits, combined: "" }) });
 }
 
 /** Signs the visitor in. With a token for the setup, everything is new and has to be made first. */

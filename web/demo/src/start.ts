@@ -50,7 +50,7 @@ async function doesNotWork(reason: string) {
   leaves = true;
   if (await window.renewDemo?.() !== true) {
     leaves = false;
-    giveUpWith("The demo does not work here", `It needs a current Chrome, Firefox or Safari, and about 1.1 GB of free memory. (${reason})`,
+    giveUpWith("The demo does not work here", `Check your connection and try again. The demo needs a current Chrome, Firefox or Safari, and about 1.1 GB of free memory. (${reason})`,
       { label: "Try again", run: reload }, true);
   }
 }
@@ -159,7 +159,7 @@ async function run() {
       showLoading(data);
     } else if (data.type === "starting") {
       progress.removeAttribute("value");
-      text.textContent = "Starting PostgreSQL and Plotgres";
+      text.textContent = "Starting PostgreSQL and Plotgres. This can take a few seconds";
     } else if (data.type === "notStored") {
       persistent = false;
       showKept();
