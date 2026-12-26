@@ -16,7 +16,7 @@ import { findParameters } from "../sql/parameters";
 import type { LoadValues, SqlProblem } from "./SqlEditor";
 
 const parameterMark = Decoration.mark({ class: "cm-parameter" });
-const listMark = Decoration.mark({ class: "cm-parameter cm-list", attributes: { title: "A pasted list, which is read like a table" } });
+const listMark = Decoration.mark({ class: "cm-parameter cm-list", attributes: { title: "A lookup table, which is read like a table of the database" } });
 const optionalMark = Decoration.mark({ class: "cm-optional", attributes: { title: "Left out while a parameter in it has no value" } });
 
 function markParameters(state: EditorState): DecorationSet {

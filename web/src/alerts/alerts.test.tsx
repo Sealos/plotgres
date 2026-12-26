@@ -482,7 +482,7 @@ describe("the list of alerts", () => {
     const checks = await screen.findByRole("table", { name: "Checks" });
     expect(checks.textContent).toContain("bo@example.com: not sent. No such mailbox.");
     expect(checks.textContent).toContain("Check failed");
-    expect(checks.textContent).toContain("Nobody was told2 messages were not sent, because all alerts of a person together send at most 200 a day");
+    expect(checks.textContent).toContain("No notifications sent2 messages were not sent, because all alerts of a person together send at most 200 a day");
     expect(within(checks).getByText("Cancelled")).toBeDefined();
   });
 
@@ -538,7 +538,7 @@ describe("the words of alerts", () => {
 
   it("describe messages, pauses and addresses", () => {
     const check: CheckWithMessages = { id: "k", checked_at: "", state: "normal", value: null, problem: null, notified: true, dropped: 0, messages: [] };
-    expect(describeMessages(check)).toEqual(["Messages were made"]);
+    expect(describeMessages(check)).toEqual(["Notifications sent"]);
     expect(pauseOptions(90).map(({ label }) => label)).toEqual(["1 hour", "90 minutes", "4 hours", "1 day", "7 days"]);
     expect(addressesIn(" a@b.c;\n d@e.f, a@b.c ")).toEqual(["a@b.c", "d@e.f"]);
   });

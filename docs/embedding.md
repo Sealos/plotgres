@@ -1,6 +1,6 @@
-# Show each customer their own data in your site
+# Signed embedding
 
-Your customers sign in at your site, and you want to show each of them a dashboard with only their own rows. They need no account in Plotgres.
+*Show each customer their own data in your site.* Your customers sign in at your site, and you want to show each of them a dashboard with only their own rows. They need no account in Plotgres.
 
 1. Your server knows who is signed in. It signs a token that says: this dashboard, for customer 42, for the next 5 minutes.
 2. Your page shows Plotgres in a frame, with this token.
@@ -8,7 +8,7 @@ Your customers sign in at your site, and you want to show each of them a dashboa
 
 This is not a [public link](sharing.md). Everybody who has a public link can enter any value into a filter. Here, nobody sees anything without a token, and the token decides whose rows they see.
 
-[Read what to look out for](#what-to-look-out-for) before you show it to customers.
+[Read what to look out for](#what-to-look-out-for) before you show it to customers. If your database uses row-level security for your own people, embed from a [second connection](security.md#two-connections-for-row-level-security-and-automation).
 
 ## Prepare the dashboard
 
@@ -32,7 +32,7 @@ An administrator does this once, under **Settings**:
 
 1. Under **Public links**, add your site to **Sites that may show dashboards in a frame**, for example `https://portal.example.com`. The list is for both. Public links themselves can stay off. All other pages of Plotgres still refuse to be shown in a frame.
 2. Under **Embedded dashboards**, turn on **Allow other sites to show dashboards with signed tokens**. [`PLOTGRES_SIGNED_EMBEDDING`](configuration.md#all-settings) does the same outside of the app.
-3. Press **New key**, and enter your password, and a code if you have a [second factor](security.md#a-second-factor). You get a secret and an identifier. **The secret is shown only once.** Give both to the server of your site, for example as environment variables. Never put the secret into a page or an app: whoever has it can see the data of all customers.
+3. Press **New key**, and enter your password, and a code if you have a [second factor](security.md#two-factor-authentication-2fa). You get a secret and an identifier. **The secret is shown only once.** Give both to the server of your site, for example as environment variables. Never put the secret into a page or an app: whoever has it can see the data of all customers.
 
 ## Choose what is signed
 
@@ -48,7 +48,7 @@ A [click on a card](daily-use.md#choose-what-a-click-does) can change only the f
 
 Then copy the **Identifier for the token**.
 
-Visitors see no [events](daily-use.md#events) on the charts, unless you turn on **Visitors may see events**. The dialog lists those that they will see. All customers see the same ones, so read whether a name says something about one of them. What somebody writes later is not added, also if you save the embed for another reason: press **Change**, read the new events, which are listed apart, and turn on **Show … more**. Events that visitors see already stay.
+Visitors see no [events](daily-use.md#event-markers) on the charts, unless you turn on **Visitors may see events**. The dialog lists those that they will see. All customers see the same ones, so read whether a name says something about one of them. What someone writes later is not added, even if you save the embed for another reason: press **Change**, read the new events, which are listed apart, and turn on **Show … more**. Events that visitors see already stay.
 
 The embed runs with your access from now on, and stops when you lose it. If you leave the company, somebody else has to save it again. It goes on with their access then, and your site has to change nothing.
 
@@ -179,7 +179,7 @@ The page in the frame never says why, because a customer reads it. **The log of 
 
 | You see | Reason |
 |---|---|
-| Nothing, and the console of the browser names `frame-ancestors` | Your site is not in the list, or embedding is off. With several frames inside of each other, all of the sites have to be in the list |
+| Nothing, and the console of the browser names `frame-ancestors` | Your site is not in the list, or embedding is off. With several frames inside each other, all of the sites have to be in the list |
 | **This dashboard is not available** | Something is wrong with the token, the key or the embed. The log has the reason |
 | **This dashboard is not available**, but only for customers with many values | The token has more than 8,192 characters. The log says how many |
 | **This has been open for too long** | The token ended and your page sent no other. Or the clock of your server is wrong |

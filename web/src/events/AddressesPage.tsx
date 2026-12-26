@@ -54,7 +54,7 @@ export function AddressesPage() {
   const list = useResource<{ addresses: readonly EventAddress[] }>(addressesPath);
   const [adding, setAdding] = useState(false);
   const [made, setMade] = useState<MadeAddress>();
-  const [asked, setAsked] = useState<{ what: "replace" | "withdraw"; address: EventAddress }>();
+  const [asked, setAsked] = useState<{ what: "replace" | "revoke"; address: EventAddress }>();
   const create = <Button variant="primary" icon="plus" onClick={() => { setAdding(true); }}>New address</Button>;
   const close = () => { setAsked(undefined); };
   const show = (next: MadeAddress) => {
@@ -96,7 +96,7 @@ export function AddressesPage() {
                 cell: (address) => (
                   <Menu label={address.name} trigger={(props) => <IconButton {...props} icon="more" label={`More for ${address.name}`} />}>
                     {address.may_replace && <MenuItem onSelect={() => { setAsked({ what: "replace", address }); }}>New secret</MenuItem>}
-                    <MenuItem danger onSelect={() => { setAsked({ what: "withdraw", address }); }}>Withdraw</MenuItem>
+                    <MenuItem danger onSelect={() => { setAsked({ what: "revoke", address }); }}>Revoke</MenuItem>
                   </Menu>
                 ),
               },
@@ -111,7 +111,7 @@ export function AddressesPage() {
         {made !== undefined && <NewestSecret made={made} onDone={() => { setMade(undefined); }} />}
       </Dialog>
       <ReplaceDialog address={asked?.what === "replace" ? asked.address : undefined} onClose={close} onMade={show} />
-      <WithdrawDialog address={asked?.what === "withdraw" ? asked.address : undefined} onClose={close} onDone={() => { close(); list.reload(); }} />
+      <RevokeDialog address={asked?.what === "revoke" ? asked.address : undefined} onClose={close} onDone={() => { close(); list.reload(); }} />
     </>
   );
 }
@@ -211,7 +211,7 @@ function ReplaceDialog({ address, onClose, onMade }: AskProps & { onMade: (made:
   );
 }
 
-function WithdrawDialog({ address, onClose, onDone }: AskProps & { onDone: () => void }) {
+function RevokeDialog({ address, onClose, onDone }: AskProps & { onDone: () => void }) {
   const { api } = useSession();
   const toast = useToast();
   const [deletes, setDeletes] = useState(false);
@@ -221,8 +221,8 @@ function WithdrawDialog({ address, onClose, onDone }: AskProps & { onDone: () =>
     <ConfirmDialog
       open={address !== undefined}
       danger
-      title={`Withdraw the address ${address?.name ?? ""}?`}
-      confirmLabel="Withdraw"
+      title={`Revoke the address ${address?.name ?? ""}?`}
+      confirmLabel="Revoke"
       pending={pending}
       error={error}
       onCancel={() => { reset(); close(); }}

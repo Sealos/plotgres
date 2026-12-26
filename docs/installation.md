@@ -2,7 +2,7 @@
 
 Plotgres is one container, or [one program without Docker](#without-docker). It needs one PostgreSQL database, version 14 or later, where it keeps its own data: users, connections, questions, dashboards and the results of scheduled questions. Nothing else has to be installed.
 
-> **Plotgres is young.** [Make backups](#back-up). [Is it for you?](who-it-is-for.md) says for whom it is, and what is missing.
+[Is it for you?](who-it-is-for.md) says who it's for and what is missing. Once it runs, [set up backups](#back-up).
 
 The image `latest` is the newest [release](https://github.com/Sealos/plotgres/releases). It does not change on your machine until you [update](#update). To stay on one version, write its number instead, for example `0.6.1`. <!-- x-release-please-version -->
 

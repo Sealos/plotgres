@@ -45,7 +45,7 @@ export function ItemDialogs({ action, items, open, onChanged, onClose }: ItemDia
         item={open && action === "delete-for-good" ? { path: "/api/library/delete", name: nameOf(items) } : undefined}
         body={{ items: items.map(referTo) }}
         onClose={onClose}
-        done={items.length === 1 ? "was deleted for good." : "were deleted for good."}
+        done={items.length === 1 ? "was deleted permanently." : "were deleted permanently."}
         onDeleted={() => {
           for (const { kind, id } of items) {
             writeDraft(user.id, kind === "question" ? id : dashboardDraftName(id), undefined);
@@ -59,7 +59,7 @@ export function ItemDialogs({ action, items, open, onChanged, onClose }: ItemDia
   );
 }
 
-/** What goes with the items when they are deleted for good. */
+/** What goes with the items when they are deleted permanently. */
 function describeLoss(items: readonly Chosen[]): string {
   const questions = items.filter(({ kind }) => kind === "question").length;
   return [

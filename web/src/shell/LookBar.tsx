@@ -24,7 +24,7 @@ export function LookBar({ look }: { look: Look }) {
   const end = () => {
     setPending(true);
     endLook().catch((error: unknown) => {
-      setFailed(`It goes on. ${describeError(error)}`);
+      setFailed(`Could not exit preview. ${describeError(error)}`);
       setPending(false);
     });
   };
@@ -37,7 +37,7 @@ export function LookBar({ look }: { look: Look }) {
       ) : (
         <p>As <strong>{user.name}</strong>, {role}</p>
       )}
-      <Button pending={pending} onClick={end}>Stop looking</Button>
+      <Button pending={pending} onClick={end}>Exit preview</Button>
     </section>
   );
 }

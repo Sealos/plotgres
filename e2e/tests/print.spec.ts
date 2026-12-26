@@ -43,7 +43,7 @@ const kinds = {
 } as const;
 
 type Kind = keyof typeof kinds;
-const names: Record<Kind, string> = { kpi: "Revenue so far", figures: "Parcels", line: "Orders by month", bar: "Products", columns: "Depots", area: "Orders and returns", pie: "Countries", scatter: "Size and price", map: "Shops", pivot: "Amounts", cohort: "Who comes back", funnel: "Steps to buy", gauge: "How we do", boxplot: "Spread of totals", regions: "Where parcels go", table: "Customers" };
+const names: Record<Kind, string> = { kpi: "Revenue so far", figures: "Parcels", line: "Orders by month", bar: "Products", columns: "Depots", area: "Orders and returns", pie: "Countries", scatter: "Size and price", map: "Shops", pivot: "Amounts", cohort: "Retention (cohorts)", funnel: "Steps to buy", gauge: "How we do", boxplot: "Spread of totals", regions: "Where parcels go", table: "Customers" };
 
 /** A dashboard with a card of every kind, in the places that people give them. */
 async function everyKind(library: Library, changes: object = {}) {
@@ -461,7 +461,7 @@ test.describe("as an editor", () => {
     await expect(heading).toHaveAttribute("aria-sort", "descending");
     const statuses = [await first.innerText(), await table.getByRole("row").nth(2).getByRole("gridcell").first().innerText()];
     await first.click();
-    await table.getByRole("button", { name: "Go deeper" }).click();
+    await table.getByRole("button", { name: "Drill down" }).click();
     await expect(page.getByRole("menuitem").first()).toBeFocused();
     await page.getByRole("menuitem", { name: "Show the rows behind it" }).click();
     const rows = page.getByRole("dialog", { name: /^The rows behind / });

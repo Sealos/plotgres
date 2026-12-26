@@ -99,7 +99,7 @@ export function describeState({ condition, titles, state_since: since, last_chec
 /** What became of the messages about a check, one text for each. */
 export function describeMessages({ notified, dropped, messages }: CheckWithMessages): readonly string[] {
   const made = messages.length === 0
-    ? [notified ? "Messages were made" : "Nobody was told"]
+    ? [notified ? "Notifications sent" : "No notifications sent"]
     : messages.map(describeMessage);
   return dropped === 0 ? made : [...made, describeDropped(dropped)];
 }

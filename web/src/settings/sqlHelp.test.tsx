@@ -21,7 +21,7 @@ async function open(answer: SqlHelpAnswer) {
     "GET /api/deliveries": () => Response.json({ deliveries: [], next_before: null }),
   });
   render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: ["/settings"] })} />);
-  return { server, section: within(await screen.findByRole("region", { name: "Help with SQL" })) };
+  return { server, section: within(await screen.findByRole("region", { name: "AI SQL assistant" })) };
 }
 
 it("is off until an administrator sets up a model", async () => {
@@ -62,8 +62,8 @@ it("is off until an administrator sets up a model", async () => {
 it("does not offer to change what the server sets", async () => {
   const { section } = await open({ ...on, settings: on.settings && { ...on.settings, source: "environment" } });
   expect(section.getByText("PLOTGRES_SQL_HELP_URL")).toBeDefined();
-  expect(section.getByRole("button", { name: "Ask the model for one word" })).toBeDefined();
+  expect(section.getByRole("button", { name: "Test connection" })).toBeDefined();
   expect(section.queryByLabelText("Model")).toBeNull();
   expect(describeChange({ field: "sql_help_address", old: null, new: "https://models.example.com" })).toBe("Address: https://models.example.com");
-  expect(describeChange({ field: "allow_sql_help", old: "false", new: "true" })).toBe("Help with SQL may send its schema: from no to yes");
+  expect(describeChange({ field: "allow_sql_help", old: "false", new: "true" })).toBe("AI SQL assistant may send its schema: from no to yes");
 });

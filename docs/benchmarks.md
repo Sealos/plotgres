@@ -40,7 +40,7 @@ The same run measured Plotgres 0.6.1, Metabase 0.66.3 and Redash 26.9.0. These a
 - **Under load, Plotgres used more memory in its own database** than the others did. Idle, it used less than Metabase and more than Redash.
 - [Redash is not measured in quite the same way](#what-is-not-the-same). Nearly every card there takes a second or more, however quick the server is.
 
-On the small server, Plotgres completed all rounds. Metabase ran out of memory while it was set up. Redash completed the work with failures: 23 requests failed, processes were ended for want of memory in every round, and the large result never arrived. Both ask for more memory than this server has.
+On the small server, Plotgres completed all rounds. Metabase ran out of memory while it was set up. Redash completed the work with failures: 23 requests failed, processes were ended for lack of memory in every round, and the large result never arrived. Both ask for more memory than this server has.
 
 ### Plotgres becomes heavier
 

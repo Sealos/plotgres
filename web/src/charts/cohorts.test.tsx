@@ -26,7 +26,7 @@ function result(truncated = false, all = rows): ResultSet {
 
 const show = (column: "percent" | "people", of = result()) => {
   render(
-    <PartContext value={{ choose: () => { throw new Error("A cell does nothing"); }, action: "Go deeper", isChosen: false }}>
+    <PartContext value={{ choose: () => { throw new Error("A cell does nothing"); }, action: "Drill down", isChosen: false }}>
       <Chart result={of} spec={{ type: "cohort", x: "", series: [{ column }] }} label="Customers" />
     </PartContext>,
   );
@@ -43,7 +43,7 @@ it("shows percent beside the size of each cohort, with empty cells for what nobo
   expect(screen.getAllByRole("columnheader").map(({ textContent }) => textContent)).toEqual(["First monthPercent by months later", "People", "0", "1", "2"]);
   expect(screen.getByRole("rowheader", { name: "Average" })).toBeTruthy();
   expect(screen.getByText("Pale numbers are of a month that is not over yet. The averages leave them out.")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: /Go deeper/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Drill down/ })).toBeNull();
 });
 
 it("shows numbers, with shades that still follow the percent", () => {

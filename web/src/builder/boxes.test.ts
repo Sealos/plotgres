@@ -40,7 +40,7 @@ it("has the columns of its group and of the box, and the rows come back after it
   expect(fromSent(JSON.parse(JSON.stringify(asked)) as Definition)).toEqual(asked);
   expect(isSummarized(asked)).toBe(true);
   expect(stopBox(asked, tables(asked))).toEqual(list);
-  expect(stepsOf(asked)).toEqual([{ step: "Table", does: "orders" }, { step: "How values spread", does: "total" }, { step: "For each", does: "country" }]);
+  expect(stepsOf(asked)).toEqual([{ step: "Table", does: "orders" }, { step: "Distribution (box plot)", does: "total" }, { step: "For each", does: "country" }]);
 });
 
 it("gives a column that is called as one of a box another name, in the chart too", () => {

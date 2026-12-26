@@ -69,7 +69,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/email` | Sends messages with SMTP, shows its settings and tests them |
 | `internal/slack` | Sends messages to channels of Slack, and stores, shows and tests its settings |
 | `internal/webhooks` | Sends messages to Microsoft Teams and to webhooks, and stores, shows and tests their addresses |
-| `internal/sqlhelp`, `web/src/sqlhelp` | Help with SQL from a language model: the settings, what is sent, the limits, and the dialog |
+| `internal/sqlhelp`, `web/src/sqlhelp` | The AI SQL assistant: the settings, what is sent, the limits, and the dialog |
 | `internal/outbound` | The HTTP client of every channel, with the policy for addresses, and errors without addresses |
 | `internal/config` | Environment variables and their validation |
 | `internal/access` | The access level of a user on a connection. Every handler that touches one asks it |
@@ -99,7 +99,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/tokens` | Access tokens: who makes them, the settings, the limits, and whose request it is |
 | `internal/publicapi` | The versioned API for programs, and its OpenAPI description |
 | `internal/mcp` | The MCP server, and its tools |
-| `internal/sharing` | Public links, and dashboards inside of other sites: the settings, links, keys and embeds, and what visitors can ask for |
+| `internal/sharing` | Public links, and dashboards in other sites: the settings, links, keys and embeds, and what visitors can ask for |
 | `internal/store` | Metadata database: connection pool and migrations |
 | `internal/catalog` | What a connection's role can read: tables, columns, types, keys, the cache of it and its routes |
 | `internal/files` | [Files](files.md) with questions, dashboards, connections and more: how they are written and read, the export, and what applying them does |
@@ -289,7 +289,7 @@ The kinds with `Picture` in `kinds.go` are also drawn for [emails](adr/0058-pict
 - Call `questions.Service.ListChanged` in the transaction of whatever changes a list.
 - `internal/lists/reading_test.go` has a line for each way to write a number or a day. Add one before you change how something is read.
 
-## Help with SQL
+## AI SQL assistant
 
 [ADR 54](adr/0054-help-with-sql.md) has the reasons.
 

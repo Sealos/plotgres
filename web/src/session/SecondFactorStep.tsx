@@ -6,7 +6,7 @@ import type { SignInStep, usePasswordSignIn } from "./usePasswordSignIn";
 
 export const stepTitles: Record<Exclude<SignInStep["name"], "password">, string> = {
   code: "Enter your code",
-  setup: "Set up a second factor",
+  setup: "Set up two-factor authentication",
   recovery: "Store your recovery codes",
 };
 
@@ -26,7 +26,7 @@ export function SecondFactorStep({ step, pending, errors, submitCode, restart, f
           <CodeField autoFocus />
           <Button type="submit" variant="primary" pending={pending}>Sign in</Button>
           <Button variant="quiet" onClick={restart}>Back</Button>
-          <p>No phone and no recovery code? An administrator can reset your second factor.</p>
+          <p>No phone and no recovery code? An administrator can reset your two-factor authentication.</p>
         </Form>
       );
     case "setup":

@@ -24,7 +24,7 @@ import { usePastedLists } from "./usePastedLists";
 
 /** The lists that people pasted, to use them like tables. */
 export function ListsPage() {
-  usePageTitle("Lists");
+  usePageTitle("Lookup tables");
   const { user } = useSession();
   const lists = usePastedLists();
   const connections = useConnections().data?.connections;
@@ -36,7 +36,7 @@ export function ListsPage() {
   const toast = useToast();
   /** Whether there is no database at all, and this person can change that. */
   const mayConnect = !mayPaste && connections !== undefined && user.role === "administrator";
-  const create = mayPaste && <Button variant="primary" icon="plus" onClick={() => { setOpen({ what: "new" }); }}>New list</Button>;
+  const create = mayPaste && <Button variant="primary" icon="plus" onClick={() => { setOpen({ what: "new" }); }}>New lookup table</Button>;
   const about = open === undefined || open.what === "new" ? undefined : open.list;
 
   /** Whether SQL is of any use to them there. */
@@ -53,25 +53,25 @@ export function ListsPage() {
 
   return (
     <>
-      <PageHeader title="Lists" actions={(lists.data?.lists.length ?? 0) > 0 && create}>
-        {lists.data !== undefined && lists.data.lists.length > 0 && <SearchField label="Search lists" value={search} onChange={setSearch} />}
+      <PageHeader title="Lookup tables" actions={(lists.data?.lists.length ?? 0) > 0 && create}>
+        {lists.data !== undefined && lists.data.lists.length > 0 && <SearchField label="Search lookup tables" value={search} onChange={setSearch} />}
       </PageHeader>
-      <ResourceView resource={lists} loading="Loading the lists" failed="The lists could not be loaded">
+      <ResourceView resource={lists} loading="Loading the lookup tables" failed="The lookup tables could not be loaded">
         {({ lists: items }) => {
           if (items.length === 0) {
             return (
-              <EmptyState title="No lists yet" action={mayConnect ? <LinkButton to="/connections/new" variant="primary">Connect a database</LinkButton> : create}>
+              <EmptyState title="No lookup tables yet" action={mayConnect ? <LinkButton to="/connections/new" variant="primary">Connect a database</LinkButton> : create}>
                 {mayPaste || connections === undefined
                   ? "Paste cells from a spreadsheet, such as customer numbers or the targets of each month, and use them like a table in your questions. The database that you query is not changed."
-                  : mayConnect ? "Lists belong to a connection. Connect a PostgreSQL database first."
-                  : "Lists belong to a connection. Ask an administrator for access to explore one."}
+                  : mayConnect ? "Lookup tables belong to a connection. Connect a PostgreSQL database first."
+                  : "Lookup tables belong to a connection. Ask an administrator for access to explore one."}
               </EmptyState>
             );
           }
           const found = items.filter(({ name, connection, columns, owner }) => matches(search, name, connection.name, owner.name, ...columns.map((column) => column.name)));
-          return found.length === 0 ? <EmptyState title="Nothing found">No list has these words in its name, its columns or its connection.</EmptyState> : (
+          return found.length === 0 ? <EmptyState title="Nothing found">No lookup table has these words in its name, its columns or its connection.</EmptyState> : (
             <ListTable
-              label="Lists"
+              label="Lookup tables"
               items={found}
               keyOf={({ id }) => id}
               columns={[
@@ -108,7 +108,7 @@ export function ListsPage() {
       <Dialog
         open={open?.what === "new" || open?.what === "replace"}
         wide
-        title={open?.what === "replace" ? `Replace ${about?.name ?? ""}` : "New list"}
+        title={open?.what === "replace" ? `Replace ${about?.name ?? ""}` : "New lookup table"}
         onClose={close}
       >
         <PasteForm list={open?.what === "replace" ? about : undefined} onCancel={close} onSaved={() => { close(); lists.reload(); }} />
@@ -123,8 +123,8 @@ export function ListsPage() {
         onClose={close}
         onDeleted={lists.reload}
       >
-        <p>Its rows are deleted for good. Only pasting them again brings them back.</p>
-        {about?.private === false && <p>Afterwards, only administrators and people with the access SQL can make a list of the team with this name.</p>}
+        <p>Its rows are deleted permanently. Only pasting them again brings them back.</p>
+        {about?.private === false && <p>Afterwards, only administrators and people with the access SQL can make a lookup table of the team with this name.</p>}
         {about !== undefined && <UsedBy id={about.id} />}
       </DeleteDialog>
     </>
@@ -136,11 +136,11 @@ function Contents({ list, mayWrite }: { list: PastedList; mayWrite: boolean }) {
   const contents = useResource<PastedList & { rows: readonly Row[] | null }>(`/api/lists/${list.id}`);
   return (
     <div className={styles.form}>
-      <p>{mayWrite && <>In SQL, <code className={styles.code}>{inSql(list.name)}</code> is read like a table. </>}Questions without SQL can add it as a table, or filter by it.</p>
+      <p>{mayWrite && <>In SQL, <code className={styles.code}>{inSql(list.name)}</code> is read like a table. </>}The visual query builder can add it as a table, or filter by it.</p>
       <p>{list.private ? "Only you see it." : `It belongs to ${list.owner.name}. ${list.owner.name}, administrators and people with the access SQL to ${list.connection.name} can change it, and so what the questions show that use it.`}</p>
       <ResourceView resource={contents} loading="Loading the rows" failed="The rows could not be loaded">
         {({ columns, rows, row_count: count }) => rows === null ? (
-          <ErrorState title="The rows cannot be read">This server does not have the encryption key of the list. If the key is being replaced just now, try again in a few minutes. Otherwise ask an administrator.</ErrorState>
+          <ErrorState title="The rows cannot be read">This server does not have the encryption key of the lookup table. If the key is being replaced just now, try again in a few minutes. Otherwise ask an administrator.</ErrorState>
         ) : (
           <>
             <p className={styles.note}>{rows.length < count ? `The first ${String(rows.length)} of ${count.toLocaleString("en")} rows` : count === 1 ? "1 row" : `${String(count)} rows`}</p>

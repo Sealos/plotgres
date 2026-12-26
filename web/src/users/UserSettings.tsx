@@ -242,13 +242,13 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
       },
     },
     factor: {
-      title: `Reset the second factor of ${name}?`,
-      confirm: "Reset second factor",
-      failed: `The second factor of ${name} was not reset.`,
+      title: `Reset the two-factor authentication of ${name}?`,
+      confirm: "Reset two-factor authentication",
+      failed: `The two-factor authentication of ${name} was not reset.`,
       text: `They are signed out everywhere, and their password alone opens the account until they set up an app again. Make sure that it is really ${name} who asks, for example by calling them.`,
       run: async () => {
         await api.request(`/api/users/${id}/second-factor`, { method: "DELETE" });
-        toast("success", `${name} has no second factor any more.`);
+        toast("success", `${name} has no two-factor authentication any more.`);
         onOutdated();
       },
     },
@@ -348,7 +348,7 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
             {passwords && <Button icon="key" onClick={ask("link")}>{hasPassword ? "Reset password" : hasIdentity ? "Make a password link" : "Make a new link"}</Button>}
             {canInvite && <Button onClick={ask("invite")}>Send an invitation</Button>}
             {(hasPassword || connected.length > 0) && <Button onClick={ask("sessions")}>End all sessions</Button>}
-            {user.has_second_factor === true && <Button onClick={ask("factor")}>Reset second factor</Button>}
+            {user.has_second_factor === true && <Button onClick={ask("factor")}>Reset two-factor authentication</Button>}
             {user.can_allow_email && <Button icon="link" onClick={ask("connect")}>Allow connecting by email</Button>}
             <Button variant="danger" onClick={ask("deactivate")}>Deactivate</Button>
           </>

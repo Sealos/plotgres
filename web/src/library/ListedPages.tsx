@@ -55,7 +55,7 @@ function ListedPage({ title, note, empty, items, buttons, canOpen, columns, dial
       <PageHeader title={title}><SearchField label={`Search ${title.toLowerCase()}`} value={search} onChange={setSearch} /></PageHeader>
       <p className={styles.note}>{note}</p>
       <div className={styles.chosen}>
-        <span role="status">{selected.length > 0 && `${countOf(selected.length)} chosen`}</span>
+        <span role="status">{selected.length > 0 && `${countOf(selected.length)} selected`}</span>
         {selected.length > 0 && buttons(selected)}
         {selected.length < found.length && <Button variant="quiet" onClick={() => { setChosen(new Set(found.map(({ id }) => id))); }}>Select all</Button>}
         {selected.length > 0 && <Button variant="quiet" onClick={() => { setChosen(new Set()); }}>Clear selection</Button>}
@@ -158,7 +158,7 @@ export function ArchivePage() {
         <>
           <Button icon="refresh" onClick={() => { void restore(selected); }}>Restore</Button>
           {selected.every((item) => item.owner.id === user.id || user.role === "administrator") && (
-            <Button onClick={() => { act("delete-for-good", selected); }}>Delete for good</Button>
+            <Button onClick={() => { act("delete-for-good", selected); }}>Delete permanently</Button>
           )}
         </>
       )}

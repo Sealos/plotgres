@@ -71,7 +71,7 @@ function RequiredFactor({ required, isFixed, onChanged }: { required: boolean; i
     setPending(true);
     try {
       onChanged(await api.request<Answer>("/api/sign-in/settings", { method: "PUT", body: { second_factor_required: !required } }));
-      toast("success", required ? "A second factor is not required any more." : "A second factor is required now.");
+      toast("success", required ? "Two-factor authentication is not required any more." : "Two-factor authentication is required now.");
       setAsking(false);
     } catch (failure) {
       setError(describeError(failure));
@@ -80,7 +80,7 @@ function RequiredFactor({ required, isFixed, onChanged }: { required: boolean; i
   }
 
   return (
-    <PageSection id="second-factor" title="Second factor" description="A code from an app, asked for after the password. People who sign in through a provider are not asked: the provider decides that.">
+    <PageSection id="second-factor" title="Two-factor authentication (2FA)" description="A code from an app, asked for after the password. People who sign in through a provider are not asked: the provider decides that.">
       <p>
         {required
           ? "Everyone with a password needs one. Who has none sets it up during the next sign-in."
@@ -91,7 +91,7 @@ function RequiredFactor({ required, isFixed, onChanged }: { required: boolean; i
         : <div><Button onClick={() => { setError(undefined); setAsking(true); }}>{required ? "Stop requiring it" : "Require it"}</Button></div>}
       <ConfirmDialog
         open={asking}
-        title={required ? "Stop requiring a second factor?" : "Require a second factor?"}
+        title={required ? "Stop requiring two-factor authentication?" : "Require two-factor authentication?"}
         confirmLabel={required ? "Stop requiring it" : "Require it"}
         pending={pending}
         error={error}

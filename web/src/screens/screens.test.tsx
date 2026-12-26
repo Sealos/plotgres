@@ -159,13 +159,13 @@ describe("connection form", () => {
   it("opens what is folded away if it is set or wrong", () => {
     setUp();
     const isOpen = (label: string | RegExp) => screen.getByLabelText(label).closest("details")?.open;
-    expect([isOpen("Do not store results"), isOpen("Rows in one result")]).toEqual([false, false]);
-    type("Rows in one result", "0");
+    expect([isOpen("Do not store results"), isOpen("Max rows per result")]).toEqual([false, false]);
+    type("Max rows per result", "0");
     press("Save connection");
-    expect(isOpen("Rows in one result")).toBe(true);
+    expect(isOpen("Max rows per result")).toBe(true);
     cleanup();
     setUp({ initial: { ...stored, forbidPublicLinks: true } });
-    expect([isOpen("Do not store results"), isOpen("Rows in one result")]).toEqual([true, false]);
+    expect([isOpen("Do not store results"), isOpen("Max rows per result")]).toEqual([true, false]);
   });
 
   it("keeps the certificate while another TLS mode is tried, but sends it only if it is used", () => {
@@ -334,7 +334,7 @@ describe("connection form", () => {
 
   it("keeps a password that was stored elsewhere since the page was opened", () => {
     const { onSave } = setUp({ editing: "without-password" });
-    type("Rows in one result", "500");
+    type("Max rows per result", "500");
     press("Save connection");
     type(/^Password/, "another");
     press("Save connection");

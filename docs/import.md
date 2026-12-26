@@ -6,9 +6,9 @@ Plotgres can read an installation of Metabase or Redash, show what would become 
 
 - **Only PostgreSQL is imported.** Questions that ask another kind of database are skipped, and so are the connections to it. The report counts them.
 - **What was made without SQL there becomes a question in SQL here.** Plotgres takes the SQL that Metabase makes of it. The numbers are there, and usually the chart too: the report names each one that looks different or becomes a table. But this is different from a question that you build in Plotgres:
-  - A click cannot [go deeper](daily-use.md#go-deeper-with-a-click): it does not show the rows behind a value, and does not say what changed. It can still filter the dashboard or open a page.
+  - A click cannot [go deeper](daily-use.md#drill-down): it does not show the rows behind a value, and does not say what changed. It can still filter the dashboard or open a page.
   - Only people with [the level SQL](getting-started.md#roles-and-access-levels) can change it, and not in the query builder.
-  - No other question can [start from it](daily-use.md#questions-without-sql).
+  - No other question can [start from it](daily-use.md#visual-query-builder).
 
   Build the few questions again that people really explore or change themselves.
 
@@ -54,7 +54,7 @@ You can import as often as you want. Nothing is there twice.
 - What another administrator imported for themself stays theirs until they share it.
 - What was deleted there stays here.
 
-**Before you import again**, the report says for each dashboard and question that is updated what goes or stops here, and who else sees the new version. These are the same sentences as when you [go back to an earlier version](daily-use.md#earlier-versions):
+**Before you import again**, the report says for each dashboard and question that is updated what goes or stops here, and who else sees the new version. These are the same sentences as when you [go back to an earlier version](daily-use.md#version-history):
 
 - **A dashboard with a [public link](sharing.md)** or [on another site](embedding.md) shows the new version there at once, also cards that somebody added in the other product.
 - **A card that was removed there and added again** is another card here. A public link to only that card ends, and its address never works again.

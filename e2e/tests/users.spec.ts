@@ -59,7 +59,7 @@ test("a user is added, changed, deactivated and gets a new password", async ({ p
   expect(requested.filter((address) => new URL(address).href.replace(/#.*/, "").includes(token))).toEqual([]);
 
   const navigation = person.getByRole("navigation", { name: "Main" });
-  await expect(navigation.getByRole("link")).toHaveText(["Dashboards", "Questions", "Library", "Alerts", "Reports", "Events"]);
+  await expect(navigation.getByRole("link")).toHaveText(["Dashboards", "Questions", "Library", "Alerts", "Reports", "Event markers"]);
   await person.context().clearCookies();
 
   // It works once. The page is loaded again, because only the part after the # is the same.
@@ -78,7 +78,7 @@ test("a user is added, changed, deactivated and gets a new password", async ({ p
   await expect(page.getByText(`${name} was saved.`).first()).toBeVisible();
   await screenshot(page, "user-settings");
   await person.reload();
-  await expect(navigation.getByRole("link")).toHaveText(["Dashboards", "Questions", "Library", "Alerts", "Reports", "Events", "Lists", "Connections"]);
+  await expect(navigation.getByRole("link")).toHaveText(["Dashboards", "Questions", "Library", "Alerts", "Reports", "Event markers", "Lookup tables", "Connections"]);
 
   await page.getByRole("button", { name: "Deactivate" }).click();
   const confirmation = page.getByRole("alertdialog");
@@ -183,7 +183,7 @@ test("an administrator sees and changes what a user can use", async ({ page, lib
   expect(await levelOf()).toBeUndefined();
   await row.getByRole("combobox").selectOption("Explore");
   await row.getByRole("button", { name: `Change the access to ${connection.name}` }).click();
-  await expect(row).toContainText("Exception");
+  await expect(row).toContainText("Override");
   expect(await levelOf()).toBe("explore");
   await row.getByRole("combobox").selectOption("Default (None)");
   await row.getByRole("button", { name: `Change the access to ${connection.name}` }).click();

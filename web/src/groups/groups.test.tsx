@@ -137,7 +137,7 @@ it("shows the groups of a person, and changes only those that are made here", as
   expect(groups.getAllByRole("button")).toHaveLength(1);
   // The group wins over the exception, and the page says so.
   const row = await screen.findByRole("row", { name: /^Shop/ });
-  expect(row.textContent).toContain("Group “Analysts”Exception: None");
+  expect(row.textContent).toContain("Group “Analysts”Override: None");
   choose("Add to a group", "s");
   press("Add");
   await waitFor(() => { expect(sent("POST /api/people-groups/s/members")).toEqual([{ user_ids: ["3"] }]); });

@@ -110,7 +110,7 @@ export function ShownTables({ resource: { data, error, loading, reload }, childr
         {error !== undefined ? `Plotgres does not know now which tables that are. ${describeError(error)}`
           : data === undefined ? "Looking for the tables that it uses"
             : parts.length === 0 ? "It shows nothing of a table now."
-              : <>{children}<span className="visually-hidden">{` ${countTables(count)}${countPasted > 0 ? ` and ${countOf(countPasted, "pasted list")}` : ""}${isDoubtful ? ", and there can be more" : ""}.`}</span></>}
+              : <>{children}<span className="visually-hidden">{` ${countTables(count)}${countPasted > 0 ? ` and ${countOf(countPasted, "lookup table")}` : ""}${isDoubtful ? ", and there can be more" : ""}.`}</span></>}
       </p>
       {isKnown && parts.length > 0 && (
         <ul aria-label="Tables by connection">
@@ -142,13 +142,13 @@ function Connection({ connection, names, hidden, pasted, hiddenPasted, doubts }:
       {names.length + hidden + pasted.length + hiddenPasted === 0 && doubts.length === 0 && <p>No tables.</p>}
       {pasted.length > 0 && (
         <>
-          <p>{`${valuesOf} ${pasted.length === 1 ? "this pasted list" : "these pasted lists"}:`}</p>
+          <p>{`${valuesOf} ${pasted.length === 1 ? "this lookup table" : "these lookup tables"}:`}</p>
           <ul aria-label={`Pasted lists of ${connection.name}`} className={styles.tableNames}>
             {pasted.map((name) => <li key={name}><code>{name}</code></li>)}
           </ul>
         </>
       )}
-      {hiddenPasted > 0 && <p>{`${pasted.length > 0 ? "And values of" : valuesOf} ${countOf(hiddenPasted, "pasted list")} ${unnamed(hiddenPasted)}`}</p>}
+      {hiddenPasted > 0 && <p>{`${pasted.length > 0 ? "And values of" : valuesOf} ${countOf(hiddenPasted, "lookup table")} ${unnamed(hiddenPasted)}`}</p>}
       {doubts.map((doubt) => (
         <p key={doubt} className={styles.doubt}>
           <Icon name="warning" size={14} />

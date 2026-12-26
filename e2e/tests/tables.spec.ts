@@ -98,7 +98,7 @@ test.describe("as an editor", () => {
     await page.goto(`/questions/${orders.id}`);
     await expect(page.getByRole("gridcell").first()).toBeVisible();
     const downloading = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export to Excel" }).click();
+    await page.getByRole("button", { name: "Export as Excel" }).click();
     expect((await downloading).suggestedFilename()).toBe(`${orders.name}.xlsx`);
   });
 });

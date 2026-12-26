@@ -78,7 +78,7 @@ test.describe("as an editor", () => {
     expect(oldest.at(-1)).toMatch(/, this month is not over yet$/);
     expect((await cells(page, 12)).slice(2).join("")).toBe("");
     await expect(page.getByText("Pale numbers are of a month that is not over yet. The averages leave them out.")).toBeVisible();
-    await expect(page.getByRole("button", { name: /Go deeper/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Drill down/ })).toHaveCount(0);
     await screenshot(page, "cohorts-builder");
 
     await page.getByRole("combobox", { name: "Show" }).selectOption("Number of people");
@@ -93,7 +93,7 @@ test.describe("as an editor", () => {
     await page.getByRole("tab", { name: "SQL" }).click();
     await expect(page.getByText("WITH visits AS")).toBeVisible();
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    const name = unique("Who comes back");
+    const name = unique("Retention (cohorts)");
     await page.getByRole("textbox", { name: "Name" }).fill(name);
     await page.getByRole("button", { name: "Save question" }).click();
     await expect(page).toHaveURL(/\/questions\/[\da-f-]{36}$/);
@@ -141,8 +141,8 @@ test.describe("as an editor", () => {
     await page.getByRole("region", { name: "Drawn as lines" }).getByRole("application").focus();
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("Enter");
-    const menu = page.getByRole("menu", { name: /^Next steps/ });
-    await expect(menu.getByText("This question shows who comes back. There are no next steps for that yet.")).toBeVisible();
+    const menu = page.getByRole("menu", { name: /^Drill down/ });
+    await expect(menu.getByText("This question shows who comes back. There is no drill-down for that yet.")).toBeVisible();
     await expect(menu.getByRole("menuitem")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);

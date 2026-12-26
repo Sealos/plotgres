@@ -79,7 +79,7 @@ test("an administrator sees what somebody else sees, and can only look", async (
     await expect(old.getByText("A chair")).toBeHidden();
     await old.close();
 
-    await bar.getByRole("button", { name: "Stop looking" }).click();
+    await bar.getByRole("button", { name: "Exit preview" }).click();
     await expect(page.getByRole("button", { name: "See as this user" })).toBeVisible();
     await expect(bar).toBeHidden();
     await page.goto(`/dashboards/${dashboard.id}`);

@@ -27,7 +27,7 @@ export function SecondFactorSection({ factor, onChanged }: { factor: NonNullable
     setCodesStep(undefined);
   };
   return (
-    <PageSection ref={region} id="second-factor" title="Second factor" description="A code from an app on your phone, asked for after your password. Whoever learns your password still cannot sign in.">
+    <PageSection ref={region} id="second-factor" title="Two-factor authentication (2FA)" description="A code from an app on your phone, asked for after your password. Whoever learns your password still cannot sign in.">
       {since === null ? (
         <>
           <p>Not set up.{required ? " This server asks for one the next time you sign in with your password." : ""}</p>
@@ -43,11 +43,11 @@ export function SecondFactorSection({ factor, onChanged }: { factor: NonNullable
           </div>
         </>
       )}
-      <Dialog open={asking === "setup"} title={codesStep === "shown" ? "Store your recovery codes" : "Set up a second factor"} dismissible={codesStep === undefined} onClose={close}>
-        <SetUp isActive={since !== null} onCodes={(step) => { setCodesStep(step); if (step === "shown") { onChanged(); } }} onDone={() => { close(); toast("success", "The second factor is on. Other browsers were signed out."); }} />
+      <Dialog open={asking === "setup"} title={codesStep === "shown" ? "Store your recovery codes" : "Set up two-factor authentication"} dismissible={codesStep === undefined} onClose={close}>
+        <SetUp isActive={since !== null} onCodes={(step) => { setCodesStep(step); if (step === "shown") { onChanged(); } }} onDone={() => { close(); toast("success", "Two-factor authentication is on. Other browsers were signed out."); }} />
       </Dialog>
-      <Dialog open={asking === "remove"} title="Turn off the second factor?" onClose={close}>
-        <Remove onDone={() => { close(); onChanged(); toast("success", "The second factor is off. Other browsers were signed out."); region.current?.focus(); }} />
+      <Dialog open={asking === "remove"} title="Turn off two-factor authentication?" onClose={close}>
+        <Remove onDone={() => { close(); onChanged(); toast("success", "Two-factor authentication is off. Other browsers were signed out."); region.current?.focus(); }} />
       </Dialog>
     </PageSection>
   );

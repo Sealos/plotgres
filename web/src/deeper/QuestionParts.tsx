@@ -11,7 +11,7 @@ export function QuestionParts({ asked, children }: { asked: AskedQuestion | unde
   useLayoutEffect(() => { latest.current = asked; });
   const handler = useMemo<PartHandler>(() => ({
     choose: (part, at) => { setChosen((before) => ({ part, at, load: () => Promise.resolve(latest.current), key: (before?.key ?? 0) + 1 })); },
-    action: "Go deeper",
+    action: "Drill down",
     isChosen: false,
   }), []);
   return (

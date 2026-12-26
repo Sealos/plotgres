@@ -274,8 +274,8 @@ export function stepsOf(definition: Definition): readonly { step: string; does: 
   return [
     { step: "Table", does: [source.question_id === "" ? source.table : `the question ${source.alias}`, ...joins.map(({ table, list }) => (list === undefined ? table : `the list ${list}`))].join(", ") },
     ...formulas.map((formula) => ({ step: "Formula", does: `${formula.name} = ${formulaWords(formula, definition)}` })),
-    ...(cohort !== undefined ? [{ step: "Who comes back", does: cohortWords(cohort, definition) }]
-      : box !== undefined ? [{ step: "How values spread", does: fieldName(box, definition) }]
+    ...(cohort !== undefined ? [{ step: "Retention (cohorts)", does: cohortWords(cohort, definition) }]
+      : box !== undefined ? [{ step: "Distribution (box plot)", does: fieldName(box, definition) }]
       : isSum ? [{ step: "Summarize", does: named(columns.filter(({ aggregate }) => aggregate !== "")) }] : [{ step: "Columns", does: named(columns) }]),
     ...(isSum && groups.length > 0 ? [{ step: "For each", does: `${named(groups)}${fill_periods && hasPeriods(definition) ? ", also periods without rows" : ""}` }] : []),
     ...(matchAny && units.length > 0 ? [units.join(" or ")] : units).map((does) => ({ step: "Filter", does })),

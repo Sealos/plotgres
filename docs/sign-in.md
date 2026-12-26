@@ -290,7 +290,7 @@ Plotgres can read in which groups people are at the provider, and give each grou
 
 | Provider | Setting | What has the groups |
 |---|---|---|
-| OpenID Connect | `PLOTGRES_OIDC_GROUPS_CLAIM` | A claim of the ID token or of UserInfo, such as `groups`. A path that starts with `/` is one inside of others: `/realm_access/roles` |
+| OpenID Connect | `PLOTGRES_OIDC_GROUPS_CLAIM` | A claim of the ID token or of UserInfo, such as `groups`. A path that starts with `/` is one inside others: `/realm_access/roles` |
 | Microsoft | `PLOTGRES_MICROSOFT_GROUPS_CLAIM` | `groups`, or `roles` for the app roles of the registration |
 | SAML | `PLOTGRES_SAML_GROUPS_ATTRIBUTE` | An attribute |
 | Google | none | [Google does not say it](#groups-at-google) |
@@ -316,7 +316,7 @@ PLOTGRES_OIDC_EDITOR_GROUPS=Data Team; cn=analysts,ou=groups,dc=example
 - **For a connection, the highest access counts**: the one from any group, the exception by hand, or the default. A group never takes access away.
 - **A role from a group takes the place of the one by hand**, also if it is lower. With several groups, the highest role counts. While a group decides, nobody can change the role by hand, and the page of the user says so. When the provider says that they are in no such group any more, the role by hand applies again. In every other case a lower role stays: if somebody signs in another way or disconnects the provider, or if you turn the reading of groups off. It ends when the person signs in with the same account there again, when you give them another role, or when you remove the group. If the groups there are not read any more, or the provider is gone, no sign-in ends it, so do one of the other two.
 - **New people** get an account if one of their groups gives a role, also without a `DEFAULT_ROLE`. As always, the provider has to verify their email, and its domain has to be in `ALLOWED_DOMAINS` (Microsoft does not need the list).
-- **An account that exists only because of a group ends with the last group.** The person is deactivated and cannot sign in, until they are in such a group again. An administrator who deactivates or activates such a person decides for good, and one who gives them a password makes them independent of the groups.
+- **An account that exists only because of a group ends with the last group.** The person is deactivated and cannot sign in, until they are in such a group again. An administrator who deactivates or activates such a person decides permanently, and one who gives them a password makes them independent of the groups.
 
 The page of each user under **Users**, and **Access** of each connection, show where the access comes from. The audit log has each change with the name of the group.
 
@@ -426,7 +426,7 @@ For example because the provider is down or its secret expired. Whoever can chan
 
    With `docker run`, write `docker exec plotgres` in place of `docker compose exec plotgres`, and with Kubernetes `kubectl --namespace plotgres exec deployment/plotgres --`. Without Docker, see [the service](installation.md#install-the-service).
 
-The command prints a link that works once and for 24 hours. The old password stops working, and that administrator is signed out everywhere. It also disconnects their providers and names them, because someone else can have connected them. They can connect them again afterwards. If they had a [second factor](security.md#a-second-factor), it is removed too. It works only for active administrators, and the audit log has it.
+The command prints a link that works once and for 24 hours. The old password stops working, and that administrator is signed out everywhere. It also disconnects their providers and names them, because someone else can have connected them. They can connect them again afterwards. If they had a [second factor](security.md#two-factor-authentication-2fa), it is removed too. It works only for active administrators, and the audit log has it.
 
 ## Sessions go on when settings change
 

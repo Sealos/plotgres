@@ -28,7 +28,7 @@ async function ask(page: Page) {
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
-  const item = page.getByRole("menu", { name: "Next steps for Jun 2026" }).getByRole("menuitem", { name: "What changed?" });
+  const item = page.getByRole("menu", { name: "Drill down into Jun 2026" }).getByRole("menuitem", { name: "What changed?" });
   await expect(item).toBeVisible();
   await screenshot(page, "changed-menu");
   await page.keyboard.press("ArrowDown");

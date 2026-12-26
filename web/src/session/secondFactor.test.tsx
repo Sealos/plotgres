@@ -79,7 +79,7 @@ it("sets up an app where it is required, and shows the recovery codes before any
     "POST /api/second-factor": () => Response.json(setup),
   });
   await enterPassword();
-  await screen.findByRole("heading", { name: "Set up a second factor" });
+  await screen.findByRole("heading", { name: "Set up two-factor authentication" });
   expect(screen.getByText("ABCD EFGH")).toBeDefined();
   expect(await screen.findByRole("img", { name: "QR code for the authenticator app" })).toBeDefined();
   type("Code that the app shows", "123456");
@@ -172,7 +172,7 @@ it("connects a provider only with a code too", async () => {
   expect(sent(connect)).toEqual([{ password: "secret words", code: "123456" }]);
 });
 
-it("asks for a code for a new token as soon as the second factor is on", async () => {
+it("asks for a code for a new token as soon as two-factor authentication is on", async () => {
   let hasFactor = false;
   start("/account", {
     "GET /api/account/identities": () => Response.json({

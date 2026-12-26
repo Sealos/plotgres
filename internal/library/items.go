@@ -335,7 +335,7 @@ func checkPrivacy(ctx context.Context, tx pgx.Tx, user server.User, changed sele
 		return nil
 	case slices.Contains(changed[Question], questionID) && archived:
 		return &server.APIError{Status: http.StatusConflict, Code: "on_shared_dashboard",
-			Message: fmt.Sprintf("%s is on the shared dashboard %s, which is in the archive. Restore the dashboard and remove the question, or delete the dashboard for good.", question, dashboard)}
+			Message: fmt.Sprintf("%s is on the shared dashboard %s, which is in the archive. Restore the dashboard and remove the question, or delete the dashboard permanently.", question, dashboard)}
 	case slices.Contains(changed[Question], questionID):
 		return &server.APIError{Status: http.StatusConflict, Code: "on_shared_dashboard",
 			Message: fmt.Sprintf("%s is on the shared dashboard %s. Remove it there before you make it private.", question, dashboard)}

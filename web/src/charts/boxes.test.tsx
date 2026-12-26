@@ -102,12 +102,12 @@ it("is saved without series, with or without groups, and is suggested for its co
 
 it("writes all of its numbers, and can be chosen with the keyboard", () => {
   const choose = vi.fn();
-  render(<PartContext value={{ choose, action: "Go deeper", isChosen: false }}><Boxes chart={boxes([rome, ["Bern", "1", "1", "1", "1", "1", "{}", "0", "1"]])} /></PartContext>);
+  render(<PartContext value={{ choose, action: "Drill down", isChosen: false }}><Boxes chart={boxes([rome, ["Bern", "1", "1", "1", "1", "1", "{}", "0", "1"]])} /></PartContext>);
   const items = within(screen.getByRole("group", { name: "Box plot, Median of total by shop" })).getAllByRole("listitem");
   expect(items.map((item) => item.textContent)).toEqual([
     "RomeMedian 30.3Half from 20 to 40, whiskers from 10 to 60, 3 outliers, 50 values",
     "BernMedian 1Half from 1 to 1, whiskers from 1 to 1, no outliers, 1 value",
   ]);
-  screen.getByRole("button", { name: /^Bern: median 1\. Half from 1 to 1, .* Go deeper$/ }).click();
+  screen.getByRole("button", { name: /^Bern: median 1\. Half from 1 to 1, .* Drill down$/ }).click();
   expect(choose).toHaveBeenCalledWith(expect.objectContaining({ rows: [1], places: [0], label: "Bern" }), expect.anything());
 });

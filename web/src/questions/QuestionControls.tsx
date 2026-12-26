@@ -102,7 +102,7 @@ export function QuestionMenu<D extends Draft>({ editing, onStartAgain, children 
       {saved !== undefined && !wide && <MenuItem onSelect={() => { setAdding(true); }}>Add to dashboard</MenuItem>}
       {saved !== undefined && <MenuItem onSelect={() => { setDialog("schedule"); }}>Schedule</MenuItem>}
       {saved !== undefined && <MenuItem onSelect={() => { setDialog("alerts"); }}>Alerts</MenuItem>}
-      {saved !== undefined && <MenuItem onSelect={() => { setDialog("versions"); }}>Versions</MenuItem>}
+      {saved !== undefined && <MenuItem onSelect={() => { setDialog("versions"); }}>Version history</MenuItem>}
       <PrintItem />
       {children}
       {changed && (saved === undefined

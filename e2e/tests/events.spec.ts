@@ -117,7 +117,7 @@ test.describe("with parts that can be pressed", () => {
     await page.goto(`/dashboards/${dashboard.id}`);
     const mark = marks(page, "Orders").first();
     await expect(mark).toHaveAccessibleName("Jun 12, 2025: New shop");
-    const menu = page.getByRole("menu", { name: /^Next steps for / });
+    const menu = page.getByRole("menu", { name: /^Drill down into / });
     await mark.click();
     await expect(card(page, "Orders").getByRole("tooltip", { includeHidden: true }).filter({ hasText: "New shop", visible: true })).toBeVisible();
     await expect(menu).toHaveCount(0);
@@ -126,7 +126,7 @@ test.describe("with parts that can be pressed", () => {
     const canvas = await card(page, "Orders").getByRole("img").boundingBox();
     // On the line itself, near the foot of the bar.
     await page.mouse.click((box?.x ?? 0) + 12, (canvas?.y ?? 0) + (canvas?.height ?? 0) - 45);
-    await expect(page.getByRole("menu", { name: /^Next steps for Jun (1, )?2025/ })).toBeVisible();
+    await expect(page.getByRole("menu", { name: /^Drill down into Jun (1, )?2025/ })).toBeVisible();
     await screenshot(page, "events-and-clicks", { fullPage: false });
     await page.keyboard.press("Escape");
   });
@@ -185,11 +185,11 @@ test.describe("with parts that can be pressed", () => {
     // Enter on a mark tells what happened, and opens no next steps.
     await page.keyboard.press("Enter");
     await expect(card(page, "Orders").getByRole("tooltip", { includeHidden: true }).filter({ hasText: "New shop", visible: true })).toBeVisible();
-    await expect(page.getByRole("menu", { name: /^Next steps for / })).toHaveCount(0);
+    await expect(page.getByRole("menu", { name: /^Drill down into / })).toHaveCount(0);
     await page.keyboard.press("Shift+Tab");
     await expect(parts).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("menu", { name: /^Next steps for / })).toBeVisible();
+    await expect(page.getByRole("menu", { name: /^Drill down into / })).toBeVisible();
   });
 
   test("the marks can be seen in every theme, in light and dark", async ({ page, library }) => {
@@ -258,7 +258,7 @@ test("nobody learns of events that they may not see", async ({ browser, library 
 test.describe("from programs", () => {
   test.use({ role: "editor" });
 
-  test("a program sends an event, corrects it, and stops when its address is withdrawn", async ({ page, library, browser }) => {
+  test("a program sends an event, corrects it, and stops when its address is revoked", async ({ page, library, browser }) => {
     const { folder, dashboard } = await sales(library);
     const program = unique("Deployments");
     await page.goto("/events");
@@ -293,8 +293,8 @@ test.describe("from programs", () => {
     await expect(row).not.toContainText("Never");
     await screenshot(page, "event-addresses", { fullPage: false });
     await page.getByRole("button", { name: `More for ${program}` }).click();
-    await page.getByRole("menuitem", { name: "Withdraw" }).click();
-    await page.getByRole("alertdialog").getByRole("button", { name: "Withdraw" }).click();
+    await page.getByRole("menuitem", { name: "Revoke" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Revoke" }).click();
     await expect(row).toBeHidden();
     expect(await tell(whole, { name: "Late" })).toBe(401);
     await outside.close();

@@ -36,7 +36,7 @@ const bodies = (server: ReturnType<typeof open>, route: string) => server.sent(r
 describe("a new list", () => {
   it("shows what was pasted, and saves exactly that", async () => {
     const server = open({ "POST /api/lists": () => Response.json(vip, { status: 201 }) });
-    fireEvent.click(await screen.findByRole("button", { name: "New list" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New lookup table" }));
     fill("Cells", "kunde\tziel\n1\t2,5\n2\t");
     const preview = within(await screen.findByRole("region", { name: "Preview" }));
     expect(preview.getAllByRole("row")).toHaveLength(3);
@@ -52,7 +52,7 @@ describe("a new list", () => {
     press("Save list");
     await waitFor(() => { expect(bodies(server, "POST /api/lists")).toHaveLength(1); });
     expect(bodies(server, "POST /api/lists")[0]).toMatchObject({ connection_id: "c1", name: "vip_kunden", private: true, text: "kunde\tziel\n1\t2,5\n2\t", header: true, separator: "tab", is_file: false });
-    await waitFor(() => { expect(screen.queryByRole("dialog", { name: "New list" })).toBeNull(); });
+    await waitFor(() => { expect(screen.queryByRole("dialog", { name: "New lookup table" })).toBeNull(); });
   });
 
   it("asks how numbers and days are written, and names what does not fit", async () => {
@@ -61,7 +61,7 @@ describe("a new list", () => {
       problems: [{ row: 2, column: "ziel", value: "1.234", message: "can mean 1.234 or 1234. Choose how numbers are written" }],
     };
     const server = open({ "POST /api/lists/read": () => Response.json(unclear) });
-    fireEvent.click(await screen.findByRole("button", { name: "New list" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New lookup table" }));
     fill("Cells", "x");
     expect(await screen.findByText(/Row 2, ziel: “1.234” can mean 1.234 or 1234/)).toBeDefined();
     expect(screen.getByText(/3 values do not fit their columns/)).toBeDefined();
@@ -74,7 +74,7 @@ describe("a new list", () => {
 
   it("keeps the preview when a choice does not work, so that it can be changed", async () => {
     const server = open({});
-    fireEvent.click(await screen.findByRole("button", { name: "New list" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New lookup table" }));
     fill("Cells", "x");
     await screen.findByRole("region", { name: "Preview" });
     server.routes["POST /api/lists/read"] = () => Response.json({ error: { code: "invalid_list", message: "Two columns are called kunde. Give them different names." } }, { status: 422 });
@@ -93,7 +93,7 @@ describe("a new list", () => {
 
   it("opens a file, whose name it takes, and says why something cannot be read", async () => {
     const server = open({});
-    fireEvent.click(await screen.findByRole("button", { name: "New list" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New lookup table" }));
     const file = new File([new Uint8Array([0x4d, 0xfc, 0x6c, 0x6c, 0x65, 0x72])], "Kunden März 2026.csv");
     fireEvent.change(screen.getByLabelText("CSV file"), { target: { files: [file] } });
     await waitFor(() => { expect(bodies(server, "POST /api/lists/read")[0]).toEqual({ text: "Müller", is_file: true }); });
@@ -107,7 +107,7 @@ describe("a new list", () => {
   it("is not offered to whoever may explore no connection", async () => {
     open({}, "view");
     expect(await screen.findByText(/Ask an administrator for access/)).toBeDefined();
-    expect(screen.queryByRole("button", { name: "New list" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New lookup table" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Connect a database" })).toBeNull();
   });
 
@@ -117,7 +117,7 @@ describe("a new list", () => {
       "GET /api/connections": () => Response.json({ connections: [] }),
     });
     expect((await screen.findByRole("link", { name: "Connect a database" })).getAttribute("href")).toBe("/connections/new");
-    expect(screen.getByText("Lists belong to a connection. Connect a PostgreSQL database first.")).toBeDefined();
+    expect(screen.getByText("Lookup tables belong to a connection. Connect a PostgreSQL database first.")).toBeDefined();
     expect(screen.queryByText(/Ask an administrator/)).toBeNull();
   });
 });
@@ -175,7 +175,7 @@ describe("a list that is there", () => {
     // Nothing is left for the other one.
     expect(screen.queryByRole("button", { name: "Actions for vip" })).toBeNull();
     press("vip");
-    expect(await screen.findByText(/^Questions without SQL can add it as a table/)).toBeDefined();
+    expect(await screen.findByText(/^The visual query builder can add it as a table/)).toBeDefined();
     expect(screen.queryByText("{{list:vip}}")).toBeNull();
   });
 
@@ -185,7 +185,7 @@ describe("a list that is there", () => {
       "GET /api/lists/l1/usage": () => Response.json({ questions: [], dashboards: [] }),
     });
     await act("Delete");
-    expect(await screen.findByText("Afterwards, only administrators and people with the access SQL can make a list of the team with this name.")).toBeDefined();
+    expect(await screen.findByText("Afterwards, only administrators and people with the access SQL can make a lookup table of the team with this name.")).toBeDefined();
   });
 
   it("names what uses it before it is deleted", async () => {
@@ -198,7 +198,7 @@ describe("a list that is there", () => {
     await act("Delete");
     expect(await screen.findByText("Orders of VIPs")).toBeDefined();
     expect(screen.getByText("Contracts, with the events on charts, which are its rows")).toBeDefined();
-    expect(screen.queryByText(/make a list of the team with this name/)).toBeNull();
+    expect(screen.queryByText(/make a lookup table of the team with this name/)).toBeNull();
     press("Delete list");
     await waitFor(() => { expect(server.sent("DELETE /api/lists/l1")).toHaveLength(1); });
     await act("Share with the team");

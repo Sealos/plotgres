@@ -35,7 +35,7 @@ export function ClickDialog({ card, onClose, ...props }: ClickDialogProps) {
 }
 
 const kinds: Readonly<Record<ClickKind, string>> = {
-  steps: "Offer next steps",
+  steps: "Offer drill-down",
   filter: "Filter this dashboard",
   dashboard: "Open a dashboard",
   question: "Open a question",

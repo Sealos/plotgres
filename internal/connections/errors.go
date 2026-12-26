@@ -44,9 +44,9 @@ func inUse(questions, archived int) error {
 		parts = append(parts, fmt.Sprintf("%d questions use this connection. Delete them or move them to another connection first.", questions))
 	}
 	if archived == 1 {
-		parts = append(parts, "1 question in the archive uses this connection. Delete it there for good, or restore it to move it.")
+		parts = append(parts, "1 question in the archive uses this connection. Delete it there permanently, or restore it to move it.")
 	} else if archived > 1 {
-		parts = append(parts, fmt.Sprintf("%d questions in the archive use this connection. Delete them there for good, or restore them to move them.", archived))
+		parts = append(parts, fmt.Sprintf("%d questions in the archive use this connection. Delete them there permanently, or restore them to move them.", archived))
 	}
 	message := strings.Join(parts, " ")
 	return &server.APIError{Status: http.StatusConflict, Code: "connection_in_use", Message: message}

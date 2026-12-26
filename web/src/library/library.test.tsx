@@ -253,7 +253,7 @@ describe("several items", () => {
     expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Choose Returns" }).disabled).toBe(true);
     fireEvent.click(screen.getByRole("checkbox", { name: "Choose Orders" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Choose Rome" }));
-    expect(screen.getByText("2 items chosen")).toBeDefined();
+    expect(screen.getByText("2 items selected")).toBeDefined();
     press("Move to a folder");
     const field = await screen.findByLabelText<HTMLSelectElement>("Folder");
     // They are in different folders, so none is suggested.
@@ -390,7 +390,7 @@ it("suggests the folder where something is, and moves it only to another one", a
 });
 
 describe("the archive", () => {
-  it("keeps unsaved changes until something is deleted for good", async () => {
+  it("keeps unsaved changes until something is deleted permanently", async () => {
     const key = `plotgres.draft.u1.${id(6)}`;
     sessionStorage.setItem(key, JSON.stringify({ connectionId: "c1", name: "Orders", sql: "select 2" }));
     sessionStorage.setItem(`plotgres.draft.u1.${id(9)}`, JSON.stringify({ connectionId: "c1", name: "Old numbers", sql: "select 3" }));
@@ -404,9 +404,9 @@ describe("the archive", () => {
     fireEvent.click(screen.getByRole("link", { name: "Archive" }));
     await table("Archive");
     fireEvent.click(screen.getByRole("checkbox", { name: "Choose Old numbers" }));
-    press("Delete for good");
+    press("Delete permanently");
     fireEvent.click(await screen.findByRole("button", { name: "Delete question" }));
-    expect(await screen.findByText("Old numbers was deleted for good.")).toBeDefined();
+    expect(await screen.findByText("Old numbers was deleted permanently.")).toBeDefined();
     expect(sessionStorage.getItem(`plotgres.draft.u1.${id(9)}`)).toBeNull();
     expect(sessionStorage.getItem(key)).toContain("select 2");
   });
@@ -429,17 +429,17 @@ describe("the archive", () => {
     expect(await screen.findByText("2 items are in the archive now.")).toBeDefined();
     fireEvent.click(screen.getByRole("link", { name: "Archive" }));
     await table("Archive");
-    const board = await ask("Delete for good", "Old board");
+    const board = await ask("Delete permanently", "Old board");
     expect(within(board).getByText("This cannot be undone. The reports and the public links of the dashboard are deleted too.")).toBeDefined();
     press("Cancel");
     const questions = await (async () => {
       fireEvent.click(screen.getByRole("checkbox", { name: "Choose Old board" }));
-      return ask("Delete for good", "Old numbers", "Older numbers");
+      return ask("Delete permanently", "Old numbers", "Older numbers");
     })();
     expect(within(questions).getByRole("heading").textContent).toBe("Delete 2 questions?");
     expect(questions.textContent).toContain("say that they are gone. Their schedules and all alerts on them are deleted too.");
     fireEvent.click(within(questions).getByRole("button", { name: "Delete questions" }));
-    expect(await screen.findByText("2 questions were deleted for good.")).toBeDefined();
+    expect(await screen.findByText("2 questions were deleted permanently.")).toBeDefined();
   });
 
   it("asks what happens to a private question whose dashboard was shared meanwhile", async () => {
@@ -477,11 +477,11 @@ describe("the archive", () => {
     expect(requests[1]).toEqual({ method: "POST", path: "/api/library/restore", body: { items: [{ kind: "question", id: id(9) }] } });
   });
 
-  it("is where something is deleted for good", async () => {
+  it("is where something is deleted permanently", async () => {
     open("/library?view=archive");
     await table("Archive");
     fireEvent.click(screen.getByRole("checkbox", { name: "Choose Old numbers" }));
-    press("Delete for good");
+    press("Delete permanently");
     expect((await screen.findByRole("alertdialog")).textContent).toContain("This cannot be undone.");
     press("Delete question");
     await waitFor(() => { expect(requests).toEqual([{ method: "POST", path: "/api/library/delete", body: { items: [{ kind: "question", id: id(9) }] } }]); });

@@ -39,7 +39,7 @@ var (
 	errCodeRequired = &server.APIError{Status: http.StatusForbidden, Code: "second_factor_required",
 		Message: "Enter the code from your authenticator app too."}
 	errSetupRequired = &server.APIError{Status: http.StatusForbidden, Code: "second_factor_setup_required",
-		Message: "This server asks everyone with a password for a second factor. Set up an authenticator app first."}
+		Message: "This server asks everyone with a password for two-factor authentication. Set up an authenticator app first."}
 	errWrongCode = &server.APIError{Status: http.StatusForbidden, Code: "wrong_code",
 		Message: "This code is wrong, or it was used already. Wait for the next one, and check that the clock of your phone is right."}
 	// errCodeUsed is only for somebody who is signed in. Anyone else gets errWrongCode, which does not say that the code was right.
@@ -49,16 +49,16 @@ var (
 		Message: "Too many wrong codes. Codes from the app do not work for a while, up to an hour. A recovery code works at once. " +
 			"If this was not you, someone knows your password: change it."}
 	errInvalidTicket = &server.APIError{Status: http.StatusConflict, Code: "setup_expired",
-		Message: "This took too long, or your password or second factor changed in the meantime. Start again."}
+		Message: "This took too long, or your password or two-factor authentication changed in the meantime. Start again."}
 	errSecondFactorUnreadable = &server.APIError{Status: http.StatusConflict, Code: "second_factor_unreadable",
-		Message: "The second factor cannot be read, because the server has another encryption key. Use a recovery code, or ask an administrator to reset it."}
-	errNoSecondFactor     = &server.APIError{Status: http.StatusConflict, Code: "no_second_factor", Message: "There is no second factor."}
+		Message: "The two-factor authentication cannot be read, because the server has another encryption key. Use a recovery code, or ask an administrator to reset it."}
+	errNoSecondFactor     = &server.APIError{Status: http.StatusConflict, Code: "no_second_factor", Message: "Two-factor authentication is not set up."}
 	errSecondFactorNeeded = &server.APIError{Status: http.StatusConflict, Code: "second_factor_is_required",
-		Message: "This server asks everyone with a password for a second factor, so you can only replace yours."}
+		Message: "This server asks everyone with a password for two-factor authentication, so you can only replace yours."}
 	errOwnSecondFactor = &server.APIError{Status: http.StatusForbidden, Code: "own_second_factor",
-		Message: "Change your own second factor on the page of your account, which asks for your password and a code."}
+		Message: "Change your own two-factor authentication on the page of your account, which asks for your password and a code."}
 	errOwnSecondFactorFirst = &server.APIError{Status: http.StatusConflict, Code: "own_second_factor_first",
-		Message: "Set up a second factor for yourself first, on the page of your account. Otherwise you would be signed out now."}
+		Message: "Set up two-factor authentication for yourself first, on the page of your account. Otherwise you would be signed out now."}
 	errSetByEnvironment = &server.APIError{Status: http.StatusConflict, Code: "set_by_environment",
 		Message: "The environment variables of the server set this, so it cannot be changed here."}
 )
@@ -602,7 +602,7 @@ func (s *Service) putMethodSettings(w http.ResponseWriter, r *http.Request) {
 	err := func() error {
 		switch {
 		case input.Required == nil:
-			return server.Invalid("invalid_second_factor_required", "Say in second_factor_required whether everyone with a password needs a second factor.")
+			return server.Invalid("invalid_second_factor_required", "Say in second_factor_required whether everyone with a password needs two-factor authentication.")
 		case s.methods.RequireSecondFactor != nil:
 			return errSetByEnvironment
 		}

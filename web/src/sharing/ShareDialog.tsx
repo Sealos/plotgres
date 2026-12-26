@@ -152,7 +152,7 @@ function PublicLinks({ dashboard, sharing, created, onCreated, onChanged }: Publ
           }}
         />
       )}
-      {links.length === 0 && sharing.public && <p className={styles.muted}>Someone else made a public link to this dashboard. They, the owner of the dashboard and administrators can withdraw it.</p>}
+      {links.length === 0 && sharing.public && <p className={styles.muted}>Someone else made a public link to this dashboard. They, the owner of the dashboard and administrators can revoke it.</p>}
     </>
   );
 }
@@ -324,7 +324,7 @@ function NewestLink({ created: { token }, title, canEmbed, onDone }: { created: 
         <>
           <Select
             name="theme"
-            label="Colours inside of another site"
+            label="Colours in another site"
             value={theme}
             options={themes}
             onChange={({ target }) => { setTheme(themes.find(({ value }) => value === target.value)?.value ?? "system"); }}
@@ -341,7 +341,7 @@ function NewestLink({ created: { token }, title, canEmbed, onDone }: { created: 
         </>
       ) : (
         <p className={styles.muted}>
-          To show it inside of another site, {user.role === "administrator" ? <>first list that site in the <Link to="/settings#public-links">settings</Link>.</> : "an administrator first has to list that site in the settings."}
+          To embed it in another site, {user.role === "administrator" ? <>first list that site in the <Link to="/settings#public-links">settings</Link>.</> : "an administrator first has to list that site in the settings."}
         </p>
       )}
       <div><Button onClick={onDone}>Make another link</Button></div>

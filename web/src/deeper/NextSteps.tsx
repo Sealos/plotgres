@@ -58,7 +58,7 @@ function Steps({ chosen: { part, at, load, rowsOnly = false }, onClose }: { chos
     const find = async () => {
       const asked = await load(signal);
       if (asked?.definition.cohort !== undefined) {
-        throw new Unclear("This question shows who comes back. There are no next steps for that yet.");
+        throw new Unclear("This question shows who comes back. There is no drill-down for that yet.");
       }
       if (asked === undefined || resultNames(asked.definition).length !== part.result.columns.length) {
         throw new Unclear("The question changed since this result. Refresh it and try again.");
@@ -134,14 +134,14 @@ function Steps({ chosen: { part, at, load, rowsOnly = false }, onClose }: { chos
   const label = ready?.label ?? part.label ?? "";
   const isWaiting = steps === undefined && problem === undefined;
   return (
-    <MenuAt label={label === "" ? "Next steps" : `Next steps for ${label}`} at={at} onClose={closed}>
+    <MenuAt label={label === "" ? "Drill down" : `Drill down into ${label}`} at={at} onClose={closed}>
       {label !== "" && <div className={styles.heading} aria-hidden="true">{label}</div>}
       {ready !== undefined && isSummarized(ready.asked.definition) && (
         <MenuItem icon="table" onSelect={() => { goesOn.current = true; setShown("rows"); }}>Show the rows behind it</MenuItem>
       )}
       {compare !== undefined && <MenuItem icon="chart" onSelect={() => { goesOn.current = true; setShown("change"); }}>What changed?</MenuItem>}
       {ready !== undefined && steps?.map((step, index) => <MenuItem key={index} onSelect={() => { go(step); }}>{nameOfStep(step, part, ready.asked)}</MenuItem>)}
-      {(isWaiting || problem !== undefined) && <p className={styles.note} role="status">{problem ?? "Looking for next steps"}</p>}
+      {(isWaiting || problem !== undefined) && <p className={styles.note} role="status">{problem ?? "Looking for ways to drill down"}</p>}
       {steps?.length === 0 && ready !== undefined && !isSummarized(ready.asked.definition) && <p className={styles.note} role="status">This question lists rows, and there is nothing to go on with for this one.</p>}
     </MenuAt>
   );
