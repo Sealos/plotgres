@@ -137,6 +137,7 @@ test.describe("as an administrator", () => {
 
     await page.goto("/settings");
     const section = page.getByRole("region", { name: "Help with SQL", exact: true });
+    await section.getByText("Values from environment variables").click();
     await expect(section.getByText("PLOTGRES_SQL_HELP_MODEL")).toBeVisible();
     await expect(section.getByText(connection.name)).toBeVisible();
     await section.getByRole("button", { name: "Ask the model for one word" }).click();
