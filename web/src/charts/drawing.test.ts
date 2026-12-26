@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { draw, largestError, rowsOf } from "../test/draw";
-import type { ChartSpec } from "./model";
+import { type ChartSpec, prepareChart } from "./model";
 
 const units: Record<string, number> = { "": 1, K: 1e3, M: 1e6, B: 1e9, T: 1e12, 万: 1e4, 億: 1e8, 亿: 1e8, L: 1e5, Cr: 1e7, "%": 0.01 };
 const read = (text: string) => {

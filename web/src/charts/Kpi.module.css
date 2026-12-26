@@ -1,6 +1,7 @@
 .kpi {
   display: grid;
-  align-content: center;
+  /* What does not fit is below, where it can be scrolled to, and never above. */
+  align-content: safe center;
   justify-items: center;
   gap: var(--space-1);
   height: 100%;

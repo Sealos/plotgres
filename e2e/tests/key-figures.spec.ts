@@ -1,0 +1,94 @@
+import type { Page } from "@playwright/test";
+
+import { metadata } from "../environment.ts";
+import { expect, screenshot, test } from "../fixtures.ts";
+import { type Library, unique } from "../library.ts";
+import { mailTo } from "../mail.ts";
+import { elsewhere } from "../people.ts";
+import { connect } from "../sample.ts";
+
+const orders = { alias: "orders", schema: "public", table: "orders" };
+const month = { alias: "orders", column: "ordered_at", time_bucket: "month" };
+const count = { source: orders, columns: [{ aggregate: "count" }] };
+const monthly = { source: orders, columns: [month, { aggregate: "count" }], sorts: [{ column: 0 }] };
+const kpi = { visualization: { type: "kpi", series: [{ column: "count", label: "Orders" }] } };
+const oldest = "Jul 2024, the oldest of 24 months";
+const latest = "Jun 2026, the latest of 24 months";
+const result = (page: Page) => page.getByRole("region", { name: "Result", exact: true });
+
+/** How many orders PostgreSQL counts in a month. */
+async function ordersIn(library: Library, connection: { id: string }, start: string) {
+  const answer = await library.export(connection, `select count(*) from orders where ordered_at >= '${start}' and ordered_at < '${start}'::date + interval '1 month'`);
+  return Number(answer.trim().split("\n")[1]).toLocaleString("en");
+}
+
+test.describe("as an administrator", () => {
+  test.use({ role: "administrator" });
+
+  test("a saved number that gets a month says which one it shows, and changes only on request", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "sql" });
+    const [first, last] = [await ordersIn(library, connection, "2024-07-01"), await ordersIn(library, connection, "2026-06-01")];
+    const question = await library.built(connection, count, { name: unique("Orders"), ...kpi });
+    await page.goto(`/questions/${question.id}`);
+    await expect(result(page).getByText("20,000", { exact: true })).toBeVisible();
+    await expect(page.getByRole("note")).toHaveCount(0);
+    await page.getByRole("button", { name: "Add a group" }).click();
+    await page.getByRole("combobox", { name: "Add a group" }).fill("ordered_at");
+    await page.keyboard.press("Enter");
+    const note = page.getByRole("note").filter({ hasText: "The KPI card shows one number" });
+    await expect(note).toContainText(oldest);
+    await expect(result(page).getByText(first, { exact: true })).toBeVisible();
+    await expect(result(page).getByText(oldest)).toBeVisible();
+    await screenshot(page, "key-figure-oldest", { fullPage: false });
+    // Also for somebody who looks at the rows at that moment.
+    await page.getByRole("tab", { name: "Table" }).click();
+    await expect(note).toBeVisible();
+    await page.getByRole("tab", { name: "Chart" }).click();
+
+    await note.getByRole("button", { name: "Show the latest" }).click();
+    await expect(result(page).getByText(latest)).toBeVisible();
+    await expect(result(page).getByText(last, { exact: true })).toBeVisible();
+    await expect(note).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await screenshot(page, "key-figure-latest-phone", { fullPage: false });
+  });
+
+  test("the oldest month is named on a dashboard and in an email", async ({ page, library, browser }) => {
+    // An instance looks for what is due only once a minute.
+    test.setTimeout(240_000);
+    const connection = await library.connection({ default_access: "sql" });
+    const first = await ordersIn(library, connection, "2024-07-01");
+    const question = await library.built(connection, monthly, { name: unique("Orders per month"), ...kpi });
+    const sql = await library.question(connection, "select date_trunc('month', ordered_at)::date as month, count(*) as count from orders group by 1 order by 1 desc", { name: unique("In SQL"), ...kpi });
+    const board = await library.dashboard([
+      { question, title: "Orders", width: 3, height: 3 }, { question, title: "Small", x: 3, width: 3, height: 2 }, { question: sql, title: "Newest first", x: 6, width: 3, height: 3 },
+    ], { name: unique("Key figures") });
+
+    await page.goto(`/dashboards/${board.id}`);
+    for (const title of ["Orders", "Small"]) {
+      const card = page.getByRole("region", { name: title, exact: true });
+      await expect(card.getByText(first, { exact: true })).toBeInViewport({ ratio: 1 });
+      await expect(card.getByText(oldest)).toBeInViewport({ ratio: 1 });
+    }
+    await expect(page.getByRole("region", { name: "Newest first", exact: true }).getByText(latest)).toBeVisible();
+    await screenshot(page, "key-figures", { fullPage: false });
+
+    const name = unique("Key figures");
+    const recipient = `${name.replaceAll(" ", ".").toLowerCase()}@example.com`;
+    await library.send("POST", `/api/dashboards/${board.id}/reports`, {
+      name, schedule: { frequency: "daily", time: "07:00", time_zone: "Europe/Rome" }, filters: {}, include_files: false, destinations: [{ channel: "email", recipient }],
+    });
+    await using database = await connect(metadata.login, metadata.database);
+    await database.client.query(`UPDATE plotgres.schedules SET next_run_at = now() - interval '1 second', due_at = now() - interval '1 second'
+      WHERE id = (SELECT schedule_id FROM plotgres.reports WHERE name = $1)`, [name]);
+    await expect.poll(async () => (await database.client.query("SELECT FROM plotgres.report_runs r JOIN plotgres.reports o ON o.schedule_id = r.report_id WHERE o.name = $1", [name])).rows.length,
+      { timeout: 120_000, intervals: [2000] }).toBe(1);
+    const mail = await mailTo(recipient);
+    expect(mail.text.replaceAll("\r", "")).toContain(`Orders: ${first}\n${oldest}`);
+    expect(mail.text).toContain(latest);
+    await using somebody = await elsewhere(browser);
+    await somebody.page.setContent(mail.html);
+    await expect(somebody.page.getByText(oldest)).toHaveCount(2);
+    await screenshot(somebody.page, "key-figures-email");
+  });
+});

@@ -70,8 +70,8 @@ export function FigureNotice({ result, chart, onChange, onNewestFirst, canSort =
         <p>
           {`The ${chart.type === "kpi" ? "KPI card" : "gauge"} shows one number: ${text.replace(/^T/, "t")}. `}
           {canBeLatest && isSql && <>To show the latest, end the query with <code>ORDER BY {inSql(dates.name)} DESC</code>. </>}
-          {canBeLatest && onNewestFirst !== undefined && canSort(dates) && <><Button variant="quiet" onClick={() => { onNewestFirst(dates); }}>Show the latest</Button>{" "}</>}
-          {every !== undefined && <Button variant="quiet" onClick={() => { onChange(every); }}>{every.type === "line" ? "Show as a line" : "Show as bars"}</Button>}
+          {canBeLatest && onNewestFirst !== undefined && canSort(dates) && <><Button onClick={() => { onNewestFirst(dates); }}>Show the latest</Button>{" "}</>}
+          {every !== undefined && <Button onClick={() => { onChange(every); }}>{every.type === "line" ? "Show as a line" : "Show as bars"}</Button>}
         </p>
       </div>
     </div>

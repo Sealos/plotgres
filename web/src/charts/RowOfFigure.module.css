@@ -3,7 +3,9 @@
   color: var(--color-text);
   font-size: var(--text-label);
   font-weight: 600;
+  line-height: 1.35;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .row[data-oldest] {

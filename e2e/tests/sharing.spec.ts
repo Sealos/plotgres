@@ -274,6 +274,19 @@ test.describe("as an editor", () => {
     await context.close();
   });
 
+  test("a key figure says which row it is from, although visitors get no other one", async ({ library, browser }) => {
+    const connection = await library.connection({ default_access: "sql" });
+    const question = await library.question(connection, "select date_trunc('month', ordered_at)::date as month, count(*) as orders from orders group by 1 order by 1", {
+      name: unique("Orders"), visualization: { type: "kpi", series: [{ column: "orders", label: "" }] },
+    });
+    const dashboard = await library.dashboard([{ question, title: "Orders", width: 3, height: 2 }], { name: unique("Key figure") });
+    await library.send("PUT", "/api/sharing", { enabled: true });
+    const { token } = await library.send<{ token: string }>("POST", `/api/dashboards/${dashboard.id}/share-links`, {});
+    await using somebody = await elsewhere(browser);
+    await somebody.page.goto(`/shared#${token}`);
+    await expect(somebody.page.getByRole("region", { name: "Orders" }).getByText("Jul 2024, the oldest of 24 months")).toBeInViewport({ ratio: 1 });
+  });
+
   test("a click filters the page of a visitor, and does nothing else there", async ({ browser, library }) => {
     const connection = await library.connection({ default_access: "explore" });
     const lands = await library.question(connection, "select country, count(*) as customers from customers where true [[ and country = {{land}} ]] group by 1 order by 2 desc limit 5", {

@@ -16,12 +16,13 @@ export function Kpi({ chart: { value, label, row, compare, format, part } }: { c
   // Digits are less than 0.68 as wide as high. A short number is limited by the height instead.
   const width = 100 / (Math.max(text.length, 6) * 0.68);
   const element = useRef<HTMLDivElement>(null);
+  // A small card has room for the number and for which row it is from. The rest is below them.
   const onPaper = usePaperWidth(element);
   return (
     <div ref={element} className={styles.kpi}>
       <p
         className={value === null ? styles.null : styles.value}
-        style={{ fontSize: onPaper === undefined ? `clamp(1.25rem, min(${width.toFixed(1)}cqi, 45cqb), 5rem)` : `${Math.max(Math.min((onPaper * width * 0.7) / 100, onPaper > 600 ? 80 : 36), 12).toFixed(1)}px` }}
+        style={{ fontSize: onPaper === undefined ? `clamp(1.25rem, min(${width.toFixed(1)}cqi, ${row === undefined ? "45cqb" : "45cqb, 100cqb - 3.25rem"}), 5rem)` : `${Math.max(Math.min((onPaper * width * 0.7) / 100, onPaper > 600 ? 80 : 36), 12).toFixed(1)}px` }}
       >
         {handler === undefined ? text : (
           <button type="button" className={styles.part} aria-label={`${text}. ${handler.action}`} onClick={(event) => { handler.choose(part, pointBelow(event.currentTarget)); }}>{text}</button>
