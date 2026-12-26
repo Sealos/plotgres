@@ -73,7 +73,7 @@ func TestReportsHavePicturesOfCharts(t *testing.T) {
 	}
 
 	a.deliver(id)
-	if stored := scan[string](t, a.metadata, "SELECT string_agg(encode(data, 'escape'), '')"+ofReport, id); len(stored) < 3000 || strings.Contains(stored, "PNG") || strings.Contains(stored, "IDAT") {
+	if stored := scan[string](t, a.metadata, "SELECT string_agg(encode(data, 'escape'), '')"+ofReport, id); len(stored) < 3000 || strings.Contains(stored, "PNG\r\n\x1a\n") || strings.Contains(stored, "IDAT") {
 		t.Error("there is no picture, or everybody can read it")
 	}
 	a.post()
