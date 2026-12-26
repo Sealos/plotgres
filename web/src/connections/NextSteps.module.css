@@ -1,0 +1,37 @@
+.steps {
+  display: grid;
+  grid-template: "text close" auto "actions actions" auto / minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: start;
+  margin: var(--space-3) 0;
+  padding: var(--space-3) var(--space-4);
+  border-left: 3px solid var(--color-success);
+  background: var(--color-success-soft);
+}
+
+.steps h2 {
+  font-size: var(--text-heading);
+  overflow-wrap: anywhere;
+}
+
+.steps h2:focus {
+  outline: none;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  grid-area: actions;
+  gap: var(--space-2);
+}
+
+.steps > button {
+  grid-area: close;
+}
+
+@media (width >= 60rem) {
+  .steps {
+    grid-template: "text actions close" auto / minmax(0, 1fr) auto auto;
+    align-items: center;
+  }
+}

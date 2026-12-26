@@ -237,6 +237,15 @@ describe("connection form", () => {
     expect(screen.getByText(/Enter the password again/)).toBeDefined();
   });
 
+  it.each([["", undefined, false], ["PEM", undefined, true], ["", { fields: { caCertificate: "This is no certificate." } }, true]])("opens the CA certificate if it has a value or an error: %j", (caCertificate, errors, isOpen) => {
+    const props = { initial: { ...stored, caCertificate }, onTest: vi.fn(), onSave: vi.fn(), onCancel: vi.fn(), onPrepareIdentity: vi.fn() };
+    const { rerender } = render(<ConnectionForm {...props} />);
+    rerender(<ConnectionForm {...props} errors={errors} />);
+    const field = screen.getByLabelText(/^CA certificate/);
+    expect(field.closest("details")?.open).toBe(isOpen);
+    expect(document.activeElement === field).toBe(errors !== undefined);
+  });
+
   it("does not take the line endings of a stored certificate for a change", () => {
     const caCertificate = "-----BEGIN CERTIFICATE-----\r\nAAAA\r\n-----END CERTIFICATE-----\r\n";
     const { onSave } = setUp({ editing: "with-password", initial: { ...stored, caCertificate } });
