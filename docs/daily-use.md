@@ -393,6 +393,7 @@ How they work:
 Edit a dashboard and choose **Add tab**. The cards that are there go onto the first tab, and you name both. **More for the tab**, beside the names, renames, orders and removes a tab. To move a card, choose the tab in the menu of the card.
 
 - **Only the tab that you look at asks the database.** Another one runs when you open it.
+- **On a long tab, the cards on the screen run first**, also after you scroll. The others follow by themselves.
 - A dashboard has at most 20 tabs.
 - **Filters are for all tabs.**
 - The address of the page has the tab, so you can send it to a colleague. The arrow keys go from tab to tab.

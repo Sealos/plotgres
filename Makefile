@@ -235,6 +235,12 @@ quick-start: ## Follow the installation and the first steps of docs on clean mac
 measure: $(E2E_DEPS) ## Compare how two versions do with a large library and many people
 	node e2e/measure/run.ts
 
+.PHONY: measure-browser
+measure-browser: export PARTS ?= routes board filter
+measure-browser: export REPEATS ?= 3
+measure-browser: $(E2E_DEPS) ## Compare how two versions do in the browser, with a dashboard of 24 cards
+	node e2e/measure/run.ts
+
 # See docs/benchmarks.md for SET, MACHINE, ROUNDS, TRIAL, BEFORE, AFTER and BENCHMARK_PORT.
 .PHONY: benchmark
 benchmark: test-benchmark ## Measure what Plotgres needs, beside its last release or, with SET=products, beside others

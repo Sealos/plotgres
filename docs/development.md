@@ -612,7 +612,25 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - **Bytes, elements of the page, files, round trips and the order of queries** are the same on every computer, so these are what to compare. The seconds are not. For them both versions take turns, `REPEATS` times (5), and only the two medians of one run can be compared.
 - Both servers have one processor. In the part with 40 people, each round trip to the database of Plotgres takes 5 ms longer, as if it was on another machine.
 - It uses three ports from `MEASURE_PORT` (8092) on, and the browser of Playwright, or the one at `BROWSER_PATH`.
+- `make measure-browser` is the same with other parts, for what somebody waits for in the browser, see [below](#in-the-browser).
 - Nothing in CI runs it. `TestCardNeedsFewRoundTrips` has a limit for the round trips of a card, and `TestCardOfVisitorNeedsFewRoundTrips` for one of a visitor, so that they do not become more unnoticed. If it fails, look for a statement that could go with others: a `pgx.Batch`, and `store.SendLast` for the last one of a transaction.
+
+### In the browser
+
+`make measure-browser BEFORE=image AFTER=image` opens a dashboard of 24 cards in Chrome, whose queries take 0.2 seconds each. It takes about two minutes on a quiet computer, and with all parts and more turns several times as long: `PARTS="routes start board filter result slow" REPEATS=5`. The table has the median of `REPEATS` turns (3), and in brackets the lowest and the highest value if they differ.
+
+| `PARTS` (`routes board filter`) | What it measures |
+|---|---|
+| `routes` | JavaScript and styles that the most important pages load when they are the first one |
+| `start` | Opening the dashboard with an empty cache and again: JavaScript and styles as they were sent, and when the first chart, the cards on the screen and all cards are drawn |
+| `board` | On a desktop and on a phone: the same times, the memory of JavaScript, the work of the page, canvases and elements. Then somebody opens it and scrolls to its end at once |
+| `filter` | A changed filter, at the top and at the end of the page, and 10 quick changes: how many requests and queries begin, and how many of these PostgreSQL stopped |
+| `result` | 20,000 rows as a table and as a chart |
+| `slow` | `start` with a processor that is 4 times slower and the values of Chrome for "Slow 4G" |
+
+- **Bytes, canvases, elements, requests and the order of the cards** hardly depend on the computer. "Queries for other cards before the last of these" is the best figure for the order: it counts what ran first although nobody could see it.
+- **Times and memory do.** A difference that is smaller than the values in brackets are apart says nothing. Close other programs, and raise `REPEATS`.
+- The log of PostgreSQL says how many queries began and were stopped, because a request that the browser gave up can still run there.
 
 ## Known vulnerabilities
 

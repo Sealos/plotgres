@@ -5,6 +5,7 @@ import { useSession } from "../session/session";
 import { type Execution, nowWaiting, type Waiting } from "../workspace/execution";
 import { type Asked, outdatedBy, ranFrom } from "../runs/answer";
 import { type Outcome, type RunRequest, run, type Source, type StoredInfo } from "../runs/run";
+import { distanceOf, type Distances, distancesFromScreen } from "./onScreen";
 import { sameValues } from "./values";
 
 /**
@@ -65,10 +66,11 @@ export const runFor = (run: CardRun | undefined, question: Question): CardRun | 
   run !== undefined && outdatedBy(run.about, { connectionId: question.connection.id, query: question.version }) !== undefined ? undefined : run;
 
 /**
- * Takes the job that is next out of the queue. The connection with the fewest running goes
- * first, so that the cards of one that is slow do not hold up all others.
+ * Takes the job that is next out of the queue. Cards on the screen go first. Among them, and among the others, the
+ * connection with the fewest running goes first, so that the cards of one that is slow do not hold up all others,
+ * and then what is nearest to the screen.
  */
-export function takeNext<Job extends CardJob>(queue: Job[], active: ReadonlySet<Job>): Job | undefined {
+export function takeNext<Job extends CardJob>(queue: Job[], active: ReadonlySet<Job>, look: () => Distances): Job | undefined {
   if (active.size >= parallelInAll) {
     return undefined;
   }
@@ -76,18 +78,28 @@ export function takeNext<Job extends CardJob>(queue: Job[], active: ReadonlySet<
   for (const { question } of active) {
     running.set(question.connection.id, (running.get(question.connection.id) ?? 0) + 1);
   }
-  let best = -1;
-  let fewest = parallelCards;
-  for (const [index, { question }] of queue.entries()) {
+  const distances = look();
+  let best: { index: number; order: readonly number[] } | undefined;
+  for (const [index, { key, question }] of queue.entries()) {
     const count = running.get(question.connection.id) ?? 0;
-    if (count < fewest) {
-      [best, fewest] = [index, count];
+    if (count < parallelCards) {
+      const distance = distanceOf(distances, key);
+      const order = [distance === 0 ? 0 : 1, count, distance];
+      if (best === undefined || isBefore(order, best.order)) {
+        best = { index, order };
+      }
     }
   }
-  return best < 0 ? undefined : queue.splice(best, 1)[0];
+  return best && queue.splice(best.index, 1)[0];
 }
 
-/** Runs the queries of cards, a few at a time. One that fails does not stop the others. */
+/** Whether the first number that differs is lower. */
+function isBefore(one: readonly number[], other: readonly number[]): boolean {
+  const at = one.findIndex((value, index) => value !== other[index]);
+  return at >= 0 && (one[at] ?? 0) < (other[at] ?? 0);
+}
+
+/** Runs the queries of cards, a few at a time, and first those on the screen. One that fails does not stop the others. */
 export function useCardRuns() {
   const { api } = useSession();
   const [runs, setRuns] = useState<ReadonlyMap<string, CardRun>>(new Map());
@@ -153,7 +165,7 @@ export function useCardRuns() {
         queue.push({ ...job, controller });
       }
       const runNext = () => {
-        const job = takeNext(queue, active);
+        const job = takeNext(queue, active, distancesFromScreen);
         if (job === undefined) {
           return;
         }
