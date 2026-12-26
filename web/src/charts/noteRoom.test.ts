@@ -59,9 +59,14 @@ it("breaks numbers after a separator of thousands and before the decimals, in ev
     expect(numberParts(written, language).map(({ length }) => length)).toEqual([2, 4, 3, 2]);
     expect(numberParts(written, language).join("")).toBe(written);
   }
+  // Groups of two digits, and digits that are not 0 to 9.
+  expect(numberParts("1,23,45,678.5", "en-IN")).toEqual(["1,", "23,", "45,", "678", ".5"]);
+  expect(numberParts(new Intl.NumberFormat("ar-EG").format(1234567.5), "ar-EG").map(({ length }) => length)).toEqual([2, 4, 3, 2]);
   expect(numberParts("NULL", "en")).toEqual(["NULL"]);
   // Ten digits have room in a line, but no line can end after eight of them.
   expect(linesOfNumber("1,234,567,890.12", 100, 1, 10)).toBe(2);
   expect(linesOfNumber("1234567890123", 100, 1, 10)).toBe(2);
   expect(linesOfNumber("1,234,567", 100, 1, 10)).toBe(1);
+  // A part that fills its line leaves no room for the next one.
+  expect(linesOfNumber("1,234,567,890", 40, 1, 10)).toBe(4);
 });

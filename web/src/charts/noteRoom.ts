@@ -91,8 +91,9 @@ export function linesOfNumber(text: string, width: number, digit: number, size: 
     if (last + length <= most) {
       last += length;
     } else {
-      lines += (last === 0 ? 0 : 1) + Math.ceil(length / most) - 1;
-      last = length % most;
+      const full = Math.ceil(length / most) - 1;
+      lines += (last === 0 ? 0 : 1) + full;
+      last = length - full * most;
     }
   }
   return lines;

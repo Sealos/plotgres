@@ -163,17 +163,27 @@ test.describe("as an administrator", () => {
     const gaps = "select date_trunc('month', ordered_at)::date as month, count(*) as count from orders where extract(month from ordered_at) not in (3, 4) group by 1 order by 1";
     const line = await library.question(connection, gaps, { name: unique("Line"), ...chart("line", "month", "count") });
     const bar = await library.question(connection, gaps, { name: unique("Bars"), ...chart("bar", "month", "count") });
+    const filtered = await library.question(connection, "select {{region}} as region", { name: unique("Region"), parameters: [{ name: "region", label: "", type: "text", default_value: null, required: false }] });
     const all = [["Gauge", above], ["Line", line], ["Bars", bar]] as const;
-    const board = await library.dashboard(all.flatMap(([title, question], index) => [
-      { question, title, x: 3 * index, width: 2, height: 2 }, { question, title: `${title}, wider`, x: 3 * index, y: 2, width: 3, height: 2 },
-    ]), { name: unique("Captions") });
-    for (const width of [1440, 820]) {
+    const board = await library.dashboard([
+      ...all.flatMap(([title, question], index) => [
+        { question, title, x: 3 * index, width: 2, height: 2 }, { question, title: `${title}, wider`, x: 3 * index, y: 2, width: 3, height: 2 },
+      ]),
+      { question: filtered, y: 4, mappings: [{ parameter: "region", filter: "region" }] },
+    ], { name: unique("Captions"), filters: [{ name: "region", label: "Region", type: "text", default_value: null }] });
+    for (const width of [1440, 1024, 820]) {
       await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/dashboards/${board.id}`);
+      // The note about a filter leaves the least room.
+      await page.goto(`/dashboards/${board.id}?region=North`);
       for (const [name] of all) {
         for (const title of [name, `${name}, wider`]) {
           const card = page.getByRole("region", { name: title, exact: true });
-          await expect(card.getByText(/^The number is above|have no rows/)).toBeAttached();
+          const said = card.getByText(/^The number is above|have no rows/);
+          await expect(said).toBeAttached();
+          // At least a line of it can be read, and the others scrolled to. In the narrowest card, the number needs all the room.
+          if (title !== "Gauge" || width > 820) {
+            expect(await said.evaluate((element) => element.closest("figcaption")?.clientHeight), `${title} at ${String(width)}`).toBeGreaterThanOrEqual(14);
+          }
           expect(await outsideOf(card), `${title} at ${String(width)}`).toEqual([]);
         }
         await expect(page.getByRole("region", { name: "Gauge", exact: true }).getByText("12,345", { exact: true })).toBeInViewport({ ratio: 0.99 });

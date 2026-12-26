@@ -5,6 +5,7 @@
   gap: var(--space-1);
   height: 100%;
   min-height: 0;
+  --least-caption: calc(1.35 * var(--text-label));
 }
 
 .chart:hover,
@@ -22,6 +23,21 @@
 /* On a small card, a large number keeps its room, and the notes below it get what is left. */
 .plot[data-figure] {
   min-height: min(100%, 3.5rem);
+}
+
+.plot[data-figure]:has(+ .caption:not(:empty)) {
+  min-height: min(100% - var(--least-caption) - var(--space-1), 3.5rem);
+}
+
+/* The narrowest cards have no room for both, and then the number and its warning are worth more. */
+@container (width < 6.5rem) {
+  .chart:has(> .plot[data-figure]) {
+    --least-caption: 0px;
+  }
+
+  .plot[data-figure]:has(+ .caption:not(:empty)) {
+    min-height: min(100%, 3.5rem);
+  }
 }
 
 /* The names and shares of the slices are a list beside it, largest first. */
@@ -80,9 +96,9 @@
   top: 0;
 }
 
-/* On a small card it scrolls, and never lies outside of the card. */
+/* On a small card it scrolls, and never lies outside of the card. One line of it can always be read. */
 .caption {
-  min-height: 0;
+  min-height: var(--least-caption);
   overflow: auto;
   display: flex;
   flex-wrap: wrap;
