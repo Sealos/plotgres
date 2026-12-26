@@ -138,7 +138,7 @@ func TestDisconnectCancels(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		if response, err := http.DefaultClient.Do(request); err == nil {
+		if response, err := ownClient.Do(request); err == nil {
 			_ = response.Body.Close()
 		}
 	}()

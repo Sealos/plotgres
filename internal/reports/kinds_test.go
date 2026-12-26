@@ -14,6 +14,7 @@ import (
 	"github.com/Sealos/plotgres/internal/pictures"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
+	"github.com/Sealos/plotgres/internal/testrace"
 )
 
 type markCase struct {
@@ -238,6 +239,7 @@ func TestMoreKindsHaveNoMoreThanTheTable(t *testing.T) {
 }
 
 func TestMoreKindsHaveLimits(t *testing.T) {
+	testrace.SkipDrawing(t)
 	var steps, boxes [][]string
 	for i := range 60 {
 		steps, boxes = append(steps, []string{strconv.Itoa(i), "5"}), append(boxes, boxOf("City "+strconv.Itoa(i), i))

@@ -107,7 +107,7 @@ func (app *application) fetch(values url.Values) answer {
 		app.t.Fatal(err)
 	}
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	response, err := http.DefaultClient.Do(r)
+	response, err := ownClient.Do(r)
 	if err != nil {
 		app.t.Fatal(err)
 	}

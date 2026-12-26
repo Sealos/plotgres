@@ -14,6 +14,10 @@ import (
 	"github.com/Sealos/plotgres/internal/server"
 )
 
+// ownClient is for tests in place of http.DefaultClient: each httptest.Server that closes also ends the idle connections of that
+// one, and with it sometimes a request of another test that runs beside it.
+var ownClient = &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone()}
+
 func TestInvalidConfigurationStopsStartup(t *testing.T) {
 	err := run(t.Context(), nil, func(string) string { return "" }, io.Discard, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "DATABASE_URL is required") {
@@ -112,7 +116,7 @@ func TestWhatEndsRequestsOutlivesThem(t *testing.T) {
 		r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+listener.Addr().String()+"/api/slow", nil)
 		if err == nil {
 			var response *http.Response
-			if response, err = http.DefaultClient.Do(r); err == nil {
+			if response, err = ownClient.Do(r); err == nil {
 				err = response.Body.Close()
 			}
 		}
