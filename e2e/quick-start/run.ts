@@ -354,7 +354,7 @@ function withoutDocker(machine: Machine) {
   run("~", installation.code(back, "sh"));
   expectEqual("the program after it was stopped", plotgres.stopped(), true);
   run("~", tools, replacing(installation.code(restoring, "sh"), { "plotgres-2026-01-31-120000.sql": backup }), replacing(installation.code(restoring, "sh", 1), local));
-  run("~", replacing(installation.code(back, "sh", 1), { "0.3.0": version }));
+  run("~", replacing(installation.code(back, "sh", 1), { "1.2.3": version }));
   ready();
   plotgres.signIn();
   expectEqual("the dashboards after going back", plotgres.dashboards(), "Sales");

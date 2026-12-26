@@ -19,21 +19,26 @@ Plotgres is for people who have their data in PostgreSQL and want to look at it 
 
 This is missing too, and you may expect it:
 
+- **English only.** The app has no translations. Numbers and dates follow the language of your browser.
+- **Connections with [row-level security](security.md#tell-the-database-who-runs-a-query)** have no schedules, alerts or reports, and are not in public links or in dashboards in your own site.
+- **Access is for a whole connection**, not for single tables. To hide a table from some people, make another connection with a role that cannot read it.
 - Without SQL, you can calculate only with numbers, not with dates. A question can only start from another one that was built without SQL too.
+- [Maps of regions](daily-use.md#maps-of-regions) have countries, but no states, provinces or cities. Those need a [map](daily-use.md#maps) with places from your database.
+- There is no sign-in with LDAP, and there are no treemaps, histograms, or Sankey, waterfall and sunburst charts.
 
 ## Everything is in one edition
 
 There is no paid edition, no key to enter, and no limit on people. These are included, which you may know as paid features of other products:
 
 - sign-in with Google, Microsoft, any other [OpenID Connect](sign-in.md) provider or [SAML](sign-in.md#saml), with roles and groups from there if the provider sends them, which Google does not
-- [row-level security](security.md#tell-the-database-who-runs-a-query): Plotgres tells your database who is asking, and your own policies decide which rows come back. **It has a limit:** whoever writes SQL can pretend to be somebody else, until the owner of the database runs the SQL with which [the database checks it](security.md#let-the-database-check-it). Also then, a question can pass on the rows of whoever opens it to the person who wrote it, so give the level SQL only to people you trust with that. A connection with row-level security, checked or not, has no schedules, alerts or reports, and is not in public links or in dashboards in your own site.
+- [row-level security](security.md#tell-the-database-who-runs-a-query): Plotgres tells your database who is asking, and your own policies decide which rows come back. **It has a limit:** whoever writes SQL can pretend to be somebody else, until the owner of the database runs the SQL with which [the database checks it](security.md#let-the-database-check-it). Also then, a question can pass on the rows of whoever opens it to the person who wrote it, so give the level SQL only to people you trust with that. Checked or not, such a connection [has no schedules, alerts, reports or public links](#it-does-not-fit-if).
 - [dashboards in your own site](embedding.md), where each customer sees only their own rows: your server signs who the customer is, and the questions filter by it
 - [earlier versions](daily-use.md#earlier-versions), an [audit log](security.md#what-is-recorded) and the history of all queries
 - an [API and an MCP server](public-api.md) for other programs and AI applications
 
 ## Compared with others
 
-Compared on 25 December 2026: the versions that you run yourself, by the documentation, prices and code of their makers. These products change, so look at their pages before you decide. The links lead to what we read. If something is wrong here, please [tell us](https://github.com/Sealos/plotgres/issues).
+Compared on 26 December 2026: the versions that you run yourself, by the documentation, prices and code of their makers. These products change, so look at their pages before you decide. The links lead to what we read. If something is wrong here, please [tell us](https://github.com/Sealos/plotgres/issues).
 
 | | Plotgres | [Metabase](https://www.metabase.com/pricing/) 0.66 | [Redash](https://github.com/getredash/redash) 26.9 | [Superset](https://superset.apache.org) 6.1 |
 |---|---|---|---|---|
@@ -41,7 +46,7 @@ Compared on 25 December 2026: the versions that you run yourself, by the documen
 | In use since | 2026 | 2015 | 2013 | 2015 |
 | Licence | Source-available, not to be sold | AGPL, or commercial for the paid plans | BSD | Apache 2.0 |
 | Questions without SQL | Yes | Yes, with more | No | Yes |
-| Sign-in with OpenID Connect | Yes | [Google](https://github.com/metabase/metabase/blob/v0.66.3/docs/people-and-groups/google-sign-in.md) is free, others are paid [¹](#notes) | Only Google. [Others are coming](https://github.com/getredash/redash/pull/6783) | [Yes](https://github.com/apache/superset/blob/6.1.0/docs/admin_docs/configuration/configuring-superset.mdx) |
+| Sign-in with OpenID Connect | Yes | [Google](https://github.com/metabase/metabase/blob/v0.66.3/docs/people-and-groups/google-sign-in.md) is free, others are paid [¹](#notes) | Only Google. [Others are merged](https://github.com/getredash/redash/pull/6783), but not in a release yet | [Yes](https://github.com/apache/superset/blob/6.1.0/docs/admin_docs/configuration/configuring-superset.mdx) |
 | Sign-in with SAML | Yes | [Paid](https://www.metabase.com/pricing/) | [Yes](https://redash.io/help/user-guide/users/authentication-options) | [Coming in version 7](https://github.com/apache/superset/blob/7.0.0rc3/UPDATING.md) |
 | Second factor for passwords | Yes | [Paid](https://github.com/metabase/metabase/blob/v0.66.3/docs/people-and-groups/two-factor-authentication.md) | Not found | Not found |
 | Each person sees only their own rows | Yes, with policies in PostgreSQL | [Paid](https://github.com/metabase/metabase/blob/v0.66.3/docs/permissions/row-and-column-security.md) | Not found | [Yes, with rules in the app](https://github.com/apache/superset/blob/6.1.0/docs/admin_docs/security/security.mdx) |
@@ -57,11 +62,32 @@ Compared on 25 December 2026: the versions that you run yourself, by the documen
 
 *Not found* means that we found nothing about it in the documentation or the code, not that the makers say no.
 
-**What others do better:** Metabase has many more charts, a much more capable way to ask without SQL, and years of use by many people. Superset has rules for rows inside of the app, so you need no policies in your database, and access for each table. Redash can read almost anything that has data.
+**What others do better:** Metabase has more kinds of charts, such as [treemaps, Sankey, waterfall and sunburst charts and histograms](https://github.com/metabase/metabase/blob/v0.66.3/docs/questions/visualizations/visualizing-results.md), a much more capable way to ask without SQL, translations, sign-in with LDAP, and years of use by many people. Superset has rules for rows inside of the app, so you need no policies in your database, and access for each table. Redash can read almost anything that has data.
+
+### Grafana and Lightdash
+
+These two are made for something else, so they have a table of their own. We read the documentation of [Grafana](https://grafana.com/docs/grafana/latest/) 13.4 and [Lightdash](https://docs.lightdash.com) 3.556 on the same day.
+
+**Stay with Grafana** if you already run it and mostly look at metrics, logs and other values over time, or need alerts for people on call. It reads PostgreSQL beside many other sources, and a few charts from your database do not need another tool. Plotgres fits better if colleagues without SQL ask their own questions about customers and orders, or if not everyone may read everything: in Grafana without a paid plan, [every signed-in person can send any query](https://github.com/grafana/grafana/blob/v13.4.1/docs/sources/administration/data-source-management/_index.md#data-source-permissions) to the databases of their organization.
+
+**Choose Lightdash** if you use dbt, or want to define each metric once in code, for all charts. Plotgres has nothing like that. Lightdash asks you to describe your tables [in dbt or in YAML](https://docs.lightdash.com/get-started/quickstart) first, and [runs with more parts](https://docs.lightdash.com/self-host/production-deployment-checklist): PostgreSQL, storage for files, and a browser for pictures. Plotgres fits better if you want to begin with the tables as they are.
+
+| | Grafana, on your own server | Lightdash, on your own server |
+|---|---|---|
+| Licence | AGPL, or commercial for the paid plan | [MIT, with a commercial part](https://github.com/lightdash/lightdash/blob/3.556.0/LICENSE) |
+| Questions without SQL | [Yes, from one table](https://github.com/grafana/grafana/blob/v13.4.1/docs/sources/datasources/postgres/query-editor/_index.md#postgresql-builder-mode) | Yes, from tables that are described in code |
+| Sign-in with OpenID Connect | [Yes](https://github.com/grafana/grafana/blob/v13.4.1/docs/sources/setup-grafana/configure-access/configure-authentication/_index.md) | [Google is free, others are paid](https://docs.lightdash.com/workspace-admin/sso) |
+| Sign-in with SAML | [Paid](https://github.com/grafana/grafana/blob/v13.4.1/docs/sources/introduction/grafana-enterprise.md) | [Paid](https://www.lightdash.com/pricing) |
+| Each person sees only their own rows | Not found for PostgreSQL | [Yes, with rules in code](https://docs.lightdash.com/workspace-admin/user-attributes), but [not for people who write SQL](https://docs.lightdash.com/explore/sql-runner) |
+| Dashboards in your own site, for each customer | [In a frame, with a sign-in for each visitor](https://github.com/grafana/grafana/blob/v13.4.1/docs/sources/setup-grafana/configure-access/configure-authentication/jwt/index.md). Rows for each customer: not found | [Paid](https://docs.lightdash.com/self-host/enterprise-features#embedding) |
+| Audit log | [Paid](https://github.com/grafana/grafana/blob/v13.4.1/docs/sources/setup-grafana/configure-security/audit-grafana.md) | [In the log of the server](https://docs.lightdash.com/self-host/customize-deployment/environment-variables) |
+| Reports by email | [Paid](https://github.com/grafana/grafana/blob/v13.4.1/docs/sources/introduction/grafana-enterprise.md). Alerts are free | [Yes](https://docs.lightdash.com/explore/create-scheduled-deliveries) |
+| Earlier versions, with restore | [Yes, for dashboards](https://github.com/grafana/grafana/blob/v13.4.1/docs/sources/visualizations/dashboards/build-dashboards/manage-version-history/index.md) | [Yes, for 3 days](https://www.lightdash.com/pricing) |
+| MCP server for AI applications | [Yes, as another program](https://github.com/grafana/mcp-grafana) | [Paid](https://docs.lightdash.com/agents/lightdash-mcp) |
 
 ## Coming from Metabase or Redash
 
-Plotgres [imports](import.md) connections, questions, charts, dashboards and filters, and first shows a report of what will be different. You have to do these by hand:
+Plotgres [imports](import.md) connections to PostgreSQL, with their questions, charts, dashboards and filters. It first shows a report of what will be different. You have to do these by hand:
 
 - enter the passwords of the connections again, and their SSH tunnels and certificates
 - invite the people, and give them access
@@ -69,7 +95,7 @@ Plotgres [imports](import.md) connections, questions, charts, dashboards and fil
 - write the queries again that the report names as skipped, for example those with a condition in the SQL
 - compare the numbers that matter
 
-Both can run side by side until you are sure, because the other product is only read. What you built there without SQL becomes a question in SQL here.
+Both can run side by side until you are sure, because the other product is only read. What you built there without SQL becomes [a question in SQL](import.md#what-the-import-does-not-keep) here.
 
 ## The licence in plain words
 

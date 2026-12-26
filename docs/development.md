@@ -743,7 +743,7 @@ Pull requests are squashed, and their title becomes the commit on `master`. It s
 | `feat!: require PostgreSQL 15` | Major, or minor before version 1.0. Explain what to do in the pull request. |
 | `docs:`, `refactor:`, `test:`, `build:`, `ci:`, `chore:`, `perf:` | `perf` is a patch, the others have none |
 
-Write titles for the people who read the changelog. After each merge, release-please updates a pull request that contains the next version and its changelog. It also sets the version of the Helm chart and of the Terraform module, which is always that of Plotgres. Merging that pull request [releases the version](#what-happens-when-a-version-is-released). The checks of the release pull request wait until a maintainer approves them on GitHub, because a workflow created it.
+Write titles for the people who read the changelog. After each merge, release-please updates a pull request that contains the next version and its changelog. It also sets the version of the Helm chart and of the Terraform module, which is always that of Plotgres, and the numbers in the documents that `release-please-config.json` names. Merging that pull request [releases the version](#what-happens-when-a-version-is-released). The checks of the release pull request wait until a maintainer approves them on GitHub, because a workflow created it.
 
 ### What happens when a version is released
 

@@ -2,6 +2,18 @@
 
 Plotgres can read an installation of Metabase or Redash, show what would become of its connections, questions and dashboards, and import them. The other product is only read. It goes on as before, so you can use both until you are sure.
 
+## What the import does not keep
+
+- **Only PostgreSQL is imported.** Questions that ask another kind of database are skipped, and so are the connections to it. The report counts them.
+- **What was made without SQL there becomes a question in SQL here.** Plotgres takes the SQL that Metabase makes of it. The numbers and the chart are there, but this is different from a question that you build in Plotgres:
+  - A click cannot [go deeper](daily-use.md#go-deeper-with-a-click): it does not show the rows behind a value, and does not say what changed. It can still filter the dashboard or open a page.
+  - Only people with [the level SQL](getting-started.md#roles-and-access-levels) can change it, and not in the query builder.
+  - No other question can [start from it](daily-use.md#questions-without-sql).
+
+  Build the few questions again that people really explore or change themselves.
+
+## What you need
+
 You need to be an administrator in both.
 
 | | Tested with | Others |
@@ -149,5 +161,4 @@ Nobody can prove that a query gives the same everywhere. So compare the numbers 
 - **Hidden columns** are hidden here too, also in the table beside a chart. Whoever may open the question can still read them, for example in an export. **Look at them before you share them**, above all where the report names one.
 - **Texts** on dashboards are formatted: headings, lists, bold, italic, code and links. [What else Markdown has](daily-use.md#texts-on-a-dashboard), such as tables and pictures, is shown as it was written. A link to a page of the other product without its host leads nowhere here.
 - **Links in cells** that have no host led to pages of the other product, and are left out.
-- **Questions stay SQL.** What was made without SQL there does not become a question of the query builder here, so no other question can [start from it](daily-use.md#questions-without-sql).
 - One import reads at most 5,000 questions and 1,000 dashboards, and adds databases on at most 15 servers. A dashboard has at most 100 cards and 20 filters.

@@ -4,7 +4,7 @@ Plotgres is one container, or [one program without Docker](#without-docker). It 
 
 > **Plotgres is young.** [Make backups](#back-up). [Is it for you?](who-it-is-for.md) says for whom it is, and what is missing.
 
-The image `latest` is the newest [release](https://github.com/Sealos/plotgres/releases). It does not change on your machine until you [update](#update). To stay on one version, write its number instead, for example `0.1.0`.
+The image `latest` is the newest [release](https://github.com/Sealos/plotgres/releases). It does not change on your machine until you [update](#update). To stay on one version, write its number instead, for example `0.6.1`. <!-- x-release-please-version -->
 
 You need Docker with Compose, and `openssl` to create the secrets. The images are for amd64 and arm64.
 
@@ -215,15 +215,9 @@ Keep the answer with the backup. It starts with `ghcr.io/sealos/plotgres@sha256:
 
 **2. [Make a backup](#back-up)**, and check that it is complete.
 
-**3. Update.** Read the [release notes](https://github.com/Sealos/plotgres/releases) first, and from 0.1.0 also [what changes](security.md#update-from-version-010). If your image has a number or `@sha256:` instead of `latest`, write the new version there, or nothing is updated. With `docker run`, do so in both commands.
+**3. Update.** Read the [release notes](https://github.com/Sealos/plotgres/releases) first. If your image has a number or `@sha256:` instead of `latest`, write the new version there, or nothing is updated. With `docker run`, do so in both commands.
 
-If several instances share one PostgreSQL, stop all of them before you start **the version that adds folders, personal items and the archive**, or update with only one instance. An instance of the version before shows private items to everyone who may use the connection, shows what is in the archive, and deletes for good. The commands below stop the only instance first, so there is nothing more to do.
-
-Do the same for **version 0.4.0**. While an instance of 0.3.0 runs beside it, that one fails to save a new text on a dashboard, with an error, and does not ask for a [second factor](security.md#a-second-factor) that somebody has just set up.
-
-Do it for **version 0.5.0** too. An instance of 0.4.1 does not know cohorts and pasted lists. Questions with them are wrong there or fail, and one with cohorts loses them when somebody saves it there.
-
-Do it for **version 0.6.0** as well. An instance of 0.5.0 does not have its new tables and columns: it does not know funnels, gauges, box plots and maps of regions. Questions with them are wrong there or fail, and one with box plots loses them when somebody saves it there. It also lets somebody whose account came from [a file](files.md) choose a password without an invitation.
+If several instances share one PostgreSQL, stop all of them before you start the new version, or update with only one instance. An instance of the version before does not know the new tables. Beside the new one, it can show wrong results, lose settings that people save, or show what should be hidden. The commands below stop the only instance first, so there is nothing more to do.
 
 With Compose:
 
@@ -349,7 +343,7 @@ Keep the encryption key for as long as you keep a backup.
 
 ## Without Docker
 
-From version 0.3.0 on, each [release](https://github.com/Sealos/plotgres/releases) also has Plotgres as a single program, for Linux on amd64 and arm64, and for Macs with Apple silicon. It is the same program as in the image, with the web app inside. It needs [a PostgreSQL that you already have](#with-a-postgresql-you-already-have), so first create the role and the database as described there.
+Each [release](https://github.com/Sealos/plotgres/releases) also has Plotgres as a single program, for Linux on amd64 and arm64, and for Macs with Apple silicon. It is the same program as in the image, with the web app inside. It needs [a PostgreSQL that you already have](#with-a-postgresql-you-already-have), so first create the role and the database as described there.
 
 This part is for a Linux with systemd, such as Debian, Ubuntu or Fedora, and asks for `curl`, `openssl` and `sudo`. For a Mac, see [macOS](#macos).
 
@@ -364,14 +358,18 @@ curl --fail --location --remote-name-all "$from/$name.tar.gz" "$from/SHA256SUMS"
   sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-Go on only if it says `OK`. For a certain version, write `releases/download/v0.3.0` instead of `releases/latest/download`.
+Go on only if it says `OK`. For a certain version, write `releases/download/v0.6.1` instead of `releases/latest/download`. <!-- x-release-please-version -->
 
-The checksums show that nothing was damaged on the way. They come from the same place as the archive, so they do not show who made it. The signature does. To check it, you need the [GitHub CLI](https://cli.github.com), signed in with any account. Replace `0.3.0` with the version that you want, for example the newest on the [page of the releases](https://github.com/Sealos/plotgres/releases):
+The checksums show that nothing was damaged on the way. They come from the same place as the archive, so they do not show who made it. The signature does. To check it, you need the [GitHub CLI](https://cli.github.com), signed in with any account. If you downloaded another version than the newest, write its number after `v`:
+
+<!-- x-release-please-start-version -->
 
 ```sh
 gh attestation verify "$name.tar.gz" --repo Sealos/plotgres \
-  --signer-workflow Sealos/plotgres/.github/workflows/ci.yml --source-ref refs/tags/v0.3.0
+  --signer-workflow Sealos/plotgres/.github/workflows/ci.yml --source-ref refs/tags/v0.6.1
 ```
+
+<!-- x-release-please-end -->
 
 This fails if the file was not built by the workflow of this repository, from the code of this version.
 
@@ -494,7 +492,7 @@ tar -xzf "$name.tar.gz" &&
   sudo systemctl start plotgres
 ```
 
-The old program stays beside the new one, with its version in the name, such as `/usr/local/bin/plotgres-0.3.0`. Keep it until you are sure that you do not want to go back.
+The old program stays beside the new one, with its version in the name, such as `/usr/local/bin/plotgres-1.2.3`. Keep it until you are sure that you do not want to go back.
 
 If several machines use the same database, stop Plotgres on all of them first.
 
@@ -518,10 +516,10 @@ This also brings back the data from before the update. What people did since the
 sudo systemctl stop plotgres
 ```
 
-Now [restore the backup](#restore-a-backup) that you made before the update, with your own PostgreSQL. Where it speaks of the container, do nothing. Without the container, first run [these lines](#backups-without-the-container) again if the terminal is a new one. If there was no error, put the old program back and start it. Replace `0.3.0` with its version:
+Now [restore the backup](#restore-a-backup) that you made before the update, with your own PostgreSQL. Where it speaks of the container, do nothing. Without the container, first run [these lines](#backups-without-the-container) again if the terminal is a new one. If there was no error, put the old program back and start it. Replace `1.2.3` with its version:
 
 ```sh
-sudo install -m 755 /usr/local/bin/plotgres-0.3.0 /usr/local/bin/plotgres &&
+sudo install -m 755 /usr/local/bin/plotgres-1.2.3 /usr/local/bin/plotgres &&
   sudo systemctl start plotgres
 ```
 
