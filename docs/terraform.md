@@ -57,7 +57,7 @@ You need Terraform or OpenTofu 1.11 or later, Kubernetes 1.30 or later, and `kub
    }
 
    module "plotgres" {
-     source = "git::https://github.com/Sealos/plotgres.git//terraform?ref=v0.6.1"
+     source = "git::https://github.com/Sealos/plotgres.git//terraform?ref=v0.7.0"
 
      public_url     = "http://localhost:8080"
      database_url   = var.database_url

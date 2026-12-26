@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.7.0](https://github.com/Sealos/plotgres/compare/v0.6.1...v0.7.0) (2026-12-26)
+
+
+### Added
+
+* end the first steps when a teammate has seen a dashboard ([#232](https://github.com/Sealos/plotgres/issues/232)) ([b3e63fc](https://github.com/Sealos/plotgres/commit/b3e63fccab783db99d4d66e5da5957011f4d714a))
+* lead on after each step, and fold what few people need ([#229](https://github.com/Sealos/plotgres/issues/229)) ([58dc7aa](https://github.com/Sealos/plotgres/commit/58dc7aad48138edab708ad5790aefb9df45da072))
+* lead visitors of the demo to an insight in three steps ([#228](https://github.com/Sealos/plotgres/issues/228)) ([4c938c9](https://github.com/Sealos/plotgres/commit/4c938c9503599b66bfca6e6f0c9bcf2932732298))
+* load less for the demo, and show what is coming ([#240](https://github.com/Sealos/plotgres/issues/240)) ([4aec52b](https://github.com/Sealos/plotgres/commit/4aec52b96825182bd024db3d1ea7f27ae7794da5))
+* quicker dashboards for several people, and fixes in the interface ([#239](https://github.com/Sealos/plotgres/issues/239)) ([8e852cd](https://github.com/Sealos/plotgres/commit/8e852cd922b2cae5f903f352df0b23c64fcffb1d))
+* say when a limit left out rows, and suggest no misleading charts ([#230](https://github.com/Sealos/plotgres/issues/230)) ([cf7b61e](https://github.com/Sealos/plotgres/commit/cf7b61eaf67ebd438c7efe37a42700f0414becad))
+* show which cards a filter leaves out, and make dashboards clear on tablets ([#227](https://github.com/Sealos/plotgres/issues/227)) ([f9f02dc](https://github.com/Sealos/plotgres/commit/f9f02dcd01f5101fd3bac92f0174b847929542ea))
+* usual terms in the app and guides, and a new start page ([#243](https://github.com/Sealos/plotgres/issues/243)) ([bc20657](https://github.com/Sealos/plotgres/commit/bc20657431c64f88d1c3dd4e03de16310b19f84d))
+
+
+### Fixed
+
+* keep a number and its warning in view on small cards ([#242](https://github.com/Sealos/plotgres/issues/242)) ([f60ca4a](https://github.com/Sealos/plotgres/commit/f60ca4ad8250bfe77ac87f0428bf8583587bda40))
+* open the menu of a chart with a tap, and scroll the page from a chart ([#231](https://github.com/Sealos/plotgres/issues/231)) ([ebe24cc](https://github.com/Sealos/plotgres/commit/ebe24ccf6e848b3f38ad249b9405ac620395327e))
+* say clearly what happened in messages, and use one word for each thing ([#234](https://github.com/Sealos/plotgres/issues/234)) ([58a695e](https://github.com/Sealos/plotgres/commit/58a695e42f447115437aa59eb11bd48667dbbc0c))
+* say which month a key figure is from, and offer the latest ([#235](https://github.com/Sealos/plotgres/issues/235)) ([80c9b68](https://github.com/Sealos/plotgres/commit/80c9b68968adfc35bceea890da2056b2ecf620eb))
+
+
+### Faster
+
+* ask for the cards on the screen first ([#233](https://github.com/Sealos/plotgres/issues/233)) ([0f0cb7b](https://github.com/Sealos/plotgres/commit/0f0cb7b5ca793433c7efce6ee007f2e471f13b1e))
+* show the first chart of a dashboard sooner ([#238](https://github.com/Sealos/plotgres/issues/238)) ([bb07f65](https://github.com/Sealos/plotgres/commit/bb07f65bd53091fd4399dfd08ad85359ad306bb0))
+
 ## [0.6.1](https://github.com/Sealos/plotgres/compare/v0.6.0...v0.6.1) (2026-12-25)
 
 
