@@ -37,6 +37,15 @@ void test("a second run is added to the first", () => {
   assert.match(text, /Metabase and Redash, server for a team/);
 });
 
+void test("a run never replaces another one", () => {
+  const to = join(work, "same minute");
+  const first = [results("versions", "team"), results("versions", "small")];
+  publish(run("one", first), to);
+  publish(run("the same again", first), to);
+  assert.throws(() => { publish(run("another", [results("versions", "team", { host: "Another processor" }), results("versions", "small")]), to); }, /another run already/);
+  assert.doesNotMatch(readFileSync(join(to, "README.md"), "utf8"), /Another processor/);
+});
+
 void test("an error of another product is only text", () => {
   const to = join(work, "broken");
   const broken = results("products", "small", { products: [{ name: "plotgres", image: "plotgres:dev", containers: [], rounds: [{ idleMemory: 23, failures: 0 }], problems: [] },

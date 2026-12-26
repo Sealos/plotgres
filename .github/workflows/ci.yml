@@ -589,7 +589,8 @@ jobs:
             { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V)
           minor=${GITHUB_REF_NAME%.*}
           newest_minor=$({ grep -F "$minor." <<<"$versions" || true; } | tail -n 1)
-          tip=$(git -C "$history" rev-parse refs/heads/master)
+          # The benchmark commits its results to master, which starts no CI and changes no image.
+          tip=$(git -C "$history" rev-list --max-count=1 refs/heads/master -- . ':(exclude)benchmark')
           is() { [[ $1 == "$2" ]] && echo true || echo false; }
           {
             echo "latest=$(is "$GITHUB_REF" "refs/tags/$(tail -n 1 <<<"$versions")")"

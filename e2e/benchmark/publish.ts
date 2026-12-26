@@ -89,7 +89,12 @@ export function publish(from: string, to: string) {
   const folder = `${started.slice(0, 16).replaceAll(":", "")}-${commit.slice(0, 7)}`;
   mkdirSync(join(to, "runs", folder), { recursive: true });
   for (const file of files) {
-    writeFileSync(join(to, "runs", folder, basename(file)), `${JSON.stringify(cleaned(read(file)), null, 1)}\n`);
+    const [target, text] = [join(to, "runs", folder, basename(file)), `${JSON.stringify(cleaned(read(file)), null, 1)}\n`];
+    // Two runs of a commit can start in the same minute.
+    if (existsSync(target) && JSON.stringify(cleaned(read(target)), null, 1) !== text.trimEnd()) {
+      throw new Error(`${folder} has another run already`);
+    }
+    writeFileSync(target, text);
   }
   const runs = globSync("*", { cwd: join(to, "runs") }).map((name) => ({
     folder: name, parts: Object.fromEntries(parts.map((part) => [part, join(to, "runs", name, `${part}.json`)] as const).filter(([, file]) => existsSync(file)).map(([part, file]) => [part, read(file)])),
