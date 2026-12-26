@@ -1,0 +1,14 @@
+.row {
+  max-width: 100%;
+  color: var(--color-text);
+  font-size: var(--text-label);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.row[data-oldest] {
+  padding: 0 0.375rem;
+  border-radius: var(--radius-control);
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}

@@ -1,3 +1,5 @@
+import type { FirstRow } from "./firstRow";
+
 /** PostgreSQL's text form of a value. Never converted, so no digit is lost. */
 export type Value = string | null;
 
@@ -34,6 +36,8 @@ export interface ResultSet {
   readonly hasGaps?: boolean;
   /** There are as many rows as the question itself returns at most, so others can be left out. */
   readonly limited?: boolean;
+  /** What the server says of the only row that visitors get of a key figure. */
+  readonly firstRow?: FirstRow | undefined;
   value(row: number, column: number): Value;
 }
 
@@ -71,7 +75,7 @@ export class ResultBuilder {
     }
   }
 
-  snapshot(truncated = false, partial = false, { hasGaps = false, limited = false }: Pick<ResultSet, "hasGaps" | "limited"> = {}): ResultSet {
+  snapshot(truncated = false, partial = false, { hasGaps = false, limited = false, firstRow }: Pick<ResultSet, "hasGaps" | "limited" | "firstRow"> = {}): ResultSet {
     const rows = this.#rows;
     return {
       ...this.#time,
@@ -81,6 +85,7 @@ export class ResultBuilder {
       partial,
       hasGaps,
       limited,
+      firstRow,
       value: (row, column) => rows[row]?.[column] ?? null,
     };
   }

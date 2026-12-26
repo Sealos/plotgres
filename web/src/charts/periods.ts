@@ -22,6 +22,28 @@ export function periodOf({ type, period }: ResultColumn, texts: readonly Value[]
     clocks.some((clock, index) => index > 0 && startOf(clock - 1, each) === clocks[index - 1]));
 }
 
+/** How many periods between the first and the last of these dates have none of them. Dates that are no beginning of a period count for the one they are in. */
+export function missingPeriods(texts: readonly Value[], period: Period): number {
+  const numbers = texts.flatMap((text) => {
+    const time = parseTime(text);
+    if (time === null) {
+      return [];
+    }
+    const date = new Date(startOf(time.clock, period));
+    const months = date.getUTCFullYear() * 12 + date.getUTCMonth();
+    switch (period) {
+      case "year": return [date.getUTCFullYear()];
+      case "quarter": return [months / 3];
+      case "month": return [months];
+      // Clocks skip an hour once a year, and nothing is missing then.
+      case "hour": return [Math.floor(time.instant / 3_600_000)];
+      default: return [Math.floor(date.getTime() / 3_600_000 / hours[period])];
+    }
+  });
+  const known = new Set(numbers);
+  return known.size === 0 ? 0 : numbers.reduce((most, number) => Math.max(most, number)) - numbers.reduce((least, number) => Math.min(least, number)) + 1 - known.size;
+}
+
 /** The shortest period that makes a readable number of points of these dates, or undefined if they are no dates. */
 export function periodToSummarize(first: Value, last: Value): Period | undefined {
   const [from, to] = [parseTime(first), parseTime(last)];

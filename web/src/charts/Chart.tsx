@@ -64,13 +64,15 @@ interface ChartProps {
   columns?: readonly TableColumn[] | undefined;
   /** Groups the values by a column. Absent where the chart cannot be changed. */
   onGroup?: ((column: string) => void) | undefined;
+  /** Whether it is being made, so that it also says how it is drawn. */
+  isEdited?: boolean;
 }
 
 /**
  * Draws a result, or shows it as a table on request. It fills the height of its
  * container. Memoise `spec`: a new object redraws the chart.
  */
-export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
+export function Chart({ result, spec, label, columns, onGroup, isEdited = false }: ChartProps) {
   const paper = use(PaperContext);
   const givesFiles = use(GivesFilesContext);
   const shown = use(ShownContext);
@@ -185,6 +187,7 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
   const advice = asTable || prepared.state !== "ready" ? undefined : prepared.advice;
   const notes = asTable || prepared.state !== "ready" ? [] : [
     ...prepared.notes,
+    ...(isEdited ? (prepared.hints ?? []) : []),
     ...(drawing === undefined || averagedNote(drawing, hidden, averaged) === "" ? [] : [averagedNote(drawing, hidden, averaged)]),
     // The page says it above its charts, but nothing is above a picture.
     ...(paper?.kind === "picture" && showsEvents ? missingEvents(pageEvents) : []),

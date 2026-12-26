@@ -257,7 +257,6 @@ func (p *plan) chart(columns []query.Column, now timeline.Moment) (*model, bool)
 	if m.stacked && m.form == pictures.Area && all.haveBothSigns() {
 		// Where a series changes to the other side of zero, its area would cover all of the others.
 		m.form, m.stacked = pictures.Line, false
-		m.notes = append(m.notes, "Areas above and below zero cannot be stacked, so they are drawn as lines.")
 	}
 
 	texts := make([]*string, len(all.rows))
@@ -290,7 +289,7 @@ func (p *plan) chart(columns []query.Column, now timeline.Moment) (*model, bool)
 	if p.group >= 0 {
 		colors = assignColors(all.names)
 	}
-	gaps, without, isEmpty := 0, 0, true
+	gaps, isEmpty := 0, true
 	for i, s := range all.series {
 		if i < len(colors) {
 			s.color = colors[i]
@@ -309,9 +308,6 @@ func (p *plan) chart(columns []query.Column, now timeline.Moment) (*model, bool)
 			case !absent[place] && math.IsNaN(number):
 				gaps++
 			}
-			if absent[place] {
-				without++
-			}
 			s.numbers[place], isEmpty = number, isEmpty && math.IsNaN(number)
 		}
 		s.texts, s.absent = values, absent
@@ -322,9 +318,6 @@ func (p *plan) chart(columns []query.Column, now timeline.Moment) (*model, bool)
 	}
 	if gaps > 0 {
 		m.notes = append(m.notes, plural(gaps, "value is", "values are")+" NULL, not finite or too large, and left out.")
-	}
-	if without > 0 && !m.stacked && m.form != pictures.Bar {
-		m.notes = append(m.notes, plural(without, "gap has", "gaps have")+" no row in the result.")
 	}
 	if p.group < 0 {
 		m.notes = append(m.notes, sharedPlace(m, x)...)
@@ -644,6 +637,60 @@ func (m *model) findPeriod(x query.Column, now timeline.Moment) {
 		date, ok := readable.Parse(*text)
 		return ok && now.IsGoingOn(date, m.period)
 	})
+}
+
+// missingPeriods says that periods between the first and the last one have no rows, or is empty. Nothing in the picture shows it: a
+// line has no gap there, and bars move together. missingPeriods in web/src/charts/periods.ts is the same.
+func (m *model) missingPeriods() string {
+	numbers := map[int64]bool{}
+	least, most := int64(math.MaxInt64), int64(math.MinInt64)
+	for _, text := range m.texts {
+		if m.period == "" || text == nil {
+			continue
+		}
+		date, ok := readable.Parse(*text)
+		if !ok {
+			continue
+		}
+		start := readable.Start(date.Clock(), m.period)
+		months := int64(start.Year())*12 + int64(start.Month()) - 1
+		number := start.Unix() / 3600
+		switch m.period {
+		case "year":
+			number = int64(start.Year())
+		case "quarter":
+			number = months / 3
+		case "month":
+			number = months
+		case "week":
+			number /= 7 * 24 // All of them begin on a Monday.
+		case "day":
+			number /= 24
+		case "hour":
+			number = date.At.Unix() / 3600 // Clocks skip an hour once a year, and nothing is missing then.
+		}
+		numbers[number], least, most = true, min(least, number), max(most, number)
+	}
+	missing := int(most - least + 1 - int64(len(numbers)))
+	if len(numbers) == 0 || missing <= 0 {
+		return ""
+	}
+	have, are, them := " have", "are", "them"
+	if missing == 1 {
+		have, are, them = " has", "is", "it"
+	}
+	text := plural(missing, m.period, m.period+"s") + have + " no rows"
+	if m.form == pictures.Bar {
+		return text + " and " + are + " left out."
+	}
+	shape, goes := "line", "goes"
+	if m.form == pictures.Area {
+		shape = "area"
+	}
+	if len(m.series) > 1 {
+		shape, goes = shape+"s", "go"
+	}
+	return text + ", and the " + shape + " " + goes + " straight across " + them + "."
 }
 
 // slices returns the slices of a pie, the largest first, and the small ones added up. It returns false if there are none, or if

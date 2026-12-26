@@ -461,10 +461,19 @@ func TestWhatIsSaidBelowAPicture(t *testing.T) {
 			t.Errorf("%+v, want %s", p, want)
 		}
 	}
+	skipping := [][]string{{"2025-11-01", "1"}, {"2025-12-01", "2"}, {"2026-03-01", "3"}, {"2026-05-01", "3"}}
+	for kind, want := range map[questions.ChartType]string{
+		questions.Line: "3 months have no rows, and the line goes straight across them.", questions.Bar: "3 months have no rows and are left out.",
+	} {
+		if p := pictureOf(t, chartTable(t, drawn(kind, "day", "orders"), two, textRows(skipping...))); p == nil || p.Note != want {
+			t.Errorf("%+v, want %s", p, want)
+		}
+	}
 	rows := monthRows()
 	*rows[0][3] = "35" // The groups do not agree on the goal there any more.
 	p := pictureOf(t, chartTable(t, grouped(questions.Line), months, append(rows[:5], rows[6:]...)))
-	if !strings.Contains(p.Note, "1 gap has no row in the result.") || !strings.Contains(p.Note, "“target” has no single number at 1 place.") || !strings.Contains(p.Alt, "target: from 40 to 40.") {
+	// That a line is interrupted needs no words. That it goes across a month does.
+	if strings.Contains(p.Note, "no row") || !strings.Contains(p.Note, "“target” has no single number at 1 place.") || !strings.Contains(p.Alt, "target: from 40 to 40.") {
 		t.Errorf("%s\n%s", p.Note, p.Alt)
 	}
 }

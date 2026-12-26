@@ -7,9 +7,10 @@ import styles from "./Kpi.module.css";
 import type { KpiCard } from "./model";
 import { usePaperWidth } from "./paper";
 import { PartContext, pointBelow } from "./part";
+import { RowOfFigure } from "./RowOfFigure";
 
 /** A single number, as large as its place allows. */
-export function Kpi({ chart: { value, label, compare, format, part } }: { chart: KpiCard }) {
+export function Kpi({ chart: { value, label, row, compare, format, part } }: { chart: KpiCard }) {
   const handler = use(PartContext);
   const text = value === null ? nullLabel : format.number(value);
   // Digits are less than 0.68 as wide as high. A short number is limited by the height instead.
@@ -26,6 +27,7 @@ export function Kpi({ chart: { value, label, compare, format, part } }: { chart:
           <button type="button" className={styles.part} aria-label={`${text}. ${handler.action}`} onClick={(event) => { handler.choose(part, pointBelow(event.currentTarget)); }}>{text}</button>
         )}
       </p>
+      <RowOfFigure row={row} />
       <p className={styles.label}>{label}</p>
       {compare !== undefined && <Comparison value={value} {...compare} format={format} />}
     </div>

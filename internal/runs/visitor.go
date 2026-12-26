@@ -17,6 +17,7 @@ import (
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/results"
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/timeline"
 )
 
 // What a visitor with a public link gets at most of a connection, if its own limits are not
@@ -177,7 +178,8 @@ func toVisitor(code string) *server.APIError {
 }
 
 // forVisitor writes the lines for a visitor. They have no identifiers, no times of the database,
-// only the errors above and only the columns and rows that a chart draws or a table shows. The result that it gets
+// only the errors above and only the columns and rows that a chart draws or a table shows. Of a key figure they learn in words
+// which row it is from, because the oldest month looks like the latest one otherwise. The result that it gets
 // is always complete and in memory, so its delivery has a limit in total.
 type forVisitor struct {
 	ndjson
@@ -193,6 +195,11 @@ type forVisitor struct {
 	// unfit is whether the result does not have what the chart needs. Then nothing of it is sent.
 	unfit bool
 	rows  int64
+	// dates are those of a key figure over time, in the column at, and all is how many rows its result has.
+	dates *timeline.Dates
+	at    int
+	all   int
+	names []string
 }
 
 func (o *forVisitor) begin(string) {
@@ -235,6 +242,11 @@ func (o *forVisitor) Columns(ctx context.Context, columns []query.Column) error 
 			columns[i].Type = "text" // The name can have that of a schema. The page shows them all as texts.
 		}
 	}
+	if o.isFigure() {
+		if o.at = timeline.Column(o.visualization, columns); o.at >= 0 {
+			o.dates, o.names = timeline.Follow(o.askedAt(), columns[o.at]), namesOf(columns)
+		}
+	}
 	if o.visualization.Type != questions.Table {
 		drawn, fits := drawnColumns(o.visualization, columns)
 		if !fits {
@@ -255,9 +267,47 @@ func (o *forVisitor) Columns(ctx context.Context, columns []query.Column) error 
 	return o.ndjson.Columns(ctx, columns)
 }
 
+func (o *forVisitor) isFigure() bool {
+	return o.visualization.Type.Kind().Report == questions.ReportFigure
+}
+
+// askedAt is about when the query ran, in the time zone of the connection. A result in memory is at most a minute old.
+func (o *forVisitor) askedAt() timeline.Moment {
+	at := time.Now()
+	if o.storedAt != nil {
+		at = *o.storedAt
+	}
+	zone, err := time.LoadLocation(o.described.timeZone)
+	if err != nil {
+		zone = time.UTC // PostgreSQL knows names that Go does not.
+	}
+	return timeline.At(at.In(zone))
+}
+
+// firstRow is which row a key figure is from, or nil if there is nothing to say. The date of a column that is hidden in the table
+// stays hidden.
+func (o *forVisitor) firstRow(summary query.Summary) *timeline.FirstRow {
+	if !o.isFigure() || o.all == 0 {
+		return nil
+	}
+	first := timeline.First(o.dates, o.all, summary)
+	if first.IsOne() && !first.GoingOn {
+		return nil
+	}
+	if o.dates != nil && !slices.ContainsFunc(o.described.visualization.Arrange(o.names), func(s questions.Shown) bool { return s.Position == o.at }) {
+		first.Date = ""
+	}
+	return &first
+}
+
 func (o *forVisitor) Row(ctx context.Context, values [][]byte) error {
+	if o.isFigure() {
+		if o.all++; o.dates != nil {
+			o.dates.Add(values[o.at])
+		}
+	}
 	if most := o.visualization.DrawnRows(); most > 0 && o.rows == int64(most) {
-		return nil // Nobody is told that there are more.
+		return nil
 	}
 	o.rows++
 	if o.drawn != nil {
@@ -345,12 +395,13 @@ func (o *forVisitor) end(summary query.Summary, failed *failure) {
 		Message string `json:"message"`
 	}
 	last := struct {
-		RowCount  int64    `json:"row_count"`
-		Truncated bool     `json:"truncated"`
-		HasGaps   bool     `json:"has_gaps,omitempty"`
-		Limited   bool     `json:"limited,omitempty"`
-		Error     *problem `json:"error,omitempty"`
-	}{o.rows, summary.Truncation != query.Complete && (o.rows == 0 || o.visualization.DrawnRows() == 0), summary.HasGaps, summary.Limited && o.visualization.DrawnRows() == 0, nil}
+		RowCount  int64              `json:"row_count"`
+		Truncated bool               `json:"truncated"`
+		HasGaps   bool               `json:"has_gaps,omitempty"`
+		Limited   bool               `json:"limited,omitempty"`
+		FirstRow  *timeline.FirstRow `json:"first_row,omitempty"`
+		Error     *problem           `json:"error,omitempty"`
+	}{o.rows, summary.Truncation != query.Complete && (o.rows == 0 || o.visualization.DrawnRows() == 0), summary.HasGaps, summary.Limited && o.visualization.DrawnRows() == 0, nil, nil}
 	if failed != nil {
 		known := toVisitor(failed.Code)
 		if !o.begun {
@@ -358,6 +409,8 @@ func (o *forVisitor) end(summary query.Summary, failed *failure) {
 			return
 		}
 		last.Error = &problem{known.Code, known.Message}
+	} else {
+		last.FirstRow = o.firstRow(summary)
 	}
 	_ = o.line(last)
 	o.batches.finish()

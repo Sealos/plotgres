@@ -210,7 +210,10 @@ func TestVisitorsGetWhatThePageDraws(t *testing.T) {
 		if !slices.Equal(names, test.Columns) || rows != test.Rows || values != len(names)*rows || (err == nil) != (test.Columns != nil) {
 			t.Errorf("%s: the page gets %v with %d rows and %d values: %v", test.Name, names, rows, values, err)
 		}
-		// Of a key figure and a gauge, nobody learns that there are other rows.
+		if first, ok := last["first_row"].(map[string]any); ok != (test.Columns != nil && (v.Type == questions.KPI || v.Type == questions.Gauge)) || ok && first["rows"] != 4.0 {
+			t.Errorf("%s: the first row is %v", test.Name, last["first_row"])
+		}
+		// Of a key figure and a gauge, only first_row says that there are other rows.
 		if fits := test.Columns != nil; last["row_count"] != float64(test.Rows) || last["truncated"] != (fits && all.DrawnRows() == 0) {
 			t.Errorf("%s: the last line is %v", test.Name, last)
 		}
@@ -222,6 +225,44 @@ func TestVisitorsGetWhatThePageDraws(t *testing.T) {
 	out.end(query.Summary{Truncation: query.TruncatedBytes}, nil)
 	if !strings.Contains(w.Body.String(), `"row_count":0,"truncated":true`) {
 		t.Errorf("without a row: %s", w.Body)
+	}
+}
+
+// The number of the oldest month looks like that of the latest one, also for somebody with a link.
+func TestAVisitorLearnsWhichRowAKeyFigureIsFrom(t *testing.T) {
+	stored := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	figure := drawn(questions.KPI, "", "", "", "orders")
+	hidden := figure
+	hidden.Columns = []questions.Column{{Column: "month", Hidden: true}}
+	rows := func(months ...string) (all [][][]byte) {
+		for _, month := range months {
+			all = append(all, [][]byte{[]byte(month), []byte("5")})
+		}
+		return all
+	}
+	for name, test := range map[string]struct {
+		v    questions.Visualization
+		rows [][][]byte
+		want string
+	}{
+		"the oldest":       {figure, rows("2026-10-01", "2026-11-01", "2026-12-01"), `"first_row":{"rows":3,"date":"2026-10-01","period":"month","place":"oldest","each":true}`},
+		"the latest":       {figure, rows("2026-12-01", "2026-11-01"), `"first_row":{"rows":2,"date":"2026-12-01","period":"month","place":"latest","each":true,"going_on":true}`},
+		"a hidden column":  {hidden, rows("2026-10-01", "2026-11-01"), `"first_row":{"rows":2,"period":"month","place":"oldest","each":true}`},
+		"one row":          {figure, rows("2026-10-01"), ""},
+		"a line, with all": {drawn(questions.Line, "month", "", "", "orders"), rows("2026-10-01", "2026-11-01"), ""},
+	} {
+		w := httptest.NewRecorder()
+		out := &forVisitor{ndjson: ndjson{w: w, r: httptest.NewRequest("POST", "/", nil), batches: newBatches(w)}, storedAt: &stored, visualization: test.v.Drawn(),
+			described: job{visualization: test.v, timeZone: "Europe/Rome"}}
+		out.begin("")
+		columns := []query.Column{{Name: "month", Type: "date", Period: "month"}, {Name: "orders", Type: "bigint"}}
+		if err := (&result{described: true, columns: columns, rows: test.rows}).sendTo(t.Context(), out); err != nil {
+			t.Fatal(err)
+		}
+		out.end(query.Summary{}, nil)
+		if body := w.Body.String(); strings.Contains(body, "first_row") != (test.want != "") || !strings.Contains(body, test.want) {
+			t.Errorf("%s: %s, want %s", name, body, test.want)
+		}
 	}
 }
 

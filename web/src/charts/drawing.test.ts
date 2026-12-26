@@ -165,8 +165,10 @@ it("draws lines instead of a stack of areas above and below zero", () => {
   const mixed = rowsOf({ x: "date", a: "integer", b: "integer" }, ["2026-01-01", "5", "0"], ["2026-01-02", "0", "-5"], ["2026-01-03", "5", "-5"]);
   const spec: ChartSpec = { type: "area", stacked: true, x: "x", series: [{ column: "a" }, { column: "b" }] };
   const note = "Areas above and below zero cannot be stacked, so they are drawn as lines.";
-  const { chart, notes, areas } = draw(mixed, spec);
-  expect([chart.type, chart.stacked, notes, areas]).toEqual(["line", false, [note], 0]);
+  const { chart, areas } = draw(mixed, spec);
+  const prepared = prepareChart(mixed, spec);
+  const hints = prepared.state === "ready" ? prepared.hints : undefined;
+  expect([chart.type, chart.stacked, hints, areas]).toEqual(["line", false, [note], 0]);
   const above = draw(rowsOf({ x: "date", a: "integer", b: "integer" }, ["2026-01-01", "5", "0"], ["2026-01-02", "0", "5"]), spec);
   expect([above.chart.type, above.notes, above.areas]).toEqual(["area", [], 2]);
   // A group without a row is a gap in a line, and not a zero.

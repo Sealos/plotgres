@@ -1,8 +1,11 @@
 package reports
 
 import (
+	"cmp"
+	"encoding/json"
 	"fmt"
 	"net/url"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -213,15 +216,15 @@ func TestFigures(t *testing.T) {
 	compare := "last_year"
 	kpi := questions.Visualization{Type: questions.KPI, CompareColumn: &compare, NumberSuffix: " pcs", Series: []questions.Series{{Column: "orders", Label: "All orders"}}}
 	got = sectionOf(t, kpi, numbers, []string{"1234", "1000"}, []string{"1", "1"})
-	if want := []delivery.Figure{{Name: "All orders", Value: "1,234 pcs", Detail: "+234 pcs (+23.4%) from 1,000 pcs, last_year"}}; !reflect.DeepEqual(got.Figures, want) {
+	if want := []delivery.Figure{{Name: "All orders", Value: "1,234 pcs", Row: "The first of 2 rows", Detail: "+234 pcs (+23.4%) from 1,000 pcs, last_year"}}; !reflect.DeepEqual(got.Figures, want) {
 		t.Errorf("a key figure: %+v", got)
 	}
-	if got.Note != "From the first of 2 rows." {
+	if got.Note != "" {
 		t.Errorf("the note is %q", got.Note)
 	}
 	gaps, one := query.Summary{HasGaps: true}, "1"
 	pair := []*string{&one, &one}
-	if note := tableOf(t, kpi, numbers, pair, pair).section("", gaps).Note; note != "From the first of 2 rows. Some periods without rows are missing." {
+	if note := tableOf(t, kpi, numbers, pair, pair).section("", gaps).Note; note != "Some periods without rows are missing." {
 		t.Errorf("the note about gaps is %q", note)
 	}
 	if note := tableOf(t, questions.Visualization{Type: questions.Table}, numbers, pair, pair).section("", gaps).Note; note != "Some periods without rows are missing." {
@@ -469,15 +472,58 @@ func TestReportsMarkWhatIsNotOver(t *testing.T) {
 		t.Errorf("the trend at the limit is %q", got)
 	}
 	kpi := questions.Visualization{Type: questions.KPI, Series: []questions.Series{{Column: "n"}}}
-	if got := sectionNow(t, kpi, query.Summary{Truncation: query.TruncatedRows}, []query.Column{month, n}, months[:3]...).Note; got != "From the first of more than 3 rows, which is the oldest." {
-		t.Errorf("the note of a cut result is %q", got)
+	december := " is not over yet, so its values can still change."
+	for _, test := range []struct{ row, note string }{{"Dec 2026, the latest of 2 months", "Dec 2026" + december}, {"The latest of 2 months", "This period" + december}} {
+		got := sectionNow(t, kpi, query.Summary{}, []query.Column{month, n}, months[2], months[1])
+		if got.Figures[0].Row != test.row || got.Note != test.note {
+			t.Errorf("%q, %q, want %+v", got.Figures[0].Row, got.Note, test)
+		}
+		// What is hidden in the table is in no email.
+		kpi.Columns = []questions.Column{{Column: "month", Hidden: true}}
 	}
-	for want, rows := range map[string][][2]string{
-		"From the first of 3 rows, which is the oldest.":                                      months[:3],
-		"From the first of 2 rows. Dec 2026 is not over yet, so its values can still change.": {months[2], months[1]},
-	} {
-		if got := sectionNow(t, kpi, query.Summary{}, []query.Column{month, n}, rows...).Note; got != want {
-			t.Errorf("the note is %q, want %q", got, want)
+}
+
+// The web app has the same cases.
+func TestTheRowOfAFigure(t *testing.T) {
+	content, err := os.ReadFile("../../web/src/results/firstRowCases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Now   time.Time
+		Cases []struct {
+			Name, Type, Period string
+			More, Oldest       bool
+			GoingOn            bool `json:"going_on"`
+			Rows               []*string
+			Text               *string
+		}
+	}
+	if err := json.Unmarshal(content, &file); err != nil || len(file.Cases) == 0 {
+		t.Fatalf("%d cases, %v", len(file.Cases), err)
+	}
+	for _, test := range file.Cases {
+		var dates *timeline.Dates
+		if kind := cmp.Or(test.Type, "date"); timeline.IsTemporal(kind) {
+			dates = timeline.Follow(timeline.At(file.Now), query.Column{Name: "at", Type: kind, Period: test.Period})
+			for _, text := range test.Rows {
+				if text == nil {
+					dates.Add(nil)
+				} else {
+					dates.Add([]byte(*text))
+				}
+			}
+		}
+		summary, want := query.Summary{}, ""
+		if test.More {
+			summary.Truncation = query.TruncatedRows
+		}
+		if test.Text != nil {
+			want = *test.Text
+		}
+		first := timeline.First(dates, len(test.Rows), summary)
+		if got := rowInWords(first); got != want || (first.Place == timeline.PlaceOldest) != test.Oldest || first.GoingOn != test.GoingOn {
+			t.Errorf("%s: %q and %+v, want %q", test.Name, got, first, want)
 		}
 	}
 }

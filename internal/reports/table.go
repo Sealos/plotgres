@@ -391,21 +391,16 @@ func (t *table) section(title string, summary query.Summary) delivery.Section {
 func (t *table) content(summary query.Summary) delivery.Section {
 	var s delivery.Section
 	if s.Figures = t.figures(); len(s.Figures) > 0 {
-		if summary.Truncation != query.Complete {
-			s.Note = "From the first of more than " + rowsInWords(t.count)
-		} else if t.count > 1 {
-			s.Note = "From the first of " + rowsInWords(t.count)
+		if t.question.Visualization.Type.Kind().Report != questions.ReportFigure {
+			return s // The numbers of the only row.
 		}
-		if s.Note != "" && t.dates != nil && t.dates.FirstIsOldest() {
-			s.Note += ", which is the oldest"
+		first := timeline.First(t.dates, t.count, summary)
+		if t.dates != nil && !slices.ContainsFunc(t.shown, func(c questions.Shown) bool { return c.Position == t.timeline }) {
+			first.Date = "" // It is hidden in the table, so an email does not have it either.
 		}
-		if s.Note != "" {
-			s.Note += "."
-		}
-		if t.dates != nil && t.rows[0][t.timeline] != nil {
-			if at := *t.rows[0][t.timeline]; t.dates.GoingOn()(at) {
-				s.Note = strings.TrimSpace(s.Note + " " + readable.Date(at, t.columns[t.timeline].Period) + " is not over yet, so its values can still change.")
-			}
+		s.Figures[0].Row = rowInWords(first)
+		if first.GoingOn {
+			s.Note = cmp.Or(readable.Date(first.Date, first.Period), "This period") + " is not over yet, so its values can still change."
 		}
 		return s
 	}
@@ -495,11 +490,36 @@ func (t *table) headingOf(c questions.Shown) string {
 	return oneLine([]byte(t.columns[c.Position].Heading()))
 }
 
-func rowsInWords(count int) string {
-	if count == 1 {
-		return "1 row"
+// rowInWords says from which row a figure is, such as "Jul 2024, the oldest of 24 months", or nothing if there is only one.
+// textOfFirstRow in web/src/results/firstRow.ts writes the same.
+func rowInWords(f timeline.FirstRow) string {
+	if f.IsOne() {
+		return ""
 	}
-	return numberStyle{}.group(strconv.Itoa(count)) + " rows"
+	date, place, unit := readable.Date(f.Date, f.Period), cmp.Or(f.Place, "first"), "date"
+	if f.Period != "" {
+		unit = f.Period
+	}
+	of := func(unit string) string {
+		count := plural(f.Rows, unit, unit+"s")
+		if f.More {
+			return "more than " + count
+		}
+		return count
+	}
+	var text string
+	switch {
+	case f.Each:
+		text = "the " + place + " of " + of(unit)
+	case f.Place != "":
+		text = "the " + place + " " + unit + ", from the first of " + of("row")
+	default:
+		text = "the first of " + of("row")
+	}
+	if date == "" {
+		return strings.ToUpper(text[:1]) + text[1:]
+	}
+	return date + ", " + text
 }
 
 var midnight = readable.Midnight

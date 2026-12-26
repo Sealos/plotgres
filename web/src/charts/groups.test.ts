@@ -30,11 +30,15 @@ const rows = [["2026-01-02", "Store", "3"], ["2026-01-01", "Online", "1"], ["202
 
 describe("a grouped chart", () => {
   it("has a series for each name, and tells NULL from a missing row", () => {
-    const { chart, notes } = readySeriesChart(table(rows), lines);
+    const { chart, notes, hints } = readySeriesChart(table(rows), lines);
     expect(chart.x).toHaveLength(2);
     expect(chart.series.map(({ label, numbers }) => [label, numbers])).toEqual([["Online", [1, null]], ["Store", [null, 3]], ["NULL", [9, null]]]);
     expect(chart.series.map(({ valueAt }) => valueAt(1))).toEqual([null, "3", undefined]);
-    expect(notes).toEqual(["1 value is NULL or not finite, and left out as gaps.", "2 gaps have no row in the result."]);
+    // The gap itself is on the drawing, so only whoever makes the chart needs the reason.
+    expect(notes).toEqual(["1 value is NULL or not finite, and left out as gaps."]);
+    expect(hints).toEqual(["2 points have no row in the result, so the line is interrupted there."]);
+    expect(readySeriesChart(table(rows), { ...lines, type: "area", stacked: true }).hints).toEqual(["2 points have no row in the result, and count as zero in the stack."]);
+    expect(readySeriesChart(table(rows), { ...lines, type: "bar" }).hints).toBeUndefined();
   });
 
   it("asks what to do with several rows for one place, and never picks one", () => {
@@ -227,7 +231,7 @@ it("says that dates are written in full, because months would look the same", ()
   const days = table([["2026-01-01", "a", "1"], ["2026-01-02", "a", "2"]]);
   const note = "Several dates are in the same month, so they are written in full.";
   for (const type of ["pivot", "bar"] as const) {
-    expect(ready(days, { ...lines, type, format: short }).notes).toEqual([note]);
+    expect(ready(days, { ...lines, type, format: short }).hints).toEqual([note]);
   }
   const { chart, notes } = readySeriesChart(days, { ...lines, format: short });
   expect([notes, chart.xText(1)]).toEqual([[], "Jan 2, 2026"]);
@@ -270,10 +274,10 @@ describe("a pivot table", () => {
 it("a KPI card shows the first row, and says so", () => {
   const spec: ChartSpec = { type: "kpi", x: "", series: [{ column: "orders" }] };
   const { chart, notes } = readyKpiCard(table(rows), spec);
-  expect(chart).toMatchObject({ value: "3", label: "orders", compare: undefined });
-  expect(notes).toEqual(["From the first of 4 rows."]);
-  expect(readyKpiCard(table([["2026-01-01", "a", "1"]], { truncated: true }), spec).notes).toEqual(["From the first of more than 1 row."]);
-  expect(readyKpiCard(table([["2026-01-01", "a", null]]), spec)).toMatchObject({ notes: [], chart: { value: null } });
+  expect(chart).toMatchObject({ value: "3", label: "orders", compare: undefined, row: { text: "The first of 4 rows", isOldest: false } });
+  expect(notes).toEqual([]);
+  expect(readyKpiCard(table([["2026-01-01", "a", "1"]], { truncated: true }), spec).chart.row?.text).toBe("The first of more than 1 row");
+  expect(readyKpiCard(table([["2026-01-01", "a", null]]), spec)).toMatchObject({ notes: [], chart: { value: null, row: undefined } });
 });
 
 it("asks for a column that was never chosen", () => {

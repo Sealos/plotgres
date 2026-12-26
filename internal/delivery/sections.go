@@ -47,8 +47,10 @@ const TrendMarks = "▁▂▃▄▅▆▇█"
 
 // Figure is a number with its name. Detail can be empty.
 type Figure struct {
-	Name   string
-	Value  string
+	Name  string
+	Value string
+	// Row says from which of several rows the number is. Every channel shows it with the number. It is empty if there is only one.
+	Row    string
 	Detail string
 	// Look is that of the value. Only an email shows it, as for a table.
 	Look Look

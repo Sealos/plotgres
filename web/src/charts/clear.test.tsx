@@ -101,15 +101,33 @@ describe("a period that is not over yet", () => {
     clocks.mockRestore();
   });
 
-  it("is named beside a key figure, and so is an oldest row", () => {
-    const notes = (rows: Value[][], changes: Partial<ResultSet> = {}, column: ResultColumn = month) => {
-      const ready = prepareChart(resultOf([column, count], rows, { ...during, ...changes }), { ...line, type: "kpi" });
-      return ready.state === "ready" ? ready.notes : [];
-    };
-    expect(notes(months)).toEqual(["From the first of 3 rows, which is the oldest."]);
-    expect(notes(months, { truncated: true })).toEqual(["From the first of more than 3 rows, which is the oldest."]);
-    expect(notes(months.toReversed(), {}, { name: month.name, type: month.type })).toEqual(["From the first of 3 rows.", "Dec 2026 is not over yet, so its values can still change."]);
-    expect(notes(months.toReversed())).toEqual(["From the first of 3 rows.", "Dec 2026 is not over yet, so its values can still change."]);
+  it("is named beside a key figure, which says from which row it is wherever it is shown", () => {
+    const kpi: ChartSpec = { ...line, type: "kpi" };
+    render(<Chart result={resultOf([month, count], months, during)} spec={kpi} label="Orders" />);
+    const row = screen.getByText("Oct 2026, the oldest of 3 months");
+    expect(row.dataset.oldest).toBe("true");
+    // Beside the number, and not among the notes below the chart.
+    expect(row.closest("figcaption")).toBeNull();
+    render(<Chart result={resultOf([month, count], months.toReversed(), during)} spec={kpi} label="Orders" />);
+    expect(screen.getByText("Dec 2026, the latest of 3 months").dataset.oldest).toBeUndefined();
+    expect(screen.getByText("Dec 2026 is not over yet, so its values can still change.").closest("figcaption")).not.toBeNull();
+  });
+
+  it("says that nothing marks months without rows, and tells how a chart is drawn only while it is made", () => {
+    const notes = (type: ChartSpec["type"], ...dates: string[]) => prepared(resultOf([month, count], dates.map((date) => [date, "1"])), { ...line, type }).notes;
+    expect(notes("line", "2026-01-01", "2026-02-01", "2026-05-01")).toEqual(["2 months have no rows, and the line goes straight across them."]);
+    expect(notes("bar", "2026-03-01", "2026-01-01")).toEqual(["1 month has no rows and is left out."]);
+    expect(notes("line", "2025-12-01", "2026-01-01", "2026-02-01")).toEqual([]);
+    const hour: ResultColumn = { name: "ordered_at_month", type: "timestamp with time zone", period: "hour" };
+    expect(prepared(resultOf([hour, count], [["2026-03-29 01:00:00+01", "1"], ["2026-03-29 03:00:00+02", "2"]]), line).notes).toEqual([]);
+
+    const groups = resultOf([month, country, count], [["2026-01-01", "IT", "1"], ["2026-02-01", "IT", "1"], ["2026-02-01", "ES", "1"]]);
+    const chart = (isEdited: boolean) => render(<Chart isEdited={isEdited} result={groups} spec={{ ...line, group: "country" }} label="Orders" />);
+    const { unmount } = chart(false);
+    expect(screen.queryByText(/no row in the result/)).toBeNull();
+    unmount();
+    chart(true);
+    expect(screen.getByText("1 point has no row in the result, so the line is interrupted there.")).toBeDefined();
   });
 
   it("is found in SQL if the dates are the starts of periods that follow each other", () => {

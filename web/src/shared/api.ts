@@ -4,6 +4,7 @@ import { readLines } from "../api/ndjson";
 import type { ClickValue, Place, Visualization } from "../api/types";
 import type { ChartEvent } from "../charts/events";
 import { readTiles, type Tiles } from "../charts/mapBackground";
+import type { FirstRow } from "../results/firstRow";
 import { ResultBuilder, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
 import type { Choices, FoundChoices } from "../sql/choices";
 import type { ParameterType } from "../sql/parameters";
@@ -66,7 +67,7 @@ type Line =
   | { stored_at: string }
   | { state: "waiting" | "running" }
   | { columns: readonly ResultColumn[] }
-  | { row_count: number; truncated: boolean; has_gaps?: boolean; limited?: boolean; error?: { code: string; message: string } };
+  | { row_count: number; truncated: boolean; has_gaps?: boolean; limited?: boolean; first_row?: FirstRow; error?: { code: string; message: string } };
 
 /** What an answer is that asks to come again. */
 const busy = "busy";
@@ -161,7 +162,7 @@ export const runShared = (door: Door, key: string, body: { version: number; filt
             if (line.error !== undefined) {
               throw new ApiError(line.error.code, line.error.message);
             }
-            return { result: rows.snapshot(line.truncated, false, { hasGaps: line.has_gaps ?? false, limited: line.limited ?? false }), ...(storedAt === undefined ? {} : { storedAt }) };
+            return { result: rows.snapshot(line.truncated, false, { hasGaps: line.has_gaps ?? false, limited: line.limited ?? false, firstRow: line.first_row }), ...(storedAt === undefined ? {} : { storedAt }) };
           } else if (!("state" in line)) {
             rows.append([line]);
           }
