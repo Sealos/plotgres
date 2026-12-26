@@ -4,7 +4,7 @@ Simply PostgreSQL analytics.
 
 Dashboards, questions and alerts for your PostgreSQL, on your own server. Click a question together or write SQL, draw the answer as a chart, and share it with your team. It runs as one container and one PostgreSQL database.
 
-![A dashboard in Plotgres with invented data of a shop.](docs/images/dashboard-light.webp)
+![A dashboard in Plotgres with invented data of a shop.](https://sealos.github.io/plotgres/images/dashboard-light.webp)
 
 With a question that you clicked together, press the chart to see the rows behind a value, or [what changed](docs/daily-use.md#what-changed) since last month. Questions can run on a schedule, alerts tell people by email, in Slack or Microsoft Teams, or other programs with a webhook, when a result needs attention, and reports send them a whole dashboard, by email with pictures of its charts. A dashboard can also be [printed or saved as a PDF](docs/daily-use.md#print-or-save-as-pdf). If you allow it, a public link shows a dashboard to people without an account, and programs fetch results with an [API](docs/public-api.md). You decide for each person what they may do with each database, and an administrator can [look at Plotgres as somebody else](docs/security.md#see-plotgres-as-somebody-else).
 

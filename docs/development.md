@@ -31,6 +31,7 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make programs VERSION=v1.2.3` | Builds the [archives of a release](#programs-without-docker) into `bin/programs` |
 | `make site` | Builds the public website. See [Website](#website) |
 | `make site-check` | Builds the website and checks its links, anchors, examples and settings, and that it loads nothing from other hosts. Needs Docker Compose for its examples |
+| `make site-images` | Takes [the pictures of the website](#its-pictures) from a container |
 | `make demo` | Builds [the demo](#the-demo), which `make site` then includes |
 | `make scan-go`, `make scan-packages`, `make scan-image` | Look for [known vulnerabilities](#known-vulnerabilities) |
 | `make lint-chart` | Checks the Helm chart without a cluster. Needs Helm |
@@ -675,11 +676,15 @@ The first command builds the demo and the website around it. The second tests it
 - `renew.js` loads the page again if a visitor still has an old one, whose files are gone. `e2e/demo/server.ts` can be such a website, see there.
 - `web/demo/licences.ts` publishes the licences of everything in the demo as `licences.txt`, with the parts that [the program](#programs-without-docker) has too. The build fails if a package has none, also for packages inside the JavaScript of PGlite. It cannot know which libraries are inside its WebAssembly or were copied into its source, so check the list `insidePGlite` when you update it.
 
-The screenshots of the website and the guides are in `docs/images`. To take them again after the interface changed, [install](installation.md) a new Plotgres with Compose, create the [example database](getting-started.md#the-example), and do not create the administrator. Then run this in `website`, with the token from the log. It needs Google Chrome:
+### Its pictures
 
-```sh
-SETUP_TOKEN=<token> node scripts/images.ts http://localhost:8080
-```
+**The pictures of Plotgres are taken again whenever the website is published**, from a container with the same code. So they always show the present interface. `make site-images` does the same on your computer. It needs Docker and Google Chrome:
+
+- `scripts/website-images.sh` starts Plotgres as the [installation](installation.md#with-a-new-postgresql) says, with the [example](getting-started.md#the-example) of the guide, and removes both afterwards. The commands and the Compose file come from these documents, so a mistake in them is noticed too.
+- `website/scripts/images.ts` makes the questions and the dashboard, and says what is on each picture. It waits until a page shows what it should. If something is missing, it fails, and the website is not published.
+- `make site-images SITE_IMAGE=ghcr.io/sealos/plotgres:latest` takes them from an image that is there already.
+
+`docs/images` has the pictures for people who read the guides on GitHub, and for a website that you build yourself. They can be older. Commit new ones when the interface looks different. The README shows the one of the website.
 
 ## Screenshots in pull requests
 

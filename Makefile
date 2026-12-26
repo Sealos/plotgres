@@ -275,7 +275,13 @@ demo-up: ## Show the website that was built last, with the demo, on port DEMO_PO
 .PHONY: site
 site: $(SITE_DEPS) ## Build the public website into website/dist
 	$(SITE) pnpm build
+	@cp -R docs/images website/dist/images # For the README, which needs an address that stays.
 	@if [ -d web/demo/dist ]; then cp -R web/demo/dist website/dist/demo; else echo "Without the demo: run make demo first to include it."; fi
+
+.PHONY: site-images
+site-images: ## Take the pictures of the website and the guides from SITE_IMAGE, or from an image of this code
+	$(if $(SITE_IMAGE),,docker build --quiet --tag $(DOCKER_PREFIX)-site-images .)
+	scripts/website-images.sh $(or $(SITE_IMAGE),$(DOCKER_PREFIX)-site-images)
 
 .PHONY: site-check
 site-check: site ## Build the public website and check its links, requests and examples

@@ -1,10 +1,11 @@
 // Draws the image that other sites show for a link to the website, and takes the
-// screenshots of the website and the guides. It needs a new Plotgres without a user,
-// installed with Compose as in docs/installation.md, and the example database of
-// docs/getting-started.md. It sets Plotgres up itself.
+// screenshots of the website and the guides. scripts/website-images.sh runs it with a
+// new Plotgres without a user, installed with Compose as in docs/installation.md, and the
+// example database of docs/getting-started.md. It sets Plotgres up itself.
 // usage: SETUP_TOKEN=<token from the log> node scripts/images.ts [address of Plotgres]
 import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
+import { setTimeout } from "node:timers/promises";
 
 import { example } from "../src/examples.ts";
 import { docsRoot } from "../src/site.ts";
@@ -56,7 +57,7 @@ const questions = [
   {
     name: "Revenue by country",
     sql: "SELECT country, sum(quantity * price) AS revenue\nFROM orders JOIN products ON products.id = product_id\nGROUP BY country ORDER BY revenue DESC",
-    chart: { type: "pie", x: "country", series: ["revenue"] },
+    chart: { type: "regions", x: "country", series: ["revenue"] },
     place: { x: 0, y: 5, width: 5, height: 5 },
   },
   {
@@ -95,9 +96,23 @@ await withPage(async (page) => {
   const social = await page.send<{ data: string }>("Page.captureScreenshot", { format: "png" });
   writeFileSync("public/social.png", Buffer.from(social.data, "base64"));
 
-  const take = async (name: string) => {
-    // Charts are drawn with an animation.
-    await page.evaluate("new Promise((done) => setTimeout(done, 2500))");
+  const waitFor = async (what: string, ready: string) => {
+    const deadline = Date.now() + 30_000;
+    while (!(await page.evaluate<boolean>(`Boolean(${ready})`))) {
+      if (Date.now() > deadline) {
+        throw new Error(`There is no ${what}. The page says:\n${await page.evaluate<string>("document.body.innerText")}`);
+      }
+      await setTimeout(200);
+    }
+  };
+  /** Takes a picture once the page has everything, so that none shows something that is loading or went wrong. */
+  const take = async (name: string, has: { charts?: string[]; text: string }) => {
+    for (const chart of has.charts ?? []) {
+      await waitFor(`${chart} on ${name}`, `document.querySelector(${JSON.stringify(`:is([role=img], [role=application])[aria-label*="${chart}"]`)})`);
+    }
+    await waitFor(`"${has.text}" on ${name}`, `document.body.innerText.includes(${JSON.stringify(has.text)})`);
+    await page.evaluate("document.fonts.ready.then(() => undefined)");
+    await setTimeout(1000); // For what is drawn on a canvas.
     const { data } = await page.send<{ data: string }>("Page.captureScreenshot", { format: "webp", quality: 80 });
     writeFileSync(`${docsRoot}images/${name}.webp`, Buffer.from(data, "base64"));
     console.log(name, `${Math.round((data.length * 3) / 4096)} KiB`);
@@ -144,22 +159,23 @@ await withPage(async (page) => {
   await page.evaluate(`localStorage.setItem("plotgres.workspace", JSON.stringify({ browser: 220, editor: 26 }))`);
 
   for (const theme of ["light", "dark"] as const) {
-    await page.setTheme(theme);
+    await page.setTheme(theme, true); // Without animations, so that a chart is complete at once.
     await page.resize(1200, 780, 2);
     await page.open(`${app}/dashboards/${dashboard.id}`);
-    await take(`dashboard-${theme}`);
+    await take(`dashboard-${theme}`, { charts: ["Line chart", "Bar chart", "5 places"], text: "House blend" });
     await page.resize(1200, 700, 2);
     await page.open(`${app}/questions/${first!}`);
-    await take(`question-${theme}`);
+    await take(`question-${theme}`, { charts: ["Line chart"], text: "products" });
   }
 
   await page.setTheme("light");
   await page.resize(1000, 400, 2);
   await page.open(`${app}/users/${grace.id}/access`);
-  await take("access");
+  await take("access", { text: "Shop" });
   // The whole form for a new connection, with the result of the test at its end.
   await page.resize(1000, 1490, 2);
   await page.open(`${app}/connections/new`);
+  await waitFor("form for a connection", `document.querySelector('form [name="tlsMode"]')`);
   const { name, host, database, username, password: secret, tls_mode: tlsMode } = connection;
   await page.evaluate(`{
     for (const [name, value] of Object.entries(${JSON.stringify({ name, host, database, username, password: secret, tlsMode })})) {
@@ -170,5 +186,9 @@ await withPage(async (page) => {
     }
     [...document.querySelectorAll("button")].find((button) => button.textContent === "Test connection").click();
   }`);
-  await take("connection");
+  await waitFor("result of the test", `document.body.innerText.includes("The connection works")`);
+  // As high as the form is, whatever fields it has by now.
+  const end = await page.evaluate<number>(`Math.max(...[...document.querySelectorAll("main button")].map((button) => button.getBoundingClientRect().bottom))`);
+  await page.resize(1000, Math.ceil(end) + 40, 2);
+  await take("connection", { text: "The connection works" });
 });
