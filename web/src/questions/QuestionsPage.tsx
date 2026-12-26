@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router";
 import type { QuestionKind, QuestionSummary } from "../api/types";
 import { ActiveFilters, PhoneFilters } from "../app/ActiveFilters";
 import { useConnections } from "../app/connections";
+import { NoAccess } from "../connections/NoAccess";
 import { ItemMenu, useItemActions } from "../library/ItemActions";
 import { FacetsContext, readFacets, useFolders, useQuestions, visualizationIcons, visualizationNames } from "../app/library";
 import { LinkButton } from "../app/LinkButton";
@@ -95,6 +96,9 @@ export function QuestionsPage() {
       <ActiveFilters facets={facets} folders={folders} />
       <ResourceView resource={questions} loading="Loading the questions" failed="The questions could not be loaded">
         {({ questions: items }) => {
+          if (items.length === 0 && user.role !== "administrator" && connections?.connections.length === 0) {
+            return <EmptyState title="No access to data yet"><NoAccess /></EmptyState>; // There can be questions.
+          }
           if (items.length === 0) {
             return (
               <EmptyState

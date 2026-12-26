@@ -11,6 +11,7 @@ import { FilingItems, useItemActions } from "../library/ItemActions";
 import { usePageNavigate } from "../app/late";
 import { useLibrary } from "../app/library";
 import { LinkButton } from "../app/LinkButton";
+import { useOpened } from "../app/opening";
 import { ResourceView } from "../app/ResourceView";
 import { useRetry } from "../app/useRetry";
 import { EventsContext, missingEvents } from "../charts/events";
@@ -172,7 +173,7 @@ function OpenDashboard({
     sharing.reload(); // A private dashboard has no public links.
   });
   /** undefined until it is opened for the first time. */
-  const [isSharing, setIsSharing] = useState<boolean>();
+  const [isSharing, setIsSharing] = useState<boolean | undefined>(useOpened("share") || undefined);
   const [shown] = useState(() => rememberShown());
   const path = `/dashboards/${dashboard.id}`;
   const draftName = dashboardDraftName(dashboard.id);
@@ -486,7 +487,12 @@ function OpenDashboard({
             }}
           />
         )}
-        {isSharing !== undefined && <ShareDialog open={isSharing} dashboard={dashboard} sharing={canEdit ? sharing : undefined} onClose={() => { setIsSharing(false); }} />}
+        {isSharing !== undefined && <ShareDialog open={isSharing} dashboard={dashboard} sharing={canEdit ? sharing : undefined}
+          onMove={() => {
+            setIsSharing(false);
+            act("move", [{ kind: "dashboard", id: dashboard.id, name: dashboard.name, owner: dashboard.owner, folder_id: dashboard.folder_id }]);
+          }}
+          onClose={() => { setIsSharing(false); }} />}
       </Suspense>
       <DeleteDialog
         kind="dashboard"

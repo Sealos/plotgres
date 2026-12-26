@@ -399,3 +399,26 @@ func TestExistingConnectionsKeepTheirRoles(t *testing.T) {
 		t.Error("a new connection allows it without being asked")
 	}
 }
+
+// Nobody knows whether somebody saw a dashboard before the update, and the settings stay.
+func TestFirstViewIsUnknownAfterAnUpdate(t *testing.T) {
+	t.Parallel()
+	migrations, err := loadMigrations(embeddedMigrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := slices.IndexFunc(migrations, func(m migration) bool { return m.name == "note_first_shared_view" })
+	pool, logger := newPool(t), slog.New(slog.DiscardHandler)
+	if err := migrate(t.Context(), pool, testdb.Schema(), migrations[:next], logger); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), "UPDATE plotgres.instance_settings SET public_links_enabled = true"); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(t.Context(), pool, testdb.Schema(), migrations, logger); err != nil {
+		t.Fatal(err)
+	}
+	if !scalar[bool](t, pool, "SELECT public_links_enabled AND dashboard_seen_at IS NULL FROM plotgres.instance_settings") {
+		t.Error("the update changed the settings, or made up a time")
+	}
+}

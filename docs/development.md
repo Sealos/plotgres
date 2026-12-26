@@ -597,7 +597,7 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 
 `make quick-start` does what [installation](installation.md) and [getting started](getting-started.md) say, on machines on which nothing was installed before. Each is a container with a Docker of its own, so it needs a Docker that allows `--privileged`, and downloads the images each time. It takes about five minutes.
 
-- Every command comes from the documents. `e2e/quick-start/run.ts` only says in which order, and what to replace where the text asks for it. If the text to replace is gone, or if an example is new and nothing follows it, the run fails.
+- Every command comes from the documents. Only the example database is made from `docs/examples/shop.sql` in the working copy, and not from the address in the text. `e2e/quick-start/run.ts` only says in which order, and what to replace where the text asks for it. If the text to replace is gone, or if an example is new and nothing follows it, the run fails.
 - It uses the image `latest`, as readers do: once with Compose, once with a PostgreSQL 18 that is there already, once with a database that Plotgres shares on PostgreSQL 14, and once without Docker, as a service of systemd on Debian. Each time it makes a backup, restores it, updates and removes everything.
 - What people do in the browser is done with the API. The server that is there already has no certificate of a public authority, so that part uses a private network and `sslmode=disable`, as the document allows.
 - A machine has all rights on your computer. So its Docker has only a socket and does not listen on the network, and a process of its own removes the machine however the run ends, also with Ctrl-C or with its terminal. The run checks both.
