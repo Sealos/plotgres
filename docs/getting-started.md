@@ -11,12 +11,14 @@ Plotgres reads a PostgreSQL database that you already have. For this guide you c
 If you installed Plotgres [with Compose](installation.md#with-a-new-postgresql), run this in the same folder. It downloads [a short file with SQL](https://github.com/Sealos/plotgres/blob/master/docs/examples/shop.sql) and runs it. That creates a database called `shop` beside that of Plotgres, and a role that can only read it:
 
 ```sh
-curl --fail --silent --show-error --location --output shop.sql \
+curl --fail --silent --show-error --location --output plotgres-example.sql \
   https://raw.githubusercontent.com/Sealos/plotgres/master/docs/examples/shop.sql &&
-  docker compose exec -T postgres psql -U plotgres --quiet --set ON_ERROR_STOP=1 < shop.sql
+  docker compose exec -T postgres psql -U plotgres --quiet --set ON_ERROR_STOP=1 < plotgres-example.sql
 ```
 
-It prints nothing if it worked. Then [connect it](#connect-it) with the values there. Plotgres runs without Compose? First replace the password `change-me` in the file. Then run it with `psql` on a PostgreSQL for tests, as an administrator of that server. If there is a database `shop` already, it stops and changes nothing.
+It prints nothing if it worked. Then [connect it](#connect-it) with the values there. Plotgres runs without Compose? First replace the password `change-me` in the file. Then run it with `psql` on a PostgreSQL for tests, as an administrator of that server.
+
+If there is a database `shop` or a role `plotgres_reader` already, the file stops and changes nothing. If they are from an earlier try, [remove the example](#remove-the-example) and begin again. If they are your own, write other names in the file.
 
 The password `change-me` is acceptable here only because nobody else can reach this PostgreSQL and its data is invented. [Remove the example](#remove-the-example) when you are done.
 
@@ -170,7 +172,7 @@ First delete it in Plotgres: the dashboard and the questions, then the same in t
 
 ```sh
 docker compose exec -T postgres psql -U plotgres --set ON_ERROR_STOP=1 \
-  --command 'DROP DATABASE shop WITH (FORCE)' --command 'DROP ROLE plotgres_reader'
+  --command 'DROP DATABASE IF EXISTS shop WITH (FORCE)' --command 'DROP ROLE IF EXISTS plotgres_reader'
 ```
 
 ## Next

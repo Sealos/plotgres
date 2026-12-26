@@ -3,6 +3,16 @@
 
 -- Without this, psql would go on after an error: if there is a database shop already, in that one.
 \set ON_ERROR_STOP on
+-- Before anything is made, so that no half of it stays.
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM pg_database WHERE datname = 'shop') THEN
+    RAISE EXCEPTION 'There is a database shop already, so nothing was changed. If it is from this example, remove it first. If not, write another name in this file.';
+  END IF;
+  IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'plotgres_reader') THEN
+    RAISE EXCEPTION 'There is a role plotgres_reader already, so nothing was changed. If it is from this example, remove it first with DROP ROLE plotgres_reader. If not, write another name in this file.';
+  END IF;
+END $$;
 CREATE DATABASE shop;
 \connect shop
 CREATE TABLE products (

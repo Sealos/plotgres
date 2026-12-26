@@ -60,6 +60,9 @@ func TestFirstStepsSayWhatIsMissing(t *testing.T) {
 	expect("a colleague with access", "false true "+name+" true")
 	a.admin.send("DELETE", "/api/questions/"+question, nil).want(http.StatusNoContent)
 	expect("its question is in the archive", "false true <nil> false")
+	if a.admin.listed("dashboard", board["id"].(string))["has_questions"] != false {
+		t.Error("the list says that a dashboard shows a question of the archive")
+	}
 	a.exec("UPDATE plotgres.instance_settings SET dashboard_seen_at = now()")
 	expect("a colleague saw one", "true true <nil> false")
 }
@@ -73,7 +76,7 @@ func TestFirstViewOfADashboard(t *testing.T) {
 	shop := a.connection("name", "Shop")
 	editor, second := a.sql(shop, "Editor"), a.second()
 	question, broken := a.question(shop, "SELECT 1"), a.question(shop, "SELECT 1 / 0")
-	board, failing := a.dashboard(cardFor(question)), a.dashboard(cardFor(broken))
+	board, failing, empty := a.dashboard(cardFor(question)), a.dashboard(cardFor(broken)), a.dashboard(cardFor(a.question(shop, "SELECT 1 WHERE false")))
 	private := a.admin.send("POST", "/api/dashboards", object{"name": "Private", "folder_id": "personal", "cards": []object{cardFor(question)}}).want(http.StatusCreated).decode()
 
 	a.admin.openCard(board, false)
@@ -98,6 +101,8 @@ func TestFirstViewOfADashboard(t *testing.T) {
 		t.Fatal("the query did not fail")
 	}
 	a.notSeen("the query failed")
+	editor.openCard(empty, false)
+	a.notSeen("the result has no rows")
 
 	editor.openCard(board, false)
 	a.await("the first view", a.dashboardSeen)

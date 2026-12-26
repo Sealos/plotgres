@@ -52,17 +52,17 @@ export function DashboardsPage() {
 
   const [dismissed, setDismissed] = useState(() => readDismissed(user.id));
   // Only once all of it is known, so that no step is shown that was done long ago.
-  const known = dismissed || connections === undefined || questions.data === undefined || dashboards.data === undefined ? undefined : {
+  const { showing, isSettled } = useShowing(user, !dismissed);
+  const known = dismissed || !isSettled || connections === undefined || questions.data === undefined || dashboards.data === undefined ? undefined : {
     role: user.role,
     connections: connections.connections,
     questions: questions.data.questions,
     dashboards: dashboards.data.dashboards,
   };
-  const showing = useShowing(user, known !== undefined && stepsFor(known).length === 0);
   const steps = known === undefined ? [] : stepsFor({ ...known, showing });
   const hasNoConnection = !needsConnection && connections?.connections.length === 0;
 
-  const isFindingSteps = !dismissed && ((connections === undefined && connectionsFailed === undefined) || (questions.data === undefined && questions.error === undefined));
+  const isFindingSteps = !dismissed && (!isSettled || (connections === undefined && connectionsFailed === undefined) || (questions.data === undefined && questions.error === undefined));
 
   const columns: ListColumn<DashboardSummary>[] = [
     {

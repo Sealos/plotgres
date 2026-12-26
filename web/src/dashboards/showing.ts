@@ -32,7 +32,12 @@ export function noteDismissed(userId: string) {
   }
 }
 
-/** Asks the server only once the other steps are done, and is undefined until it answers. */
-export function useShowing({ role, look }: Session["user"], isWanted: boolean): Showing | undefined {
-  return useResource<Showing>(isWanted && role === "administrator" && look === undefined ? "/api/first-steps" : undefined).data;
+/**
+ * What the server knows for an administrator, and whether that is settled: also for everybody else, who does not ask, and
+ * if the server could not say it.
+ */
+export function useShowing({ role, look }: Session["user"], isWanted: boolean): { showing: Showing | undefined; isSettled: boolean } {
+  const isAsked = isWanted && role === "administrator" && look === undefined;
+  const { data, error } = useResource<Showing>(isAsked ? "/api/first-steps" : undefined);
+  return { showing: data, isSettled: !isAsked || data !== undefined || error !== undefined };
 }

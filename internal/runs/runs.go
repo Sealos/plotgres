@@ -74,7 +74,7 @@ type TableFinder interface {
 // Retention.
 func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *query.Manager,
 	recheck access.Recheck, compiler *questions.Compiler, calendars *calendar.Source, results *results.Service, tables TableFinder, export ExportLimits, historyRows int) *Service {
-	return &Service{db, logger, connections, queries, recheck, compiler, calendars, newHistory(db, logger, historyRows), results, tables, &flights{byKey: map[string]*flight{}}, newAnswers(), newListCache(), &firstView{}, export, time.Minute}
+	return &Service{db, logger, connections, queries, recheck, compiler, calendars, newHistory(db, logger, historyRows), results, tables, &flights{byKey: map[string]*flight{}}, newAnswers(), newListCache(), &firstView{asked: map[view]time.Time{}}, export, time.Minute}
 }
 
 // Routes returns the endpoints of this package.
@@ -169,7 +169,7 @@ type job struct {
 	visualization questions.Visualization
 	// began is query.Request.Began.
 	began func(now time.Time)
-	// delivered is called once a stream has all of a result, unless it is nil.
+	// delivered is called once a stream has sent a result with at least one row to its end, unless it is nil.
 	delivered func()
 	// source is what a stored result of this job would be about. It is nil if none is stored,
 	// for example because the values are not the default ones.

@@ -234,10 +234,18 @@ async function withOwnServer(machine: Machine, { version, tools, shared }: Serve
   step("The example leaves a database alone that has its name");
   machine.copy(examples, "/examples");
   machine.asRoot("docker cp --quiet /examples server:/examples");
-  for (const how of ["--file /examples/shop.sql", "< /examples/shop.sql"]) {
-    machine.asRoot(`if docker exec server sh -c 'psql -U postgres ${how}'; then echo "It did not stop"; exit 1; fi`);
-  }
+  const stops = () => {
+    for (const how of ["--file /examples/shop.sql", "< /examples/shop.sql"]) {
+      machine.asRoot(`if docker exec server sh -c 'psql -U postgres ${how}'; then echo "It did not stop"; exit 1; fi`);
+    }
+  };
+  stops();
   expectEqual("what the example made", asAdministrator("\\pset tuples_only\nSELECT (SELECT count(*) FROM pg_tables WHERE schemaname = 'public') + (SELECT count(*) FROM pg_roles WHERE rolname = 'plotgres_reader')", "shop").replace(/\D/g, ""), "0");
+  // The same with only its role, which docs/security.md tells people to make.
+  asAdministrator("ALTER DATABASE shop RENAME TO other;\nCREATE ROLE plotgres_reader;");
+  stops();
+  expectEqual("the database for a role that was there", asAdministrator("\\pset tuples_only\nSELECT count(*) FROM pg_database WHERE datname = 'shop'").replace(/\D/g, ""), "0");
+  asAdministrator("DROP ROLE plotgres_reader;\nALTER DATABASE other RENAME TO shop;");
 
   asAdministrator(replacing(installation.code(part, "sql", shared ? 1 : 0), { "change-me": password }), shared ? database : "postgres");
 

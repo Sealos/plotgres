@@ -17,7 +17,7 @@ export interface Existing {
   connections: readonly ConnectionSummary[];
   questions: readonly QuestionSummary[];
   dashboards: readonly DashboardSummary[];
-  /** Only administrators learn it. Undefined while it is not known. */
+  /** Only administrators learn it. Undefined if it could not be found out. */
   showing?: Showing | undefined;
 }
 
@@ -40,8 +40,10 @@ export function stepsFor({ role, connections, questions, dashboards, showing }: 
   if (!connects) {
     return isLeft ? steps : [];
   }
-  // Until it is known whether somebody saw a dashboard, nothing appears that then goes away again.
-  return isLeft || showing?.seen === false ? [...steps, { name: "share", done: showing?.seen === true }] : [];
+  if (showing === undefined) { // It cannot be ticked off then, and must not look as if it were open.
+    return isLeft ? steps : [];
+  }
+  return isLeft || !showing.seen ? [...steps, { name: "share", done: showing.seen }] : [];
 }
 
 const titles: Record<Step["name"], string> = {

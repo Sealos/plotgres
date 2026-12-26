@@ -16,7 +16,7 @@ import (
 // sharing is how far the first steps of a new installation are with showing a dashboard to a colleague.
 type sharing struct {
 	// Seen is whether somebody else than its owner saw a result on a dashboard of the team, see runs.firstView. If so,
-	// the rest is left out.
+	// Dashboard and HasAccess are left out.
 	Seen bool `json:"seen"`
 	// Others is whether somebody else has an active account.
 	Others bool `json:"others"`

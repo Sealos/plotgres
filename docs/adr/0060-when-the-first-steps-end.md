@@ -21,4 +21,5 @@ The history of queries cannot say it. It does not know whether a question ran on
 
 - An installation from before has no time yet. It gets one when somebody else opens a dashboard the next time.
 - A private dashboard does not count, also if another administrator opens it.
-- Until the time is there, each card that a person opens causes one small statement.
+- Until the time is there, a person who opens a dashboard causes one small statement a minute at most.
+- A result without any row does not count.
