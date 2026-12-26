@@ -522,23 +522,24 @@ func rowInWords(f timeline.FirstRow) string {
 	if f.Period != "" {
 		unit = f.Period
 	}
-	of := func(unit, more string) string {
+	of := func(unit string) string {
 		count := plural(f.Rows, unit, unit+"s")
-		if f.More {
-			return more + count
+		switch {
+		case f.More && unit == "row":
+			return "more than " + count
+		case f.More || f.Limited: // The next row can have the date of the last one again, and a limit can have left out nothing.
+			return "at least " + count
 		}
 		return count
 	}
-	// The next row can have the date of the last one again, so of dates there are perhaps not more.
-	rows := of("row", "more than ")
 	var text string
 	switch {
 	case f.Each:
-		text = "the " + place + " of " + of(unit, "at least ")
+		text = "the " + place + " of " + of(unit)
 	case f.Place != "":
-		text = "the " + place + " " + unit + ", from the first of " + rows
+		text = "the " + place + " " + unit + ", from the first of " + of("row")
 	default:
-		text = "the first of " + rows
+		text = "the first of " + of("row")
 	}
 	if date == "" {
 		return strings.ToUpper(text[:1]) + text[1:]

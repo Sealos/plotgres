@@ -251,6 +251,7 @@ func TestAVisitorLearnsOnlyThatAKeyFigureHasOthers(t *testing.T) {
 		"in no order":            {figure, rows("2026-11-01", "2026-10-01", "2026-12-01"), false, `{"row_count":1,"truncated":false,"first_row":{}}`},
 		"the latest":             {figure, rows("2026-12-01", "2026-11-01"), false, `{"row_count":1,"truncated":false}`},
 		"one row":                {figure, rows("2026-12-01"), false, `{"row_count":1,"truncated":false}`},
+		"one row of a limit":     {figure, rows("2026-10-01"), false, `{"row_count":1,"truncated":false}`},
 		"a line, with all":       {drawn(questions.Line, "month", "", "", "orders"), rows("2026-10-01", "2026-11-01"), false, `{"row_count":2,"truncated":false}`},
 	} {
 		w := httptest.NewRecorder()
@@ -265,6 +266,7 @@ func TestAVisitorLearnsOnlyThatAKeyFigureHasOthers(t *testing.T) {
 		if test.isCut {
 			summary.Truncation = query.TruncatedRows
 		}
+		summary.Limited = name == "one row of a limit"
 		out.end(summary, nil)
 		lines := strings.Split(strings.TrimSpace(w.Body.String()), "\n")
 		if got := lines[len(lines)-1]; got != test.want {

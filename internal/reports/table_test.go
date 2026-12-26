@@ -572,6 +572,7 @@ func TestTheRowOfAFigure(t *testing.T) {
 		Cases []struct {
 			Name, Type, Period string
 			More, Oldest       bool
+			Limited            bool
 			GoingOn            bool `json:"going_on"`
 			Rows               []*string
 			Text               *string
@@ -592,7 +593,7 @@ func TestTheRowOfAFigure(t *testing.T) {
 				}
 			}
 		}
-		summary, want := query.Summary{}, ""
+		summary, want := query.Summary{Limited: test.Limited}, ""
 		if test.More {
 			summary.Truncation = query.TruncatedRows
 		}

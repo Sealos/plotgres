@@ -258,9 +258,11 @@ const (
 // FirstRow is what tells people which row a key figure shows. firstRowOf in web/src/results/firstRow.ts is the same. Visitors learn only a part of
 // it, see internal/runs.
 type FirstRow struct {
-	// Rows is how many rows the result has, and More whether it was cut after them.
-	Rows int
-	More bool
+	// Rows is how many rows the result has, and More whether it was cut after them. Limited is whether the question itself can have
+	// left out others: then nobody knows if there are any.
+	Rows    int
+	More    bool
+	Limited bool
 	// Date is that of the row as PostgreSQL wrote it, and Period what the dates were cut to. Both can be empty.
 	Date   string
 	Period string
@@ -272,12 +274,12 @@ type FirstRow struct {
 	GoingOn bool
 }
 
-// IsOne reports whether there is a single row, so that nobody has to be told which one it is.
+// IsOne reports whether there is a single row, so that nobody has to be told which one it is. A question that asks for one has chosen it.
 func (f FirstRow) IsOne() bool { return f.Rows == 1 && !f.More }
 
 // First describes the first of the rows of a result. d is nil if it has no column of dates. All rows must be there, and at least one.
 func First(d *Dates, rows int, summary query.Summary) FirstRow {
-	f := FirstRow{Rows: rows, More: summary.Truncation != query.Complete}
+	f := FirstRow{Rows: rows, More: summary.Truncation != query.Complete, Limited: summary.Limited}
 	if d == nil {
 		return f
 	}

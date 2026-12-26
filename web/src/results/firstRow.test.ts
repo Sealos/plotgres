@@ -10,6 +10,7 @@ interface Case {
   type?: string;
   period?: Period;
   more?: boolean;
+  limited?: boolean;
   rows: readonly Value[];
   text: string | null;
   oldest?: boolean;
@@ -17,9 +18,10 @@ interface Case {
 }
 const cases = saved.cases as readonly Case[];
 
-it.each(cases)("says from which row a figure is: $name", ({ type = "date", period, more = false, rows, text, oldest = false, going_on: isGoingOn = false }) => {
+it.each(cases)("says from which row a figure is: $name", ({ type = "date", period, more = false, limited = false, rows, text, oldest = false, going_on: isGoingOn = false }) => {
   const result: ResultSet = {
     ...resultFromColumns([{ name: "at", type, ...(period === undefined ? {} : { period }) }, { name: "n", type: "bigint" }], [rows, rows.map(() => "1")], more),
+    limited,
     timeZone: saved.time_zone,
     askedAt: Date.parse(saved.now),
   };

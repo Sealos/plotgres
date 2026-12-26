@@ -13,6 +13,8 @@ export interface FirstRow {
   rows: number;
   /** Whether it was cut after them. */
   more?: boolean;
+  /** Whether the question itself can have left out others. Then nobody knows if there are any. */
+  limited?: boolean;
   /** The date of the row, as PostgreSQL wrote it. */
   date?: string;
   /** What the dates were cut to. */
@@ -27,7 +29,7 @@ export interface FirstRow {
 /** All rows must be there. */
 export function firstRowOf(result: ResultSet): FirstRow {
   const rows = result.rowCount;
-  const first: FirstRow = { rows, ...(result.truncated ? { more: true } : {}) };
+  const first: FirstRow = { rows, ...(result.truncated ? { more: true } : {}), ...(result.limited === true ? { limited: true } : {}) };
   const at = timeColumn(result.columns);
   const column = at === undefined ? undefined : result.columns[at];
   if (at === undefined || column === undefined) {
@@ -52,14 +54,13 @@ export function firstRowOf(result: ResultSet): FirstRow {
 }
 
 /** From which row a figure is, such as "Jul 2024, the oldest of 24 months", or undefined if there is only one. rowInWords in internal/reports writes the same. */
-export function textOfFirstRow({ rows, more = false, date, period, place, each = false }: FirstRow): string | undefined {
+export function textOfFirstRow({ rows, more = false, limited = false, date, period, place, each = false }: FirstRow): string | undefined {
   if (rows === 1 && !more) {
-    return undefined;
+    return undefined; // Also with a limit: a question that asks for one row has chosen it.
   }
-  const of = (unit: string, orMore: string) => `${more ? orMore : ""}${rows.toLocaleString("en")} ${unit}${rows === 1 ? "" : "s"}`;
-  // The next row can have the date of the last one again, so of dates there are perhaps not more.
-  const ofRows = of("row", "more than ");
+  // The next row can have the date of the last one again, and a limit can have left out nothing.
+  const of = (unit: string) => `${more && unit === "row" ? "more than " : more || limited ? "at least " : ""}${rows.toLocaleString("en")} ${unit}${rows === 1 ? "" : "s"}`;
   const unit = period ?? "date";
-  const text = each ? `the ${place ?? "first"} of ${of(unit, "at least ")}` : place !== undefined ? `the ${place} ${unit}, from the first of ${ofRows}` : `the first of ${ofRows}`;
+  const text = each ? `the ${place ?? "first"} of ${of(unit)}` : place !== undefined ? `the ${place} ${unit}, from the first of ${of("row")}` : `the first of ${of("row")}`;
   return date === undefined ? text.replace(/^t/, "T") : `${writePeriod(date, period)}, ${text}`;
 }
