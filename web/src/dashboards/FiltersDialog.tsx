@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router";
 
 import type { Filter, Question } from "../api/types";
 import { typeOptions, ValueField } from "../editor/Parameters";
@@ -16,6 +17,8 @@ const maxFilters = 20;
 
 interface FiltersDialogProps extends FilterState {
   open: boolean;
+  /** Whether the dashboard has changes that are not saved. */
+  unsaved: boolean;
   onClose: () => void;
   onChange: (next: FilterState) => void;
 }
@@ -29,7 +32,7 @@ export function FiltersDialog({ open, onClose, ...props }: FiltersDialogProps) {
   );
 }
 
-function Filters({ filters, cards, onChange, onClose }: Omit<FiltersDialogProps, "open">) {
+function Filters({ filters, cards, unsaved, onChange, onClose }: Omit<FiltersDialogProps, "open">) {
   /** The filter in the form. */
   const [editing, setEditing] = useState<{ filter: Filter; chosen: readonly string[]; before?: string }>();
   const content = useRef<HTMLDivElement>(null);
@@ -64,11 +67,9 @@ function Filters({ filters, cards, onChange, onClose }: Omit<FiltersDialogProps,
   }
   return (
     <div ref={content} className={styles.filters}>
-      <p className={styles.help}>
-        {targets.length === 0
-          ? "A filter gives a value to parameters of the questions on this dashboard. None of them has a parameter yet, so add one to a question first."
-          : "A filter gives its value to parameters of the questions on this dashboard. Everyone who opens the dashboard can change the value."}
-      </p>
+      {targets.length === 0 ? <FirstParameter cards={cards} unsaved={unsaved} /> : (
+        <p className={styles.help}>A filter gives its value to parameters of the questions on this dashboard. Everyone who opens the dashboard can change the value.</p>
+      )}
       {filters.length > 0 && (
         <ul className={styles.list}>
           {filters.map((filter) => {
@@ -127,6 +128,29 @@ function Filters({ filters, cards, onChange, onClose }: Omit<FiltersDialogProps,
         )}
         <Button variant="quiet" {...(!canAdd ? { "data-autofocus": true } : {})} onClick={onClose}>Done</Button>
       </div>
+    </div>
+  );
+}
+
+/** What to do while no question here asks for a value, so that no filter could have an effect. */
+function FirstParameter({ cards, unsaved }: Pick<FiltersDialogProps, "cards" | "unsaved">) {
+  const questions = [...new Map(cards.flatMap(({ status, question }) => (status === "ready" && question !== undefined ? [[question.id, question] as const] : []))).values()];
+  if (questions.length === 0) {
+    return <p className={styles.help}>A filter gives its value to the questions on a dashboard. Add a question to this one first.</p>;
+  }
+  const has = (kind: Question["kind"]) => questions.some((question) => question.kind === kind);
+  return (
+    <div className={styles.first}>
+      <p className={styles.help}>A filter gives its value to questions that ask for one. No question on this dashboard does yet. Open the one that you want to filter:</p>
+      <ul>
+        {questions.map(({ id, name, kind }) => (
+          <li key={id}><Link to={`/questions/${id}`}>{name}</Link>{has("sql") && has("builder") && <span className={styles.note}> {kind === "sql" ? "in SQL" : "without SQL"}</span>}</li>
+        ))}
+      </ul>
+      {has("builder") && <p>Without SQL: add a filter to the question, and tick <strong>Ask for this value each time</strong>.</p>}
+      {has("sql") && <p>In SQL: write <code>{"{{country}}"}</code>, or another name, where the value goes.</p>}
+      {unsaved && <p className={styles.warning}><Icon name="warning" />Save this dashboard first. Its changes would be lost when you open a question.</p>}
+      <p className={styles.help}>Save the question, then come back here to add the filter.</p>
     </div>
   );
 }

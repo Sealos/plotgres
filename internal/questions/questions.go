@@ -119,6 +119,40 @@ func (q Question) UsedParameters() ([]parameters.Parameter, error) {
 	return used, nil
 }
 
+// FindUsedParameters returns the UsedParameters of these questions, by their identifiers, for whoever did not open them. The
+// caller has checked the access to them. A question whose SQL cannot be read uses none: it does not run either.
+func FindUsedParameters(ctx context.Context, db access.DB, ids ...string) (map[string][]parameters.Parameter, error) {
+	used := make(map[string][]parameters.Parameter, len(ids))
+	if len(ids) == 0 {
+		return used, nil
+	}
+	found, err := find(ctx, db, true, ids...)
+	if err != nil {
+		return nil, err
+	}
+	built := map[string]*builder.Definition{}
+	var id, name string
+	rows, _ := db.Query(ctx, "SELECT question_id::text, parameter_name FROM plotgres.builder_filters WHERE question_id = ANY ($1::uuid[]) AND parameter_name IS NOT NULL", ids)
+	if _, err := pgx.ForEachRow(rows, []any{&id, &name}, func() error {
+		if built[id] == nil {
+			built[id] = &builder.Definition{}
+		}
+		built[id].Filters = append(built[id].Filters, builder.Filter{Parameter: name})
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("find the parameters of built questions: %w", err)
+	}
+	for id, q := range found {
+		if q.Definition = built[id]; q.Kind == KindBuilder && q.Definition == nil {
+			continue
+		}
+		if parameters, err := q.UsedParameters(); err == nil {
+			used[id] = parameters
+		}
+	}
+	return used, nil
+}
+
 // AlwaysUses reports whether each place that uses a parameter is in what the question runs, and there is one. A filter of a
 // built question that is joined with or does not count: the others let rows through without it. has says which parameters
 // have a value, see parameters.Template.Drops. What the SQL does with the parameter is up to whoever wrote it.

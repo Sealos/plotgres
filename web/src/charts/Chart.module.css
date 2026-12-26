@@ -411,6 +411,26 @@
   }
 }
 
+/* Not even for a name and its share in one line, as on a narrow card of a tablet. */
+@container (width < 7.5rem) {
+  .chart[data-pie] {
+    grid-template-rows: minmax(4rem, 1fr) fit-content(60%) auto;
+  }
+
+  .chart[data-pie] .legend button {
+    flex-wrap: wrap;
+    gap: 0 var(--space-1);
+  }
+
+  .chart[data-pie] .entry {
+    flex: 1 0 calc(100% - 1rem);
+  }
+
+  .chart[data-pie] :is(.share, .amount) {
+    margin-left: 0.75rem;
+  }
+}
+
 /* Whatever prints without a sheet of its own, such as the editor: a chart gets smaller rather than lose its end. */
 @media print {
   .chart:not([data-paper]) .canvas > div,

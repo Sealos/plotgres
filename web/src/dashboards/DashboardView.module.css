@@ -40,3 +40,14 @@
     min-height: 0;
   }
 }
+
+/* A text needs more lines on a tablet than where it was arranged. Its rows get higher, and only a text decides that. */
+@media (48rem <= width < 70rem) {
+  .grid {
+    grid-auto-rows: minmax(var(--row), auto);
+  }
+
+  .place:not([data-kind="text"]) {
+    contain: size;
+  }
+}

@@ -558,6 +558,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
       <TextDialog card={writing} onClose={() => { setWriting(undefined); }} onSubmit={writeText} />
       <FiltersDialog
         open={dialog === "filters"}
+        unsaved={changed}
         filters={details.filters ?? []}
         // With the questions as they are now, because their parameters can have changed.
         // Without those that this person could not see when they began, because saving leaves these as they are.

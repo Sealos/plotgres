@@ -129,6 +129,31 @@ it("shows a filter that the link does not let change, and never sends a value fo
   expect(sent(run)).toEqual([{ version: 4, filters: { city: "Oslo" } }]);
 });
 
+it("says on a card that it does not follow a filter that has a value, also one that nobody can change", async () => {
+  const country = { name: "country", label: "Country", type: "text" as const, default_value: "IT", required: false, fixed: true };
+  const other: SharedCard = { ...card, key: "k3", title: "Stock", filters: ["country"] };
+  open({
+    "GET /api/public/dashboard": () => Response.json({ ...dashboard, filters: [...dashboard.filters, country], cards: [card, other, note] }),
+    "POST /api/public/cards/k3/run": () => rows("8"),
+  }, { hash: "#the-token?city=Rome" });
+  await screen.findByText("8");
+  const said = (name: string) => within(screen.getByRole("region", { name })).queryByText(/^Not filtered/)?.textContent;
+  expect([said("Orders"), said("Stock"), said("Note")]).toEqual(["Not filtered by Country", "Not filtered by City", undefined]);
+  expect(screen.getByText("All cards except Stock")).toBeDefined();
+});
+
+it("does not say that a filter acts on a card whose question lost the parameter, and still sends the value, which that card refuses", async () => {
+  const lost: SharedCard = { ...card, key: "k3", title: "Stock", outdated_filters: ["city"] };
+  const { sent } = open({
+    "GET /api/public/dashboard": () => Response.json({ ...dashboard, cards: [card, lost, note] }),
+    "POST /api/public/cards/k3/run": () => Response.json({ error: { code: "query_failed", message: "This card cannot be shown now." } }, { status: 422 }),
+  }, { hash: "#the-token?city=Rome" });
+  await screen.findByText("This card cannot be shown now.");
+  expect(within(screen.getByRole("region", { name: "Stock" })).getByText("Not filtered by City")).toBeDefined();
+  expect(screen.getByText("All cards except Stock")).toBeDefined();
+  expect(sent("POST /api/public/cards/k3/run")).toEqual([{ version: 4, filters: { city: "Rome" } }]);
+});
+
 it("keeps one text that looks like a list as it is", async () => {
   const { sent } = open({}, { hash: `#the-token?city=${encodeURIComponent('["a","b"]')}` });
   expect((await screen.findByLabelText<HTMLInputElement>(/^City/)).value).toBe('["a","b"]');

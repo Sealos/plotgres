@@ -503,6 +503,20 @@
     padding: 0 var(--space-3) 0 var(--space-1);
     background: var(--color-frame);
     isolation: isolate;
+    /* So that a page can leave out buttons that its menu has too. */
+    container-type: inline-size;
+  }
+
+  /* What a page says about itself gives way, so that the name in the tab stays readable. */
+  .bar:has(.barTitle > :nth-child(2)) > :first-child {
+    min-width: 13rem;
+  }
+
+  .end > .barTitle {
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* The current tab is the title that is seen. */

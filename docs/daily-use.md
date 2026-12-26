@@ -9,6 +9,7 @@ The rail at the left leads to dashboards, questions and the other pages. In a wi
 - **What you opened stays in the line of tabs**, also after a reload. The current tab is the title of the page, and the buttons of the page are at the end of the line. If there is no room for all of them, a menu after them has every open tab. After twelve, the one that you opened first gives way.
 - **Go to**, with Ctrl+K, finds dashboards, questions, folders, pages and what you can create. It starts with what you opened last, and so do the lists. Only this browser knows what that was.
 - **The list of questions** says more about one of them at the right, if the window is wide enough: what it is about, its connection and author, and its SQL or its steps. Point at a question, or go to it with the arrow keys. People who may not see the SQL do not see it here either.
+- **On a tablet**, or in a window of less than 1120 pixels, a dashboard opens without the list beside it. The button before the tabs, or B, shows it, and this browser remembers your choice. Buttons that have no room are in the menu at the end of the line. Cards with text get as high as their text.
 - **On a phone**, the pages are at the bottom, with the rest behind **More**. A question shows its result or its SQL, and **SQL** and **Result** change between them. While a dashboard is edited, the grid is as wide as the screen. **More** also has the list of keys, for a phone or a narrow window with a keyboard.
 
 ## Colour themes
@@ -440,13 +441,15 @@ To put a single chart into a presentation, [save it as a picture](#save-a-chart-
 
 A filter is a field above the cards. Its value goes to parameters of the questions below, so one date can change all of them.
 
-An editor adds one with **Edit**, then **Filters**. Plotgres suggests the parameters that have no filter yet. Choose which ones get the value.
+An editor adds one with **Edit**, then **Filters**. Plotgres suggests the parameters that have no filter yet. Choose which ones get the value. If no question asks for a value yet, **Filters** has links to the questions and says what to change: tick **Ask for this value each time** in a filter of the question, or write a [parameter](#parameters) in its SQL.
 
 - **A filter has one type**, and so do its parameters. If one question asks for a date and another for a date and time, change one of them or make two filters.
 - **The title of a card leads to its question**, which opens with the values of the filters.
 - **What you choose counts at once.** What you type counts when you press Enter or leave the field. If a card of the dashboard took more than 5 seconds, there is a button **Apply**, so that you can change several filters first. A [public link](sharing.md) always has it.
-- **Below a field** is which cards it changes, unless every filter changes all of them, and its default once you chose something else.
-- **An empty field** uses the default of the filter. Without a default, each question does what it does without the filter: it uses its own default, or `NULL`.
+- **If a filter leaves out some cards**, a note below its field says so: **All cards except Revenue by country**, or **Filters 9 of 12 cards**. Press the number to see which ones. While the filter has a value, or a default, each card that it leaves out says **Not filtered by Country**, also in full screen, on paper and for visitors of a public link. Without a note, every question that you see on this tab has a parameter for the filter. **What it does with the value is up to its SQL.** An optional part with two parameters, such as `[[ AND total BETWEEN {{lowest}} AND {{highest}} ]]`, is left out while one of them has no value. With only **Lowest** set, the card then shows all rows, and no note says so.
+- **An empty field** uses the default of the filter. Without a default it says **No filter**, and each question does what it does without the filter: it uses its own default, or `NULL`. It never looks for rows without a value.
+- **On a phone**, the filters are one line that says what is set. Press it to change them.
+- **Reset** appears once there is something to reset.
 - **A filter with several values** fits only parameters that can have several. The address has them one after the other: `?country=IT&country=DE`.
 - **If a question changes** and loses the parameter, or its type changes, its card says so as soon as the filter has a value. The other cards go on. Open **Filters** and choose again.
 

@@ -40,6 +40,8 @@ export interface PaperCard {
   at?: number | undefined;
   /** What the screen says against its rows. */
   warning?: string | undefined;
+  /** Which filters above it do not act on it. */
+  unfiltered?: string | undefined;
   place: { x: number; y: number; width: number; height: number };
   /** What somebody chose for it on the screen. */
   shown?: ShownMemory | undefined;
@@ -194,16 +196,17 @@ function SheetHeading({ title, description = "", tab, filters = "", at, notes = 
   );
 }
 
-function SheetCard({ card: { title, description = "", at, warning, shown, content }, isOld = false, name = title, height, rows }: { card: PaperCard; /** Whether its rows are older than what stands at the top. */ isOld?: boolean; name?: string; height: number; rows: number }) {
+function SheetCard({ card: { title, description = "", at, warning, unfiltered, shown, content }, isOld = false, name = title, height, rows }: { card: PaperCard; /** Whether its rows are older than what stands at the top. */ isOld?: boolean; name?: string; height: number; rows: number }) {
   const paper = useMemo<Paper>(() => ({ kind: "paper", height, rows }), [height, rows]);
   return (
     <section className={styles.card} aria-label={name === "" ? "Text" : name}>
-      {(title !== "" || description !== "" || isOld || warning !== undefined) && (
+      {(title !== "" || description !== "" || isOld || warning !== undefined || unfiltered !== undefined) && (
         <header>
           {title !== "" && <h2>{title}</h2>}
           {description !== "" && <p>{description}</p>}
           {isOld && at !== undefined && <p>{`From ${writeMoment(at)}`}</p>}
           {warning !== undefined && <p>{warning}</p>}
+          {unfiltered !== undefined && <p>{unfiltered}</p>}
         </header>
       )}
       {content.kind === "note" ? <p className={styles.note}>{content.text}</p>

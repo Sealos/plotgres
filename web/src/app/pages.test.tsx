@@ -198,6 +198,7 @@ describe("a large library", () => {
 
   it("says beside an open dashboard that the rest could not be loaded, and tries again", async () => {
     vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(600);
+    localStorage.setItem("plotgres.side", "shown"); // The window here is as narrow as a tablet, which begins without the list.
     const { asked, fail } = open(`/dashboards/${idOf("b", 0)}`);
     const side = await screen.findByRole("navigation", { name: "Dashboards" });
     const count = () => within(side).getAllByRole("listitem")[0]?.getAttribute("aria-setsize");

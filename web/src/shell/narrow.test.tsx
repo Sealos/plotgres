@@ -47,6 +47,14 @@ it("has the dialog about the keyboard in its last menu, also while single keys a
   expect(dialog.queryByText("Close the tab")).toBeNull();
 });
 
+it("has the button that shares a dashboard, and not a second one in the menu", async () => {
+  await open();
+  expect(screen.getByRole("button", { name: "Share" })).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "More for this dashboard" }));
+  expect(screen.getByRole("menuitem", { name: "Reports" })).toBeDefined();
+  expect(screen.queryByRole("menuitem", { name: "Share" })).toBeNull();
+});
+
 it("can cancel the queries of a dashboard", async () => {
   const card = { id: "a", kind: "question", status: "ready", title: "", x: 0, y: 0, width: 6, height: 4, mappings: [], question: testQuestion() };
   const { routes: answers } = serve(served);

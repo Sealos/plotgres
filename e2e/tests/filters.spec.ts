@@ -168,7 +168,7 @@ test.describe("with periods and lists", () => {
     await screenshot(page, "filters-six");
     await expect(filters(page).getByRole("button", { name: "Apply" })).toBeHidden();
 
-    await filters(page).getByRole("button", { name: "Country: No value" }).focus();
+    await filters(page).getByRole("button", { name: "Country: No filter" }).focus();
     await page.keyboard.press("Enter");
     const list = page.getByRole("dialog", { name: "Country" });
     await expect(list.getByRole("combobox")).toBeFocused();
@@ -189,7 +189,7 @@ test.describe("with periods and lists", () => {
     await expect(cell("DE")).toBeHidden();
 
     // The customers are those of the chosen countries, and one of another country goes away.
-    await filters(page).getByRole("button", { name: "Customer: No value" }).click();
+    await filters(page).getByRole("button", { name: "Customer: No filter" }).click();
     const person = await page.getByRole("dialog", { name: "Customer" }).getByRole("option").first().textContent() ?? "";
     await page.keyboard.press("Enter");
     await expect(filters(page).getByRole("button", { name: `Customer: ${person}` })).toBeVisible();
@@ -201,7 +201,7 @@ test.describe("with periods and lists", () => {
     await page.keyboard.press("Enter");
     await list.getByRole("button", { name: "Done" }).click();
     await expect(filters(page)).toContainText(`Taken away, because the list does not have it any more: ${person}. It has no value now.`);
-    await expect(filters(page).getByRole("button", { name: "Customer: No value" })).toBeVisible();
+    await expect(filters(page).getByRole("button", { name: "Customer: No filter" })).toBeVisible();
     await expect(cell("DE")).toBeVisible();
     await expect(cell("IT")).toBeHidden();
 
@@ -229,7 +229,7 @@ test.describe("with periods and lists", () => {
     ] });
     const cells = (name: string) => card(page, customers.name).getByRole("gridcell", { name, exact: true });
     await page.goto(`/dashboards/${dashboard.id}?country=IT`);
-    await filters(page).getByRole("button", { name: "Customer: No value" }).click();
+    await filters(page).getByRole("button", { name: "Customer: No filter" }).click();
     const person = await page.getByRole("dialog", { name: "Customer" }).getByRole("option").first().textContent() ?? "";
     await page.keyboard.press("Enter");
     await expect(cells("IT")).toHaveCount(1);
@@ -326,7 +326,7 @@ test.describe("with periods and lists", () => {
     await dialog.getByRole("button", { name: "Add filter" }).click();
     await dialog.getByRole("button", { name: "Done" }).click();
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    await filters(page).getByRole("button", { name: "Country: No value" }).click();
+    await filters(page).getByRole("button", { name: "Country: No filter" }).click();
     await page.getByRole("option", { name: "IT", exact: true }).click();
     await expect(page).toHaveURL(/country=IT/);
   });
@@ -373,6 +373,47 @@ test.describe("as a viewer", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await screenshot(page, "dashboard-filters-phone");
+  });
+
+  test("a filter says which cards it leaves out, with the keyboard and on a phone", async ({ page, library }) => {
+    const { months, countries, products } = await questions(library);
+    const dashboard = await library.dashboard(
+      [{ question: countries, mappings: mapped("country") }, { question: months, x: 6 }, { question: products, y: 4 }], { filters: country },
+    );
+    const unfiltered = (name: string) => card(page, name).getByText("Not filtered by Country");
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await expect(filters(page).getByRole("button", { name: "Reset" })).toHaveCount(0);
+    await expect(unfiltered(products.name)).toHaveCount(0);
+    await filters(page).getByLabel(/^Country/).fill("IT");
+    await page.keyboard.press("Enter");
+    await expect(unfiltered(products.name)).toBeVisible();
+    await expect(unfiltered(months.name)).toBeVisible();
+    await expect(unfiltered(countries.name)).toHaveCount(0);
+    await page.keyboard.press("Tab");
+    const reach = filters(page).getByRole("button", { name: "Filters 1 of 3 cards" });
+    await expect(reach).toBeFocused();
+    await page.keyboard.press("Enter");
+    const names = page.getByRole("group", { name: "Cards and Country" });
+    await expect(names.getByRole("listitem")).toHaveCount(3);
+    await screenshot(page, "filter-reach", { fullPage: false });
+    await page.keyboard.press("Escape");
+    await expect(names).toBeHidden();
+    await expect(reach).toBeFocused();
+    // The button goes only when the keyboard does.
+    await page.keyboard.press("Tab");
+    const reset = filters(page).getByRole("button", { name: "Reset" });
+    await expect(reset).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(unfiltered(products.name)).toHaveCount(0);
+    await expect(reset).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(reset).toHaveCount(0);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(filters(page)).toBeHidden();
+    await page.getByRole("button", { name: "Filters None set" }).click();
+    await reach.click();
+    await expect(names).toBeInViewport({ ratio: 1 });
   });
 
   test("a value that is missing or wrong stops only the cards that need it", async ({ page, library, browserErrors }) => {

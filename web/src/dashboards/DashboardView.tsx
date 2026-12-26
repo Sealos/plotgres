@@ -19,6 +19,8 @@ interface DashboardViewProps {
   filters: readonly Filter[];
   /** Of the filters. A question opens with those of its card. */
   values: ParameterInput;
+  /** What to say on cards that a filter leaves out, see describeUnfiltered. */
+  unfiltered?: ReadonlyMap<string, string>;
   /** See Dashboard. */
   ask?: readonly string[] | undefined;
   /** Runs a card whose result can be stored. */
@@ -34,7 +36,7 @@ interface DashboardViewProps {
 const gridStyle = { "--columns": gridColumns, "--row": `${String(rowHeight)}px`, "--gap": `${String(gap)}px` } as CSSProperties;
 
 /** The cards at their places. On phones one below the other, in reading order. */
-export function DashboardView({ cards, runs, filters, values, ask, onRunNow, shown, folderId, onFilter }: DashboardViewProps) {
+export function DashboardView({ cards, runs, filters, values, unfiltered, ask, onRunNow, shown, folderId, onFilter }: DashboardViewProps) {
   const inOrder = [...cards].sort((a, b) => a.y - b.y || a.x - b.x);
   // Next to stored ones, it matters which are not.
   const isMixed = cards.some(({ id }) => runs.get(id)?.stored !== undefined);
@@ -55,7 +57,9 @@ export function DashboardView({ cards, runs, filters, values, ask, onRunNow, sho
                 card={card}
                 run={runs.get(card.id)}
                 showsAge={isMixed}
+                height={card.height}
                 ask={ask}
+                unfiltered={unfiltered?.get(card.id)}
                 actions={card.question?.scheduled === true ? (
                   <IconButton icon="refresh" label={`Run ${nameOf(card)} now`} pending={runs.get(card.id)?.refreshing === true} onClick={() => { onRunNow?.(card.id); }} />
                 ) : undefined}

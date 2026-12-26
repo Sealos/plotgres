@@ -44,6 +44,8 @@ p + .tools {
   overflow: hidden;
   cursor: grab;
   text-overflow: ellipsis;
+  /* One line, so that the buttons stay beside it. */
+  white-space: nowrap;
 }
 
 .handle {

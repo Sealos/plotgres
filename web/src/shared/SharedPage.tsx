@@ -15,7 +15,8 @@ import viewStyles from "../dashboards/DashboardView.module.css";
 import { withClicked } from "../dashboards/clicks";
 import { DashboardTabs } from "../dashboards/DashboardTabs";
 import { FilterBar } from "../dashboards/FilterBar";
-import { gap, gridColumns, rowHeight } from "../dashboards/grid";
+import { gap, gridColumns, lowest, rowHeight } from "../dashboards/grid";
+import { describeUnfiltered, noFilter, reachOf } from "../dashboards/reach";
 import { tabFor, tabParameter } from "../dashboards/tabs";
 import { useRepeat } from "../app/useRepeat";
 import { summaryOf } from "../dashboards/values";
@@ -28,7 +29,7 @@ import type { LoadList } from "../sql/choices";
 import { labelOf, type ParameterDeclaration, type ParameterInput } from "../sql/parameters";
 import { readList, toSeveral, writeList } from "../sql/several";
 import { describeValue } from "../sql/values";
-import { Button, EmptyState, ErrorBoundary, ErrorState, LoadingState } from "../ui";
+import { Button, cx, EmptyState, ErrorBoundary, ErrorState, LoadingState } from "../ui";
 import { readAddress, type SharedAddress, writeAddress } from "./address";
 import type { Door } from "./door";
 import { isExpired, isGone, listShared, loadShared, loadSharedTiles, type SharedCard, type SharedDashboard, type SharedFilter } from "./api";
@@ -171,6 +172,8 @@ function Cards({ door, title, embedded, dashboard, values, onChange, onOutdated 
   const chosen = values[tabParameter];
   const tab = tabFor(tabs, chosen?.[0])?.key;
   const onTab = useMemo(() => (tab === undefined ? dashboard.cards : dashboard.cards.filter((card) => card.tab === tab)), [dashboard, tab]);
+  const filtered = useMemo(() => onTab.filter(({ kind }) => kind === "question").map(({ key, title: name, filters: names, outdated_filters: outdated = [] }) => ({ key, name, filters: names.filter((each) => !outdated.includes(each)) })), [onTab]);
+  const unfiltered = useMemo(() => describeUnfiltered([...filters, ...fixed], known, filtered), [filters, fixed, known, filtered]);
   const apply = (next: ParameterInput) => {
     onChange(Object.fromEntries([...(chosen === undefined ? [] : [[tabParameter, chosen] as const]), ...Object.entries(next).map(([name, value]) =>
       [name, filters.find((filter) => filter.name === name)?.multiple === true ? readList(value) : [value]] as const)]));
@@ -188,8 +191,8 @@ function Cards({ door, title, embedded, dashboard, values, onChange, onOutdated 
           title={title}
           description={embedded || dashboard.name === "" ? "" : dashboard.description}
           tab={tabs.find(({ key }) => key === tab)?.name}
-          filters={[summaryOf(filters, known), summaryOf(fixed, {})].filter((part) => part !== "").join(" · ")}
-          cards={onTab.map((card) => toPaper(card, states.get(card.key), dashboard.name === "" ? "" : card.title, shown(card.key)))}
+          filters={summaryOf([...filters, ...fixed], known)}
+          cards={onTab.map((card) => toPaper(card, states.get(card.key), dashboard.name === "" ? "" : card.title, shown(card.key), unfiltered.get(card.key)))}
         />
       </MapBackgroundContext>
     ),
@@ -205,7 +208,7 @@ function Cards({ door, title, embedded, dashboard, values, onChange, onOutdated 
           style={{ "--x": card.x + 1, "--y": card.y + 1, "--width": card.width, "--height": card.height } as CSSProperties}
         >
           <Clickable card={card} state={states.get(card.key)} filters={filters} values={known} onApply={apply}>
-            <ShownContext value={shown(card.key)}><MapMemoryContext value={shown(card.key).map}><Card card={card} state={states.get(card.key)} /></MapMemoryContext></ShownContext>
+            <ShownContext value={shown(card.key)}><MapMemoryContext value={shown(card.key).map}><Card card={card} state={states.get(card.key)} unfiltered={unfiltered.get(card.key)} /></MapMemoryContext></ShownContext>
           </Clickable>
         </div>
       ))}
@@ -215,7 +218,7 @@ function Cards({ door, title, embedded, dashboard, values, onChange, onOutdated 
     <MapBackgroundContext value={loadBackground}>
       {filters.length > 0 && (
         // The queries run in the database of somebody else, and what visitors may ask for is limited.
-        <FilterBar filters={filters} values={known} expensive loadList={loadList} onApply={apply} />
+        <FilterBar filters={filters} values={known} expensive loadList={loadList} reach={reachOf(filters.map(({ name }) => name), filtered)} onApply={apply} />
       )}
       {fixed.length > 0 && (
         <section className={styles.fixed} aria-label="Fixed filters">
@@ -224,7 +227,7 @@ function Cards({ door, title, embedded, dashboard, values, onChange, onOutdated 
             {fixed.map((filter) => (
               <div key={filter.name}>
                 <dt>{labelOf(filter)}</dt>
-                <dd>{filter.defaultValue === null ? "No value" : describeValue(filter, filter.defaultValue)}</dd>
+                <dd>{filter.defaultValue === null ? noFilter : describeValue(filter, filter.defaultValue)}</dd>
               </div>
             ))}
           </dl>
@@ -242,7 +245,7 @@ function Cards({ door, title, embedded, dashboard, values, onChange, onOutdated 
 }
 
 /** A card for a sheet of paper: what the visitor sees of it, and nothing else. */
-function toPaper({ key, kind, body = "", format, visualization, events, x, y, width, height }: SharedCard, state: CardState | undefined, title: string, shown: ShownMemory): PaperCard {
+function toPaper({ key, kind, body = "", format, visualization, events, x, y, width, height }: SharedCard, state: CardState | undefined, title: string, shown: ShownMemory, unfiltered: string | undefined): PaperCard {
   const { answer, error, loading = true } = state ?? {};
   return {
     key,
@@ -250,6 +253,7 @@ function toPaper({ key, kind, body = "", format, visualization, events, x, y, wi
     at: loading ? undefined : answer?.result.askedAt,
     place: { x, y, width, height },
     shown,
+    unfiltered,
     content: kind === "text" ? { kind: "text", text: body, isFormatted: format === "markdown" }
       // An answer that is loaded again can be for other values of the filters.
       : loading || (answer === undefined && error === undefined) ? { kind: "note", text: noAnswerYet }
@@ -306,15 +310,17 @@ function Clickable({ card: { click }, state, filters, values, onApply, children 
   );
 }
 
-function Card({ card: { kind, title, body = "", format, visualization, events }, state }: { card: SharedCard; state: CardState | undefined }) {
+function Card({ card: { kind, title, height, body = "", format, visualization, events }, state, unfiltered }: { card: SharedCard; state: CardState | undefined; unfiltered: string | undefined }) {
   const spec = useMemo(() => (visualization === undefined ? undefined : toChartSpec(visualization)), [visualization]);
   const chartEvents = useMemo(() => (events === undefined ? undefined : { events, ask: () => undefined }), [events]);
   const answer = state?.answer;
+  const isLow = height <= lowest;
   return (
-    <section className={cardStyles.card} data-kind={kind} aria-label={title === "" ? "Text" : title} aria-busy={state?.loading === true}>
+    <section className={cardStyles.card} data-kind={kind} data-low={isLow || undefined} aria-label={title === "" ? "Text" : title} aria-busy={state?.loading === true}>
       {title !== "" && (
         <header className={cardStyles.header}>
           <h2 title={title}>{title}</h2>
+          {isLow && unfiltered !== undefined && <span title={unfiltered} className={cx(cardStyles.age, cardStyles.beside)}>{unfiltered}</span>}
           {answer?.storedAt !== undefined && <span className={cardStyles.age}>{describeAge(answer.storedAt)}</span>}
         </header>
       )}
@@ -327,6 +333,7 @@ function Card({ card: { kind, title, body = "", format, visualization, events },
           </ErrorBoundary>
         )}
       </div>
+      {!isLow && unfiltered !== undefined && <p title={unfiltered} className={cardStyles.unfiltered}>{unfiltered}</p>}
     </section>
   );
 }
