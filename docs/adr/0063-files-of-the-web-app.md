@@ -49,7 +49,7 @@ Medians of 5 visits in turns, on 26 December 2026: headless Chrome with HTTP/1.1
 
 ## Consequences
 
-- A page that shows no results loads about 8 kB more than before at most if it writes numbers or dates like a result. The page of a connection loads 21 kB more, in 9 files fewer.
+- A page that shows no results loads about 8 kB more than before at most if it writes numbers or dates like a result. The page of a connection loads 21 kB more, because it shows results too but not all kinds, and it is ready after 2.7 in place of 3.1 s all the same. A file of its own for what it shares keeps it as small as before, but makes four files more for each dashboard, whose first chart then comes 0.1 s later.
 - A change to one shared module makes browsers load a larger file again after an update.
 - Bars alone do not start the code of the charts early. Many are drawn as a list that needs none, which only their rows tell.
 - The demo has its own build, without joined files.

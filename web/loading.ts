@@ -92,6 +92,7 @@ const limits: Record<string, Limit> = {
   "A dashboard with tables": { parts: [...dashboard, "src/results/ResultsTable.tsx"], files: 33, kilobytes: 267 },
   "A question without SQL": { parts: [...question, "src/questions/BuilderQuestion.tsx"], files: 65, kilobytes: 343 },
   "A question in SQL": { parts: [...question, "src/questions/SqlQuestion.tsx", "src/editor/CodeEditor.tsx"], files: 65, kilobytes: 458 },
+  "The page of a connection": { parts: ["index.html", "src/connections/ConnectionPage.tsx"], files: 42, kilobytes: 280 },
   "The settings": { parts: ["index.html", "src/settings/SettingsPage.tsx"], files: 29, kilobytes: 185 },
   "A public link with charts": { parts: ["shared.html", canvas], files: 17, kilobytes: 331 },
 };

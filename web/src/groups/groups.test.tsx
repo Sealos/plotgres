@@ -16,7 +16,6 @@ const sales = { id: "s", name: "Sales", created_at: "2026-01-01T00:00:00Z", memb
 const done = () => new Response(null, { status: 204 });
 
 function open(path: string) {
-  const router = createMemoryRouter(routes, { initialEntries: [path] });
   const server = serve({
     "GET /api/account": () => Response.json({ id: "1", name: "Ada", email: "ada@example.com", role: "administrator" }),
     "GET /api/sign-in": () => Response.json({ password: true, providers: [{ id: "oidc", name: "Example Inc." }] }),
@@ -27,6 +26,7 @@ function open(path: string) {
     "GET /api/people-groups": () => Response.json({ groups: [sales] }),
     "GET /api/people-groups/s": () => Response.json({ ...sales, people: [person("2", "Bo")] }),
   });
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
   render(<RouterProvider router={router} />);
   return { ...server, router };
 }
