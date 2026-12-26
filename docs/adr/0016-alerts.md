@@ -45,7 +45,7 @@ People want to be told when a number is too high, when a list of problems is not
 
 **What a message says**
 
-- The name of the alert, whether its condition is met, the time, whose alert it is, and a link to the question. The name of the question, the condition and the value are there only if the owner chose them. The dialog says that recipients may have no access to Plotgres.
+- The name of the alert, whether its condition is met, the time, whose alert it is, and a link to the question. The name of the question, the condition and the value are there only if the owner chose them. The form suggests a name from the question and the condition, and says that every message has it. The dialog says that recipients may have no access to Plotgres.
 - As every message, it is written when it is sent ([ADR 12](0012-messages.md)). It is dropped if by then the owner lost the access, the alert was changed, paused or muted, the recipient was removed, or a later message to the same recipient exists. So a mail server that was away does not deliver a day of old alarms.
 - Writing it first locks the schedule, the alert and the owner, and reads everything else in a new statement. So it sees what those changed for whom it waited.
 - Messages of alerts wait behind those that somebody asked for, such as a link to choose a password.

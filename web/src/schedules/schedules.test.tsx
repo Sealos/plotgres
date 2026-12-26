@@ -126,8 +126,10 @@ describe("the dialog", () => {
     });
     expect(await within(dialog).findByText(/Bo owns this schedule/)).toBeDefined();
     fireEvent.change(within(dialog).getByLabelText("Run it"), { target: { value: "hourly" } });
-    expect(within(dialog).getByText("Every hour", { selector: "strong" })).toBeDefined();
+    // The field says it already.
+    expect(within(dialog).queryByText("Every hour", { selector: "strong" })).toBeNull();
     fireEvent.change(within(dialog).getByLabelText("Run it"), { target: { value: "monthly" } });
+    expect(within(dialog).getByText(/^On day 1 of every month/, { selector: "strong" })).toBeDefined();
     fireEvent.change(within(dialog).getByLabelText("Day of the month"), { target: { value: "31" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save schedule" }));
     expect(await within(dialog).findByText("Not this one.")).toBeDefined();

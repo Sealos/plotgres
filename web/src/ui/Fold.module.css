@@ -1,0 +1,30 @@
+.fold {
+  min-width: 0;
+}
+
+.fold > summary {
+  width: fit-content;
+  min-height: 1.5rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.content {
+  display: grid;
+  gap: var(--space-4);
+  padding-top: var(--space-3);
+}
+
+.content p {
+  color: var(--color-text-muted);
+}
+
+@media (pointer: coarse) {
+  .fold > summary {
+    padding-block: 0.6875rem;
+  }
+
+  .content {
+    padding-top: var(--space-1);
+  }
+}

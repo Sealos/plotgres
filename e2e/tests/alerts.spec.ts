@@ -34,7 +34,7 @@ test.describe("as a viewer", () => {
     await page.getByRole("button", { name: "New alert" }).click();
     const dialog = page.getByRole("dialog", { name: "Alerts" });
     await dialog.getByLabel("Upper limit").fill("10");
-    await expect(dialog.getByRole("button", { name: `Use this name: ${question.name}: orders is above 10` })).toBeVisible();
+    await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue(`${question.name}: orders is above 10`);
     // A viewer learns no address but the own one.
     await expect(dialog.getByRole("button", { name: "Add me" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Add a person" })).toBeHidden();
@@ -53,6 +53,7 @@ test.describe("as a viewer", () => {
     await dialog.getByRole("button", { name: "Save alert" }).click();
     await expect(dialog.getByText("This Plotgres may not send messages to someone@example.org.")).toBeVisible();
     await dialog.getByLabel("Email addresses").fill(recipient);
+    await dialog.getByText("What messages say besides the name").click();
     await dialog.getByLabel("The value, or the number of rows").check();
     await screenshot(page, "alert-form-messages");
     await page.setViewportSize(phone);
