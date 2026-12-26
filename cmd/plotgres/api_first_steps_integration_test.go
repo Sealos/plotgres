@@ -12,9 +12,9 @@ import (
 	"github.com/Sealos/plotgres/internal/server"
 )
 
-func (p *person) openCard(board object, card int, stored bool) result {
+func (p *person) openCard(board object, stored bool) result {
 	p.a.t.Helper()
-	return p.runAt("/api/dashboards/"+board["id"].(string)+"/cards/"+cardsOf(board)[card]["id"].(string)+"/run", object{"stored": stored})
+	return p.runAt("/api/dashboards/"+board["id"].(string)+"/cards/"+cardsOf(board)[0]["id"].(string)+"/run", object{"stored": stored})
 }
 
 func (a *api) dashboardSeen() bool {
@@ -73,36 +73,36 @@ func TestFirstViewOfADashboard(t *testing.T) {
 	shop := a.connection("name", "Shop")
 	editor, second := a.sql(shop, "Editor"), a.second()
 	question, broken := a.question(shop, "SELECT 1"), a.question(shop, "SELECT 1 / 0")
-	board := a.dashboard(cardFor(question), cardFor(broken))
+	board, failing := a.dashboard(cardFor(question)), a.dashboard(cardFor(broken))
 	private := a.admin.send("POST", "/api/dashboards", object{"name": "Private", "folder_id": "personal", "cards": []object{cardFor(question)}}).want(http.StatusCreated).decode()
 
-	a.admin.openCard(board, 0, false)
+	a.admin.openCard(board, false)
 	a.notSeen("its owner looked")
 	editor.see(question)
 	a.notSeen("an editor ran only the question")
 	// Another administrator than the owner, for whom only the look is in the way.
 	looking := second.lookAs(editor)
-	if r := looking.openCard(board, 0, false); rowsOf(r) != "1" {
-		t.Fatalf("the look has %v", r.rows)
+	if r := looking.openCard(board, false); rowsOf(r) != "1" {
+		t.Fatalf("the look has %v", r.last)
 	}
 	looking.send("DELETE", "/api/look", nil).want(http.StatusNoContent)
 	a.notSeen("an administrator looked as somebody else")
-	second.openCard(private, 0, false)
+	second.openCard(private, false)
 	a.notSeen("the dashboard is private")
 	link, _ := a.admin.share(board["id"].(string), object{"card_id": cardsOf(board)[0]["id"]})
 	link.only().want(http.StatusOK)
 	a.notSeen("a visitor with a public link looked")
 	editor.issue("CI", "library:read").send("POST", "/api/v1/dashboards/"+board["id"].(string)+"/cards/"+cardsOf(board)[0]["id"].(string)+"/run", object{}).want(http.StatusOK)
 	a.notSeen("a program ran the card with the token of a colleague")
-	if r := editor.openCard(board, 1, false); r.failure() == nil {
+	if r := editor.openCard(failing, false); r.failure() == nil {
 		t.Fatal("the query did not fail")
 	}
 	a.notSeen("the query failed")
 
-	editor.openCard(board, 0, false)
+	editor.openCard(board, false)
 	a.await("the first view", a.dashboardSeen)
 	first := scan[time.Time](t, a.metadata, "SELECT dashboard_seen_at FROM plotgres.instance_settings")
-	second.openCard(board, 0, false)
+	second.openCard(board, false)
 	a.another().admin.send("GET", "/api/first-steps", nil).want(http.StatusOK)
 	time.Sleep(300 * time.Millisecond)
 	if again := scan[time.Time](t, a.metadata, "SELECT dashboard_seen_at FROM plotgres.instance_settings"); !again.Equal(first) {
@@ -122,7 +122,7 @@ func TestFirstViewOfAStoredResult(t *testing.T) {
 	a.admin.schedule(question, daily)
 	a.admin.see(question)
 	a.notSeen("the result was stored")
-	if r := viewer.openCard(board, 0, true); r.source["stored"] == nil {
+	if r := viewer.openCard(board, true); r.source["stored"] == nil {
 		t.Fatal("the result was not a stored one")
 	}
 	a.await("the first view", a.dashboardSeen)
