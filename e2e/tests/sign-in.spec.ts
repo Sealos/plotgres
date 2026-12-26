@@ -134,6 +134,7 @@ test.describe("as an administrator", () => {
     // The address from before leads to all settings.
     await expect(page).toHaveURL("/settings");
     await expect(page.getByRole("heading", { name: "Sign-in with Example Inc." })).toBeVisible();
+    await page.getByRole("region", { name: "Email", exact: true }).getByText("Values from environment variables").click();
     await expect(page.getByText("mail, port 1025")).toBeVisible();
     await page.getByRole("region", { name: "Sign-in with Example Inc." }).getByText("Values from environment variables").click();
     const settings = page.getByRole("table", { name: "Settings of Example Inc." });
