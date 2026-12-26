@@ -555,46 +555,6 @@ On a connection **without** this setting, everybody who may see a question gets 
 - **PostgreSQL sees one query**, with the identifier of whoever asked first in its `application_name`.
 - **Nothing is shared between people** on a connection that tells the database who runs a query, with an access token, while an administrator [sees Plotgres as someone else](#see-plotgres-as-somebody-else), for exports, and for SQL that is not saved.
 
-##### Two connections, for row-level security and automation
-
-A connection that tells the database who runs a query has no schedules, stored results, alerts, reports, public links or signed embedding, because nobody is there to ask for. If you need both, make two connections to the same database:
-
-| | For people | For automation |
-|---|---|---|
-| Role in PostgreSQL | `plotgres_people`, with policies that read who asks | `plotgres_jobs`, another role that can only read |
-| **Tell the database who runs a query** | On | Off |
-| Default access | View or Explore | None. Give it only to those who may see all of its rows |
-| Use it for | Questions and dashboards that show each person their own rows | Schedules, alerts, reports, public links and [signed embedding](embedding.md) |
-
-Policies hold for the second role too, and without a name they usually give it no rows. The better way is to let it read only views with totals, and no table:
-
-```sql
-CREATE SCHEMA totals;
-
--- Made by the owner of the table, and without security_invoker: it adds up all rows, whatever the policies say.
-CREATE VIEW totals.revenue_by_month AS
-SELECT date_trunc('month', paid_at) AS month, sum(total) AS revenue
-FROM orders GROUP BY 1;
-
-CREATE ROLE plotgres_jobs LOGIN PASSWORD 'change-me' CONNECTION LIMIT 10;
-GRANT USAGE ON SCHEMA totals TO plotgres_jobs;
-GRANT SELECT ON totals.revenue_by_month TO plotgres_jobs;
-```
-
-Do not let `plotgres_people` read these views: they pass the policies by on purpose. If the owner of the table is not exempt from its policies, because of `FORCE ROW LEVEL SECURITY`, the view gives no more than they allow.
-
-Only if a job needs the rows themselves, for example for signed embedding, let the role read the table, and add a policy for it:
-
-```sql
-GRANT SELECT ON orders TO plotgres_jobs;
-CREATE POLICY jobs_read_all ON orders FOR SELECT TO plotgres_jobs USING (true);
-```
-
-- **Whoever may use the second connection sees all that its role can read**, whatever the policies say about them. So do not give it by default, and keep its dashboards in a folder of their own.
-- **An alert or a report goes out with these rows.** Check who gets it.
-- **For customers**, the second connection is not what separates them: the signed filter of the embed does. [Read what to look out for](embedding.md#what-to-look-out-for).
-- A question belongs to one connection. For the same numbers in both places, copy it and change its connection. A [view](daily-use.md#views-as-a-semantic-layer) keeps the definition in one place.
-
 ##### Let the database check it
 
 With **Let the database check it**, Plotgres signs the email, and a function in the database checks the signature. Then nobody can act as someone else in the SQL that they write. It works on PostgreSQL 14 and later, without an extension, and through a pooler in transaction mode.

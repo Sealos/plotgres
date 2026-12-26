@@ -373,8 +373,12 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
                   <Icon name="warning" size={14} />
                   <p>{advice.message}</p>
                   <Button variant="quiet" onClick={() => {
-                    editor.current?.replace(advice.sql);
-                    settle(advice.sql);
+                    // Of the text as it is now: something can have been typed since the advice was made.
+                    const now = adviceFor(sql);
+                    if (now !== undefined) {
+                      editor.current?.replace(now.sql);
+                      settle(now.sql);
+                    }
                   }}>Correct it</Button>
                 </div>
               )}

@@ -825,7 +825,23 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 		defer f.answer.leave() // After it was delivered.
 	}
 	asks := time.Now()
+	// Whoever joins another person's query has an execution of their own, which they can cancel. It runs nothing.
+	waits, joinedID := ctx, ""
 	for !first {
+		id := f.id
+		if f.own != keys.own {
+			if joinedID == "" {
+				joinedID = newID()
+				var execution *query.Execution
+				if waits, execution, err = s.queries.Begin(ctx, joinedID, principal); err != nil {
+					f.leave(false)
+					refuse(joinedID, err)
+					return
+				}
+				defer execution.Close()
+			}
+			id = joinedID
+		}
 		s.logger.LogAttrs(ctx, slog.LevelDebug, "waiting for the same query", append(server.RequestAttrs(ctx), slog.String("connection_id", j.connectionID))...)
 		leave, err := s.queries.Join(principal)
 		if err != nil {
@@ -833,13 +849,13 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 			refuse(f.id, err)
 			return
 		}
-		settled := f.wait(ctx, out, keys.own)
+		settled := f.wait(waits, out, keys.own, id)
 		leave()
 		switch {
 		case settled && f.tooLarge:
 			f, first = s.flights.join(ctx, flightKeys{}, out, b)
 			continue
-		case ctx.Err() == nil && (!settled || f.failedForOne(keys.own)): // One of those who ask again runs it, and others can join.
+		case waits.Err() == nil && (!settled || f.failedForOne(keys.own)): // As if they had come just now.
 			f, first = s.flights.join(ctx, keys, out, b)
 			continue
 		}
@@ -847,17 +863,24 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 	}
 	if !first && f.own != keys.own { // The entry of the one who ran it has another name.
 		o := outcome{status: statusCanceled}
-		if ctx.Err() == nil { // Otherwise the query may still run.
+		if waits.Err() == nil { // Otherwise the query may still run.
 			o = outcomeOf(f.summary, f.err)
 		}
 		o.duration = time.Since(asks)
-		if err := s.history.joined(ctx, user, j, o); err != nil && ctx.Err() == nil {
-			refuse(f.id, err) // Nobody sees rows without an entry.
+		if err := s.history.joined(ctx, joinedID, user, j, o); err != nil && ctx.Err() == nil {
+			refuse(joinedID, err) // Nobody sees rows without an entry.
 			return
 		}
 	}
+	if waits.Err() != nil && ctx.Err() == nil { // They cancelled it.
+		refuse(joinedID, query.ErrCanceled)
+		return
+	}
 	if first {
 		defer context.AfterFunc(ctx, func() { f.leave(true) })()
+		if joinedID != "" { // The client can still have the first identifier.
+			defer context.AfterFunc(waits, func() { s.queries.CancelOwn(principal, f.id) })()
+		}
 		s.execute(f, user, j, connection)
 		if f.answer != nil && f.keeping && f.err == nil {
 			f.answer.summary = f.summary
@@ -938,6 +961,7 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 		return nil
 	}
 	rebuild := func() (questions.Built, error) {
+		f.pause()
 		execution.Leave() // Reading the schema needs a place too.
 		return j.rebuild(ctx)
 	}
@@ -979,6 +1003,7 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 				r.ForgetReads()
 			}
 		}
+		f.pause()
 		execution.Leave() // As for the schema.
 		findTables(ctx, statement)
 	}

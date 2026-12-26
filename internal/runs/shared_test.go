@@ -2,12 +2,14 @@ package runs
 
 import (
 	"context"
+	"fmt"
 	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/server"
 )
@@ -59,7 +61,7 @@ func TestSharedResults(t *testing.T) {
 		}
 		f.ended()
 		f.finish()
-		if !f.wait(t.Context(), other, "key") || f.tooLarge != test.tooLarge {
+		if !f.wait(t.Context(), other, "key", f.id) || f.tooLarge != test.tooLarge {
 			t.Fatalf("%s: too large is %t", name, f.tooLarge)
 		}
 		f.deliver(httptest.NewRequest("POST", "/", nil), direct)
@@ -129,7 +131,7 @@ func TestTheLastNewsArriveWithTheEnd(t *testing.T) {
 			f.tell(running)
 			f.finish()
 		}}
-		if !f.wait(t.Context(), joined, "key") || !slices.Equal(joined.states, []state{waitingForOwn, running}) {
+		if !f.wait(t.Context(), joined, "key", f.id) || !slices.Equal(joined.states, []state{waitingForOwn, running}) {
 			t.Fatalf("it hears %v", joined.states)
 		}
 	}
@@ -211,6 +213,8 @@ func TestWhatEndsAQueryOnlyForOnePerson(t *testing.T) {
 		again bool
 	}{
 		{nil, false}, {query.ErrCanceledOwn, true}, {&query.BusyError{}, true},
+		// Written for whoever asked first, such as an administrator who may know the address of the database, or a limit of theirs.
+		{&server.APIError{Status: 502, Message: "db.example.com refuses plotgres_reader"}, true}, {fmt.Errorf("read the schema: %w", &server.APIError{Status: 429}), true}, {access.ErrNotFound, true},
 		{query.ErrCanceled, false}, // An administrator stops it for everybody.
 		{query.ErrTimedOut, false}, {&query.SQLError{}, false}, {&query.RefusedError{}, false}, {query.ErrCopy, false}, {query.ErrClosed, false},
 	} {
@@ -228,14 +232,42 @@ func TestOthersLeaveAQueryThatWaitsAgain(t *testing.T) {
 	all.join(t.Context(), flightKeys{"g", "team"}, nil, nil)
 	all.join(t.Context(), flightKeys{"a", "team"}, nil, nil)
 	f.tell(waitingForOwn)
-	if f.wait(t.Context(), &recorder{}, "g") {
+	if f.wait(t.Context(), &recorder{}, "g", "theirs") {
 		t.Error("somebody waits for the limits of another person")
 	}
 	if f.others != 1 {
 		t.Errorf("%d others wait", f.others)
 	}
 	f.finish()
-	if !f.wait(t.Context(), &recorder{}, "a") {
+	if !f.wait(t.Context(), &recorder{}, "a", f.id) {
 		t.Error("the same person does not get the answer")
+	}
+}
+
+// A query that reads the schema again has given its place back, and waits for one as whoever asked first.
+func TestOthersLeaveAQueryThatIsPaused(t *testing.T) {
+	all := newFlights()
+	join := func(own string) (*flight, bool) {
+		return all.join(t.Context(), flightKeys{own, "team"}, &recorder{}, newBatches(httptest.NewRecorder()))
+	}
+	f, _ := join("a")
+	f.tell(running)
+	if joined, isNew := join("g"); isNew || joined != f {
+		t.Fatal("the same query runs twice")
+	}
+	left := make(chan bool)
+	go func() { left <- !f.wait(t.Context(), &recorder{}, "g", "theirs") }()
+	f.pause()
+	if !<-left {
+		t.Error("somebody waits for the place of another person")
+	}
+	if other, isNew := join("h"); !isNew {
+		t.Error("somebody joined a query without a place")
+	} else {
+		other.land()
+	}
+	f.tell(running)
+	if _, isNew := join("i"); isNew {
+		t.Error("nobody can join after it runs again")
 	}
 }

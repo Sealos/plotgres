@@ -15,7 +15,7 @@ import { layoutOf, pieOption, seriesOption } from "./options";
 import { PaperCanvas } from "./PaperCanvas";
 import { PaperContext } from "./paper";
 import { PartContext, type ScreenPoint } from "./part";
-import { describePlace, nearestIndex, nearestSeries, nextPlace, partOfPlace, type PartPlace, seriesOfId } from "./pressed";
+import { describePlace, isVisible, nearestIndex, nearestSeries, nextPlace, partOfPlace, type PartPlace, seriesOfId } from "./pressed";
 import { readColors } from "./readColors";
 import { type Size, sizeOf, watchSize } from "./watchSize";
 
@@ -98,7 +98,7 @@ function ScreenCanvas({ chart, hidden, averaged, events }: ChartCanvasProps) {
   const handler = use(PartContext);
   /** Where the keyboard is, in the chart that it was in. */
   const [reached, setReached] = useState<{ chart: Drawing; place: PartPlace }>();
-  const current = reached?.chart === chart ? reached.place : undefined;
+  const current = reached?.chart === chart && isVisible(chart, hidden, reached.place) ? reached.place : undefined;
   const latest = useRef<(place: PartPlace | undefined, at: ScreenPoint, pressed?: Partial<Pressed>) => void>(undefined);
   useLayoutEffect(() => {
     latest.current = (place, at, pressed) => {

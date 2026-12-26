@@ -243,7 +243,7 @@ const finishSQL = `UPDATE plotgres.executions SET status = $2, sqlstate = $3, ro
 
 // joined records, for somebody who gets the answer of a query that another person ran, the same as if they had run it: the history
 // says who saw what. It comes before the rows, as start does. It lasted as long as they waited.
-func (h *history) joined(ctx context.Context, user server.User, j job, o outcome) error {
+func (h *history) joined(ctx context.Context, id string, user server.User, j job, o outcome) error {
 	h.mu.Lock()
 	if h.closed {
 		h.mu.Unlock()
@@ -255,7 +255,7 @@ func (h *history) joined(ctx context.Context, user server.User, j job, o outcome
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
 	defer cancel()
 	err := store.InTx(ctx, h.db, func(tx pgx.Tx) error {
-		id, batch := newID(), &pgx.Batch{}
+		batch := &pgx.Batch{}
 		store.Unhurried(batch)
 		queueExecution(batch, id, user, j)
 		batch.Queue(finishSQL, id, o.status, o.sqlState, o.rows, milliseconds(o.duration))

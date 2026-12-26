@@ -389,3 +389,50 @@ func TestEndingLeavesOtherTransactions(t *testing.T) {
 		t.Error("the query succeeded")
 	}
 }
+
+// Whatever one person leaves in a session is gone before the next one gets it, also what proves who they are, and also with a
+// pooler between. All of it was committed, so the rollback alone removes nothing.
+func TestTheIdentityOfAPersonDoesNotStay(t *testing.T) {
+	t.Parallel()
+	everyWay(t, func(t *testing.T, d *database) {
+		other := d.reader + "_other"
+		d.exec("CREATE ROLE "+other, "GRANT "+other+" TO "+d.reader)
+		t.Cleanup(func() { d.exec("DROP ROLE " + other) })
+		m := newManager(t, func(o *Options) { o.MaxTotal = 1 }) // Everybody gets the same session.
+		if got := outcome(t, m, d.as("alice", "SELECT item FROM orders")); got != "alices-secret\n" {
+			t.Fatalf("alice sees %q", got)
+		}
+		c, err := m.pools.get(t.Context(), d.conn, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, sql := range []string{
+			"SELECT set_config('" + IdentitySetting + "', 'alice', false), set_config('plotgres.signed_user', 'alice', false)", "SET ROLE " + other,
+			"RESET ROLE", "CREATE TEMP TABLE kept (a text)", "INSERT INTO kept VALUES ('alices-secret')",
+			"PREPARE kept AS SELECT 'alices-secret'", "SELECT pg_advisory_lock(42)", "SET ROLE " + other,
+			// And a transaction that is still open, and failed.
+			"BEGIN",
+		} {
+			if err := c.pg.Exec(t.Context(), sql).Close(); err != nil {
+				t.Fatalf("%s: %v", sql, err)
+			}
+		}
+		_ = c.pg.Exec(t.Context(), "SELECT 1 / 0").Close()
+		usable := c.reset()
+		if usable {
+			left := c.pg.ExecParams(t.Context(), `SELECT concat_ws(',', coalesce(current_setting('`+IdentitySetting+`', true), ''),
+				coalesce(current_setting('plotgres.signed_user', true), ''), current_user = session_user, to_regclass('pg_temp.kept') IS NULL,
+				(SELECT count(*) FROM pg_prepared_statements WHERE name <> ''),
+				(SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()))`, nil, nil, nil, nil).Read()
+			if left.Err != nil || string(left.Rows[0][0]) != ",,t,t,0,0" {
+				t.Errorf("a session that counts as clean has %q, %v", left.Rows, left.Err)
+			}
+		} else {
+			t.Error("the session was not cleaned, so this proves nothing")
+		}
+		m.pools.put(c, usable)
+		if got := outcome(t, m, d.as("bob", "SELECT item FROM orders")); got != secretOfBob+"\n" {
+			t.Errorf("bob sees %q", got)
+		}
+	})
+}

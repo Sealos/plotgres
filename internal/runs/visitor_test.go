@@ -483,7 +483,7 @@ func TestVisitorsJoinUntilTheEnd(t *testing.T) {
 	f.finish()
 	f.answer.leave() // The first one is done.
 	out := &recorder{}
-	if !late.wait(t.Context(), out, "key") {
+	if !late.wait(t.Context(), out, "key", late.id) {
 		t.Fatal("it does not end")
 	}
 	late.deliver(httptest.NewRequest("POST", "/", nil), out)

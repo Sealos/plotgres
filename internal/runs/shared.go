@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/server"
@@ -71,6 +70,7 @@ type flight struct {
 	first  bool          // whether the first request still waits
 	others int           // how many others do
 	now    state         // empty until it is known
+	paused bool          // whether it gave its place back, see pause
 	news   chan struct{} // closed when now changes
 
 	// answer is where a result for visitors is kept, also if nobody else waits. So a client that
@@ -194,10 +194,11 @@ func (f *flight) closeToOthersLocked() {
 }
 
 // failedForOne reports whether the flight ended for a reason that is only about the person who asked first: they stopped it, or have
-// too many queries. Whoever else waited, and has another key of their own, then asks again. Everything else is the same for
-// everybody, also that an administrator stopped it.
+// too many queries. So is every error that is written for them already, which a server.APIError always is: that of an administrator can
+// name the address and the role of the database. Whoever else waited, and has another key of their own, then asks again. Everything else
+// is the same for everybody, also that an administrator stopped it, and explain writes it for each of them.
 func (f *flight) failedForOne(own string) bool {
-	return f.own != own && (errors.Is(f.err, query.ErrCanceledOwn) || errors.As(f.err, new(*query.BusyError)) || errors.Is(f.err, access.ErrNotFound))
+	return f.own != own && (errors.Is(f.err, query.ErrCanceledOwn) || errors.As(f.err, new(*query.BusyError)) || errors.As(f.err, new(*server.APIError)))
 }
 
 // leave is for a request that does not wait any more. The last one ends the execution.
@@ -223,8 +224,8 @@ func (f *flight) stopIfAloneLocked() {
 // writing by itself, in wait.
 func (f *flight) tell(now state) {
 	f.flights.mu.Lock()
-	f.now = now
-	if now != running { // It gave its place back, see execute.
+	f.now, f.paused = now, false
+	if now != running {
 		f.closeToOthersLocked()
 	} else if f.keys.team != "" && f.flights.running[f.keys.team] == nil {
 		f.flights.running[f.keys.team] = f
@@ -236,14 +237,26 @@ func (f *flight) tell(now state) {
 	f.out.tell(now)
 }
 
+// pause is for a query that gives its place back for a while, to read the schema or to find its tables. It then waits as whoever asked
+// first, so other people leave it, and nobody else joins until it runs again.
+func (f *flight) pause() {
+	f.flights.mu.Lock()
+	defer f.flights.mu.Unlock()
+	f.paused = true
+	f.closeToOthersLocked()
+	close(f.news)
+	f.news = make(chan struct{})
+}
+
 // wait tells one of the others what happens until the flight is settled. It returns false if
-// they left before: the client is gone, or another person's query has to wait for a place again, see flights. own is their key.
-func (f *flight) wait(ctx context.Context, out output, own string) bool {
-	out.begin(f.id)
+// they left before: the client is gone, or another person's query has to wait for a place again, see flights. own is their key,
+// and id what they can cancel: the execution, or for other people one of their own.
+func (f *flight) wait(ctx context.Context, out output, own, id string) bool {
+	out.begin(id)
 	settled := false
 	for told := state(""); ; {
 		f.flights.mu.Lock()
-		now, news := f.now, f.news
+		now, news, paused := f.now, f.news, f.paused
 		f.flights.mu.Unlock()
 		if settled {
 			if now != told {
@@ -251,7 +264,7 @@ func (f *flight) wait(ctx context.Context, out output, own string) bool {
 			}
 			return true
 		}
-		if f.own != own && now != running {
+		if f.own != own && (now != running || paused) {
 			f.leave(false)
 			return false
 		}

@@ -473,3 +473,47 @@ func (endlessStatus) Read(p []byte) (int, error) {
 	}
 	return copy(p, message), nil
 }
+
+// A session is used again only if the server said that all three statements of the reset worked, in their order.
+func TestASessionWhoseResetFailsIsClosed(t *testing.T) {
+	refuse := func(send func(...string) error) bool { return send(obeyed) == nil }
+	for name, test := range map[string]struct {
+		part   string
+		answer func(send func(...string) error) bool
+		usable bool
+	}{
+		"honest":                              {"", nil, true},
+		"ROLLBACK fails":                      {"ROLLBACK", refuse, false},
+		"DISCARD ALL fails":                   {"DISCARD ALL", refuse, false},
+		"the check of what is left fails":     {"setseed", refuse, false},
+		"something is left":                   {"setseed", func(send func(...string) error) bool { return send("", "t") == nil }, false},
+		"nothing says whether something is":   {"setseed", func(send func(...string) error) bool { return send("", "NULL") == nil }, false},
+		"the answer of the check comes first": {"ROLLBACK", func(send func(...string) error) bool { return send("", "f") == nil }, false},
+		"the answer of the check comes early": {"DISCARD ALL", func(send func(...string) error) bool { return send("", "f") == nil }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var resetting atomic.Bool // The check of a new session has a ROLLBACK too.
+			connection := hostileServer(t, func(sql string, send func(...string) error) bool {
+				return resetting.Load() && test.part != "" && strings.Contains(sql, test.part) && test.answer(send)
+			})
+			m := hostileManager(t)
+			c, err := m.pools.get(t.Context(), connection, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resetting.Store(true)
+			usable := c.reset()
+			if usable != test.usable {
+				t.Errorf("usable = %t", usable)
+			}
+			m.pools.put(c, usable)
+			want := 0
+			if test.usable {
+				want = 1
+			}
+			if m.pools.open != want {
+				t.Errorf("%d sessions stay open, want %d", m.pools.open, want)
+			}
+		})
+	}
+}

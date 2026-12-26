@@ -239,6 +239,12 @@ func TestAnOlderWebAppGetsOnlyWhatItKnows(t *testing.T) {
 	}
 }
 
+// runningNow is how many queries run. Whoever joins one has an entry only at the end.
+func (a *api) runningNow() int {
+	a.t.Helper()
+	return scan[int](a.t, a.metadata, "SELECT count(*) FROM plotgres.executions WHERE status = 'running'")
+}
+
 // People who ask the same at the same time share one query, unless its rows can depend on who asks.
 func TestPeopleShareAQuery(t *testing.T) {
 	t.Parallel()
@@ -269,8 +275,8 @@ func TestPeopleShareAQuery(t *testing.T) {
 				}
 			}
 			a.awaitActive(test.active)
-			if same := first.Header.Get("Plotgres-Execution-Id") == second.Header.Get("Plotgres-Execution-Id"); same == test.exposes {
-				t.Errorf("one query for both: %t", same)
+			if got := a.runningNow(); got != test.active {
+				t.Errorf("%d queries run, want %d", got, test.active)
 			}
 			unlock()
 			for _, end := range []func() string{rest, secondRest} {
@@ -304,21 +310,48 @@ func TestStoppingASharedQuery(t *testing.T) {
 		}
 	}
 	a.awaitActive(1)
-	second := other.start(t.Context(), "POST", path, object{})
-	if got := second.Header.Get("Plotgres-Execution-Id"); got != id {
-		t.Fatalf("the second one has the query %s of its own", got)
+	joins := func(p *person) (cancel string, response incoming, rest func() string) {
+		response = p.start(t.Context(), "POST", path, object{})
+		next, rest := lines(t, response)
+		for line := next(); !strings.Contains(line, `"state":"running"`); line = next() {
+			if line == "" {
+				t.Fatal("nobody can join the query")
+			}
+		}
+		return "/api/executions/" + response.Header.Get("Plotgres-Execution-Id") + "/cancel", response, rest
 	}
+	_, _, secondRest := joins(other)
+	fourth := a.person("Fourth", server.RoleViewer)
+	_, _, fourthRest := joins(fourth)
+	third := a.person("Third", server.RoleViewer)
+	cancel, _, thirdRest := joins(third)
+	if got := a.runningNow(); got != 1 {
+		t.Fatalf("%d queries run for four people", got)
+	}
+	// Everybody can cancel what they asked for, by the identifier that they got.
+	one.send("POST", cancel, nil).want(http.StatusNotFound)
+	third.send("POST", cancel, nil).want(http.StatusNoContent)
+	if r := parse(t, thirdRest()); r.failure()["code"] != "query_canceled" {
+		t.Errorf("the third one ends with %v", r.last)
+	}
+	if got := third.executions(); got != "canceled" {
+		t.Errorf("the history of the third one has %q", got)
+	}
+	a.awaitActive(1)
 	other.send("POST", "/api/executions/"+id+"/cancel", nil).want(http.StatusNotFound)
 	one.send("POST", "/api/executions/"+id+"/cancel", nil).want(http.StatusNoContent)
 	if r := parse(t, rest()); r.failure()["code"] != "query_canceled" {
 		t.Errorf("the first one ends with %v", r.last)
 	}
 	unlock()
-	if got := readAll(t, second); !strings.Contains(got, `"row_count":1`) {
+	if got := secondRest(); !strings.Contains(got, `"row_count":1`) {
 		t.Errorf("the second one ends with %s", got)
 	}
 	if got := other.executions(); got != "succeeded" {
 		t.Errorf("the history of the second one has %q", got)
+	}
+	if got := fourthRest(); !strings.Contains(got, `"row_count":1`) || fourth.executions() != "succeeded" {
+		t.Errorf("the fourth one ends with %s", got)
 	}
 }
 
@@ -360,10 +393,8 @@ func TestLosingTheAccessToASharedQuery(t *testing.T) {
 			}
 			question := people[0].send("POST", "/api/questions", questionOn(connection, slow)).want(http.StatusCreated).id()
 			var ends []func() string
-			var ids []string
 			for _, p := range people {
 				response := p.start(t.Context(), "POST", "/api/questions/"+question+"/run", object{})
-				ids = append(ids, response.Header.Get("Plotgres-Execution-Id"))
 				next, rest := lines(t, response)
 				for line := next(); !strings.Contains(line, `"state":"running"`); line = next() {
 					if line == "" {
@@ -373,8 +404,8 @@ func TestLosingTheAccessToASharedQuery(t *testing.T) {
 				ends = append(ends, rest)
 			}
 			a.awaitActive(1)
-			if ids[0] != ids[1] {
-				t.Fatal("they do not share a query")
+			if got := a.runningNow(); got != 1 {
+				t.Fatalf("%d queries run for both", got)
 			}
 			loses, stays := people[test.loses], people[1-test.loses]
 			var refusal string
@@ -419,20 +450,28 @@ func TestALookSharesNoQuery(t *testing.T) {
 	slow, unlock := a.lock(4740)
 	path := "/api/questions/" + a.question(connection, slow) + "/run"
 	viewer := a.person("Viewer", server.RoleViewer)
-	ids := map[string]bool{}
 	var responses []incoming
 	for i, p := range []*person{viewer, a.second().lookAs(viewer), a.person("Third", server.RoleViewer)} {
 		response := p.start(t.Context(), "POST", path, object{})
-		ids[response.Header.Get("Plotgres-Execution-Id")] = true
 		responses = append(responses, response)
 		a.awaitActive(min(i+1, 2)) // The third one joins the first.
 	}
-	if len(ids) != 2 {
-		t.Errorf("%d queries run, want that of the viewer and that of the administrator", len(ids))
+	var ends []func() string
+	for _, response := range responses {
+		next, rest := lines(t, response)
+		ends = append(ends, rest)
+		for line := next(); !strings.Contains(line, `"state":"running"`); line = next() {
+			if line == "" {
+				t.Fatal("one does not run")
+			}
+		}
+	}
+	if got := a.runningNow(); got != 2 {
+		t.Errorf("%d queries run, want that of the viewer and that of the administrator", got)
 	}
 	unlock()
-	for _, response := range responses {
-		if got := readAll(t, response); !strings.Contains(got, `"row_count":1`) {
+	for _, end := range ends {
+		if got := end(); !strings.Contains(got, `"row_count":1`) {
 			t.Errorf("one ends with %s", got)
 		}
 	}
