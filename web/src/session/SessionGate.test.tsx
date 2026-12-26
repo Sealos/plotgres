@@ -528,12 +528,13 @@ describe("the first page", () => {
     return { ...server, router: createMemoryRouter(pages, { initialEntries: [path] }) };
   };
 
-  it("asks who is signed in while its code still loads, and only once", async () => {
-    const { sent, router } = open("/account", { [account]: ada });
+  // The first address leads to another page, for which the router begins again.
+  it.each([["/", "Dashboards"], ["/account", "Your account"]])("asks at %s who is signed in while its code still loads, and only once", async (path, title) => {
+    const { sent, router } = open(path, { [account]: ada });
     // Nothing is on the screen yet, and SessionGate comes only with it.
     expect(sent(account)).toHaveLength(1);
     render(<RouterProvider router={router} />);
-    expect(await screen.findByRole("heading", { name: "Your account" })).toBeDefined();
+    expect(await screen.findByRole("heading", { name: title })).toBeDefined();
     expect(sent(account)).toHaveLength(1);
   });
 

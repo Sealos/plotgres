@@ -10,8 +10,14 @@ export interface Ahead {
 
 let waiting: (Ahead & { path: string }) | undefined;
 
-/** Sends a request before the client that wants its answer exists. It takes the place of an earlier one. */
+/** In milliseconds. The router begins again at once when an address leads to another one. */
+const sameMoment = 1000;
+
+/** Sends a request before the client that wants its answer exists. It takes the place of an earlier one, unless that was sent just now. */
 export function askAhead(path: string) {
+  if (waiting?.path === path && performance.now() - waiting.sentAt < sameMoment) {
+    return;
+  }
   waiting = { path, sentAt: performance.now(), response: fetch(path, { method: "GET", headers: { Accept: "application/json" } }) };
   // Whoever takes it handles that it failed.
   waiting.response.catch(() => undefined);

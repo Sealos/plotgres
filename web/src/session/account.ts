@@ -1,4 +1,4 @@
-import { askAhead } from "../api/ahead";
+import { askAhead, forgetAhead } from "../api/ahead";
 import { noticeSignOut } from "./drafts";
 
 export const accountPath = "/api/account";
@@ -9,7 +9,9 @@ export const accountPath = "/api/account";
  */
 export function askWhoIsSignedIn() {
   // Known from here on, so that SessionGate notices only one that is newer than this request.
-  noticeSignOut();
+  if (noticeSignOut()) {
+    forgetAhead();
+  }
   askAhead(accountPath);
   return null; // Nothing waits for it.
 }
