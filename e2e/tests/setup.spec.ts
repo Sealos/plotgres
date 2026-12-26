@@ -28,6 +28,16 @@ test.describe("the settings", () => {
     await expect(page).toHaveURL(/#public-links$/);
     await expect(list).toBeInViewport({ ratio: 1 });
     await screenshot(page, "settings-sections");
+    // With a key, only the new tab goes there.
+    const [tab] = await Promise.all([page.context().waitForEvent("page"), list.getByRole("link", { name: "Email" }).click({ modifiers: ["ControlOrMeta"] })]);
+    await tab.close();
+    await expect(page).toHaveURL(/#public-links$/);
+    await expect(email).not.toBeFocused();
+    // A heading that is no section of its own does not end behind the line of tabs either.
+    await list.getByRole("link", { name: "Messages" }).click();
+    const messages = page.getByRole("heading", { name: "Messages", exact: true });
+    await expect(messages).toBeFocused();
+    await expect.poll(async () => (await messages.boundingBox())?.y).toBeGreaterThanOrEqual(43);
 
     await page.setViewportSize({ width: 390, height: 844 });
     const button = page.getByRole("button", { name: "On this page" });

@@ -333,7 +333,8 @@ describe("the list of questions", () => {
     localStorage.setItem("plotgres.recent.u1", "questions/q3 dashboards/d1 questions/gone");
     open("/questions");
     const table = await screen.findByRole("table", { name: "Questions" });
-    expect(within(table).getAllByRole("rowheader").map(({ textContent }) => textContent)).toEqual(["Opened last", "Visits", "Others", "Orders", "RevenueWithout tax"]);
+    // The kind of chart is only an icon where there is no column for it, so screen readers have it with the name.
+    expect(within(table).getAllByRole("rowheader").map(({ textContent }) => textContent)).toEqual(["Opened last", "Visits, Table", "Others", "Orders, Table", "Revenue, Bar chartWithout tax"]);
   });
 
   it("is narrowed by a kind of chart, and by a search", async () => {

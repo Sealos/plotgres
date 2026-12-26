@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { useState } from "react";
 import { expect, it, vi } from "vitest";
 
@@ -6,6 +6,7 @@ import type { ChartType } from "../charts/kinds";
 import { resultFromColumns, type Value } from "../results/resultSet";
 import { changeType } from "./changeType";
 import { ChartPane } from "./ChartPane";
+import { useChartSettings } from "./useChartSettings";
 import { type NamedChartSpec, tableVisualization, toVisualization } from "./visualization";
 
 // It draws on a canvas, which jsdom does not have.
@@ -398,5 +399,8 @@ it("remembers whether the settings stand beside the chart in a narrow window", (
   cleanup();
   show();
   expect(button()?.getAttribute("aria-expanded")).toBe("true");
+  // Somebody else at the same browser has their own choice.
+  const { result: other } = renderHook(() => useChartSettings("u2"));
+  expect(other.current[0]).toBe(false);
   localStorage.clear();
 });

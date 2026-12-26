@@ -56,6 +56,7 @@ export function AlertForm({ questionId, questionName, alert, settings, channels,
   const toast = useToast();
   const requests = useLatest();
   const [name, setName] = useState(alert?.name ?? "");
+  const nameField = useRef<HTMLInputElement>(null);
   const [kind, setKind] = useState<ConditionKind>(alert?.condition.kind ?? "above");
   /** Those of the last try, or of the result on the page. */
   const [fields, setFields] = useState<readonly ResultColumn[]>(result?.columns ?? []);
@@ -160,12 +161,21 @@ export function AlertForm({ questionId, questionName, alert, settings, channels,
         {isQuestionChanged && " It runs as it was saved: your changes on this page do not count until you save the question."}
       </p>
       <FormFields saving={pending}>
-        <TextField name="name" label="Name" data-autofocus maxLength={longestName} value={name} onChange={(event) => { setName(event.target.value); }}
+        <TextField ref={nameField} name="name" label="Name" data-autofocus maxLength={longestName} value={name} onChange={(event) => { setName(event.target.value); }}
           hint="Every message has it, so write nothing secret." />
         {/* Only on request, because the recipients then know what the question is called. */}
         {name === "" && suggestedName !== "" && (
           <div className={styles.try}>
-            <Button aria-label={`Use this name: ${suggestedName}`} onClick={() => { setName(suggestedName); }}>Use this name</Button>
+            <Button
+              aria-label={`Use this name: ${suggestedName}`}
+              onClick={() => {
+                setName(suggestedName);
+                // The button goes away.
+                nameField.current?.focus();
+              }}
+            >
+              Use this name
+            </Button>
             <span>{suggestedName}</span>
           </div>
         )}

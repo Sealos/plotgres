@@ -24,8 +24,17 @@
 }
 
 /* A section that somebody goes to starts below what stays in place. */
+.sections :is(section, h2) {
+  scroll-margin-top: calc(var(--bar) + var(--look-bar));
+}
+
+/* A list on the page keeps its headings below the button. */
+.above + .sections {
+  --above: calc(var(--control-height) + 2 * var(--space-2));
+}
+
 .above + .sections :is(section, h2) {
-  scroll-margin-top: calc(var(--bar) + var(--control-height) + 2 * var(--space-2) + var(--space-3));
+  scroll-margin-top: calc(var(--bar) + var(--look-bar) + var(--above) + var(--space-3));
 }
 
 .side h2 {

@@ -29,7 +29,7 @@ export function ConnectionEditor({ connection }: { connection?: ConnectionDetail
   const navigate = usePageNavigate();
   const toast = useToast();
   const [initial] = useState(() => (connection === undefined ? newConnection : toConnectionValues(connection)));
-  const { test, start } = useConnectionTest(initial, connection?.id);
+  const { test, known, start } = useConnectionTest(initial, connection?.id);
   const help = useResource<SqlHelpAnswer>(inDemo ? undefined : sqlHelpPath);
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
@@ -47,7 +47,7 @@ export function ConnectionEditor({ connection }: { connection?: ConnectionDetail
       leave();
       if (connection === undefined) {
         // The list says that it is there, and what comes next.
-        await navigate("/connections", { state: justMade(id) });
+        await navigate("/connections", { state: justMade(id, known(values)) });
       } else {
         toast("success", `${name} was saved.`);
         await navigate("/connections");

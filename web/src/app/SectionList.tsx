@@ -57,7 +57,12 @@ export function SectionList({ children }: { children: ReactNode }) {
           <h2>On this page</h2>
           <ul>
             {sections.map(({ id, title }) => (
-              <li key={id}><Link to={`#${id}`} preventScrollReset onClick={() => { goTo(id); }}>{title}</Link></li>
+              <li key={id}><Link to={`#${id}`} preventScrollReset onClick={(event) => {
+                // With one of these keys, the browser opens it elsewhere.
+                if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+                  goTo(id);
+                }
+              }}>{title}</Link></li>
             ))}
           </ul>
         </nav>

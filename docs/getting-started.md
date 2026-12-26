@@ -78,7 +78,7 @@ Press **Test connection**. Plotgres signs in and looks at what the role may do.
 - **This database user can do more than read**: you can save it, but a role that can only read is safer. The test finds the usual dangers, not all of them. [This query](security.md#check-what-the-role-can-do) shows more.
 - If Plotgres refuses the role because it can read the data of Plotgres itself or the files of that server, or because it can control the database server, use another role.
 
-After you save it, the list of connections says who can use it. **Ask a question** starts one on it, and **Give people access** opens its settings for that.
+After you save it, the list of connections says what its default access means, and whether it was tested. **Ask a question** starts one on it, and **Give people access** opens its settings for that.
 
 ## Ask a first question
 

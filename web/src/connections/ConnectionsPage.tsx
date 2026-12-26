@@ -52,9 +52,11 @@ export function ConnectionsPage() {
           long: true,
           cell: (connection) =>
             hasDetails(connection) && <code>{`${connection.host}:${String(connection.port)}/${connection.database}`}</code>,
-          wideOnly: "very",
+          wideOnly: true,
+          needs: 52,
         },
-        { header: "User", cell: (connection) => hasDetails(connection) && <code>{connection.username}</code>, wideOnly: "very" },
+        { header: "User", cell: (connection) => hasDetails(connection) && <code>{connection.username}</code>, wideOnly: true,
+          needs: 52 },
         {
           header: "Default access",
           cell: (connection) => hasDetails(connection) && <Badge>{accessNames[connection.default_access]}</Badge>,

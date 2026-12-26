@@ -15,5 +15,5 @@ export const useWide = watch("(width >= 48rem)");
 /** Whether there is room for a third column, beside a list and its filters. */
 export const useVeryWide = watch("(width >= 70rem)");
 
-/** Whether the navigation has words from the start: a builder and a chart with its settings still fit beside it. */
-export const useWidest = watch("(width >= 75rem)");
+/** Whether the navigation has words from the start, and still leaves charts on a dashboard the room for their legends. */
+export const useWidest = watch("(width >= 83.75rem)");

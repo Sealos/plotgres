@@ -5,30 +5,38 @@ import { type AccessLevel, type ConnectionSummary, hasDetails } from "../api/typ
 import { LinkButton } from "../app/LinkButton";
 import { IconButton } from "../ui";
 import { newQuestionPath } from "./access";
+import type { Tested } from "./useConnectionTest";
 import styles from "./NextSteps.module.css";
 
 /** What the list is opened with after a connection was made. */
-export const justMade = (id: string) => ({ connected: id });
+export const justMade = (id: string, tested: Tested) => ({ made: id, tested });
 
-const madeIn = (state: unknown): unknown => (typeof state === "object" && state !== null && "connected" in state ? state.connected : undefined);
+const isMade = (state: unknown): state is ReturnType<typeof justMade> => typeof state === "object" && state !== null && "made" in state && "tested" in state;
 
+/** Somebody can come back to these after they tested it or gave access, so they only say what stays true. */
+const aboutTheTest: Record<Tested, string> = {
+  works: "",
+  failed: "Its test failed before it was saved.",
+  untested: "It was not tested with these settings before it was saved.",
+};
 const whoCanUseIt: Record<AccessLevel, string> = {
-  none: "Only administrators can use it so far, because its default access is None.",
-  view: "Everyone can open the questions that are saved on it.",
-  explore: "Everyone can use it. Viewers only open what is saved.",
-  sql: "Everyone can use it. Viewers only open what is saved.",
+  none: "Its default access is None: only administrators can use it, and people to whom you give access.",
+  view: "Its default access is View: everyone can see the results of shared questions on it.",
+  explore: "Its default access is Explore: everyone can see the results of shared questions on it, and editors can also build their own.",
+  sql: "Its default access is SQL: everyone can see the results of shared questions on it, and editors can also build their own and write SQL.",
 };
 
 /** Leads on from a connection that was just made, until somebody closes it or goes to another page. */
 export function NextSteps({ connections }: { connections: readonly ConnectionSummary[] }) {
   const location = useLocation();
-  const made = madeIn(location.state);
-  const connection = connections.find(({ id }) => id === made);
-  return connection !== undefined && <Steps key={connection.id} connection={connection} />;
+  const made = isMade(location.state) ? location.state : undefined;
+  const connection = connections.find(({ id }) => id === made?.made);
+  return made !== undefined && connection !== undefined && <Steps key={connection.id} connection={connection} tested={made.tested} />;
 }
 
-function Steps({ connection }: { connection: ConnectionSummary }) {
+function Steps({ connection, tested }: { connection: ConnectionSummary; tested: Tested }) {
   const navigate = useNavigate();
+  const works = tested === "works";
   const heading = useRef<HTMLHeadingElement>(null);
   // The button that saved it is gone. Whoever is already somewhere else on the page stays there.
   useEffect(() => {
@@ -37,13 +45,15 @@ function Steps({ connection }: { connection: ConnectionSummary }) {
     }
   }, []);
   return (
-    <section aria-labelledby="next-steps" className={styles.steps}>
+    <section aria-labelledby="next-steps" data-works={works || undefined} className={styles.steps}>
       <div>
-        <h2 id="next-steps" ref={heading} tabIndex={-1}>{connection.name} is connected</h2>
+        <h2 id="next-steps" ref={heading} tabIndex={-1}>{connection.name} {works ? "is connected" : "was saved"}</h2>
+        {!works && <p>{aboutTheTest[tested]}</p>}
         {hasDetails(connection) && <p>{whoCanUseIt[connection.default_access]}</p>}
       </div>
       <div className={styles.actions}>
-        <LinkButton to={newQuestionPath("builder", connection.id)} variant="primary">Ask a question</LinkButton>
+        {!works && <LinkButton to={`/connections/${connection.id}`} variant="primary">Go to the test</LinkButton>}
+        <LinkButton to={newQuestionPath("builder", connection.id)} variant={works ? "primary" : "secondary"}>Ask a question</LinkButton>
         <LinkButton to={`/connections/${connection.id}/access`}>Give people access</LinkButton>
       </div>
       <IconButton

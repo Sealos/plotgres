@@ -14,6 +14,7 @@ import { ShownContext } from "../charts/shown";
 import { headingOf, isNumeric, isTemporal, type ResultColumn, type ResultSet } from "../results/resultSet";
 import { Button, Checkbox, cx, EmptyState, Icon, Select, type SelectOption, TextField } from "../ui";
 import { ruleColorNames } from "../results/ruleColors";
+import { SessionContext } from "../session/session";
 import { changeType } from "./changeType";
 import styles from "./ChartPane.module.css";
 import { FormatFields, NumberField } from "./FormatFields";
@@ -48,7 +49,7 @@ export function ChartPane({ result, label, chart, onChange, columns }: ChartPane
   useEffect(() => { memory?.keep({ content: { result, spec, columns, events } }); }, [memory, result, spec, columns, events]);
   /** Whether the settings take the place of the chart, where only one of them fits. */
   const [covers, setCovers] = useState(false);
-  const [beside, setBeside] = useChartSettings();
+  const [beside, setBeside] = useChartSettings(use(SessionContext)?.user.id ?? "");
   /** What fits the result, if the chart that was chosen does not. Perhaps it never did: somebody can choose any type. */
   const fitting = useMemo(() => (chart === undefined || hasColumnsOf(result, chart) ? undefined : suggestChart(result)), [chart, result]);
   if (spec === undefined) {

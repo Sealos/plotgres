@@ -5,7 +5,12 @@
   align-items: start;
   margin: var(--space-3) 0;
   padding: var(--space-3) var(--space-4);
-  border-left: 3px solid var(--color-success);
+  border-left: 3px solid var(--color-warning);
+  background: var(--color-warning-soft);
+}
+
+.steps[data-works] {
+  border-color: var(--color-success);
   background: var(--color-success-soft);
 }
 

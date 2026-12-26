@@ -121,12 +121,15 @@ test("a new connection leads on to a question and to access", async ({ page, lib
   await expect(page.getByLabel("Open connections")).toBeHidden();
   await save.click();
   await expect(page.getByLabel("Open connections")).toBeFocused();
-  await page.getByLabel("Open connections").fill("5");
+  await page.getByLabel("Open connections").fill("10");
+  await page.getByRole("button", { name: "Test connection" }).click();
+  await expect(page.getByText("You changed something since this test.")).toBeHidden();
+  await expect(page.getByText("The connection works")).toBeVisible();
   await save.click();
 
   const next = page.getByRole("region", { name: `${name} is connected` });
   await expect(next.getByRole("heading")).toBeFocused();
-  await expect(next).toContainText("Only administrators can use it so far");
+  await expect(next).toContainText("Its default access is None");
   await screenshot(page, "connection-next-steps");
   await next.getByRole("link", { name: "Give people access" }).click();
   await expect(page.getByText("Everyone has the default access.")).toBeVisible();
@@ -150,6 +153,24 @@ test("lists fit the window with long names", async ({ page, library }) => {
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${list} at ${String(width)}`).toBeLessThanOrEqual(0);
     }
   }
+});
+
+test("questions on several connections can be told apart, also on a tablet", async ({ page, library }) => {
+  const name = unique("Same name");
+  const connections = [await library.connection(), await library.connection()];
+  for (const connection of connections) {
+    await library.question(connection, "select 1 as one", { name });
+  }
+  await page.goto("/questions");
+  const row = page.getByRole("table", { name: "Questions" }).getByRole("row", { name });
+  for (const width of [768, 820, 1000, 1100]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const connection of connections) {
+      await expect(row.getByRole("cell", { name: connection.name })).toBeVisible();
+    }
+  }
+  // Where there is room beside the list of filters, also how it is shown.
+  await expect(page.getByRole("columnheader", { name: "Shown as" })).toBeVisible();
 });
 
 test("a connection with questions cannot be deleted", async ({ page, library, browserErrors }) => {
