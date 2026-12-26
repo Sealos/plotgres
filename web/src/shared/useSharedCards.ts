@@ -86,6 +86,11 @@ export function useSharedCards({ door, dashboard, cards, values, onOutdated }: O
       const known = before.get(card.key);
       return new Map(before).set(card.key, { ...(known?.answer === undefined ? {} : { answer: known.answer }), loading: true, values: given });
     });
+    // An entry from before would wait until its card is the nearest one. A page that is loaded again all the time would collect them.
+    const before = queue.findIndex(({ key }) => key === card.key);
+    if (before >= 0) {
+      queue.splice(before, 1);
+    }
     queue.push({ key: card.key, run: async () => {
       if (signal.aborted) {
         return;
