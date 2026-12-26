@@ -137,3 +137,25 @@ it("shows the page of the administrator again when the time is over", async () =
   fireEvent.click(within(dialog).getByRole("button", { name: "OK" }));
   await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });
 });
+
+it("counts the rest of the time from when it asked, however long the page took to read the answer", async () => {
+  const passed = vi.spyOn(performance, "now");
+  const seconds = 600;
+  serve({ "GET /api/account": () => Response.json({ ...bo, look: { id: "l1", by: { id: "u1", name: "Ada" }, seconds_left: seconds } }) });
+  passed.mockReturnValue(1000);
+  const router = createMemoryRouter(pages, { initialEntries: ["/dashboards"] });
+  // The code of the page takes two minutes, and the answer is there all the time.
+  passed.mockReturnValue(121_000);
+  render(<RouterProvider router={router} />);
+  expect((await bar()).textContent).toContain("Ends in 8 minutes.");
+});
+
+it("goes on asking if a look lasts longer than the page thought", async () => {
+  const { state } = start("/dashboards/d1", { looking: true, seconds: 0 });
+  await bar();
+  const asked = () => state.asked.filter((route) => route === "GET /api/account").length;
+  // The first time is the page itself. Each of the others found that it still lasts.
+  await waitFor(() => { expect(asked()).toBeGreaterThanOrEqual(3); }, { timeout: 15_000 });
+  state.looking = false;
+  expect(await screen.findByRole("dialog", { name: "You see Plotgres as yourself again" })).toBeDefined();
+});

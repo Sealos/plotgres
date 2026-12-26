@@ -37,6 +37,8 @@ async function open(...types: VisualizationType[]) {
 it("loads the code that the charts of a dashboard need before their rows are there, and no other", async () => {
   // Whether bars need any is known only with their rows.
   await open("table", "kpi", "pivot", "bar");
+  // Until whatever began to load is there, such as code that these kinds do not need.
+  await vi.dynamicImportSettled();
   expect(loaded).toEqual([]);
   cleanup();
   await open("line", "table");

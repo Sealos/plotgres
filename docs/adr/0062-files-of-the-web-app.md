@@ -1,4 +1,4 @@
-# 63. The files of the web app
+# 62. The files of the web app
 
 Status: accepted. It builds on [2](0002-frontend.md) and [18](0018-public-links.md).
 
@@ -15,6 +15,7 @@ They also came one after the other: the app, the page, who is signed in, the das
 - What the first page needs is in `app`, or in `base` if public links need it too. So is what more than half of all pages need.
 - What at least two of dashboards, questions and public links need is in one file for each combination, such as `dashboard-question`.
 - If a page that shows no results needs it as well, such as the settings, it is in a file with `basics` in its name. So that page does not load the charts.
+- What the preview beside the list of questions needs is apart as well, with `preview` in the name. It draws nothing, and without this the list loaded 41 kB more in a wide window.
 - The bundler decides about everything else.
 
 A module is needed wherever a module is needed that imports it. So these files cannot import each other in a circle.
@@ -49,7 +50,8 @@ Medians of 5 visits in turns, on 26 December 2026: headless Chrome with HTTP/1.1
 
 ## Consequences
 
-- A page that shows no results loads about 8 kB more than before at most if it writes numbers or dates like a result. The page of a connection loads 21 kB more, because it shows results too but not all kinds, and it is ready after 2.7 in place of 3.1 s all the same. A file of its own for what it shares keeps it as small as before, but makes four files more for each dashboard, whose first chart then comes 0.1 s later.
+- A page without results loads at most about 8 kB more than before, if it writes numbers or dates the way results do.
+- The page of a connection loads 10 kB more. It shows results, but not every kind that a dashboard has. It is ready after 2.8 s all the same, in place of 3.2 s, because there are eight files fewer. Files of its own for what it shares would make each dashboard slower.
 - A change to one shared module makes browsers load a larger file again after an update.
 - Bars alone do not start the code of the charts early. Many are drawn as a list that needs none, which only their rows tell.
 - The demo has its own build, without joined files.

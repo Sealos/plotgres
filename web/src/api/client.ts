@@ -63,7 +63,10 @@ export function createApiClient({ userId, onSignedOut, onOtherUser }: ApiClientO
       headers["If-None-Match"] = state;
     }
     // One sent ahead names no user, so it is only for a client that does not either.
-    const ahead = method === "GET" && userId === undefined ? takeAhead(path) : undefined;
+    const ahead = method === "GET" && userId === undefined && signal?.aborted !== true ? takeAhead(path) : undefined;
+    if (ahead !== undefined) {
+      signal?.addEventListener("abort", () => { ahead.stop(signal.reason); }, { once: true });
+    }
     const sentAt = ahead?.sentAt ?? performance.now();
     let response: Response;
     try {

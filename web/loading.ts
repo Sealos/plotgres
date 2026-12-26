@@ -1,22 +1,25 @@
-// Which files the web app is made of, and how much of it each page loads at first. See docs/adr/0063-files-of-the-web-app.md.
+// Which files the web app is made of, and how much of it each page loads at first. See docs/adr/0062-files-of-the-web-app.md.
 import { statSync } from "node:fs";
 import { join } from "node:path";
 
-import type { Plugin, Rolldown } from "vite";
+import { normalizePath, type Plugin, type Rolldown } from "vite";
 
-const root = import.meta.dirname;
-const app = join(root, "index.html");
-const visitors = join(root, "shared.html");
-const routes = join(root, "src/routes.tsx");
+/** What the bundler calls a file of this folder. */
+const idOf = (path: string) => normalizePath(join(import.meta.dirname, path));
+const app = idOf("index.html");
+const visitors = idOf("shared.html");
+const routes = idOf("src/routes.tsx");
 
 /** The pages that share so much that it comes in files of their own. */
 const large = {
-  dashboard: join(root, "src/dashboards/DashboardPage.tsx"),
-  question: join(root, "src/questions/QuestionPage.tsx"),
+  dashboard: idOf("src/dashboards/DashboardPage.tsx"),
+  question: idOf("src/questions/QuestionPage.tsx"),
   visitors,
 };
+/** Stands beside the list of questions in a wide window. It says what a question is, and draws nothing. */
+const preview = idOf("src/questions/QuestionPreview.tsx");
 /** What a page has if it shows results. The others need little of what the large pages share. */
-const results = join(root, "src/charts/Chart.tsx");
+const results = idOf("src/charts/Chart.tsx");
 
 type Graph = Pick<Rolldown.PluginContext, "getModuleInfo">;
 
@@ -50,7 +53,7 @@ function createReach() {
 export function joinedFiles(): Rolldown.OutputOptions {
   const reach = createReach();
   const name = (id: string, graph: Graph): string | null => {
-    if (id === app || id === join(root, "src/main.tsx")) {
+    if (id === app || id === idOf("src/main.tsx")) {
       return null; // The entry itself.
     }
     const pages = [...(graph.getModuleInfo(routes)?.dynamicallyImportedIds ?? []), visitors];
@@ -64,10 +67,14 @@ export function joinedFiles(): Rolldown.OutputOptions {
     if (sharing.length < 2) {
       return null;
     }
-    const isBasic = users.some((page) => !reach(graph, page).has(results));
-    return [...sharing, ...(isBasic ? ["basics"] : [])].join("-");
+    if (users.some((page) => !reach(graph, page).has(results))) {
+      sharing.push("basics");
+    } else if (reach(graph, preview).has(id)) {
+      sharing.push("preview");
+    }
+    return sharing.join("-");
   };
-  return { codeSplitting: { groups: [{ name, includeDependenciesRecursively: false }] } };
+  return { codeSplitting: { groups: [{ name, debugName: "shared by pages", includeDependenciesRecursively: false }] } };
 }
 
 interface Limit {
@@ -83,18 +90,20 @@ const question = ["index.html", "src/questions/QuestionPage.tsx", "src/results/R
 const canvas = "src/charts/ChartCanvas.tsx";
 
 /**
- * How much a first visit may load, without theme.js, the icon and the answers of the server. It is a little more than now.
- * Raise a number only for something that is worth the wait on a slow phone. Otherwise load the new part later, with `lazy`.
+ * How much a first visit may load, without theme.js, the icon and the answers of the server. It is a little more than now:
+ * 2 to 4 files and about 3%. Raise a number only for something that is worth the wait on a slow phone. Otherwise load the
+ * new part later, with `lazy`.
  */
 const limits: Record<string, Limit> = {
-  "The sign-in and the lists": { parts: ["index.html"], files: 6, kilobytes: 150 },
-  "A dashboard with charts": { parts: [...dashboard, canvas], files: 33, kilobytes: 430 },
-  "A dashboard with tables": { parts: [...dashboard, "src/results/ResultsTable.tsx"], files: 33, kilobytes: 267 },
-  "A question without SQL": { parts: [...question, "src/questions/BuilderQuestion.tsx"], files: 65, kilobytes: 343 },
-  "A question in SQL": { parts: [...question, "src/questions/SqlQuestion.tsx", "src/editor/CodeEditor.tsx"], files: 65, kilobytes: 458 },
-  "The page of a connection": { parts: ["index.html", "src/connections/ConnectionPage.tsx"], files: 42, kilobytes: 280 },
-  "The settings": { parts: ["index.html", "src/settings/SettingsPage.tsx"], files: 29, kilobytes: 185 },
-  "A public link with charts": { parts: ["shared.html", canvas], files: 17, kilobytes: 331 },
+  "The sign-in and the lists": { parts: ["index.html"], files: 8, kilobytes: 152 },
+  "The list of questions with a preview": { parts: ["index.html", "src/questions/QuestionPreview.tsx"], files: 19, kilobytes: 199 },
+  "A dashboard with charts": { parts: [...dashboard, canvas], files: 36, kilobytes: 441 },
+  "A dashboard with tables": { parts: [...dashboard, "src/results/ResultsTable.tsx"], files: 36, kilobytes: 275 },
+  "A question without SQL": { parts: [...question, "src/questions/BuilderQuestion.tsx"], files: 67, kilobytes: 353 },
+  "A question in SQL": { parts: [...question, "src/questions/SqlQuestion.tsx", "src/editor/CodeEditor.tsx"], files: 67, kilobytes: 467 },
+  "The page of a connection": { parts: ["index.html", "src/connections/ConnectionPage.tsx"], files: 44, kilobytes: 281 },
+  "The settings": { parts: ["index.html", "src/settings/SettingsPage.tsx"], files: 30, kilobytes: 188 },
+  "A public link with charts": { parts: ["shared.html", canvas], files: 19, kilobytes: 337 },
 };
 
 /** Fails the build if a page loads more at first than it may. */
@@ -108,7 +117,7 @@ export function firstLoads(): Plugin {
       handler({ dir = "" }, bundle) {
         const chunks = Object.values(bundle).filter((file) => file.type === "chunk");
         const fileOf = (module: string) => {
-          const id = join(root, module);
+          const id = idOf(module);
           const chunk = chunks.find(({ facadeModuleId }) => facadeModuleId === id) ?? chunks.find(({ moduleIds }) => moduleIds.includes(id));
           return chunk ?? this.error(`${module} is not in the web app. Adapt the limits in web/loading.ts.`);
         };
@@ -129,9 +138,11 @@ export function firstLoads(): Plugin {
             }
           };
           parts.map(fileOf).forEach(load);
-          const size = [...loaded].reduce((sum, name) => sum + statSync(join(dir, `${name}.br`)).size, 0) / 1000;
+          const sizes = [...loaded].map((name) => ({ name, kilobytes: statSync(join(dir, `${name}.br`)).size / 1000 })).sort((a, b) => b.kilobytes - a.kilobytes);
+          const size = sizes.reduce((sum, file) => sum + file.kilobytes, 0);
           if (loaded.size > files || size > kilobytes) {
-            problems.push(`${page}: ${String(loaded.size)} files with ${size.toFixed(1)} kB. The limit is ${String(files)} files with ${String(kilobytes)} kB.`);
+            problems.push(`${page}: ${String(loaded.size)} files with ${size.toFixed(1)} kB. The limit is ${String(files)} files with ${String(kilobytes)} kB.`,
+              ...sizes.map((file) => `${file.kilobytes.toFixed(1).padStart(8)} kB  ${file.name}`));
           }
         }
         if (problems.length > 0) {

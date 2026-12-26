@@ -2,7 +2,7 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useSt
 import { flushSync } from "react-dom";
 import { matchPath, useLocation, useNavigate } from "react-router";
 
-import { forgetAhead } from "../api/ahead";
+import { forgetAhead, sentAhead } from "../api/ahead";
 import { type ApiClient, createApiClient } from "../api/client";
 import { type ApiError } from "../api/errors";
 import { toApiError, toFormErrors } from "../api/failures";
@@ -117,7 +117,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
         if (signal.aborted || followSignOut()) {
           return;
         }
-        const current = accountFrom(answer);
+        const current = accountFrom(answer, sentAt);
         clock.worksSince(sentAt);
         seeSession(ownerOf(current));
         clearDrafts(ownerOf(current));
@@ -130,13 +130,15 @@ export function SessionGate({ children }: { children: ReactNode }) {
             current.id === user.id && current.role === user.role && current.name === user.name && current.email === user.email &&
             current.look?.id === user.look?.id &&
             JSON.stringify(current.theme) === JSON.stringify(user.theme);
-          if (same && !before.ended) {
+          // How long a look lasts is known only roughly. If it goes on after its end, that is asked again.
+          const lasts = (current.look?.endsAt ?? 0) > (user.look?.endsAt ?? 0);
+          if (same && !lasts && !before.ended) {
             return before;
           }
           // Someone signed in again in another tab, so what failed is worth repeating here too.
           const renewals = before.renewals + (before.ended ? 1 : 0);
           const lookedAs = user.look !== undefined && current.look?.id !== user.look.id ? user.name : before.lookedAs;
-          return { ...before, user: same ? user : current, renewals, ended: false, lookedAs };
+          return { ...before, user: same && !lasts ? user : current, renewals, ended: false, lookedAs };
         });
       },
       () => {
@@ -163,13 +165,13 @@ export function SessionGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     const signal = finding.begin();
     const options = { signal };
-    const sentAt = performance.now();
     if (noticeSignOut()) {
       forgetAhead(); // It can be about the session that ended.
     }
     const find = async (): Promise<Status> => {
+      const sentAt = sentAhead(accountPath) ?? performance.now();
       try {
-        const user = accountFrom(await anyone.request<AccountAnswer>(accountPath, options));
+        const user = accountFrom(await anyone.request<AccountAnswer>(accountPath, options), sentAt);
         signal.throwIfAborted();
         if (noticeSignOut()) {
           return await find(); // The answer can be about the session that ended.

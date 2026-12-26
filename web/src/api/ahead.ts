@@ -6,6 +6,8 @@ export interface Ahead {
   /** In the time of performance.now(). */
   sentAt: number;
   response: Promise<Response>;
+  /** Ends the request. The answer then fails with the reason, as when fetch gets a signal. */
+  stop: (reason?: unknown) => void;
 }
 
 let waiting: (Ahead & { path: string }) | undefined;
@@ -18,7 +20,14 @@ export function askAhead(path: string) {
   if (waiting?.path === path && performance.now() - waiting.sentAt < sameMoment) {
     return;
   }
-  waiting = { path, sentAt: performance.now(), response: fetch(path, { method: "GET", headers: { Accept: "application/json" } }) };
+  forgetAhead();
+  const controller = new AbortController();
+  waiting = {
+    path,
+    sentAt: performance.now(),
+    response: fetch(path, { method: "GET", headers: { Accept: "application/json" }, signal: controller.signal }),
+    stop: (reason) => { controller.abort(reason); },
+  };
   // Whoever takes it handles that it failed.
   waiting.response.catch(() => undefined);
 }
@@ -33,7 +42,11 @@ export function takeAhead(path: string): Ahead | undefined {
   return taken;
 }
 
-/** Something happened since that makes the answer wrong. */
+/** When the request was sent whose answer the next client gets, if there is one. */
+export const sentAhead = (path: string): number | undefined => (waiting?.path === path ? waiting.sentAt : undefined);
+
+/** Something happened since that makes the answer wrong. Nobody waits for it, so it ends. */
 export function forgetAhead() {
+  waiting?.stop();
   waiting = undefined;
 }

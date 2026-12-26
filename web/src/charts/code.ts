@@ -9,7 +9,8 @@ export const loadGauge = () => import("./Gauge");
 
 /**
  * The part that draws each kind. Bars are missing: many are a list that needs no canvas, which only their rows tell, see
- * areLying. The others that are missing are always drawn without more code.
+ * areLying. So are tables: their code is small, and to load it early made no page quicker. The others that are missing are
+ * drawn by the code of the page.
  */
 const partOf: Partial<Record<VisualizationType, () => Promise<unknown>>> = {
   line: loadCanvas,
