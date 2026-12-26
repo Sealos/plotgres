@@ -156,7 +156,7 @@ test("lists fit the window with long names", async ({ page, library }) => {
 });
 
 test("questions on several connections can be told apart, also on a tablet", async ({ page, library }) => {
-  const name = unique("Same name");
+  const name = unique("Twins");
   const connections = [await library.connection(), await library.connection()];
   for (const connection of connections) {
     await library.question(connection, "select 1 as one", { name });
