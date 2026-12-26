@@ -133,6 +133,6 @@ test.describe("as a viewer", () => {
     await page.goto(`/dashboards/${dashboard.id}`);
     const card = page.getByRole("region", { name: "Orders by month", exact: true });
     await expect(card.getByRole("img")).toBeVisible();
-    await expect(card.getByRole("application")).toHaveCount(0);
+    await expect(card.getByRole("application")).toHaveAccessibleName("Parts of the chart. The arrow keys go through them.");
   });
 });

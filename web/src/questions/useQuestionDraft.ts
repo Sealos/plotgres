@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { describeError, toApiError } from "../api/failures";
@@ -85,7 +85,7 @@ export function useQuestionDraft<D extends Draft>(
     const chosen = known ?? written ?? connections[0]?.id ?? "";
     return { ...(start ?? empty), connectionId: chosen, ...(kind === "builder" && written !== undefined && chosen !== written ? { isMoved: true } : {}) };
   });
-  const change = (changes: Partial<D>) => { setDraft((current) => ({ ...current, ...changes })); };
+  const change = useCallback((changes: Partial<D>) => { setDraft((current) => ({ ...current, ...changes })); }, []);
   const [, setSearch] = useSearchParams();
   const changeConnection = (id: string) => {
     setDraft((current) => ({ ...current, connectionId: id, isMoved: undefined }));

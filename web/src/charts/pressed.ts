@@ -76,6 +76,10 @@ export function nearestIndex(x: readonly (number | string)[], place: number): nu
   return best;
 }
 
+/** Whether the legend has not switched off what is there. */
+export const isVisible = (chart: Drawing, hidden: ReadonlySet<string>, { index, series }: PartPlace) =>
+  !hidden.has((chart.type === "pie" ? chart.slices[index] : chart.series[series])?.key ?? "");
+
 const visibleSeries = (chart: SeriesChart, hidden: ReadonlySet<string>) => [...chart.series.keys()].filter((at) => !hidden.has(chart.series[at]?.key ?? ""));
 
 /** Where the keys lead from a part, or to the first one. It is the same place if there is nothing further on. */

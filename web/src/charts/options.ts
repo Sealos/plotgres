@@ -2,11 +2,11 @@ import type { BarSeriesOption, LineSeriesOption, PieSeriesOption, ScatterSeriesO
 import type { GridComponentOption, MarkLineComponentOption, TooltipComponentOption } from "echarts/components";
 import type { ComposeOption } from "echarts/core";
 
-import { alignedTicks, type Goal, isDotted, placesOf, type Ticks, ticksBeside } from "./axes";
+import { alignedTicks, type Goal, isDotted, isNearZero, placesOf, type Ticks, ticksBeside } from "./axes";
 import type { ColorSlot } from "./colors";
 import { browserLanguage, createFormat, type Format } from "./format";
 import { kindOf } from "./kinds";
-import { endsOf, isBlank, manyPoints, percentage, type PieChart, type Series, type SeriesChart } from "./model";
+import { endsOf, isBlank, manyPoints, percentage, type PieChart, type Series, type SeriesChart, shareDecimals } from "./model";
 import { categoryLabelSize } from "./names";
 import { buildTooltip } from "./tooltip";
 
@@ -151,7 +151,7 @@ function horizontalAxis(chart: SeriesChart, colors: ChartColors, width: number):
       return { ...common, ...interval, type: "value", scale: true, axisLabel: { ...axisLabel, formatter: label } };
     }
     case "time": {
-      const most = Math.max(Math.floor(width / 90), 2);
+      const most = mostTimes(width);
       const customValues = timeTicks(chart, most);
       const chosen = customValues && { customValues };
       return {
@@ -186,6 +186,34 @@ function verticalAxis(shown: readonly number[], fromZero: boolean, limits: Serie
   };
 }
 
+/** How many dates or times fit below a chart, and how many numbers beside it. A low card has fewer. */
+const mostTimes = (width: number) => Math.max(Math.floor(width / 90), 2);
+const mostNumbers = (height: number) => Math.min(Math.max(Math.floor(height / 48), 2), 5);
+
+/**
+ * What seriesOption makes of a size, as a text. If it is the same for two sizes, so are the options, and ECharts only has to
+ * resize. Whatever there depends on `width` or `height` belongs here. A pie has the same options for every size.
+ */
+export function layoutOf(chart: SeriesChart | PieChart, width: number, height: number, hidden: ReadonlySet<string>): string {
+  if (chart.type === "pie") {
+    return "";
+  }
+  const { xAxis, x, keepWhole, goals, titles, legend, series } = chart;
+  const labels = xAxis === "category" ? categoryLabelSize(x, width, keepWhole) : undefined;
+  return JSON.stringify([
+    mostTimes(width),
+    mostNumbers(height),
+    width < smallWidth && legend,
+    // Names are cut to the width, each time at another letter.
+    labels && [labels, labels.formatter && x.map((name, index) => labels.formatter?.(String(name), index))],
+    // The names of goals keep away from each other, and from the edges. Titles are cut to the height.
+    goals.length > 0 && [width, height],
+    (titles.y !== "" || titles.right !== "") && height,
+    // Labels in a stack are left out where they do not fit, which ECharts decides again by itself.
+    series.filter(({ key }) => !hidden.has(key)).length,
+  ]);
+}
+
 export function seriesOption(
   chart: SeriesChart,
   hidden: ReadonlySet<string>,
@@ -202,7 +230,7 @@ export function seriesOption(
   const series = chart.series.filter((item) => !hidden.has(item.key));
   const many = x.length > manyPoints;
   // Fewer ticks in a low card.
-  const splitNumber = Math.min(Math.max(Math.floor(height / 48), 2), 5);
+  const splitNumber = mostNumbers(height);
 
   return {
     ...baseOption(colors, animate && !many),
@@ -271,7 +299,7 @@ function verticalAxes(chart: SeriesChart, series: readonly Series[], colors: Cha
     splitNumber,
     ...axisTitle(title, colors, 48),
     // The names of several series can be longer than the axis.
-    nameTruncate: { maxWidth: Math.max(height - 40, 40) },
+    ...(title === "" ? {} : { nameTruncate: { maxWidth: Math.max(height - 40, 40) } }),
     axisLine: { show: false },
     axisTick: { show: false },
     splitLine: { lineStyle: { color: colors.line } },
@@ -280,9 +308,11 @@ function verticalAxes(chart: SeriesChart, series: readonly Series[], colors: Cha
   // Two names beside a small chart take the room of its marks. The legend has them too.
   const titles = chart.titles.right !== "" && chart.legend && width < smallWidth ? { y: "", right: "" } : chart.titles;
   const single = () => {
-    const { numbers, ends } = verticalAxis(shownOn(false), fromZero, limits);
-    const { label, ...interval } = numberAxis(numbers, fromZero, format);
-    return { ...common(titles.y), ...interval, scale: !fromZero, ...ends, axisLabel: { ...axisText(colors), formatter: label } };
+    const shown = shownOn(false);
+    const startsAtZero = fromZero || (chart.type === "line" && limits.min === undefined && limits.max === undefined && isNearZero(shown));
+    const { numbers, ends } = verticalAxis(shown, startsAtZero, limits);
+    const { label, ...interval } = numberAxis(numbers, startsAtZero, format);
+    return { ...common(titles.y), ...interval, scale: !startsAtZero, ...ends, axisLabel: { ...axisText(colors), formatter: label } };
   };
   const right = chart.series.find((item) => item.right);
   if (right === undefined) {
@@ -596,6 +626,7 @@ export function pieOption(
 ): ChartOption {
   const slices = chart.slices.filter(({ key }) => !hidden.has(key));
   const total = slices.reduce((sum, slice) => sum + slice.value, 0);
+  const decimals = shareDecimals(slices.map(({ value }) => value), total);
   return {
     ...baseOption(colors, animate),
     tooltip: {
@@ -606,7 +637,7 @@ export function pieOption(
         return slice === undefined
           ? ""
           : buildTooltip(slice.label, [
-              { color: colors.series[slice.color], label: percentage(slice.value, total, 1), value: chart.format.number(slice.text) },
+              { color: colors.series[slice.color], label: percentage(slice.value, total, decimals), value: chart.format.number(slice.text) },
             ]);
       },
     },

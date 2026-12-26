@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { Question } from "../api/types";
 import { summaryOfSent } from "../dashboards/values";
@@ -21,7 +21,7 @@ import { resultOf } from "../workspace/execution";
 import type { ResultView } from "../workspace/QuestionWorkspace";
 import { type SqlRequest, SqlWorkspace } from "../workspace/SqlWorkspace";
 import { ChartPane } from "./ChartPane";
-import { declarationsForPast, emptyDraft, eventsFolderOf, toParameters, toSqlDraft, withoutLists } from "./draft";
+import { declarationsForPast, emptyDraft, eventsFolderOf, type SqlDraft, toParameters, toSqlDraft, withoutLists } from "./draft";
 import { explainSql, readExplain } from "./explain";
 import { FigureNotice } from "./FigureNotice";
 import { HistoryDialog } from "./HistoryDialog";
@@ -103,6 +103,9 @@ export function SqlQuestion(props: QuestionEditorProps) {
   const { execution, outdated } = answerFor(answer, asking);
   const planOutdated = plan && outdatedBy(plan.about, asking);
 
+  // The same functions each time, so that typing in the editor does not draw the result again.
+  const arrange = useCallback((columns: SqlDraft["columns"]) => { change({ columns }); }, [change]);
+  const draw = useCallback((chart: SqlDraft["chart"]) => { change({ chart, showAs: "chart" }); }, [change]);
   useFittingView(execution, draft.chart, view, setView);
   /** Of the rows on the screen, unless something changed since. */
   const stored = outdated === undefined ? answer.stored : undefined;
@@ -232,7 +235,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
         view={view}
         onViewChange={setView}
         keepsChart={(rows) => draft.chart === undefined || hasColumnsOf(rows, draft.chart)}
-        table={(rows) => <TablePane result={rows} label={`Result of ${title}`} settings={draft.columns} open={arranging} onChange={(columns) => { change({ columns }); }} />}
+        table={(rows) => <TablePane result={rows} label={`Result of ${title}`} settings={draft.columns} open={arranging} onChange={arrange} />}
         chart={(rows) => (
           <WithEvents folderId={eventsFolderOf(draft, saved)}><ChartPane
             result={rows}
@@ -240,7 +243,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
             chart={draft.chart}
             columns={draft.columns}
             rows={rowKind}
-            onChange={(chart) => { change({ chart, showAs: "chart" }); }}
+            onChange={draw}
           /></WithEvents>
         )}
         changed={changed}

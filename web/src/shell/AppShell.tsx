@@ -98,12 +98,8 @@ export function AppShell({
   onSeeAs,
   children,
 }: AppShellProps) {
-  const [items, setItems] = useState(() => navigationFor(user.role, user.look !== undefined));
-  const [role, setRole] = useState(user.role);
-  if (role !== user.role) {
-    setRole(user.role);
-    setItems(navigationFor(user.role, user.look !== undefined));
-  }
+  const isLooking = user.look !== undefined;
+  const items = useMemo(() => navigationFor(user.role, isLooking), [user.role, isLooking]);
   const going = useGoing(items);
   const wide = useWide();
   const widest = useWidest();

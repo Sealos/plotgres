@@ -95,7 +95,7 @@ export function DashboardsPage() {
       </PageHeader>
       {dashboards.data !== undefined && hasDrafts() && <Suspense><UnlistedDashboards /></Suspense>}
       {!wide && <PhoneFilters offered={offered} folders={folders} />}
-      <ActiveFilters facets={facets} folders={folders} />
+      <ActiveFilters facets={facets} folders={folders} offered={offered} />
       {steps.length > 0 && (
         <FirstSteps
           steps={steps}

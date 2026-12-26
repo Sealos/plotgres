@@ -14,7 +14,7 @@ import { kindOf } from "./kinds";
 import { MapMemoryContext } from "./mapMemory";
 import { Kpi } from "./Kpi";
 import type { MapColor } from "./mapModel";
-import { type ChartSpec, type Drawing, goingOnNote, isBlank, isDrawing, averagedNote, averagedSeries, latestOf, outsideNotes, percentage, prepareChart, type SeriesChart } from "./model";
+import { type ChartSpec, type Drawing, goingOnNote, isBlank, isDrawing, averagedNote, averagedSeries, latestOf, outsideNotes, percentage, prepareChart, shareDecimals, type SeriesChart } from "./model";
 import { leavesOutNames } from "./names";
 import { PaperContext, waitingMark } from "./paper";
 import { PaperTable } from "./PaperTable";
@@ -22,6 +22,7 @@ import { Pivot } from "./Pivot";
 import { ShownContext, type ShownMemory } from "./shown";
 import { Unplaced } from "./Unplaced";
 import { useCountries } from "./useCountries";
+import { type Size, sizeOf, watchSize } from "./watchSize";
 
 const ChartCanvas = lazy(loadCanvas);
 const MapCanvas = lazy(loadMap);
@@ -41,6 +42,7 @@ interface Entry {
 }
 const noEntries: readonly Entry[] = [];
 const noEvents: readonly ChartEvent[] = [];
+const noneHidden: ReadonlySet<string> = new Set();
 
 /** Below this height, a chart needs all of it for its drawing. */
 const enoughForLatest = 170;
@@ -116,32 +118,36 @@ export function Chart({ result, spec, label, columns, onGroup, isEdited = false 
   // Measured with everything around the drawing. Otherwise the legend, which takes a part of
   // the height, would decide about itself.
   const figure = useRef<HTMLElement>(null);
-  const [size, setSize] = useState<{ width: number; height: number }>();
+  const [size, setSize] = useState<Size>();
   const paperHeight = paper?.height;
   useLayoutEffect(() => {
     const element = figure.current;
     if (element === null) {
       return;
     }
-    const measure = () => { setSize({ width: element.clientWidth, height: paperHeight ?? element.clientHeight }); };
-    measure();
     // A sheet of paper keeps the size for which it was drawn.
     if (paperHeight !== undefined) {
+      setSize({ width: element.clientWidth, height: paperHeight });
       return;
     }
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => { observer.disconnect(); };
+    const measure = () => { setSize((before) => sizeOf(element, before)); };
+    measure();
+    return watchSize(element, measure);
   }, [paperHeight]);
   const lying = drawing !== undefined && size !== undefined && areLying(drawing, size.width, size.height) ? drawing : undefined;
   const latest = drawing === undefined || result.truncated || result.partial === true || (size?.height ?? 0) < enoughForLatest ? undefined : latestOf(drawing);
   // Decided once, for the drawing and for what is said of it. Paper does not depend on the screen.
   const width = size?.width ?? 0;
-  const averaged = useMemo(() => (drawing === undefined ? new Set<string>() : averagedSeries(drawing, hidden, width * (paper === undefined ? Math.max(window.devicePixelRatio || 1, 1) : 2))), [drawing, hidden, width, paper]);
-  const total = pie?.slices.reduce((sum, { key, value }) => (hidden.has(key) ? sum : sum + value), 0) ?? 0;
+  const pixels = width * (paper === undefined ? Math.max(window.devicePixelRatio || 1, 1) : 2);
+  const isCrowded = drawing !== undefined && averagedSeries(drawing, noneHidden, pixels).size > 0;
+  // The same set for every width with the same answer, because another one makes the drawing anew.
+  const averaged = useMemo(() => (drawing === undefined || !isCrowded ? noneHidden : averagedSeries(drawing, hidden, 1)), [drawing, hidden, isCrowded]);
+  const amounts = pie?.slices.flatMap(({ key, value }) => (hidden.has(key) ? [] : [value])) ?? [];
+  const total = amounts.reduce((sum, value) => sum + value, 0);
+  const decimals = shareDecimals(amounts, total);
   const shareOf = (key: string) => {
     const slice = hidden.has(key) ? undefined : pie?.slices.find((other) => other.key === key);
-    return slice && percentage(slice.value, total, 1);
+    return slice && percentage(slice.value, total, decimals);
   };
 
   const table = useMemo(() => (asTable ? withGoals(result, spec) : result), [asTable, result, spec]);

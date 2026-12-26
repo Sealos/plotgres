@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Card, Dashboard } from "../api/types";
 import { SessionContext } from "../session/session";
 import { columnsLine, lastLine, ndjson, stateLine, testQuestion, testSession } from "../test/api";
+import { rememberShown } from "../charts/shown";
 import { viewOf } from "../results/looks";
 import { resultFromColumns } from "../results/resultSet";
 import { ToastProvider } from "../ui";
@@ -16,7 +17,7 @@ import { Figures } from "./Figures";
 import { toDashboardDraft } from "./draft";
 import { DashboardView } from "./DashboardView";
 import { useAutoRefresh } from "./useAutoRefresh";
-import { askedBy, parallelCards, parallelInAll, useCardRuns } from "./useCardRuns";
+import { askedBy, parallelCards, parallelInAll, parallelMultiplexed, useCardRuns } from "./useCardRuns";
 
 const session = testSession();
 const Signed = ({ children }: { children: ReactNode }) => <SessionContext value={session}>{children}</SessionContext>;
@@ -32,6 +33,9 @@ const ready: Card = { ...place, id: "a", kind: "question", status: "ready", titl
 const text: Card = { ...place, id: "t", y: 4, kind: "text", status: "ready", title: "", body: "Only <b>paid</b> orders" };
 const hidden: Card = { ...place, id: "h", x: 6, kind: "question", status: "no_access" };
 const deleted: Card = { ...place, id: "d", x: 6, y: 4, kind: "question", status: "question_deleted" };
+
+const noFilters: Dashboard["filters"] = [];
+const noValues = {};
 
 describe("running cards", () => {
   it("runs only a few at once, and one that fails does not stop the others", async () => {
@@ -72,6 +76,16 @@ describe("running cards", () => {
     expect(fetch).toHaveBeenCalledTimes(parallelInAll);
     expect(result.current.runs.get("b1")?.execution).toMatchObject({ state: "running", waiting: undefined });
     expect(result.current.runs.get("a2")?.execution).toMatchObject({ state: "running", waiting: "own" });
+  });
+
+  it("runs more at once where requests share a connection", () => {
+    const fetch = neverAnswers();
+    vi.stubGlobal("fetch", fetch);
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([{ nextHopProtocol: "h2" } as PerformanceNavigationTiming]);
+    const { result } = renderHook(() => useCardRuns(), { wrapper: Signed });
+    act(() => { result.current.start([...on("a", 6), ...on("b", 6)]); });
+    expect(fetch).toHaveBeenCalledTimes(parallelMultiplexed);
+    vi.restoreAllMocks();
   });
 
   it("says what a card waits for", async () => {
@@ -129,6 +143,19 @@ describe("running cards", () => {
     expect(result.current.runs.get("a")).toMatchObject({ refreshing: true, execution: { state: "succeeded" } });
     await waitFor(() => { expect(result.current.running).toBe(false); });
   });
+});
+
+it("draws only the card again that got an answer", () => {
+  const shown = vi.fn(rememberShown());
+  const cards = [ready, { ...ready, id: "b", y: 4 }];
+  const answered = { execution: { state: "failed", error: { message: "No such table" } }, about, question: testQuestion(), refreshing: false } as const;
+  const view = (runs: Parameters<typeof DashboardView>[0]["runs"]) => (
+    <MemoryRouter><Signed><DashboardView folderId="f1" cards={cards} runs={runs} filters={noFilters} values={noValues} shown={shown} /></Signed></MemoryRouter>
+  );
+  const { rerender } = render(view(new Map()));
+  shown.mockClear();
+  rerender(view(new Map([["b", answered]])));
+  expect(shown.mock.calls).toEqual([["b"]]);
 });
 
 it("refreshes again after each refresh, but not while it runs or nobody looks", () => {
@@ -229,6 +256,19 @@ describe("editing a dashboard", () => {
     rename("Sales");
     expect(asks()).toBe(false);
   });
+});
+
+it("says the new size of a card that was resized with the keys", async () => {
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(1200);
+  const dashboard: Dashboard = {
+    id: "d1", name: "Sales", description: "", refresh_seconds: null, version: 1,
+    created_by: { id: "u1", name: "Ada" }, folder_id: "00000000-0000-4000-8000-000000000001", owner: { id: "u1", name: "Ada" }, tags: [], updated_at: "", filters: [], cards: [text],
+  };
+  const element = <DashboardEditor dashboard={dashboard} newest={dashboard} runs={new Map()} onRun={vi.fn()} onStop={vi.fn()} onSaved={vi.fn()} onGone={vi.fn()} onClose={vi.fn()} />;
+  render(<ToastProvider><Signed><RouterProvider router={createMemoryRouter([{ path: "*", element }])} /></Signed></ToastProvider>);
+  fireEvent.keyDown(await screen.findByRole("slider"), { key: "ArrowRight" });
+  await waitFor(() => { expect(screen.getAllByRole("status").map(({ textContent }) => textContent)).toContainEqual(expect.stringMatching(/ is 7 columns wide and 4 rows high\.$/)); });
+  vi.restoreAllMocks();
 });
 
 describe("key figures", () => {

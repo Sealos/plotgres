@@ -15,6 +15,8 @@ var (
 	// ErrCanceled means that the execution was cancelled on request, or because
 	// the caller's context ended.
 	ErrCanceled = errors.New("the query was cancelled")
+	// ErrCanceledOwn is an ErrCanceled by whoever ran it, see CancelOwn.
+	ErrCanceledOwn = fmt.Errorf("%w by its principal", ErrCanceled)
 	// ErrTimedOut means that the execution reached its statement timeout. A
 	// *SQLError can match it too.
 	ErrTimedOut = errors.New("the query took longer than the connection allows")
@@ -80,7 +82,7 @@ func (e *BusyError) Error() string {
 	case LimitPrincipal:
 		return "you are running too many queries at once; try again shortly"
 	case LimitDashboard:
-		return "this dashboard is running too many queries at once; try again shortly"
+		return "you are running as many queries of this dashboard as one person may; try again shortly"
 	case LimitBackground:
 		return "too much background work is running already; try again shortly"
 	case LimitVisitors:
@@ -144,6 +146,8 @@ func classify(ctx context.Context, err error) error {
 			return ErrTimedOut
 		case errors.Is(cause, ErrClosed):
 			return ErrClosed
+		case errors.Is(cause, ErrCanceledOwn):
+			return ErrCanceledOwn
 		default:
 			return ErrCanceled
 		}

@@ -61,3 +61,16 @@ it("switches the theme and remembers it", () => {
   expect(document.documentElement.dataset.theme).toBeUndefined();
   expect(localStorage.getItem("plotgres.theme")).toBeNull();
 });
+
+it("has all pages again as soon as somebody stops to see it as another person with the same role", () => {
+  const shell = (look?: { role: Role }) => (
+    <MemoryRouter>
+      <AppShell user={{ name: "Ada", email: "ada@example.com", role: "editor", ...(look && { look }) }} create={[]} onOpenAccount={vi.fn()} onSignOut={vi.fn()}>Content</AppShell>
+    </MemoryRouter>
+  );
+  const pages = () => within(screen.getByRole("navigation", { name: "Main" })).getAllByRole("link").length;
+  const { rerender } = render(shell({ role: "editor" }));
+  expect(pages()).toBe(3);
+  rerender(shell());
+  expect(pages()).toBe(navigationFor("editor").length);
+});

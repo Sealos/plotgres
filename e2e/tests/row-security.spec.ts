@@ -46,6 +46,7 @@ test("a database checks who runs a query", async ({ page, library, browser, brow
     await page.getByRole("button", { name: "Test connection" }).click();
     await expect(page.getByText(/It checks who runs a query/)).toBeVisible();
     await page.getByRole("button", { name: "Save connection" }).click();
+    await expect(page).toHaveURL(/\/connections$/); // The tab of this page has the name of the connection too, so its link says nothing.
     await expect(page.getByRole("link", { name: connection.name, exact: true })).toBeVisible();
 
     await page.goto(`/connections/${connection.id}`);

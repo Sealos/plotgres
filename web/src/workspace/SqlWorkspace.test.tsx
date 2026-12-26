@@ -299,3 +299,17 @@ it("suggests the SQL that works if WHERE has only an optional part, and runs it 
   click("Run");
   expect(onRun).toHaveBeenCalledWith({ sql: "SELECT * from orders where true [[ AND status = {{state}} ]]", from: 0, values: { state: null } });
 });
+
+it("corrects the SQL as it is now, and not as it was when the advice appeared", async () => {
+  const onRun = vi.fn();
+  await open({ sql: "SELECT * from orders where state == 'paid'", onRun });
+  const editor = screen.getByRole("textbox", { name: "SQL of Orders" });
+  fireEvent.keyDown(editor, { key: "End", keyCode: 35, ctrlKey: true });
+  act(() => { fireEvent.paste(editor, { clipboardData: { getData: () => " limit 5" } }); });
+  // At once, while the advice is still that about the text before.
+  click("Correct it");
+  click("Run");
+  const [request] = onRun.mock.calls[0] as [{ sql: string }];
+  expect(request.sql).toContain("limit 5");
+  expect(request.sql).not.toContain("==");
+});

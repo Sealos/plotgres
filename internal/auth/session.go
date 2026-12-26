@@ -216,14 +216,23 @@ func queueSession(batch *pgx.Batch, user server.User) (check func() error) {
 
 // Recheck is an access.Recheck. It asks everything in one round trip. That is the same as one after the other: each
 // statement sees what was committed when it begins, and the ones after the first begin once that has the lock.
-func (s *Service) Recheck(tx pgx.Tx, r *http.Request) (context.Context, error) {
+func (s *Service) Recheck(tx pgx.Tx, r *http.Request, also ...func(*pgx.Batch)) (context.Context, error) {
 	ctx := r.Context()
 	asked := server.CurrentUser(ctx)
 	user := server.User{SessionID: asked.SessionID, Scheduled: asked.Scheduled, Link: asked.Link, Token: asked.Token, Look: asked.Look}
 	batch := &pgx.Batch{}
+	send := func() error {
+		if len(also) == 0 {
+			return tx.SendBatch(ctx, batch).Close()
+		}
+		for _, queue := range also {
+			queue(batch)
+		}
+		return store.SendLast(ctx, tx, batch)
+	}
 	if asked.IsService() {
 		check := access.QueueToken(batch, asked)
-		if err := tx.SendBatch(ctx, batch).Close(); err != nil {
+		if err := send(); err != nil {
 			return nil, fmt.Errorf("check a token: %w", err)
 		}
 		role, err := check()
@@ -255,7 +264,7 @@ func (s *Service) Recheck(tx pgx.Tx, r *http.Request) (context.Context, error) {
 	case !asked.Scheduled:
 		check = queueSession(batch, asked)
 	}
-	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
+	if err := send(); err != nil {
 		return nil, fmt.Errorf("check user: %w", err)
 	}
 	if user.ID == "" { // There is no such person, or not any more.

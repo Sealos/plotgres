@@ -546,6 +546,15 @@ With this setting, policies for row-level security can read the email of the per
 
 Plotgres refuses every role that row-level security does not apply to: superusers and roles with `BYPASSRLS` or `REPLICATION`, on any server.
 
+##### Who runs a query that several people ask for
+
+On a connection **without** this setting, everybody who may see a question gets the same rows. So if someone asks for one while the same query of another person runs, they get its answer, and the database runs it once. It has to be the same version of the question on the same dashboard, with the same values.
+
+- **Each person's access is checked before**, and again every second until they have the rows. Whoever loses it, signs out or is deactivated gets none.
+- **The history has an entry for each of them**, with their name.
+- **PostgreSQL sees one query**, with the identifier of whoever asked first in its `application_name`.
+- **Nothing is shared between people** on a connection that tells the database who runs a query, with an access token, while an administrator [sees Plotgres as someone else](#see-plotgres-as-somebody-else), for exports, and for SQL that is not saved.
+
 ##### Let the database check it
 
 With **Let the database check it**, Plotgres signs the email, and a function in the database checks the signature. Then nobody can act as someone else in the SQL that they write. It works on PostgreSQL 14 and later, without an extension, and through a pooler in transaction mode.

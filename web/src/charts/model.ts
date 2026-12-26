@@ -999,7 +999,6 @@ function prepareGoals(result: ResultSet, { goals, x, group }: Located, rows: rea
 
 function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart["type"]): PreparedChart {
   const { spec, group, known } = located;
-  const format = located.format.forPeriod(located.x.period);
   const { column: xColumn, name: xName, type: xType } = located.x;
   const xAxis = chosen === "bar" ? "category" : isNumeric(xType) ? "number" : isTemporal(xType) ? "time" : "category";
   if (chosen === "scatter" && xAxis === "category") {
@@ -1026,6 +1025,10 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
     hints.push("Areas above and below zero cannot be stacked, so they are drawn as lines.");
   }
   const texts = points.rows.map((row) => result.value(row, xColumn));
+  const column = result.columns[xColumn];
+  const period = column && periodOf(column, texts);
+  // Also for the months that SQL made: "Jan 2025", and not its first day.
+  const format = located.format.forPeriod(period);
   let x: (number | string)[];
   /** Only a tooltip needs those of dates on an axis with times. */
   let names: readonly string[] | undefined;
@@ -1118,8 +1121,6 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
   if (type === "bar" && x.length > manyPoints) {
     notes.push(tooMany(x.length, "", summarizeFor));
   }
-  const column = result.columns[xColumn];
-  const period = column && periodOf(column, texts);
   // Rows that a limit left out are not missing in the data.
   const isAll = !result.truncated && result.limited !== true && result.partial !== true;
   const missing = period === undefined || type === "scatter" || !isAll || result.hasGaps === true ? ""
@@ -1297,9 +1298,13 @@ function preparePie(result: ResultSet, { spec, series, x, format, known }: Locat
   return { state: "ready", notes, ...(hints.length === 0 ? {} : { hints }), chart: { type: "pie", slices, labels: spec.labels === true, format } };
 }
 
+/** How many digits the parts of a total have, so that all of them have the same: 23.0% beside 23.1%, but 75% beside 25%. */
+export const shareDecimals = (values: readonly number[], total: number): 0 | 1 =>
+  (total === 0 || values.every((value) => Math.round((1000 * value) / total) % 10 === 0) ? 0 : 1);
+
 /** The part of a total, in percent. Of nothing, every part is 0%. */
 export function percentage(value: number, total: number, decimals: 0 | 1): string {
-  const format = new Intl.NumberFormat(browserLanguage(), { style: "percent", maximumFractionDigits: decimals });
+  const format = new Intl.NumberFormat(browserLanguage(), { style: "percent", minimumFractionDigits: decimals, maximumFractionDigits: decimals });
   return format.format(total === 0 ? 0 : value / total);
 }
 

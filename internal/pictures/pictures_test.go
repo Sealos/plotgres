@@ -356,3 +356,20 @@ func TestShadesCanBeToldApartWithoutColours(t *testing.T) {
 	}
 	drawn(t, "shades", r)
 }
+
+func TestALineStartsAtZeroIfThatCostsLittle(t *testing.T) {
+	end := 20.0
+	for _, test := range []struct {
+		values []float64
+		fixed  limits
+		least  float64
+	}{
+		{[]float64{50, 100}, limits{}, 0},
+		{[]float64{51, 100}, limits{}, 50},
+		{[]float64{50, 100}, limits{least: &end}, 20},
+	} {
+		if got := singleAxis(test.values, false, test.fixed, 5).least; got != test.least {
+			t.Errorf("The axis of %v starts at %v, want %v", test.values, got, test.least)
+		}
+	}
+}

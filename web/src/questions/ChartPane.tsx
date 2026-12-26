@@ -1,4 +1,4 @@
-import { type ReactNode, use, useEffect, useId, useMemo, useState } from "react";
+import { memo, type ReactNode, use, useEffect, useId, useMemo, useState } from "react";
 
 import type { RuleColor, TableColumn } from "../api/types";
 import type { RowKind } from "../builder/definition";
@@ -47,8 +47,8 @@ interface ChartPaneProps {
   onSummarize?: (() => void) | undefined;
 }
 
-/** A chart with its settings beside it. */
-export function ChartPane({ result, label, chart, onChange, columns, rows, isFixed = false, onSummarize }: ChartPaneProps) {
+/** A chart with its settings beside it. It is drawn again only if something of it changes, and not with every letter of the SQL. */
+export const ChartPane = memo(function ChartPane({ result, label, chart, onChange, columns, rows, isFixed = false, onSummarize }: ChartPaneProps) {
   const suggested = useMemo(() => (isFixed ? suggestAny(result) : suggestChart(result, rows)), [result, rows, isFixed]);
   const spec = chart ?? suggested;
   const memory = use(ShownContext);
@@ -121,7 +121,7 @@ export function ChartPane({ result, label, chart, onChange, columns, rows, isFix
       </div>
     </div>
   );
-}
+});
 
 /** What people read in place of the name of a column. One that is gone has only its name. */
 const headingsOf = (columns: readonly ResultColumn[]) => {

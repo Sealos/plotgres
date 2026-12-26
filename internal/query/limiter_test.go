@@ -179,32 +179,32 @@ func TestBorrowingWaitsForOwnQueries(t *testing.T) {
 	})
 }
 
-// onDashboard is what a card asks for. The connection has room.
-func onDashboard(principal, dashboard string) claim {
+// beside is a claim with one more limit, which several people share. The connection has room.
+func beside(principal, shared string) claim {
 	c := on(principal, "large", 100, false)
-	c.demands = append(c.demands, demand{limitKey{LimitDashboard, dashboard}, 2})
+	c.demands = append(c.demands, demand{limitKey{LimitVisitors, shared}, 2})
 	return c
 }
 
 // Whose queries are in the way decides, whatever the limit is.
-func TestWaitingForADashboard(t *testing.T) {
+func TestWhoseQueriesAreInTheWay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newLimiter()
-		first := taken(t, l, onDashboard("a", "d"))
-		second := taken(t, l, onDashboard("a", "d"))
+		first := taken(t, l, beside("a", "d"))
+		second := taken(t, l, beside("a", "d"))
 		var told []bool
 		done := make(chan attempt, 1)
 		started := time.Now()
 		go func() {
-			p, err := l.acquire(t.Context(), testPatience, onDashboard("a", "d"), func(own bool) { told = append(told, own) })
+			p, err := l.acquire(t.Context(), testPatience, beside("a", "d"), func(own bool) { told = append(told, own) })
 			done <- attempt{p, err, time.Since(started)}
 		}()
 		time.Sleep(time.Minute)
 		if len(done) > 0 {
-			t.Fatal("it did not wait for the person's own cards")
+			t.Fatal("it did not wait for the person's own queries")
 		}
 		// Someone else was there before and gets the place, so from then on others are in the way.
-		other := onDashboard("b", "d")
+		other := beside("b", "d")
 		other.turn = turn{arrival: 1}
 		before := try(t.Context(), l, other)
 		first()

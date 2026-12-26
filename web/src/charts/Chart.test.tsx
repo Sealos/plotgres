@@ -132,3 +132,9 @@ it("says that a limit can have left out rows, with a warning only if nobody chos
   await show({ ...limited, unsorted: true }, { type: "kpi" });
   expect(screen.queryByText(/A limit can have left out/)).toBeNull();
 });
+
+it("writes the shares of a pie with the same number of digits", async () => {
+  const result = resultFromColumns([{ name: "name", type: "text" }, { name: "n", type: "integer" }], [["a", "b", "c"], ["539", "231", "230"]]);
+  await show(result, { type: "pie" });
+  expect(items()).toEqual(["a53.9%", "b23.1%", "c23.0%"]);
+});

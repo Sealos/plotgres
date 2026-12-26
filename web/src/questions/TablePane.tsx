@@ -1,4 +1,4 @@
-import { lazy, Suspense, use, useEffect } from "react";
+import { lazy, memo, Suspense, use, useEffect } from "react";
 
 import type { TableColumn } from "../api/types";
 import { ShownContext } from "../charts/shown";
@@ -21,8 +21,8 @@ interface TablePaneProps {
   canSort?: ((column: ResultColumn) => boolean) | undefined;
 }
 
-/** A table with its settings beside it. */
-export function TablePane({ result, label, settings, open, onChange, onSort, canSort }: TablePaneProps) {
+/** A table with its settings beside it. It is drawn again only if something of it changes, and not with every letter of the SQL. */
+export const TablePane = memo(function TablePane({ result, label, settings, open, onChange, onSort, canSort }: TablePaneProps) {
   const memory = use(ShownContext);
   // The page prints what stands here.
   useEffect(() => { memory?.keep({ content: { result, spec: undefined, columns: settings } }); }, [memory, result, settings]);
@@ -45,4 +45,4 @@ export function TablePane({ result, label, settings, open, onChange, onSort, can
       {open && <TableSettings result={result} settings={settings} onChange={onChange} />}
     </div>
   );
-}
+});
