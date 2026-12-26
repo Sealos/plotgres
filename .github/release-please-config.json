@@ -18,6 +18,7 @@
       "extra-files": [
         { "type": "generic", "path": "charts/plotgres/Chart.yaml" },
         { "type": "generic", "path": "terraform/variables.tf" },
+        { "type": "generic", "path": "docs/installation.md" },
         { "type": "generic", "path": "docs/terraform.md" }
       ]
     }
