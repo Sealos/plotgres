@@ -538,7 +538,7 @@ The table button above a chart shows the rows behind it, with the [settings of t
 - **A single line over time** has its latest value above it, which is that of the latest date up to now, as [for alerts](#the-row-that-counts). Pointing at a line or at bars over time also shows the change since the point before.
 - **If a new result lacks the columns of the chart**, it opens as a table. The settings of the chart stay and say what is missing. **Suggest a new chart** begins again with the columns that are there.
 
-- **Months without rows** leave no gap: a line goes straight across them, and bars move together. The chart then says how many there are. **Show every month, also without rows** in the query builder adds them.
+- **Months without rows** leave no gap: a line goes straight across them, and bars move together. The chart then says how many there are, unless a limit can have left them out. **Show every month, also without rows** in the query builder adds them.
 
 ### One number from several rows
 
@@ -546,7 +546,7 @@ A KPI card and a gauge show the first row of the result. If there are more rows,
 
 The oldest month is rarely the one that people expect, so it is marked. While you edit the question, you can choose above the result:
 
-- **Show the latest** sorts the question with the newest first. In SQL, end the query with `ORDER BY month DESC`.
+- **Show the latest** sorts the question with the newest first. In SQL, sort it with `ORDER BY month DESC`.
 - **Show as a line** draws every row. Without dates, it is **Show as bars**.
 
 Plotgres does neither by itself, because that would change a number that others already use. An [alert](#the-row-that-counts) can compare the latest row, whichever comes first.
@@ -961,6 +961,7 @@ A report sends a dashboard to people regularly, by email, to Slack or Microsoft 
 | A text | The text |
 
 - A table has the first 20 rows and 8 columns, and says how many more there are. Of a time series with the oldest first it has the **last** 20 rows instead, in the same order: “The last 20 of 24 rows”. A time series is a chart over dates, a question of the builder for each month or another period, or a date with nothing but numbers, money and durations beside it. Rows with a date after now are not the latest: “The last 20 of 24 rows up to now. 6 rows after these are not shown.” A result with more rows than the connection or the question allows is shown from its beginning. A period that is not over yet is marked: “Dec 2026, not over yet”. If the dashboard has more than 6 cards, each table has fewer rows, but at least 5. Sort the question so that the important rows come first.
+- **A column that is hidden in the table is in no message.** If the number of a key figure or of a gauge is from one, a sentence stands in its place. If only the number that it is compared with is, the comparison is left out. The dashboard still shows both.
 - **Pictures** show the whole chart, also if the table has only some of its rows. A box plot has the first 40 boxes, and its table has the number of outliers, but not their list. A map of regions has the numbers of the 10 largest countries below it, and what it could not find is named there. They are in the message, so nothing is loaded when somebody opens it. Whoever cannot see them, or whose mail program blocks them, has a description and the table. There is no picture if
   - the chart uses a column that is hidden in its table. So if you do not want a column in emails, hide it: that a table has room for only 8 columns does not keep the others out of a picture
   - a funnel has more than 25 steps, or no country of a map of regions is known

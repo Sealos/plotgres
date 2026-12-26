@@ -461,20 +461,43 @@ func TestWhatIsSaidBelowAPicture(t *testing.T) {
 			t.Errorf("%+v, want %s", p, want)
 		}
 	}
-	skipping := [][]string{{"2025-11-01", "1"}, {"2025-12-01", "2"}, {"2026-03-01", "3"}, {"2026-05-01", "3"}}
-	for kind, want := range map[questions.ChartType]string{
-		questions.Line: "3 months have no rows, and the line goes straight across them.", questions.Bar: "3 months have no rows and are left out.",
-	} {
-		if p := pictureOf(t, chartTable(t, drawn(kind, "day", "orders"), two, textRows(skipping...))); p == nil || p.Note != want {
-			t.Errorf("%+v, want %s", p, want)
-		}
-	}
 	rows := monthRows()
 	*rows[0][3] = "35" // The groups do not agree on the goal there any more.
 	p := pictureOf(t, chartTable(t, grouped(questions.Line), months, append(rows[:5], rows[6:]...)))
 	// That a line is interrupted needs no words. That it goes across a month does.
 	if strings.Contains(p.Note, "no row") || !strings.Contains(p.Note, "“target” has no single number at 1 place.") || !strings.Contains(p.Alt, "target: from 40 to 40.") {
 		t.Errorf("%s\n%s", p.Note, p.Alt)
+	}
+}
+
+// The web app has the same cases.
+func TestPeriodsWithoutRows(t *testing.T) {
+	content, err := os.ReadFile("../../web/src/charts/missingCases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name, Period, Note string
+		Type               questions.ChartType
+		Limited            bool
+		Rows               [][]*string
+	}
+	if err := json.Unmarshal(content, &cases); err != nil || len(cases) == 0 {
+		t.Fatalf("%d cases, %v", len(cases), err)
+	}
+	for _, test := range cases {
+		kind := "date"
+		if test.Period == "hour" {
+			kind = "timestamp with time zone"
+		}
+		v, columns := drawn(test.Type, "at", "a"), []query.Column{{Name: "at", Type: kind, Period: test.Period}, {Name: "a", Type: "integer"}}
+		if len(test.Rows[0]) > 2 {
+			v.Series, columns = append(v.Series, questions.Series{Column: "b"}), append(columns, query.Column{Name: "b", Type: "integer"})
+		}
+		p, err := chartTable(t, v, columns, test.Rows).picture(t.Context(), "Orders", query.Summary{Rows: int64(len(test.Rows)), Limited: test.Limited})
+		if err != nil || p == nil || strings.Contains(p.Note, "no rows") != (test.Note != "") || !strings.Contains(p.Note, test.Note) {
+			t.Errorf("%s: %+v, want %s", test.Name, p, test.Note)
+		}
 	}
 }
 

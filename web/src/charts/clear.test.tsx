@@ -113,6 +113,12 @@ describe("a period that is not over yet", () => {
     expect(screen.getByText("Dec 2026 is not over yet, so its values can still change.").closest("figcaption")).not.toBeNull();
   });
 
+  it("says nothing of other rows before all are there", () => {
+    const { container } = render(<Chart result={resultOf([count], [["20000"]], { partial: true })} spec={{ ...line, type: "kpi" }} label="Orders" />);
+    expect(container.textContent).toContain("20,000");
+    expect(container.textContent).not.toMatch(/first|more than/);
+  });
+
   it("tells visitors only that there are other values", () => {
     const row = (firstRow: ResultSet["firstRow"]) => {
       const ready = prepareChart(resultOf([count], [["851"]], { firstRow }), { ...line, type: "kpi" });

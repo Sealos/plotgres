@@ -4,9 +4,10 @@ import { parseTime } from "../charts/format";
 import { firstRowOf, textOfFirstRow } from "../results/firstRow";
 import type { ResultColumn, ResultSet } from "../results/resultSet";
 import { momentOf, timeColumn } from "../results/timeline";
+import { quoteName } from "../sql/quoting";
 import { Button, Icon } from "../ui";
 import { changeType } from "./changeType";
-import { hasColumnsOf, type NamedChartSpec, suggestSeries } from "./visualization";
+import { hasColumnsOf, type NamedChartSpec, namedColumns, suggestSeries } from "./visualization";
 
 interface FigureNoticeProps {
   result: ResultSet | undefined;
@@ -21,10 +22,11 @@ interface FigureNoticeProps {
   isSql?: boolean;
 }
 
-const inSql = (name: string) => (/^[a-z_][a-z0-9_]*$/.test(name) ? name : `"${name.replaceAll('"', '""')}"`);
-
-/** Whether the row with the latest date is one up to now, so that it comes first if the newest does. */
+/** Whether the row with the latest date is one up to now, so that it comes first if the newest does. With a limit, later ones can be missing. */
 function endsUpToNow(result: ResultSet, column: number): boolean {
+  if (result.truncated || result.limited === true) {
+    return false;
+  }
   let latest: { text: string; time: number } | undefined;
   for (let row = 0; row < result.rowCount; row++) {
     const text = result.value(row, column);
@@ -37,9 +39,13 @@ function endsUpToNow(result: ResultSet, column: number): boolean {
 }
 
 /** The same numbers with a place for every row: a line over time, and bars over anything else. */
-function withEveryRow(result: ResultSet, chart: NamedChartSpec): NamedChartSpec | undefined {
-  const start = suggestSeries(result);
-  if (start === undefined || start.type === "kpi" || start.x === "") {
+function withEveryRow(result: ResultSet, chart: NamedChartSpec, dates: ResultColumn | undefined): NamedChartSpec | undefined {
+  const suggested = suggestSeries(result);
+  // Of several columns with dates, it has to be the one of which the notice speaks.
+  const isOther = suggested !== undefined && dates !== undefined && dates.name !== suggested.x && namedColumns(result.columns).includes(dates);
+  const start: NamedChartSpec | undefined = isOther ? { type: "line", x: dates.name, series: suggested.series } : suggested;
+  // Of numbers alone, the axis can be the number itself, which says nothing.
+  if (start === undefined || start.type === "kpi" || start.x === "" || start.x === chart.series[0]?.column) {
     return undefined;
   }
   const next = changeType(result, { ...chart, x: start.x }, start.type);
@@ -62,14 +68,14 @@ export function FigureNotice({ result, chart, onChange, onNewestFirst, canSort =
   const at = timeColumn(result.columns);
   const dates = at === undefined ? undefined : result.columns[at];
   const canBeLatest = first.place === "oldest" && first.each === true && at !== undefined && dates !== undefined && endsUpToNow(result, at);
-  const every = withEveryRow(result, chart);
+  const every = withEveryRow(result, chart, dates);
   return (
     <div className={styles.missing} role="note">
       <Icon name="warning" size={14} />
       <div>
         <p>
           {`The ${chart.type === "kpi" ? "KPI card" : "gauge"} shows one number: ${text.replace(/^T/, "t")}. `}
-          {canBeLatest && isSql && <>To show the latest, end the query with <code>ORDER BY {inSql(dates.name)} DESC</code>. </>}
+          {canBeLatest && isSql && <>To show the latest, sort it with <code>ORDER BY {quoteName(dates.name)} DESC</code>. </>}
           {canBeLatest && onNewestFirst !== undefined && canSort(dates) && <><Button onClick={() => { onNewestFirst(dates); }}>Show the latest</Button>{" "}</>}
           {every !== undefined && <Button onClick={() => { onChange(every); }}>{every.type === "line" ? "Show as a line" : "Show as bars"}</Button>}
         </p>

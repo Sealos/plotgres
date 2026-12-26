@@ -342,7 +342,7 @@ func (t *table) goals() string {
 // goalOfFigure is that of a gauge, whose goal can be in the same row.
 func (t *table) goalOfFigure(row []*string) string {
 	for _, g := range t.question.Visualization.Goals {
-		if at := t.numbersOf(g.Column); at >= 0 && row[at] != nil {
+		if at := t.numbersOf(g.Column); at >= 0 && !t.isHidden(at) && row[at] != nil {
 			return cmp.Or(g.Label, oneLine([]byte(t.columns[at].Heading()))) + ": " + styleOfAxis(t.question.Visualization, false).write(*row[at])
 		}
 	}
@@ -379,6 +379,9 @@ func (t *table) barsOf() (series, at int) {
 }
 func (t *table) slicesOf() (series, at int) { return t.single(questions.ReportShares) }
 
+// hiddenFigure stands in the place of a number, because hiding a column is how somebody keeps it out of messages.
+const hiddenFigure = "The number is from a column that is hidden in the table, so it is left out of messages."
+
 // section shows the result, and says if periods without rows are missing in it.
 func (t *table) section(title string, summary query.Summary) delivery.Section {
 	s := t.content(summary)
@@ -397,7 +400,13 @@ func (t *table) content(summary query.Summary) delivery.Section {
 	var s delivery.Section
 	if s.Figures = t.figures(); len(s.Figures) > 0 {
 		if t.question.Visualization.Type.Kind().Report != questions.ReportFigure {
-			return s // The numbers of the only row.
+			if summary.Truncation != query.Complete {
+				s.Note = "From the first of more than 1 row."
+			}
+			return s
+		}
+		if t.isHidden(t.numbersOf(&t.question.Visualization.Series[0].Column)) {
+			return delivery.Section{Note: hiddenFigure}
 		}
 		first := timeline.First(t.dates, t.count, summary)
 		if t.dates != nil && t.isHidden(t.timeline) {
@@ -505,21 +514,23 @@ func rowInWords(f timeline.FirstRow) string {
 	if f.Period != "" {
 		unit = f.Period
 	}
-	of := func(unit string) string {
+	of := func(unit, more string) string {
 		count := plural(f.Rows, unit, unit+"s")
 		if f.More {
-			return "more than " + count
+			return more + count
 		}
 		return count
 	}
+	// The next row can have the date of the last one again, so of dates there are perhaps not more.
+	rows := of("row", "more than ")
 	var text string
 	switch {
 	case f.Each:
-		text = "the " + place + " of " + of(unit)
+		text = "the " + place + " of " + of(unit, "at least ")
 	case f.Place != "":
-		text = "the " + place + " " + unit + ", from the first of " + of("row")
+		text = "the " + place + " " + unit + ", from the first of " + rows
 	default:
-		text = "the first of " + of("row")
+		text = "the first of " + rows
 	}
 	if date == "" {
 		return strings.ToUpper(text[:1]) + text[1:]
@@ -578,7 +589,7 @@ func (t *table) figures() []delivery.Figure {
 		if first[column] != nil {
 			f.Value = delivery.Shorten(style.write(*first[column]), maxCell)
 		}
-		if before >= 0 {
+		if before >= 0 && !t.isHidden(before) {
 			f.Detail = delivery.Shorten(style.compare(first[column], first[before], oneLine([]byte(t.columns[before].Heading()))), 2*maxCell)
 		}
 		if v.Type.Kind().Ranges { // It has no table for the goal of a column.

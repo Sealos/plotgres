@@ -257,7 +257,9 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
   const selectedChange = selected === undefined ? undefined : found.get(selected);
   /** They are the same by every column, so they are there as soon as one answer is. */
   const totals = selectedChange ?? [...found.values()].find((changed) => changed !== undefined);
-  const about = others.length === 0 ? "" : labelOfPart({ result: part.result, rows: part.rows, places: part.places }, others.map(({ column }) => column));
+  // Several groups that share a series are named as on the chart. A list of a few of them would not say what the numbers count.
+  const isShared = others.some(({ values = [], empty = false }) => values.length + (empty ? 1 : 0) > 1);
+  const about = others.length === 0 ? "" : isShared && part.group !== undefined ? part.group : labelOfPart({ result: part.result, rows: part.rows, places: part.places }, others.map(({ column }) => column));
   const overTime = compare.over_time;
   const by = selected === undefined ? undefined : columns[selected];
 

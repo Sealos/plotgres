@@ -24,11 +24,9 @@ export interface FirstRow {
   going_on?: boolean;
 }
 
+/** All rows must be there. */
 export function firstRowOf(result: ResultSet): FirstRow {
   const rows = result.rowCount;
-  if (result.partial === true) {
-    return { rows, more: true };
-  }
   const first: FirstRow = { rows, ...(result.truncated ? { more: true } : {}) };
   const at = timeColumn(result.columns);
   const column = at === undefined ? undefined : result.columns[at];
@@ -58,8 +56,10 @@ export function textOfFirstRow({ rows, more = false, date, period, place, each =
   if (rows === 1 && !more) {
     return undefined;
   }
-  const of = (unit: string) => `${more ? "more than " : ""}${rows.toLocaleString("en")} ${unit}${rows === 1 ? "" : "s"}`;
+  const of = (unit: string, orMore: string) => `${more ? orMore : ""}${rows.toLocaleString("en")} ${unit}${rows === 1 ? "" : "s"}`;
+  // The next row can have the date of the last one again, so of dates there are perhaps not more.
+  const ofRows = of("row", "more than ");
   const unit = period ?? "date";
-  const text = each ? `the ${place ?? "first"} of ${of(unit)}` : place !== undefined ? `the ${place} ${unit}, from the first of ${of("row")}` : `the first of ${of("row")}`;
+  const text = each ? `the ${place ?? "first"} of ${of(unit, "at least ")}` : place !== undefined ? `the ${place} ${unit}, from the first of ${ofRows}` : `the first of ${ofRows}`;
   return date === undefined ? text.replace(/^t/, "T") : `${writePeriod(date, period)}, ${text}`;
 }

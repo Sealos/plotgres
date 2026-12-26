@@ -29,8 +29,6 @@ it.each(cases)("says from which row a figure is: $name", ({ type = "date", perio
   expect(first.going_on === true).toBe(isGoingOn);
 });
 
-it("says nothing of dates while rows arrive, and does without a date", () => {
-  const result = resultFromColumns([{ name: "n", type: "bigint" }], [["579"]]);
-  expect(textOfFirstRow(firstRowOf({ ...result, partial: true }))).toBe("The first of more than 1 row");
+it("does without a date", () => {
   expect(textOfFirstRow({ rows: 24, place: "oldest", each: true })).toBe("The oldest of 24 dates");
 });

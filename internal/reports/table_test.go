@@ -230,6 +230,9 @@ func TestFigures(t *testing.T) {
 	if note := tableOf(t, questions.Visualization{Type: questions.Table}, numbers, pair, pair).section("", gaps).Note; note != "Some periods without rows are missing." {
 		t.Errorf("the note about gaps under a table is %q", note)
 	}
+	if cut := tableOf(t, questions.Visualization{Type: questions.Table}, numbers, pair).section("", query.Summary{Truncation: query.TruncatedBytes}); len(cut.Figures) != 2 || cut.Note != "From the first of more than 1 row." {
+		t.Errorf("a row of a cut result: %+v", cut)
+	}
 	// The web app draws nothing either.
 	for name, columns := range map[string][]query.Column{
 		"a text to compare with": {numbers[0], {Name: "last_year", Type: "text"}}, "nothing to compare with": {numbers[0], {Name: "x", Type: "integer"}}, "two of one name": {numbers[0], numbers[0]},
@@ -486,6 +489,30 @@ func TestReportsMarkWhatIsNotOver(t *testing.T) {
 		line.Columns = []questions.Column{{Column: hidden, Hidden: true}}
 		if got := sectionNow(t, line, query.Summary{}, []query.Column{month, n}, months[:3]...); got.Trend != "" || got.TrendNote != "" {
 			t.Errorf("the trend has the hidden column %s: %q", hidden, got.TrendNote)
+		}
+	}
+}
+
+// Hiding a column in the table is how somebody keeps it out of messages.
+func TestFiguresFromHiddenColumns(t *testing.T) {
+	compare, target := "last_year", "target"
+	columns := []query.Column{{Name: "secret_sales", Type: "bigint"}, {Name: "last_year", Type: "numeric"}, {Name: "target", Type: "bigint"}}
+	kpi := questions.Visualization{Type: questions.KPI, CompareColumn: &compare, Series: []questions.Series{{Column: "secret_sales", Label: "Sales"}}}
+	gauge := questions.Visualization{Type: questions.Gauge, Goals: []questions.Goal{{Column: &target}}, Series: kpi.Series}
+	for name, test := range map[string]struct {
+		v      questions.Visualization
+		hidden string
+		want   delivery.Section
+	}{
+		"the number":               {kpi, "secret_sales", delivery.Section{Title: "Card", Note: hiddenFigure}},
+		"the number of a gauge":    {gauge, "secret_sales", delivery.Section{Title: "Card", Note: hiddenFigure}},
+		"what it is compared with": {kpi, "last_year", delivery.Section{Title: "Card", Figures: []delivery.Figure{{Name: "Sales", Value: "7,341"}}}},
+		"the goal of a gauge":      {gauge, "target", delivery.Section{Title: "Card", Figures: []delivery.Figure{{Name: "Sales", Value: "7,341"}}}},
+		"another column":           {kpi, "target", delivery.Section{Title: "Card", Figures: []delivery.Figure{{Name: "Sales", Value: "7,341", Detail: "+1,341 (+22.4%) from 6,000, last_year"}}}},
+	} {
+		test.v.Columns = []questions.Column{{Column: test.hidden, Hidden: true}}
+		if got := sectionOf(t, test.v, columns, []string{"7341", "6000", "8000"}); !reflect.DeepEqual(got, test.want) {
+			t.Errorf("%s: %+v, want %+v", name, got, test.want)
 		}
 	}
 }

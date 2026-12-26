@@ -123,7 +123,7 @@ func (t *table) picture(ctx context.Context, title string, summary query.Summary
 		if notes = m.notes; m.goingOn >= 0 && said == "" {
 			notes = append(notes, m.names[m.goingOn]+" is not over yet, so its values can still change.")
 		}
-		if note := m.missingPeriods(); note != "" && !summary.HasGaps {
+		if note := m.missingPeriods(); note != "" && !summary.HasGaps && !summary.Limited { // A limit can have left out their rows.
 			notes = append(notes, note)
 		}
 		if summary.Limited && t.dates != nil && said == "" {

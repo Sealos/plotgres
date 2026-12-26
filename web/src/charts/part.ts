@@ -12,6 +12,8 @@ export interface ChartPart {
   column?: number;
   /** What people read of it: "Italy, Jan 2026". Without it, its values say it. */
   label?: string;
+  /** The same of its series alone, if the chart has one for each group: "Italy", or "Other (4)" for several. */
+  group?: string;
 }
 
 /** A place on the screen. */

@@ -1120,11 +1120,12 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
   }
   const column = result.columns[xColumn];
   const period = column && periodOf(column, texts);
-  // Nothing interrupts a line there, and bars move together. So this changes how the chart is read.
-  const missing = period === undefined || type === "scatter" || result.partial === true || result.hasGaps === true ? 0 : missingPeriods(texts, period);
-  if (period !== undefined && missing > 0) {
-    const [have, them] = missing === 1 ? ["has", "it"] : ["have", "them"];
-    notes.push(`${plural(missing, period, `${period}s`)} ${have} no rows${type === "bar" ? ` and ${missing === 1 ? "is" : "are"} left out` : `, and the ${series.length === 1 ? `${type} goes` : `${type}s go`} straight across ${them}`}.`);
+  // Rows that a limit left out are not missing in the data.
+  const isAll = !result.truncated && result.limited !== true && result.partial !== true;
+  const missing = period === undefined || type === "scatter" || !isAll || result.hasGaps === true ? ""
+    : missingPeriods(order.map((point) => texts[point] ?? null), period, type, series.map(({ numbers }) => numbers));
+  if (missing !== "") {
+    notes.push(missing);
   }
   const isWhole = !result.truncated && result.partial !== true && isTemporal(xType);
   const moment = momentOf(result);
@@ -1164,6 +1165,7 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
         places: [xColumn, ...(group === undefined ? [] : [group.column])],
         column: located.series[group === undefined ? at : 0]?.column ?? 0,
         label: `${chart.xText(index)}${group === undefined ? "" : `, ${from.label}`}`,
+        ...(group === undefined ? {} : { group: from.label }),
       };
     },
     labels: spec.labels === true,

@@ -19,6 +19,9 @@ export function figureOf(result: ResultSet): { row: FigureRow | undefined; notes
     const isOldest = result.firstRow.place === "oldest";
     return { row: { text: `The ${isOldest ? "oldest" : "first"} of several values`, isOldest }, notes: [] };
   }
+  if (result.partial === true) {
+    return { row: undefined, notes: [] }; // Nobody knows yet whether there are others.
+  }
   const first = firstRowOf(result);
   const text = textOfFirstRow(first);
   return {

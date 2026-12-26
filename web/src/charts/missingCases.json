@@ -1,0 +1,11 @@
+[
+  { "name": "a line across them", "type": "line", "period": "month", "rows": [["2026-01-01", "1"], ["2026-02-01", "2"], ["2026-05-01", "3"]], "note": "2 months have no rows, and the line goes straight across them." },
+  { "name": "months of SQL", "type": "line", "rows": [["2026-01-01", "1"], ["2026-02-01", "2"], ["2026-04-01", "3"]], "note": "1 month has no rows, and the line goes straight across it." },
+  { "name": "bars, with the newest first", "type": "bar", "period": "month", "rows": [["2026-03-01", "1"], ["2026-01-01", "2"]], "note": "1 month has no rows and is left out." },
+  { "name": "areas, one of which goes across", "type": "area", "period": "week", "rows": [["2026-01-05", "1", null], ["2026-01-19", "2", "5"]], "note": "1 week has no rows, and the areas go straight across it." },
+  { "name": "no line with a value on both sides", "type": "line", "period": "month", "rows": [["2026-01-01", "1", null], ["2026-03-01", null, "5"]], "note": "1 month has no rows." },
+  { "name": "a line that goes across some", "type": "line", "period": "month", "rows": [["2026-01-01", "1"], ["2026-03-01", "2"], ["2026-06-01", null], ["2026-07-01", "3"]], "note": "3 months have no rows, and the line goes straight across 1 of them." },
+  { "name": "the best months of a question with a limit, which left out the others", "type": "bar", "period": "month", "limited": true, "rows": [["2026-05-01", "9"], ["2026-01-01", "7"]], "note": "" },
+  { "name": "none are missing over the end of a year", "type": "line", "period": "month", "rows": [["2025-12-01", "1"], ["2026-01-01", "2"]], "note": "" },
+  { "name": "the hour that clocks skip", "type": "line", "period": "hour", "rows": [["2026-03-29 01:00:00+01", "1"], ["2026-03-29 03:00:00+02", "2"]], "note": "" }
+]

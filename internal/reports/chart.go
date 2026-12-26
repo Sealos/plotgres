@@ -639,40 +639,56 @@ func (m *model) findPeriod(x query.Column, now timeline.Moment) {
 	})
 }
 
-// missingPeriods says that periods between the first and the last one have no rows, or is empty. Nothing in the picture shows it: a
-// line has no gap there, and bars move together. missingPeriods in web/src/charts/periods.ts is the same.
-func (m *model) missingPeriods() string {
-	numbers := map[int64]bool{}
-	least, most := int64(math.MaxInt64), int64(math.MinInt64)
-	for _, text := range m.texts {
-		if m.period == "" || text == nil {
-			continue
-		}
-		date, ok := readable.Parse(*text)
-		if !ok {
-			continue
-		}
-		start := readable.Start(date.Clock(), m.period)
-		months := int64(start.Year())*12 + int64(start.Month()) - 1
-		number := start.Unix() / 3600
-		switch m.period {
-		case "year":
-			number = int64(start.Year())
-		case "quarter":
-			number = months / 3
-		case "month":
-			number = months
-		case "week":
-			number /= 7 * 24 // All of them begin on a Monday.
-		case "day":
-			number /= 24
-		case "hour":
-			number = date.At.Unix() / 3600 // Clocks skip an hour once a year, and nothing is missing then.
-		}
-		numbers[number], least, most = true, min(least, number), max(most, number)
+// numberOfPeriod is the place of a date among all periods of a kind, so that the next period has the next number.
+func numberOfPeriod(text *string, period string) (int64, bool) {
+	if text == nil {
+		return 0, false
 	}
-	missing := int(most - least + 1 - int64(len(numbers)))
-	if len(numbers) == 0 || missing <= 0 {
+	date, ok := readable.Parse(*text)
+	start := readable.Start(date.Clock(), period)
+	months := int64(start.Year())*12 + int64(start.Month()) - 1
+	switch period {
+	case "year":
+		return int64(start.Year()), ok
+	case "quarter":
+		return months / 3, ok
+	case "month":
+		return months, ok
+	case "week":
+		return start.Unix() / (7 * 24 * 3600), ok // All of them begin on a Monday.
+	case "day":
+		return start.Unix() / (24 * 3600), ok
+	}
+	return date.At.Unix() / 3600, ok // Clocks skip an hour once a year, and nothing is missing then.
+}
+
+// missingPeriods says that periods between the first and the last one have no rows, or is empty. Nothing in the picture shows it:
+// bars move together, and a line goes across them if it has a value on both sides. missingPeriods in web/src/charts/periods.ts
+// is the same, and web/src/charts/missingCases.json has examples that the tests of both check.
+func (m *model) missingPeriods() string {
+	type place struct {
+		number int64
+		index  int
+	}
+	var places []place
+	for i, text := range m.texts {
+		if number, ok := numberOfPeriod(text, m.period); ok && m.period != "" {
+			places = append(places, place{number, i})
+		}
+	}
+	slices.SortStableFunc(places, func(a, b place) int { return cmp.Compare(a.number, b.number) })
+	missing, crossed := 0, 0
+	for i := 1; i < len(places); i++ {
+		before, after := places[i-1], places[i]
+		between := int(max(after.number-before.number-1, 0))
+		missing += between
+		if slices.ContainsFunc(m.series, func(s drawnSeries) bool {
+			return !math.IsNaN(s.numbers[before.index]) && !math.IsNaN(s.numbers[after.index])
+		}) {
+			crossed += between
+		}
+	}
+	if missing == 0 {
 		return ""
 	}
 	have, are, them := " have", "are", "them"
@@ -682,6 +698,12 @@ func (m *model) missingPeriods() string {
 	text := plural(missing, m.period, m.period+"s") + have + " no rows"
 	if m.form == pictures.Bar {
 		return text + " and " + are + " left out."
+	}
+	if crossed == 0 {
+		return text + "."
+	}
+	if crossed < missing {
+		them = numberStyle{}.group(strconv.Itoa(crossed)) + " of them"
 	}
 	shape, goes := "line", "goes"
 	if m.form == pictures.Area {
