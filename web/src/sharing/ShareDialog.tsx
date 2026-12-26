@@ -52,25 +52,23 @@ export function ShareDialog({ open, dashboard, sharing, onMove, onClose }: Share
       {inDemo ? <NothingToShare /> : (
         <section className={styles.section} aria-labelledby="share-people">
           <h3 id="share-people">People with an account</h3>
-          {isPrivate ? (
+          <CopyField
+            name="address"
+            label="Address"
+            value={window.location.href}
+            hint={isPrivate
+              ? `Only ${dashboard.owner.id === user.id ? "you" : dashboard.owner.name} and administrators can open it, because this dashboard is in a personal folder.`
+              : `Everybody with an account can open it${dashboard.filters.length === 0 ? "" : ", with the filter values that you see now"}. Each person sees only the data that they have access to.`}
+            copy="Copy address"
+            copied="The address was copied."
+          />
+          {isPrivate && sharing !== undefined && (
             <>
-              <p>
-                {`This dashboard is in ${dashboard.owner.id === user.id ? "your personal folder. Only you and administrators" : `the personal folder of ${dashboard.owner.name}. Only they and administrators`} can open its address.`}
-                {sharing !== undefined && " To share it, move it to a team folder first."}
-              </p>
-              {sharing !== undefined && <div><Button icon="folder" onClick={onMove}>Move to a folder</Button></div>}
+              <p>To share it with others, move it to a team folder first.</p>
+              <div><Button icon="folder" onClick={onMove}>Move to a folder</Button></div>
             </>
-          ) : (
-            <CopyField
-              name="address"
-              label="Address"
-              value={window.location.href}
-              hint={`Everybody with an account can open it${dashboard.filters.length === 0 ? "" : ", with the filter values that you see now"}. Each person sees only the data that they have access to.`}
-              copy="Copy address"
-              copied="The address was copied."
-            />
           )}
-          {!isPrivate && isLocal(window.location.hostname) && <p>This address works only on this computer. To let others open it, put Plotgres <a href={guide("reverse-proxy/")} target="_blank" rel="noreferrer">behind a reverse proxy</a>.</p>}
+          {isLocal(window.location.hostname) && <p>This address works only on this computer. To let others open it, put Plotgres <a href={guide("reverse-proxy/")} target="_blank" rel="noreferrer">behind a reverse proxy</a>.</p>}
           {sharing !== undefined && !isPrivate && <Audience dashboard={dashboard} />}
         </section>
       )}

@@ -52,8 +52,7 @@ const titles: Record<Step["name"], string> = {
 };
 
 /** What is missing until somebody else sees a dashboard, and what to press. */
-function shareWith({ others, dashboard, has_access: hasAccess }: Showing, own: Named | undefined): { text: string; action: ReactNode } {
-  const name = dashboard?.name ?? own?.name ?? "";
+function shareWith({ others, dashboard, has_access: hasAccess }: Showing, ownPrivate: Named | undefined): { text: string; action: ReactNode } {
   const open = (id: string, label: string) => <LinkButton to={`/dashboards/${id}`} state={opening("share")} variant="primary">{label}</LinkButton>;
   if (!others) {
     return {
@@ -62,11 +61,15 @@ function shareWith({ others, dashboard, has_access: hasAccess }: Showing, own: N
     };
   }
   if (dashboard === null) {
-    return {
-      text: `${name === "" ? "Your dashboard" : name} is in a personal folder, so your teammates cannot open it. Move it to a team folder.`,
-      action: own === undefined ? <LinkButton to="/library" variant="primary">Open the library</LinkButton> : open(own.id, `Share ${own.name}`),
+    return ownPrivate === undefined ? {
+      text: "No dashboard in a team folder shows a question now. Put one on it first.",
+      action: <LinkButton to="/library" variant="primary">Open the library</LinkButton>,
+    } : {
+      text: `${ownPrivate.name} is in your personal folder, so only administrators can open it. Move it to a team folder.`,
+      action: open(ownPrivate.id, `Share ${ownPrivate.name}`),
     };
   }
+  const { name } = dashboard;
   return hasAccess
     ? { text: `Send a teammate the address of ${name}. This step is done when they have opened it and seen a result.`, action: open(dashboard.id, `Share ${name}`) }
     : { text: `Nobody else has access to the data of ${name}, so its cards would be empty for them.`, action: open(dashboard.id, "Give access") };
@@ -77,17 +80,17 @@ interface FirstStepsProps {
   /** Whether this person may import from another product. */
   canImport: boolean;
   showing: Showing | undefined;
-  /** One with a question, which may be private. */
-  ownDashboard: Named | undefined;
+  /** One with a question that only this person and administrators can open. */
+  ownPrivate: Named | undefined;
   /** One without a question on it, to go on with. */
   emptyDashboard: DashboardSummary | undefined;
   onNewDashboard: () => void;
   onDismiss: () => void;
 }
 
-export function FirstSteps({ steps, canImport, showing, ownDashboard, emptyDashboard, onNewDashboard, onDismiss }: FirstStepsProps) {
+export function FirstSteps({ steps, canImport, showing, ownPrivate, emptyDashboard, onNewDashboard, onDismiss }: FirstStepsProps) {
   const next = steps.find(({ done }) => !done)?.name;
-  const share = showing === undefined ? undefined : shareWith(showing, ownDashboard);
+  const share = showing === undefined ? undefined : shareWith(showing, ownPrivate);
   const importing = canImport && <p>Coming from Metabase or Redash? <Link to="/import">Import your questions</Link></p>;
   const texts: Record<Step["name"], ReactNode> = {
     connect: <>Any PostgreSQL database that this server can reach. Use a <a href={guide("security/#a-read-only-role-for-your-data")} target="_blank" rel="noreferrer">read-only database user</a>, which can read your data and change nothing.</>,

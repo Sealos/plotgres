@@ -1,11 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AccessLevel, ConnectionSummary, DashboardSummary, QuestionSummary } from "../api/types";
 import { ConnectionsContext } from "../app/connections";
 import { LibraryContext } from "../app/library";
-import { topFolder } from "../app/folders";
+import { personalFolder, topFolder } from "../app/folders";
 import { SessionContext } from "../session/session";
 import type { Role } from "../shell/navigation";
 import { testSession } from "../test/api";
@@ -100,26 +100,30 @@ describe("the step with a teammate", () => {
   const sales = { id: "d1", name: "Sales" };
   it.each([
     ["nobody else has an account", unseen, "Add a user", "/users", /^Nobody else has an account yet/],
-    ["the dashboard is private", { ...unseen, others: true }, "Share Sales", "/dashboards/d1", /in a personal folder/],
+    ["the dashboard is private", { ...unseen, others: true }, "Share Sales", "/dashboards/d1", /^Sales is in your personal folder, so only administrators can open it/],
     ["they have no access", { ...unseen, others: true, dashboard: sales }, "Give access", "/dashboards/d1", /^Nobody else has access to the data of Sales/],
     ["they only need the address", { ...unseen, others: true, dashboard: sales, has_access: true }, "Share Sales", "/dashboards/d1", /^Send a teammate the address of Sales/],
   ] as const)("offers what is missing: %s", async (_, answer, action, path, text) => {
     serve({ "GET /api/first-steps": () => Response.json(answer) });
-    show([dashboard(true)]);
+    show([{ ...dashboard(true), folder_id: answer.dashboard === null ? personalFolder : topFolder }]);
     expect((await screen.findByRole("link", { name: action })).getAttribute("href")).toBe(path);
     expect(steps().getByText(text)).toBeDefined();
     fireEvent.click(steps().getByRole("button", { name: "I work alone" }));
     expect(screen.queryByRole("region", { name: "First steps" })).toBeNull();
   });
 
-  it("is over once somebody saw a dashboard, and nobody asks again", async () => {
+  it("does not call a dashboard private that is in a team folder", async () => {
+    serve({ "GET /api/first-steps": () => Response.json({ ...unseen, others: true }) });
+    show([dashboard(true)]); // Its only question is in the archive.
+    expect(await screen.findByText(/^No dashboard in a team folder shows a question now/)).toBeDefined();
+  });
+
+  it("is over once somebody saw a dashboard", async () => {
     const { sent } = serve({ "GET /api/first-steps": () => Response.json({ ...unseen, seen: true }) });
-    const { unmount } = show([dashboard(true)]);
-    await waitFor(() => { expect(localStorage.getItem("plotgres.steps.seen.u1")).not.toBeNull(); });
-    expect(screen.queryByRole("region", { name: "First steps" })).toBeNull();
-    unmount();
     show([dashboard(true)]);
-    expect(sent("GET /api/first-steps")).toHaveLength(1);
+    await waitFor(() => { expect(sent("GET /api/first-steps")).toHaveLength(1); });
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByRole("region", { name: "First steps" })).toBeNull();
   });
 
   it("is not asked for by an editor, who may not know what others looked at", () => {

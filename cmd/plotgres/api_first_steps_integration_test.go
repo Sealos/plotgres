@@ -6,13 +6,33 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/server"
 )
 
-// The first steps end when somebody else saw a dashboard with a result, and say until then what is missing.
-func TestFirstStepsEndWithAColleague(t *testing.T) {
+func (p *person) openCard(board object, card int, stored bool) result {
+	p.a.t.Helper()
+	return p.runAt("/api/dashboards/"+board["id"].(string)+"/cards/"+cardsOf(board)[card]["id"].(string)+"/run", object{"stored": stored})
+}
+
+func (a *api) dashboardSeen() bool {
+	a.t.Helper()
+	return a.admin.send("GET", "/api/first-steps", nil).want(http.StatusOK).decode()["seen"].(bool)
+}
+
+// notSeen gives what is noted after an answer some time to appear.
+func (a *api) notSeen(when string) {
+	a.t.Helper()
+	time.Sleep(300 * time.Millisecond)
+	if a.dashboardSeen() {
+		a.t.Fatalf("somebody saw a dashboard: %s", when)
+	}
+}
+
+// The first steps say what is missing until somebody else sees a dashboard.
+func TestFirstStepsSayWhatIsMissing(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)
 	expect := func(when, want string) {
@@ -23,12 +43,7 @@ func TestFirstStepsEndWithAColleague(t *testing.T) {
 			t.Errorf("%s: %s, want %s", when, got, want)
 		}
 	}
-	runCard := func(p *person, board object) {
-		t.Helper()
-		p.send("POST", "/api/dashboards/"+board["id"].(string)+"/cards/"+cardsOf(board)[0]["id"].(string)+"/run", object{}).want(http.StatusOK)
-	}
 	expect("a new installation", "false false <nil> false")
-
 	shop := a.connection("name", "Shop")
 	question := a.question(shop, "SELECT 1")
 	a.admin.send("POST", "/api/dashboards", object{"name": "Private", "folder_id": "personal", "cards": []object{cardFor(question)}}).want(http.StatusCreated)
@@ -36,40 +51,79 @@ func TestFirstStepsEndWithAColleague(t *testing.T) {
 	board := a.dashboard(cardFor(question))
 	name := board["name"].(string)
 	expect("nobody else", "false false "+name+" false")
-
 	editor := a.person("Editor", server.RoleEditor)
 	expect("a colleague without access", "false true "+name+" false")
 	a.exec("UPDATE plotgres.users SET active = false WHERE name = 'Editor'")
 	expect("a colleague who left", "false false "+name+" false")
 	a.exec("UPDATE plotgres.users SET active = true WHERE name = 'Editor'")
-	a.grant(shop, editor, access.SQL)
-	expect("a colleague with access", "false true "+name+" true")
-
-	// None of this is a colleague who looks at a dashboard.
-	runCard(a.admin, board)
-	editor.run(shop, "SELECT 1")
-	looking := a.admin.lookAs(editor)
-	runCard(looking, board)
-	looking.send("DELETE", "/api/look", nil).want(http.StatusNoContent)
-	expect("only the administrator looked", "false true "+name+" true")
-
-	editor = a.person("Second", server.RoleViewer)
 	a.grant(shop, editor, access.View)
-	runCard(editor, board)
-	expect("a colleague looked", "true true <nil> false")
-	for _, change := range []string{
-		"scheduled = true", "scheduled = false, for_list = true", "for_list = false, token_id = gen_random_uuid(), token_name = 'x'",
-		"token_id = NULL, token_name = NULL, status = 'failed'", "status = 'succeeded', started_at = now() - interval '1 day'",
-	} {
-		a.exec("UPDATE plotgres.executions SET " + change + " WHERE user_id = '" + editor.id + "'")
-		expect(change, "false true "+name+" true")
-	}
-	a.exec("UPDATE plotgres.executions SET started_at = now() WHERE user_id = '" + editor.id + "'")
-	expect("as before", "true true <nil> false")
-	a.exec("UPDATE plotgres.executions SET status = 'failed'")
+	expect("a colleague with access", "false true "+name+" true")
 	a.admin.send("DELETE", "/api/questions/"+question, nil).want(http.StatusNoContent)
-	expect("its question is in the archive", "false true "+name+" true")
-	a.exec("UPDATE plotgres.executions SET status = 'succeeded'")
-	a.admin.send("DELETE", "/api/dashboards/"+board["id"].(string), nil).want(http.StatusNoContent)
-	expect("the dashboard is in the archive", "false true <nil> false")
+	expect("its question is in the archive", "false true <nil> false")
+	a.exec("UPDATE plotgres.instance_settings SET dashboard_seen_at = now()")
+	expect("a colleague saw one", "true true <nil> false")
+}
+
+// Only a person who opens a dashboard of somebody else in a team folder, and gets a result, ends the first steps.
+func TestFirstViewOfADashboard(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.allowLinks()
+	a.admin.send("PUT", "/api/api-settings", object{"enabled": true}).want(http.StatusOK)
+	shop := a.connection("name", "Shop")
+	editor, second := a.sql(shop, "Editor"), a.second()
+	question, broken := a.question(shop, "SELECT 1"), a.question(shop, "SELECT 1 / 0")
+	board := a.dashboard(cardFor(question), cardFor(broken))
+	private := a.admin.send("POST", "/api/dashboards", object{"name": "Private", "folder_id": "personal", "cards": []object{cardFor(question)}}).want(http.StatusCreated).decode()
+
+	a.admin.openCard(board, 0, false)
+	a.notSeen("its owner looked")
+	editor.see(question)
+	a.notSeen("an editor ran only the question")
+	// Another administrator than the owner, for whom only the look is in the way.
+	looking := second.lookAs(editor)
+	if r := looking.openCard(board, 0, false); rowsOf(r) != "1" {
+		t.Fatalf("the look has %v", r.rows)
+	}
+	looking.send("DELETE", "/api/look", nil).want(http.StatusNoContent)
+	a.notSeen("an administrator looked as somebody else")
+	second.openCard(private, 0, false)
+	a.notSeen("the dashboard is private")
+	link, _ := a.admin.share(board["id"].(string), object{"card_id": cardsOf(board)[0]["id"]})
+	link.only().want(http.StatusOK)
+	a.notSeen("a visitor with a public link looked")
+	editor.issue("CI", "library:read").send("POST", "/api/v1/dashboards/"+board["id"].(string)+"/cards/"+cardsOf(board)[0]["id"].(string)+"/run", object{}).want(http.StatusOK)
+	a.notSeen("a program ran the card with the token of a colleague")
+	if r := editor.openCard(board, 1, false); r.failure() == nil {
+		t.Fatal("the query did not fail")
+	}
+	a.notSeen("the query failed")
+
+	editor.openCard(board, 0, false)
+	a.await("the first view", a.dashboardSeen)
+	first := scan[time.Time](t, a.metadata, "SELECT dashboard_seen_at FROM plotgres.instance_settings")
+	second.openCard(board, 0, false)
+	a.another().admin.send("GET", "/api/first-steps", nil).want(http.StatusOK)
+	time.Sleep(300 * time.Millisecond)
+	if again := scan[time.Time](t, a.metadata, "SELECT dashboard_seen_at FROM plotgres.instance_settings"); !again.Equal(first) {
+		t.Error("the time changed")
+	}
+}
+
+// A stored result leaves nothing in the history, and is a result all the same.
+func TestFirstViewOfAStoredResult(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	shop := a.connection("name", "Shop")
+	question := a.question(shop, "SELECT 1")
+	board := a.dashboard(cardFor(question))
+	viewer := a.person("Viewer", server.RoleViewer)
+	a.grant(shop, viewer, access.View)
+	a.admin.schedule(question, daily)
+	a.admin.see(question)
+	a.notSeen("the result was stored")
+	if r := viewer.openCard(board, 0, true); r.source["stored"] == nil {
+		t.Fatal("the result was not a stored one")
+	}
+	a.await("the first view", a.dashboardSeen)
 }

@@ -30,9 +30,6 @@ const editing: Record<QuestionKind, readonly AccessLevel[]> = { sql: ["sql"], bu
 /** Only a courtesy, as everything that is hidden: the server decides. */
 export const canEdit = (kind: QuestionKind, access: AccessLevel) => editing[kind].includes(access);
 
-/** For somebody who is no administrator and may use none. It says nothing about what there is that they do not see. */
-export const withoutConnection = "You do not have access to any connection yet. Ask an administrator for it.";
-
 /** What is needed to see what a database has, and to make lists for it. */
 export const mayExplore = (access: AccessLevel) => canEdit("builder", access);
 

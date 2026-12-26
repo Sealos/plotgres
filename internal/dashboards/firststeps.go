@@ -13,22 +13,10 @@ import (
 	"github.com/Sealos/plotgres/internal/store"
 )
 
-// seenByAnother is whether somebody else than $1 got the result of a question that is on a dashboard of the team, since
-// there is that dashboard. The history has it already. What an administrator ran while they looked as somebody, a job, a
-// program or a visitor is not a colleague who looked. A result that was stored before leaves no trace there.
-const seenByAnother = `
-	SELECT EXISTS (
-		SELECT FROM plotgres.users u
-		JOIN plotgres.executions e ON e.user_id = u.id -- So that whoever is alone does not read their whole history.
-		JOIN plotgres.cards c ON c.question_id = e.question_id
-		JOIN plotgres.dashboards d ON d.id = c.dashboard_id
-		WHERE u.id <> $1 AND e.status = 'succeeded' AND e.started_at >= d.created_at
-			AND e.looked_as_id IS NULL AND e.share_link_id IS NULL AND e.token_id IS NULL AND NOT e.scheduled AND NOT e.for_list
-			AND `
-
 // sharing is how far the first steps of a new installation are with showing a dashboard to a colleague.
 type sharing struct {
-	// Seen is whether somebody else saw the result of a question on a dashboard of the team. If so, the rest is left out.
+	// Seen is whether somebody else than its owner saw a result on a dashboard of the team, see runs.firstView. If so,
+	// the rest is left out.
 	Seen bool `json:"seen"`
 	// Others is whether somebody else has an active account.
 	Others bool `json:"others"`
@@ -38,7 +26,7 @@ type sharing struct {
 	HasAccess bool `json:"has_access"`
 }
 
-// firstSteps is only for administrators, because the history of others is.
+// firstSteps is only for administrators, because what others do is nothing for everybody.
 func (s *Service) firstSteps(w http.ResponseWriter, r *http.Request) {
 	var answer sharing
 	err := store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) (err error) {
@@ -54,8 +42,9 @@ func (s *Service) firstSteps(w http.ResponseWriter, r *http.Request) {
 
 func findSharing(ctx context.Context, tx pgx.Tx, userID string) (found sharing, err error) {
 	others := 0
-	if err := tx.QueryRow(ctx, seenByAnother+access.Shared("d")+`),
-		(SELECT count(*) FROM plotgres.users WHERE active AND id <> $1)`, userID).Scan(&found.Seen, &others); err != nil {
+	if err := tx.QueryRow(ctx, `
+		SELECT dashboard_seen_at IS NOT NULL, (SELECT count(*) FROM plotgres.users WHERE active AND id <> $1)
+		FROM plotgres.instance_settings`, userID).Scan(&found.Seen, &others); err != nil {
 		return found, fmt.Errorf("find whether a colleague saw a dashboard: %w", err)
 	}
 	found.Others = others > 0
@@ -71,7 +60,7 @@ func findSharing(ctx context.Context, tx pgx.Tx, userID string) (found sharing, 
 		FROM plotgres.dashboards d
 		JOIN plotgres.cards c ON c.dashboard_id = d.id
 		JOIN plotgres.questions q ON q.id = c.question_id
-		WHERE `+access.Shared("d")+`
+		WHERE q.archived_at IS NULL AND `+access.Shared("d")+`
 		GROUP BY d.id, q.connection_id
 		ORDER BY d.created_at, d.id, q.connection_id`)
 	sources, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (s source, err error) {

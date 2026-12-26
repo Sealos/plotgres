@@ -167,4 +167,7 @@ func (o *ndjson) end(summary query.Summary, failed *failure) {
 	// An error means that the client is gone.
 	_ = o.line(last)
 	o.batches.finish()
+	if failed == nil && o.job.delivered != nil {
+		o.job.delivered()
+	}
 }

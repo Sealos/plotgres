@@ -62,15 +62,14 @@ it("says who can open the address, and that others need another one than that of
   expect(screen.getByText(/^This address works only on this computer/)).toBeDefined();
 });
 
-it("offers to move a private dashboard in the place of an address that nobody else can open", async () => {
+it("says that only administrators can open a private dashboard, and offers to move it", async () => {
   const { sent } = open("/dashboards/d1", "editor", {
     "GET /api/dashboards/d1": () => Response.json({ ...dashboard, folder_id: "personal" }),
     [`GET ${path}`]: () => Response.json({ ...off, private: true }),
     "GET /api/folders": () => Response.json({ folders: [{ id: "f1", name: "Team", parent_id: null }] }),
   });
   await share();
-  expect(await screen.findByText(/^This dashboard is in your personal folder\. Only you and administrators can open its address\./)).toBeDefined();
-  expect(screen.queryByRole("button", { name: "Copy address" })).toBeNull();
+  expect(await screen.findByText("Only you and administrators can open it, because this dashboard is in a personal folder.")).toBeDefined();
   expect(sent("GET /api/dashboards/d1/audience")).toEqual([]);
   press("Move to a folder");
   expect(await screen.findByRole("dialog", { name: /^Move/ })).toBeDefined();
@@ -79,7 +78,7 @@ it("offers to move a private dashboard in the place of an address that nobody el
 it("offers no move to a viewer, who cannot do it", async () => {
   open("/dashboards/d1", "viewer", { "GET /api/dashboards/d1": () => Response.json({ ...dashboard, folder_id: "personal" }) });
   await share();
-  expect(await screen.findByText("This dashboard is in your personal folder. Only you and administrators can open its address.")).toBeDefined();
+  expect(await screen.findByText("Only you and administrators can open it, because this dashboard is in a personal folder.")).toBeDefined();
   expect(screen.queryByRole("button", { name: "Move to a folder" })).toBeNull();
 });
 

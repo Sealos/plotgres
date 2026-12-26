@@ -16,7 +16,7 @@ curl --fail --silent --show-error --location --output shop.sql \
   docker compose exec -T postgres psql -U plotgres --quiet --set ON_ERROR_STOP=1 < shop.sql
 ```
 
-It prints nothing if it worked. Then [connect it](#connect-it) with the values there. Plotgres runs without Compose? Run the file with `psql` on a PostgreSQL for tests, as an administrator of that server. Choose another password in it first.
+It prints nothing if it worked. Then [connect it](#connect-it) with the values there. Plotgres runs without Compose? First replace the password `change-me` in the file. Then run it with `psql` on a PostgreSQL for tests, as an administrator of that server. If there is a database `shop` already, it stops and changes nothing.
 
 The password `change-me` is acceptable here only because nobody else can reach this PostgreSQL and its data is invented. [Remove the example](#remove-the-example) when you are done.
 
@@ -98,7 +98,7 @@ This is the same dashboard with three more questions:
 
 ## Invite a colleague
 
-The last of the first steps is done when somebody else has seen the result of a question that is on a team dashboard. Until then, it offers what is missing: add a person, give them access to the data, or send them the address. Plotgres finds this out from [the history of queries](configuration.md#history-and-audit-log), which it has anyway, and tells only administrators. Your own look [as somebody else](#see-what-somebody-sees) does not count, and neither does a [stored result](daily-use.md#schedules), which is not in the history. If you use Plotgres alone, press **I work alone**. The cross hides the steps too.
+The last of the first steps is done when somebody else has opened a dashboard in a team folder and seen a result. Until then, it offers what is missing: add a person, give them access to the data, or send them the address. Your own look [as somebody else](#see-what-somebody-sees) does not count. Plotgres stores only when that first happened, not who it was or on which dashboard, and tells only administrators. If you use Plotgres alone, press **I work alone**.
 
 Each person gets a link to choose a password. Plotgres sends it if you set up [email](configuration.md#email). Otherwise you give it to them yourself. People can also [sign in through a provider](sign-in.md), such as Google.
 

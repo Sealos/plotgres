@@ -269,6 +269,20 @@ func (h *history) finish(ctx context.Context, id string, o outcome) {
 
 func milliseconds(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
 
+// inBackground runs something small after a request, for which wait waits too. It does not run once the server stops.
+func (h *history) inBackground(ctx context.Context, f func(context.Context)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return
+	}
+	h.inFlight.Go(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
+		defer cancel()
+		f(ctx)
+	})
+}
+
 func (h *history) refuseNew() {
 	h.mu.Lock()
 	defer h.mu.Unlock()

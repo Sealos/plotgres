@@ -74,12 +74,10 @@ test("the first administrator sets Plotgres up", async ({ page, browser, browser
     await screenshot(page, "first-steps-share");
     await colleague.page.reload();
     await expect(colleague.page.getByRole("region", { name: question.name }).getByText("4,711")).toBeVisible();
-    // The server records the outcome a moment after the last row.
-    await expect(async () => {
-      await page.goto("/");
-      await expect(page.getByRole("link", { name: dashboard.name }).first()).toBeVisible(); // It can be among the recent ones too.
-      expect(await page.evaluate(() => Object.keys(localStorage).some((key) => key.startsWith("plotgres.steps.seen.")))).toBe(true);
-    }).toPass({ timeout: 20_000 });
+    // The server notes it a moment after the answer.
+    await expect.poll(async () => (await library.send<{ seen: boolean }>("GET", "/api/first-steps")).seen).toBe(true);
+    await page.goto("/");
+    await expect(page.getByRole("link", { name: dashboard.name }).first()).toBeVisible(); // It can be among the recent ones too.
     await expect(steps).toBeHidden();
   });
 });

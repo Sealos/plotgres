@@ -1,5 +1,8 @@
 -- The example of docs/getting-started.md: a small shop with invented orders, and a role that can only read it.
--- For psql, as somebody who may create databases and roles. It stops if there is a database shop already.
+-- For psql, as somebody who may create databases and roles.
+
+-- Without this, psql would go on after an error: if there is a database shop already, in that one.
+\set ON_ERROR_STOP on
 CREATE DATABASE shop;
 \connect shop
 CREATE TABLE products (
@@ -19,6 +22,9 @@ FROM generate_series(1, 20000) AS n;
 ANALYZE;
 
 CREATE ROLE plotgres_reader LOGIN PASSWORD 'change-me' CONNECTION LIMIT 10;
+-- PostgreSQL lets everybody make temporary tables, and before version 15 also tables in public.
+REVOKE TEMPORARY ON DATABASE shop FROM PUBLIC;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT CONNECT ON DATABASE shop TO plotgres_reader;
 GRANT USAGE ON SCHEMA public TO plotgres_reader;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO plotgres_reader;

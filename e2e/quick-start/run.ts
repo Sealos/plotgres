@@ -16,6 +16,7 @@ import { expectEqual, Plotgres } from "./plotgres.ts";
 
 const installation = new Document("installation.md");
 const gettingStarted = new Document("getting-started.md");
+const examples = fileURLToPath(new URL("../../docs/examples", import.meta.url));
 /** The command for the example, with the file that belongs to these documents: that of the address can be another one. */
 const makeExample = () => replacing(gettingStarted.code("A database to ask > The example", "sh"),
   { "https://raw.githubusercontent.com/Sealos/plotgres/master/docs/examples/": "file:///examples/" });
@@ -127,7 +128,7 @@ function withCompose(machine: Machine) {
   checkAddresses(plotgres);
 
   step("Getting started: a database, a question and a dashboard");
-  machine.copy(fileURLToPath(new URL("../../docs/examples", import.meta.url)), "/examples");
+  machine.copy(examples, "/examples");
   machine.asRoot("chmod -R a+rX /examples");
   run(makeExample());
   const fields = gettingStarted.table("Connect it");
@@ -229,6 +230,15 @@ async function withOwnServer(machine: Machine, { version, tools, shared }: Serve
     docker exec server psql -U postgres -c 'CREATE DATABASE shop'`);
   const asAdministrator = (sql: string, where = "postgres") =>
     machine.asRoot(`docker exec -i server psql -h 127.0.0.1 -U postgres --set ON_ERROR_STOP=1 ${where} <<'END'\n${sql}\nEND`);
+
+  step("The example leaves a database alone that has its name");
+  machine.copy(examples, "/examples");
+  machine.asRoot("docker cp --quiet /examples server:/examples");
+  for (const how of ["--file /examples/shop.sql", "< /examples/shop.sql"]) {
+    machine.asRoot(`if docker exec server sh -c 'psql -U postgres ${how}'; then echo "It did not stop"; exit 1; fi`);
+  }
+  expectEqual("what the example made", asAdministrator("\\pset tuples_only\nSELECT (SELECT count(*) FROM pg_tables WHERE schemaname = 'public') + (SELECT count(*) FROM pg_roles WHERE rolname = 'plotgres_reader')", "shop").replace(/\D/g, ""), "0");
+
   asAdministrator(replacing(installation.code(part, "sql", shared ? 1 : 0), { "change-me": password }), shared ? database : "postgres");
 
   step("Install with docker run");

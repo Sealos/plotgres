@@ -4,9 +4,10 @@ import { Link, useSearchParams } from "react-router";
 import type { DashboardSummary } from "../api/types";
 import { ActiveFilters, PhoneFilters } from "../app/ActiveFilters";
 import { useConnections } from "../app/connections";
-import { withoutConnection } from "../connections/access";
+import { NoAccess } from "../connections/NoAccess";
 import { ItemMenu, useItemActions } from "../library/ItemActions";
 import { FacetsContext, readFacets, useDashboards, useFolders, useQuestions } from "../app/library";
+import { personalFolder } from "../app/folders";
 import { LinkButton } from "../app/LinkButton";
 import { MoreItems } from "../app/MoreItems";
 import { useFiltered } from "../app/pages";
@@ -100,7 +101,7 @@ export function DashboardsPage() {
           steps={steps}
           canImport={user.role === "administrator"}
           showing={showing}
-          ownDashboard={dashboards.data?.dashboards.find(({ owner, has_questions }) => owner.id === user.id && has_questions === true)}
+          ownPrivate={dashboards.data?.dashboards.find(({ owner, has_questions, folder_id }) => owner.id === user.id && has_questions === true && folder_id === personalFolder)}
           emptyDashboard={dashboards.data?.dashboards.find(({ owner }) => owner.id === user.id)}
           onNewDashboard={() => { setCreating(true); }}
           onDismiss={() => {
@@ -127,7 +128,7 @@ export function DashboardsPage() {
                 {canEdit
                   ? "A dashboard shows the results of several questions together, with the data of this moment."
                   : hasNoConnection ? "Nobody has made a dashboard yet." : "Nobody has made a dashboard yet. Until then, look at the questions."}
-                {hasNoConnection && ` ${withoutConnection}`}
+                {hasNoConnection && <> <NoAccess /></>}
               </EmptyState>
             );
           }
