@@ -7,5 +7,5 @@
     "allowJs": true,
     "checkJs": true
   },
-  "include": ["*.config.ts", "*.config.js", "layers.js", "licences.ts", "demo/*.ts"]
+  "include": ["*.config.ts", "*.config.js", "layers.js", "licences.ts", "loading.ts", "demo/*.ts"]
 }

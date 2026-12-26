@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useSt
 import { flushSync } from "react-dom";
 import { matchPath, useLocation, useNavigate } from "react-router";
 
+import { forgetAhead } from "../api/ahead";
 import { type ApiClient, createApiClient } from "../api/client";
 import { type ApiError } from "../api/errors";
 import { toApiError, toFormErrors } from "../api/failures";
@@ -16,6 +17,7 @@ import { passwordOnly, SignInForm, SignInScreen } from "../screens/SignInScreen"
 import { Button, Dialog, ErrorState, type FormErrors, LoadingState, ToastProvider } from "../ui";
 import { showColors } from "../theme/colors";
 import { usePageTitle } from "../ui/usePageTitle";
+import { accountPath } from "./account";
 import { announceSignOut, clearDrafts, endSession, noticeSignOut, seeSession, signOutKey } from "./drafts";
 import { ProviderLinks, ProvidersFailed } from "./ProviderLinks";
 import { type AccountAnswer, accountFrom, ownerOf } from "./look";
@@ -110,7 +112,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
     }
     const signal = checks.begin();
     const sentAt = performance.now();
-    anyone.request<AccountAnswer>("/api/account", { signal }).then(
+    anyone.request<AccountAnswer>(accountPath, { signal }).then(
       (answer) => {
         if (signal.aborted || followSignOut()) {
           return;
@@ -162,10 +164,12 @@ export function SessionGate({ children }: { children: ReactNode }) {
     const signal = finding.begin();
     const options = { signal };
     const sentAt = performance.now();
-    noticeSignOut();
+    if (noticeSignOut()) {
+      forgetAhead(); // It can be about the session that ended.
+    }
     const find = async (): Promise<Status> => {
       try {
-        const user = accountFrom(await anyone.request<AccountAnswer>("/api/account", options));
+        const user = accountFrom(await anyone.request<AccountAnswer>(accountPath, options));
         signal.throwIfAborted();
         if (noticeSignOut()) {
           return await find(); // The answer can be about the session that ended.

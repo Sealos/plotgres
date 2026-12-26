@@ -1,3 +1,4 @@
+import { takeAhead } from "./ahead";
 import { announceChange } from "./changes";
 import { ApiError, errorFromResponse, isAborted } from "./errors";
 import { readLines } from "./ndjson";
@@ -61,15 +62,17 @@ export function createApiClient({ userId, onSignedOut, onOtherUser }: ApiClientO
     if (state !== undefined) {
       headers["If-None-Match"] = state;
     }
-    const sentAt = performance.now();
+    // One sent ahead names no user, so it is only for a client that does not either.
+    const ahead = method === "GET" && userId === undefined ? takeAhead(path) : undefined;
+    const sentAt = ahead?.sentAt ?? performance.now();
     let response: Response;
     try {
-      response = await fetch(path, {
+      response = await (ahead?.response ?? fetch(path, {
         method,
         headers,
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         ...(signal === undefined ? {} : { signal }),
-      });
+      }));
     } catch (cause) {
       if (isAborted(cause, signal)) {
         throw cause;
