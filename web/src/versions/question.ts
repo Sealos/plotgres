@@ -257,11 +257,11 @@ const definitionWords = ({ labelOf, sources }: DefinitionNames): Words<Definitio
   row_limit: (before, after) => [after === 0 ? "Limit of rows removed" : before === 0 ? `Limited to ${after.toLocaleString("en")} rows` : `Limit of rows changed from ${before.toLocaleString("en")} to ${after.toLocaleString("en")}`],
   fill_periods: (_, after) => [after ? "Periods without rows are shown" : "Periods without rows are not shown any more"],
   cohort: (before, after, contents) => [
-    before === undefined ? "Shows who comes back now" : after === undefined ? "Does not show who comes back any more"
-      : `Who comes back changed from ${quote(cohortWords(before, contents.before))} to ${quote(cohortWords(after, contents.after))}`,
+    before === undefined ? "Shows retention (cohorts) now" : after === undefined ? "Does not show retention (cohorts) any more"
+      : `Retention (cohorts) changed from ${quote(cohortWords(before, contents.before))} to ${quote(cohortWords(after, contents.after))}`,
   ],
   box: (before, after, contents) => [
-    before === undefined ? "Shows how values spread now" : after === undefined ? "Does not show how values spread any more"
+    before === undefined ? "Shows a distribution (box plot) now" : after === undefined ? "Does not show a distribution (box plot) any more"
       : `The values whose spread is shown changed from ${quote(fieldName(before, contents.before))} to ${quote(fieldName(after, contents.after))}`,
   ],
 });

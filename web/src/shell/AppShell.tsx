@@ -150,7 +150,7 @@ export function AppShell({
                 ))}
               </ul>
             </nav>
-            <IconButton icon="panel" label={hasWords ? "Hide the words" : "Show the words"} side="right" className={cx(styles.tool)} onClick={() => { setWords(!hasWords); }} />
+            <IconButton icon="panel" label={hasWords ? "Collapse sidebar" : "Expand sidebar"} side="right" className={cx(styles.tool)} onClick={() => { setWords(!hasWords); }} />
             {onShowShortcuts !== undefined && (
               <IconButton icon="keyboard" label="Keyboard" keys="?" side="right" className={cx(styles.tool)} onClick={onShowShortcuts} />
             )}

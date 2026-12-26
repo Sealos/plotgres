@@ -233,7 +233,7 @@ Rules that the schema alone does not express:
 - Window functions need no extra columns: they are ordered by the question's time bucket and partitioned by its other groups.
 - `role` of a user is always the one that applies. `role_by_hand` keeps the other one while something else decides. See [ADR 24](adr/0024-groups-of-providers.md).
 - An execution with a `share_link_id` was run by a visitor, with the access of `user_id`, who made the link. The link can be gone by now. It has the version of the question in place of the SQL.
-- A public link that ended is deleted a week later, and one that is withdrawn at once. It is also deleted with its card, its maker and its dashboard, if that is deleted for good. While the dashboard is private or in the archive, the link only stops.
+- A public link that ended is deleted a week later, and one that is revoked at once. It is also deleted with its card, its maker and its dashboard, if that is deleted for good. While the dashboard is private or in the archive, the link only stops.
 - `token_id` refers to nothing with a foreign key, because the history outlives a token that was revoked. Its name is as it was then.
 - Parameter values are not stored in `executions`, because they may be personal data.
 - The instance that runs an execution renews its `last_seen_at`. An execution that nobody renews ends as `interrupted`, so a crash leaves none running.
@@ -278,12 +278,12 @@ The effective access level of a user on a connection is the grant if there is on
 | Browse the schema, preview rows, see the size and state of materialized views, run and save builder questions, see the SQL generated from them, see the rows behind a value, what changed between two periods and the next steps | editor with `explore` |
 | Write, run, explain and save SQL; see the SQL of an SQL query and of a materialized view; convert a question of the query builder to SQL | editor with `sql` |
 | Delete a question, which moves it to the archive, and restore it | editor with the level needed to edit it |
-| Delete something in the archive for good | its owner or an administrator, who may also edit it |
+| Delete something in the archive permanently | its owner or an administrator, who may also edit it |
 | Duplicate a question | editor with the level needed to edit it |
 | Find a question by its SQL | editor with `sql` |
 | Mark favourites, see where something is used | whoever may open it. Of alerts and reports only one's own, or all as an administrator |
-| Make a pasted list, see and use those of the team | editor with `explore` |
-| Replace, share and delete a pasted list | editor with `explore` who owns it. One of the team also an editor with `sql`, and administrators. A private one only its owner, for this and everything else |
+| Make a lookup table, see and use those of the team | editor with `explore` |
+| Replace, share and delete a lookup table | editor with `explore` who owns it. One of the team also an editor with `sql`, and administrators. A private one only its owner, for this and everything else |
 | Run a question that reads a list | the same as without it. If the list is private, only its owner, and only if the question is private too |
 | Schedule a question, change or remove its schedule | editor with the level needed to edit it. Whoever saves the schedule becomes its owner |
 | See a stored result, and when the question runs | `view` on the connection, each time |
@@ -315,7 +315,7 @@ The effective access level of a user on a connection is the grant if there is on
 | Show events to visitors | whoever makes the public link or saves the embed, for those in a folder of the team that are drawn on the dashboard |
 | Create a public link | if the dashboard is not private, editor with `view` on every connection of what it shows, when public links are enabled |
 | See whether a dashboard has a public link that works | editor |
-| List and withdraw public links | the link's creator, an editor who owns the dashboard, or an administrator |
+| List and revoke public links | the link's creator, an editor who owns the dashboard, or an administrator |
 | Let other sites show a dashboard with signed tokens | if the dashboard is not private, editor with `view` on every connection of its cards, when that is enabled |
 | See that | editor who may see the dashboard |
 | Stop that | whoever saved it last, the owner of the dashboard, or an administrator |

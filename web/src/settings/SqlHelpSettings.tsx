@@ -43,12 +43,12 @@ export function SqlHelpSettings() {
     connections.reload(); // They say whether there is help.
   };
   return (
-    <ResourceView resource={help} loading="Loading the settings for the help with SQL" failed="The settings for the help with SQL could not be loaded">
+    <ResourceView resource={help} loading="Loading the settings of the AI SQL assistant" failed="The settings of the AI SQL assistant could not be loaded">
       {(answer) => {
         const { settings } = answer;
         return (
           <div className={styles.group}>
-            <PageSection id="sql-help" ref={region} title="Help with SQL" description="A language model of your choice can propose, explain and correct SQL. It gets the names of tables and columns, never rows.">
+            <PageSection id="sql-help" ref={region} title="AI SQL assistant" description="A language model of your choice can propose, explain and correct SQL. It gets the names of tables and columns, never rows.">
               {settings === null && <p>It is off: no model is set up, and nothing is sent.</p>}
               {settings?.source === "environment" && <p>It is set where Plotgres runs, so it cannot be changed here.</p>}
               {settings !== null && <Facts settings={settings} answer={answer} />}
@@ -123,7 +123,7 @@ function Test() {
 
   return (
     <Form pending={pending} errors={errors} onSubmit={() => { void send(); }}>
-      <div><Button type="submit" pending={pending}>Ask the model for one word</Button></div>
+      <div><Button type="submit" pending={pending}>Test connection</Button></div>
     </Form>
   );
 }
@@ -145,7 +145,7 @@ function Setup({ settings, onChange, onTurnOff }: { settings: Settings | null; o
         body: { provider, address: textOf(values, "address"), model: textOf(values, "model"), key: values.has("noKey") ? "" : key === "" ? null : key },
       });
       setErrors(undefined);
-      toast("success", "Saved. Ask the model for one word to see whether it works.");
+      toast("success", "Saved. Test the connection to see whether it works.");
       onChange(answer);
     } catch (error) {
       setErrors(toFormErrors(error, fieldsOfErrors));
@@ -204,7 +204,7 @@ function TurnOffDialog({ open, onClose, onTurnedOff }: { open: boolean; onClose:
     try {
       await api.request(sqlHelpPath, { method: "DELETE" });
       flushSync(onClose);
-      toast("success", "The help with SQL is off.");
+      toast("success", "The AI SQL assistant is off.");
       onTurnedOff();
     } catch (failure) {
       setError(describeError(failure));
@@ -216,7 +216,7 @@ function TurnOffDialog({ open, onClose, onTurnedOff }: { open: boolean; onClose:
     <ConfirmDialog
       open={open}
       danger
-      title="Turn off the help with SQL?"
+      title="Turn off the AI SQL assistant?"
       confirmLabel="Turn off"
       pending={pending}
       error={error}

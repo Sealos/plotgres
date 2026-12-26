@@ -148,7 +148,7 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `settings.logLevel` | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `settings.listenAddress` | `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Port in the container. Only for all addresses, as `:8080`, `0.0.0.0:8080` or `[::]:8080`, because Kubernetes has to reach it |
 | `signIn.passwords` | `PLOTGRES_PASSWORD_SIGN_IN` | true | `false` turns off passwords |
-| `signIn.requireSecondFactor` | `PLOTGRES_REQUIRE_SECOND_FACTOR` | an administrator decides, off at first | `true` asks everyone who signs in with a password for [a second factor](security.md#a-second-factor) too |
+| `signIn.requireSecondFactor` | `PLOTGRES_REQUIRE_SECOND_FACTOR` | an administrator decides, off at first | `true` asks everyone who signs in with a password for [two-factor authentication](security.md#two-factor-authentication-2fa) too |
 | `signIn.oidc.issuer` | `PLOTGRES_OIDC_ISSUER` | none | Address of the provider |
 | `signIn.oidc.clientId` | `PLOTGRES_OIDC_CLIENT_ID` | none | Client ID |
 | `signIn.oidc.clientSecret` or `signIn.oidc.existingSecret` | `PLOTGRES_OIDC_CLIENT_SECRET` | none | Client secret |
@@ -212,7 +212,7 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `webhooks.addressesFile` | `PLOTGRES_WEBHOOKS_FILE` | none | Path of a file with the list, in place of the two above |
 | `webhooks.signingSecrets` or `webhooks.signingSecretsSecret` | `PLOTGRES_WEBHOOK_SECRETS` | required with webhooks | What signs the messages, with the same names |
 | `webhooks.signingSecretsFile` | `PLOTGRES_WEBHOOK_SECRETS_FILE` | none | Path of a file with the secrets, in place of the two above |
-| `sqlHelp.provider` | `PLOTGRES_SQL_HELP_PROVIDER` | none | `anthropic` or `chat_completions`, for [help with SQL](configuration.md#help-with-sql) from a language model |
+| `sqlHelp.provider` | `PLOTGRES_SQL_HELP_PROVIDER` | none | `anthropic` or `chat_completions`, for the [AI SQL assistant](configuration.md#ai-sql-assistant) |
 | `sqlHelp.url` | `PLOTGRES_SQL_HELP_URL` | `https://api.anthropic.com` for `anthropic` | Address of the model. Required with `chat_completions` |
 | `sqlHelp.model` | `PLOTGRES_SQL_HELP_MODEL` | required with a provider | Name of the model |
 | `sqlHelp.key` or `sqlHelp.keySecret` | `PLOTGRES_SQL_HELP_KEY` | none | Key for the model |
@@ -300,7 +300,7 @@ Without `networkPolicy.egress`, Plotgres can connect to everything. If you set i
 | The server of an [SSH tunnel](security.md#ssh-tunnels), in place of the database behind it | 22, or the one that you enter |
 | The hosts of [applications that people connect by signing in](public-api.md#connect-by-signing-in), such as `claude.ai` | 443, or the one after the host |
 | Metabase or Redash, during [an import](import.md) | That of its address |
-| The model for the [help with SQL](configuration.md#help-with-sql) | That of its address: 443 for Anthropic |
+| The model for the [AI SQL assistant](configuration.md#ai-sql-assistant) | That of its address: 443 for Anthropic |
 | [Email](#email), [Slack, Microsoft Teams and webhooks](#slack), and [sign-in providers](#sign-in-providers) | See there |
 
 ### Secrets
@@ -349,10 +349,10 @@ The chart and Plotgres have the same version. Read the [release notes](https://g
 
 - The new version changes the database when it starts. One pod does it while the others wait. The new pod receives requests only when it has finished, however long that takes.
 - The old pods serve requests until then, already with the changed database. If release notes say that this does not work, set `strategy.type` to `Recreate` for that upgrade. Plotgres is then unavailable during it.
-- **The version that adds folders, personal items and the archive is such a version.** Pods of the version before do not know them. While both run, the old ones show private items to everyone who may use the connection, show what is in the archive, and delete for good. Set `strategy.type` to `Recreate` for this upgrade.
+- **The version that adds folders, personal items and the archive is such a version.** Pods of the version before do not know them. While both run, the old ones show private items to everyone who may use the connection, show what is in the archive, and delete permanently. Set `strategy.type` to `Recreate` for this upgrade.
 - The version that adds [access tokens](public-api.md) also requires that you stop the old version first, so use `Recreate` for it too.
-- **Version 0.4.0**: use `Recreate` for this upgrade too. While both versions run, a pod of 0.3.0 fails to save a new text on a dashboard, with an error, and does not ask for a [second factor](security.md#a-second-factor) that somebody has just set up. Reading, running and saving questions works in both. It is over when the last old pod has stopped.
-- **Version 0.5.0**: use `Recreate` once more. A pod of 0.4.1 does not know cohorts and pasted lists. Questions with them are wrong there or fail, and one with cohorts loses them when somebody saves it there.
+- **Version 0.4.0**: use `Recreate` for this upgrade too. While both versions run, a pod of 0.3.0 fails to save a new text on a dashboard, with an error, and does not ask for a [second factor](security.md#two-factor-authentication-2fa) that someone has just set up. Reading, running and saving questions works in both. It is over when the last old pod has stopped.
+- **Version 0.5.0**: use `Recreate` once more. A pod of 0.4.1 does not know cohorts and lookup tables. Questions with them are wrong there or fail, and one with cohorts loses them when someone saves it there.
 - **Version 0.6.0**: use `Recreate` for it as well. A pod of 0.5.0 does not have its new tables and columns: it does not know funnels, gauges, box plots and maps of regions. Questions with them are wrong there or fail, and one with box plots loses them when somebody saves it there. It also lets somebody whose account came from [a file](files.md) choose a password without an invitation.
 - If it takes longer than `progressDeadlineSeconds` or the `--timeout` of Helm, the upgrade is reported as failed but continues. Follow it with `kubectl logs`. Do not use `--atomic` or `--rollback-on-failure`, which would go back to the old version halfway.
 - **You cannot go back** to an older version with `helm rollback` once the database has changed. Restore the backup, then install the old version.
@@ -390,7 +390,7 @@ Do it in this order, so that at every moment each pod, including one that Kubern
 4. Bring everything over to the new key:
    - Open each connection in Plotgres and save it. This encrypts its password, its other keys, and the key with which a database [checks who runs a query](security.md#let-the-database-check-it).
    - Under **Settings**, save Slack, and each address for Microsoft Teams and webhooks with **Change** and **Save**, if they were entered there.
-   - Everybody with a [second factor](security.md#a-second-factor) has to sign in once with a code from their app.
+   - Everybody with a [second factor](security.md#two-factor-authentication-2fa) has to sign in once with a code from their app.
    - [Replace the keys of other sites](embedding.md#stop-it) that show your dashboards. Saving does not help for them.
 5. **Check that nothing needs an older key any more**, with [the same query](security.md#what-still-needs-the-old-key). Go on when only one key is left: that of the connections that you just saved. This can take weeks, until the last person has signed in. [Some second factors](security.md#second-factors-that-stay-with-the-old-key) may stay, and an administrator can reset others.
 6. Remove the old key: set `previousEncryptionKeys.existingSecret.name` to empty again, run `helm upgrade`, and delete `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` from the Secret. If something still needed it, see [what stops working](security.md#if-the-old-key-is-removed-too-early): connections, Slack, Microsoft Teams, webhooks, second factors and other sites. Add the old key again then.

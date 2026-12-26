@@ -38,7 +38,7 @@ export function PublicLinkSettings() {
               more="Show older ones"
             >
               {(links) => links.length === 0
-                ? <EmptyState title="No public links">Links that people make appear here, and you can withdraw them.</EmptyState>
+                ? <EmptyState title="No public links">Links that people make appear here, and you can revoke them.</EmptyState>
                 : <LinkTable isWhole links={links} enabled={settings.enabled} onRevoked={() => { setRevoked((count) => count + 1); }} />}
             </PagedView>
           </PageSection>

@@ -23,7 +23,7 @@ export interface ScreenPoint {
 /** What the parts of a chart do when somebody presses one. */
 export interface PartHandler {
   choose: (part: ChartPart, at: ScreenPoint) => void;
-  /** What that is, for buttons: "Go deeper". */
+  /** What that is, for buttons: "Drill down". */
   action: string;
   /**
    * Whether an editor chose it. Then a press on a cell of a table does it, which otherwise only selects the cell: the

@@ -15,7 +15,7 @@ export function ResultButtons({ exporting, onExport, columns }: {
   return (
     <>
       {toggle && (wide ? <Button variant="quiet" {...toggle}>Columns</Button> : <IconButton label="Columns" {...toggle} />)}
-      <Button {...takesTyped} variant="quiet" pending={exporting} aria-label={wide ? undefined : "Export to Excel"} onClick={() => { onExport("xlsx"); }}>{wide ? "Export to Excel" : "Excel"}</Button>
+      <Button {...takesTyped} variant="quiet" pending={exporting} aria-label={wide ? undefined : "Export as Excel"} onClick={() => { onExport("xlsx"); }}>{wide ? "Export as Excel" : "Excel"}</Button>
       <Button {...takesTyped} variant="quiet" pending={exporting} aria-label={wide ? undefined : "Export as CSV"} onClick={() => { onExport("csv"); }}>{wide ? "Export as CSV" : "CSV"}</Button>
     </>
   );

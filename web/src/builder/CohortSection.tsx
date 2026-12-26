@@ -17,7 +17,7 @@ export function StartCohort() {
   return (
     <section aria-labelledby={`${sectionId("cohort")}-title`} className={styles.section}>
       <header>
-        <h2 id={`${sectionId("cohort")}-title`}>Who comes back</h2>
+        <h2 id={`${sectionId("cohort")}-title`}>Retention (cohorts)</h2>
         <Button
           variant="quiet"
           icon="plus"
@@ -58,7 +58,7 @@ export function CohortSection({ cohort }: { cohort: Cohort }) {
   return (
     <section aria-labelledby={`${id}-title`} className={styles.section}>
       <header>
-        <h2 id={`${id}-title`}>Who comes back</h2>
+        <h2 id={`${id}-title`}>Retention (cohorts)</h2>
         <IconButton
           icon="close"
           label="Remove cohorts"

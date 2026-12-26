@@ -77,7 +77,7 @@ test.describe("someone who may explore but not write SQL", () => {
         await uncover.click(); // The panel covers it on a phone.
       }
       await expect(note).toBeInViewport({ ratio: 1 });
-      for (const name of ["Export to Excel", "Export as CSV", "Columns"]) {
+      for (const name of ["Export as Excel", "Export as CSV", "Columns"]) {
         await expect(result(page).getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
       }
       await screenshot(page, `builder-limit-${String(width)}`);

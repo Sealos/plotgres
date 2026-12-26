@@ -126,7 +126,7 @@ it("says in full that the row limit was reached, and leads to it", async () => {
   const definition = { source: { alias: "orders", schema: "public", table: "orders" }, columns: [{ alias: "orders", column: "id" }], row_limit: 2 };
   show(<BuilderQuestion connections={connections} question={testQuestion({ kind: "builder", definition })} onCreated={vi.fn()} />);
   expect((await screen.findByText(/^First 2 rows/)).textContent).toBe("First 2 rows Row limit reached, more rows can exist");
-  expect(screen.getByRole("button", { name: "Export to Excel" })).toBeDefined();
+  expect(screen.getByRole("button", { name: "Export as Excel" })).toBeDefined();
   expect(screen.getByRole("button", { name: "Export as CSV" })).toBeDefined();
   // The panel covers the answer here.
   press("Row limit reached, more rows can exist");

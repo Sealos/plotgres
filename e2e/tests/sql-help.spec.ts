@@ -14,7 +14,7 @@ async function startOn(page: Page, connection: { id: string }, sql = "") {
 }
 
 async function choose(page: Page, item: RegExp) {
-  await page.getByRole("button", { name: "Help with SQL" }).click();
+  await page.getByRole("button", { name: "AI SQL assistant" }).click();
   await page.getByRole("menuitem", { name: item }).click();
 }
 
@@ -115,7 +115,7 @@ test.describe("as an editor", () => {
     await startOn(page, await library.connection({ default_access: "sql" }), "select nothing");
     await page.keyboard.press("ControlOrMeta+Enter");
     await expect(page.getByRole("button", { name: "Go to the error" })).toBeVisible();
-    await expect(page.getByText(/Help with/)).toHaveCount(0);
+    await expect(page.getByText(/Help with|AI SQL assistant/)).toHaveCount(0);
     expect(asked.filter((address) => /sql-?help/i.test(address))).toEqual([]);
   });
 });
@@ -127,7 +127,7 @@ test.describe("as an administrator", () => {
     const connection = await library.connection();
     await page.goto(`/connections/${connection.id}`);
     await page.getByText("More rules", { exact: true }).click();
-    const allow = page.getByLabel("Let the help with SQL send its schema");
+    const allow = page.getByLabel("Let the AI SQL assistant send its schema");
     await expect(allow).not.toBeChecked();
     await expect(page.getByText(/go to the model made-up-model at model:8000/)).toBeVisible();
     await allow.check();
@@ -136,11 +136,11 @@ test.describe("as an administrator", () => {
     await expect(page.getByText(`${connection.name} was saved.`)).toBeVisible();
 
     await page.goto("/settings");
-    const section = page.getByRole("region", { name: "Help with SQL", exact: true });
+    const section = page.getByRole("region", { name: "AI SQL assistant", exact: true });
     await section.getByText("Values from environment variables").click();
     await expect(section.getByText("PLOTGRES_SQL_HELP_MODEL")).toBeVisible();
     await expect(section.getByText(connection.name)).toBeVisible();
-    await section.getByRole("button", { name: "Ask the model for one word" }).click();
+    await section.getByRole("button", { name: "Test connection" }).click();
     await expect(page.getByText("The model answered.")).toBeVisible();
     await section.scrollIntoViewIfNeeded();
     await screenshot(page, "sql-help-settings");

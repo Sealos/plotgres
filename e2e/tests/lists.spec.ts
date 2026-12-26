@@ -17,8 +17,8 @@ test.describe("as an editor", () => {
     const connection = await library.connection({ default_access: "sql" });
     const name = newName("goals");
     await page.goto("/lists");
-    await page.getByRole("button", { name: "New list" }).click();
-    const dialog = page.getByRole("dialog", { name: "New list" });
+    await page.getByRole("button", { name: "New lookup table" }).click();
+    const dialog = page.getByRole("dialog", { name: "New lookup table" });
     await paste(page, goals);
     const preview = dialog.getByRole("region", { name: "Preview" });
     await expect(preview.getByRole("row")).toHaveCount(4);
@@ -33,9 +33,9 @@ test.describe("as an editor", () => {
     await page.setViewportSize(phone);
     await screenshot(page, "lists-new-phone", { fullPage: false });
     await page.setViewportSize({ width: 1280, height: 720 });
-    await dialog.getByRole("button", { name: "Save list" }).click();
+    await dialog.getByRole("button", { name: "Save lookup table" }).click();
     await expect(dialog).toBeHidden();
-    await page.getByRole("searchbox", { name: "Search lists" }).fill(name);
+    await page.getByRole("searchbox", { name: "Search lookup tables" }).fill(name);
     await page.getByRole("button", { name, exact: true }).click();
     await expect(page.getByRole("region", { name: `Rows of ${name}` }).getByRole("row")).toHaveCount(4);
     await screenshot(page, "lists-rows", { fullPage: false });
@@ -68,7 +68,7 @@ test.describe("as an editor", () => {
     await screenshot(page, "lists-filter", { fullPage: false });
     await page.getByRole("button", { name: "Add a table" }).click();
     await page.getByRole("combobox", { name: "Add a table" }).fill(name);
-    await page.getByRole("option", { name: `${name} pasted list` }).click();
+    await page.getByRole("option", { name: `${name} lookup table` }).click();
     await page.getByLabel("Where customers").selectOption("id");
     await page.getByLabel(`is the same as ${name}`).selectOption("Kunde");
     await expect(page.getByText("At most one for each row of customers.")).toBeVisible();
@@ -86,7 +86,7 @@ test.describe("as an editor", () => {
     // It is replaced by pasting again, and deleting it names the question.
     const address = page.url();
     await page.goto("/lists");
-    await page.getByRole("searchbox", { name: "Search lists" }).fill(name);
+    await page.getByRole("searchbox", { name: "Search lookup tables" }).fill(name);
     const act = async (what: string) => {
       await page.getByRole("button", { name: `Actions for ${name}` }).click();
       await page.getByRole("menuitem", { name: what }).click();
@@ -94,13 +94,13 @@ test.describe("as an editor", () => {
     await act("Replace");
     await paste(page, "Kunde\tZiel\n5\t10,5");
     await expect(page.getByText(/Seit, PLZ are not there any more/)).toBeVisible();
-    await page.getByRole("button", { name: "Replace list" }).click();
+    await page.getByRole("button", { name: "Replace lookup table" }).click();
     await expect(page.getByRole("dialog")).toBeHidden();
     await act("Delete");
     await expect(page.getByRole("alertdialog")).toContainText(question);
     await screenshot(page, "lists-delete", { fullPage: false });
     browserErrors.expect(/status of 422/); // Its question does not run without it.
-    await page.getByRole("alertdialog").getByRole("button", { name: "Delete list" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete lookup table" }).click();
     await expect(page.getByRole("alertdialog")).toBeHidden();
     await page.goto(address);
     await expect(page.getByText(new RegExp(`The list ${name} does not exist on this connection`)).first()).toBeVisible();
@@ -109,14 +109,14 @@ test.describe("as an editor", () => {
   test("what does not fit is named, and a value that can mean two things is asked about", async ({ page, library }) => {
     await library.connection({ default_access: "explore" });
     await page.goto("/lists");
-    await page.getByRole("button", { name: "New list" }).click();
+    await page.getByRole("button", { name: "New lookup table" }).click();
     await paste(page, "Ort\tMenge\nBonn\t1.234\nKiel\t2.500");
     await expect(page.getByText(/Row 2, Menge: “1\.234” can mean 1\.234 or 1234/)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Save list" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Save lookup table" })).toBeDisabled();
     await screenshot(page, "lists-unclear", { fullPage: false });
     await page.getByLabel("Numbers are written").selectOption("comma");
     await expect(page.getByRole("region", { name: "Preview" })).toContainText("2500");
-    await expect(page.getByRole("button", { name: "Save list" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Save lookup table" })).toBeEnabled();
     await page.getByLabel("Type of Ort").selectOption("date");
     await expect(page.getByText(/Row 2, Ort: “Bonn” is not a day/)).toBeVisible();
   });
@@ -125,16 +125,16 @@ test.describe("as an editor", () => {
     const connection = await library.connection({ default_access: "explore" });
     const name = newName("cities");
     await page.goto("/lists");
-    await page.getByRole("button", { name: "New list" }).click();
+    await page.getByRole("button", { name: "New lookup table" }).click();
     await page.getByLabel("CSV file").setInputFiles({ name: "Städte.csv", mimeType: "text/csv", buffer: Buffer.from("Stadt;Ziel\nKöln;1,5\n\"Bad; Ems\";2,5\n", "latin1") });
     await expect(page.getByRole("region", { name: "Preview" })).toContainText("Bad; Ems");
     await expect(page.getByLabel("Name", { exact: true })).toHaveValue("stadte");
     await page.getByLabel("Name", { exact: true }).fill(name);
     await page.getByLabel("Connection").selectOption(connection.name);
     await page.getByLabel("Only for me").check();
-    await page.getByRole("button", { name: "Save list" }).click();
+    await page.getByRole("button", { name: "Save lookup table" }).click();
     await expect(page.getByRole("dialog")).toBeHidden();
-    await page.getByRole("searchbox", { name: "Search lists" }).fill(name);
+    await page.getByRole("searchbox", { name: "Search lookup tables" }).fill(name);
     const row = page.getByRole("row", { name });
     await expect(row).toContainText("Private");
     await screenshot(page, "lists", { fullPage: false });
@@ -153,7 +153,7 @@ test.describe("as a viewer", () => {
     const question = await library.question(connection, `select id from customers where id in (select id from {{list:${name}}}) order by id`);
     await page.goto(`/questions/${question.id}`);
     await expect(page.getByText(/^2 rows/)).toBeVisible();
-    await expect(page.getByRole("link", { name: "Lists" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Lookup tables" })).toHaveCount(0);
     expect((await page.request.get("/api/lists")).status()).toBe(403);
   });
 });

@@ -29,7 +29,7 @@ export const describeOmission = ({ title, reason }: Omission) => `${title ?? "A 
 
 /** What became of the messages of a run, one text for each. */
 export const describeMessages = ({ messages, problem }: ReportRunDetails): readonly string[] =>
-  messages.length > 0 ? messages.map(describeMessage) : [problem === null ? "Messages were made" : "Nobody got it"];
+  messages.length > 0 ? messages.map(describeMessage) : [problem === null ? "Notifications created" : "Nobody got it"];
 
 /** "1.5 MB" or "3 KB". */
 export const describeSize = (bytes: number) => (bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${String(Math.max(1, Math.round(bytes / 1000)))} KB`);

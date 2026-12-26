@@ -53,7 +53,7 @@ const listPrefix = "\0\0list ";
 
 /** The pasted lists, to join them like tables. */
 export const listGroups = (lists: readonly SourceQuestion[]): readonly PickerGroup[] =>
-  (lists.length === 0 ? [] : [{ label: "Lists", options: lists.map(({ name }) => ({ key: `${listPrefix}${name}`, label: name, icon: "list" as const, detail: "pasted list" })) }]);
+  (lists.length === 0 ? [] : [{ label: "Lookup tables", options: lists.map(({ name }) => ({ key: `${listPrefix}${name}`, label: name, icon: "list" as const, detail: "lookup table" })) }]);
 
 /** The list of a key of listGroups. */
 export const listOf = (key: string) => (key.startsWith(listPrefix) ? key.slice(listPrefix.length) : undefined);

@@ -272,7 +272,7 @@ Do it in this order, so that Plotgres can read everything that is encrypted at e
 5. Bring everything over to the new key:
    - Open each connection in Plotgres and save it. This encrypts its password, its other keys, and the key with which a database [checks who runs a query](security.md#let-the-database-check-it).
    - Under **Settings**, save Slack, and each address for Microsoft Teams and webhooks with **Change** and **Save**, if they were entered there.
-   - Everybody with a [second factor](security.md#a-second-factor) has to sign in once with a code from their app.
+   - Everybody with a [second factor](security.md#two-factor-authentication-2fa) has to sign in once with a code from their app.
    - [Replace the keys of other sites](embedding.md#stop-it) that show your dashboards. Saving does not help for them.
 6. **Check that nothing needs an older key any more**, with [the same query](security.md#what-still-needs-the-old-key). Go on when only one key is left: that of the connections that you just saved. This can take weeks, until the last person has signed in. [Some second factors](security.md#second-factors-that-stay-with-the-old-key) may stay, and an administrator can reset others.
 7. Remove `previousEncryptionKeys` from `values`, run `terraform apply`, and delete the Secret `plotgres-previous-keys`. If something still needed it, see [what stops working](security.md#if-the-old-key-is-removed-too-early): connections, Slack, Microsoft Teams, webhooks, second factors and other sites. Add the old key again then.

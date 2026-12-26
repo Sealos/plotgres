@@ -47,7 +47,7 @@ test.describe("as an editor", () => {
     await page.goto(`/questions/build?connection=${connection.id}`);
     await page.getByRole("combobox", { name: "Search tables" }).fill("products");
     await page.getByRole("option", { name: /^products/ }).click();
-    await page.getByRole("button", { name: "Show boxes" }).click();
+    await page.getByRole("button", { name: "Add box plot" }).click();
     await expect(page.getByRole("combobox", { name: "Values of" })).toBeFocused();
     await page.getByRole("combobox", { name: "Values of" }).selectOption("price");
     await page.getByRole("combobox", { name: "A box for each" }).selectOption("category");
@@ -69,7 +69,7 @@ test.describe("as an editor", () => {
     await expect(page).toHaveURL(/\/questions\/[\da-f-]{36}$/);
     await page.reload();
     await expect(boxes.getByRole("listitem")).toHaveCount(counts.length);
-    await page.getByRole("button", { name: "Remove boxes" }).click();
+    await page.getByRole("button", { name: "Remove box plot" }).click();
     await expect(page.getByRole("grid")).toBeVisible();
   });
 
@@ -98,8 +98,8 @@ test.describe("as an editor", () => {
     const { connection, dashboard } = await fourKinds(library);
     await page.goto(`/dashboards/${dashboard.id}`);
     await expectAll(page);
-    await card(page, "Totals").getByRole("button", { name: /^DE: median .* Go deeper$/ }).press("Enter");
-    const menu = page.getByRole("menu", { name: "Next steps for DE" });
+    await card(page, "Totals").getByRole("button", { name: /^DE: median .* Drill down$/ }).press("Enter");
+    const menu = page.getByRole("menu", { name: "Drill down into DE" });
     await expect(menu.getByRole("menuitem").first()).toBeFocused();
     await screenshot(page, "boxes-next-steps");
     const [, count = ""] = (await library.export(connection, "select count(*) from orders join customers on customers.id = customer_id join order_lines on order_id = orders.id where country = 'DE'")).trim().split("\n");
@@ -107,7 +107,7 @@ test.describe("as an editor", () => {
     await expect(page.getByRole("dialog", { name: /^The rows behind / }).getByText(new RegExp(`^${Number(count) > 1000 ? "1,000" : count.trim()} rows`))).toBeVisible();
     await page.getByRole("dialog").getByRole("button", { name: "Close" }).last().click();
     // SQL does not say which rows are behind a step.
-    await expect(card(page, "Steps").getByRole("button", { name: /Go deeper/ })).toHaveCount(0);
+    await expect(card(page, "Steps").getByRole("button", { name: /Drill down/ })).toHaveCount(0);
 
     // A country filters the page.
     const map = card(page, "Where");

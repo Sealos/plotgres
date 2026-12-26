@@ -388,7 +388,7 @@ it("suggests both sides of a period", () => {
   expect(labels("select {{|}}, {{day.start}}")).toEqual(["day.start}}"]);
 });
 
-describe("pasted lists", () => {
+describe("lookup tables", () => {
   const withList: Catalog = { ...shop, lists: [{ name: "vip", columns: [{ name: "Kunde", type: "whole number" }, { name: "goal", type: "number" }] }] };
   const there = inCatalog(withList);
   const parameters = (text: string) => {

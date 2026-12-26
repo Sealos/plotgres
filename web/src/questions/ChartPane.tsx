@@ -193,7 +193,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
     <>
       {areCohorts && <p className={styles.hint}>{whyNotCohorts}</p>}
       {kind.located && !areCohorts && <Places result={result} spec={spec} onChange={onChange} />}
-      {type === "boxplot" && !hasBoxes(result) && <p className={styles.hint}>PostgreSQL works out the quartiles. Without SQL, choose “How values spread” in the question. For SQL, the guide has an example.</p>}
+      {type === "boxplot" && !hasBoxes(result) && <p className={styles.hint}>PostgreSQL works out the quartiles. Without SQL, choose “Distribution (box plot)” in the question. For SQL, the guide has an example.</p>}
       {kind.places !== undefined && !kind.located && !areCohorts && (
         <Select
           name="chart-x"
@@ -552,7 +552,7 @@ function Details({ result, spec, onChange }: SettingsProps) {
       {hasAxes(type) && hasDates && (
         <Checkbox
           name="chart-events"
-          label="Events"
+          label="Event markers"
           hint="Mark releases and other events on the chart."
           checked={spec.events !== false}
           onChange={(event) => { onChange(withoutHidden(withOptional(spec, "events", event.target.checked ? undefined : false))); }}

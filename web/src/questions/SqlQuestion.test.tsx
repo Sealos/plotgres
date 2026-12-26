@@ -520,7 +520,7 @@ it("brings nothing back of a chart from before a version was restored", async ()
   await waitFor(() => { expect(sent("PUT /api/questions/q1")).toHaveLength(1); });
   await waitFor(() => { expect(screen.queryByText("Not saved")).toBeNull(); });
   press(/^More/);
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Versions" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Version history" }));
   fireEvent.click(await screen.findByRole("button", { name: "Restore version 1" }));
   const confirm = within(screen.getByRole("alertdialog"));
   await waitFor(() => { expect(confirm.getByRole<HTMLButtonElement>("button", { name: "Restore" }).getAttribute("aria-disabled")).not.toBe("true"); });
@@ -542,7 +542,7 @@ describe("the help with SQL", () => {
     routes["POST /api/connections/c1/run"] = failing;
     open(testQuestion());
     expect(await screen.findByText("Go to the error")).toBeDefined();
-    expect(screen.queryByText(/Help with/)).toBeNull();
+    expect(screen.queryByText(/Help with|AI SQL assistant/)).toBeNull();
     expect(requests.some(({ route }) => route.includes("sql-help"))).toBe(false);
   });
 
@@ -557,7 +557,7 @@ describe("the help with SQL", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Help with this error" }));
     await waitFor(() => { expect(sent("POST /api/connections/c1/sql-help/preview")).toEqual([{ kind: "correct", question: "", sql: "select 1 as n", error: { sqlstate: "22P02", position: 8 } }]); });
     expect(await screen.findByRole("dialog", { name: "Help with this error" })).toBeDefined();
-    expect(screen.getByRole("button", { name: "Help with SQL", hidden: true })).toBeDefined();
+    expect(screen.getByRole("button", { name: "AI SQL assistant", hidden: true })).toBeDefined();
   });
 });
 

@@ -90,8 +90,8 @@ describe("a card of a question made without SQL", () => {
     click(italy);
     expect(sent(steps)).toEqual([]);
     fireEvent.focus(italy);
-    fireEvent.click(screen.getByRole("button", { name: "Go deeper" }));
-    const menu = await screen.findByRole("menu", { name: "Next steps for IT", hidden: true });
+    fireEvent.click(screen.getByRole("button", { name: "Drill down" }));
+    const menu = await screen.findByRole("menu", { name: "Drill down into IT", hidden: true });
     fireEvent.click(await within(menu).findByRole("menuitem", { name: "Split by sales channel", hidden: true }));
     expect(sent(steps)).toMatchObject([{ values: { state: "new" }, behind: { groups: [{ column: 0, values: ["IT"] }] } }]);
     await waitFor(() => { expect(router.state.location.pathname).toBe("/questions/build"); });
@@ -130,14 +130,14 @@ describe("a card of a question made without SQL", () => {
   it("says when nobody knows what belongs to a value", async () => {
     start(built, undefined, { more: { "GET /api/questions/q1": () => Response.json({ ...built, definition, version: 9 }) } });
     fireEvent.focus(await cell("Orders by land", "IT"));
-    fireEvent.click(screen.getByRole("button", { name: "Go deeper" }));
+    fireEvent.click(screen.getByRole("button", { name: "Drill down" }));
     expect(await screen.findByText("The question changed since this result. Refresh it and try again.")).toBeDefined();
   });
 
   it("offers nothing to somebody who may not explore, and nothing where an editor said so", async () => {
     start({ ...built, access: "view" }, undefined, { role: "viewer" });
     fireEvent.focus(await cell("Orders by land", "IT"));
-    expect(screen.queryByRole("button", { name: "Go deeper" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Drill down" })).toBeNull();
   });
 });
 

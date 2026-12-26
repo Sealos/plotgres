@@ -59,8 +59,8 @@ async function open(changes: { compare?: object | undefined; hasNothing?: boolea
   render(<RouterProvider router={router} />);
   const card = await screen.findByRole("region", { name: "Orders by month" });
   fireEvent.focus(await within(card).findByRole("gridcell", { name: "1108" }));
-  fireEvent.click(screen.getByRole("button", { name: "Go deeper" }));
-  const menu = await screen.findByRole("menu", { name: /^Next steps/, hidden: true });
+  fireEvent.click(screen.getByRole("button", { name: "Drill down" }));
+  const menu = await screen.findByRole("menu", { name: /^Drill down/, hidden: true });
   if (changes.hasNothing !== true) {
     await within(menu).findByRole("menuitem", { name: "Show the rows behind it", hidden: true });
   }
@@ -95,7 +95,7 @@ describe("what changed between two periods", () => {
       "GET /api/questions/q1": () => Response.json({ ...question, visualization: lines, definition: { ...definition, columns: [], cohort } }),
       "POST /api/dashboards/d1/cards/a/run": () => ndjson([sourceLine(3), { columns: [{ name: "cohort", type: "date", period: "month" }, { name: "people", type: "bigint" }] }, ["2026-06-01", "1108"], { ...lastLine, row_count: 1 }]),
     } });
-    expect(await within(menu).findByText("This question shows who comes back. There are no next steps for that yet.")).toBeDefined();
+    expect(await within(menu).findByText("This question shows retention (cohorts). There is no drill-down for that yet.")).toBeDefined();
     expect(within(menu).queryByRole("menuitem", { hidden: true })).toBeNull();
     expect(sent("POST /api/connections/c1/builder/steps")).toEqual([]);
   });

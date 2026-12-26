@@ -31,7 +31,7 @@ export function UserAccess({ user, onRefused }: { user: UserAccount; onRefused: 
   const columns: ListColumn<UserConnection>[] = [
     { header: "Connection", cell: ({ id, name }) => <Link to={`/connections/${id}/access`}>{name}</Link> },
     {
-      header: "Can use",
+      header: "Effective access",
       cell: (connection) => (
         <>
           <Badge>{accessNames[connection.access]}</Badge>
@@ -44,12 +44,12 @@ export function UserAccess({ user, onRefused }: { user: UserAccount; onRefused: 
     },
   ];
   if (administrator) {
-    columns.push({ header: "Because of", cell: () => "Their role" });
+    columns.push({ header: "Source", cell: () => "Their role" });
   } else {
     columns.push(
-      { header: "Because of", cell: (connection) => <Reasons connection={connection} role={user.role} providerName={providerName} />, wideOnly: true },
+      { header: "Source", cell: (connection) => <Reasons connection={connection} role={user.role} providerName={providerName} />, wideOnly: true },
       {
-        header: "By hand",
+        header: "Override",
         cell: ({ id, name, default_access, grant }) => (
           <LevelField<AccessLevel | "default">
             label={`access to ${name}`}
@@ -74,7 +74,7 @@ export function UserAccess({ user, onRefused }: { user: UserAccount; onRefused: 
       <p>
         {administrator
           ? "Administrators can always do everything, on every connection."
-          : "Each connection has a default access for everyone. Choose another level to make an exception for this user. Groups can give more, and the highest counts, also if the exception is None."}
+          : "Each connection has a default access for everyone. Choose another level to override it for this user. Groups can give more, and the highest counts, even if the override is None."}
         {user.role === "viewer" && " Viewers never get more than View."}
         {!user.active && " While the user is deactivated, none of this applies."}
       </p>
@@ -97,7 +97,7 @@ const fromGroups = ({ default_access: byDefault, grant, groups = [] }: UserConne
 /** What decides the access, and what else there is. */
 function Reasons({ connection, role, providerName }: { connection: UserConnection; role: Role; providerName: (id: string) => string }) {
   const { default_access: byDefault, grant } = connection;
-  const byHand = grant === null ? "Default" : "Exception";
+  const byHand = grant === null ? "Default" : "Override";
   const higher = fromGroups(connection, role);
   return higher.length === 0 ? byHand : (
     <>

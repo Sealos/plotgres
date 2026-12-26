@@ -128,11 +128,11 @@ it("goes on from the details of a place, and not from pressing the map", async (
   const choose = vi.fn();
   render(
     <MapBackgroundContext value={() => Promise.resolve(null)}>
-      <PartContext value={{ choose, action: "Go deeper", isChosen: true }}><MapCanvas chart={cities} hidden={new Set()} label="Cities" /></PartContext>
+      <PartContext value={{ choose, action: "Drill down", isChosen: true }}><MapCanvas chart={cities} hidden={new Set()} label="Cities" /></PartContext>
     </MapBackgroundContext>,
   );
-  expect(screen.queryByRole("button", { name: "Go deeper" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Drill down" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Go through the places" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Go deeper" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Drill down" }));
   expect(choose.mock.calls[0]?.[0]).toEqual({ result, rows: [0], places: [], label: "Rome" });
 });

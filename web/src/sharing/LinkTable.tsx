@@ -51,7 +51,7 @@ export function LinkTable({ links, cardName, isWhole = false, enabled, onRevoked
     {
       header: "Actions",
       headerHidden: true,
-      cell: (link) => <Button onClick={() => { setAsked(link); }} aria-label={`Withdraw the link to ${isWhole ? link.dashboard.name : nameOf(link)}`}>Withdraw</Button>,
+      cell: (link) => <Button onClick={() => { setAsked(link); }} aria-label={`Revoke the link to ${isWhole ? link.dashboard.name : nameOf(link)}`}>Revoke</Button>,
     },
   ];
   return (
@@ -103,8 +103,8 @@ function RevokeDialog({ link, onClose, onRevoked }: { link: ShareLink | undefine
     <ConfirmDialog
       open={link !== undefined}
       danger
-      title="Withdraw this link?"
-      confirmLabel="Withdraw link"
+      title="Revoke this link?"
+      confirmLabel="Revoke link"
       pending={pending}
       error={error}
       onCancel={close}

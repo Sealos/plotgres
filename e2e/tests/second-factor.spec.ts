@@ -88,10 +88,10 @@ test("a person adds a second factor, signs in with it, and an administrator rese
   await signOut(fay);
 
   await page.goto(`/users/${id}`);
-  await page.getByRole("button", { name: "Reset second factor" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Reset second factor" }).click();
-  await expect(page.getByText("Fay has no second factor any more.").first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "Reset second factor" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Reset two-factor authentication" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Reset two-factor authentication" }).click();
+  await expect(page.getByText("Fay has no two-factor authentication any more.").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reset two-factor authentication" })).toHaveCount(0);
   await fay.goto("/");
   await signInOnPage(fay, email, another);
   await expect(fay.getByRole("heading", { name: "Sign in" })).toBeHidden();

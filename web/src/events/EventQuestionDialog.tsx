@@ -70,7 +70,7 @@ function Columns({ question, ...props }: { question: Question; saved: EventQuest
   const { columns } = outcome.result;
   const times = columns.filter(({ type }) => isTemporal(type));
   if (times.length === 0 || columns.length < 2) {
-    return <EmptyState title="These rows are no events">The question needs a column with a date or a time, and another one with a name.</EmptyState>;
+    return <EmptyState title="No valid event rows found">The question needs a column with a date or a time, and another one with a name.</EmptyState>;
   }
   return <EventQuestionForm question={question} columns={columns} times={times} {...props} />;
 }

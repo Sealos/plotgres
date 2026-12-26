@@ -59,9 +59,9 @@ it("refuses numbers below zero, and draws no more steps than anybody reads", () 
 it("is a list that says everything in words, whose steps can be chosen with the keyboard", () => {
   const choose = vi.fn();
   const chart = ready(["200", "100", "50"], ["Visit", "Basket", "Order"]);
-  render(<PartContext value={{ choose, action: "Go deeper", isChosen: false }}><Funnel chart={chart} /></PartContext>);
+  render(<PartContext value={{ choose, action: "Drill down", isChosen: false }}><Funnel chart={chart} /></PartContext>);
   const steps = within(screen.getByRole("list", { name: "Funnel of visitors, with 3 steps" })).getAllByRole("listitem");
   expect(steps.map((step) => step.textContent)).toEqual(["Visit200", "Basket10050% of the first step", "Order5025% of the first step, 50% of the step before"]);
-  screen.getByRole("button", { name: "Order: 50, 25% of the first step, 50% of the step before. Go deeper" }).click();
+  screen.getByRole("button", { name: "Order: 50, 25% of the first step, 50% of the step before. Drill down" }).click();
   expect(choose).toHaveBeenCalledWith(expect.objectContaining({ rows: [2], label: "Order" }), expect.anything());
 });

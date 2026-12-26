@@ -222,12 +222,12 @@ var (
 	errPrivate = &server.APIError{Status: http.StatusConflict, Code: "private_dashboard",
 		Message: "This dashboard is private. Move it to a folder of the team before you make a public link."}
 	errUnknownCard = server.Invalid("invalid_card", "Choose a card of this dashboard.")
-	errTooMany     = server.Invalid("too_many_links", fmt.Sprintf("A dashboard can have at most %d public links. Withdraw one first.", maxLinks))
+	errTooMany     = server.Invalid("too_many_links", fmt.Sprintf("A dashboard can have at most %d public links. Revoke one first.", maxLinks))
 	// The other two are for people who do not see all of the links.
 	errTooManyOfAll = server.Invalid("too_many_links",
-		fmt.Sprintf("A dashboard can have at most %d public links, and other people made some of those of this one. Withdraw one of yours, or ask the owner of the dashboard or an administrator to withdraw one.", maxLinks))
+		fmt.Sprintf("A dashboard can have at most %d public links, and other people made some of those of this one. Revoke one of yours, or ask the owner of the dashboard or an administrator to revoke one.", maxLinks))
 	errTooManyOfOthers = server.Invalid("too_many_links",
-		fmt.Sprintf("A dashboard can have at most %d public links, and other people made all of those of this one. Ask the owner of the dashboard or an administrator to withdraw one.", maxLinks))
+		fmt.Sprintf("A dashboard can have at most %d public links, and other people made all of those of this one. Ask the owner of the dashboard or an administrator to revoke one.", maxLinks))
 )
 
 type linkInput struct {

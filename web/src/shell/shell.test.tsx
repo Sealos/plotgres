@@ -306,6 +306,11 @@ describe("the search for everything", () => {
     expect(options().indexOf("New SQL query")).toBeLessThan(options().indexOf("Visits"));
     search("new conn");
     expect(options()).toEqual(["New connection"]);
+    // The words that these pages had before.
+    search("events");
+    expect(options()).toContain("Event markers");
+    search("pasted lists");
+    expect(options()).toEqual(["Lookup tables"]);
     search("nothing like this");
     expect(screen.getByText("Nothing has these words.")).toBeDefined();
     search("activity");

@@ -24,7 +24,7 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_HISTORY_DAYS` | 90 | Days that the [history of queries](#history-and-audit-log) is kept |
 | `PLOTGRES_HISTORY_MAX_ROWS` | 500000 | Queries that the history has at most. The oldest are deleted first |
 | `PLOTGRES_AUDIT_DAYS` | 365 | Days that the [audit log](#history-and-audit-log) is kept |
-| `PLOTGRES_VERSION_DAYS` | 365 | Days that an [earlier version](daily-use.md#earlier-versions) of a question or a dashboard is kept, from when it was replaced |
+| `PLOTGRES_VERSION_DAYS` | 365 | Days that an [earlier version](daily-use.md#version-history) of a question or a dashboard is kept, from when it was replaced |
 | `PLOTGRES_VERSION_MAX_COUNT` | 100 | Earlier versions of each question and each dashboard. A lower number deletes the oldest ones when it is saved next |
 | `PLOTGRES_SECRETS_DIRECTORY` | none | Full path of a directory with secrets that [files with connections](files.md#secrets) can name |
 | `PLOTGRES_RESULT_MAX_MEGABYTES` | 10 | Size of one [stored result](#stored-results), as it is stored, so compressed |
@@ -44,7 +44,7 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_MCP` | an administrator decides, off at first | `true` allows [the MCP server](public-api.md#the-mcp-server), with which AI applications read data with an access token. It also needs access tokens. `false` forbids it |
 | `PLOTGRES_MCP_APPLICATION_HOSTS` | an administrator decides, none at first | Comma-separated hosts whose applications people can [connect to the MCP server by signing in](public-api.md#connect-by-signing-in), for example `claude.ai, vscode.dev`. At most 50. A host can have a port, such as `app.example.com:8443`. No `https://`, no path and no `*`. It needs `PLOTGRES_PUBLIC_URL` with `https://`, and access tokens and the MCP server. `none` forbids it |
 | `PLOTGRES_PASSWORD_SIGN_IN` | `true` | `false` [turns off passwords](sign-in.md#turn-off-passwords). It needs one of the providers below |
-| `PLOTGRES_REQUIRE_SECOND_FACTOR` | an administrator decides, off at first | `true` asks everyone who signs in with a password for [a second factor](security.md#a-second-factor) too. `false` asks only those who set one up |
+| `PLOTGRES_REQUIRE_SECOND_FACTOR` | an administrator decides, off at first | `true` asks everyone who signs in with a password for [two-factor authentication](security.md#two-factor-authentication-2fa) too. `false` asks only those who set one up |
 | `PLOTGRES_SMTP_HOST` | none | Server that takes [email](#email), only its name. Without it, Plotgres sends none |
 | `PLOTGRES_SMTP_PORT` | 587 | Port of that server. The default is 465 with `PLOTGRES_SMTP_TLS=tls`, and 25 with `disable` |
 | `PLOTGRES_SMTP_TLS` | `starttls` | `starttls`, `tls` or `disable` |
@@ -65,7 +65,7 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_WEBHOOKS_FILE` | none | Path of a file that contains the list. Set this or the variable above, not both |
 | `PLOTGRES_WEBHOOK_SECRETS` | required with webhooks | What signs the messages, for each name in the list: `Stock=whsec_…` |
 | `PLOTGRES_WEBHOOK_SECRETS_FILE` | none | Path of a file that contains the secrets. Set this or the variable above, not both |
-| `PLOTGRES_SQL_HELP_PROVIDER` | none | Turns on the [help with SQL](#help-with-sql) of a language model: `anthropic`, or `chat_completions` for most other services and for a server of your own |
+| `PLOTGRES_SQL_HELP_PROVIDER` | none | Turns on the [AI SQL assistant](#ai-sql-assistant), with a language model: `anthropic`, or `chat_completions` for most other services and for a server of your own |
 | `PLOTGRES_SQL_HELP_URL` | `https://api.anthropic.com` for `anthropic` | Address of the model: what comes before `/chat/completions`, or before `/v1/messages`. Required with `chat_completions` |
 | `PLOTGRES_SQL_HELP_MODEL` | required with a provider | The name that the provider gives the model |
 | `PLOTGRES_SQL_HELP_KEY` | none | Key for the model. Required with `anthropic` |
@@ -89,7 +89,7 @@ All of these are optional. [Sign-in providers](sign-in.md) explains them step by
 | `PLOTGRES_OIDC_NAME` | `single sign-on` | Name on the button, after "Sign in with" |
 | `PLOTGRES_OIDC_ALLOWED_DOMAINS` | everyone | Comma-separated domains. Only people with a verified email there can sign in |
 | `PLOTGRES_OIDC_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time. Without it, only people whom an administrator added can sign in. Needs the domains |
-| `PLOTGRES_OIDC_GROUPS_CLAIM` | none | Claim with [the groups](sign-in.md#groups) of a person, such as `groups`, or `/realm_access/roles` for one inside of another. Without it, groups are not read |
+| `PLOTGRES_OIDC_GROUPS_CLAIM` | none | Claim with [the groups](sign-in.md#groups) of a person, such as `groups`, or `/realm_access/roles` for one inside another. Without it, groups are not read |
 | `PLOTGRES_OIDC_GROUPS_SCOPE` | none | A scope that the provider needs to send groups. Dex, for example, needs `groups` |
 | `PLOTGRES_OIDC_VIEWER_GROUPS` | none | Names of groups, separated by semicolons. Their people are viewers. This and the next three need `PLOTGRES_OIDC_GROUPS_CLAIM` |
 | `PLOTGRES_OIDC_EDITOR_GROUPS` | none | Names of groups, separated by semicolons. Their people are editors |
@@ -272,7 +272,7 @@ The address must not have a path. Plotgres cannot run below a path such as `http
 
 ## Allowed hosts
 
-Without `PLOTGRES_ALLOWED_HOSTS`, administrators can connect every database that Plotgres can reach. With it, only those that the setting lists: exact host names, addresses, and networks such as `10.0.0.0/8`. A listed name is trusted whatever address it leads to. The setting is about the databases that administrators enter, and about the address of an [import](import.md), not about the servers in `DATABASE_URL` and `PLOTGRES_SMTP_HOST`, which only you can choose, not about [sign-in providers](sign-in.md), and not about [Slack](#slack) and [Microsoft Teams](#microsoft-teams), whose hosts are fixed. The [webhooks](#webhooks) and the address of a [model](#help-with-sql) that administrators enter have to follow it.
+Without `PLOTGRES_ALLOWED_HOSTS`, administrators can connect every database that Plotgres can reach. With it, only those that the setting lists: exact host names, addresses, and networks such as `10.0.0.0/8`. A listed name is trusted whatever address it leads to. The setting is about the databases that administrators enter, and about the address of an [import](import.md), not about the servers in `DATABASE_URL` and `PLOTGRES_SMTP_HOST`, which only you can choose, not about [sign-in providers](sign-in.md), and not about [Slack](#slack) and [Microsoft Teams](#microsoft-teams), whose hosts are fixed. The [webhooks](#webhooks) and the address of a [model](#ai-sql-assistant) that administrators enter have to follow it.
 
 Two kinds of addresses are special:
 
@@ -383,12 +383,16 @@ Add the address under **Settings**. Plotgres then makes a signing secret and sho
 - **To change a signing secret**, choose **Change** beside the name. The earlier one ends at once.
 - **Everyone who can make an alert or a report** can choose from the names.
 
-## Help with SQL
+<a id="help-with-sql"></a>
 
-A language model can [help people who write SQL](daily-use.md#help-with-sql): it proposes SQL for what they describe, and explains or corrects theirs. It is off, and nothing is sent, until two decisions were made:
+## AI SQL assistant
+
+*A language model of your choice helps to write SQL.*
+
+A language model can [help people who write SQL](daily-use.md#ai-sql-assistant): it proposes SQL for what they describe, and explains or corrects theirs. It is off, and nothing is sent, until two decisions were made:
 
 1. **Which model.** Set it with environment variables, or let an administrator do it under **Settings**.
-2. **Which databases.** An administrator allows it for each connection, under **More rules** in its settings. [What is sent](security.md#help-with-sql-leaves-plotgres) is the names, types, keys and comments of its tables, never rows.
+2. **Which databases.** An administrator allows it for each connection, under **More rules** in its settings. [What is sent](security.md#what-the-ai-sql-assistant-sends) is the names, types, keys and comments of its tables, never rows.
 
 A service of Anthropic:
 
@@ -406,7 +410,7 @@ A model on a server of your own, so that nothing leaves your network. Programs s
       PLOTGRES_SQL_HELP_MODEL: qwen3-coder:30b
 ```
 
-Then press **Ask the model for one word** under **Settings**. It sends nothing of any database. The test waits for at most 50 seconds, so a model that has to be loaded first can need a second one.
+Then press **Test connection** under **Settings**. It asks the model for one word, and sends nothing of any database. The test waits for at most 50 seconds, so a model that has to be loaded first can need a second one.
 
 - **The environment variables win.** While they are set, the page shows them without the key, and nothing can be changed there. A key that an administrator enters is stored encrypted with [the encryption key](security.md#the-encryption-key). Another address needs the key again.
 - **An address without HTTPS** works only in the environment variables, where its host also counts as an [allowed host](#allowed-hosts). Use it only in a network that you trust: the key and the schema are not encrypted on the way. An address that an administrator enters needs HTTPS with a valid certificate, and follows the allowed hosts. Redirects are not followed, and a proxy for outgoing requests is not supported.
@@ -420,7 +424,7 @@ Set `PLOTGRES_TRUSTED_PROXIES` when a reverse proxy is in front of Plotgres, and
 
 ## History and audit log
 
-Plotgres stores every query that somebody runs, and what people do: who signed in, who changed users, access or connections, who started an export or deleted something. Administrators see both under **Activity**. Old entries are deleted once an hour, also after Plotgres was stopped for a while.
+Plotgres stores every query that runs, with who ran it, and what people do: who signed in, who changed users, access or connections, who started an export or deleted something. Administrators see both under **Activity**. Old entries are deleted once an hour, also after Plotgres was stopped for a while.
 
 - **The history** is kept for 90 days, and has at most 500,000 queries. 500,000 queries of 400 characters take about 400 MB in the database of Plotgres. Whichever limit is stricter counts. The SQL of all queries together can take 2,000 bytes for each query of the second limit, so 1 GB by default. If long queries need more, the oldest ones are deleted earlier. Between two rounds of deleting, the history can grow beyond its limits.
 - **Everybody who asked is in it**, even if several people [shared one query](security.md#who-runs-a-query-that-several-people-ask-for). Then each has an entry of their own, although the database ran it once. So the list of the slowest queries can show the same one once for each of them.

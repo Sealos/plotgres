@@ -66,9 +66,9 @@ const numbers = {
   port: { label: "Port", min: 1, max: 65_535 },
   sshPort: { label: "SSH port", min: 1, max: 65_535 },
   maxConnections: { label: "Open connections", min: 1, max: 100 },
-  statementTimeoutSeconds: { label: "Time for one query, in seconds", min: 1, max: 86_400 },
-  rowLimit: { label: "Rows in one result", min: 1, max: 500_000 },
-  byteLimitMegabytes: { label: "Size of one result, in MB", min: 1, max: 1000 },
+  statementTimeoutSeconds: { label: "Query timeout (seconds)", min: 1, max: 86_400 },
+  rowLimit: { label: "Max rows per result", min: 1, max: 500_000 },
+  byteLimitMegabytes: { label: "Max result size (MB)", min: 1, max: 1000 },
 } as const;
 type NumberField = keyof typeof numbers;
 
@@ -422,7 +422,7 @@ export function ConnectionForm({
                   <input type="hidden" name="sqlHelpOffered" value="yes" />
                   <Checkbox
                     name="allowSqlHelp"
-                    label="Let the help with SQL send its schema"
+                    label="Let the AI SQL assistant send its schema"
                     defaultChecked={initial.allowSqlHelp}
                     hint={`When somebody who may write SQL here asks for help, the names, types, keys and comments of the tables go to the model ${sqlHelp.model} at ${sqlHelp.host}, with their words and the SQL in the editor. Rows and results never do.`}
                   />

@@ -440,7 +440,7 @@ function OpenDashboard({
               {/* A phone always has room for its button. */}
               {!isLooking && wide && !roomy && <MenuItem onSelect={() => { setIsSharing(true); }}>Share</MenuItem>}
               {!isLooking && <MenuItem onSelect={() => { setReporting(true); }}>Reports</MenuItem>}
-              {canEdit && <MenuItem onSelect={() => { setComparing(true); }}>Versions</MenuItem>}
+              {canEdit && <MenuItem onSelect={() => { setComparing(true); }}>Version history</MenuItem>}
               {canEdit && <MenuItem danger onSelect={() => { setDeleting(true); }}>Delete</MenuItem>}
             </Menu>
           </>

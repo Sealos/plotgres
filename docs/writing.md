@@ -9,7 +9,7 @@ This guide is for the texts of the app, its messages and these documents. One wo
 | **Question** | report, chart, saved query | What is saved, whether it was built or written in SQL |
 | **Query** | question, statement | What runs in the database |
 | **SQL query** | question in SQL, SQL question | A question that is written in SQL, where the kind matters |
-| **Query builder** | visual editor, builder question | The screen that makes a question without SQL |
+| **Visual query builder** | visual editor, builder question, question without SQL | The screen that makes a question without SQL. "Query builder" is enough inside a text |
 | **Result** | answer, output | What a query returns. An "answer" is only what a person, a language model or another program says |
 | **Row** | record, line | One row of a result or a table. A result can have fewer rows than the database: see [limits](#limits-and-missing-data) |
 | **Row limit** | rows at most | The number of rows after which a question stops |
@@ -27,18 +27,19 @@ This guide is for the texts of the app, its messages and these documents. One wo
 | **Refresh schema** | read again, sync | Reads the tables and columns of a connection again. To run a query again is to **refresh** a result |
 | **Library** | collection, home | All questions and dashboards, in folders |
 | **Folder** | collection | Holds questions, dashboards and folders. It gives no access to a connection. A **personal folder** is only for its owner and administrators |
-| **Event** | annotation, marker | Something that happened, shown as a line on charts over time |
-| **List** | uploaded table | Rows that someone pasted, which questions read like a table. A **list of values** is what people choose a parameter from |
+| **Event marker** | annotation | Something that happened, shown as a line on charts over time. It is the name of the page and of the lines. One of them is an **event** |
+| **Lookup table** | pasted list, uploaded table | Rows that someone pasted, which questions read like a table. In SQL and inside a text it can be a **list**, as in `{{list:name}}`. A **list of values** is what people choose a parameter from |
 | **Public link** | share link | A link that shows a dashboard, or one card of it, to anyone who has it, without signing in |
-| **Embed** | public link | A dashboard in another site, which signs a token for each of its visitors |
+| **Embed** | public link | A dashboard in another site, which signs a token for each of its visitors. The feature is **signed embedding** |
 | **Visitor** | guest, user | Someone who sees a public link or an embed |
 | **People** | users | Those who sign in. A **database user** is the one with which a connection signs in |
-| **Retention** | cohorts, who comes back | The chart of how many people come back. A **cohort** is one of its groups |
-| **Distribution** | boxes, how values spread | How numbers spread in each group. The chart is a **box plot** |
+| **Retention** | who comes back | The chart of how many people come back. A **cohort** is one of its groups, so a heading can say "Retention (cohorts)" |
+| **Distribution** | boxes, how values spread | How numbers spread in each group. The chart is a **box plot**, so a heading can say "Distribution (box plot)" |
 | **Version history** | revisions, backups | The earlier versions of a question or a dashboard |
-| **Second factor** | 2FA, MFA | The code from an app that is asked for after the password |
-
-The app is being changed to **Revoke**, **Retention** and **Distribution**, so some places still have the earlier words.
+| **Two-factor authentication (2FA)** | MFA, second factor as the name of the setting | The setting that asks for a **code** from an app after the password. What somebody sets up or resets, the app with its key, is their **second factor** |
+| **Drill-down** | go deeper, next steps | What a click on a part of a chart offers: the rows behind it, or a closer look. The button is **Drill down** |
+| **AI SQL assistant** | help with SQL | A language model that proposes, explains and corrects SQL |
+| **Git sync** | content in files | Questions, dashboards and connections as files, which `plotgres apply` and `plotgres export` bring together with Plotgres. Always say that a pipeline or a person starts it |
 
 Access levels of a connection have the names **None**, **View**, **Explore** and **SQL**, and each includes the one before. Roles are **administrator**, **editor** and **viewer**. An access level is about one connection, and a role about Plotgres: do not use one word for the other.
 

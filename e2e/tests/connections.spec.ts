@@ -85,7 +85,7 @@ test("a whole address fills in the form, and a failed test says what to do", asy
   await expect(page.getByLabel("Host", { exact: true })).toHaveValue("localhost");
   await expect(page.getByLabel(/^Password/)).toHaveValue("made-up-secret");
   await expect(page.getByLabel("TLS mode")).toHaveValue("disable");
-  await expect(page.getByLabel("Rows in one result")).toBeHidden();
+  await expect(page.getByLabel("Max rows per result")).toBeHidden();
   await page.getByRole("button", { name: "Test connection" }).click();
   await expect(page.getByText(/enter host\.docker\.internal, or the name of its service/)).toBeVisible();
   await expect(page.getByRole("link", { name: /a-database-on-the-same-machine/ })).toBeVisible();

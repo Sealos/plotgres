@@ -68,10 +68,10 @@ it("says if the number or the goal is outside, and from which row it is", () => 
 it("writes everything that its drawing says, and can be chosen with the keyboard", () => {
   const choose = vi.fn();
   const chart = gauge("72", { yMin: 0, yMax: 100, ranges, goals: [{ column: "target" }] });
-  render(<PartContext value={{ choose, action: "Go deeper", isChosen: false }}><Gauge chart={chart} /></PartContext>);
+  render(<PartContext value={{ choose, action: "Drill down", isChosen: false }}><Gauge chart={chart} /></PartContext>);
   expect(screen.getByText("50 to 80", { selector: "p" })).toBeDefined();
   expect(screen.getByText("target: 80")).toBeDefined();
   expect(within(screen.getByRole("list", { name: "Ranges" })).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Low: 0 to 50", "50 to 80", "Good: 80 to 100"]);
-  screen.getByRole("button", { name: "72. Go deeper" }).click();
+  screen.getByRole("button", { name: "72. Drill down" }).click();
   expect(choose).toHaveBeenCalledWith(expect.objectContaining({ rows: [0] }), expect.anything());
 });

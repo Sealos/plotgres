@@ -38,7 +38,7 @@ interface Restored extends Partial<RestoreEffects> {
 /** Every saved version of a question or a dashboard, to compare and restore them. */
 export function VersionsDialog<Content, Saved extends Restored>({ open, onClose, ...props }: VersionsProps<Content, Saved> & { open: boolean; onClose: () => void }) {
   return (
-    <Dialog open={open} wide loses={false} title={`Versions of ${props.name}`} onClose={onClose}>
+    <Dialog open={open} wide loses={false} title={`Version history of ${props.name}`} onClose={onClose}>
       <Versions {...props} />
     </Dialog>
   );
