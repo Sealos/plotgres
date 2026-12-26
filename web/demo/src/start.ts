@@ -3,6 +3,7 @@ import "../../src/styles/tokens.css";
 import "../../src/styles/base.css";
 import "./demo.css";
 import { redirectFetch } from "./fetch";
+import { deleteFiles, missingBytes } from "./files";
 import { type FromServer, reasonOf, type ToServer } from "./messages";
 import ServerWorker from "./server.worker?worker";
 import { deleteAllStores } from "./stores";
@@ -20,10 +21,14 @@ function element<T extends HTMLElement>(id: string, type: new () => T): T {
 
 const text = element("demo-text", HTMLParagraphElement);
 const detail = element("demo-detail", HTMLParagraphElement);
+const title = element("demo-title", HTMLHeadingElement);
 const progress = element("demo-progress", HTMLProgressElement);
 const actions = element("demo-actions", HTMLParagraphElement);
 const retry = element("demo-retry", HTMLButtonElement);
 const reset = element("demo-reset", HTMLButtonElement);
+const website = element("demo-website", HTMLAnchorElement);
+const pictures = element("demo-pictures", HTMLAnchorElement);
+const preview = element("demo-preview", HTMLElement);
 const startScreen = element("demo-start", HTMLElement);
 const note = element("demo-note", HTMLElement);
 const dialog = element("demo-dialog", HTMLDialogElement);
@@ -34,6 +39,7 @@ function giveUpWith(message: string, why: string, action: { label: string; run: 
   note.hidden = true;
   startScreen.hidden = false;
   progress.hidden = true;
+  preview.hidden = true;
   text.textContent = message;
   detail.textContent = why;
   retry.textContent = action.label;
@@ -207,6 +213,53 @@ async function run() {
   server.postMessage({ type: "start", persistent, timeZone } satisfies ToServer);
 }
 
+/** What some browsers tell about the connection, see the Network Information API. */
+interface Connection {
+  saveData?: boolean;
+  effectiveType?: string;
+  /** In megabits for each second. */
+  downlink?: number;
+}
+
+/**
+ * Says how much is loaded and waits for a yes, if the browser says that this matters: to people who save data, and on a
+ * connection that is slow in every way. `downlink` alone says nothing, because it is low on a fast line that was not used yet.
+ */
+async function askFirst() {
+  const { connection } = navigator as Navigator & { connection?: Connection };
+  const saves = connection?.saveData === true;
+  const isSlow = (connection?.effectiveType ?? "4g") !== "4g" && (connection?.downlink ?? 0) < 2;
+  if (!(saves || isSlow)) {
+    return;
+  }
+  const missing = await missingBytes();
+  if (missing === 0) {
+    return;
+  }
+  const megabytes = Math.round(missing / 1e6) + 1; // One is for the web app.
+  const [before, about] = [text.textContent, detail.textContent];
+  const show = (asks: boolean) => {
+    progress.hidden = asks;
+    actions.hidden = !asks;
+    website.hidden = asks;
+    pictures.hidden = !asks;
+  };
+  text.textContent = "Load the demo now?";
+  // One text, so that screen readers say all of it, also with the button.
+  detail.textContent = `It loads about ${String(megabytes)} MB. ${saves ? "Your browser is set to save data." : "Your connection seems to be slow, so this can take minutes."}`;
+  retry.setAttribute("aria-describedby", detail.id);
+  retry.textContent = "Load the demo";
+  reset.hidden = true;
+  show(true);
+  retry.focus();
+  await new Promise<void>((resolve) => { retry.onclick = () => { resolve(); }; });
+  title.focus(); // Before the button goes away.
+  show(false);
+  retry.removeAttribute("aria-describedby");
+  text.textContent = before;
+  detail.textContent = about;
+}
+
 /** Two tabs cannot use the same files. The one that asks last gets them. */
 function takeLock(options: LockOptions) {
   navigator.locks
@@ -244,7 +297,8 @@ function inOtherTab(message: string) {
 }
 
 restoreAddress();
-reset.onclick = startAgain;
+// Offered only when the demo does not work, and a file can be the reason. From the note, the files stay.
+reset.onclick = () => { void deleteFiles().then(startAgain); };
 element("demo-again", HTMLButtonElement).onclick = () => { dialog.showModal(); };
 dialog.onclose = () => {
   if (dialog.returnValue === "yes") {
@@ -254,8 +308,10 @@ dialog.onclose = () => {
 if (isSupported()) {
   const steal = typeof storageOf("sessionStorage")?.getItem("plotgres.demo.take") === "string";
   storageOf("sessionStorage")?.removeItem("plotgres.demo.take");
-  // A tab that was just closed or reloaded needs a moment to end.
-  takeLock(steal ? { steal } : { signal: AbortSignal.timeout(2000) });
+  void askFirst().then(() => {
+    // A tab that was just closed or reloaded needs a moment to end.
+    takeLock(steal ? { steal } : { signal: AbortSignal.timeout(2000) });
+  });
 } else {
   giveUpWith("This browser cannot run the demo", "It needs a current Chrome, Firefox or Safari.", { label: "Try again", run: reload }, false);
 }

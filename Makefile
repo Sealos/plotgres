@@ -269,6 +269,7 @@ demo: $(WEB_DEPS) ## Build the demo that runs in a browser, which `make site` th
 	@mkdir -p bin
 	$(GO_SHELL) scripts/build-demo-server.sh
 	$(WEB) pnpm build:demo
+	node website/scripts/demo-pictures.ts
 
 .PHONY: demo-test
 demo-test: $(E2E_DEPS) ## Test the demo in the website that was built last

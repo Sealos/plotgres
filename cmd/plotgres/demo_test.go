@@ -9,7 +9,8 @@ import (
 )
 
 // The demo on the website is this program, compiled for a browser. What only the demo
-// needs must not be in any other build.
+// needs must not be in any other build. Every other build has what is too large for the
+// demo, see heavy.go.
 func TestOnlyTheBrowserBuildHasTheDemo(t *testing.T) {
 	t.Parallel()
 	for _, platform := range []struct {
@@ -24,8 +25,11 @@ func TestOnlyTheBrowserBuildHasTheDemo(t *testing.T) {
 		if err != nil {
 			t.Fatalf("list the packages for %s: %v", platform.os, err)
 		}
-		if got := slices.Contains(strings.Fields(string(packages)), "github.com/Sealos/plotgres/internal/demo"); got != platform.demo {
-			t.Errorf("%s/%s has the demo: %t, want %t", platform.os, platform.architecture, got, platform.demo)
+		for name, onlyDemo := range map[string]bool{"demo": true, "saml": false, "importing": false} {
+			want := platform.demo == onlyDemo
+			if got := slices.Contains(strings.Fields(string(packages)), "github.com/Sealos/plotgres/internal/"+name); got != want {
+				t.Errorf("%s/%s has the package %s: %t, want %t", platform.os, platform.architecture, name, got, want)
+			}
 		}
 	}
 }
