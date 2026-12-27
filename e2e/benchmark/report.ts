@@ -36,7 +36,7 @@ export const versionOf = ({ ref, commit }: Results) => (/^v\d/.test(ref) ? ref :
 const tagOf = (image: string) => image.split("@")[0]?.split(":").at(-1) ?? "";
 
 /** An error can have a page of HTML in it, and this text gets onto the website. */
-const plain = (text: string) => {
+export const plain = (text: string) => {
   const line = text.replaceAll(/[^\w.,:;()/%-]+/g, " ").trim();
   return line.length > 200 ? `${line.slice(0, 200)} ...` : line;
 };

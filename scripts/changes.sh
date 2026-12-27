@@ -20,7 +20,7 @@ if [[ ${GITHUB_EVENT_NAME:-} == pull_request ]]; then
 	# GitHub checks out the pull request merged into its base, the first parent. A
 	# file that moves out of the code counts in both places.
 	changed=$(git diff --name-only --no-renames HEAD^1 HEAD)
-	if [[ -n $changed ]] && ! grep --quiet --invert-match --extended-regexp '^(docs/|website/|[^/]+\.md$)' <<<"$changed"; then
+	if [[ -n $changed ]] && ! grep --quiet --invert-match --extended-regexp '^(docs/|website/|benchmark/|[^/]+\.md$)' <<<"$changed"; then
 		code=false
 	fi
 	if [[ -n $changed ]] && ! grep --quiet --extended-regexp \

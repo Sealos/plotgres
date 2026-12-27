@@ -5,12 +5,12 @@ Plotgres is made to run on a small server, and [issue 1](https://github.com/Seal
 ## Results
 
 <!-- results -->
-The workflow adds each complete run to a branch of its own, `benchmark-results`. Its first run on `master` creates it. From then on, the newest tables are in this place on the website, and those of all runs are in the `README.md` of the branch.
+On the website, the newest tables are in this place. Here on GitHub, they are in [the folder with the results](../benchmark/README.md), with a table of all runs.
 <!-- end of results -->
 
 ### The targets
 
-The numbers are those of 0.6.1, from [the run of 26 December 2026](https://github.com/Sealos/plotgres/tree/benchmark-results/runs/2026-12-26T0040-50c48ea). They are medians of seven rounds. MB are 1,000,000 bytes.
+The numbers are those of 0.6.1, from [the run of 26 December 2026](../benchmark/runs/2026-12-26T0040-50c48ea). They are medians of seven rounds. MB are 1,000,000 bytes.
 
 | Target of issue 1 | For a team | Small | |
 |---|---:|---:|---|
@@ -46,13 +46,13 @@ On the small server, Plotgres completed all rounds. Metabase ran out of memory w
 
 Each version can do more, and needs more. This is the server for a team, with medians of seven rounds:
 
-| | [0.2.0](https://github.com/Sealos/plotgres/actions/runs/51556892456) | [0.3.0](https://github.com/Sealos/plotgres/actions/runs/51556892456) | [0.6.1](https://github.com/Sealos/plotgres/tree/benchmark-results/runs/2026-12-26T0040-50c48ea) |
+| | [0.2.0](https://github.com/Sealos/plotgres/actions/runs/51556892456) | [0.3.0](https://github.com/Sealos/plotgres/actions/runs/51556892456) | [0.6.1](../benchmark/runs/2026-12-26T0040-50c48ea) |
 |---|---:|---:|---:|
 | Image, on the disk | 21.7 MB | 26.4 MB | 34.8 MB |
 | Idle: memory of the application | 24.6 MB | 29.4 MB | 39.3 MB |
 | Team: highest memory of the application | 29.7 MB | 35.5 MB | 52.3 MB |
 
-The runs had different machines, so their times cannot be compared. Sizes and memory can. [All runs](https://github.com/Sealos/plotgres/tree/benchmark-results#all-runs) are in the branch with the results, and [the first one](https://github.com/Sealos/plotgres/actions/runs/51462656490), of 23 December 2026, is older than the branch.
+The runs had different machines, so their times cannot be compared. Sizes and memory can. [All runs](../benchmark/README.md#all-runs) are in the folder with the results, and [the first one](https://github.com/Sealos/plotgres/actions/runs/51462656490), of 23 December 2026, is older than that.
 
 ## What is measured
 
@@ -122,7 +122,7 @@ The requests are those of the web app of each product, with as many cards at a t
 | After each release | The new release and the one before it, and also Metabase and Redash |
 | By hand: `gh workflow run benchmark.yml` | The same as after a release, for `master` |
 
-The summary of a run has a table for each server, and its archives have the values of each round as JSON. If the run is complete and nothing failed, the workflow adds them to the branch `benchmark-results`, and the website shows them on this page. Everything on this page but the tables is written by hand. No pull request and no release waits for a run. It fails if a target is missed, if a request or a download fails, if a container stops or runs out of memory, if a product has no complete round, or if the size of the image or the idle memory is much worse than in the last release. Problems of Metabase and Redash on the small server are a result, and only named. Everything else that is worse by more than the noise is only named. [ADR 42](adr/0042-benchmarks.md) has the limits and the reasons.
+The summary of a run has a table for each server, and its archives have the values of each round as JSON. If the run is complete and nothing failed, the workflow adds them to [benchmark](../benchmark/README.md), and the website shows them on this page. Everything on this page but the tables is written by hand. No pull request and no release waits for a run. It fails if a target is missed, if a request or a download fails, if a container stops or runs out of memory, if a product has no complete round, or if the size of the image or the idle memory is much worse than in the last release. Problems of Metabase and Redash on the small server are a result, and only named. Everything else that is worse by more than the noise is only named. [ADR 42](adr/0042-benchmarks.md) has the limits and the reasons.
 
 ## Run it yourself
 

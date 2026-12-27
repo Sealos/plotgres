@@ -12,8 +12,8 @@ import { base, repository, sourceUrl, tagline } from "../site.ts";
 
 const page = (path: string) => `${base}${path}/`;
 
-/** From the newest run of the benchmarks on the branch benchmark-results, for version 0.6.1. Change them together. */
-const measured = { run: `${repository}/tree/benchmark-results/runs/2026-12-26T0040-50c48ea`, version: "0.6.1", download: "14 MB", idle: "39 MB", metabase: "1.6 GB" };
+/** From the newest run of the benchmarks in the folder benchmark, for version 0.6.1. Change them together. */
+const measured = { run: `${repository}/tree/master/benchmark/runs/2026-12-26T0040-50c48ea`, version: "0.6.1", download: "14 MB", idle: "39 MB", metabase: "1.6 GB" };
 
 const uses = [
   ["Visual query builder", "Build questions without SQL: choose a table, then filter and summarize it, also with formulas such as price × quantity. A question can start from the answer to another one."],
