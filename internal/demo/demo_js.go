@@ -9,8 +9,9 @@
 package demo
 
 import (
-	"errors"
 	"syscall/js"
+
+	"github.com/Sealos/plotgres/internal/jshost"
 )
 
 // Connect must be called before the server starts. It expects this in the global
@@ -37,34 +38,5 @@ func Connect() {
 			login:     settings.Get("login").String(),
 		}, settings.Get("address").String())
 	}
-	host.Set("request", js.FuncOf(request))
-}
-
-// await waits for a promise.
-func await(promise js.Value) error {
-	done := make(chan error, 1)
-	resolved := js.FuncOf(func(js.Value, []js.Value) any {
-		done <- nil
-		return nil
-	})
-	defer resolved.Release()
-	rejected := js.FuncOf(func(_ js.Value, reasons []js.Value) any {
-		done <- errors.New(js.Global().Get("String").Invoke(reasons[0]).String())
-		return nil
-	})
-	defer rejected.Release()
-	promise.Call("then", resolved, rejected)
-	return <-done
-}
-
-func toBytes(array js.Value) []byte {
-	data := make([]byte, array.Get("length").Int())
-	js.CopyBytesToGo(data, array)
-	return data
-}
-
-func fromBytes(data []byte) js.Value {
-	array := js.Global().Get("Uint8Array").New(len(data))
-	js.CopyBytesToJS(array, data)
-	return array
+	host.Set("request", jshost.NewRequest(nil))
 }
