@@ -19,7 +19,7 @@ export const checks = {
   chart: ["chart"],
   terraform: ["terraform"],
   programs: ["programs", "try-programs"],
-  npm: ["npm", "try-npm", "try-npm-on-windows"],
+  npm: ["programs", "npm", "try-npm", "try-npm-systems", "try-npm-on-windows"], // The packages have the programs inside.
   website: ["website"],
   // Parts of the website that take long.
   demo: ["website"],

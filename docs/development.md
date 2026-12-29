@@ -830,7 +830,7 @@ The job `programs` builds the archives, and three more programs that are only in
 - `make test-packages` installs the packed files into an empty folder with npm, and runs small applications there, one for each framework, with the same check (`node/test/check.ts`). `whole.test.ts` goes through everything that Plotgres connects to. `make test-packages TESTS=next.test.ts` and `nestjs.test.ts` are apart, because these two bring hundreds of packages. Add `TEST_PATH=` in front to test at the root of the host, and `TEST_RUN_AS=webassembly` to test the WebAssembly in place of the program. `program.test.ts` is about the start and the end of the program, and what others on the machine can see of it.
 - `make test-packages-systems` installs the core in containers in the ways in which people do it, and in which it goes wrong: Alpine, pnpm, Yarn with Plug'n'Play, without optional dependencies, with `node_modules` of a Mac, and as another user. `PLATFORM=linux/amd64` in front chooses the processor.
 - `KEEP=1` leaves the folder with the installed packages, to look at something.
-- CI also starts the packages on Windows, with the PostgreSQL that the machine has. Nobody has tried them on a Windows desktop. `try-mac` does so on a Mac with Intel, but not for pull requests, because it can take hours until GitHub has such a machine. Start CI by hand to try a branch there.
+- CI also starts the packages on Windows, with the PostgreSQL that the machine has. Nobody has tried them on a Windows desktop. The workflow `npm-on-mac.yml` does so on a Mac with Intel, once a week and when you start it by hand, for example for a branch.
 - `node node/test/measure.ts` compares them with the program.
 
 ## Releases
