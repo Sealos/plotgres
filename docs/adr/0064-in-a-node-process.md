@@ -89,7 +89,7 @@ Medians of 7 runs in turns, on 30 December 2026, in containers with Linux and No
 
 - The number of queries depends most on what else runs: it was between 840 and 1,270 for the program in Node, and between 980 and 1,460 for the program alone. On 29 December, with less work beside it, the program alone had 2,230.
 - **The way through Node costs a third of the queries**, and nearly nothing for one at a time. The large result is faster than alone, perhaps because the program passes it on in larger parts. We did not look into it.
-- The memory of Node grows under load, because all answers pass through it. That is garbage which it has not collected yet.
+- The memory of Node grows under load, because all answers pass through it. Most of it is probably garbage that it has not collected yet: we did not check.
 
 ### The memory of the WebAssembly
 
