@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -420,10 +421,8 @@ func (p policy) want(role server.Role, level access.Level) int {
 
 func TestEveryRouteForEveryone(t *testing.T) {
 	t.Parallel()
-	a := newAPI(t)
-	a.createItems()
 	routes := map[string]bool{}
-	for _, route := range a.modules.routes() {
+	for _, route := range newAPI(t).modules.routes() {
 		name := route.Method + " " + route.Path
 		if len(route.Scopes) > 0 {
 			continue // For tokens only: see TestEveryRouteForTokens.
@@ -455,7 +454,7 @@ func TestEveryRouteForEveryone(t *testing.T) {
 	type variant struct {
 		name  string
 		p     policy
-		scene func() scene
+		scene func(*api) scene
 	}
 	var variants []variant
 	for name, p := range policies {
@@ -463,17 +462,21 @@ func TestEveryRouteForEveryone(t *testing.T) {
 			t.Errorf("%s does not exist", name)
 			continue
 		}
-		variants = append(variants, variant{name, p, a.scene})
+		variants = append(variants, variant{name, p, (*api).scene})
 	}
 	for name, p := range builderPolicies {
-		variants = append(variants, variant{name + " of a built question", p, a.builderScene})
+		variants = append(variants, variant{name + " of a built question", p, (*api).builderScene})
 	}
-	for _, v := range variants {
+	slices.SortFunc(variants, func(a, b variant) int { return strings.Compare(a.name, b.name) }) // Each part always has the same ones.
+	// One after the other, they take longer than any other test, and each has to look at what those before it left. So there
+	// are several servers, each with a database of its own.
+	const parts = 4
+	check := func(t *testing.T, a *api, v variant) {
 		p := v.p
 		method, _, _ := strings.Cut(v.name, " ")
 		t.Run(v.name, func(t *testing.T) {
 			for _, person := range people {
-				s := v.scene()
+				s := v.scene(a)
 				who := a.nobody()
 				if person.role != "" {
 					who = a.person("Someone", person.role)
@@ -496,7 +499,7 @@ func TestEveryRouteForEveryone(t *testing.T) {
 				return // Nobody looks at who is signed in.
 			}
 			// A request that names its user is done for nobody else, also where nobody is identified.
-			s := v.scene()
+			s := v.scene(a)
 			who, request := a.person("Someone", server.RoleAdministrator), p.request(a, s)
 			who.meant = s.other.id
 			if refused := who.send(method, request.path, request.body); strings.HasSuffix(request.path, "/saml/acs") {
@@ -512,6 +515,16 @@ func TestEveryRouteForEveryone(t *testing.T) {
 			who.meant = s.other.id
 			if got, want := who.send(method, request.path, request.body), p.want("", access.None); got.status != want {
 				t.Errorf("without a session the named user gets %d, want %d: %s", got.status, want, got.body)
+			}
+		})
+	}
+	for part := range parts {
+		t.Run(fmt.Sprintf("part %d", part+1), func(t *testing.T) {
+			t.Parallel()
+			a := newAPI(t)
+			a.createItems()
+			for i := part; i < len(variants); i += parts {
+				check(t, a, variants[i])
 			}
 		})
 	}
