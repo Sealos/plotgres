@@ -322,6 +322,10 @@ test("there is one instance for each database and schema", async () => {
   first.worker.answer = hello(first.worker);
   assert.equal(await (await again.handler.fetch(new Request("http://localhost/"))).text(), "hello");
   assert.ok(again.log.length > 0, "the new function gets the log");
+  const settings = { PLOTGRES_HISTORY_DAYS: 5, PLOTGRES_AUDIT_DAYS: 6 };
+  const ordered = start("http://localhost", { databaseUrl: "postgres://db/ordered", settings });
+  const reordered = start("http://localhost", { databaseUrl: "postgres://db/ordered", settings: { PLOTGRES_AUDIT_DAYS: 6, PLOTGRES_HISTORY_DAYS: 5 } });
+  assert.ok(ordered.worker.data !== undefined && reordered.worker.data === undefined, "the order of the settings counts");
   // Other settings take its place.
   const changed = start("http://localhost", { databaseUrl, settings: { PLOTGRES_HISTORY_DAYS: 5 } });
   assert.ok(changed.worker.data);
@@ -350,6 +354,62 @@ test("a body that breaks off ends the request", async () => {
   assert.equal((await worker.next("cancel")).id, id);
 });
 
+test("the end of a body waits until the server asks for it", async () => {
+  const { worker, handler } = start();
+  const origin = await serve(handler);
+  const answer = fetch(origin, { method: "POST", body: "hello" });
+  const { id } = await worker.next("request");
+  await new Promise((resolve) => setTimeout(resolve, 50)); // All of it is here now, so Node tells the end right after the last part.
+  worker.say({ type: "more", id });
+  assert.equal(new TextDecoder().decode((await worker.next("body")).bytes ?? undefined), "hello");
+  // The server is busy with the first part. A worker drops what it did not ask for.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.ok(!worker.sent.some(({ type }) => type === "body"), "the end came before anyone asked for it");
+  worker.say({ type: "more", id });
+  assert.equal((await worker.next("body")).bytes, null);
+  worker.say({ type: "head", id, status: 204, headers: [] });
+  worker.say({ type: "end", id, error: null });
+  assert.equal((await answer).status, 204);
+});
+
+test("nobody holds a body that nobody reads any more", async () => {
+  for (const end of ["abort", "answer"] as const) {
+    const { worker, handler } = start();
+    const controller = new AbortController();
+    let isFreed = false;
+    const body = new ReadableStream<Uint8Array>({ cancel() { isFreed = true; } });
+    const answer = handler.fetch(new Request("http://localhost/", { method: "POST", body, duplex: "half", signal: controller.signal }));
+    const { id } = await worker.next("request");
+    worker.say({ type: "more", id });
+    if (end === "abort") {
+      controller.abort();
+      await assert.rejects(answer);
+    } else {
+      worker.say({ type: "head", id, status: 413, headers: [] });
+      worker.say({ type: "end", id, error: null });
+      assert.equal((await answer).status, 413);
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(isFreed, `after the ${end}`);
+  }
+});
+
+test("keeps the cookies that the application set before", async () => {
+  const { worker, handler } = start();
+  worker.answer = ({ id }) => {
+    worker.say({ type: "head", id, status: 200, headers: [["Set-Cookie", "a=1"], ["Set-Cookie", "b=2"], ["X-Of", "Plotgres"]] });
+    worker.say({ type: "end", id, error: null });
+  };
+  const origin = await serve((request, response) => {
+    response.setHeader("Set-Cookie", "own=0");
+    response.setHeader("X-Of", "the application");
+    handler(request, response);
+  });
+  const { headers } = await fetch(origin);
+  assert.deepEqual(headers.getSetCookie(), ["own=0", "a=1", "b=2"]);
+  assert.equal(headers.get("X-Of"), "Plotgres");
+});
+
 test("a client that left before its request arrives here costs nothing", async () => {
   const { worker, handler } = start();
   const handled = new Promise<void>((resolve) => {
@@ -372,6 +432,16 @@ test("a mistake in a function of the application stays there", async (context) =
   worker.say({ type: "log", line: '{"msg":"x"}' });
   worker.say({ type: "stopped", code: 1 });
   await assert.rejects(handler.ready());
+  assert.ok(failed.mock.callCount() >= 3);
+});
+
+test("so does one in an asynchronous function", async (context) => {
+  const failed = context.mock.method(console, "error", () => undefined);
+  const { worker, handler } = start("http://localhost", { log: () => Promise.reject(new Error("log")), onError: () => Promise.reject(new Error("onError")) });
+  worker.say({ type: "log", line: '{"msg":"x"}' });
+  worker.say({ type: "stopped", code: 1 });
+  await assert.rejects(handler.ready());
+  await new Promise((resolve) => setImmediate(resolve)); // A rejection that nobody handles would end this process.
   assert.ok(failed.mock.callCount() >= 3);
 });
 

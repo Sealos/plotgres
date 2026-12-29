@@ -14,8 +14,8 @@ export type AboutRequest = Extract<FromWorker, { id: number }>;
 
 /** Who learns what happens. A module that is loaded again brings new ones. */
 export interface Listeners {
-  log: (entry: LogEntry) => void;
-  onError?: ((error: Error) => void) | undefined;
+  log: (entry: LogEntry) => unknown;
+  onError?: ((error: Error) => unknown) | undefined;
 }
 
 /** The server takes 8 seconds for its requests, as when it gets SIGTERM, and then ends its work in the background. */
@@ -67,7 +67,7 @@ export class Server {
   }
 
   write(level: LogEntry["level"], msg: string, more?: object) {
-    this.#tell(() => { this.listeners.log({ time: new Date().toISOString(), level, msg, ...more }); });
+    this.#tell(() => this.listeners.log({ time: new Date().toISOString(), level, msg, ...more }));
   }
 
   close(): Promise<void> {
@@ -113,18 +113,19 @@ export class Server {
   }
 
   /** A mistake in a function of the application must not end it from here, where it cannot catch anything. */
-  #tell(listener: () => void) {
+  #tell(listener: () => unknown) {
+    const report = (error: unknown) => { console.error("A function that the application gave to Plotgres failed:", error); };
     try {
-      listener();
+      Promise.resolve(listener()).catch(report); // The function can be asynchronous too.
     } catch (error) {
-      console.error("A function that the application gave to Plotgres failed:", error);
+      report(error);
     }
   }
 
   #pass(line: string) {
     const entry = entryOf(line);
     if (entry !== undefined) {
-      this.#tell(() => { this.listeners.log(entry); });
+      this.#tell(() => this.listeners.log(entry));
     } else if (this.#words.length < 40) { // Of a crash, the rest is only where each part of the program was.
       this.#words.push(line);
     }

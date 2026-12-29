@@ -34,7 +34,7 @@ export function create(options: PlotgresOptions | undefined, start: (data: Worke
   const { path, publicUrl, data, installation, place } = read(options);
   const listeners: Listeners = { log: options?.log ?? logTo(publicUrl), onError: options?.onError };
   const known: Instances = (everywhere[instances] ??= new Map<string, never>());
-  const settings = createHash("sha256").update(JSON.stringify([data.settings, data.runtime])).digest("base64");
+  const settings = createHash("sha256").update(JSON.stringify([[...data.settings].sort(([a], [b]) => (a < b ? -1 : 1)), data.runtime])).digest("base64");
   const before = known.get(installation);
   let server: Server;
   if (before !== undefined && before.server.stopped === undefined && before.settings === settings) {

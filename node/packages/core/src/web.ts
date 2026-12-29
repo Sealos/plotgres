@@ -67,7 +67,10 @@ export function answerWeb(server: Server, base: string, request: Request, contex
     stream?.error(reason);
   };
   const abort = () => { giveUp(request.signal.reason as Error); };
-  const done = () => { request.signal.removeEventListener("abort", abort); };
+  const done = () => {
+    request.signal.removeEventListener("abort", abort);
+    reader?.cancel().catch(() => undefined); // Nobody reads the rest of the body. Without effect at its end.
+  };
   const one = exchange(server, { method: request.method, url: address.pathname + address.search, headers, body }, {
     head(status, answered) {
       const received = new Headers();

@@ -94,6 +94,9 @@ export function answerNode(server: Server, base: string, request: NodeRequest, t
   }
 
   let body: Body;
+  /** Whether the server waits for the next part, and whether there is none any more. The end can come before it is asked for. */
+  let isAsked = false;
+  let isRead = false;
   if (hasBody(request)) {
     if (request.readableDidRead || request.readableEnded) {
       body = alreadyRead(request, context.body);
@@ -102,7 +105,14 @@ export function answerNode(server: Server, base: string, request: NodeRequest, t
         return;
       }
     } else {
-      body = () => { request.resume(); };
+      body = () => {
+        if (isRead) {
+          one.give(null);
+        } else {
+          isAsked = true;
+          request.resume();
+        }
+      };
     }
   }
 
@@ -119,12 +129,15 @@ export function answerNode(server: Server, base: string, request: NodeRequest, t
         return;
       }
       const values = new Map<string, string[]>();
+      // Cookies that other middleware has set before stay. Of any other header there is only one, which is that of Plotgres.
+      const cookies = [response.getHeader("Set-Cookie") ?? []].flat().map(String);
       for (const [name, value] of answered) {
         if (request.httpVersionMajor < 2 || !notInHTTP2.has(name.toLowerCase())) {
           values.set(name, [...(values.get(name) ?? []), value]);
         }
       }
-      for (const [name, all] of values) {
+      for (const [name, own] of values) {
+        const all = name.toLowerCase() === "set-cookie" ? [...cookies, ...own] : own;
         response.setHeader(name, all.length === 1 ? all[0] ?? "" : all);
       }
       response.writeHead(status);
@@ -147,9 +160,15 @@ export function answerNode(server: Server, base: string, request: NodeRequest, t
     request.pause();
     request.on("data", (chunk: Uint8Array) => {
       request.pause();
+      isAsked = false;
       one.give(new Uint8Array(chunk)); // What Node reads can be a view of memory that it shares.
     });
-    request.on("end", () => { one.give(null); });
+    request.on("end", () => {
+      isRead = true;
+      if (isAsked) {
+        one.give(null);
+      }
+    });
     request.on("error", () => undefined); // As above.
   }
 }
