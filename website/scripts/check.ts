@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { ELEMENT_NODE, parse, walkSync } from "ultrahtml";
 import { parseAllDocuments } from "yaml";
 
-import { pages as documents } from "../sidebar.ts";
+import { howTo, pages as documents } from "../sidebar.ts";
 import { base, docsRoot, name as product, origin, repository, repositoryRoot } from "../src/site.ts";
 
 const problems: string[] = [];
@@ -228,9 +228,19 @@ const known = new Map<string, string>();
 for (const [file, elements] of pages) {
   const report = (problem: string) => problems.push(`${file}: ${problem}`);
   const meta = (key: string) => elements.find(({ name, attributes }) => name === "meta" && [attributes.name, attributes.property].includes(key))?.attributes.content;
-  // Neither is for search engines to list: the page for a wrong address, and the app itself.
-  if (file === demoPage || meta("robots") === "noindex") {
+  // Neither is for search engines to list: the app itself, and the page for a wrong address.
+  if (file === demoPage) {
     continue;
+  }
+  const robots = elements.filter(({ name, attributes }) => name === "meta" && /^(robots|.*bot)$/i.test(attributes.name ?? ""));
+  if (file === "404.html") {
+    if (robots.length !== 1 || robots[0]!.attributes.content !== "noindex") {
+      report("search engines may list the page for a wrong address");
+    }
+    continue;
+  }
+  if (robots.length > 0) {
+    report(`tells search engines "${robots[0]!.attributes.content}"`);
   }
   const address = `${origin}${base}${file.replace(/index\.html$/, "")}`;
   const canonical = elements.filter(({ name, attributes }) => name === "link" && attributes.rel === "canonical");
@@ -238,6 +248,11 @@ for (const [file, elements] of pages) {
     report(`the canonical address is not ${address}`);
   }
 
+  // Pictures inside the page can have titles too.
+  const titles = elements.slice(0, elements.findIndex(({ name }) => name === "body")).filter(({ name }) => name === "title");
+  if (titles.length !== 1) {
+    report(`has ${titles.length} × <title> instead of one`);
+  }
   const title = decode(/<title>([^<]*)<\/title>/.exec(text(file))?.[1] ?? "");
   const description = decode(meta("description") ?? "");
   for (const [what, value, least, most] of [["title", title, 25, 65], ["description", description, 100, 160]] as const) {
@@ -287,9 +302,10 @@ for (const [file, elements] of pages) {
         return String(error);
       }
     });
-  const expected = file === "index.html" ? "SoftwareApplication" : "BreadcrumbList";
-  if (!kinds.includes(expected) || kinds.some((kind) => !["SoftwareApplication", "BreadcrumbList", "TechArticle"].includes(kind))) {
-    report(`the structured data is not as expected: ${kinds.join(", ") || "none"}`);
+  const slug = file.replace(/\/?index\.html$/, "");
+  const expected = slug === "" ? ["SoftwareApplication"] : ["BreadcrumbList", ...(howTo.includes(slug) ? ["TechArticle"] : [])];
+  if (kinds.toSorted().join() !== expected.join()) {
+    report(`the structured data is ${kinds.join(", ") || "missing"} instead of ${expected.join(", ")}`);
   }
 }
 
@@ -302,6 +318,9 @@ for (const url of wanted.symmetricDifference(inSitemap)) {
 }
 if (!text("robots.txt").includes(`Sitemap: ${origin}${base}sitemap-index.xml`)) {
   problems.push("robots.txt does not name the sitemap");
+}
+if (/^Disallow:\s*\S/m.test(text("robots.txt"))) {
+  problems.push("robots.txt keeps search engines away");
 }
 
 // What programs read in place of the pages. Links in it have to work from anywhere.
@@ -320,9 +339,9 @@ for (const slug of documents.guides) {
     problems.push(`index.html: has no link to ${slug}`);
   }
 }
-for (const file of ["llms.txt", ...slugs.map((slug) => `${slug}/index.md`)]) {
+for (const file of ["llms.txt", "llms-full.txt", ...slugs.map((slug) => `${slug}/index.md`)]) {
   for (const [, target] of text(file).replace(/^( *)```[\s\S]*?^\1```$|`[^`\n]+`/gm, "").matchAll(/\]\(([^)\s]+)\)/g)) {
-    if (!/^(https?:|#)/.test(target!)) {
+    if (!/^https?:/.test(target!) && (file === "llms-full.txt" || !target!.startsWith("#"))) {
       problems.push(`${file}: the link to ${target} works only from there`);
     } else if (target!.startsWith(origin)) {
       const url = new URL(target!);
