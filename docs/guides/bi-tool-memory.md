@@ -26,11 +26,11 @@ On 26 December 2026, with Plotgres 0.6.1, Metabase 0.66.3 and Redash 26.9.0. The
 | | Plotgres | Metabase | Redash |
 |---|---:|---:|---:|
 | Containers of the application | 1 | 1 | 5, beside its queue |
-| Download, compressed | 14.3 MB | 859 MB | 537 MB |
+| Image, compressed | 14.3 MB | 859 MB | 537 MB |
 | Memory when nobody works | 39 MB | 1,627 MB | 3,169 MB |
 | Highest memory with ten people | 50 MB | 1,707 MB | 3,256 MB |
 
-The memory is that of the application. Each also needs a PostgreSQL for its own data, which had between 80 and 142 MB at most, together with the queue of Redash.
+The memory is that of the application. Each also needs a PostgreSQL for its own data. With ten people, that of Plotgres had the most, 142 MB. That of Metabase had 121 MB, and that of Redash 80 MB with its queue.
 
 **Read these numbers with care:**
 
@@ -47,7 +47,7 @@ We tried this too, with 1 processor and 1 GB for all containers together, and no
 - **Metabase** ran out of memory while it was set up, with a heap of 400 MB. With 300 and 512 MB it came less far.
 - **Redash** completed the work with failures, although it had only three containers. Processes were ended for lack of memory.
 
-Both ask for more than that, so this is no surprise. A real server with 1 GB also has an operating system, so plan 2 GB even for a small tool, if your own database is on it too.
+Both ask for more than that, so this is no surprise. A real server also has an operating system, and often your own database, so plan for these too.
 
 ## Measure it yourself
 

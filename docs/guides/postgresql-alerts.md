@@ -69,6 +69,8 @@ curl --fail --silent --show-error --header "Content-Type: application/json" --da
 
 ## Queries worth an alert
 
+These return a number, and say from where on it is an alert. The script above alerts when the number is above 0, so do the comparison inside the query there: `SELECT (count(*) < 1)::int FROM orders WHERE …` gives 1 when nothing arrived.
+
 **Nothing new arrives.** The import or the shop may be broken. It alerts when the number is below 1:
 
 ```sql
@@ -87,17 +89,17 @@ WHERE ordered_at >= date_trunc('day', now())
   OR (ordered_at >= date_trunc('day', now()) - interval '7 days' AND ordered_at < now() - interval '7 days');
 ```
 
-It gives null if there was nothing a week ago. Decide what that means to you, because null is neither above nor below a limit.
+It gives null if there was nothing a week ago, which is neither above nor below a limit. `coalesce(…, 100)` around it counts that as normal.
 
-**A job did not finish.** For jobs that write a row when they end:
+**A job did not finish.** For jobs that write a row when they end, the hours since the last one. It alerts above 26:
 
 ```sql
-SELECT now() - max(finished_at) > interval '26 hours' AS is_late
+SELECT round(extract(epoch FROM now() - max(finished_at)) / 3600, 1) AS hours
 FROM job_runs
 WHERE job = 'nightly-import';
 ```
 
-26 hours and not 24, so that a run that takes a little longer is no alert.
+26 and not 24, so that a run that takes a little longer is no alert.
 
 **Before you add one**, ask what someone will do when it arrives. If the answer is "nothing", it belongs on a dashboard.
 

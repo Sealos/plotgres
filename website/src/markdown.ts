@@ -72,7 +72,7 @@ export function portable(slug: string): string {
     .replace(searchComment, `Web page: <${origin}${base}${slug}/>\n\n`)
     .replace(/^<a id="[^"]*"><\/a>\n+/gm, "")
     // Code stays as it is.
-    .replace(/^( *)```[\s\S]*?^\1```$|`[^`\n]+`(?!\])|\]\(([^)\s]+)\)/gm, (all, _indent, target?: string) =>
+    .replace(/^( *)```[\s\S]*?^\1```$|`[^`\n]+`|\]\(([^)\s]+)\)/gm, (all, _indent, target?: string) =>
       target === undefined ? all : `](${absolute(target)})`,
     );
 }

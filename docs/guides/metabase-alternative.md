@@ -5,7 +5,7 @@ title: A Metabase alternative for PostgreSQL: when it fits
 description: When to stay with Metabase and when Plotgres fits better: features, prices, memory and licences with sources, how to move, and what you would lose.
 -->
 
-Plotgres is a small analytics tool for people whose data is only in PostgreSQL. It has a visual query builder, SQL, dashboards, alerts and reports, as Metabase does, and it can import from there. It is also new, reads no other database and can do less in several places. This page says where the differences are, so that you can decide in a few minutes.
+Plotgres is a small analytics tool for people whose data is only in PostgreSQL. It has a visual query builder, SQL, dashboards, alerts and reports, as Metabase does, and it can import from there. It is also new, reads no other database and can do less in several places. This page says where the differences are.
 
 We make Plotgres and have nothing to do with Metabase. The facts about it are from its own documentation, prices and code, for version 0.66, read on 29 December 2026.
 
@@ -34,7 +34,7 @@ We make Plotgres and have nothing to do with Metabase. The facts about it are fr
 | Price | Free, everything included | Free, or [Pro](https://www.metabase.com/pricing/) for 575 dollars a month with 10 people, and 12 dollars for each other one |
 | Sign-in with OpenID Connect or SAML | Included | [Pro](https://www.metabase.com/pricing/). Sign-in with Google and LDAP is free |
 | Two-factor authentication | Included | [Pro](https://github.com/metabase/metabase/blob/v0.66.3/docs/people-and-groups/two-factor-authentication.md) |
-| Each person sees only their own rows | Included, with [policies in your PostgreSQL](row-level-security.md) | [Pro](https://github.com/metabase/metabase/blob/v0.66.3/docs/permissions/row-and-column-security.md), with rules in Metabase |
+| Each person sees only their own rows | Included, with [policies in your PostgreSQL](row-level-security.md). Such a connection [has no alerts, reports or embedding](row-level-security.md#with-plotgres) | [Pro](https://github.com/metabase/metabase/blob/v0.66.3/docs/permissions/row-and-column-security.md), with rules in Metabase |
 | Dashboards for your customers, signed | [Included, without our name](embed-customer-dashboards.md) | [Free with a banner of Metabase](https://github.com/metabase/metabase/blob/v0.66.3/docs/embedding/guest-embedding.md), Pro without |
 | Dashboards by email | Each report with its own filters | [Free. Own filters for each are Pro](https://github.com/metabase/metabase/blob/v0.66.3/docs/dashboards/subscriptions.md) |
 | Alerts | Email, Slack, Microsoft Teams, webhooks | [Email, Slack, webhooks](https://github.com/metabase/metabase/blob/v0.66.3/docs/questions/alerts.md) |
@@ -46,14 +46,14 @@ We make Plotgres and have nothing to do with Metabase. The facts about it are fr
 
 ![A dashboard in Plotgres with four cards: orders per month as a line, revenue by category as stacked bars, revenue by country on a map, and the latest orders as a table.](../images/dashboard-light.webp)
 
-## Move without risk
+## Move step by step
 
 You do not have to decide first. Both can run side by side on the same database, and the import only reads Metabase.
 
 1. [Install Plotgres](../installation.md) beside it, and give it [a database user that can only read](../security.md#a-read-only-role-for-your-data).
 2. In Metabase, make an API key for the group of administrators.
 3. In Plotgres, open **Library**, its menu, and **Import from Metabase or Redash**. Nothing is imported yet. A report says for each question and dashboard whether it stays the same, changes or is skipped.
-4. Read the report. If much of what you need is skipped, you know it now, and have lost half an hour.
+4. Read the report. If much of what you need is skipped, you know it before you have changed anything.
 5. Import, and compare the numbers that matter.
 
 **What does not come along:** passwords, people and their access, alerts, subscriptions, public links and embedded dashboards. You set these up again. Questions that were built without SQL become questions in SQL, so only people who write SQL can change them. [What the import keeps, in detail](../import.md).

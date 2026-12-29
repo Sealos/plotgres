@@ -41,7 +41,7 @@ CREATE INDEX ON invoices (customer_id, issued_on);
 
 ## The dashboard
 
-Write two questions. Each has a parameter `customer`, of the type **Integer**, that is required:
+Write two questions. Each has a parameter `customer`, of the type **Whole number**, that is required:
 
 ```sql
 SELECT date_trunc('month', issued_on)::date AS month, sum(total) AS total
@@ -128,7 +128,7 @@ Do this before the first customer sees it, and again when someone changes the da
 
 - **Sign in as two customers** and compare every card with the numbers in the database. A query that forgets its `WHERE` looks right as long as you look at one customer.
 - **Look for totals.** An average "of all customers" on a card tells each of them something about the others.
-- **Change the token** in the address by one letter. The dashboard must refuse it.
+- **Change the token** in the address of the frame, by a letter in its middle. The dashboard must refuse it.
 - **Search your pages and your repository for the secret.** It belongs only on the server.
 - **Sign a customer without data.** They should see an empty dashboard, and not an error.
 

@@ -71,4 +71,4 @@ Scripts become hard to follow when there are ten, each with its own recipients. 
 2. Press the envelope on its page. Choose the filters, such as the country of a team, and when it is sent, with a time zone.
 3. Choose up to 10 recipients. They need no account. **Preview** shows the email, and **Send a test to me** sends it only to you.
 
-The email has the key figures, pictures of the charts and the first rows of each table, and can have CSV files. The pictures are inside the message, so nothing is loaded when someone opens it. A report can also go to Slack, Microsoft Teams or a [webhook](../webhooks.md). Plotgres needs [a mail server](../configuration.md#email) for this, as the script does. [Everything about reports](../daily-use.md#reports).
+The email has the key figures, pictures of the charts and up to 20 rows of each table, and can have CSV files. The pictures are inside the message, so nothing is loaded when someone opens it. A report can also go to Slack, Microsoft Teams or a [webhook](../webhooks.md). Plotgres needs [a mail server](../configuration.md#email) for this, as the script does. [Everything about reports](../daily-use.md#reports).

@@ -321,7 +321,7 @@ for (const slug of documents.guides) {
   }
 }
 for (const file of ["llms.txt", ...slugs.map((slug) => `${slug}/index.md`)]) {
-  for (const [, target] of text(file).replace(/^( *)```[\s\S]*?^\1```$|`[^`\n]+`(?!\])/gm, "").matchAll(/\]\(([^)\s]+)\)/g)) {
+  for (const [, target] of text(file).replace(/^( *)```[\s\S]*?^\1```$|`[^`\n]+`/gm, "").matchAll(/\]\(([^)\s]+)\)/g)) {
     if (!/^(https?:|#)/.test(target!)) {
       problems.push(`${file}: the link to ${target} works only from there`);
     } else if (target!.startsWith(origin)) {

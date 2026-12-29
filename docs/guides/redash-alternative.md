@@ -11,7 +11,7 @@ We make Plotgres and have nothing to do with Redash. The facts about it are from
 
 ## Stay with Redash if
 
-- **your data is not only in PostgreSQL.** Redash reads [more than 35 kinds of sources](https://github.com/getredash/redash/blob/v26.9.0/README.md#supported-data-sources), and can also run [Python](https://github.com/getredash/redash/blob/v26.9.0/redash/query_runner/python.py) or query [the results of other queries](https://github.com/getredash/redash/blob/v26.9.0/redash/query_runner/query_results.py). In Plotgres, one question can use [several PostgreSQL databases](../combine-databases.md), and nothing else.
+- **your data is not only in PostgreSQL.** Redash reads [more than 35 kinds of sources](https://github.com/getredash/redash/blob/v26.9.0/README.md#supported-data-sources), and can also run [Python](https://github.com/getredash/redash/blob/v26.9.0/redash/query_runner/python.py) or query [the results of other queries](https://github.com/getredash/redash/blob/v26.9.0/redash/query_runner/query_results.py). Plotgres reads only PostgreSQL, although one question can use [several databases](../combine-databases.md).
 - **your alerts go to PagerDuty, Discord, Mattermost** or another of [its destinations](https://github.com/getredash/redash/tree/v26.9.0/redash/destinations). Plotgres has email, Slack, Microsoft Teams and webhooks.
 - **you use its Sankey or sunburst charts, or word clouds.** Plotgres has none of them.
 - **you want an open-source licence.** Redash has the [BSD licence](https://github.com/getredash/redash/blob/v26.9.0/LICENSE). Plotgres is source-available: free to use, and not to be sold.
@@ -36,7 +36,7 @@ We make Plotgres and have nothing to do with Redash. The facts about it are from
 | Sign-in with SAML | Yes | [Yes](https://redash.io/help/user-guide/users/authentication-options) |
 | Sign-in with OpenID Connect | Yes | Google. [Others are merged](https://github.com/getredash/redash/pull/6783), but not in a release yet |
 | Who may do what | Results only, also the query builder, or also SQL, for each connection | [Results only or also queries](https://redash.io/help/user-guide/users/permissions-groups), for each source and group |
-| Each person sees only their own rows | Yes, with [policies in PostgreSQL](row-level-security.md) | Not found |
+| Each person sees only their own rows | Yes, with [policies in PostgreSQL](row-level-security.md) and [their limits](row-level-security.md#with-plotgres) | Not found |
 | Share a dashboard without an account | [Public link](../sharing.md), or [signed for each customer](embed-customer-dashboards.md) | [Secret link](https://redash.io/help/user-guide/dashboards/sharing-dashboards) |
 | Dashboards by email | [Yes](sql-reports-by-email.md) | [Not yet](https://github.com/getredash/redash/issues/14) |
 | Values in a query | Sent apart from the SQL, so nobody can put SQL into them | Checked by their type, and [written into the text of the query](https://github.com/getredash/redash/blob/v26.9.0/redash/models/parameterized_query.py). [Free text needs full access to the source](https://redash.io/help/user-guide/querying/query-parameters) |
@@ -47,7 +47,7 @@ We make Plotgres and have nothing to do with Redash. The facts about it are from
 
 ## How your queries change
 
-The import does this for you. It is also what you do if you move a few queries by hand:
+The import does this for you, and writes the end of a period in a slightly different way. By hand, it looks like this:
 
 | In Redash | In Plotgres |
 |---|---|
@@ -58,7 +58,7 @@ The import does this for you. It is also what you do if you move a few queries b
 
 A parameter cannot be the name of a table or a column in Plotgres. The import skips such queries, and names them.
 
-## Move without risk
+## Move step by step
 
 Both can run side by side on the same database, and the import only reads Redash.
 
