@@ -23,7 +23,7 @@ export function SignInSettings() {
             {providers.length === 0 && (
               <p>
                 People could also sign in with an account that they have elsewhere, such as at Google, Microsoft or your own provider. None is set up.{" "}
-                <a href="https://sealos.github.io/plotgres/sign-in/" target="_blank" rel="noreferrer">The guide</a> says what to register there, and which variables whoever runs Plotgres sets.
+                <a href="https://plotgres.com/sign-in/" target="_blank" rel="noreferrer">The guide</a> says what to register there, and which variables whoever runs Plotgres sets.
               </p>
             )}
           </PageSection>

@@ -89,7 +89,7 @@ type RefusedError struct {
 
 // roleGuide shows how to create a role that Plotgres accepts. On managed services this is
 // often the only way, because the role that they give to customers can do too much.
-const roleGuide = "https://sealos.github.io/plotgres/security/#a-read-only-role-for-your-data"
+const roleGuide = "https://plotgres.com/security/#a-read-only-role-for-your-data"
 
 func (e *RefusedError) Error() string {
 	const advice = "See " + roleGuide + " for how to create a role that can only read"
