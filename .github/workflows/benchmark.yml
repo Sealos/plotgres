@@ -77,7 +77,7 @@ jobs:
     if: github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')
     needs: measure
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 90
     permissions: # What scripts/change-master.sh needs.
       contents: write
       pull-requests: write

@@ -42,7 +42,7 @@ const rules = [
   [/^web\/.*\.(json|go)$/, ["go-lint", ...goTests]],
   [/^web\/tsconfig\.base\.json$/, ["browser-lint"]], // That of the browser tests extends it.
   [/^e2e\/[^/]+$|^e2e\/(tests|sample|model)\//, ["browser-lint", "browser", "website", "demo"]],
-  [/^e2e\/openid\//, ["browser", "packages", "npm"]],
+  [/^e2e\/openid\//, ["browser", "packages", "npm", "website"]],
   [/^e2e\/demo\//, ["browser-lint", "website", "demo"]],
   [/^e2e\/(benchmark|import|measure|quick-start)\//, ["browser-lint", "website"]],
   [/^node\//, ["npm", "website"]],

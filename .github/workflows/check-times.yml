@@ -17,7 +17,7 @@ jobs:
     name: Update the times
     if: github.repository == 'Sealos/plotgres' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 90
     permissions: # What scripts/change-master.sh needs.
       contents: write
       pull-requests: write

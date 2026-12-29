@@ -679,7 +679,7 @@ If a scan cannot run, a pull request only gets a warning, unless it changes the 
 
 A new commit in a pull request stops the runs for the commit before it. Every run begins with the check **Plan** and ends with **Required**:
 
-- **Plan** looks at the changed files and decides what runs. Its summary says what, and why. Documents need only the website. A file that no rule knows makes everything run, and so does every push to `master`.
+- **Plan** looks at the changed files and decides what runs. Its summary says what, and why. Documents need only the website. A file that no rule knows makes everything run. So does every push to `master`, except for the website: its own workflow checks and publishes it, if something changed that it shows.
 - **Required** passes if every check passed that the plan asked for. It is the only check that the rules of `master` need. [ADR 66](adr/0066-one-required-check.md) has the reasons.
 
 | Check | What it does |

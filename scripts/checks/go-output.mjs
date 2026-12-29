@@ -35,6 +35,7 @@ export class GoOutput {
       this.#output(event);
       return;
     }
+    if (name === undefined) return; // Such as build-fail, which names only what could not be compiled.
     if (event.Time !== undefined) this.#count(Date.parse(event.Time));
     if (test === undefined ? this.byPackage : !this.byPackage && !test.includes("/")) {
       const unit = test ?? `./${name.replace(module, "")}`;

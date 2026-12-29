@@ -48,7 +48,8 @@ fi
 # GitHub starts no checks for what the token of a workflow pushes, except if the workflow starts them itself. They then count for
 # the commit, and so for the pull request.
 gh workflow run ci.yml --ref "$branch"
-for _ in $(seq 80); do
+# Many runs can wait for the same machines, so this has more patience than a run needs.
+for _ in $(seq 160); do
 	sleep 30
 	result=$(gh api "repos/$repository/commits/$commit/check-runs?check_name=Required&filter=latest" \
 		--jq '[.check_runs[] | select(.status == "completed")][0].conclusion // empty')

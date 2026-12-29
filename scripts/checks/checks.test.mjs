@@ -167,6 +167,16 @@ test("the job Required waits for every check, and publishing for every one that 
   }
 });
 
+test("an error of the compiler is printed, and what follows too", () => {
+  let printed = "";
+  const output = new GoOutput(true, (text) => (printed += text));
+  output.line('{"ImportPath":"x","Action":"build-output","Output":"x.go:1:1: undefined: y\\n"}');
+  output.line('{"ImportPath":"x","Action":"build-fail"}');
+  output.line('{"Action":"output","Package":"github.com/Sealos/plotgres/x","Output":"FAIL\\tx [build failed]\\n"}');
+  output.end();
+  assert.equal(printed, "x.go:1:1: undefined: y\nFAIL\tx [build failed]\n");
+});
+
 test("the output of go test is what people know, and times add up", () => {
   let printed = "";
   const output = new GoOutput(false, (text) => (printed += text));

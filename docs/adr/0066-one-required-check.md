@@ -14,7 +14,7 @@ The tests were shared out by their number. One of three parts took 381 seconds, 
 
 **The job `Plan` decides everything at the start.** `scripts/checks/plan.mjs` looks at the changed files and says which jobs run, and with how many parts. The others ask for its answer and are skipped as a whole. The plan is in the summary of the job.
 
-**What nobody wrote down makes everything run.** The rules say for a folder what a change in it can break. A file that fits no rule could break anything. So a mistake costs time and not safety, unless a rule is wrong. Two things catch that: a test compares the rules with the files that tests read, and every push to `master` runs everything.
+**What nobody wrote down makes everything run.** The rules say for a folder what a change in it can break. A file that fits no rule could break anything. So a mistake costs time and not safety, unless a rule is wrong. Two things catch that: a test compares the rules with the files that tests read, and every push to `master` runs everything except the website. That has a workflow of its own there, which runs only if something changed that it shows. So a link that breaks because a file elsewhere moved is found in the pull request or not before the next publication. For this reason nearly every rule includes the website.
 
 **The job `Required` is the only check that the rules of `master` need.** It always runs, needs all others and fails unless each succeeded. A skipped job is fine only if the plan left it out. A test fails if a job of `ci.yml` is missing in its list.
 
