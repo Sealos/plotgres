@@ -1,4 +1,4 @@
-import { development } from "../environment.ts";
+import { development, path } from "../environment.ts";
 import { expect, test } from "../fixtures.ts";
 
 test("pages have the security headers", async ({ request }) => {
@@ -23,7 +23,7 @@ test.describe("session cookie", () => {
   test("is hidden from scripts and other sites", async ({ page }) => {
     await page.goto("/status");
     expect(await page.context().cookies()).toMatchObject([
-      { name: "plotgres_session", path: "/", httpOnly: true, sameSite: "Lax" },
+      { name: "plotgres_session", path: path === "" ? "/" : path, httpOnly: true, sameSite: "Lax" },
     ]);
     expect(await page.evaluate(() => document.cookie)).toBe("");
   });

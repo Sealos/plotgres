@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/server"
 )
@@ -70,7 +71,7 @@ func (s *Service) compose(ctx context.Context, tx pgx.Tx, about delivery.Request
 	if !a.forbidden && !from.forbidden {
 		check.value, check.date = s.openValue(about.SubjectID, sealed), s.openDate(about.SubjectID, date)
 	}
-	return a.message(check, s.publicOrigin), nil
+	return a.message(check, s.public), nil
 }
 
 // lockForMessage makes whoever changes or pauses the alert of a check, or deactivates its
@@ -118,10 +119,10 @@ type told struct {
 
 // message has the name of the alert, what happened and a link. Everything else is there only
 // if the owner chose it, because the recipient may not be allowed to see it in Plotgres.
-func (a *alert) message(check told, origin string) delivery.Message {
+func (a *alert) message(check told, public address.Public) delivery.Message {
 	m := delivery.Message{
 		About: &delivery.About{Kind: delivery.Alert, ID: a.id, Name: a.name, State: string(check.state), Time: check.at},
-		Link:  &delivery.Link{Label: "Open the question", URL: origin + "/questions/" + a.questionID},
+		Link:  &delivery.Link{Label: "Open the question", URL: public.To("/questions/" + a.questionID)},
 		Note:  "This alert belongs to " + check.owner + ", who decides where it is sent. You need a Plotgres account to open the link.",
 	}
 	var what string

@@ -8,7 +8,8 @@ import (
 )
 
 const (
-	healthPattern = "GET /healthz"
+	healthPath    = "/healthz"
+	healthPattern = "GET " + healthPath
 	readyPath     = "/readyz"
 	readyPattern  = "GET " + readyPath
 

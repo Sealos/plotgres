@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { fromElsewhere } from "../address";
 import { Button, Checkbox, Form } from "../ui";
 import styles from "./secondFactor.module.css";
 
@@ -28,7 +29,7 @@ export function RecoveryCodes({ codes, onDone }: { codes: readonly string[]; onD
       </ul>
       <div className={styles.actions}>
         <Button icon="copy" onClick={() => { void copy(); }}>Copy the codes</Button>
-        <a href={`data:text/plain;charset=utf-8,${encodeURIComponent(`Recovery codes for ${window.location.host}\n\n${text}\n`)}`} download="plotgres-recovery-codes.txt">Save as a file</a>
+        <a href={`data:text/plain;charset=utf-8,${encodeURIComponent(`Recovery codes for ${fromElsewhere().replace(/^https?:\/\//, "")}\n\n${text}\n`)}`} download="plotgres-recovery-codes.txt">Save as a file</a>
       </div>
       <p role="status">{copied === "yes" ? "The codes were copied." : copied === "no" ? "The browser did not copy them. Select them and copy them yourself." : ""}</p>
       <Checkbox name="stored" label="I have stored the codes" />

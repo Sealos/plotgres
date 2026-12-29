@@ -1,3 +1,4 @@
+import { storageName } from "../address";
 import type { Folder } from "../api/types";
 
 /** The team folder in which all others are. The server always has it. */
@@ -47,7 +48,7 @@ export const placeOptions = (folders: readonly Folder[]) => [{ value: personalFo
 export const folderOptions = (folders: readonly Folder[]) =>
   treeOf(folders).map(({ folder: { id, name }, level }) => ({ value: id, label: `${"\u2003".repeat(level)}${name}` }));
 
-const lastKey = (userId: string) => `plotgres.folder.${userId}`;
+const lastKey = (userId: string) => storageName(`folder.${userId}`);
 
 /** The folder that a person chose last in this browser, if it still exists. */
 export function lastFolder(userId: string, folders: readonly Folder[]): string {

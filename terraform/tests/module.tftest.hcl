@@ -239,10 +239,10 @@ run "refuses_an_invalid_encryption_key" {
   expect_failures = [var.encryption_key]
 }
 
-run "refuses_a_public_url_with_a_path" {
+run "refuses_a_public_url_with_a_query" {
   command = plan
   variables {
-    public_url = "https://example.com/plotgres"
+    public_url = "https://example.com/plotgres?a=b"
   }
   expect_failures = [var.public_url]
 }

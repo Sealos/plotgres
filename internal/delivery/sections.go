@@ -16,10 +16,10 @@ type Section struct {
 	Group string
 	Title string
 	// Text is what somebody wrote, with its line breaks. If it is Formatted, package richtext reads it, and its links to
-	// pages of Plotgres begin at Origin.
+	// pages of Plotgres begin at Base, which is address.Public.String(). It is a text, because sections are stored.
 	Text      string
 	Formatted bool
-	Origin    string
+	Base      string
 	// Figures are a few numbers that are read at once.
 	Figures []Figure
 	// Trend is a line of TrendMarks that shows how a number went, and TrendNote says from where
@@ -37,7 +37,7 @@ type Section struct {
 // PlainText is Text for where nothing can be formatted.
 func (s Section) PlainText() string {
 	if s.Formatted {
-		return richtext.Plain(s.Text, s.Origin)
+		return richtext.Plain(s.Text, s.Base)
 	}
 	return s.Text
 }

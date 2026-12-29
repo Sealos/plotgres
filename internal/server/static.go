@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"hash"
 	"io"
 	"io/fs"
 	"mime"
@@ -30,10 +31,13 @@ type variant struct {
 	encoding string
 	etag     string
 	size     int64
+	// content is there only if it is not that of the file, see placeBelow.
+	content []byte
 }
 
 // asset is one file of the web app and its compressed copies. Only metadata is
-// kept; content is read from the binary for each request.
+// kept; content is read from the binary for each request. Pages below a path are
+// the exception: they are made at the start.
 type asset struct {
 	contentType  string
 	cacheControl string
@@ -42,7 +46,9 @@ type asset struct {
 }
 
 type staticFiles struct {
-	files  fs.FS
+	files fs.FS
+	// path is the one below which Plotgres is, or empty.
+	path   string
 	assets map[string]asset
 }
 
@@ -54,7 +60,7 @@ func newWebApp(options Options) (http.Handler, []Route, error) {
 			WriteError(w, r, http.StatusNotFound, "web_app_missing", "This binary was built without the web app.")
 		}), nil, nil
 	}
-	s, err := newStaticFiles(options.WebApp)
+	s, err := newStaticFiles(options.WebApp, options.PublicAddress.Path())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -62,8 +68,8 @@ func newWebApp(options Options) (http.Handler, []Route, error) {
 	return readOnly(s.find), shared, nil
 }
 
-func newStaticFiles(files fs.FS) (*staticFiles, error) {
-	s := &staticFiles{files: files, assets: map[string]asset{}}
+func newStaticFiles(files fs.FS, below string) (*staticFiles, error) {
+	s := &staticFiles{files: files, path: below, assets: map[string]asset{}}
 	err := fs.WalkDir(files, ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() || path.Ext(name) == ".br" || path.Ext(name) == ".gz" {
 			return err
@@ -101,6 +107,10 @@ func (s *staticFiles) describe(name string) (asset, error) {
 	if strings.HasPrefix(name, hashedAssets) {
 		a.cacheControl = "public, max-age=31536000, immutable"
 	}
+	if s.path != "" && path.Ext(name) == ".html" {
+		err := s.placeBelow(name, &a)
+		return a, err
+	}
 	var err error
 	if a.plain, err = s.variant(name, ""); err != nil {
 		return asset{}, err
@@ -129,8 +139,10 @@ func (s *staticFiles) variant(file, encoding string) (variant, error) {
 	if err != nil {
 		return variant{}, err
 	}
-	return variant{file, encoding, `"` + hex.EncodeToString(hash.Sum(nil)[:16]) + `"`, size}, nil
+	return variant{file: file, encoding: encoding, etag: etagOf(hash), size: size}, nil
 }
+
+func etagOf(hash hash.Hash) string { return `"` + hex.EncodeToString(hash.Sum(nil)[:16]) + `"` }
 
 func (s *staticFiles) find(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(r.URL.Path, "/")
@@ -180,6 +192,10 @@ func (s *staticFiles) serve(w http.ResponseWriter, r *http.Request, a asset) {
 	}
 	w.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodHead {
+		return
+	}
+	if v.content != nil {
+		_, _ = w.Write(v.content)
 		return
 	}
 	f, err := s.files.Open(v.file)

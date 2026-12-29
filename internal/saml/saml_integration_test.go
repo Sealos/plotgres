@@ -126,8 +126,8 @@ func TestTheRequestToTheProvider(t *testing.T) {
 	a := newApp(t, i.configured(), false)
 	address := a.browser().begin()
 	request, state := asked(t, address)
-	if !strings.HasPrefix(address, "https://idp.test/sign-in?") || request.Destination != "https://idp.test/sign-in" || request.ACS != testOrigin+"/api/sign-in/saml/acs" ||
-		request.Issuer != testOrigin+"/api/sign-in/saml/metadata" || request.Policy == nil || !strings.HasSuffix(request.Policy.Format, ":persistent") || len(state) < 20 || len(state) > 80 {
+	if !strings.HasPrefix(address, "https://idp.test/sign-in?") || request.Destination != "https://idp.test/sign-in" || request.ACS != home.To("/api/sign-in/saml/acs") ||
+		request.Issuer != home.To("/api/sign-in/saml/metadata") || request.Policy == nil || !strings.HasSuffix(request.Policy.Format, ":persistent") || len(state) < 20 || len(state) > 80 {
 		t.Errorf("the request is %+v with the state %q at %s", request, state, address)
 	}
 	if again, _ := asked(t, a.browser().begin()); again.ID == request.ID || len(request.ID) < 30 {
@@ -208,7 +208,7 @@ func TestTheFormFromAnotherSite(t *testing.T) {
 	a := newApp(t, i.configured(), false)
 	b := a.session(a.user("ada@example.com", "administrator"))
 	form := func(path, body, kind string) reply {
-		r := httptest.NewRequest(http.MethodPost, testOrigin+path, strings.NewReader(body))
+		r := httptest.NewRequest(http.MethodPost, home.To(path), strings.NewReader(body))
 		r.Header.Set("Content-Type", kind)
 		r.Header.Set("Origin", "https://idp.test")
 		r.Header.Set("Sec-Fetch-Site", "cross-site")
@@ -240,7 +240,7 @@ func TestTheFormFromAnotherSite(t *testing.T) {
 		"content type":   form("/api/sign-in/saml/acs", "{}", "application/json"),
 	} {
 		if policy := refused.header.Get("Content-Security-Policy"); !strings.HasPrefix(refused.header.Get("Content-Type"), "text/html") || !strings.Contains(refused.text, name) ||
-			!strings.Contains(refused.text, `<a href="/sign-in/saml">`) || !strings.Contains(refused.text, refused.header.Get("X-Request-Id")) || strings.Contains(refused.text, "<script") ||
+			!strings.Contains(refused.text, `<a href="`+home.Path()+`/sign-in/saml">`) || !strings.Contains(refused.text, refused.header.Get("X-Request-Id")) || strings.Contains(refused.text, "<script") ||
 			policy != got.header.Get("Content-Security-Policy") || !strings.Contains(policy, "default-src 'none'") || refused.header.Get("Cache-Control") != "no-store" {
 			t.Errorf("%s: the page is %s with %v", name, refused.text, refused.header)
 		}
@@ -409,13 +409,13 @@ func TestMetadataOfPlotgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	if role := described.Role; described.EntityID != "urn:example:plotgres" || role.Signed != "false" || len(role.Keys) != 0 || !strings.HasSuffix(role.Format, ":persistent") ||
-		len(role.Services) != 1 || role.Services[0].Location != testOrigin+"/api/sign-in/saml/acs" || !strings.HasSuffix(role.Services[0].Binding, ":HTTP-POST") {
+		len(role.Services) != 1 || role.Services[0].Location != home.To("/api/sign-in/saml/acs") || !strings.HasSuffix(role.Services[0].Binding, ":HTTP-POST") {
 		t.Errorf("the metadata is %s", got.text)
 	}
 
 	admin := a.session(a.user("ada@example.com", "administrator"))
 	settings := admin.send("GET", "/api/sign-in/settings", nil).want(http.StatusOK)
-	for _, want := range []string{`"entity_id":"urn:example:plotgres"`, `"redirect_url":"` + testOrigin + `/api/sign-in/saml/acs"`, `"metadata_url":"` + testOrigin + `/api/sign-in/saml/metadata"`} {
+	for _, want := range []string{`"entity_id":"urn:example:plotgres"`, `"redirect_url":"` + home.String() + `/api/sign-in/saml/acs"`, `"metadata_url":"` + home.String() + `/api/sign-in/saml/metadata"`} {
 		if !strings.Contains(settings.text, want) {
 			t.Errorf("the settings are %s, without %s", settings.text, want)
 		}

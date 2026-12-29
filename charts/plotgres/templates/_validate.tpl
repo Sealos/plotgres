@@ -172,8 +172,8 @@ What the schema cannot check, or could only report by printing a secret value.
 {{- end }}
 {{- end }}
 {{- with .Values.settings }}
-{{- if and .publicUrl (not (regexMatch "^https?://[^/@?#\\s]+/?$" .publicUrl)) }}
-{{- fail "\n\nsettings.publicUrl must be an address without a path or password, such as https://plotgres.example.com" }}
+{{- if and .publicUrl (not (regexMatch "^https?://[^/@?#\\s]+(/[A-Za-z0-9._~-]*[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*/?$" .publicUrl)) }}
+{{- fail "\n\nsettings.publicUrl must be an address without a password, such as https://plotgres.example.com or https://example.com/analytics. A path can have letters, digits, hyphens, underscores, dots and ~." }}
 {{- end }}
 {{- end }}
 {{- if not (regexMatch "^(|(0\\.0\\.0\\.0|\\[::\\])?:[0-9]+)$" .Values.settings.listenAddress) }}

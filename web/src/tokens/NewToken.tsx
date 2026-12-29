@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import { fromElsewhere } from "../address";
 import { toFormErrors } from "../api/failures";
 import type { AccessLevel, ConnectionSummary } from "../api/types";
 import { accessNames } from "../connections/access";
@@ -139,7 +140,6 @@ export function NewServiceToken({ path, maxDays, needsPassword, needsCode, conne
 
 /** The only time that a token is shown: the server has just its hash. */
 export function NewestToken({ created: { token, secret }, mcp, onDone }: { created: CreatedToken; mcp: boolean; onDone: () => void }) {
-  const { origin } = window.location;
   const top = useRef<HTMLDivElement>(null);
   // The dialog can still be where the form before was scrolled to.
   useEffect(() => { top.current?.scrollIntoView({ block: "end" }); }, []);
@@ -156,7 +156,7 @@ export function NewestToken({ created: { token, secret }, mcp, onDone }: { creat
           primary
         />
       </div>
-      <p>Programs send it in the header <code>Authorization: Bearer</code> to addresses below <code>{origin}/api/v1</code>.</p>
+      <p>Programs send it in the header <code>Authorization: Bearer</code> to addresses below <code>{fromElsewhere("/api/v1")}</code>.</p>
       {mcp && <McpConnection titled secret={secret} hosts={[]} />}
       <div><Button onClick={onDone}>Done</Button></div>
     </>

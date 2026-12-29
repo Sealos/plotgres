@@ -8,6 +8,12 @@ import { url } from "./environment.ts";
 
 const resource = `${url}/api/mcp`;
 
+/** Where the description of an issuer is, by RFC 8414: between the host and the path. */
+function describedAt(issuer: string) {
+  const { origin, pathname } = new URL(issuer);
+  return `${origin}/.well-known/oauth-authorization-server${pathname.replace(/\/$/, "")}`;
+}
+
 interface Tokens {
   access_token: string;
   refresh_token: string;
@@ -72,7 +78,7 @@ export async function startApplication({ state = randomBytes(16).toString("hex")
         throw new Error(`the description is about ${described.resource}`);
       }
       issuer = described.authorization_servers[0] ?? "";
-      const metadata = await json<Record<string, unknown>>(`${issuer}/.well-known/oauth-authorization-server`);
+      const metadata = await json<Record<string, unknown>>(describedAt(issuer));
       if (metadata.issuer !== issuer || metadata.client_id_metadata_document_supported !== true || !(metadata.code_challenge_methods_supported as string[]).includes("S256")) {
         throw new Error(`the server cannot do what is needed: ${JSON.stringify(metadata)}`);
       }

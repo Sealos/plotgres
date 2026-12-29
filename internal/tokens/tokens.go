@@ -89,7 +89,7 @@ func (s *Service) token() server.Token {
 // New returns a Service. passwords is whether people can sign in with one.
 func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, proof access.Proof, passwords bool, fixed config.API, site oauth.Site, readForm ReadForm) *Service {
 	return &Service{db: db, logger: logger, recheck: recheck, proof: proof, passwords: passwords, fixed: fixed, limits: newLimits(),
-		site: site, clients: oauth.NewClients(site.Origin), readForm: readForm}
+		site: site, clients: oauth.NewClients(site.Public), readForm: readForm}
 }
 
 // Routes returns the endpoints of this package. No token can make, see or revoke tokens.

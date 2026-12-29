@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { fromElsewhere } from "../address";
 import { describeError, toFormErrors } from "../api/failures";
 import type { Named } from "../api/types";
 import { useResource } from "../api/useResource";
@@ -151,7 +152,7 @@ function NewAddress({ onMade, onCancel }: { onMade: (made: MadeAddress) => void;
 
 /** The only time that a secret is shown: the server has just its hash. */
 function NewestSecret({ made: { secret }, onDone }: { made: MadeAddress; onDone: () => void }) {
-  const address = `${window.location.origin}${incomingPath}`;
+  const address = fromElsewhere(incomingPath);
   const example = `curl --fail-with-body --header "Authorization: Bearer $PLOTGRES_EVENTS" \\
   --json '{"name": "Release 2.4", "id": "release-2.4"}' \\
   ${address}`;

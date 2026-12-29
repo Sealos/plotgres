@@ -8,13 +8,13 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/server"
@@ -24,47 +24,44 @@ import (
 
 // Service implements authentication on the metadata database.
 type Service struct {
-	db     *pgxpool.Pool
-	logger *slog.Logger
-	hasher *hasher
-	// plainHTTP is set when the operator configures an http:// public address.
-	plainHTTP bool
+	db        *pgxpool.Pool
+	logger    *slog.Logger
+	hasher    *hasher
 	methods   Methods
 	addresses *limiter
 	accounts  *limiter
 	// attempts holds one element for each attempt in progress.
 	attempts chan struct{}
 	bodies   chan struct{} // those that ReadPublic reads
-	// publicOrigin is what links in messages start with. Nothing of a request is, because
+	// public is what links in messages start with. Nothing of a request is, because
 	// whoever sends it can choose it.
-	publicOrigin string
-	outbox       *delivery.Outbox
+	public address.Public
+	outbox *delivery.Outbox
 	// resets limits how often one address can ask for a new password.
 	resets    *limiter
 	forgotten chan forgottenPassword
 	now       func() time.Time // for second factors
 }
 
-// New returns a Service. publicOrigin is server.Options.PublicOrigin. It is required if
+// New returns a Service. public is server.Options.PublicAddress. It is required if
 // outbox can send email.
-func New(db *pgxpool.Pool, logger *slog.Logger, publicOrigin string, outbox *delivery.Outbox, methods Methods) *Service {
+func New(db *pgxpool.Pool, logger *slog.Logger, public address.Public, outbox *delivery.Outbox, methods Methods) *Service {
 	s := &Service{
-		db:        db,
-		logger:    logger,
-		hasher:    newHasher(),
-		plainHTTP: strings.HasPrefix(publicOrigin, "http://"),
-		methods:   methods,
+		db:      db,
+		logger:  logger,
+		hasher:  newHasher(),
+		methods: methods,
 		// People behind one address share its budget, so it is the larger one.
 		addresses: newLimiter(20, time.Second, time.Minute),
 		accounts:  newLimiter(5, 500*time.Millisecond, 8*time.Second),
 		attempts:  make(chan struct{}, parallelAttempts),
 		bodies:    make(chan struct{}, parallelAttempts),
 
-		publicOrigin: publicOrigin,
-		outbox:       outbox,
-		resets:       newLimiter(10, 30*time.Second, 10*time.Minute),
-		forgotten:    make(chan forgottenPassword, waitingRequests),
-		now:          time.Now,
+		public:    public,
+		outbox:    outbox,
+		resets:    newLimiter(10, 30*time.Second, 10*time.Minute),
+		forgotten: make(chan forgottenPassword, waitingRequests),
+		now:       time.Now,
 	}
 	outbox.Compose(delivery.Invitation, s.composeInvitation)
 	outbox.Compose(delivery.PasswordReset, s.composePasswordReset)
@@ -250,7 +247,7 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 
 // endReplacedSession is for a browser that is about to forget its old session.
 func (s *Service) endReplacedSession(tx pgx.Tx, r *http.Request) error {
-	if old, err := r.Cookie(s.cookieName()); err == nil {
+	if old, err := r.Cookie(s.public.CookieName(sessionCookie)); err == nil {
 		if _, err := tx.Exec(r.Context(), "DELETE FROM plotgres.sessions WHERE token_hash = $1", hashToken(old.Value)); err != nil {
 			return fmt.Errorf("replace session: %w", err)
 		}
@@ -321,7 +318,7 @@ func (s *Service) checkCredentials(ctx context.Context, email, password string) 
 
 // signOut always removes the cookie. A session that had already expired does not end by it.
 func (s *Service) signOut(w http.ResponseWriter, r *http.Request) {
-	if cookie, err := r.Cookie(s.cookieName()); err == nil {
+	if cookie, err := r.Cookie(s.public.CookieName(sessionCookie)); err == nil {
 		ctx, user, valid := r.Context(), audit.Named{}, false
 		err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 			// First, so that nobody begins to look as them meanwhile.

@@ -75,7 +75,7 @@ func (s *Service) current(ctx context.Context, db access.DB) (settings, error) {
 	now, err := chosen(ctx, db)
 	now.EnabledSource, now.MaxDaysSource, now.MCPSource = sourceOf(s.fixed.Tokens), sourceOf(s.fixed.TokenMaxDays), sourceOf(s.fixed.MCP)
 	now.SignInDaysSource = sourceOf(s.fixed.TokenSignInDays)
-	now.CanSignIn, now.ApplicationHostsSource = config.CanSignInApplications(s.site.Origin), fromApp
+	now.CanSignIn, now.ApplicationHostsSource = config.CanSignInApplications(s.site.Public), fromApp
 	if s.fixed.ApplicationHosts != nil {
 		now.ApplicationHosts, now.ApplicationHostsSource = s.fixed.ApplicationHosts, fromEnvironment
 	}
@@ -182,7 +182,7 @@ func (s *Service) putSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var now settings
-	err := in.validate(s.fixed, config.CanSignInApplications(s.site.Origin))
+	err := in.validate(s.fixed, config.CanSignInApplications(s.site.Public))
 	if err == nil {
 		err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) (err error) {
 			ctx, err := s.recheck(tx, r)

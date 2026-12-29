@@ -1,3 +1,4 @@
+import { storageName } from "../address";
 import type { ChosenTheme } from "../api/types";
 import { variablesOf } from "./derive";
 import { defaultTheme, readyThemes, type Theme } from "./themes";
@@ -6,7 +7,7 @@ import { defaultTheme, readyThemes, type Theme } from "./themes";
  * The colours of whoever is signed in, for the next time that a page opens: public/theme.js applies them before the
  * first paint, when nobody knows yet who that is. The sign-out removes them, see SessionGate.
  */
-export const colorsKey = "plotgres.colors";
+export const colorsKey = storageName("colors");
 
 const listeners = new Set<() => void>();
 /** What is on the root element. Nothing is there with Butter, whose colours tokens.css has. */

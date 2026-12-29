@@ -1,12 +1,13 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
+import { storageName } from "../address";
 import { isMac } from "../ui";
 
 const fields = 'input, textarea, select, [contenteditable="true"], [role="tree"], [role="menu"], [role="listbox"]';
 
 export const isTyping = ({ target }: Event) => target instanceof Element && target.closest(fields) !== null;
 
-const singleKeysName = "plotgres.single-keys";
+const singleKeysName = storageName("single-keys");
 const listeners = new Set<() => void>();
 let singleKeys = true;
 try {

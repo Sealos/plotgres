@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { NavigationType, useNavigationType } from "react-router";
 
+import { storageName } from "../address";
 import type { LibraryKind } from "../app/library";
 
 export interface OpenTab {
@@ -21,7 +22,7 @@ export function tabOf(pathname: string): OpenTab | undefined {
 }
 
 // Only what is open, without names: those come from the lists, which know what a person may see.
-const keyFor = (userId: string) => `plotgres.open.${userId}`;
+const keyFor = (userId: string) => storageName(`open.${userId}`);
 
 function read(userId: string): readonly OpenTab[] {
   try {

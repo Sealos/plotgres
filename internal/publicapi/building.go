@@ -809,7 +809,7 @@ type alertList struct {
 }
 
 func (s *Service) alertOf(a alerts.Alert) alert {
-	return alert{a.ID, a.Name, alertCondition(a.Condition), schedule(a.Schedule), a.State, a.NextRunAt, s.origin + "/alerts"}
+	return alert{a.ID, a.Name, alertCondition(a.Condition), schedule(a.Schedule), a.State, a.NextRunAt, s.public.To("/alerts")}
 }
 
 // CreateAlert makes an alert for the person of the token.

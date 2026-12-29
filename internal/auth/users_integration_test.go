@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store/storetest"
 )
@@ -68,7 +69,7 @@ func TestNoLogLevelHidesTheSetupToken(t *testing.T) {
 func TestRacedSetupCreatesOneAdministrator(t *testing.T) {
 	t.Parallel()
 	databaseURL := storetest.New(t)
-	apps := []*app{openApp(t, databaseURL, ""), openApp(t, databaseURL, "")}
+	apps := []*app{openApp(t, databaseURL, address.Public{}), openApp(t, databaseURL, address.Public{})}
 	token := apps[0].setupToken()
 
 	const racers = 40
@@ -297,7 +298,7 @@ func TestAdministratorsChangeTheirOwnPasswordAsEveryoneElse(t *testing.T) {
 func TestNewestLoggedSetupTokenIsValid(t *testing.T) {
 	t.Parallel()
 	databaseURL := storetest.New(t)
-	first, second := openApp(t, databaseURL, ""), openApp(t, databaseURL, "")
+	first, second := openApp(t, databaseURL, address.Public{}), openApp(t, databaseURL, address.Public{})
 	logs := &safeBuffer{}
 	second.logger = slog.New(slog.NewJSONHandler(logs, nil))
 	done := make(chan error, 1)

@@ -1,3 +1,4 @@
+import { onServer } from "../address";
 import { takeAhead } from "./ahead";
 import { announceChange } from "./changes";
 import { ApiError, errorFromResponse, isAborted } from "./errors";
@@ -70,7 +71,7 @@ export function createApiClient({ userId, onSignedOut, onOtherUser }: ApiClientO
     const sentAt = ahead?.sentAt ?? performance.now();
     let response: Response;
     try {
-      response = await (ahead?.response ?? fetch(path, {
+      response = await (ahead?.response ?? fetch(onServer(path), {
         method,
         headers,
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),

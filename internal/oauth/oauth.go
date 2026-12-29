@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/server"
 )
 
@@ -29,14 +30,22 @@ const (
 // maxQuery is the longest request. That of an application has less than 1 KB, and most of it is state.
 const maxQuery = 4 << 10
 
-// Site is where people open Plotgres, such as https://plotgres.example.com, with the path of the MCP server.
-type Site struct{ Origin, MCPPath string }
+// Site is where people open Plotgres, with the path of the MCP server. The issuer is the whole address of Plotgres.
+type Site struct {
+	Public  address.Public
+	MCPPath string
+}
 
 // Resource is the address of the MCP server, for which every token is.
-func (s Site) Resource() string { return s.Origin + s.MCPPath }
+func (s Site) Resource() string { return s.Public.To(s.MCPPath) }
 
-// ResourcePath is where its description is.
+// ResourcePath is where its description is, without that of Plotgres itself: package server finds it.
 func (s Site) ResourcePath() string { return resourcePrefix + s.MCPPath }
+
+// ResourceMetadata is the address of its description. The standard puts the name of the description before the whole path.
+func (s Site) ResourceMetadata() string {
+	return string(s.Public.Origin()) + resourcePrefix + s.Public.Path() + s.MCPPath
+}
 
 // ResourceMetadata is the description of the MCP server, see RFC 9728.
 type ResourceMetadata struct {
@@ -49,7 +58,7 @@ type ResourceMetadata struct {
 
 // DescribeResource returns the description of the MCP server.
 func (s Site) DescribeResource() ResourceMetadata {
-	return ResourceMetadata{s.Resource(), []string{s.Origin}, server.Scopes, []string{"header"}, "Plotgres"}
+	return ResourceMetadata{s.Resource(), []string{s.Public.String()}, server.Scopes, []string{"header"}, "Plotgres"}
 }
 
 // ServerMetadata is the description of what gives out tokens, see RFC 8414.
@@ -72,7 +81,7 @@ type ServerMetadata struct {
 // DescribeServer returns the description of the authorization server.
 func (s Site) DescribeServer() ServerMetadata {
 	return ServerMetadata{
-		Issuer: s.Origin, AuthorizationEndpoint: s.Origin + AuthorizePath, TokenEndpoint: s.Origin + TokenPath, ScopesSupported: server.Scopes,
+		Issuer: s.Public.String(), AuthorizationEndpoint: s.Public.To(AuthorizePath), TokenEndpoint: s.Public.To(TokenPath), ScopesSupported: server.Scopes,
 		ResponseTypes: []string{"code"}, ResponseModes: []string{"query"}, GrantTypes: []string{"authorization_code", "refresh_token"},
 		AuthMethods: []string{"none"}, ChallengeMethods: []string{"S256"}, ClientDocuments: true, NamesIssuer: true,
 	}
@@ -173,7 +182,7 @@ func (r Request) answer(site Site, added url.Values) string {
 	if err != nil {
 		return "" // It was checked before.
 	}
-	added.Set("iss", site.Origin)
+	added.Set("iss", site.Public.String())
 	if r.State != "" {
 		added.Set("state", r.State)
 	}

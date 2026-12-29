@@ -281,16 +281,16 @@ func IsAddress(address string) bool {
 	return !forbidden.MatchString(address) && (webAddress.MatchString(address) || mailAddress.MatchString(address) || ownPage.MatchString(address))
 }
 
-// Absolute returns the address of a link for a reader who is not in Plotgres. origin is where people open it.
-func Absolute(origin, address string) string {
+// Absolute returns the address of a link for a reader who is not in Plotgres. base is where people open it, with its path: address.Public.String().
+func Absolute(base, address string) string {
 	if strings.HasPrefix(address, "/") {
-		return origin + address
+		return base + address
 	}
 	return address
 }
 
 // Plain writes a text for where nothing can be formatted. Links have their address beside them.
-func Plain(text, origin string) string {
+func Plain(text, base string) string {
 	var parts []string
 	for _, b := range Parse(text) {
 		lines := make([]string, len(b.Lines))
@@ -302,14 +302,14 @@ func Plain(text, origin string) string {
 				lines[i] = strconv.Itoa(b.Start+i) + ". "
 			case Heading, Paragraph:
 			}
-			lines[i] += plainLine(line, origin)
+			lines[i] += plainLine(line, base)
 		}
 		parts = append(parts, strings.Join(lines, "\n"))
 	}
 	return strings.Join(parts, "\n\n")
 }
 
-func plainLine(line []Span, origin string) string {
+func plainLine(line []Span, base string) string {
 	var b strings.Builder
 	for _, l := range Links(line) {
 		label := ""
@@ -320,7 +320,7 @@ func plainLine(line []Span, origin string) string {
 		if l.Address == "" {
 			continue
 		}
-		if address := Absolute(origin, l.Address); address != label && address != "mailto:"+label {
+		if address := Absolute(base, l.Address); address != label && address != "mailto:"+label {
 			b.WriteString(" (" + address + ")")
 		}
 	}

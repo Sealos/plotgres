@@ -6,7 +6,7 @@ import { readdirSync } from "node:fs";
  */
 const layers = [
   // They know nothing of the API and of who is signed in.
-  ["demo", "plan", "readiness", "richtext", "sql", "ui"],
+  ["address", "demo", "plan", "readiness", "richtext", "sql", "ui"],
   // The server, who is signed in, the frame of the pages, and how results look.
   ["api", "app", "charts", "files", "pages", "results", "screens", "secondFactor", "session", "shell", "theme"],
   // What several areas have in common.

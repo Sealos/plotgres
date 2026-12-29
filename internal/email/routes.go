@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/server"
 )
@@ -27,19 +28,19 @@ var errTooManyTests = &server.APIError{Status: http.StatusTooManyRequests, Code:
 
 // Service shows the settings to administrators and sends test messages.
 type Service struct {
-	db           *pgxpool.Pool
-	sender       *Sender // nil if email is not configured
-	publicOrigin string
-	logger       *slog.Logger
-	recheck      access.Recheck
+	db      *pgxpool.Pool
+	sender  *Sender // nil if email is not configured
+	public  address.Public
+	logger  *slog.Logger
+	recheck access.Recheck
 
 	mu     sync.Mutex
 	recent []time.Time // tests of the last minute, oldest first
 }
 
 // New returns a Service. sender is nil if email is not configured.
-func New(db *pgxpool.Pool, sender *Sender, publicOrigin string, logger *slog.Logger, recheck access.Recheck) *Service {
-	return &Service{db: db, sender: sender, publicOrigin: publicOrigin, logger: logger, recheck: recheck}
+func New(db *pgxpool.Pool, sender *Sender, public address.Public, logger *slog.Logger, recheck access.Recheck) *Service {
+	return &Service{db: db, sender: sender, public: public, logger: logger, recheck: recheck}
 }
 
 // Routes returns the endpoints of this package.
@@ -94,7 +95,7 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		return s.sender.Send(ctx, user.Email, delivery.Message{
 			Title:      "Plotgres can send email",
-			Paragraphs: []string{"This is a test from Plotgres at " + s.publicOrigin + ".", "Nothing else is needed: the settings work."},
+			Paragraphs: []string{"This is a test from Plotgres at " + s.public.String() + ".", "Nothing else is needed: the settings work."},
 			Note:       user.Name + " asked for it.",
 		})
 	}()

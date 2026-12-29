@@ -18,7 +18,7 @@ You do not have to keep everything in files. What no file has stays as it is.
 3. **Export.** With the image of Plotgres, you need to install nothing:
 
 ```sh
-export PLOTGRES_URL=https://plotgres.example.com
+export PLOTGRES_URL=https://plotgres.example.com # Or with a path: https://example.com/analytics
 export PLOTGRES_TOKEN=plotgres_pat_...
 mkdir -p plotgres
 docker run --rm --user "$(id -u)" --env PLOTGRES_URL --env PLOTGRES_TOKEN \

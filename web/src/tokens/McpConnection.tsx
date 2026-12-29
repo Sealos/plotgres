@@ -1,3 +1,4 @@
+import { fromElsewhere } from "../address";
 import { CopyField } from "../app/CopyField";
 import styles from "./tokens.module.css";
 
@@ -14,7 +15,7 @@ interface McpConnectionProps {
 
 /** How an AI application reaches the MCP server: by signing in, if an administrator allowed it, or with a token. */
 export function McpConnection({ secret, titled = false, hosts }: McpConnectionProps) {
-  const address = `${window.location.origin}/api/mcp`;
+  const address = fromElsewhere("/api/mcp");
   const authorization = `Bearer ${secret ?? placeholder}`;
   const plain = `claude mcp add --transport http plotgres ${address}`;
   const command = `${plain} --header "Authorization: ${authorization}"`;

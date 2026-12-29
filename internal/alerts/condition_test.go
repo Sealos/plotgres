@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/results"
 )
@@ -257,7 +258,7 @@ func TestMessagesHaveOnlyWhatWasChosen(t *testing.T) {
 	at := time.Date(2026, 3, 1, 8, 5, 0, 0, time.UTC)
 	again := false
 	everything := func(state State) string {
-		m := a.message(told{state: state, value: "7", at: at, owner: "Ada Example", answersAgain: again}, "https://plotgres.example.com")
+		m := a.message(told{state: state, value: "7", at: at, owner: "Ada Example", answersAgain: again}, address.MustParse("https://plotgres.example.com"))
 		lines := append([]string{m.Title}, m.Paragraphs...)
 		for _, field := range m.Fields {
 			lines = append(lines, field.Name+": "+field.Value)

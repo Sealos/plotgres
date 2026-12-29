@@ -36,7 +36,7 @@ func (s *Service) message(name, owner string, parts []part) delivery.Message {
 	begin := parts[0].Head
 	m := delivery.Message{
 		Title: name, Heading: begin.Dashboard, Paragraphs: []string{"Data from " + begin.At + "."}, Fields: begin.Filters,
-		Link: &delivery.Link{Label: "Open the dashboard", URL: s.publicOrigin + begin.Link},
+		Link: &delivery.Link{Label: "Open the dashboard", URL: s.public.To(begin.Link)},
 		Note: "This report belongs to " + owner + ", who decides where it is sent. You need a Plotgres account to open the link.",
 	}
 	if begin.Missing == 1 {
@@ -45,7 +45,7 @@ func (s *Service) message(name, owner string, parts []part) delivery.Message {
 		m.Paragraphs = append(m.Paragraphs, fmt.Sprintf("%d of %d cards are missing. Their places below say why.", begin.Missing, begin.Cards))
 	}
 	for _, p := range parts[1:] {
-		p.Section.Origin = s.publicOrigin
+		p.Section.Base = s.public.String()
 		m.Sections = append(m.Sections, p.Section)
 		if p.File != nil {
 			m.Files = append(m.Files, *p.File)

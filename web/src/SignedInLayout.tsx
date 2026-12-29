@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Outlet, ScrollRestoration, useLocation, useMatches, useNavigate, useSearchParams } from "react-router";
 
+import { pageAddress, storageName } from "./address";
 import { toApiError } from "./api/failures";
 import type { ConnectionSummary, Folder } from "./api/types";
 import { type Resource, useResource } from "./api/useResource";
@@ -34,7 +35,7 @@ export interface RouteHandle {
   layout: "workspace";
 }
 
-const sideKey = "plotgres.side";
+const sideKey = storageName("side");
 /** What a person chose, or undefined. */
 const readSide = () => {
   try {
@@ -183,7 +184,7 @@ function Shell({ connections, library }: { connections: Resource<{ connections: 
   const tab = search.get(tabParameter);
   const innerLinks = useMemo<InnerLinks>(() => ({
     // The demo on the website is not at the root of its address.
-    hrefOf: (path) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${keepingTab(path, pathname, tab)}`,
+    hrefOf: (path) => pageAddress(keepingTab(path, pathname, tab)),
     go: (path) => { void navigate(keepingTab(path, pathname, tab)); },
   }), [navigate, pathname, tab]);
   return (
@@ -237,7 +238,7 @@ function Shell({ connections, library }: { connections: Resource<{ connections: 
       </FacetsContext>
       <GoTo open={dialog === "go-to"} onClose={close} userId={user.id} create={create} pages={navigationFor(user.role, isLooking)} />
       <ShortcutsDialog open={dialog === "shortcuts"} onClose={close} />
-      <ScrollRestoration />
+      <ScrollRestoration storageKey={storageName("scroll")} />
       <ConfirmDialog
         open={dialog === "sign-out"}
         danger

@@ -473,6 +473,22 @@ People can [choose the name](configuration.md#the-schema) of the schema of Plotg
 
 - Data servers are different: there, `schema.Installations` finds every Plotgres by its tables `schema_migrations` and `instance_settings`. If a migration changes the columns that it looks for, versions before and after it must still recognise each other.
 
+## The public address
+
+`address.Public` is where people open Plotgres. It can have a path, and most code should not know: `internal/server/path.go` takes it off each request, so routes have none. What leaves the server needs it.
+
+- **`To("/questions/1")`** is for a link, and for everything else that people or programs open.
+- **`Origin()`** is for what browsers compare: the header `Origin`, or the content security policy. It has another type than a text, and never a path.
+- **`Cookie` and `CookieName`** make every cookie. Never write one by hand.
+- In the web app, `src/address.ts` has the same: `onServer` for a request, `fromElsewhere` for what people copy, and `storageName` for a name in the storage of the browser. Links of the router need nothing. Never write `fetch("/api/…")` or `window.location.origin`.
+- The build does not know the path. Scripts and styles find each other from where they are, and the server puts the path into the pages when it starts. [ADR 63](adr/0063-below-a-path.md) has the reasons.
+
+The integration tests that have a public address can all run below a path, as CI does together with another name of the schema:
+
+```sh
+make test-integration PLOTGRES_TEST_PATH=/team/analytics
+```
+
 ## Tests
 
 Files that need PostgreSQL start with `//go:build integration`. Call `testdb.New(t)` to get the URL of an empty database that is dropped when the test ends. Such tests can use `t.Parallel()`. Tests of the API as a whole are in `cmd/plotgres/api_*_integration_test.go`: `newAPI(t)` starts everything behind a real HTTP server, with one database for the metadata and one to query.
@@ -508,6 +524,8 @@ New screens and endpoints come with end-to-end tests. They run the production im
 `ARGS` goes to Playwright: `make e2e ARGS='tests/session.spec.ts --headed'`. The tests use the installed Google Chrome, and Playwright's own Chromium when `CI` is set.
 
 To run several environments at the same time, give each its own `DOCKER_PREFIX` and ports: `E2E_PORT` (8090), `E2E_DB_PORT` (25439), `E2E_OIDC_PORT` (5566), `E2E_SAML_PORT` (5567) and, with `DEV=1`, `E2E_WEB_PORT` (5183). `E2E_IMAGE` runs an existing image instead of building one.
+
+`make e2e E2E_PATH=/analytics` runs the same tests with Plotgres [below that path](reverse-proxy.md#below-a-path). They write addresses without it, such as `page.goto("/questions")`, and `e2e/path.ts` puts it before them. A script that a test runs in the page has to use `url` or `path` of `environment.ts` itself. **Every test then fails if a page asks for something outside of the path.** CI runs a few files like that. It does not work with `DEV=1`.
 
 ### Results
 

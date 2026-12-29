@@ -57,7 +57,7 @@ func (s *Service) ResourceMetadata(ctx context.Context) string {
 	if !now.signsIn() {
 		return ""
 	}
-	return s.site.Origin + s.site.ResourcePath()
+	return s.site.ResourceMetadata()
 }
 
 // description answers with a description, or with 404 while no application can sign in: it would promise something

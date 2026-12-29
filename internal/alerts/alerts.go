@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/jobs"
 	"github.com/Sealos/plotgres/internal/library"
@@ -39,16 +40,16 @@ type Service struct {
 	keys    *secret.Keyring
 	outbox  *delivery.Outbox
 	runner  Runner
-	// publicOrigin is where people open Plotgres. It is not empty if messages can be sent.
-	publicOrigin string
+	// public is where people open Plotgres. It is known if messages can be sent.
+	public address.Public
 	// perUser is how many alerts one person can have.
 	perUser int
 }
 
 // New returns a Service. It writes the messages about alerts of the outbox.
 func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, keys *secret.Keyring, outbox *delivery.Outbox, runner Runner,
-	publicOrigin string, perUser int) *Service {
-	s := &Service{db, logger, recheck, keys, outbox, runner, publicOrigin, perUser}
+	public address.Public, perUser int) *Service {
+	s := &Service{db, logger, recheck, keys, outbox, runner, public, perUser}
 	outbox.Compose(delivery.Alert, s.compose)
 	return s
 }

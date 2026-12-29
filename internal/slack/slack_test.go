@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/testslack"
@@ -32,7 +33,7 @@ func withWebhook() *config.Slack {
 
 // serviceFor has the settings of an environment, and reaches only the server of the test.
 func serviceFor(server *testslack.Server, settings *config.Slack) *Service {
-	s := New(nil, slog.New(slog.DiscardHandler), nil, "https://plotgres.example.com", settings)
+	s := New(nil, slog.New(slog.DiscardHandler), nil, address.MustParse("https://plotgres.example.com"), settings)
 	s.UseNetwork(Network{Dial: server.Dial, Roots: server.Roots})
 	return s
 }

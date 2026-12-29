@@ -169,7 +169,7 @@ Keep the state in a [backend](https://developer.hashicorp.com/terraform/language
 
 | Input | Default | Meaning |
 |---|---|---|
-| `public_url` | required | Address where people open Plotgres |
+| `public_url` | required | Address where people open Plotgres. It can have [a path](reverse-proxy.md#below-a-path) |
 | `database_url` or `database_url_secret` | one is required | Address of the database, or an existing Secret with it: `{ name = "plotgres", key = "PLOTGRES_DATABASE_URL" }`. You can leave out this `key` |
 | `encryption_key` or `encryption_key_secret` | one is required | The encryption key, or an existing Secret with it: `{ name = "plotgres", key = "PLOTGRES_ENCRYPTION_KEY" }`. You can leave out this `key` |
 | `database_url_revision` | 1 | Raise it to apply a changed `database_url` |

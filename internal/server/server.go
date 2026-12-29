@@ -13,6 +13,8 @@ import (
 	"net/netip"
 	"slices"
 	"time"
+
+	"github.com/Sealos/plotgres/internal/address"
 )
 
 const (
@@ -29,9 +31,8 @@ const (
 type Options struct {
 	Logger         *slog.Logger
 	TrustedProxies []netip.Prefix
-	// PublicOrigin is where people open Plotgres, such as https://plotgres.example.
-	// If empty, it is unknown and assumed to use HTTPS.
-	PublicOrigin string
+	// PublicAddress is where people open Plotgres. If it is not known, it is assumed to use HTTPS.
+	PublicAddress address.Public
 	// Authenticate identifies who sent a request, or returns ErrNotSignedIn. If
 	// nil, nobody is ever signed in.
 	Authenticate func(*http.Request) (User, error)
@@ -109,8 +110,8 @@ func newHandler(options Options, writeTimeout time.Duration) (http.Handler, erro
 		return nil, err
 	}
 	routes := slices.Concat(options.Routes, shared, []Route{
-		{Method: http.MethodGet, Path: "/healthz", Access: Public, WhileLooking: true, Handler: http.HandlerFunc(health)},
-		{Method: http.MethodGet, Path: "/readyz", Access: Public, WhileLooking: true, Handler: ready(options.Ready, options.Logger)},
+		{Method: http.MethodGet, Path: healthPath, Access: Public, WhileLooking: true, Handler: http.HandlerFunc(health)},
+		{Method: http.MethodGet, Path: readyPath, Access: Public, WhileLooking: true, Handler: ready(options.Ready, options.Logger)},
 	})
 	mux, err := newMux(options, routes, []Route{
 		// Without these, unknown API paths would get the web app.
@@ -122,17 +123,21 @@ func newHandler(options Options, writeTimeout time.Duration) (http.Handler, erro
 		return nil, err
 	}
 
-	handler, err := withOriginCheck(options.PublicOrigin, routes, mux)
+	handler, err := withOriginCheck(options.PublicAddress, routes, mux)
 	if err != nil {
 		return nil, err
 	}
 	handler = withStartup(options.Started, handler)
 	handler = withBodyLimits(routes, handler)
-	handler = withSecurityHeaders(options.PublicOrigin, allowImages(contentSecurityPolicy, options.ImageOrigin), handler)
-	handler = withRecovery(options.Logger, handler)
-	handler = withLogging(options.Logger, options.TrustedProxies, writeTimeout, handler)
-	handler = withErrorPages(routes, handler)
-	return withRequestID(handler), nil
+	// What every answer needs, also one to a request outside of the path of Plotgres.
+	always := func(next http.Handler) http.Handler {
+		next = withSecurityHeaders(options.PublicAddress, allowImages(contentSecurityPolicy, options.ImageOrigin), next)
+		next = withRecovery(options.Logger, next)
+		return withLogging(options.Logger, options.TrustedProxies, writeTimeout, next)
+	}
+	path := options.PublicAddress.Path()
+	inside, outside := withErrorPages(routes, always(handler)), always(outsideOf(path))
+	return withRequestID(belowPath(path, inside, outside)), nil
 }
 
 // Handler returns what the server does with a request, for tests.

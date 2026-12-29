@@ -156,9 +156,9 @@ func TestTabsAndTextsInAReport(t *testing.T) {
 	}}).want(http.StatusCreated).decode()
 	preview := a.admin.send("POST", "/api/dashboards/"+board["id"].(string)+"/reports/preview", weekly()).want(http.StatusOK).decode()
 	wantTexts(t, "the email", preview["html"].(string), []string{
-		"First &lt;tab&gt;</h2>", "Heading</h4>", "<strong>Bold</strong> &lt;i&gt;no&lt;/i&gt;", `<a href="https://plotgres.example.com/dashboards/1?a=b&amp;c=d"`, "[bad](javascript:alert(1))", "<li>item</li>", "Second</h2>", "*plain*",
+		"First &lt;tab&gt;</h2>", "Heading</h4>", "<strong>Bold</strong> &lt;i&gt;no&lt;/i&gt;", `<a href="` + home.To("/dashboards/1?a=b&amp;c=d") + `"`, "[bad](javascript:alert(1))", "<li>item</li>", "Second</h2>", "*plain*",
 	}, []string{`href="javascript`, "<i>no", "Nothing here"})
-	wantTexts(t, "the text", preview["text"].(string), []string{"First <tab>\n###########\n\nHeading\n\nBold <i>no</i> and orders (https://plotgres.example.com/dashboards/1?a=b&c=d)", "- item", "Second\n######", "*plain*"}, nil)
+	wantTexts(t, "the text", preview["text"].(string), []string{"First <tab>\n###########\n\nHeading\n\nBold <i>no</i> and orders (" + home.To("/dashboards/1?a=b&c=d") + ")", "- item", "Second\n######", "*plain*"}, nil)
 }
 
 // An administrator can own a dashboard with a question that is private to somebody else, which they may not send.

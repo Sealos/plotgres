@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/outbound"
@@ -36,8 +37,8 @@ func receiver(t *testing.T) *testslack.Server {
 	return (&testslack.Server{Hosts: []string{"hooks.example.com", "env.01.environment.api.powerplatform.com"}}).Start(t)
 }
 
-func serviceFor(server *testslack.Server, dialer *pgdial.Dialer, address string) *Service {
-	s := New(nil, slog.New(slog.DiscardHandler), nil, "https://plotgres.example.com", dialer, named("Sales", teamsAddress, ""), named("Stock", address, signing))
+func serviceFor(server *testslack.Server, dialer *pgdial.Dialer, stock string) *Service {
+	s := New(nil, slog.New(slog.DiscardHandler), nil, address.MustParse("https://plotgres.example.com"), dialer, named("Sales", teamsAddress, ""), named("Stock", stock, signing))
 	if server != nil {
 		s.dialer = pgdial.NewDialer(nil, nil)
 		s.UseNetwork(outbound.Network{Dial: server.Dial, Roots: server.Roots})
@@ -319,7 +320,7 @@ func TestTextsAndTabsOfADashboard(t *testing.T) {
 	t.Parallel()
 	m := delivery.Message{Title: "Shop", Sections: []delivery.Section{
 		{Group: "Numbers", Title: "Orders", Figures: []delivery.Figure{{Name: "n", Value: "7"}}},
-		{Group: "About", Text: "# Read **this**\nSee [the orders](/questions/1)", Formatted: true, Origin: "https://plotgres.example"},
+		{Group: "About", Text: "# Read **this**\nSee [the orders](/questions/1)", Formatted: true, Base: "https://plotgres.example/below"},
 	}}
 	hook, err := json.Marshal(describe(m))
 	if err != nil {
@@ -330,7 +331,7 @@ func TestTextsAndTabsOfADashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	for channel, sent := range map[string]string{"webhook": string(hook), "teams": string(teams)} {
-		for _, want := range []string{"Numbers", "About", "Read this", "https://plotgres.example/questions/1"} {
+		for _, want := range []string{"Numbers", "About", "Read this", "https://plotgres.example/below/questions/1"} {
 			if !strings.Contains(sent, want) {
 				t.Errorf("%s: %q is missing in %s", channel, want, sent)
 			}

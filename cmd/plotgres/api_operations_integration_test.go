@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/address/addresstest"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/testslack"
@@ -564,7 +565,7 @@ func TestSecretsStayOutOfLogsAndEvents(t *testing.T) {
 	t.Parallel()
 	mail := (&testsmtp.Server{Mechanisms: "PLAIN"}).Start(t)
 	a := newAPI(t, func(c *config.Config) {
-		c.PublicOrigin = "https://localhost"
+		c.PublicAddress = addresstest.At("https://localhost")
 		// Without TLS, a password is only possible to the same machine, and not with config.Load.
 		c.SMTP = &config.SMTP{Host: "localhost", Port: mail.Port, TLS: config.SMTPDisable, Username: "plotgres", Password: config.NewSecret([]byte("zebra-smtp")),
 			From: netmail.Address{Address: "plotgres@example.com"}}

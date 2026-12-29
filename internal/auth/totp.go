@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/Sealos/plotgres/internal/address"
 )
 
 const (
@@ -82,10 +84,10 @@ func normalizeCode(code string) string {
 }
 
 // codeAddress is what the QR code has. Some people have an account at several installations.
-func codeAddress(secret []byte, email, publicOrigin string) string {
+func codeAddress(secret []byte, email string, public address.Public) string {
 	issuer := "Plotgres"
-	if public, err := url.Parse(publicOrigin); err == nil && public.Host != "" {
-		issuer += " " + public.Hostname()
+	if public.IsKnown() {
+		issuer += " " + public.Hostname() + public.Path()
 	}
 	return "otpauth://totp/" + url.PathEscape(issuer) + ":" + url.PathEscape(email) +
 		"?secret=" + base32Text.EncodeToString(secret) + "&issuer=" + url.PathEscape(issuer)

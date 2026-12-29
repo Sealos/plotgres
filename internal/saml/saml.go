@@ -22,6 +22,7 @@ import (
 	"github.com/crewjam/saml"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/auth"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/pgdial"
@@ -65,15 +66,15 @@ type Provider struct {
 }
 
 // NewProvider prepares the provider, or returns nil if none is configured. It reads nothing.
-func NewProvider(configured *config.SAMLProvider, logger *slog.Logger, db *pgxpool.Pool, dialer *pgdial.Dialer, publicOrigin string) (*Provider, error) {
+func NewProvider(configured *config.SAMLProvider, logger *slog.Logger, db *pgxpool.Pool, dialer *pgdial.Dialer, public address.Public) (*Provider, error) {
 	if configured == nil {
 		return nil, nil
 	}
-	origin, err := url.Parse(publicOrigin)
+	here, err := url.Parse(public.String())
 	if err != nil {
 		return nil, fmt.Errorf("public address: %w", err)
 	}
-	p := &Provider{config: configured, acsURL: *origin.JoinPath(basePath, "acs"), metadataURL: *origin.JoinPath(basePath, "metadata")}
+	p := &Provider{config: configured, acsURL: *here.JoinPath(basePath, "acs"), metadataURL: *here.JoinPath(basePath, "metadata")}
 	if p.entityID = configured.EntityID; p.entityID == "" {
 		p.entityID = p.metadataURL.String()
 	}
@@ -170,6 +171,7 @@ func (p *Provider) service(m *metadata) *saml.ServiceProvider {
 type Service struct {
 	flows    *signin.Flows
 	logger   *slog.Logger
+	public   address.Public
 	provider *Provider
 	// remember notes that a request was answered, and reports whether it was the first time.
 	remember func(ctx context.Context, request string) (first bool, err error)
@@ -182,9 +184,9 @@ type Service struct {
 }
 
 // New returns a Service. Without a provider, its routes find nothing.
-func New(db *pgxpool.Pool, authentication *auth.Service, logger *slog.Logger, keys *secret.Keyring, publicOrigin string, provider *Provider) *Service {
+func New(db *pgxpool.Pool, authentication *auth.Service, logger *slog.Logger, keys *secret.Keyring, public address.Public, provider *Provider) *Service {
 	return &Service{
-		flows: signin.NewFlows(authentication, logger, keys, publicOrigin), logger: logger, provider: provider, remember: rememberIn(db),
+		flows: signin.NewFlows(authentication, logger, keys, public), logger: logger, public: public, provider: provider, remember: rememberIn(db),
 		bodyTimeout: bodyTimeout,
 		working:     make(chan struct{}, maxWorking), renewing: make(chan struct{}, maxRenewing), verifying: make(chan struct{}, maxVerifying),
 	}
@@ -202,7 +204,7 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPost, Path: basePath, Access: server.Public, Handler: http.HandlerFunc(s.start)},
 		{Method: http.MethodPost, Path: "/api/account/identities/" + config.SAML, Access: server.SignedIn, Handler: http.HandlerFunc(s.startAdding)},
 		// The provider lets the browser send a form here, from its own site.
-		{Method: http.MethodPost, Path: basePath + "/acs", Access: server.Public, Handler: http.HandlerFunc(s.receive), FormFromAnySite: true, MaxBody: maxBody, ErrorPage: refusalPage},
+		{Method: http.MethodPost, Path: basePath + "/acs", Access: server.Public, Handler: http.HandlerFunc(s.receive), FormFromAnySite: true, MaxBody: maxBody, ErrorPage: s.refusalPage},
 		{Method: http.MethodGet, Path: basePath + "/continue.js", Access: server.Public, Handler: http.HandlerFunc(sendScript)},
 		// The page that comes next calls it.
 		{Method: http.MethodPost, Path: basePath + "/complete", Access: server.Public, Handler: http.HandlerFunc(s.complete), MaxBody: maxBody},
@@ -341,7 +343,7 @@ func (s *Service) receive(w http.ResponseWriter, r *http.Request) {
 	// not carry another request by then.
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = io.WriteString(w, answerPage(response, state))
+	_, _ = io.WriteString(w, s.answerPage(response, state))
 }
 
 // decode reads the only form of base64 that is accepted: with padding, and without anything

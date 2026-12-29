@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { expectAccessible } from "../accessibility.ts";
+import { path } from "../environment.ts";
 import { expect, screenshot, test } from "../fixtures.ts";
 import { type Library, unique } from "../library.ts";
 
@@ -62,7 +63,7 @@ test.describe("as an editor", () => {
     await settings(page).getByLabel("Leads to").selectOption("A dashboard");
     await settings(page).getByLabel("Dashboard").selectOption(target.name);
     await settings(page).getByLabel("Filter Country").selectOption("country");
-    await expect(page.getByRole("gridcell").getByRole("link").first()).toHaveAttribute("href", new RegExp(`^/dashboards/${target.id}\\?country=[A-Z]{2}$`));
+    await expect(page.getByRole("gridcell").getByRole("link").first()).toHaveAttribute("href", new RegExp(`^${path}/dashboards/${target.id}\\?country=[A-Z]{2}$`));
     await screenshot(page, "table-link-settings");
     await expectAccessible(page, async () => { await expect(settings(page).or(page.getByRole("grid")).first()).toBeVisible(); });
     await page.getByRole("button", { name: "Save", exact: true }).click();

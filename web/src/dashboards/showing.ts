@@ -1,3 +1,4 @@
+import { storageName } from "../address";
 import type { Named } from "../api/types";
 import { useResource } from "../api/useResource";
 import type { Session } from "../session/session";
@@ -14,7 +15,7 @@ export interface Showing {
   has_access: boolean;
 }
 
-const dismissedKey = (userId: string) => `plotgres.steps.${userId}`;
+const dismissedKey = (userId: string) => storageName(`steps.${userId}`);
 
 export function readDismissed(userId: string): boolean {
   try {

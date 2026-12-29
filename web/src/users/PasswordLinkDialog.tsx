@@ -1,5 +1,6 @@
 import { useRef } from "react";
 
+import { fromElsewhere } from "../address";
 import type { PasswordLink } from "../api/types";
 import { exactTime } from "../app/time";
 import { copyText } from "../results/clipboard";
@@ -40,7 +41,7 @@ function LinkDetails({ name, link: { token, expires_at } }: NewPasswordLink) {
   }
 
   // After the #, so that it reaches neither the log of a proxy nor another site.
-  const address = `${window.location.origin}/choose-password#${token}`;
+  const address = fromElsewhere(`/choose-password#${token}`);
   return (
     <>
       <p>

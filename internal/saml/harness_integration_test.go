@@ -76,7 +76,7 @@ func openApp(t *testing.T, databaseURL string, configured *config.SAMLProvider, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	provider, err := NewProvider(configured, logger, metadata.Pool(), dialer, testOrigin)
+	provider, err := NewProvider(configured, logger, metadata.Pool(), dialer, home)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,9 +85,9 @@ func openApp(t *testing.T, databaseURL string, configured *config.SAMLProvider, 
 	}
 	provider.Load(t.Context())
 	a := &app{t: t, db: metadata.Pool(), logs: logs}
-	a.auth = auth.New(a.db, logger, testOrigin, delivery.New(a.db, logger), auth.Methods{PasswordsOff: passwordsOff, Providers: provider.Methods()})
-	a.saml = New(a.db, a.auth, logger, keys, testOrigin, provider)
-	srv, err := server.New(server.Options{Logger: logger, PublicOrigin: testOrigin, Authenticate: a.auth.Authenticate, Routes: append(a.auth.Routes(), a.saml.Routes()...)})
+	a.auth = auth.New(a.db, logger, home, delivery.New(a.db, logger), auth.Methods{PasswordsOff: passwordsOff, Providers: provider.Methods()})
+	a.saml = New(a.db, a.auth, logger, keys, home, provider)
+	srv, err := server.New(server.Options{Logger: logger, PublicAddress: home, Authenticate: a.auth.Authenticate, Routes: append(a.auth.Routes(), a.saml.Routes()...)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,9 +120,9 @@ func (b *browser) send(method, path string, body any) reply {
 	if method == http.MethodGet {
 		encoded = nil // Routes without a session refuse one.
 	}
-	r := httptest.NewRequest(method, testOrigin+path, bytes.NewReader(encoded))
+	r := httptest.NewRequest(method, home.To(path), bytes.NewReader(encoded))
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("Origin", testOrigin)
+	r.Header.Set("Origin", string(home.Origin()))
 	for name, value := range b.cookies {
 		r.AddCookie(&http.Cookie{Name: name, Value: value})
 	}
@@ -172,7 +172,7 @@ var formValue = regexp.MustCompile(`name="(\w+)" value="([^"]*)"`)
 func (b *browser) arrive(response, state string) (string, string) {
 	b.a.t.Helper()
 	form := url.Values{"SAMLResponse": {response}, "RelayState": {state}}
-	r := httptest.NewRequest(http.MethodPost, testOrigin+"/api/sign-in/saml/acs", strings.NewReader(form.Encode()))
+	r := httptest.NewRequest(http.MethodPost, home.To("/api/sign-in/saml/acs"), strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.Header.Set("Origin", "https://idp.test")
 	r.Header.Set("Sec-Fetch-Site", "cross-site")

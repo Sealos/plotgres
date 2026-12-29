@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 
+import { fromElsewhere } from "../address";
 import { toApiError, toFormErrors } from "../api/failures";
 import type { Dashboard } from "../api/types";
 import { type Resource, useResource } from "../api/useResource";
@@ -308,13 +309,12 @@ const themes: { value: EmbedTheme; label: string }[] = [
 function NewestLink({ created: { token }, title, canEmbed, onDone }: { created: CreatedLink; title: string; canEmbed: boolean; onDone: () => void }) {
   const { user } = useSession();
   const [theme, setTheme] = useState<EmbedTheme>("system");
-  const { origin } = window.location;
   return (
     <>
       <CopyField
         name="link"
         label="Public link"
-        value={linkAddress(origin, token)}
+        value={linkAddress(fromElsewhere(), token)}
         hint="Copy it now. It is not shown again, but you can make a new one."
         copy="Copy link"
         copied="The link was copied."
@@ -332,7 +332,7 @@ function NewestLink({ created: { token }, title, canEmbed, onDone }: { created: 
           <CopyField
             name="code"
             label="Code for another site"
-            value={embedCode(origin, token, title, theme)}
+            value={embedCode(fromElsewhere(), token, title, theme)}
             hint="It works only in pages of the sites that an administrator listed in the settings."
             copy="Copy code"
             copied="The code was copied."

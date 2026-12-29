@@ -17,6 +17,8 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/Sealos/plotgres/internal/address"
 )
 
 func testOptions(routes ...Route) Options {
@@ -25,6 +27,14 @@ func testOptions(routes ...Route) Options {
 		Ready:  func(context.Context) error { return nil },
 		Routes: routes,
 	}
+}
+
+// addressOf reads a public address, which can also be missing.
+func addressOf(value string) address.Public {
+	if value == "" {
+		return address.Public{}
+	}
+	return address.MustParse(value)
 }
 
 func testHandler(t *testing.T, options Options) http.Handler {

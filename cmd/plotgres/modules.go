@@ -182,26 +182,26 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		return nil, fmt.Errorf("invalid configuration:\n%w", err)
 	}
 	m := &modules{samlProvider: provider, calendars: &calendar.Source{}}
-	m.slack = slack.New(db, logger, keys, cfg.PublicOrigin, cfg.Slack)
-	m.webhooks = webhooks.New(db, logger, keys, cfg.PublicOrigin, dialer, cfg.TeamsWebhooks, cfg.Webhooks)
+	m.slack = slack.New(db, logger, keys, cfg.PublicAddress, cfg.Slack)
+	m.webhooks = webhooks.New(db, logger, keys, cfg.PublicAddress, dialer, cfg.TeamsWebhooks, cfg.Webhooks)
 	channels := append([]delivery.Channel{m.slack}, m.webhooks.Channels()...)
 	var sender *email.Sender
 	if cfg.SMTP != nil {
-		sender = email.NewSender(*cfg.SMTP, cfg.PublicOrigin)
+		sender = email.NewSender(*cfg.SMTP, cfg.PublicAddress)
 		channels = append(channels, sender)
 	}
 	m.outbox = delivery.New(db, logger, channels...)
 	m.add(feature{routes: m.outbox.Routes(), records: []retention.Rule{delivery.Retention()}, background: works{m.outbox.Run}})
 
-	m.authentication = auth.New(db, logger, cfg.PublicOrigin, m.outbox, auth.Methods{
+	m.authentication = auth.New(db, logger, cfg.PublicAddress, m.outbox, auth.Methods{
 		Keys: keys, RequireSecondFactor: cfg.SignIn.RequireSecondFactor,
-		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: append(providers.Methods(cfg.PublicOrigin), provider.Methods()...),
+		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: append(providers.Methods(cfg.PublicAddress), provider.Methods()...),
 	})
 	recheck, checkSession := m.authentication.Recheck, m.authentication.CheckOwnSession
 	m.add(feature{routes: m.authentication.Routes(), background: works{m.authentication.CleanUp, m.authentication.WatchLooks},
 		untilDrained: works{m.authentication.SendResetLinks}})
-	m.add(feature{routes: openid.New(m.authentication, logger, keys, dialer, cfg.PublicOrigin, providers).Routes()})
-	m.add(samlFeature(db, m.authentication, logger, keys, cfg.PublicOrigin, provider))
+	m.add(feature{routes: openid.New(m.authentication, logger, keys, dialer, cfg.PublicAddress, providers).Routes()})
+	m.add(samlFeature(db, m.authentication, logger, keys, cfg.PublicAddress, provider))
 	m.add(feature{routes: groups.New(db, logger, checkSession).Routes()})
 	m.add(feature{routes: themes.New(db, logger, checkSession).Routes()})
 
@@ -209,7 +209,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	m.webhooks.UseRecheck(recheck)
 	m.add(feature{routes: m.slack.Routes()})
 	m.add(feature{routes: m.webhooks.Routes()})
-	m.add(feature{routes: email.New(db, sender, cfg.PublicOrigin, logger, recheck).Routes()})
+	m.add(feature{routes: email.New(db, sender, cfg.PublicAddress, logger, recheck).Routes()})
 	m.add(feature{routes: audit.New(db, logger).Routes(), records: audit.Retention(cfg.AuditDays)})
 
 	stored := results.New(db, logger, recheck, keys, results.Limits{
@@ -240,9 +240,9 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	m.add(feature{routes: m.runs.Routes(), records: runs.Retention(cfg.HistoryDays, cfg.HistoryRows), untilDrained: works{m.runs.Watch}})
 	m.add(feature{routes: stored.Routes(), records: results.Retention(cfg.ResultDays), job: stored.Job(m.runs)})
 	m.add(feature{routes: events.New(db, logger, recheck, eventRows(m.runs)).Routes()})
-	alerting := alerts.New(db, logger, recheck, keys, m.outbox, m.runs, cfg.PublicOrigin, cfg.AlertsPerUser)
+	alerting := alerts.New(db, logger, recheck, keys, m.outbox, m.runs, cfg.PublicAddress, cfg.AlertsPerUser)
 	m.add(feature{routes: alerting.Routes(), records: []retention.Rule{alerts.Retention(cfg.HistoryDays, cfg.HistoryRows)}, job: alerting})
-	reporting := reports.New(db, logger, recheck, keys, m.outbox, m.runs, m.calendars, cfg.PublicOrigin, cfg.ReportsPerUser)
+	reporting := reports.New(db, logger, recheck, keys, m.outbox, m.runs, m.calendars, cfg.PublicAddress, cfg.ReportsPerUser)
 	m.add(feature{routes: reporting.Routes(), records: reports.Retention(cfg.HistoryDays, cfg.HistoryRows), job: reporting})
 
 	proof := access.NewProof(m.authentication.ConfirmPassword, !cfg.SignIn.PasswordsOff)
@@ -250,9 +250,9 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	m.add(feature{routes: m.sharing.Routes(), records: []retention.Rule{sharing.Retention()}})
 	m.add(feature{routes: server.MapRoutes(cfg.Maps.TilesURL, cfg.Maps.Attribution, m.sharing.ForVisitors, m.sharing.ForEmbedded)})
 	m.tokens = tokens.New(db, logger, recheck, proof, !cfg.SignIn.PasswordsOff, cfg.API,
-		oauth.Site{Origin: cfg.PublicOrigin, MCPPath: mcp.Path}, m.authentication.ReadPublicForm)
+		oauth.Site{Public: cfg.PublicAddress, MCPPath: mcp.Path}, m.authentication.ReadPublicForm)
 	m.add(feature{routes: m.tokens.Routes(), records: []retention.Rule{tokens.Retention()}})
-	public := publicapi.New(logger, cfg.PublicOrigin, connected, asked, boards, folders, schemas, m.runs, stored, alerting)
+	public := publicapi.New(logger, cfg.PublicAddress, connected, asked, boards, folders, schemas, m.runs, stored, alerting)
 	m.add(feature{routes: public.Routes()})
 	m.add(feature{routes: mcp.New(logger, m.tokens.ForMCP, m.tokens.ResourceMetadata, public, connected, asked, boards, folders, schemas, m.runs).Routes()})
 	m.add(feature{routes: importRoutes(db, logger, recheck, dialer, connected, asked, boards)})

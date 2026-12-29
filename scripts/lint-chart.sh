@@ -74,7 +74,14 @@ refuses 'an invalid previous key' 'must be 32 bytes' "${minimal[@]}" --set 'prev
 refuses 'an address as the host' 'only a host name' "${minimal[@]}" --set database.url=,database.host=postgres://user:hunter2@host/db
 refuses 'a host with a port' 'database.port' "${minimal[@]}" --set database.url=,database.host=postgres:5433
 refuses 'a key as the file' 'not the key itself' "${minimal[@]}" --set encryptionKey.value=,encryptionKey.file=hunter2
-refuses 'a password in the public URL' 'without a path or password' "${minimal[@]}" --set settings.publicUrl=https://user:hunter2@host
+refuses 'a password in the public URL' 'without a password' "${minimal[@]}" --set settings.publicUrl=https://user:hunter2@host
+refuses 'a query in the public URL' 'without a password' "${minimal[@]}" --set settings.publicUrl=https://host/a?b
+refuses 'a public URL that goes up' 'without a password' "${minimal[@]}" --set settings.publicUrl=https://host/a/../b
+below=("${minimal[@]}" --set 'settings.publicUrl=https://host:8443/team/analytics/,ingress.enabled=true,ingress.hosts={host},httpRoute.enabled=true,httpRoute.parentRefs[0].name=gateway')
+contains 'an ingress below a path' '- path: /team/analytics' "${below[@]}"
+contains 'an ingress for the descriptions below a path' '- path: /.well-known/oauth-authorization-server/team/analytics' "${below[@]}"
+contains 'a route below a path' 'value: /team/analytics }' "${below[@]}"
+contains 'an ingress at the root' '- path: /' "${full[@]}"
 refuses 'a port that does not exist' 'from 1 to 65535' "${minimal[@]}" --set settings.listenAddress=:99999
 refuses 'the Secret of the chart as an existing one' 'belongs to the chart' "${minimal[@]}" --set encryptionKey.value=,encryptionKey.existingSecret.name=release-plotgres-values
 refuses 'a certificate authority that is not checked' 'needs database.sslMode' "${minimal[@]}" --set database.url=,database.host=postgres,database.sslRootCert=/ca.crt

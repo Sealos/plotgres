@@ -17,7 +17,7 @@ import (
 // withMail configures email through a server of the test.
 func withMail(server *testsmtp.Server) func(*config.Config) {
 	return func(c *config.Config) {
-		c.PublicOrigin = "https://plotgres.example.com"
+		c.PublicAddress = home
 		c.SMTP = &config.SMTP{Host: "localhost", Port: server.Port, TLS: config.SMTPDisable,
 			From: mail.Address{Name: "Plotgres", Address: "plotgres@example.com"}, AllowedDomains: []string{"example.com"}}
 	}

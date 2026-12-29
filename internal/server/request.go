@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"os"
 	"strings"
+
+	"github.com/Sealos/plotgres/internal/address"
 )
 
 func changesState(method string) bool {
@@ -20,11 +22,11 @@ func changesState(method string) bool {
 // withOriginCheck stops other sites from sending requests with the user's
 // cookies. It covers every address, so no route can forget it. Only one with
 // FormFromAnySite is left out.
-func withOriginCheck(publicOrigin string, routes []Route, next http.Handler) (http.Handler, error) {
+func withOriginCheck(public address.Public, routes []Route, next http.Handler) (http.Handler, error) {
 	protection := http.NewCrossOriginProtection()
-	if publicOrigin != "" {
+	if public.IsKnown() {
 		// Needed behind a proxy that changes the Host header.
-		if err := protection.AddTrustedOrigin(publicOrigin); err != nil {
+		if err := protection.AddTrustedOrigin(string(public.Origin())); err != nil {
 			return nil, err
 		}
 	}
@@ -33,7 +35,7 @@ func withOriginCheck(publicOrigin string, routes []Route, next http.Handler) (ht
 			protection.AddInsecureBypassPattern(route.pattern())
 		}
 	}
-	plainHTTP := strings.HasPrefix(publicOrigin, "http://")
+	plainHTTP := public.IsPlainHTTP()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := protection.Check(r); err != nil {
 			WriteError(w, r, http.StatusForbidden, "cross_origin", "This request came from another site.")

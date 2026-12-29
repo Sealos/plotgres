@@ -98,7 +98,7 @@ If your PostgreSQL has a certificate from a public authority, leave out `sslRoot
 
 ## Behind an ingress or gateway
 
-- **Serve Plotgres from the root of a host name.** It does not work under a path.
+- **Give Plotgres a host name of its own**, or a path of one: with `settings.publicUrl: https://example.com/analytics`, the ingress and the route of the chart pass on only that path, and [two addresses for applications](reverse-proxy.md#below-a-path). Do not let the ingress take off the path. The health checks need no path. [What sharing a host means](security.md#other-applications-on-the-same-host).
 - **Use TLS.** The session cookie is only sent over HTTPS. For plain HTTP, `settings.publicUrl` must be the `http://` address.
 - **Set `settings.publicUrl`** if the proxy changes the `Host` header. Otherwise changes are refused as coming from another site. Setting it always does no harm.
 - **Set `settings.trustedProxies`** to the addresses from which the ingress connects to the pods. Plotgres limits failed sign-ins for each client address. Without this setting everyone seems to have the address of the ingress, so one attacker can block sign-in for everyone. List only your proxies: anyone at a listed address can pretend to be someone else. Usually this is the network of the pods, so combine it with a network policy that admits only the ingress. Plotgres reads `X-Forwarded-For`, which the ingress must set or extend.
@@ -117,7 +117,7 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `encryptionKey.file` | `PLOTGRES_ENCRYPTION_KEY_FILE` | none | Path of a file with the key, in place of the two above |
 | `previousEncryptionKeys.values` or `previousEncryptionKeys.existingSecret` | `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` | none | Keys that can still decrypt. In a Secret, separate them with commas |
 | `previousEncryptionKeys.file` | `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS_FILE` | none | Path of a file with those keys |
-| `settings.publicUrl` | `PLOTGRES_PUBLIC_URL` | none | Address where people open Plotgres |
+| `settings.publicUrl` | `PLOTGRES_PUBLIC_URL` | none | Address where people open Plotgres. It can have [a path](reverse-proxy.md#below-a-path) |
 | `settings.trustedProxies` | `PLOTGRES_TRUSTED_PROXIES` | none | Addresses or networks whose `X-Forwarded-For` is believed |
 | `settings.allowedHosts` | `PLOTGRES_ALLOWED_HOSTS` | every host | Host names, addresses and networks that connections may go to. [Some addresses](configuration.md#allowed-hosts) have to be listed or are always refused |
 | `settings.databaseConnections` | `PLOTGRES_DATABASE_CONNECTIONS` | 20 | [Connections](configuration.md#connections-to-the-database-of-plotgres) of one pod to the database of Plotgres |

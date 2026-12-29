@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"os"
 	"testing"
+
+	"github.com/Sealos/plotgres/internal/address"
 )
 
 var update = flag.Bool("update", false, "write openapi.json")
@@ -14,7 +16,7 @@ var update = flag.Bool("update", false, "write openapi.json")
 // To write it again: go test ./internal/publicapi -update
 func TestOpenAPI(t *testing.T) {
 	t.Parallel()
-	made := New(slog.New(slog.DiscardHandler), "", nil, nil, nil, nil, nil, nil, nil, nil).description()
+	made := New(slog.New(slog.DiscardHandler), address.Public{}, nil, nil, nil, nil, nil, nil, nil, nil).description()
 	if *update {
 		if err := os.WriteFile("openapi.json", made, 0o600); err != nil {
 			t.Fatal(err)

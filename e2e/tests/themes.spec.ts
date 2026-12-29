@@ -42,7 +42,7 @@ test("a theme follows the person, and nobody else sees it", async ({ page, brows
   // The next page has the colours before the server says who is signed in.
   let answer: () => void = () => undefined;
   const asked = new Promise<void>((resolve) => { answer = resolve; });
-  await page.route("/api/account", async (route) => {
+  await page.route("**/api/account", async (route) => {
     await asked;
     await route.continue();
   });
@@ -52,7 +52,7 @@ test("a theme follows the person, and nobody else sees it", async ({ page, brows
   answer();
   await expect(page.getByRole("heading", { name: "Dashboards", level: 1 })).toBeAttached();
   await expectAccent(page, accents.fjord);
-  await page.unroute("/api/account");
+  await page.unroute("**/api/account");
 
   await using other = await elsewhere(browser);
   await other.page.goto("/");

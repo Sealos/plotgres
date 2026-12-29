@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/pgdial"
@@ -37,11 +38,11 @@ var (
 
 // Service is a delivery.Channel, and shows, changes and tests its settings.
 type Service struct {
-	db           *pgxpool.Pool
-	logger       *slog.Logger
-	recheck      access.Recheck
-	keys         *secret.Keyring
-	publicOrigin string
+	db      *pgxpool.Pool
+	logger  *slog.Logger
+	recheck access.Recheck
+	keys    *secret.Keyring
+	public  address.Public
 	// fixed are the settings of the environment. nil means that the app decides.
 	fixed  *config.Slack
 	client *http.Client
@@ -51,10 +52,10 @@ type Service struct {
 
 // New returns a Service. fixed is nil if the environment does not set up Slack. The channel
 // works before UseRecheck, but the routes do not.
-func New(db *pgxpool.Pool, logger *slog.Logger, keys *secret.Keyring, publicOrigin string, fixed *config.Slack) *Service {
+func New(db *pgxpool.Pool, logger *slog.Logger, keys *secret.Keyring, public address.Public, fixed *config.Slack) *Service {
 	// Nobody can enter another host, so these two count as listed, as the SMTP server does.
 	dialer := pgdial.NewDialer([]string{apiHost, webhookHost}, nil)
-	return &Service{db: db, logger: logger, keys: keys, publicOrigin: publicOrigin, fixed: fixed, client: newClient(Network{Dial: dialer.Dial})}
+	return &Service{db: db, logger: logger, keys: keys, public: public, fixed: fixed, client: newClient(Network{Dial: dialer.Dial})}
 }
 
 // UseRecheck sets how changes check the session. Whoever provides it needs the outbox, and
@@ -70,7 +71,7 @@ func (s *Service) Name() string { return delivery.Slack }
 // Accepts implements delivery.Channel.
 func (s *Service) Accepts(ctx context.Context, recipient string) (bool, error) {
 	settings, err := s.current(ctx)
-	return settings != nil && s.publicOrigin != "" && slices.Contains(recipients(settings), recipient), err
+	return settings != nil && s.public.IsKnown() && slices.Contains(recipients(settings), recipient), err
 }
 
 // recipients are the channels that may be used, as messages name them. The first one is
@@ -91,7 +92,7 @@ func (s *Service) Send(ctx context.Context, recipient string, message delivery.M
 		return err
 	case settings == nil:
 		return &delivery.Error{Reason: "Slack is not connected any more.", Permanent: true}
-	case s.publicOrigin == "":
+	case !s.public.IsKnown():
 		return &delivery.Error{Reason: errNoPublicURL.Message}
 	case !slices.Contains(recipients(settings), recipient):
 		return &delivery.Error{Reason: "This channel is not one of those that may be used any more.", Permanent: true}
@@ -147,7 +148,7 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	settings, err := in.check()
-	if err == nil && s.publicOrigin == "" {
+	if err == nil && !s.public.IsKnown() {
 		err = errNoPublicURL
 	}
 	if err == nil {
@@ -232,7 +233,7 @@ func (s *Service) sendTest(ctx context.Context, channel string) error {
 	if settings == nil {
 		return errNotConfigured
 	}
-	if s.publicOrigin == "" {
+	if !s.public.IsKnown() {
 		return errNoPublicURL
 	}
 	allowed := recipients(settings)
@@ -250,7 +251,7 @@ func (s *Service) sendTest(ctx context.Context, channel string) error {
 	return s.Send(ctx, channel, delivery.Message{
 		Title:      "Plotgres can send messages to Slack",
 		Paragraphs: []string{"This is a test. Nothing else is needed: the settings work."},
-		Link:       &delivery.Link{Label: "Open Plotgres", URL: s.publicOrigin},
+		Link:       &delivery.Link{Label: "Open Plotgres", URL: s.public.String()},
 		Note:       server.CurrentUser(ctx).Name + " asked for it.",
 	})
 }

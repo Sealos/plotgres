@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/testsmtp"
@@ -32,7 +33,7 @@ func senderFor(server *testsmtp.Server, change func(*config.SMTP)) *Sender {
 	if change != nil {
 		change(&c)
 	}
-	s := NewSender(c, "https://plotgres.example.com")
+	s := NewSender(c, address.MustParse("https://plotgres.example.com"))
 	s.roots = server.Roots
 	return s
 }

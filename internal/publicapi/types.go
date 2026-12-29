@@ -99,7 +99,7 @@ func (s *Service) questionOf(q questions.Question) question {
 	body := question{
 		questionItem: questionItem{q.ID, q.Name, q.Description, q.Kind, named(q.Connection), q.Tags, q.UpdatedAt},
 		Version:      q.Version, SQL: q.SQL, Definition: definitionOf(q.Definition), Parameters: []parameter{},
-		Visualization: visualizationOf(q.Visualization), FolderID: q.FolderID, URL: s.origin + "/questions/" + q.ID,
+		Visualization: visualizationOf(q.Visualization), FolderID: q.FolderID, URL: s.public.To("/questions/" + q.ID),
 	}
 	for _, p := range q.Parameters {
 		body.Parameters = append(body.Parameters, parameter{p.Name, p.Label, p.Type, p.DefaultValue, p.Required, severalOf(p.Multiple, p.DefaultValues, p.Choices)})
@@ -163,7 +163,7 @@ func dashboardItemOf(d dashboards.Summary) dashboardItem {
 
 func (s *Service) dashboardOf(d dashboards.View) dashboard {
 	body := dashboard{dashboardItem: dashboardItemOf(d.Summary), Version: d.Version, Filters: []filter{}, Tabs: append([]string{}, d.Tabs...), Cards: []card{},
-		RefreshSeconds: d.RefreshSeconds, FolderID: d.FolderID, URL: s.origin + "/dashboards/" + d.ID}
+		RefreshSeconds: d.RefreshSeconds, FolderID: d.FolderID, URL: s.public.To("/dashboards/" + d.ID)}
 	for _, f := range d.Filters {
 		body.Filters = append(body.Filters, filter{f.ID, f.Name, f.Label, f.Type, f.DefaultValue, severalOf(f.Multiple, f.DefaultValues, f.Choices)})
 	}

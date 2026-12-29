@@ -7,6 +7,7 @@ import { test as base, expect, type APIRequestContext, type BrowserContext, type
 
 import { accounts, prefix, serverContainer, url, type Account, type Role } from "./environment.ts";
 import { Library } from "./library.ts";
+import { stayBelow, takeStrayed, watchPath } from "./path.ts";
 
 export { expect };
 
@@ -32,6 +33,7 @@ interface Fixtures {
 }
 
 interface WorkerFixtures {
+  belowPath: undefined;
   sessionOf: (role: Role) => Promise<StorageState>;
 }
 
@@ -73,8 +75,16 @@ class BrowserErrors {
 export const test = base.extend<Options & Fixtures, WorkerFixtures>({
   role: [undefined, { option: true }],
 
+  belowPath: [
+    async ({ browser, playwright }, use) => {
+      await stayBelow(browser, playwright);
+      await use(undefined);
+    },
+    { scope: "worker", auto: true },
+  ],
+
   sessionOf: [
-    async ({ playwright }, use) => {
+    async ({ playwright, belowPath: _ }, use) => {
       const sessions = new Map<Role, Promise<StorageState>>();
       const start = async (role: Role) => {
         const request = await playwright.request.newContext({ baseURL: url, storageState: signedOut });
@@ -127,9 +137,11 @@ export const test = base.extend<Options & Fixtures, WorkerFixtures>({
 
   context: async ({ context, browserErrors }, use) => {
     await browserErrors.watch(context);
+    watchPath(context);
     await use(context);
     // Before the context closes, so that a failure here also keeps the trace.
     expect(browserErrors.unexpected(), "errors in the browser").toEqual([]);
+    expect(takeStrayed(), "requests outside of the path of Plotgres").toEqual([]);
   },
 });
 

@@ -12,10 +12,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/server"
 )
 
-var site = Site{"https://plotgres.example.com", "/api/mcp"}
+var site = Site{address.MustParse("https://plotgres.example.com"), "/api/mcp"}
 
 const (
 	// Both are from appendix B of RFC 7636.
@@ -74,7 +75,7 @@ func TestAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := url.Values{"a": {"1"}, "code": {"c"}, "iss": {site.Origin}, "state": {r.State}}
+	want := url.Values{"a": {"1"}, "code": {"c"}, "iss": {site.Public.String()}, "state": {r.State}}
 	if got.Host != "app.example" || got.Path != "/callback" || got.Fragment != "" || got.Query().Encode() != want.Encode() {
 		t.Errorf("answer = %s", got)
 	}
@@ -92,7 +93,7 @@ func TestProves(t *testing.T) {
 }
 
 func TestIdentifiers(t *testing.T) {
-	c := NewClients(site.Origin)
+	c := NewClients(site.Public)
 	for _, id := range []string{"https://claude.ai/oauth/mcp-oauth-client-metadata", "https://vscode.dev/oauth/client-metadata.json", "https://app.example:8443/client", "https://app.example/client/"} {
 		if host, err := c.HostOf(id); err != nil || !strings.Contains(id, "://"+host+"/") {
 			t.Errorf("%s: %q, %v", id, host, err)
@@ -109,10 +110,10 @@ func TestIdentifiers(t *testing.T) {
 			t.Errorf("%q has the host %s", id, host)
 		}
 	}
-	if _, err := NewClients("http://localhost:8080").HostOf("http://localhost:9000/client"); err != nil {
+	if _, err := NewClients(address.MustParse("http://localhost:8080")).HostOf("http://localhost:9000/client"); err != nil {
 		t.Errorf("for development: %v", err)
 	}
-	if _, err := NewClients("http://localhost:8080").HostOf("http://app.example/client"); err == nil {
+	if _, err := NewClients(address.MustParse("http://localhost:8080")).HostOf("http://app.example/client"); err == nil {
 		t.Error("without TLS, another machine is possible")
 	}
 }
@@ -231,7 +232,7 @@ func TestOnlyTheInternetIsReached(t *testing.T) {
 	web := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
 	defer web.Close()
 	_, port, _ := net.SplitHostPort(web.Listener.Addr().String())
-	_, cause, err := NewClients(site.Origin).Read(t.Context(), "https://localhost:"+port+"/client", "localhost:"+port)
+	_, cause, err := NewClients(site.Public).Read(t.Context(), "https://localhost:"+port+"/client", "localhost:"+port)
 	if err == nil || cause == nil || !strings.Contains(cause.Error(), "not an address of the internet") || reached {
 		t.Errorf("reached = %v, %v, %v", reached, cause, err)
 	}
@@ -257,5 +258,27 @@ func TestOnlyAFewAtOnce(t *testing.T) {
 	close(finish)
 	for range parallelDocuments {
 		<-done
+	}
+}
+
+// RFC 8414 and RFC 9728 put the name of a description between the host and the path. The issuer and the resource keep the path.
+func TestBelowAPath(t *testing.T) {
+	below := Site{address.MustParse("https://example.com/team/analytics"), "/api/mcp"}
+	about, resource := below.DescribeServer(), below.DescribeResource()
+	for got, want := range map[string]string{
+		about.Issuer:                     "https://example.com/team/analytics",
+		about.AuthorizationEndpoint:      "https://example.com/team/analytics/connect",
+		about.TokenEndpoint:              "https://example.com/team/analytics/api/oauth/token",
+		resource.Resource:                "https://example.com/team/analytics/api/mcp",
+		resource.AuthorizationServers[0]: "https://example.com/team/analytics",
+		below.ResourceMetadata():         "https://example.com/.well-known/oauth-protected-resource/team/analytics/api/mcp",
+		site.ResourceMetadata():          "https://plotgres.example.com/.well-known/oauth-protected-resource/api/mcp",
+	} {
+		if got != want {
+			t.Errorf("%s, want %s", got, want)
+		}
+	}
+	if below.SameResource("https://example.com/api/mcp") || !below.SameResource("https://EXAMPLE.com/team/analytics/api/mcp") {
+		t.Error("the path makes no difference for the resource")
 	}
 }

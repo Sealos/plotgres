@@ -26,7 +26,7 @@ const patience = 20 * time.Second
 // listen serves on a real port, because only connections have time limits.
 func listen(t *testing.T, s *Service) (address string) {
 	t.Helper()
-	srv, err := server.New(server.Options{Logger: slog.New(slog.DiscardHandler), PublicOrigin: testOrigin, Routes: s.Routes()})
+	srv, err := server.New(server.Options{Logger: slog.New(slog.DiscardHandler), PublicAddress: home, Routes: s.Routes()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func (c *client) post(path, length, body string) {
 	if strings.HasSuffix(path, "/complete") {
 		kind = "application/json"
 	}
-	if _, err := fmt.Fprintf(c, "POST %s%s HTTP/1.1\r\nHost: plotgres.test\r\nContent-Type: %s\r\n%s\r\n\r\n%s", basePath, path, kind, length, body); err != nil {
+	if _, err := fmt.Fprintf(c, "POST %s%s%s HTTP/1.1\r\nHost: plotgres.test\r\nContent-Type: %s\r\n%s\r\n\r\n%s", home.Path(), basePath, path, kind, length, body); err != nil {
 		c.t.Fatal(err)
 	}
 }

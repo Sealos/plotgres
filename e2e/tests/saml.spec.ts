@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 
+import { url } from "../environment.ts";
 import { expect, screenshot, signIn, test } from "../fixtures.ts";
 
 // The provider lets anyone in as anyone, see compose.e2e.yaml. The people stay when the
@@ -20,7 +21,7 @@ test("someone new signs in with SAML, and gets to the page that they wanted", as
   await button.click();
   await signInAtProvider(page, "samira");
   await expect(page.getByRole("heading", { name: "Questions", exact: true, level: 1 })).toBeVisible();
-  await expect(page).toHaveURL("/questions?search=orders");
+  await expect(page).toHaveURL(`${url}/questions?search=orders`);
   expect(await (await page.request.get("/api/account")).json()).toMatchObject({ email: "samira@example.org", name: "samira", role: "viewer" });
   // Nothing of the answer stays in the browser.
   expect(await page.evaluate(() => sessionStorage.getItem("plotgres.saml"))).toBeNull();
@@ -37,7 +38,7 @@ test("someone of another domain does not get in with SAML", async ({ page, brows
   await signInAtProvider(page, "olaf", "example.net");
   await expect(page.getByRole("heading", { name: "That did not work" })).toBeFocused();
   await expect(page.getByText("This account cannot be used here.")).toBeVisible();
-  await expect(page).toHaveURL("/sign-in/saml/callback");
+  await expect(page).toHaveURL(`${url}/sign-in/saml/callback`);
   await screenshot(page, "saml-refused");
 });
 
@@ -61,13 +62,13 @@ test("an answer that this browser did not ask for signs nobody in", async ({ pag
 test("a form that cannot be read shows a page that leads back to the sign-in", async ({ page, browserErrors }) => {
   browserErrors.expect(/status of 40[01]/);
   await page.goto("/sign-in/saml");
-  await page.evaluate(() => {
+  await page.evaluate((action) => {
     const form = document.createElement("form");
     form.method = "post";
-    form.action = "/api/sign-in/saml/acs";
+    form.action = action;
     document.body.append(form);
     form.submit();
-  });
+  }, `${url}/api/sign-in/saml/acs`);
   await expect(page.getByRole("heading", { name: "That did not work" })).toBeVisible();
   await expect(page.getByText("The answer of the provider cannot be read.")).toBeVisible();
   await screenshot(page, "saml-form-refused");

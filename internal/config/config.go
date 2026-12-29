@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/mail"
 	"net/netip"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/store"
 	"github.com/Sealos/plotgres/internal/store/schema"
 )
@@ -54,9 +54,8 @@ type Config struct {
 	AllowedNetworks []netip.Prefix
 	ListenAddress   string
 	TrustedProxies  []netip.Prefix
-	// PublicOrigin is where people open Plotgres, as browsers write it in the
-	// Origin header. It is empty if not configured.
-	PublicOrigin string
+	// PublicAddress is where people open Plotgres. It is not known if not configured.
+	PublicAddress address.Public
 	// ExportRows and ExportMegabytes bound a CSV export. The limits of the
 	// connection are for results on the screen.
 	ExportRows      int
@@ -139,7 +138,7 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.SecretsDirectory, errs[31] = secretsDirectory(getenv)
 	cfg.TrustedProxies, errs[3] = trustedProxies(getenv)
 	cfg.LogLevel, errs[4] = logLevel(getenv)
-	cfg.PublicOrigin, errs[5] = publicOrigin(getenv)
+	cfg.PublicAddress, errs[5] = publicAddress(getenv)
 	cfg.PreviousEncryptionKeys, errs[6] = previousEncryptionKeys(getenv)
 	cfg.AllowedHosts, cfg.AllowedNetworks, errs[7] = allowedHosts(getenv)
 	cfg.ExportRows, errs[8] = positiveNumber(getenv, "PLOTGRES_EXPORT_MAX_ROWS", 1_000_000, math.MaxInt32)
@@ -161,7 +160,7 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.ReportsPerUser, errs[22] = positiveNumber(getenv, "PLOTGRES_REPORTS_PER_USER", 20, math.MaxInt32)
 	cfg.DatabaseSchema, errs[23] = databaseSchema(getenv)
 	cfg.Sharing, errs[24] = sharing(getenv)
-	cfg.API, errs[25] = api(getenv, cfg.PublicOrigin)
+	cfg.API, errs[25] = api(getenv, cfg.PublicAddress)
 	cfg.TeamsWebhooks, cfg.Webhooks, errs[26] = webhooks(getenv)
 	cfg.Maps, errs[27] = mapSettings(getenv)
 	cfg.DatabaseConnections, errs[28] = databaseConnections(getenv)
@@ -326,46 +325,16 @@ func trustedProxies(getenv func(string) string) ([]netip.Prefix, error) {
 	return prefixes, nil
 }
 
-func publicOrigin(getenv func(string) string) (string, error) {
+func publicAddress(getenv func(string) string) (address.Public, error) {
 	value := getenv("PLOTGRES_PUBLIC_URL")
 	if value == "" {
-		return "", nil
+		return address.Public{}, nil
 	}
-	parsed, err := url.Parse(value)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" || parsed.User != nil {
-		// The value is left out because it could contain a password.
-		return "", errors.New("PLOTGRES_PUBLIC_URL must be an address such as https://plotgres.example.com")
+	public, err := address.Parse(value)
+	if err != nil {
+		return public, fmt.Errorf("PLOTGRES_PUBLIC_URL %w", err)
 	}
-	if strings.Trim(parsed.Path, "/") != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return "", errors.New("PLOTGRES_PUBLIC_URL must not have a path: Plotgres is served from the root of its address")
-	}
-	host := strings.ToLower(parsed.Host)
-	if strings.ContainsFunc(host, func(r rune) bool { return r > unicode.MaxASCII }) {
-		return "", errors.New("PLOTGRES_PUBLIC_URL must have an ASCII host; write an international name in its xn-- form")
-	}
-	if strings.Contains(parsed.Hostname(), ":") {
-		address, err := netip.ParseAddr(parsed.Hostname())
-		if err != nil || address.Zone() != "" {
-			return "", errors.New("PLOTGRES_PUBLIC_URL has an invalid IPv6 address")
-		}
-		host = "[" + browserIPv6(address) + "]"
-		if port := parsed.Port(); port != "" {
-			host += ":" + port
-		}
-	}
-	// Browsers leave out the default port.
-	defaultPort := map[string]string{"http": ":80", "https": ":443"}[parsed.Scheme]
-	return parsed.Scheme + "://" + strings.TrimSuffix(strings.TrimSuffix(host, defaultPort), ":"), nil
-}
-
-// browserIPv6 differs from address.String only in that browsers write no part
-// of an IPv4-mapped address in decimal.
-func browserIPv6(address netip.Addr) string {
-	if !address.Is4In6() {
-		return address.String()
-	}
-	b := address.As16()
-	return fmt.Sprintf("::ffff:%x:%x", uint16(b[12])<<8|uint16(b[13]), uint16(b[14])<<8|uint16(b[15]))
+	return public, nil
 }
 
 // parseNetwork accepts a network, or an address as a network of one. Addresses

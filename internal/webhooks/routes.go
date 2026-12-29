@@ -144,7 +144,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.publicOrigin == "" {
+	if !s.public.IsKnown() {
 		return nil, errNoPublicURL
 	}
 	saved := &savedBody{Name: name}
@@ -325,7 +325,7 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request) (any, error) {
 }
 
 func (s *Service) sendTest(ctx context.Context, name, recipient string) error {
-	if s.publicOrigin == "" {
+	if !s.public.IsKnown() {
 		return errNoPublicURL
 	}
 	found, err := s.find(ctx, name, recipient)
@@ -344,7 +344,7 @@ func (s *Service) sendTest(ctx context.Context, name, recipient string) error {
 		ID:         rand.Text(),
 		Title:      "Plotgres can send messages here",
 		Paragraphs: []string{"This is a test. Nothing else is needed: the settings work."},
-		Link:       &delivery.Link{Label: "Open Plotgres", URL: s.publicOrigin},
+		Link:       &delivery.Link{Label: "Open Plotgres", URL: s.public.String()},
 		Note:       server.CurrentUser(ctx).Name + " asked for it.",
 	})
 }

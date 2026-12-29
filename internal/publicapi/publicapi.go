@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/alerts"
 	"github.com/Sealos/plotgres/internal/catalog"
 	"github.com/Sealos/plotgres/internal/connections"
@@ -32,8 +33,8 @@ const Prefix = "/api/v1"
 // Service answers programs.
 type Service struct {
 	logger *slog.Logger
-	// origin is where people open Plotgres, for the addresses of pages. It is empty if nobody said it.
-	origin      string
+	// public is where people open Plotgres, for the addresses of pages.
+	public      address.Public
 	connections *connections.Service
 	questions   *questions.Service
 	dashboards  *dashboards.Service
@@ -46,9 +47,9 @@ type Service struct {
 }
 
 // New returns a Service.
-func New(logger *slog.Logger, origin string, connections *connections.Service, questions *questions.Service, dashboards *dashboards.Service,
+func New(logger *slog.Logger, public address.Public, connections *connections.Service, questions *questions.Service, dashboards *dashboards.Service,
 	library *library.Service, catalog *catalog.Service, runs *runs.Service, results *results.Service, alerts *alerts.Service) *Service {
-	s := &Service{logger: logger, origin: origin, connections: connections, questions: questions, dashboards: dashboards, library: library, catalog: catalog, runs: runs, results: results, alerts: alerts}
+	s := &Service{logger: logger, public: public, connections: connections, questions: questions, dashboards: dashboards, library: library, catalog: catalog, runs: runs, results: results, alerts: alerts}
 	s.description = sync.OnceValue(s.describe)
 	return s
 }

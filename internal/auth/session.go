@@ -43,33 +43,15 @@ func hashToken(token string) []byte {
 	return hash[:]
 }
 
-// sessionCookie builds the cookie. Browsers accept the __Host- prefix only on
-// a Secure cookie, and then no other host or subdomain can set it.
-func (s *Service) sessionCookie(token string, maxAge int) *http.Cookie {
-	return &http.Cookie{ //nolint:gosec // Secure is off only when the operator configures an http:// address.
-		Name:     s.cookieName(),
-		Value:    token,
-		Path:     "/",
-		MaxAge:   maxAge,
-		Secure:   !s.plainHTTP,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-	}
-}
-
-func (s *Service) cookieName() string {
-	if s.plainHTTP {
-		return "plotgres_session"
-	}
-	return "__Host-plotgres_session"
-}
+// sessionCookie is the cookie of a session, without a prefix.
+const sessionCookie = "plotgres_session"
 
 func (s *Service) setSession(w http.ResponseWriter, token string) {
-	http.SetCookie(w, s.sessionCookie(token, int(sessionLifetime.Seconds())))
+	http.SetCookie(w, s.public.Cookie(sessionCookie, token, int(sessionLifetime.Seconds()), http.SameSiteLaxMode))
 }
 
 func (s *Service) clearSession(w http.ResponseWriter) {
-	http.SetCookie(w, s.sessionCookie("", -1))
+	http.SetCookie(w, s.public.Cookie(sessionCookie, "", -1, http.SameSiteLaxMode))
 }
 
 // createSession starts a session if the user is still active and still has the
@@ -319,7 +301,7 @@ func (s *Service) asOneselfWithRole(r *http.Request, change func(tx pgx.Tx) erro
 // Authenticate finds the user of the request's session. If that is an administrator who looks as somebody else, it is that person,
 // with server.User.Look.
 func (s *Service) Authenticate(r *http.Request) (server.User, error) {
-	cookie, err := r.Cookie(s.cookieName())
+	cookie, err := r.Cookie(s.public.CookieName(sessionCookie))
 	if err != nil || cookie.Value == "" {
 		return server.User{}, server.ErrNotSignedIn
 	}

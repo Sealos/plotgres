@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/auth"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/connections"
@@ -28,7 +29,7 @@ func newSAMLProvider(config.Config, *slog.Logger, *pgxpool.Pool, *pgdial.Dialer)
 	return &samlProvider{}, nil
 }
 
-func samlFeature(*pgxpool.Pool, *auth.Service, *slog.Logger, *secret.Keyring, string, *samlProvider) feature {
+func samlFeature(*pgxpool.Pool, *auth.Service, *slog.Logger, *secret.Keyring, address.Public, *samlProvider) feature {
 	return feature{}
 }
 

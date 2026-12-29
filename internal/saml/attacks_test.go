@@ -22,13 +22,15 @@ import (
 
 	dsig "github.com/russellhaering/goxmldsig"
 
+	"github.com/Sealos/plotgres/internal/address/addresstest"
 	"github.com/Sealos/plotgres/internal/auth"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/signin"
 )
 
-const testOrigin = "http://plotgres.test"
+// home is where Plotgres is.
+var home = addresstest.At("http://plotgres.test")
 
 // newService returns a service without a database, whose provider has these certificates.
 func newService(t *testing.T, i *idp, change func(*config.SAMLProvider), certs ...[]byte) *Service {
@@ -45,7 +47,7 @@ func newService(t *testing.T, i *idp, change func(*config.SAMLProvider), certs .
 		change(configured)
 	}
 	logger := slog.New(slog.DiscardHandler)
-	provider, err := NewProvider(configured, logger, nil, pgdial.NewDialer(nil, nil), testOrigin)
+	provider, err := NewProvider(configured, logger, nil, pgdial.NewDialer(nil, nil), home)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +55,7 @@ func newService(t *testing.T, i *idp, change func(*config.SAMLProvider), certs .
 		t.Fatal(err)
 	}
 	provider.Load(t.Context())
-	s := New(nil, nil, logger, nil, testOrigin, provider)
+	s := New(nil, nil, logger, nil, home, provider)
 	var (
 		mu   sync.Mutex
 		used = map[string]bool{}
@@ -195,7 +197,7 @@ func TestStatusOfTheProvider(t *testing.T) {
 	s := newService(t, i, nil)
 	logs := &bytes.Buffer{}
 	logger := slog.New(slog.NewJSONHandler(logs, nil))
-	s.flows = signin.NewFlows(nil, logger, nil, testOrigin)
+	s.flows = signin.NewFlows(nil, logger, nil, home)
 	const status = "urn:oasis:names:tc:SAML:2.0:status:"
 	for name, test := range map[string]struct {
 		codes []string
@@ -604,7 +606,7 @@ func TestMetadataThatHasExpired(t *testing.T) {
 			}
 
 			logs := &bytes.Buffer{}
-			provider, err := NewProvider(s.provider.config, slog.New(slog.NewJSONHandler(logs, nil)), nil, pgdial.NewDialer(nil, nil), testOrigin)
+			provider, err := NewProvider(s.provider.config, slog.New(slog.NewJSONHandler(logs, nil)), nil, pgdial.NewDialer(nil, nil), home)
 			if err != nil {
 				t.Fatal(err)
 			}

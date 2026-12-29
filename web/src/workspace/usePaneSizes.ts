@@ -1,6 +1,8 @@
 import { useState } from "react";
 
-const storageKey = "plotgres.workspace";
+import { storageName } from "../address";
+
+const storageKey = storageName("workspace");
 
 export interface PaneSizes {
   /** Pixels. */
