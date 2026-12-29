@@ -1,5 +1,10 @@
 # Signed embedding
 
+<!--
+title: Signed embedding: a dashboard for each customer
+description: Put a PostgreSQL dashboard into your own site and show each customer only their rows. Your server signs a token, and customers need no account.
+-->
+
 *Show each customer their own data in your site.* Your customers sign in at your site, and you want to show each of them a dashboard with only their own rows. They need no account in Plotgres.
 
 1. Your server knows who is signed in. It signs a token that says: this dashboard, for customer 42, for the next 5 minutes.
@@ -8,7 +13,7 @@
 
 This is not a [public link](sharing.md). Everybody who has a public link can enter any value into a filter. Here, nobody sees anything without a token, and the token decides whose rows they see.
 
-[Read what to look out for](#what-to-look-out-for) before you show it to customers. If your database uses row-level security for your own people, embed from a [second connection](security.md#two-connections-for-row-level-security-and-automation).
+[Dashboards for each customer](guides/embed-customer-dashboards.md) compares the ways to do this, with an example in Python from the table to the page. [Read what to look out for](#what-to-look-out-for) before you show it to customers. If your database uses row-level security for your own people, embed from a [second connection](security.md#two-connections-for-row-level-security-and-automation).
 
 ## Prepare the dashboard
 

@@ -88,6 +88,12 @@ func (a *api) runDue(until func() bool) {
 
 func (a *api) runJobs(until func() bool) {
 	a.t.Helper()
+	a.whileJobsRun(func() { a.await("the end of the jobs", until) })
+}
+
+// whileJobsRun runs what is due until f returns.
+func (a *api) whileJobsRun(f func()) {
+	a.t.Helper()
 	ctx, stop := context.WithCancel(a.t.Context())
 	done := make(chan struct{})
 	go func() {
@@ -98,7 +104,7 @@ func (a *api) runJobs(until func() bool) {
 		stop()
 		<-done
 	}()
-	a.await("the end of the jobs", until)
+	f()
 }
 
 // post sends messages until the test ends.

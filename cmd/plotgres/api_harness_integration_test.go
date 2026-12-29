@@ -168,9 +168,12 @@ func scan[T any](t *testing.T, conn *pgx.Conn, sql string, args ...any) (value T
 	return value
 }
 
+// patience is how long a test waits for something that takes no time.
+const patience = 20 * time.Second
+
 func (a *api) await(what string, condition func() bool) {
 	a.t.Helper()
-	for deadline := time.Now().Add(20 * time.Second); !condition(); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(patience); !condition(); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			a.t.Fatalf("%s did not happen", what)
 		}

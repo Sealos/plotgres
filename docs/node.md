@@ -1,5 +1,10 @@
 # In a Node.js application
 
+<!--
+title: Run Plotgres inside a Node.js application
+description: Run the whole of Plotgres as a part of a Node.js application, below a path such as /analytics, with Express, Next.js or another framework.
+-->
+
 An application in Node.js can have Plotgres as a part of it, for example at `https://example.com/analytics`. It is the whole of Plotgres, the server and the web app. There is no container, and nothing else to install or to start. You need Node 22 or later, and one PostgreSQL database, version 14 or later.
 
 ```js

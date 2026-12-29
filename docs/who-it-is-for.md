@@ -1,5 +1,10 @@
 # Is it for you?
 
+<!--
+title: Plotgres compared with Metabase, Redash and Superset
+description: Who Plotgres is for and who should use something else, with a comparison to Metabase, Redash, Superset, Grafana and Lightdash, and its licence.
+-->
+
 Plotgres is for people who have their data in PostgreSQL and want to look at it together: a developer whose colleagues ask for numbers, a small company with an application of its own, or a team that shows its customers their figures.
 
 <a id="it-fits-if"></a>
@@ -57,7 +62,7 @@ There is no paid edition, no key to enter, and no limit on people. These are inc
 
 ## Compared with others
 
-Compared on 26 December 2026: the versions that you run yourself, by the documentation, prices and code of their makers. These products change, so look at their pages before you decide. The links lead to what we read. If something is wrong here, please [tell us](https://github.com/Sealos/plotgres/issues).
+Compared on 26 December 2026: the versions that you run yourself, by the documentation, prices and code of their makers. These products change, so look at their pages before you decide. The links lead to what we read. [Metabase](guides/metabase-alternative.md) and [Redash](guides/redash-alternative.md) have a page each, with when to stay there and how to move. If something is wrong here, please [tell us](https://github.com/Sealos/plotgres/issues).
 
 | | Plotgres | [Metabase](https://www.metabase.com/pricing/) 0.66 | [Redash](https://github.com/getredash/redash) 26.9 | [Superset](https://superset.apache.org) 6.1 |
 |---|---|---|---|---|
@@ -81,7 +86,7 @@ Compared on 26 December 2026: the versions that you run yourself, by the documen
 
 *Not found* means that we found nothing about it in the documentation or the code, not that the makers say no.
 
-**What others do better:** Metabase has more kinds of charts, such as [treemaps, Sankey, waterfall and sunburst charts and histograms](https://github.com/metabase/metabase/blob/v0.66.3/docs/questions/visualizations/visualizing-results.md), a much more capable way to ask without SQL, translations, sign-in with LDAP, and years of use by many people. Superset has rules for rows inside the app, so you need no policies in your database, and access for each table. Redash can read almost anything that has data.
+**What others do better:** Metabase has more kinds of charts, such as [treemaps, Sankey, waterfall and sunburst charts and histograms](https://github.com/metabase/metabase/blob/v0.66.3/docs/questions/visualizations/visualizing-results.md), a much more capable way to ask without SQL, translations, sign-in with LDAP, and years of use by many people. Superset has rules for rows inside the app, so you need no policies in your database, and access for each table. Redash can read almost anything that has data, and has sign-in with LDAP too.
 
 ### Grafana and Lightdash
 

@@ -4,9 +4,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 export const origin = "https://plotgres.com";
 export const base = "/";
 export const repository = "https://github.com/Sealos/plotgres";
+export const name = "Plotgres";
 export const tagline = "Simply PostgreSQL analytics";
 export const description =
-  "Plotgres is a lightweight, self-hosted analytics tool for PostgreSQL. It runs as one container and one PostgreSQL database.";
+  "Simply PostgreSQL analytics: dashboards, questions, alerts and reports on your own server. One small container and one PostgreSQL database, free to use.";
 
 /** The pages of the website that are not made from a file in docs. */
 export const ownPages = ["", "404.html"];

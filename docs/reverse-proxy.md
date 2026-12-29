@@ -1,5 +1,10 @@
 # Behind a reverse proxy
 
+<!--
+title: Plotgres behind a reverse proxy: Caddy and nginx
+description: Put Plotgres behind Caddy, nginx or another reverse proxy with HTTPS, on a host of its own or below a path, and check that it works.
+-->
+
 To let other people use Plotgres, put a reverse proxy in front of it. The proxy handles HTTPS. Plotgres itself speaks only plain HTTP.
 
 ## Two required settings
