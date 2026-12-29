@@ -244,7 +244,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	content := kept{stored, keeper}
 	connected := connections.New(db, logger, keys, queries, checkSession, content)
 	m.connections = connected
-	m.add(feature{routes: connected.Routes(), background: works{connected.WatchRights}})
+	m.add(feature{routes: connected.Routes(), background: works{connected.WatchRights}, now: works{connected.CheckRights}})
 	boards := dashboards.New(db, logger, recheck, keeper)
 	m.add(feature{routes: boards.Routes(), records: versions.Retention(cfg.VersionDays)}) // Of questions too.
 	folders := library.New(db, logger, recheck, func(kind string) access.Level { return questions.Kind(kind).Editing() }, content)

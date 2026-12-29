@@ -31,8 +31,6 @@ const (
 	rightsTimeout = 30 * time.Second
 	// rightsStart leaves the start of the server to people, and rightsPoll is how often to ask what is due.
 	rightsStart, rightsPoll = time.Minute, 5 * time.Minute
-	// rightsPause is between two connections, which can be on the same server.
-	rightsPause = time.Second
 )
 
 // rightsTurn lets one instance look at a connection. due says whether somebody saved the connection or looked at it since.
@@ -98,7 +96,7 @@ func (s *Service) WatchRights(ctx context.Context) {
 	}
 }
 
-// CheckRights looks at the connections that are due now, one after the other.
+// CheckRights looks at the connections that are due now, one after the other. It is what WatchRights does regularly.
 func (s *Service) CheckRights(ctx context.Context) {
 	for {
 		var turn rightsTurn
@@ -117,11 +115,6 @@ func (s *Service) CheckRights(ctx context.Context) {
 			return
 		}
 		s.checkRights(ctx, turn)
-		select {
-		case <-time.After(rightsPause):
-		case <-ctx.Done():
-			return
-		}
 	}
 }
 
