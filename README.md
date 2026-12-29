@@ -7,7 +7,7 @@ Dashboards, questions and alerts for your PostgreSQL, on your own server. Use th
 - **Small.** One container, a download of 14 MB, and one PostgreSQL database. When idle it needs about 40 MB of memory, where Metabase needed 1.6 GB [in the same benchmark](https://github.com/Sealos/plotgres/tree/master/benchmark/runs/2026-12-26T0040-50c48ea), mostly [because we gave it a heap of 2 GB](docs/benchmarks.md), as it advises.
 - **Everything is included, for free.** Sign-in with OpenID Connect and SAML, two-factor authentication, signed embedding without our branding, row-level security of PostgreSQL, an audit log, version history and Git sync. There is no paid edition.
 
-![A dashboard in Plotgres with sample data of a shop.](https://sealos.github.io/plotgres/images/dashboard-light.webp)
+![A dashboard in Plotgres with sample data of a shop.](https://plotgres.com/images/dashboard-light.webp)
 
 With a question from the visual query builder, [drill down](docs/daily-use.md#drill-down): press the chart to see the rows behind a value, or [what changed](docs/daily-use.md#what-changed) since last month. Questions can run on a schedule, alerts tell people by email, in Slack or Microsoft Teams, or other programs with a webhook, when a result needs attention, and reports send them a whole dashboard, by email with embedded chart images. A dashboard can also be [printed or saved as a PDF](docs/daily-use.md#print-or-save-as-pdf). If you allow it, a public link shows a dashboard to people without an account, and programs fetch results with an [API](docs/public-api.md). You decide for each person what they may do with each database, and an administrator can [look at Plotgres as someone else](docs/security.md#see-plotgres-as-somebody-else).
 
@@ -17,7 +17,7 @@ Row-level security [has a limit](docs/security.md#tell-the-database-who-runs-a-q
 
 **Is it for you?** Plotgres reads only PostgreSQL, you run it yourself, and it is new: nobody from outside has audited it. [Who it's for, who it's not for, and how it compares](docs/who-it-is-for.md).
 
-- [Try it in your browser](https://sealos.github.io/plotgres/demo/), with the data of a sample shop and nothing to install
+- [Try it in your browser](https://plotgres.com/demo/), with the data of a sample shop and nothing to install
 - [Installation](docs/installation.md), with Docker, as [one program](docs/installation.md#without-docker), on [Kubernetes](docs/kubernetes.md), also with [Terraform](docs/terraform.md), or [inside a Node.js application](docs/node.md)
 - [Getting started](docs/getting-started.md), from a new installation to a dashboard
 - [Daily use](docs/daily-use.md): the visual query builder, charts, maps, funnels and retention, filters, folders, schedules, alerts and reports
@@ -30,7 +30,7 @@ Row-level security [has a limit](docs/security.md#tell-the-database-who-runs-a-q
 - [Security](docs/security.md), before you connect a database that matters
 - [Development](docs/development.md), to work on it, and [how to contribute](CONTRIBUTING.md)
 
-The same documentation is on the website: <https://sealos.github.io/plotgres/>.
+The same documentation is on the website: <https://plotgres.com/>.
 
 ## Licence
 

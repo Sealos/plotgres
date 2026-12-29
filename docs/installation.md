@@ -412,7 +412,7 @@ Save this as `/etc/systemd/system/plotgres.service`:
 ```ini
 [Unit]
 Description=Plotgres
-Documentation=https://sealos.github.io/plotgres/
+Documentation=https://plotgres.com/
 Wants=network-online.target
 After=network-online.target postgresql.service
 

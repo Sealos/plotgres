@@ -15,6 +15,6 @@ export default { serverExternalPackages: ["@plotgres/core"], skipTrailingSlashRe
 
 The settings are options of the function, or variables of the environment: `PLOTGRES_DATABASE_URL`, `PLOTGRES_ENCRYPTION_KEY` and `PLOTGRES_PUBLIC_URL` are required.
 
-Read [the guide](https://sealos.github.io/plotgres/node/) first. It says when the container is better, how to create the administrator, and what it means for security that Plotgres shares your process and your host.
+Read [the guide](https://plotgres.com/node/) first. It says when the container is better, how to create the administrator, and what it means for security that Plotgres shares your process and your host.
 
 Plotgres is source-available under the Apache License 2.0 with the Commons Clause.
