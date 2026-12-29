@@ -582,3 +582,23 @@ test("a server that fails at the start answers whoever waits", async () => {
   worker.say({ type: "stopped", code: 1 });
   assert.equal((await waiting).status, 503);
 });
+
+test("with the level debug, the log says what was passed on, and no secret", async () => {
+  const { worker, handler, log } = start("https://example.com/analytics", { settings: { PLOTGRES_LOG_LEVEL: "debug" } });
+  worker.answer = hello(worker);
+  for (const path of ["/api/incoming-events/a-secret?b=a-secret", "/questions/1?city=a-secret"]) {
+    await handler.fetch(new Request(`https://example.com/analytics${path}`, { headers: { Cookie: "a-secret", Authorization: "a-secret" } }), { clientAddress: "127.0.0.1" });
+  }
+  const lines = log.filter(({ level }) => level === "DEBUG");
+  assert.deepEqual(lines.map(({ msg, path }) => [msg, path]), [
+    ["Plotgres answers below this path", "/analytics"],
+    ["the application passed a request on", "/analytics/api/incoming-events/..."],
+    ["the application passed a request on", "/analytics/questions/1"],
+  ]);
+  assert.doesNotMatch(JSON.stringify(log), /a-secret/);
+
+  const quiet = start();
+  quiet.worker.answer = hello(quiet.worker);
+  await quiet.handler.fetch(new Request("http://localhost/api/incoming-events/a-secret"), { clientAddress: "127.0.0.1" });
+  assert.ok(quiet.log.every(({ level }) => level !== "DEBUG"));
+});

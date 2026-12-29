@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import * as tls from "node:tls";
 
 import { type RunAs, waysToRun } from "./choice.js";
+import { namesPlotgres } from "./debug.js";
 import type { WorkerData } from "./messages.js";
 import { ownSettings, secretPrefix, type SettingName, settingNames } from "./settings.js";
 
@@ -51,7 +52,7 @@ export interface PlotgresOptions {
    * an email. On Vercel, this is `waitUntil` of `@vercel/functions`.
    */
   waitUntil?: ((work: Promise<unknown>) => unknown) | undefined;
-  /** Takes the log. Without it, the log goes to the standard error output, one JSON object in each line. */
+  /** Takes the log. PLOTGRES_LOG_LEVEL says how much there is, and `DEBUG=plotgres` is `debug`. Without it, the log goes to the standard error output, one JSON object in each line. */
   log?: ((entry: LogEntry) => void) | undefined;
   /** Learns that Plotgres could not start, or stopped by itself. It answers 503 from then on, until `plotgres` is called again. */
   onError?: ((error: Error) => void) | undefined;
@@ -63,6 +64,8 @@ export type Settings = Partial<Record<SettingName, Value>> & Record<`PLOTGRES_SE
 export interface Read {
   data: WorkerData;
   runAs: RunAs;
+  /** Whether the log has the level `debug`. */
+  isDebug: boolean;
   publicUrl: string;
   /** The path of the public address, without a slash at the end. */
   path: string;
@@ -109,11 +112,17 @@ export function read(options: PlotgresOptions = {}, environment: Environment = p
     throw new TypeError(`runAs, or ${runAsName}, must be ${waysToRun.join(" or ")}`);
   }
   values.delete(runAsName);
+  // The only variable without PLOTGRES_ in front that counts: people who look for a fault in an application with Node set it,
+  // and it names Plotgres itself. The server gets only the level.
+  if (!values.get(levelName) && namesPlotgres(environment.DEBUG)) {
+    values.set(levelName, "debug");
+  }
   values.set("PLOTGRES_TRUSTED_PROXIES", [peer, text("PLOTGRES_TRUSTED_PROXIES")].filter((part) => part.trim() !== "").join(", "));
   const place = placeOf(text("PLOTGRES_DATABASE_URL"), text("PLOTGRES_DATABASE_SCHEMA") || "plotgres");
   return {
     data: { settings: [...values], certificates: authorities(), runtime: memory === "" ? {} : { GOMEMLIMIT: `${memory}MiB` } },
     runAs,
+    isDebug: values.get(levelName) === "debug",
     publicUrl,
     path: new URL(publicUrl).pathname.replace(/\/+$/, ""),
     installation: createHash("sha256").update(JSON.stringify([placeOfOrAll(text("PLOTGRES_DATABASE_URL")), place.schema])).digest("base64"),
@@ -121,6 +130,7 @@ export function read(options: PlotgresOptions = {}, environment: Environment = p
   };
 }
 
+const levelName = "PLOTGRES_LOG_LEVEL";
 const runAsName = "PLOTGRES_RUN_AS";
 const memoryName = "PLOTGRES_MEMORY_LIMIT_MEGABYTES";
 

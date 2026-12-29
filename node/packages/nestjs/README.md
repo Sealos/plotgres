@@ -14,4 +14,6 @@ The settings are options of the function, or variables of the environment: `PLOT
 
 Read [the guide](https://plotgres.com/node/) first. It says when the container is better, how to create the administrator, and what it means for security that Plotgres shares your application and your host.
 
+If something does not work, `DEBUG=plotgres` shows what it does.
+
 Plotgres is source-available under the Apache License 2.0 with the Commons Clause.

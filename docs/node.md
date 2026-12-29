@@ -184,7 +184,7 @@ Everything can be in the environment or in the code. The names in the environmen
 
 - What is in the code counts, then the environment, then the default. `undefined` in the code is like nothing.
 - A setting and the one with `_FILE` at its end are one. If the code has either, the environment has no say.
-- **Nothing else of the environment reaches Plotgres**, also not `DATABASE_URL` or `PGPASSWORD`. They can belong to your application.
+- **Nothing else of the environment reaches Plotgres**, also not `DATABASE_URL` or `PGPASSWORD`. They can belong to your application. The only other variable that counts is [`DEBUG`](#see-what-it-does).
 - `PLOTGRES_LISTEN_ADDRESS` has no meaning here, because your application listens.
 - `PLOTGRES_DATABASE_URL_FILE` is the path of a file with the address of the database.
 - For TLS, Plotgres trusts the authorities of Node and those of the system. Add one with `NODE_EXTRA_CA_CERTS`. Before Node 22.15, those of the system do not count.
@@ -202,6 +202,25 @@ Plotgres has no administrator yet. Open https://example.com/analytics and create
 ```
 
 Open the address and enter it. With a function `log` of your own, the token is in the field `setup_token` of one entry. [Getting started](getting-started.md) goes on from here.
+
+## See what it does
+
+If something does not work, start your application with `DEBUG=plotgres`. The log then also says below which path Plotgres answers, which requests your application passes on, and what the server does with health checks, files of the web app and jobs in the background.
+
+- The variable works as with the package [debug](https://www.npmjs.com/package/debug): `plotgres`, `plotgres:*` and `*` switch it on, also in a list such as `DEBUG=express:*,plotgres`, and `*,-plotgres` leaves it out.
+- It is the same as `PLOTGRES_LOG_LEVEL=debug`. If that is set, in the environment or in the code, it counts, and `DEBUG` does not. With `warn` or `error`, the server writes less.
+- The lines go where the log always goes. If your application uses the package `debug`, they can go there:
+
+```js
+import createDebug from "debug";
+
+const debug = createDebug("plotgres");
+app.use(plotgres({ log: (line) => debug("%o", line) }));
+```
+
+Then `DEBUG` also decides whether you see anything of the log at all, also errors and the token for the administrator.
+
+The log has no passwords, cookies or keys. Only the token above is in it.
 
 ## Start and stop
 

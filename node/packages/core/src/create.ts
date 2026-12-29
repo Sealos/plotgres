@@ -32,8 +32,8 @@ const instances = Symbol.for("plotgres.instances");
 
 /** `plotgres` with a function that starts the server, because tests have another one. */
 export function create(options: PlotgresOptions | undefined, start: (data: WorkerData, runAs: RunAs) => Thread): Plotgres {
-  const { path, publicUrl, data, runAs, installation, place } = read(options);
-  const listeners: Listeners = { log: options?.log ?? logTo(publicUrl), onError: options?.onError, waitUntil: options?.waitUntil };
+  const { path, publicUrl, data, runAs, isDebug, installation, place } = read(options);
+  const listeners: Listeners = { isDebug, log: options?.log ?? logTo(publicUrl), onError: options?.onError, waitUntil: options?.waitUntil };
   const known: Instances = (everywhere[instances] ??= new Map<string, never>());
   const settings = createHash("sha256").update(JSON.stringify([[...data.settings].sort(([a], [b]) => (a < b ? -1 : 1)), data.runtime, runAs])).digest("base64");
   const before = known.get(installation);
@@ -46,6 +46,7 @@ export function create(options: PlotgresOptions | undefined, start: (data: Worke
     server = new Server(() => start(data, runAs), listeners);
     known.set(installation, { server, settings });
     server.write("INFO", "Plotgres keeps its data in this database", place);
+    server.debug("Plotgres answers below this path", { path: path || "/", public_url: publicUrl });
   }
   let isAddressMissing = false;
   const answer: Plotgres["answer"] = (request, response, context = {}) => { answerNode(server, path, request, response, context); };

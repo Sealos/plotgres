@@ -41,6 +41,7 @@ export function exchange(server: Server, request: { method: string; url: string;
   /** Bytes that the server may send once the client took enough. */
   let owed = 0;
   const { method, url, headers, body } = request;
+  server.debug("the application passed a request on", { method, path: beginningOf(url) });
   const answer = (message: AboutRequest) => {
     if (ended) {
       return;
@@ -90,6 +91,12 @@ export function exchange(server: Server, request: { method: string; url: string;
     },
   };
 }
+
+/**
+ * Only where a request goes: what comes after the first name below /api/ can be a secret, as in the addresses for events, and
+ * so can what comes after the question mark. The server writes the whole route when it has answered.
+ */
+const beginningOf = (url: string) => (url.split("?", 1)[0] ?? "").replace(/(\/api\/[^/]*\/).+$/, "$1...");
 
 /** Why the server cannot answer now. */
 export function whyNot(server: Server): Refusal | undefined {

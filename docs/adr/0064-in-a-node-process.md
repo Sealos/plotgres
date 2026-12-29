@@ -68,6 +68,7 @@ What protects against whom:
 ### Settings and life
 
 - Settings are options or variables, whose names all begin with `PLOTGRES_`. Nothing else of the environment reaches the server: it can be about the application, such as `DATABASE_URL`, or `PGPASSWORD`, which the PostgreSQL driver would read.
+- **`DEBUG` is the only variable without `PLOTGRES_` in front that counts.** Everybody who looks for a fault in an application with Node tries it first, and there it has to name `plotgres` itself, so it cannot be about something else, as `DATABASE_URL` can. The package turns it into `PLOTGRES_LOG_LEVEL=debug`, if no level is set. The server never sees it, and the Go program alone does not read it.
 - There is one instance in a process of Node for each database and schema. Development servers load modules again and again, and would otherwise start one each time.
 - If the server ends by itself, it is not started again. A wrong setting would do so for ever, and whoever runs the application has something that restarts it.
 - The packages listen for no signal, because that would change how the application ends.

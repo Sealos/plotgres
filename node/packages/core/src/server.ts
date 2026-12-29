@@ -14,6 +14,8 @@ export type AboutRequest = Extract<FromWorker, { id: number }>;
 
 /** Who learns what happens. A module that is loaded again brings new ones. */
 export interface Listeners {
+  /** Whether the log has the level `debug`. */
+  isDebug: boolean;
   log: (entry: LogEntry) => unknown;
   onError?: ((error: Error) => unknown) | undefined;
   waitUntil?: ((work: Promise<unknown>) => unknown) | undefined;
@@ -117,6 +119,13 @@ export class Server {
 
   write(level: LogEntry["level"], msg: string, more?: object) {
     this.#tell(() => this.listeners.log({ time: new Date().toISOString(), level, msg, ...more }));
+  }
+
+  /** What helps someone who puts Plotgres into an application. */
+  debug(msg: string, more?: object) {
+    if (this.listeners.isDebug) {
+      this.write("DEBUG", msg, more);
+    }
   }
 
   close(): Promise<void> {
