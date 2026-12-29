@@ -394,7 +394,18 @@ SELECT has_column_privilege('plotgres_reader', 'customers', 'email', 'SELECT');
 
 Plotgres never runs this SQL. Read it, and give it to whoever administers the database. The page says which role can run it. Then press **Look again**. It also works for a connection that Plotgres refuses. It reads only the system catalogs, and cannot know what a function does.
 
-To check a role before you enter it, use the query below. This query lists what the role may do besides reading, itself or through another role. It only reads the system catalogs, so it changes nothing, even if the role can do too much. Run it as an administrator, in the same database:
+#### Plotgres looks regularly
+
+Plotgres also looks by itself: soon after a connection was saved, and then about once a day. If the user can do more than read, administrators see it in the list of connections and at the top of the page of the connection, with the worst that it can do. The warning ends by itself once the rights are gone, after the next look or when you open **Database user**.
+
+- **What counts** is what somebody gave to the user or to a group of it. What PostgreSQL gives to every role, such as temporary tables, does not count. If every role can change data or control the server, that counts too.
+- **What only reads does not count**, such as `pg_read_all_data`. A function that runs with the rights of its owner does not count either, because Plotgres cannot know what it does. The tab lists both.
+- **Hide warning** is for a user that is meant to be like that. The warning comes back when the user can do something of another kind, for example change data and not only create tables. Hiding it is in the activity log.
+- If the database does not answer, the last result stays, with the time when it was found.
+
+#### Check a role before you enter it
+
+Use the query below. It lists what the role may do besides reading, itself or through another role. It only reads the system catalogs, so it changes nothing, even if the role can do too much. Run it as an administrator, in the same database:
 
 ```sql
 WITH role AS (

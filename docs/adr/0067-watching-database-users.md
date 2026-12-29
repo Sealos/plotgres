@@ -1,0 +1,52 @@
+# 67. Watching what database users may do
+
+Status: accepted
+
+## Context
+
+Plotgres needs a database user that can only read. The test of a connection warns once if that is not so, and the tab **Database user** has the details. Nobody saw either of them later, and nothing noticed a right that was given afterwards.
+
+## Decision
+
+**Plotgres looks by itself**: a minute after its start, soon after a connection was saved, and then about once a day. It uses the code of the tab, so both say the same. The result is a time and up to four kinds of rights, and pages about the connection read only that.
+
+**Every instance can do it, and one does.** `rights_due_at` says when to look next. An instance moves it into the future before it begins, and skips rows that somebody else has locked. When it stores the result, the time must still be the one that it wrote. Otherwise somebody saved the connection or looked in the meantime, and the result could be about another user, so it is thrown away. Schedules of `internal/jobs` belong to a person, with whose access they run and to whom failures are shown. This has neither.
+
+**It takes little from the database**: one session at a time in each instance, as background work that waits for people, 30 seconds at most, and only the system catalogs. The time of the next look varies by a fifth, so that connections that were made together drift apart.
+
+**A database that does not answer changes nothing.** The last result stays with its time, the log has a line only at the level `debug`, and the next attempt is after six hours. Whoever uses the connection hears of the failure anyway.
+
+**Opening the tab stores what it finds.** The route is therefore a `POST`: a `GET` must not change anything.
+
+### What counts
+
+A warning that is always there is worth nothing. So these are the kinds, and only the worst one is named:
+
+| Kind | What it has |
+|---|---|
+| `controls_server` | Superusers, members of `pg_execute_server_program` or `pg_write_server_files`, functions that write files, and `CREATEROLE` before PostgreSQL 16. These are the roles that Plotgres [refuses unless somebody allows them](../security.md#roles-that-control-the-server). It includes the others, which are then not listed |
+| `changes_data` | `INSERT`, `UPDATE`, `DELETE` or `TRUNCATE` on a table, `pg_write_all_data`, and everything that the user owns, because an owner can delete it |
+| `creates_objects` | `CREATE` on a schema or the database, `TEMPORARY`, `CREATEDB`, `CREATEROLE` from version 16 on, and `TRIGGER` and `REFERENCES` on a table |
+| `other` | The rest, such as `REPLICATION`, reading files of the server, stopping the queries of others, locking tables, and the numbers of sequences |
+
+- **What every role has through `PUBLIC` counts only for the first two kinds.** PostgreSQL itself lets everybody create temporary tables and, before version 15, tables in the schema `public`. It never lets everybody change data or write files, so somebody did that.
+- **What only reads does not count**: `pg_read_all_data`, `pg_monitor`, `BYPASSRLS` and `CONNECT` on another database. The test of a connection warns about some of them, because they can show more than somebody wanted. That is another question.
+- **A function that runs with the rights of its owner does not count** if somebody gave it to this user. Only a person can know whether it does more than read. The tab lists it.
+- If there are more rights than Plotgres looks at, the worst kinds are read first.
+
+### Hiding it
+
+An administrator can hide the warning. Each kind that was found is then marked as known. A kind that is found later is not, so the warning comes back. More tables of a known kind do not bring it back: new tables are made every day. A kind that went away and returns has a warning again, and so has a connection with another host, database or user. Hiding is in the activity log.
+
+**Allow a user that can control the database server** does not hide the warning. That setting is about using the connection at all, and was turned on by an update for those that existed before it.
+
+## Alternatives
+
+- **A row for each right** would tell what is new exactly. It would copy the names of tables into the metadata, and needs a rule for each new table.
+- **A message to administrators** could come. A mark in the list costs nobody anything if the user is meant to be like that.
+- **To look with each query** is too much for the database, and too late for a warning.
+
+## Consequences
+
+- A right that somebody gives is noticed within about a day.
+- Some extensions give everybody a right to delete rows of a table of their own. That is a warning, and can be hidden.
