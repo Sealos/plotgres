@@ -91,6 +91,26 @@ func (p *plan) histogram(columns []query.Column) (h histogram, notes []string, o
 	return h, notes, true
 }
 
+// edgeTicks are the ends of groups that are written: every one, or every second, fifth, tenth and so on. It is edgeTicks in
+// web/src/charts/options.ts.
+func edgeTicks(h histogram, style numberStyle) []pictures.Tick {
+	groups := float64(len(h.counts))
+	every := 200.0
+	for _, count := range []float64{100, 50, 20, 10, 5, 2, 1} {
+		if groups/count <= mostTicks {
+			every = count
+		}
+	}
+	width := (h.to - h.from) / groups
+	step := width * every
+	var ticks []pictures.Tick
+	for i := math.Ceil(h.from/step - 1e-9); i*step <= h.to+step*1e-9; i++ {
+		at := toPrecision(i*step, 12) + 0
+		ticks = append(ticks, pictures.Tick{At: at, Text: style.tick(at, width, max(math.Abs(h.from), math.Abs(h.to)))})
+	}
+	return ticks
+}
+
 func (t *table) drawHistogram(ctx context.Context) (drawn *pictures.Picture, alt string, notes []string, err error) {
 	h, notes, ok := t.plan.histogram(t.columns)
 	if !ok {
@@ -112,7 +132,7 @@ func (t *table) drawHistogram(ctx context.Context) (drawn *pictures.Picture, alt
 		edges[i] = h.from + (h.to-h.from)*(float64(i)/float64(len(h.counts)))
 	}
 	chart := pictures.Chart{
-		Across:   pictures.Across{At: edges, Ticks: numberTicks(edges, styleOf(t.plan.v)), Joined: true},
+		Across:   pictures.Across{At: edges, Ticks: edgeTicks(h, styleOf(t.plan.v)), Joined: true},
 		Left:     pictures.Up{Write: numberStyle{}.tick},
 		Series:   []pictures.Series{series},
 		FromZero: true, GoingOn: -1,

@@ -4,6 +4,7 @@ import { hasColumnsOf, histogramChart, isWhole, suggestAny, suggestChart, tableV
 import { resultFromColumns, type ResultSet, type Value } from "../results/resultSet";
 import { areLying } from "./Bars";
 import { binColumns } from "./kinds";
+import { edgeTicks } from "./options";
 import { describeChart, isDrawing, prepareChart, type SeriesChart } from "./model";
 
 type Row = readonly [Value, Value, Value];
@@ -71,4 +72,11 @@ it("is suggested for its columns, and saved without naming them", () => {
   const saved = toVisualization(histogramChart, tableVisualization);
   expect(saved).toMatchObject({ type: "histogram", x_column: null, series: [] });
   expect(toChartSpec(saved)).toMatchObject({ type: "histogram", x: "", series: [] });
+});
+
+it("writes ends of groups below them, and never a number between two ends", () => {
+  expect(edgeTicks(0, 200, 8, 5)).toEqual([0, 50, 100, 150, 200]);
+  expect(edgeTicks(-25, 50, 3, 5)).toEqual([-25, 0, 25, 50]);
+  expect(edgeTicks(0.1, 0.9, 8, 4)).toEqual([0.2, 0.4, 0.6, 0.8]);
+  expect(edgeTicks(0, 500, 500, 3).length).toBeLessThanOrEqual(4);
 });

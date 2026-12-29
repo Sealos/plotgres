@@ -196,7 +196,7 @@ func (t *table) drawModel(ctx context.Context, m *model, notes *[]string) (drawn
 		if m.isTime {
 			chart.Across.Ticks = timeTicks(m.at, m.period, v.DateStyle)
 		} else {
-			chart.Across.Ticks = numberTicks(m.at, numberStyle{})
+			chart.Across.Ticks = numberTicks(m.at)
 		}
 	}
 	chart.Left.Least, chart.Left.Most = m.limits(v, fromZero)
@@ -504,15 +504,15 @@ func (s numberStyle) tick(value, step, largest float64) string {
 const mostTicks = 6
 
 // numberTicks are at round numbers between the ends of an axis.
-func numberTicks(at []float64, style numberStyle) []pictures.Tick {
+func numberTicks(at []float64) []pictures.Tick {
 	first, last := at[0], at[len(at)-1]
 	if first == last {
-		return []pictures.Tick{{At: first, Text: style.tick(first, 1, math.Abs(first))}}
+		return []pictures.Tick{{At: first, Text: numberStyle{}.tick(first, 1, math.Abs(first))}}
 	}
 	step := pictures.RoundStep((last/mostTicks - first/mostTicks), false)
 	var ticks []pictures.Tick
 	for i := math.Ceil(first/step - 1e-9); i*step <= last+step*1e-9 && len(ticks) <= 2*mostTicks; i++ {
-		ticks = append(ticks, pictures.Tick{At: i*step + 0, Text: style.tick(i*step+0, step, max(math.Abs(first), math.Abs(last)))})
+		ticks = append(ticks, pictures.Tick{At: i*step + 0, Text: numberStyle{}.tick(i*step+0, step, max(math.Abs(first), math.Abs(last)))})
 	}
 	return ticks
 }

@@ -128,6 +128,17 @@ function timeTicks({ x, format: { dates }, areDays }: SeriesChart, most: number)
   return next !== undefined && next - first < (0.8 * (last - first)) / most ? ticks : [first, ...ticks];
 }
 
+/** Ends of groups of equal width that are written below them: every one, or every second, fifth, tenth and so on. The same as in internal/reports/histogram.go. */
+export function edgeTicks(from: number, to: number, groups: number, most: number): number[] {
+  const every = [1, 2, 5, 10, 20, 50, 100].find((count) => groups / count <= most) ?? 200;
+  const step = ((to - from) / groups) * every;
+  const ticks: number[] = [];
+  for (let index = Math.ceil(from / step - 1e-9); index * step <= to + step * 1e-9; index++) {
+    ticks.push(Number((index * step).toPrecision(12)));
+  }
+  return ticks;
+}
+
 function horizontalAxis(chart: SeriesChart, colors: ChartColors, width: number): NonNullable<ChartOption["xAxis"]> {
   const { type, xAxis, x, titles, format, keepWhole } = chart;
   const common = {
@@ -140,12 +151,14 @@ function horizontalAxis(chart: SeriesChart, colors: ChartColors, width: number):
   if (chart.joined !== undefined) {
     // The groups have their places, and the numbers between them an axis of their own.
     const { from, to } = chart.joined;
-    const { label, ...interval } = numberAxis([from, to], false, chart.edges ?? format);
+    const ticks = edgeTicks(from, to, x.length, Math.max(Math.floor(width / 70), 2));
+    const largest = Math.max(Math.abs(from), Math.abs(to));
+    const label = (value: number) => (chart.edges ?? format).tick(value, (to - from) / x.length, largest);
     return [
       { type: "category", data: [...x], show: false },
       {
-        ...common, ...interval, type: "value", min: from, max: to, position: "bottom", splitNumber: Math.max(Math.floor(width / 90), 2),
-        axisTick: { show: true, length: 4, lineStyle: { color: colors.axis } }, axisPointer: { show: false }, axisLabel: { ...axisLabel, formatter: label },
+        ...common, type: "value", min: from, max: to, position: "bottom",
+        axisTick: { show: true, length: 4, lineStyle: { color: colors.axis }, customValues: ticks }, axisPointer: { show: false }, axisLabel: { ...axisLabel, customValues: ticks, formatter: label },
       },
     ];
   }
