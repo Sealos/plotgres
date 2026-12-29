@@ -1,5 +1,10 @@
 # Configuration
 
+<!--
+title: Settings: every environment variable of Plotgres
+description: Every setting of Plotgres with its default: the database, the public address, email, Slack, Microsoft Teams, webhooks, limits and logs.
+-->
+
 Plotgres reads its settings from environment variables when it starts. There is no configuration file. [Add or change a setting](#add-or-change-a-setting) says where to write them.
 
 Two settings are required: the address of its database and the encryption key. If a value is missing or wrong, Plotgres does not start. The log then lists every problem at once, and never shows a secret.

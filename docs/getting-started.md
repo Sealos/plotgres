@@ -1,5 +1,10 @@
 # Getting started
 
+<!--
+title: Getting started: a PostgreSQL dashboard from SQL
+description: Connect a PostgreSQL database, write a first query, draw it as a chart, put it on a dashboard and share it with a colleague, step by step.
+-->
+
 From a new installation to a dashboard that a colleague can open. You need a [running Plotgres](installation.md) and its administrator.
 
 ## A database to ask

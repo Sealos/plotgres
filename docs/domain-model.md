@@ -1,5 +1,10 @@
 # Domain model
 
+<!--
+title: Domain model of Plotgres: terms, tables and permissions
+description: The terms that Plotgres uses, the tables in which it keeps its own data, and the rules that decide who may see and change what.
+-->
+
 This document defines Plotgres vocabulary, metadata schema and permission rules. Code, API and interface use the same words. [Words and writing](writing.md) has the names that people read, and how to change one.
 
 ## Vocabulary

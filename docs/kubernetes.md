@@ -1,5 +1,10 @@
 # Kubernetes
 
+<!--
+title: Install Plotgres on Kubernetes with Helm
+description: Install Plotgres on Kubernetes with its Helm chart: a quick start, an example for production, every value, updates and how to remove it.
+-->
+
 The Helm chart installs Plotgres as a Deployment and a Service. You provide the PostgreSQL database (14 or later) where Plotgres keeps its own data, because the chart does not contain one. It needs Kubernetes 1.30 or later and Helm 3 or 4.
 
 If you manage your cluster with Terraform, there is a [module](terraform.md) that installs this chart.

@@ -1,5 +1,10 @@
 # Git sync (Dashboards as code)
 
+<!--
+title: Dashboards as code: keep Plotgres in git
+description: Keep questions, dashboards, connections and access as YAML files in git, review changes there, and let a pipeline apply them to Plotgres.
+-->
+
 *Keep content in files, in your git repository.* Plotgres does not watch the repository by itself: a pipeline or a person starts `plotgres export` and `plotgres apply`.
 
 Questions, dashboards, folders and events can be kept in files, and so can connections, groups and people. Then a change goes through your git repository: someone proposes it, others read it, and a pipeline applies it.

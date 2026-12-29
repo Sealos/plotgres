@@ -1,5 +1,10 @@
 # Share a dashboard
 
+<!--
+title: Share a PostgreSQL dashboard with a link
+description: Share a dashboard with colleagues, with anyone through a public link, or inside another site, and see which tables a link makes public.
+-->
+
 There are three ways to share a dashboard. Open it and press **Share**.
 
 | With | How | They see |
