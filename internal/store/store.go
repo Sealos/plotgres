@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
-	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -31,7 +30,21 @@ const (
 	// defaultIdle is shorter than that of pgx, which is 30 minutes. A connection takes about 8 MB of the server of
 	// PostgreSQL once it has its plans, and most are only needed while many people come at once.
 	defaultIdle = 5 * time.Minute
+	// pingInURL is the parameter with which pgx takes how long a connection that was idle for a second may take to answer.
+	pingInURL = "pool_ping_timeout"
+	// defaultPing is for connections that a router forgot while they were idle. pgx itself would wait until the operating
+	// system gives up, which takes minutes.
+	defaultPing = 3 * time.Second
 )
+
+// Options are about the pool of connections.
+type Options struct {
+	// Connections is how many it has at most. With 0, the URL can say it.
+	Connections int32
+	// CanBeSuspended is for a host that stops the program between requests. Then nobody knows how long a connection was
+	// idle, so each is tried before it is used.
+	CanBeSuspended bool
+}
 
 // Store gives access to the metadata database.
 type Store struct {
@@ -45,20 +58,30 @@ type Store struct {
 // The metadata is in the schema with the given name. SQL on the pool calls it plotgres
 // all the same, see [schema.Use].
 //
-// connections is how many the pool has at most. Without it, or with 0, the URL can say it.
-func Open(ctx context.Context, databaseURL, schemaName string, connections ...int32) (*Store, error) {
+// The options can be left out.
+func Open(ctx context.Context, databaseURL, schemaName string, options ...Options) (*Store, error) {
+	var o Options
+	if len(options) > 0 {
+		o = options[0]
+	}
 	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		// The parser's own message can quote the URL.
 		return nil, errors.New("the metadata database URL is not valid")
 	}
-	if most := slices.Max(append(connections, 0)); most > 0 {
-		cfg.MaxConns = most
+	if o.Connections > 0 {
+		cfg.MaxConns = o.Connections
 	} else if !NamesConnections(databaseURL) {
 		cfg.MaxConns = defaultConnections
 	}
 	if !names(databaseURL, idleInURL) {
 		cfg.MaxConnIdleTime = defaultIdle
+	}
+	if !names(databaseURL, pingInURL) {
+		cfg.PingTimeout = defaultPing
+	}
+	if o.CanBeSuspended {
+		cfg.ShouldPing = func(context.Context, pgxpool.ShouldPingParams) bool { return true }
 	}
 	if cfg.ConnConfig.ConnectTimeout == 0 {
 		cfg.ConnConfig.ConnectTimeout = connectTimeout

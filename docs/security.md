@@ -19,7 +19,7 @@ Plotgres stands between people and your databases. These are the borders that it
 | Plotgres and your databases | queries run in read-only transactions with limits, and the role cannot read the data of Plotgres itself |
 | A copy of Plotgres's database and your databases | the passwords and keys in it are encrypted |
 
-Plotgres is a young project, without an external security audit so far. So keep the borders in PostgreSQL too: a [role that can only read](#a-read-only-role-for-your-data) and [backups](installation.md#back-up) limit what a mistake of Plotgres can cost. [How mature it is](who-it-is-for.md#how-mature-it-is) has more.
+Plotgres is a young project. So keep the borders in PostgreSQL too: a [role that can only read](#a-read-only-role-for-your-data) and [backups](installation.md#back-up) limit what a mistake of Plotgres can cost. [How mature it is](who-it-is-for.md#how-mature-it-is) has more.
 
 It does not protect against these. Plan for them:
 

@@ -170,6 +170,13 @@ refuses 'chat completions without an address' 'needs sqlHelp.url' "${help[@]}" -
 refuses 'an address of a model with a password' 'without a password' "${help[@]}" --set sqlHelp.url=https://me:hunter2@host
 refuses 'two keys for a model' 'only one of sqlHelp.key' "${help[@]}" --set sqlHelp.keyFile=/run/key
 refuses 'a key for a model as the file' 'absolute path' "${help[@]}" --set sqlHelp.key=,sqlHelp.keyFile=hunter2
+due=("${minimal[@]}" --set dueWork.mode=route,dueWork.cronSecret=0123456789hunter2)
+contains 'works without the values of due work' 'kind: Deployment' "${minimal[@]}" --set dueWork=null
+contains 'puts the secret of the route into the Secret' "PLOTGRES_CRON_SECRET: $(printf 0123456789hunter2 | base64)" "${due[@]}"
+refuses 'a route without a secret' 'needs one of dueWork.cronSecret' "${due[@]}" --set dueWork.cronSecret=
+refuses 'a secret without a route' 'without dueWork.mode route' "${due[@]}" --set dueWork.mode=
+refuses 'a short secret of the route' 'at least 16' "${due[@]}" --set dueWork.cronSecret=hunter2
+refuses 'the secret of the route as the file' 'absolute path' "${due[@]}" --set dueWork.cronSecret=,dueWork.cronSecretFile=hunter2
 list='Sales=https://example.com/hunter2'
 hooks=("${minimal[@]}" --set settings.publicUrl=https://plotgres.example.com --set-string "teams.webhooks=$list,webhooks.addresses=$list,webhooks.signingSecrets=Sales=whsec_hunter2")
 contains 'works without the values of Teams and webhooks' 'kind: Deployment' "${minimal[@]}" --set teams=null,webhooks=null

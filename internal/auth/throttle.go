@@ -304,3 +304,16 @@ func AddressKey(clientIP string) string {
 	}
 	return prefix.String()
 }
+
+// WrongSecret answers a request whose secret for a program is missing or wrong. It counts as a failed attempt of its
+// address. The caller lets a right one through without asking here, so that nobody can keep a program out with wrong ones.
+func (s *Service) WrongSecret(w http.ResponseWriter, r *http.Request) {
+	attempt, ok := s.throttleAddress(w, r)
+	if !ok {
+		return
+	}
+	attempt.end()
+	s.warn(r, "a request had no secret, or a wrong one")
+	w.Header().Set("WWW-Authenticate", "Bearer")
+	server.WriteError(w, r, http.StatusUnauthorized, "wrong_secret", "The secret is missing or wrong. Send it in the header Authorization, after the word Bearer.")
+}

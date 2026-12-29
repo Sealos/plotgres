@@ -222,6 +222,8 @@ type forgottenPassword struct {
 	// ctx has what the log and the audit events say about the request. It does not end with it.
 	ctx   context.Context //nolint:containedctx // The request is answered before the work starts.
 	email string
+	// end tells that nothing of it goes on any more, see delivery.Outbox.Afterwards.
+	end func()
 }
 
 // forgotPassword gives the same answer for every address, and before anything looks
@@ -254,10 +256,12 @@ func (s *Service) forgotPassword(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, errInvalidEmail)
 		return
 	}
+	end := s.outbox.Afterwards.Begin()
 	select {
-	case s.forgotten <- forgottenPassword{context.WithoutCancel(r.Context()), address}:
+	case s.forgotten <- forgottenPassword{context.WithoutCancel(r.Context()), address, end}:
 		w.WriteHeader(http.StatusNoContent)
 	default:
+		end()
 		w.Header().Set("Retry-After", "1")
 		s.fail(w, r, errBusy)
 	}
@@ -269,6 +273,7 @@ func (s *Service) SendResetLinks(ctx context.Context) {
 		select {
 		case request := <-s.forgotten:
 			s.sendResetLink(ctx, request)
+			request.end()
 		case <-ctx.Done():
 			return
 		}

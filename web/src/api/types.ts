@@ -20,6 +20,15 @@ export interface Account {
   theme?: ChosenTheme;
   /** There while an administrator sees Plotgres as this person. The role is then that of a viewer: nobody can change anything. */
   look?: Look;
+  /** There only if schedules do not run by themselves: something outside starts them, or nobody does. */
+  due_work?: DueWorkState["mode"];
+}
+
+/** Whether what is due gets done, for administrators. */
+export interface DueWorkState {
+  mode: "route" | "off";
+  called_at: string | null;
+  waiting_since: string | null;
 }
 
 /** How an administrator sees Plotgres as somebody else. */

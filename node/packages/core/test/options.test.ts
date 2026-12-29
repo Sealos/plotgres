@@ -111,3 +111,9 @@ test("two databases are two installations, also with addresses that URL does not
   assert.notEqual(of("postgres://a@db/bi"), of("postgres://a@db/bi", "other"));
   assert.equal(read({ ...init, databaseUrl: "postgres://a:12/secret@db/bi" }, {}).place.database, "");
 });
+
+test("the secret of cron belongs to Plotgres, and another one turns nothing on", () => {
+  const got = settingsOf({ dueWork: "route", cronSeconds: 290 }, { ...environment, CRON_SECRET: "of the application", PLOTGRES_CRON_SECRET: "of Plotgres" });
+  assert.deepEqual([got.PLOTGRES_DUE_WORK, got.PLOTGRES_CRON_SECRET, got.PLOTGRES_CRON_SECONDS, got.CRON_SECRET], ["route", "of Plotgres", "290", undefined]);
+  assert.equal(settingsOf(undefined, { ...environment, CRON_SECRET: "of the application" }).PLOTGRES_DUE_WORK, undefined);
+});

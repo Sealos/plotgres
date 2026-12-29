@@ -242,7 +242,7 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 		ownAccount
 		// RecoveryCodes are there only once, after a second factor was set up.
 		RecoveryCodes []string `json:"recovery_codes,omitempty"`
-	}{ownAccount{user, theme, nil}, recovery})
+	}{ownAccount{user, theme, nil, s.dueWork()}, recovery})
 }
 
 // endReplacedSession is for a browser that is about to forget its old session.

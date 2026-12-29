@@ -120,6 +120,24 @@ What the schema cannot check, or could only report by printing a secret value.
 {{- end }}
 {{- end }}
 
+{{- with include "plotgres.dueWork" . | fromYaml }}
+{{- $secrets := compact (list .cronSecret .cronSecretSecret.name .cronSecretFile) | len }}
+{{- if gt $secrets 1 }}
+{{- fail "\n\nSet only one of dueWork.cronSecret, dueWork.cronSecretSecret.name and dueWork.cronSecretFile." }}
+{{- end }}
+{{- if and (or $secrets .cronSeconds) (ne (.mode | default "") "route") }}
+{{- fail "\n\ndueWork.cronSeconds and the secret do nothing without dueWork.mode route." }}
+{{- end }}
+{{- if and (eq (.mode | default "") "route") (not $secrets) }}
+{{- fail "\n\ndueWork.mode route needs one of dueWork.cronSecret, dueWork.cronSecretSecret.name and dueWork.cronSecretFile." }}
+{{- end }}
+{{- if and .cronSecret (lt (len .cronSecret) 16) }}
+{{- fail "\n\ndueWork.cronSecret must have at least 16 characters. Create one with: openssl rand -hex 32" }}
+{{- end }}
+{{- if and .cronSecretFile (not (hasPrefix "/" .cronSecretFile)) }}
+{{- fail "\n\ndueWork.cronSecretFile must be the absolute path of a file, and not the secret itself." }}
+{{- end }}
+{{- end }}
 {{- $sqlHelp := include "plotgres.sqlHelp" . | fromYaml }}
 {{- with $sqlHelp }}
 {{- $keys := compact (list .key .keySecret.name .keyFile) | len }}
@@ -233,6 +251,7 @@ What the schema cannot check, or could only report by printing a secret value.
   "smtp.passwordSecret" (list $smtp.passwordSecret "PLOTGRES_SMTP_PASSWORD")
   "slack.webhookUrlSecret" (list $slack.webhookUrlSecret "PLOTGRES_SLACK_WEBHOOK_URL")
   "slack.botTokenSecret" (list $slack.botTokenSecret "PLOTGRES_SLACK_BOT_TOKEN")
+  "dueWork.cronSecretSecret" (list (include "plotgres.dueWork" . | fromYaml).cronSecretSecret "PLOTGRES_CRON_SECRET")
   "sqlHelp.keySecret" (list $sqlHelp.keySecret "PLOTGRES_SQL_HELP_KEY")
   "teams.webhooksSecret" (list $teams.webhooksSecret "PLOTGRES_TEAMS_WEBHOOKS")
   "webhooks.addressesSecret" (list $webhooks.addressesSecret "PLOTGRES_WEBHOOKS")

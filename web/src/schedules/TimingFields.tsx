@@ -1,4 +1,5 @@
 import { Checkbox, Select, TextField } from "../ui";
+import { DueWorkHint } from "./DueWork";
 import styles from "./schedules.module.css";
 import type { Choice, Timing } from "./timing";
 import { TimeZoneField } from "./TimeZoneField";
@@ -77,6 +78,7 @@ export function TimingFields({ timing: { choice, setChoice, fields, set, isTimed
           <TimeZoneField value={fields.time_zone} onChange={(zone) => { set({ time_zone: zone }); }} />
         </>
       )}
+      <DueWorkHint />
     </>
   );
 }

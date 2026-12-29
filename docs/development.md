@@ -120,6 +120,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/store/storetest` | The same with every migration, for tests that need metadata |
 | `internal/demo`, `web/demo` | The demo in the browser. See [the demo](#the-demo) |
 | `node`, `internal/nodehost` | Plotgres in a Node process. See [the npm packages](#npm-packages) |
+| `internal/afterwards` | Counts the work that goes on after an answer, for hosts that stop the process |
 | `internal/jshost` | Passes requests from JavaScript to the HTTP server. The demo and the npm packages use it |
 | `internal/sockets` | Opens every connection to the outside, with the operating system or with Node |
 | `internal/testsmtp` | An SMTP server for tests, which can also misbehave |
@@ -249,6 +250,8 @@ Whatever changes the row of a question or a dashboard and its `version` in anoth
 - Return soon after the context ends. Set a time limit for everything that waits.
 - Return a `jobs.Failure` for what people should know, with `Final` if another attempt is useless. Its message is stored and shown, so it must not quote an error of PostgreSQL, which can contain SQL and values. Any error is also logged, so do not wrap such texts either.
 - Test it with several instances as in `internal/jobs/jobs_integration_test.go`. Tests let time go by with an `UPDATE` of `due_at` and `next_run_at`.
+
+**Where nothing runs by itself**, a [route](configuration.md#due-work) does what is due. [ADR 65](adr/0065-due-work-by-a-route.md) explains it. New regular work of a feature needs both `background`, a loop, and `now`, the same once, in `cmd/plotgres/modules.go`. What an instance does only for itself, such as reading the keys of a provider again, belongs in `own`. If something goes on after an answer because a person asked for it, count it with `Outbox.Afterwards`, or a host stops the process before it is done.
 
 ## Add a kind of visualization
 
