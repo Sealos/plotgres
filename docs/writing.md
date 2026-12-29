@@ -122,3 +122,4 @@ A term is changed everywhere at once, or people learn two words for one thing.
 4. Leave what programs read: codes of errors, fields of the API, settings and names in the database.
 5. Change the guides in `docs` that quote it in bold, the website in `website/src`, the demo in `web/demo` and the pictures that show it.
 6. Change the tests in `web/src`, `cmd/plotgres` and `e2e` that look for it.
+
