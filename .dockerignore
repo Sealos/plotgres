@@ -5,8 +5,13 @@
 !cmd
 !internal
 !web
+!node
 !scripts/go-licences.sh
+!scripts/build-node-server.sh
 web/dist
 web/demo/dist
 web/demo/generated
 web/node_modules
+node/packages/*/lib
+node/node_modules
+node/packages/*/node_modules

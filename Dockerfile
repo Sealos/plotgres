@@ -8,7 +8,7 @@ RUN pnpm install --frozen-lockfile
 COPY web/ ./
 RUN pnpm build # Also writes /src/bin/web-licences.txt.
 
-FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS server
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS sources
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -17,6 +17,8 @@ COPY internal/ internal/
 COPY web/*.go web/
 COPY web/src/charts/embed.go web/src/charts/countries.json web/src/charts/countryNames.json web/src/charts/
 COPY --from=web /src/web/dist web/dist
+
+FROM sources AS server
 # The tag of a release, which "plotgres version" prints without its "v".
 ARG VERSION=development
 ARG TARGETOS TARGETARCH
@@ -48,6 +50,26 @@ RUN mkdir /archives && \
 
 FROM scratch AS archive
 COPY --from=pack /archives /
+
+# The npm packages, with which Plotgres runs in a Node process: see docs/node.md. Only scripts/build-packages.sh asks for
+# these stages, the image does not need them. The packages do not depend on the architecture.
+FROM sources AS node-server
+COPY scripts/build-node-server.sh scripts/go-licences.sh scripts/
+COPY --from=web /src/bin/web-licences.txt bin/
+ARG VERSION=development
+RUN --mount=type=cache,target=/root/.cache/go-build scripts/build-node-server.sh "${VERSION#v}" /server
+
+FROM web AS node-packages
+WORKDIR /src/node
+COPY node/ ./
+RUN pnpm install --frozen-lockfile
+COPY LICENSE ../LICENSE
+COPY --from=node-server /server /server
+ARG VERSION=development
+RUN pnpm build && node scripts/pack.ts "${VERSION#v}" /server /packages
+
+FROM scratch AS packages
+COPY --from=node-packages /packages /
 
 # Contains certificate authorities, time zones and an unprivileged user, but no shell.
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5

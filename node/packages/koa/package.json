@@ -1,0 +1,38 @@
+{
+  "name": "@plotgres/koa",
+  "version": "0.0.0-development",
+  "description": "Plotgres, simply PostgreSQL analytics, in your Koa application",
+  "license": "SEE LICENSE IN LICENSE",
+  "homepage": "https://sealos.github.io/plotgres/",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Sealos/plotgres.git",
+    "directory": "node/packages/koa"
+  },
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "peerDependencies": {
+    "@plotgres/core": "workspace:*",
+    "koa": "^3.0.0"
+  },
+  "devDependencies": {
+    "@plotgres/core": "workspace:*",
+    "@types/koa": "3.0.6",
+    "koa": "3.3.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
