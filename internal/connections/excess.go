@@ -33,17 +33,24 @@ const (
 	rightsStart, rightsPoll = time.Minute, 5 * time.Minute
 )
 
-// rightsTurn lets one instance look at a connection. due says whether somebody saved the connection or looked at it since.
+// rightsTurn is a look at a connection. If its due is not the stored one any more, somebody saved the connection or looked since.
 type rightsTurn struct {
 	id  string
 	due time.Time
 }
 
-// takeRightsTurn takes the connection that meets a condition, or returns access.ErrNotFound.
-func takeRightsTurn(ctx context.Context, tx pgx.Tx, condition string, parameters ...any) (turn rightsTurn, err error) {
-	err = tx.QueryRow(ctx, "UPDATE plotgres.connections SET rights_due_at = now() + $1 WHERE id = "+condition+" RETURNING id::text, rights_due_at",
-		append([]any{rightsRetry}, parameters...)...).Scan(&turn.id, &turn.due)
-	return turn, notFoundOr(err, "take the turn to look at rights")
+// takeDueRights takes a connection that is due, so that no other instance does, or returns access.ErrNotFound.
+func takeDueRights(ctx context.Context, tx pgx.Tx) (turn rightsTurn, err error) {
+	err = tx.QueryRow(ctx, `UPDATE plotgres.connections SET rights_due_at = now() + $1 WHERE id = (
+			SELECT id FROM plotgres.connections WHERE rights_due_at <= now() ORDER BY rights_due_at LIMIT 1 FOR NO KEY UPDATE SKIP LOCKED)
+		RETURNING id::text, rights_due_at`, rightsRetry).Scan(&turn.id, &turn.due)
+	return turn, notFoundOr(err, "take a connection whose rights are due")
+}
+
+// readRightsTurn is for somebody who looks now. It changes nothing, so a look that fails does not put off the regular one.
+func readRightsTurn(ctx context.Context, tx pgx.Tx, id string) (turn rightsTurn, err error) {
+	err = tx.QueryRow(ctx, "SELECT id::text, rights_due_at FROM plotgres.connections WHERE id = $1", id).Scan(&turn.id, &turn.due)
+	return turn, notFoundOr(err, "find connection")
 }
 
 // rightsOf looks at the rights of a connection, and keeps what is too much. A database that does not answer changes nothing.
@@ -61,8 +68,9 @@ func (s *Service) rightsOf(ctx context.Context, turn rightsTurn) (query.RightsRe
 
 func (s *Service) keepExcess(ctx context.Context, turn rightsTurn, found []query.Excess) error {
 	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
-		// The times drift apart, so that connections that were made together are not looked at together for ever.
-		tag, err := tx.Exec(ctx, `UPDATE plotgres.connections SET rights_checked_at = now(), rights_due_at = now() + $3::interval * (0.8 + 0.4 * random())
+		// The times drift apart, so that connections that were made together are not looked at together for ever. It is less than
+		// a day, because the route for what is due can be called only once a day.
+		tag, err := tx.Exec(ctx, `UPDATE plotgres.connections SET rights_checked_at = now(), rights_due_at = now() + $3::interval * (0.75 + 0.2 * random())
 			WHERE id = $1 AND rights_due_at = $2`, turn.id, turn.due, rightsInterval)
 		if err != nil || tag.RowsAffected() == 0 {
 			return err // What was found can be about an earlier database user.
@@ -101,8 +109,7 @@ func (s *Service) CheckRights(ctx context.Context) {
 	for {
 		var turn rightsTurn
 		err := store.InTx(ctx, s.db, func(tx pgx.Tx) (err error) {
-			turn, err = takeRightsTurn(ctx, tx, `(SELECT id FROM plotgres.connections WHERE rights_due_at <= now()
-				ORDER BY rights_due_at LIMIT 1 FOR NO KEY UPDATE SKIP LOCKED)`)
+			turn, err = takeDueRights(ctx, tx)
 			return err
 		})
 		if errors.Is(err, access.ErrNotFound) {

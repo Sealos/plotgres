@@ -233,13 +233,13 @@ func TestManyRightsAreCut(t *testing.T) {
 	t.Parallel()
 	d := newDatabase(t)
 	d.closed()
-	d.exec("CREATE TABLE sales (a int)", "GRANT DELETE ON sales TO "+d.reader,
+	d.exec("CREATE TABLE sales (a int)", "GRANT DELETE ON sales TO "+d.reader, "GRANT CREATE ON SCHEMA public TO "+d.reader,
 		fmt.Sprintf(`DO $$ BEGIN FOR i IN 1..%d LOOP EXECUTE format('CREATE SEQUENCE s%%s; GRANT USAGE ON SEQUENCE s%%s TO %s', i, i); END LOOP; END $$`, mostRights+5, d.reader))
 	report := d.rights(newManager(t, nil))
 	if !report.Cut {
 		t.Error("nothing says that there are more")
 	}
-	if want := []Excess{ExcessData, ExcessOther}; !slices.Equal(report.Excess, want) {
+	if want := []Excess{ExcessData, ExcessObjects, ExcessOther}; !slices.Equal(report.Excess, want) {
 		t.Errorf("the worst was cut off: %q, want %q", report.Excess, want)
 	}
 }
@@ -262,6 +262,9 @@ func TestExcessInRealDatabases(t *testing.T) {
 	step("")
 	step("GRANT UPDATE (a) ON sales TO PUBLIC", ExcessData)
 	step("REVOKE UPDATE (a) ON sales FROM PUBLIC")
+	step("CREATE SCHEMA closed; CREATE TABLE closed.sales (a int); GRANT DELETE ON closed.sales TO PUBLIC, " + d.reader)
+	step("GRANT USAGE ON SCHEMA closed TO "+d.reader, ExcessData)
+	step("REVOKE USAGE ON SCHEMA closed FROM " + d.reader)
 	step("GRANT CREATE ON SCHEMA public TO "+d.reader, ExcessObjects)
 	step("GRANT pg_signal_backend TO "+d.reader, ExcessObjects, ExcessOther)
 	makesRoles := []Excess{ExcessObjects, ExcessOther}

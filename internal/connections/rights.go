@@ -48,7 +48,7 @@ func (s *Service) lookAtRights(w http.ResponseWriter, r *http.Request) {
 		}
 		var turn rightsTurn
 		err = s.asAdministrator(r, func(tx pgx.Tx) (err error) {
-			turn, err = takeRightsTurn(ctx, tx, "$2", id)
+			turn, err = readRightsTurn(ctx, tx, id)
 			return err
 		})
 		if err != nil {

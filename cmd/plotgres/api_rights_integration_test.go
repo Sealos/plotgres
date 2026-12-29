@@ -137,8 +137,11 @@ func TestRightsAreWatched(t *testing.T) {
 	// A database that does not answer changes nothing, and nobody hears of it.
 	a.execData("ALTER ROLE " + a.reader + " NOLOGIN; REVOKE CREATE ON SCHEMA public FROM " + a.reader)
 	a.rightsAreDue()
-	check()
 	a.admin.send("POST", "/api/connections/"+connection+"/rights", nil).want(http.StatusUnprocessableEntity)
+	if !scan[bool](t, a.metadata, "SELECT rights_due_at <= now() FROM plotgres.connections WHERE id = $1", connection) {
+		t.Error("a look on the page that failed puts off the regular one")
+	}
+	check()
 	a.wantExcess(connection, "without an answer", "creates_objects")
 	for line := range strings.Lines(a.logs.String()) {
 		if strings.Contains(line, "were not checked") && !strings.Contains(line, `"level":"DEBUG"`) {

@@ -86,7 +86,7 @@ type RightsReport struct {
 // privilegeOrder is that in which PostgreSQL names them.
 var privilegeOrder = []string{"INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER", "MAINTAIN", "CREATE", "CONNECT", "TEMPORARY", "USAGE"}
 
-// mostRights is how many privileges on objects are looked at. The worst kinds come first, so that the others are cut off.
+// mostRights is how many privileges on objects are looked at. What can be there thousands of times comes last, the least dangerous at the end.
 const mostRights = 2000
 
 // rightsSQL lists what the role has, one line for each object and place that it comes from. The roles are those that
@@ -96,10 +96,13 @@ const rightsSQL = reachableRoles + `, grantee (oid, name, source) AS (
 	-- that role has is no right of its own.
 	SELECT oid, rolname, CASE WHEN other THEN 'group' ELSE 'itself' END FROM reachable WHERE rolname <> 'pg_database_owner'
 	UNION ALL SELECT 0, '', 'public'
+), usable AS MATERIALIZED (
+	-- What is in any other schema is out of reach, whatever was given there.
+	SELECT n.oid, n.nspname FROM pg_namespace n WHERE EXISTS (SELECT FROM reachable r WHERE has_schema_privilege(r.oid, n.oid, 'USAGE'))
 ), relation AS (
 	SELECT c.oid, format('%%I.%%I', n.nspname, c.relname) AS name, c.relowner AS owner, c.relkind = 'S' AS is_sequence,
 		coalesce(c.relacl, acldefault(CASE WHEN c.relkind = 'S' THEN 's' ELSE 'r' END::"char", c.relowner)) AS acl
-	FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+	FROM pg_class c JOIN usable n ON n.oid = c.relnamespace
 	WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
 ), given (kind, object, owner, acl, wanted) AS (
 	SELECT 'database', quote_ident(datname), datdba, coalesce(datacl, acldefault('d', datdba)),
@@ -120,8 +123,7 @@ const rightsSQL = reachableRoles + `, grantee (oid, name, source) AS (
 		coalesce(p.proacl, acldefault('f', p.proowner)), ARRAY['EXECUTE']
 	FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
 	WHERE CASE WHEN n.nspname = 'pg_catalog' THEN p.proname IN ('pg_read_file', 'pg_read_binary_file', 'lo_export', 'pg_file_write', 'pg_file_rename')
-		ELSE p.prosecdef AND p.prorettype NOT IN ('trigger'::regtype, 'event_trigger'::regtype) AND n.nspname <> 'plotgres_identity'
-			AND EXISTS (SELECT FROM reachable r WHERE has_schema_privilege(r.oid, n.oid, 'USAGE')) END
+		ELSE p.prosecdef AND p.prorettype NOT IN ('trigger'::regtype, 'event_trigger'::regtype) AND n.nspname <> 'plotgres_identity' AND n.oid IN (SELECT oid FROM usable) END
 ), found (kind, can, object, source, holder, run_as, by_other, passes_on) AS (
 	SELECT 'attribute', attribute, '', g.source, g.name, '', '', ''
 	FROM reachable r JOIN grantee g ON g.oid = r.oid, LATERAL (VALUES
@@ -145,7 +147,7 @@ const rightsSQL = reachableRoles + `, grantee (oid, name, source) AS (
 	WHERE a.privilege_type = ANY (v.wanted) AND a.grantee <> v.owner
 )
 SELECT * FROM (SELECT DISTINCT kind, can, object, source, holder, run_as, by_other, passes_on FROM found) once
-ORDER BY kind NOT IN ('attribute', 'member', 'owner', 'file_function'), kind <> 'table', kind, object, source, holder, run_as, can LIMIT ` // mostRights follows.
+ORDER BY can = 'CONNECT', kind IN ('owner', 'table', 'sequence', 'function'), kind NOT IN ('owner', 'table'), kind, object, source, holder, run_as, can LIMIT ` // mostRights follows.
 
 // waysSQL says through which memberships of its own the role reaches each group.
 const waysSQL = reachableRoles + `

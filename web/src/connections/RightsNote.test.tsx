@@ -97,6 +97,12 @@ it("goes away once the tab has looked again and the rights are gone", async () =
   expect(sent("POST /api/connections/c1/rights")).toHaveLength(1);
 });
 
+it("does not say that a user can only read who can do more like every role", async () => {
+  open("/connections/c1/user", testConnection(), [changesData]);
+  expect(await screen.findByText(/^Nothing was given to this user itself/)).toBeDefined();
+  expect(screen.queryByText("Nothing. This user can only read.")).toBeNull();
+});
+
 it("can be shown again on the tab", async () => {
   open("/connections/c1/user", testConnection(), [{ ...changesData, hidden: true }]);
   fireEvent.click(await screen.findByRole("button", { name: "Show warning" }));

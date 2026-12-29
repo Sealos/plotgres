@@ -47,7 +47,9 @@ export function DatabaseUser({ connection: { id, rights_check: check }, onLooked
             {warnings.map((warning) => <Note key={warning.code} tone="warning" title="It may reach the data of Plotgres">{describeWarning(warning)}</Note>)}
             <PageSection title="More than reading" description={`What ${role} may do because someone gave it to this user or to a group of it.`}>
               {own.length === 0
-                ? <p className={styles.good}><Icon name="check" /> Nothing. This user can only read.</p>
+                ? excess.length === 0
+                  ? <p className={styles.good}><Icon name="check" /> Nothing. This user can only read.</p>
+                  : <p>Nothing was given to this user itself, but see below what every role may do here.</p>
                 : <Rights rights={own} role={role} />}
             </PageSection>
             {everybody.length > 0 && (
