@@ -16,7 +16,6 @@ We make Plotgres and have nothing to do with Redash. The facts about it are from
 - **your people sign in with LDAP.** Redash [has that](https://github.com/getredash/redash/blob/v26.9.0/redash/authentication/ldap_auth.py), and Plotgres does not.
 - **you use its Sankey or sunburst charts, or word clouds.** Plotgres has none of them.
 - **you want an open-source licence.** Redash has the [BSD licence](https://github.com/getredash/redash/blob/v26.9.0/LICENSE). Plotgres is source-available: free to use, and not to be sold.
-- **you want something that many people have used for years.** Redash exists since 2013, and Plotgres since December 2026. Nobody from outside has audited the security of Plotgres.
 
 **If you stay**, choose the version of the image yourself. The tag `latest` of `redash/redash` [was last changed in 2019](https://hub.docker.com/r/redash/redash/tags).
 

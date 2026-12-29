@@ -522,6 +522,9 @@ func (s *Service) change(r *http.Request, event string, ownerOnly bool, f func(c
 func (s *Service) update(r *http.Request, in *input) (any, error) {
 	var b body
 	err := s.change(r, "alert changed", true, func(ctx context.Context, tx pgx.Tx, before *alert) error {
+		if err := jobs.RefuseIfOff(ctx); err != nil {
+			return err
+		}
 		if err := s.checkQuestion(ctx, tx, before.questionID, in); err != nil {
 			return err
 		}

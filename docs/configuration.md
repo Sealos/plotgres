@@ -79,6 +79,10 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_SQL_HELP_TOTAL` | 1000 | How many requests all people together can send within a day |
 | `PLOTGRES_SQL_HELP_MAX_KILOBYTES` | 40 | Size of one request, from 1 to 1000. The schema of a large database is cut to it |
 | `PLOTGRES_SQL_HELP_TIMEOUT_SECONDS` | 120 | How long an answer can take, from 1 to 900 |
+| `PLOTGRES_DUE_WORK` | `background` | Who runs schedules, alerts and reports: `background` for Plotgres itself, `route` for [something that calls it](#due-work), or `off` for nobody |
+| `PLOTGRES_CRON_SECRET` | required with `route`, or the file | What a caller of the route sends, at least 16 characters. Create it with `openssl rand -hex 32` |
+| `PLOTGRES_CRON_SECRET_FILE` | none | Path of a file that contains the secret. Set this or the variable above, not both |
+| `PLOTGRES_CRON_SECONDS` | 50 | How long one call of the route can take, from 15 to 3600 |
 | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
 ### Sign-in providers
@@ -455,6 +459,54 @@ The last result of each question [with a schedule](daily-use.md#schedules) is st
 - **One person** can have 50 scheduled questions. An administrator can give someone more than that.
 
 To allow no stored results at all, turn them off in each connection, under **Access**.
+
+## Due work
+
+Schedules, alerts and reports run at certain times, messages are sent again if that failed, and old records are deleted. Plotgres does all of this by itself while it runs, and there is nothing to set. Some hosts stop a program between two requests, though. `PLOTGRES_DUE_WORK` is for these:
+
+| Value | Who does it |
+|---|---|
+| `background` | Plotgres itself. This is the default, and right for a container |
+| `route` | Plotgres, but only when something calls it, such as cron |
+| `off` | Nobody. Plotgres refuses new schedules, alerts and reports, and says why. Old records are deleted when it starts |
+
+With `route`, also set `PLOTGRES_CRON_SECRET`. Then call this address regularly. This line for cron does it every 5 minutes:
+
+```text
+*/5 * * * * curl --silent --show-error --fail --max-time 60 --header "Authorization: Bearer $(cat /etc/plotgres-cron-secret)" https://plotgres.example.com/api/due-work
+```
+
+The answer only has numbers:
+
+```json
+{"succeeded":3,"failed":0,"interrupted":0,"messages_sent":2,"still_due":0}
+```
+
+- **Nothing runs more often than you call.** A schedule for every 5 minutes runs once a day if you call once a day. The forms for schedules, alerts and reports say so, and administrators see under **Activity**, **Schedules** when the last call was, and since when something is due.
+- **If nobody called for a while**, each schedule runs once, for the latest time that it missed, as after a container was off. There is no flood of messages.
+- **A call ends in time**, after `PLOTGRES_CRON_SECONDS` at the latest. Set this below the limit of your host, and of whatever calls. Questions begin in the first half. One that still runs after about two thirds is stopped, counts as `interrupted`, and starts again with the next call. So a question that takes longer than that never ends. The rest is for messages: one can take a fifth of the time, at most 45 seconds, and none is cut off because the call ends.
+- **You can call twice at once**, or beside a container with the same database. Nothing runs twice. In one call, each schedule runs at most once, even if its next time comes while the call goes on.
+- **If the host ends the process in the middle**, the next call after two minutes tries again what was running. As after a crash of the container, a message can arrive twice in rare cases.
+- **Messages about accounts do not wait for a call**: an invitation, or the link for a forgotten password. If one cannot be sent at once, Plotgres tries again while the process runs, and with the next call.
+- **Every other message** that could not be sent is tried again with the next call, but only for 24 hours. If you call once a day, that can be too late.
+- **The secret** works only in the header `Authorization`, never in the address, because servers log addresses. A wrong one gets 401 and counts as a failed attempt. Without `route`, the address answers 404.
+
+With GitHub Actions, put the secret into the secrets of the repository. GitHub can start a workflow minutes late:
+
+```yaml
+on:
+  schedule: [{ cron: "*/15 * * * *" }]
+jobs:
+  due-work:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl --silent --show-error --fail --max-time 60 --header "Authorization: Bearer $SECRET" https://plotgres.example.com/api/due-work
+        env:
+          SECRET: ${{ secrets.PLOTGRES_CRON_SECRET }}
+```
+
+[Serverless hosts](node.md#serverless-hosts) has an example for Vercel.
 
 ## Maps
 

@@ -6,4 +6,4 @@ The answer comes there too. When a correction is released, its notes say what wa
 
 Corrections are made for the newest version only, so please update before you report something.
 
-[The security guide](docs/security.md) says what Plotgres protects, what it does not, and how to connect a database safely. Nobody from outside has audited Plotgres.
+[The security guide](docs/security.md) says what Plotgres protects, what it does not, and how to connect a database safely.

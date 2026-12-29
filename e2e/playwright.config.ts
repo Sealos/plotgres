@@ -16,11 +16,12 @@ export default defineConfig<Options>({
   reporter: [
     ci ? ["github"] : ["list"],
     ["html", { open: "never", outputFolder: `test-results/${prefix}/report` }],
+    ...(process.env.E2E_TIMES ? [["./times.ts"] as const] : []),
   ],
   projects: [
     // Sets Plotgres up in the browser, once, before every other test.
     { name: "first run", testMatch: "first-run.ts" },
-    { name: "tests", dependencies: ["first run"] },
+    { name: "tests", testMatch: "**/*.spec.ts", dependencies: ["first run"] },
   ],
   use: {
     baseURL: url,

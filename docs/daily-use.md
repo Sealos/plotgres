@@ -948,7 +948,7 @@ Open a saved question that you may edit, and choose **Schedule** in its menu: ev
 - A result that is too large is not stored. Return fewer rows, for example by summarizing them.
 - Connections that tell the database who runs a query cannot have schedules, and administrators can turn them off for others.
 
-Administrators see all schedules under **Activity**, with their runs and failures. They can pause one, start it again or give it to someone else. Pausing does not stop an editor from removing the schedule and making a new one. To forbid schedules for a connection, choose **Do not store results** in its settings.
+Administrators see all schedules under **Activity**, with their runs and failures. On some hosts, Plotgres [runs them only when something calls it](configuration.md#due-work). The form for the schedule says so. They can pause one, start it again or give it to someone else. Pausing does not stop an editor from removing the schedule and making a new one. To forbid schedules for a connection, choose **Do not store results** in its settings.
 
 ## Alerts
 
@@ -1010,7 +1010,7 @@ Only you and administrators see your alerts. Administrators see all of them unde
 
 ## Reports
 
-A report sends a dashboard to people regularly, by email, to Slack or Microsoft Teams, or to a webhook. Everyone who may open a dashboard can make one: press the envelope on its page. On a phone, **Reports** is in the menu. All your reports are under **Reports** in the navigation, where **New report** asks for the dashboard first. [SQL reports by email](guides/sql-reports-by-email.md) shows how to do it with a script.
+A report sends a dashboard to people regularly, by email, to Slack or Microsoft Teams, or to a webhook. Everyone who may open a dashboard can make one: press the envelope on its page. On a phone, **Reports** is in the menu. All your reports are under **Reports** in the navigation, where **New report** asks for the dashboard first. [SQL reports by email](guides/sql-reports-by-email.md) says what makes a report useful.
 
 - **Filters.** A new report begins with the values that are on the screen. A field that you leave empty has the default of the dashboard, as it is on the day of the report. If a filter with a value is removed from the dashboard later, nothing is sent until you save the report again.
 - **When.** Every hour, every day, on chosen days or every month, at a time in a time zone.

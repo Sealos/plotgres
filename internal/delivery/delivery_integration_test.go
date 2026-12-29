@@ -103,7 +103,7 @@ func (b *box) add(within time.Duration) {
 
 func (b *box) attempt() (found bool) {
 	b.t.Helper()
-	found, err := b.next(b.t.Context(), b.t.Context(), b.channel)
+	found, _, err := b.next(b.t.Context(), b.t.Context(), b.channel, everything)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -310,7 +310,7 @@ func TestACancelledMessageIsNotSent(t *testing.T) {
 		if _, err := tx.Exec(t.Context(), "SELECT FROM plotgres.users FOR UPDATE"); err != nil {
 			return err
 		}
-		go func() { _, err := b.next(t.Context(), t.Context(), b.channel); done <- err }()
+		go func() { _, _, err := b.next(t.Context(), t.Context(), b.channel, everything); done <- err }()
 		for waiting := false; !waiting; time.Sleep(5 * time.Millisecond) {
 			if err := b.pool.QueryRow(t.Context(), `SELECT EXISTS (SELECT FROM pg_stat_activity
 				WHERE datname = current_database() AND wait_event_type = 'Lock')`).Scan(&waiting); err != nil {
@@ -486,7 +486,7 @@ func (b *box) addTo(recipient string) {
 
 func (b *box) attemptAt(channel Channel) (found bool) {
 	b.t.Helper()
-	found, err := b.next(b.t.Context(), b.t.Context(), channel)
+	found, _, err := b.next(b.t.Context(), b.t.Context(), channel, everything)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -649,7 +649,7 @@ func TestTheOwnerLearnsOnceFromTwoInstances(t *testing.T) {
 			return err
 		}
 		for range 2 {
-			go func() { _, err := b.next(t.Context(), t.Context(), slack); done <- err }()
+			go func() { _, _, err := b.next(t.Context(), t.Context(), slack, everything); done <- err }()
 		}
 		for waiting := 0; waiting < 2; time.Sleep(5 * time.Millisecond) {
 			if err := b.pool.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity

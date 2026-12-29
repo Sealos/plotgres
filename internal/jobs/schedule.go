@@ -194,6 +194,25 @@ func (s *Schedule) first(ctx context.Context, tx pgx.Tx) (time.Time, error) {
 	return next, err
 }
 
+type offKey struct{}
+
+// WhereNothingRuns is for the requests to an installation that never runs a schedule. None can be made, changed or resumed
+// then, because whoever did it would wait for something that never comes. It is in the context, so that every way to a
+// schedule is covered: the app, the API, files, the MCP server and the import.
+func WhereNothingRuns(ctx context.Context) context.Context {
+	return context.WithValue(ctx, offKey{}, true)
+}
+
+// RefuseIfOff returns an error for people if ctx is one of WhereNothingRuns. Whoever changes what a schedule is about, but not
+// the schedule, has to call it. The functions of this package do so themselves.
+func RefuseIfOff(ctx context.Context) error {
+	if ctx.Value(offKey{}) != nil {
+		return server.Invalid("due_work_off", "This Plotgres does not run anything on a schedule, so there can be no schedules, alerts or reports. "+
+			"Whoever runs the server decides that with PLOTGRES_DUE_WORK.")
+	}
+	return nil
+}
+
 // Create stores a schedule for a kind of job, and returns its identifier. The caller
 // stores what the job is about in the same transaction, in a table that refers to
 // plotgres.schedules with ON DELETE CASCADE, and checks the access of the owner. An
@@ -201,6 +220,9 @@ func (s *Schedule) first(ctx context.Context, tx pgx.Tx) (time.Time, error) {
 //
 // Instances look for new schedules once a minute.
 func Create(ctx context.Context, tx pgx.Tx, kind, ownerID string, schedule Schedule) (id string, err error) {
+	if err := RefuseIfOff(ctx); err != nil {
+		return "", err
+	}
 	next, err := schedule.first(ctx, tx)
 	if err != nil {
 		return "", err
@@ -228,6 +250,9 @@ func LockCount(ctx context.Context, tx pgx.Tx, kind, ownerID string) error {
 // Change replaces when a job runs. A run in progress goes on. A schedule that was paused
 // because the job crashed starts again, but not one that an administrator paused.
 func Change(ctx context.Context, tx pgx.Tx, id string, schedule Schedule) error {
+	if err := RefuseIfOff(ctx); err != nil {
+		return err
+	}
 	// Locked first, so that the end of a run does not come between.
 	if _, err := lock(ctx, tx, id); err != nil {
 		return err
@@ -274,6 +299,9 @@ func PauseOwn(ctx context.Context, tx pgx.Tx, id string) (bool, error) {
 // ResumeOwn starts a schedule again that its owner paused, or that was paused because the job
 // crashed. It returns ErrPausedByAdministrator if an administrator did.
 func ResumeOwn(ctx context.Context, tx pgx.Tx, id string) (bool, error) {
+	if err := RefuseIfOff(ctx); err != nil {
+		return false, err
+	}
 	changed, err := pauseOwn(ctx, tx, id, `
 		UPDATE plotgres.schedules SET losses = 0, paused_at = NULL, paused_by_owner = false, updated_at = now()
 		WHERE id = $1 AND paused_at IS NOT NULL AND (paused_by_owner OR losses > 0)`)

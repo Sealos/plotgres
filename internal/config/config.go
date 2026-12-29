@@ -97,6 +97,8 @@ type Config struct {
 	// SQLHelp is nil if the environment does not set it.
 	SQLHelp       *SQLHelp
 	SQLHelpLimits SQLHelpLimits
+	// DueWork is about schedules, messages and the deletion of old records.
+	DueWork DueWork
 	// Maps is about what is below the places of a map.
 	Maps Maps
 }
@@ -130,7 +132,7 @@ type SMTP struct {
 func Load(getenv func(string) string) (Config, error) {
 	var (
 		cfg  Config
-		errs [33]error
+		errs [34]error
 	)
 	cfg.DatabaseURL, errs[0] = databaseURL(getenv)
 	cfg.EncryptionKey, errs[1] = encryptionKey(getenv)
@@ -167,6 +169,7 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.VersionDays, errs[29] = positiveNumber(getenv, "PLOTGRES_VERSION_DAYS", 365, maxDays)
 	cfg.VersionCount, errs[30] = positiveNumber(getenv, "PLOTGRES_VERSION_MAX_COUNT", 100, math.MaxInt32)
 	cfg.SQLHelp, cfg.SQLHelpLimits, errs[32] = sqlHelp(getenv)
+	cfg.DueWork, errs[33] = dueWork(getenv)
 
 	if err := errors.Join(errs[:]...); err != nil {
 		return Config{}, err

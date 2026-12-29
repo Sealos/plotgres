@@ -2,10 +2,11 @@ import { useState } from "react";
 import { Link } from "react-router";
 
 import { describeError, toApiError } from "../api/failures";
-import type { RunStatus, ScheduleRun, ScheduleState } from "../api/types";
+import type { DueWorkState, RunStatus, ScheduleRun, ScheduleState } from "../api/types";
 import { useResource } from "../api/useResource";
 import { type Page, PagedView } from "../app/PagedView";
 import { ResourceView } from "../app/ResourceView";
+import { DueWorkNote } from "../schedules/DueWork";
 import { OwnerForm } from "../schedules/OwnerForm";
 import { describeSchedule, describeTime } from "../schedules/words";
 import { useSession } from "../session/session";
@@ -32,7 +33,7 @@ const Subject = ({ item: { title, subject, paused } }: { item: Pick<ScheduleStat
 
 /** What runs regularly and as whom, and what happened. */
 export function Schedules() {
-  const schedules = useResource<{ schedules: readonly ScheduleState[] }>("/api/schedules");
+  const schedules = useResource<{ schedules: readonly ScheduleState[]; due_work?: DueWorkState }>("/api/schedules");
   const { api } = useSession();
   const toast = useToast();
   const { get, set } = useFilters();
@@ -61,7 +62,7 @@ export function Schedules() {
   return (
     <>
       <ResourceView resource={schedules} loading="Loading the schedules" failed="The schedules could not be loaded">
-        {({ schedules: items }) => items.length === 0 ? (
+        {({ schedules: items, due_work }) => <>{due_work !== undefined && <DueWorkNote state={due_work} />}{items.length === 0 ? (
           <EmptyState title="Nothing is scheduled">Open a question and choose Schedule in its menu. Its result is then stored and shown at once.</EmptyState>
         ) : (
           <ListTable
@@ -114,7 +115,7 @@ export function Schedules() {
               },
             ]}
           />
-        )}
+        )}</>}
       </ResourceView>
       <h2 className={styles.heading}>Runs</h2>
       <div className={styles.filters}>

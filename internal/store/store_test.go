@@ -10,14 +10,14 @@ func TestNumberOfConnections(t *testing.T) {
 	const url = "postgres://localhost/plotgres"
 	for _, test := range []struct {
 		url    string
-		chosen []int32
+		chosen []Options
 		want   int32
 	}{
 		{url, nil, 20},
-		{url, []int32{0}, 20},
-		{url, []int32{7}, 7},
+		{url, []Options{{Connections: 0}}, 20},
+		{url, []Options{{Connections: 7}}, 7},
 		{url + "?pool_max_conns=1", nil, 1},
-		{url + "?pool_max_conns=1", []int32{0}, 1},
+		{url + "?pool_max_conns=1", []Options{{Connections: 0}}, 1},
 	} {
 		s, err := Open(t.Context(), test.url, "plotgres", test.chosen...) // It does not connect yet.
 		if err != nil {

@@ -488,6 +488,9 @@ func (s *Service) update(r *http.Request, in *input) (any, error) {
 		if err != nil {
 			return err
 		}
+		if err := jobs.RefuseIfOff(ctx); err != nil {
+			return err
+		}
 		values, err := valuesOf(ctx, tx, dashboard, in)
 		if err != nil {
 			return err
