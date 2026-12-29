@@ -18,7 +18,7 @@ Row-level security [has a limit](docs/security.md#tell-the-database-who-runs-a-q
 **Is it for you?** Plotgres reads only PostgreSQL, you run it yourself, and it is new: nobody from outside has audited it. [Who it's for, who it's not for, and how it compares](docs/who-it-is-for.md).
 
 - [Try it in your browser](https://sealos.github.io/plotgres/demo/), with the data of a sample shop and nothing to install
-- [Installation](docs/installation.md), with Docker, as [one program](docs/installation.md#without-docker), or on [Kubernetes](docs/kubernetes.md), also with [Terraform](docs/terraform.md)
+- [Installation](docs/installation.md), with Docker, as [one program](docs/installation.md#without-docker), on [Kubernetes](docs/kubernetes.md), also with [Terraform](docs/terraform.md), or [inside a Node.js application](docs/node.md)
 - [Getting started](docs/getting-started.md), from a new installation to a dashboard
 - [Daily use](docs/daily-use.md): the visual query builder, charts, maps, funnels and retention, filters, folders, schedules, alerts and reports
 - [Move from Metabase or Redash](docs/import.md): import connections, questions and dashboards

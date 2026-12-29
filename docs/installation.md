@@ -1,6 +1,6 @@
 # Installation
 
-Plotgres is one container, or [one program without Docker](#without-docker). It needs one PostgreSQL database, version 14 or later, where it keeps its own data: users, connections, questions, dashboards and the results of scheduled questions. Nothing else has to be installed.
+Plotgres is one container, or [one program without Docker](#without-docker). It can also be [a part of an application in Node.js](node.md). It needs one PostgreSQL database, version 14 or later, where it keeps its own data: users, connections, questions, dashboards and the results of scheduled questions. Nothing else has to be installed.
 
 [Is it for you?](who-it-is-for.md) says who it's for and what is missing. Once it runs, [set up backups](#back-up).
 
