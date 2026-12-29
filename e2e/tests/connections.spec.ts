@@ -1,3 +1,4 @@
+import { expectAccessible } from "../accessibility.ts";
 import { sample } from "../environment.ts";
 import { expect, screenshot, signedOut, signIn, test } from "../fixtures.ts";
 import { listed, unique } from "../library.ts";
@@ -140,6 +141,31 @@ test("a new connection leads on to a question and to access", async ({ page, lib
   // The page still asks about the connection, which goes away.
   await page.goto("about:blank");
   await library.send("DELETE", `/api/connections/${id}`);
+});
+
+test("a database user that can change data has a warning, until somebody hides it", async ({ page, library }) => {
+  const connection = await library.connection({ username: sample.writer.user, password: sample.writer.password });
+  const line = page.getByRole("row", { name: connection.name });
+  // Plotgres looks by itself soon after it was saved.
+  await expect(async () => {
+    await page.goto("/connections");
+    await expect(line.getByText("Can change data")).toBeVisible({ timeout: 2000 });
+  }).toPass();
+  await screenshot(page, "connections-with-warning");
+  await page.getByRole("link", { name: connection.name, exact: true }).click();
+  await expectAccessible(page, async () => { await expect(page.getByText(`${sample.writer.user} can change data.`)).toBeVisible(); });
+  await screenshot(page, "connection-warning");
+  await page.getByRole("link", { name: /^See its rights/ }).click();
+  await expect(page.getByRole("region", { name: "More than reading" })).toContainText("Add rows");
+  await page.getByRole("button", { name: "Hide warning" }).click();
+  await expect(page.getByRole("button", { name: "Show warning" })).toBeVisible();
+  await screenshot(page, "connection-warning-hidden");
+  await page.getByRole("tab", { name: "Access" }).click();
+  await expect(page.getByText("Everyone has the default access.")).toBeVisible();
+  await expect(page.getByText("The database user can do more than read")).toBeHidden();
+  await page.goto("/connections");
+  await expect(line).toBeVisible();
+  await expect(line.getByText("Can change data")).toBeHidden();
 });
 
 test("lists fit the window with long names", async ({ page, library }) => {

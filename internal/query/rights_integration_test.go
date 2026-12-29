@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // rights returns what Rights finds, without what PostgreSQL gives every role in every new database.
@@ -269,4 +270,24 @@ func TestExcessInRealDatabases(t *testing.T) {
 	}
 	step("ALTER ROLE "+d.reader+" CREATEROLE", makesRoles...)
 	step("ALTER ROLE "+d.reader+" SUPERUSER", ExcessServer)
+}
+
+// Nobody waits for the regular check, so it leaves half of the connections to people.
+func TestLookingAtRightsInTheBackgroundGoesLast(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	d.conn.MaxConnections = 2
+	m := newManager(t, func(o *Options) { o.Wait, o.OwnWait = 50*time.Millisecond, 50*time.Millisecond })
+	place, err := m.limits.acquire(t.Context(), m.patience(), claim{demands: m.backgroundDemands(d.conn), background: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Rights(InBackground(t.Context()), d.conn); !errors.As(err, new(*BusyError)) {
+		t.Errorf("it did not wait for other background work: %v", err)
+	}
+	d.rights(m) // For a person, there is a place.
+	place.release()
+	if _, err := m.Rights(InBackground(t.Context()), d.conn); err != nil {
+		t.Error(err)
+	}
 }
