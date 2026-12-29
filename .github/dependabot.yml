@@ -77,3 +77,7 @@ updates:
     cooldown: { default-days: 3 }
     groups:
       website: { patterns: ["*"], update-types: [minor, patch] }
+    ignore:
+      # The newest @astrojs/markdown-satteri accepts only 0.11, so there would be two versions side by side.
+      - dependency-name: satteri
+        versions: [">=0.12"]
