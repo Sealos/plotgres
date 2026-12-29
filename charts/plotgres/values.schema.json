@@ -1015,6 +1015,41 @@
         }
       }
     },
+    "dueWork": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "",
+            "background",
+            "route",
+            "off"
+          ],
+          "description": "PLOTGRES_DUE_WORK"
+        },
+        "cronSecret": {
+          "type": "string",
+          "description": "PLOTGRES_CRON_SECRET. Checked by the templates, because an error of the schema would print the value."
+        },
+        "cronSecretSecret": {
+          "$ref": "#/definitions/secretKey"
+        },
+        "cronSecretFile": {
+          "type": "string",
+          "description": "PLOTGRES_CRON_SECRET_FILE. Checked by the templates, because an error of the schema would print the value."
+        },
+        "cronSeconds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 15,
+          "maximum": 3600,
+          "description": "PLOTGRES_CRON_SECONDS"
+        }
+      }
+    },
     "extraEnv": {
       "type": "array",
       "items": {
