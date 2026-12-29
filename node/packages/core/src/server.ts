@@ -1,7 +1,7 @@
-import { type FromWorker, type ToWorker, transferred, type WorkerData } from "./messages.js";
+import { type FromWorker, type ToWorker, transferred } from "./messages.js";
 import type { LogEntry } from "./options.js";
 
-/** What of a worker thread is used here. Tests have another one. */
+/** What runs the server: a worker thread with WebAssembly, or a program (program.ts). Tests have another one. */
 export interface Thread {
   postMessage: (message: ToWorker, transfer: ArrayBuffer[]) => void;
   terminate: () => Promise<unknown>;
@@ -22,7 +22,7 @@ export interface Listeners {
 const mostToStop = 20_000;
 
 /**
- * The worker with the server, from its start to its end. It never starts again by itself: a mistake in the settings
+ * The server, in a worker or a program, from its start to its end. It never starts again by itself: a mistake in the settings
  * would do so for ever, and whoever runs the application has something that restarts it.
  */
 export class Server {
@@ -41,11 +41,11 @@ export class Server {
   #gone = false;
   #closing: Promise<void> | undefined;
 
-  constructor(start: (data: WorkerData) => Thread, data: WorkerData, listeners: Listeners) {
+  constructor(start: () => Thread, listeners: Listeners) {
     this.listeners = listeners;
     this.ready = this.#ready.promise;
     this.ready.catch(() => undefined); // Nobody has to wait for it, and the log has the reason too.
-    this.#thread = start(data);
+    this.#thread = start();
     this.#thread.on("message", (message) => { this.#receive(message); });
     this.#thread.on("error", (error) => { this.#end(error instanceof Error ? error : new Error(String(error))); });
     this.#thread.on("exit", (code) => { this.#end(new Error(`its thread ended with code ${String(code)}`)); });
@@ -80,7 +80,7 @@ export class Server {
       this.stopped = "closed";
       this.#thread.postMessage({ type: "stop" }, []);
       const timer = setTimeout(() => {
-        this.write("WARN", "Plotgres did not stop in time, so its thread was ended");
+        this.write("WARN", "Plotgres did not stop in time, so it was ended by force");
         this.#end(undefined);
       }, mostToStop);
       await this.#ended.promise;
@@ -93,6 +93,13 @@ export class Server {
     switch (message.type) {
       case "log":
         this.#pass(message.line);
+        break;
+      case "runs":
+        if (message.as === "program") {
+          this.write("INFO", "Plotgres runs as a program of its own", { runs_as: message.as, pid: message.pid });
+        } else {
+          this.write(message.isWanted ? "INFO" : "WARN", "Plotgres runs as WebAssembly in a thread, which is slower and needs more memory", { runs_as: message.as, reason: message.reason });
+        }
         break;
       case "ready":
         this.#ready.resolve(undefined);

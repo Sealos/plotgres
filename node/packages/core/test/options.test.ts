@@ -87,6 +87,14 @@ test("the memory has a limit if somebody wants one", () => {
   assert.deepEqual(read({ ...init, memoryLimitMegabytes: 100 }, { PLOTGRES_MEMORY_LIMIT_MEGABYTES: "200" }).data.runtime, { GOMEMLIMIT: "100MiB" });
 });
 
+test("how it runs is no setting of the server", () => {
+  assert.equal(read(init, {}).runAs, "auto");
+  assert.equal(read(init, { PLOTGRES_RUN_AS: "program" }).runAs, "program");
+  const both = read({ ...init, runAs: "webassembly" }, { PLOTGRES_RUN_AS: "program" });
+  assert.deepEqual([both.runAs, Object.fromEntries(both.data.settings).PLOTGRES_RUN_AS], ["webassembly", undefined]);
+  assert.throws(() => read(init, { PLOTGRES_RUN_AS: "wasm" }), /runAs, or PLOTGRES_RUN_AS, must be auto or program or webassembly/);
+});
+
 test("the log can say where the data is, without the password", () => {
   assert.deepEqual(read({ ...init, settings: { PLOTGRES_DATABASE_SCHEMA: "bi" } }, {}).place, { host: "db.example.com:5433", database: "bi", schema: "bi" });
 });
@@ -99,8 +107,8 @@ test("the names are those of the guide", () => {
   const guide = readFileSync(new URL("../../../../docs/configuration.md", import.meta.url), "utf8");
   const names = [...guide.matchAll(/^\| `(PLOTGRES_[A-Z0-9_]+)` \|/gm)].map(([, name]) => name);
   const known = [...settingNames, ...Object.keys(ownSettings)];
-  // These two are only for the packages, and docs/node.md has them.
-  assert.deepEqual(new Set(known), new Set([...names, "PLOTGRES_DATABASE_URL_FILE", "PLOTGRES_MEMORY_LIMIT_MEGABYTES"]));
+  // These are only for the packages, and docs/node.md has them.
+  assert.deepEqual(new Set(known), new Set([...names, "PLOTGRES_DATABASE_URL_FILE", "PLOTGRES_MEMORY_LIMIT_MEGABYTES", "PLOTGRES_RUN_AS"]));
 });
 
 test("two databases are two installations, also with addresses that URL does not read", () => {

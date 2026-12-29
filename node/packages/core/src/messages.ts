@@ -1,4 +1,4 @@
-/** What the thread of the application and the worker with the server say to each other. */
+/** What the application and the server say to each other, whether that is a worker thread or a program. */
 
 /** Names and values, in their order. A name can be there several times. */
 export type Headers = [name: string, value: string][];
@@ -29,6 +29,9 @@ export type FromWorker =
   /** Asks for the next part of a body. */
   | { type: "more"; id: number }
   | { type: "log"; line: string }
+  /** The first message: how the server runs, and if it is WebAssembly, why. */
+  | { type: "runs"; as: "program"; pid: number | undefined }
+  | { type: "runs"; as: "webassembly"; reason: string; isWanted: boolean }
   | { type: "ready" }
   /** The program ended. Nothing comes after this. */
   | { type: "stopped"; code: number };

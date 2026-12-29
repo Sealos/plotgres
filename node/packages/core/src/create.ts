@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import type { RunAs } from "./choice.js";
 import { isOwn } from "./exchange.js";
 import type { WorkerData } from "./messages.js";
 import { answerNode, type NodeContext, type NodeRequest, type NodeResponse } from "./node.js";
@@ -29,12 +30,12 @@ const everywhere = globalThis as unknown as Record<symbol, Instances | undefined
 type Instances = Map<string, { server: Server; settings: string }>;
 const instances = Symbol.for("plotgres.instances");
 
-/** `plotgres` with a function that starts the thread, because tests have another one. */
-export function create(options: PlotgresOptions | undefined, start: (data: WorkerData) => Thread): Plotgres {
-  const { path, publicUrl, data, installation, place } = read(options);
+/** `plotgres` with a function that starts the server, because tests have another one. */
+export function create(options: PlotgresOptions | undefined, start: (data: WorkerData, runAs: RunAs) => Thread): Plotgres {
+  const { path, publicUrl, data, runAs, installation, place } = read(options);
   const listeners: Listeners = { log: options?.log ?? logTo(publicUrl), onError: options?.onError };
   const known: Instances = (everywhere[instances] ??= new Map<string, never>());
-  const settings = createHash("sha256").update(JSON.stringify([[...data.settings].sort(([a], [b]) => (a < b ? -1 : 1)), data.runtime])).digest("base64");
+  const settings = createHash("sha256").update(JSON.stringify([[...data.settings].sort(([a], [b]) => (a < b ? -1 : 1)), data.runtime, runAs])).digest("base64");
   const before = known.get(installation);
   let server: Server;
   if (before !== undefined && before.server.stopped === undefined && before.settings === settings) {
@@ -42,7 +43,7 @@ export function create(options: PlotgresOptions | undefined, start: (data: Worke
     server.listeners = listeners;
   } else {
     void before?.server.close();
-    server = new Server(start, data, listeners);
+    server = new Server(() => start(data, runAs), listeners);
     known.set(installation, { server, settings });
     server.write("INFO", "Plotgres keeps its data in this database", place);
   }

@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import * as tls from "node:tls";
 
+import { type RunAs, waysToRun } from "./choice.js";
 import type { WorkerData } from "./messages.js";
 import { ownSettings, secretPrefix, type SettingName, settingNames } from "./settings.js";
 
@@ -28,8 +29,14 @@ export interface PlotgresOptions {
   publicUrl?: string | undefined;
   /** Every other setting by its name, such as `PLOTGRES_SMTP_HOST`. */
   settings?: Settings | undefined;
-  /** How much memory, in megabytes, the server tries to stay below, or PLOTGRES_MEMORY_LIMIT_MEGABYTES. Node itself and the code of the server come on top. */
+  /** How much memory, in megabytes, the server tries to stay below, or PLOTGRES_MEMORY_LIMIT_MEGABYTES. It is no hard limit: see docs/node.md. */
   memoryLimitMegabytes?: number | undefined;
+  /**
+   * How Plotgres runs, or PLOTGRES_RUN_AS. `auto`, the default, is a program of its own if there is one for this system and
+   * it can be started, and otherwise WebAssembly in a thread. With `program`, it is an error if that is not possible. The
+   * log says which one it is, and why.
+   */
+  runAs?: RunAs | undefined;
   /** Takes the log. Without it, the log goes to the standard error output, one JSON object in each line. */
   log?: ((entry: LogEntry) => void) | undefined;
   /** Learns that Plotgres could not start, or stopped by itself. It answers 503 from then on, until `plotgres` is called again. */
@@ -41,6 +48,7 @@ export type Settings = Partial<Record<SettingName, Value>> & Record<`PLOTGRES_SE
 
 export interface Read {
   data: WorkerData;
+  runAs: RunAs;
   publicUrl: string;
   /** The path of the public address, without a slash at the end. */
   path: string;
@@ -82,10 +90,16 @@ export function read(options: PlotgresOptions = {}, environment: Environment = p
     throw new TypeError(`memoryLimitMegabytes, or ${memoryName}, must be a whole number from 50 to 4000`);
   }
   values.delete(memoryName);
+  const runAs = (text(runAsName) || "auto") as RunAs;
+  if (!waysToRun.includes(runAs)) {
+    throw new TypeError(`runAs, or ${runAsName}, must be ${waysToRun.join(" or ")}`);
+  }
+  values.delete(runAsName);
   values.set("PLOTGRES_TRUSTED_PROXIES", [peer, text("PLOTGRES_TRUSTED_PROXIES")].filter((part) => part.trim() !== "").join(", "));
   const place = placeOf(text("PLOTGRES_DATABASE_URL"), text("PLOTGRES_DATABASE_SCHEMA") || "plotgres");
   return {
     data: { settings: [...values], certificates: authorities(), runtime: memory === "" ? {} : { GOMEMLIMIT: `${memory}MiB` } },
+    runAs,
     publicUrl,
     path: new URL(publicUrl).pathname.replace(/\/+$/, ""),
     installation: createHash("sha256").update(JSON.stringify([placeOfOrAll(text("PLOTGRES_DATABASE_URL")), place.schema])).digest("base64"),
@@ -93,6 +107,7 @@ export function read(options: PlotgresOptions = {}, environment: Environment = p
   };
 }
 
+const runAsName = "PLOTGRES_RUN_AS";
 const memoryName = "PLOTGRES_MEMORY_LIMIT_MEGABYTES";
 
 const required = [
@@ -177,11 +192,16 @@ function placeOfOrAll(databaseUrl: string): string {
   return host + pathname + search;
 }
 
-/** What Node trusts, also with NODE_EXTRA_CA_CERTS and --use-system-ca. Go finds none by itself here. */
+/**
+ * What Node trusts, also with NODE_EXTRA_CA_CERTS, and what the system does. Go gets exactly these, as a program and as
+ * WebAssembly, so both trust the same.
+ */
 function authorities(): string {
   // Since Node 22.15.
   if ("getCACertificates" in tls) {
-    return tls.getCACertificates("default").join("\n");
+    // Node complains on the standard error output if it is not there, as in small images.
+    const hasSystem = process.platform !== "linux" || existsSync(process.env.SSL_CERT_DIR ?? "/etc/ssl/certs");
+    return [...new Set([...tls.getCACertificates("default"), ...(hasSystem ? tls.getCACertificates("system") : [])])].join("\n");
   }
   const { rootCertificates } = tls as { rootCertificates: readonly string[] };
   const extra = process.env.NODE_EXTRA_CA_CERTS;

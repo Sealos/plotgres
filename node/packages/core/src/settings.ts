@@ -124,5 +124,6 @@ export const ownSettings: Record<string, { option?: Named; instead: string }> = 
   PLOTGRES_ENCRYPTION_KEY: { option: "encryptionKey", instead: "Use the option encryptionKey." },
   PLOTGRES_PUBLIC_URL: { option: "publicUrl", instead: "Use the option publicUrl." },
   PLOTGRES_MEMORY_LIMIT_MEGABYTES: { option: "memoryLimitMegabytes", instead: "Use the option memoryLimitMegabytes." },
+  PLOTGRES_RUN_AS: { option: "runAs", instead: "Use the option runAs." },
   PLOTGRES_LISTEN_ADDRESS: { instead: "Your application listens, and Plotgres only answers the requests that it passes on." },
 };
