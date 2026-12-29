@@ -833,6 +833,22 @@ The job `programs` builds the archives, and three more programs that are only in
 - CI also starts the packages on Windows, with the PostgreSQL that the machine has. Nobody has tried them on a Windows desktop. The workflow `npm-on-mac.yml` does so on a Mac with Intel, once a week and when you start it by hand, for example for a branch.
 - `node node/test/measure.ts` compares them with the program.
 
+### Publish on npm
+
+The workflow `npm.yml` publishes the packages. At the end of a release, CI starts it with the packages that it has tested. To publish a version before a release, start it on `master`:
+
+```sh
+gh workflow run npm.yml -f version=v1.2.0-beta.1
+```
+
+It builds and tests the packages first. People get such a version with `npm install @plotgres/express@next`, and a normal install never picks it up. If something fails halfway, start it again: a package that is already there is left alone.
+
+There is no npm token. Each package trusts this workflow in this repository, in the environment `npm`, which only `master` and version tags can use. A new package has to be published by hand once, before it can trust the workflow:
+
+```sh
+npm trust github @plotgres/NAME --file npm.yml --repo Sealos/plotgres --env npm --allow-publish
+```
+
 ## Releases
 
 Pull requests are squashed, and their title becomes the commit on `master`. It starts with a type, which CI checks:
