@@ -10,6 +10,7 @@ test.describe("as an administrator", () => {
   test.use({ role: "administrator" });
 
   test("a group that is made here gives access, and taking somebody out ends it", async ({ page, library, browser }) => {
+    test.slow(); // Two people and eight pages, each with its accessibility.
     const connection = await library.connection({ default_access: "none" });
     const editor = await library.user("editor");
     const viewer = await library.user("viewer");
