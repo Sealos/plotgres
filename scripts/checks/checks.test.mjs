@@ -77,6 +77,14 @@ test("a document that a test in TypeScript reads makes the test run", () => {
   }
 });
 
+test("a project that extends the configuration of another is checked with it", () => {
+  const needed = { web: "web", e2e: "browser-lint", node: "npm", website: "website" };
+  for (const file of tracked.filter((name) => /^[a-z0-9]+\/tsconfig[a-z.]*\.json$/.test(name))) {
+    const [, extended] = /"extends": "\.\.\/([^"]+)"/.exec(read(file)) ?? [];
+    if (extended) assert.ok(run(extended).includes(needed[file.split("/")[0]]), `${file} extends ${extended}`);
+  }
+});
+
 const names = Array.from({ length: 101 }, (_, i) => `Test${i}`);
 
 test("every test is in exactly one part", () => {
@@ -109,13 +117,15 @@ test("the parts of the matrices are complete", () => {
 test("every group has times, of tests that exist", () => {
   const times = readTimes();
   assert.deepEqual(Object.keys(times), ["api", "packages", "browser"]);
-  const files = readdirSync(`${root}e2e/tests`);
+  const files = readdirSync(`${root}e2e/tests`, { recursive: true });
   const missing = Object.keys(times.browser).filter((name) => !files.includes(name));
   assert.ok(missing.length < files.length / 4, `times.json is out of date: ${missing.join(", ")}`);
 });
 
 test("the parts of the browser tests take each file", () => {
-  const files = readdirSync(`${root}e2e/tests`).filter((name) => name.endsWith(".spec.ts"));
+  const all = readdirSync(`${root}e2e/tests`, { recursive: true });
+  const files = all.filter((name) => name.endsWith(".spec.ts"));
+  assert.deepEqual(all.filter((name) => /\.test\.[a-z]+$|\.spec\.(?!ts$)/.test(name)), [], "Playwright runs only what is called .spec.ts");
   const { parts } = browserMatrix[0];
   const taken = Array.from({ length: parts }, (_, i) =>
     execFileSync("node", [`${root}scripts/checks/parts.mjs`, "browser", String(i + 1), String(parts)], { input: files.join("\n"), encoding: "utf8", stdio: "pipe" }).trim().split("\n"));

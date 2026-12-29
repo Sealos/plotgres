@@ -21,7 +21,7 @@ export default defineConfig<Options>({
   projects: [
     // Sets Plotgres up in the browser, once, before every other test.
     { name: "first run", testMatch: "first-run.ts" },
-    { name: "tests", dependencies: ["first run"] },
+    { name: "tests", testMatch: "**/*.spec.ts", dependencies: ["first run"] },
   ],
   use: {
     baseURL: url,

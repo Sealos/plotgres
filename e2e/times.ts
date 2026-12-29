@@ -1,5 +1,5 @@
 import { writeFileSync } from "node:fs";
-import { basename } from "node:path";
+import { join, relative } from "node:path";
 
 import type { FullConfig, Reporter, TestCase, TestResult } from "@playwright/test/reporter";
 
@@ -16,7 +16,7 @@ export default class Times implements Reporter {
   }
 
   onTestEnd(test: TestCase, result: TestResult): void {
-    const file = basename(test.location.file);
+    const file = relative(join(import.meta.dirname, "tests"), test.location.file);
     if (file.endsWith(".spec.ts")) {
       this.seconds[file] = (this.seconds[file] ?? 0) + result.duration / 1000 / this.workers;
     }

@@ -40,6 +40,7 @@ const rules = [
   [/^web\//, ["web", ...builds]],
   // The server is compiled with some of these, and tests in Go read others.
   [/^web\/.*\.(json|go)$/, ["go-lint", ...goTests]],
+  [/^web\/tsconfig\.base\.json$/, ["browser-lint"]], // That of the browser tests extends it.
   [/^e2e\/[^/]+$|^e2e\/(tests|sample|model)\//, ["browser-lint", "browser", "website", "demo"]],
   [/^e2e\/openid\//, ["browser", "packages", "npm"]],
   [/^e2e\/demo\//, ["browser-lint", "website", "demo"]],
