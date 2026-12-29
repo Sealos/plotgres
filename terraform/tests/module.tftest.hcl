@@ -18,7 +18,7 @@ run "creates_the_secrets" {
     error_message = "The Secrets have no revision."
   }
   assert {
-    condition     = yamldecode(helm_release.plotgres.values[1]).database.existingSecret == { name = "plotgres-database-url", key = "DATABASE_URL" }
+    condition     = yamldecode(helm_release.plotgres.values[1]).database.existingSecret == { name = "plotgres-database-url", key = "PLOTGRES_DATABASE_URL" }
     error_message = "The chart does not use the Secret with the address of the database."
   }
   assert {
@@ -36,7 +36,7 @@ run "passes_the_schema" {
     database_schema = "My \"BI\" data"
   }
   assert {
-    condition     = yamldecode(helm_release.plotgres.values[1]).database == { existingSecret = { name = "plotgres-database-url", key = "DATABASE_URL" }, schema = "My \"BI\" data" }
+    condition     = yamldecode(helm_release.plotgres.values[1]).database == { existingSecret = { name = "plotgres-database-url", key = "PLOTGRES_DATABASE_URL" }, schema = "My \"BI\" data" }
     error_message = "The chart does not get the name of the schema."
   }
 }

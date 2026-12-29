@@ -52,7 +52,7 @@ services:
     image: ${E2E_IMAGE:-}
     depends_on: { postgres: { condition: service_healthy }, mail: { condition: service_healthy } }
     environment:
-      DATABASE_URL: postgres://plotgres:plotgres@postgres/plotgres?sslmode=disable
+      PLOTGRES_DATABASE_URL: postgres://plotgres:plotgres@postgres/plotgres?sslmode=disable
       PLOTGRES_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
       PLOTGRES_PUBLIC_URL: ${E2E_URL}
       # The private networks of Docker, so that tests can choose their address.

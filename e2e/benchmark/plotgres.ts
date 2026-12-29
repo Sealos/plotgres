@@ -10,9 +10,11 @@ export class Plotgres extends Product {
   private dashboard = "";
 
   constructor(name: string, image: string, machine: Machine) {
+    const database = `postgres://postgres:made-up@${Product.databaseHost(name)}/app?sslmode=disable`;
     super(name, image, machine, [{
       name: "plotgres", role: "application", image, options: ["--publish", `127.0.0.1:${new URL(productUrl).port}:8080`],
-      environment: { DATABASE_URL: `postgres://postgres:made-up@${Product.databaseHost(name)}/app?sslmode=disable`, PLOTGRES_ENCRYPTION_KEY: randomBytes(32).toString("base64"), PLOTGRES_PUBLIC_URL: productUrl },
+      // Up to 0.7.0 it was DATABASE_URL.
+      environment: { PLOTGRES_DATABASE_URL: database, DATABASE_URL: database, PLOTGRES_ENCRYPTION_KEY: randomBytes(32).toString("base64"), PLOTGRES_PUBLIC_URL: productUrl },
     }]);
   }
 

@@ -211,7 +211,7 @@ for (const file of globSync("**/*.css", { cwd: root })) {
   }
 }
 
-const settings = (text: string) => new Set(text.match(/\b(?:PLOTGRES_[A-Z_]*[A-Z]|DATABASE_URL)\b/g));
+const settings = (text: string) => new Set(text.match(/\bPLOTGRES_[A-Z_]*[A-Z]\b/g));
 // The chart lists every setting of the server, which a test of internal/config makes sure of.
 const inCode = settings(readFileSync(`${repositoryRoot}charts/plotgres/templates/_env.tpl`, "utf8"));
 const documented = settings(

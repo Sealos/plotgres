@@ -29,7 +29,7 @@ services:
   plotgres:
     image: ghcr.io/sealos/plotgres:latest
     environment:
-      DATABASE_URL: postgres://plotgres:${POSTGRES_PASSWORD:?}@postgres:5432/plotgres?sslmode=disable
+      PLOTGRES_DATABASE_URL: postgres://plotgres:${POSTGRES_PASSWORD:?}@postgres:5432/plotgres?sslmode=disable
       PLOTGRES_ENCRYPTION_KEY: ${PLOTGRES_ENCRYPTION_KEY:?}
       PLOTGRES_PUBLIC_URL: http://localhost:8080
     ports: ["127.0.0.1:8080:8080"]
@@ -89,13 +89,13 @@ Create a file for the settings. Run this command as it is. It does nothing if th
 ```sh
 test -e plotgres.env || (umask 077 && key=$(openssl rand -base64 32) &&
   { echo "PLOTGRES_ENCRYPTION_KEY=$key"; cat; } > plotgres.env <<'END'
-DATABASE_URL=postgres://plotgres:change-me@db.example.com:5432/plotgres?sslmode=verify-full
+PLOTGRES_DATABASE_URL=postgres://plotgres:change-me@db.example.com:5432/plotgres?sslmode=verify-full
 PLOTGRES_PUBLIC_URL=http://localhost:8080
 END
 )
 ```
 
-Now open `plotgres.env` in an editor. In the line `DATABASE_URL`, replace the user, the password, the host and the database. If the password has anything other than letters and digits, [encode it first](configuration.md#the-database-address). Do not put quotes around the values.
+Now open `plotgres.env` in an editor. In the line `PLOTGRES_DATABASE_URL`, replace the user, the password, the host and the database. If the password has anything other than letters and digits, [encode it first](configuration.md#the-database-address). Do not put quotes around the values.
 
 Then start Plotgres:
 
@@ -176,7 +176,7 @@ docker run --rm --interactive --tty --user "$(id -u):$(id -g)" \
   postgres:18-alpine sh
 ```
 
-If your `DATABASE_URL` has another `sslmode`, write that one, and leave out `PGSSLROOTCERT`. If you started Plotgres with `--network` or `--add-host`, add the same option here.
+If your `PLOTGRES_DATABASE_URL` has another `sslmode`, write that one, and leave out `PGSSLROOTCERT`. If you started Plotgres with `--network` or `--add-host`, add the same option here.
 
 In this shell, make the backup. Replace the host, the role and the database. `pg_dump` asks for the password:
 
@@ -271,7 +271,7 @@ file=plotgres-2026-01-31-120000.sql
 grep '^-- PostgreSQL database dump complete' "$file"
 ```
 
-In another terminal, stop Plotgres with `docker stop plotgres`. Then restore, in the shell with `psql`. Use the role from `DATABASE_URL`, because it becomes the owner of the tables:
+In another terminal, stop Plotgres with `docker stop plotgres`. Then restore, in the shell with `psql`. Use the role from `PLOTGRES_DATABASE_URL`, because it becomes the owner of the tables:
 
 ```sh
 psql --host db.example.com --username plotgres --dbname plotgres \
@@ -397,13 +397,13 @@ Create a file for the settings that only `root` can read. systemd reads it and h
 sudo sh -c 'mkdir -p /etc/plotgres && { test -e /etc/plotgres/plotgres.env ||
   (umask 077 && key=$(openssl rand -base64 32) &&
     { echo "PLOTGRES_ENCRYPTION_KEY=$key"; cat; } > /etc/plotgres/plotgres.env); }' <<'END'
-DATABASE_URL=postgres://plotgres:change-me@db.example.com:5432/plotgres?sslmode=verify-full
+PLOTGRES_DATABASE_URL=postgres://plotgres:change-me@db.example.com:5432/plotgres?sslmode=verify-full
 PLOTGRES_PUBLIC_URL=http://localhost:8080
 PLOTGRES_LISTEN_ADDRESS=127.0.0.1:8080
 END
 ```
 
-Now open it with `sudoedit /etc/plotgres/plotgres.env`. In the line `DATABASE_URL`, replace the user, the password, the host and the database. If the password has anything other than letters and digits, [encode it first](configuration.md#the-database-address). Do not put quotes around the values. If PostgreSQL runs on this machine, the host is `localhost`, and `sslmode=disable` is fine.
+Now open it with `sudoedit /etc/plotgres/plotgres.env`. In the line `PLOTGRES_DATABASE_URL`, replace the user, the password, the host and the database. If the password has anything other than letters and digits, [encode it first](configuration.md#the-database-address). Do not put quotes around the values. If PostgreSQL runs on this machine, the host is `localhost`, and `sslmode=disable` is fine.
 
 `PLOTGRES_LISTEN_ADDRESS` lets only this machine open Plotgres. To let other people use it, leave it as it is, and put a [reverse proxy](reverse-proxy.md) with HTTPS on the same machine. Then `PLOTGRES_PUBLIC_URL` must be the `https://` address, and `PLOTGRES_TRUSTED_PROXIES=127.0.0.1` the proxy. Every other [setting](configuration.md#all-settings) goes into this file too.
 
@@ -502,11 +502,11 @@ These lines go to the folder for backups, where new files are only for you, and 
 
 ```sh
 umask 077 && mkdir -p ~/plotgres-backups && chmod 700 ~/plotgres-backups && cd ~/plotgres-backups
-export PGSSLMODE=$(sudo sed -n 's/^DATABASE_URL=.*[?&]sslmode=\([a-z-]*\).*/\1/p' /etc/plotgres/plotgres.env)
+export PGSSLMODE=$(sudo sed -n 's/^PLOTGRES_DATABASE_URL=.*[?&]sslmode=\([a-z-]*\).*/\1/p' /etc/plotgres/plotgres.env)
 if [ "$PGSSLMODE" = verify-full ]; then export PGSSLROOTCERT=system; fi
 ```
 
-If your `DATABASE_URL` has `sslrootcert`, also run `export PGSSLROOTCERT=` with the same path. If it has no `sslmode`, run `unset PGSSLMODE`.
+If your `PLOTGRES_DATABASE_URL` has `sslrootcert`, also run `export PGSSLROOTCERT=` with the same path. If it has no `sslmode`, run `unset PGSSLMODE`.
 
 ### Go back to the version before
 
