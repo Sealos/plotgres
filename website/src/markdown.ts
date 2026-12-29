@@ -1,44 +1,38 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { posix } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { renderMermaidSVG } from "beautiful-mermaid";
 import type { MdastPluginDefinition } from "satteri";
 
-import { base, docsRoot, repositoryRoot, sourceUrl, unpublished } from "./site.ts";
+import { base, docsRoot, name, origin, repositoryRoot, sourceUrl, unpublished } from "./site.ts";
 
 /** The title of a document is its first line, "# Title", as on GitHub. */
 const titleLine = /^# (.+)\n/;
+/** What search engines show, in a comment that GitHub hides: lines such as "description: …". */
+const searchComment = /^<!--\n(title: [\s\S]*?)\n-->\n+/m;
 
-const plain = (markdown: string) =>
-  markdown
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[`*]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+const plain = (markdown: string) => markdown.replace(/[`*]/g, "").trim();
 
-/** What Starlight expects in front matter, taken from the text instead. */
-export function describe(file: string): { title: string; description?: string } {
-  const text = readFileSync(file, "utf8");
+export interface Description {
+  /** The heading of the page. */
+  title: string;
+  /** The title in search results and in the tab of the browser. It says what the page is about to somebody who does not see the website around it. */
+  searchTitle: string;
+  description: string;
+}
+
+/** What the first lines of a document say about it. */
+export function describe(slug: string): Description {
+  const text = readFileSync(`${docsRoot}${slug}.md`, "utf8");
   const title = titleLine.exec(text)?.[1];
-  if (title === undefined) {
-    throw new Error(`${file} must start with a title such as "# Installation"`);
+  const comment = searchComment.exec(text)?.[1] ?? "";
+  const searchTitle = /^title: (.+)$/m.exec(comment)?.[1];
+  const description = /^description: (.+)$/m.exec(comment)?.[1];
+  if (title === undefined || searchTitle === undefined || description === undefined) {
+    throw new Error(`docs/${slug}.md must start with "# Title" and a comment with a title and a description, see docs/development.md`);
   }
-  const paragraph = text
-    .split(/\n{2,}/)
-    .find((block) => /^[A-Z[`*]/.test(block) && block.length > 60 && !/^(Status|Date|Checked)\b/.test(block));
-  if (paragraph === undefined) {
-    return { title: plain(title) };
-  }
-  const sentences = plain(paragraph).match(/.+?[.?](?= |$)/g) ?? [plain(paragraph)];
-  let description = sentences[0]!;
-  for (const sentence of sentences.slice(1)) {
-    if (description.length + sentence.length > 160) {
-      break;
-    }
-    description += sentence;
-  }
-  return { title: plain(title), description };
+  return { title: plain(title), searchTitle: searchTitle.includes(name) ? searchTitle : `${searchTitle} | ${name}`, description };
 }
 
 /**
@@ -60,6 +54,27 @@ function resolve(url: string, documentUrl: URL): string {
   return target.startsWith(docsRoot) && target.endsWith(".md") && !unpublished.includes(slug)
     ? `${base}${slug}/${hash}`
     : sourceUrl(target.slice(repositoryRoot.length)).replace("/blob/", statSync(target).isDirectory() ? "/tree/" : "/blob/") + hash;
+}
+
+/** A document as Markdown for programs that read the website, with links that work from anywhere. */
+export function portable(slug: string): string {
+  const documentUrl = pathToFileURL(`${docsRoot}${slug}.md`);
+  const absolute = (target: string) => {
+    if (target.startsWith("#")) {
+      return target;
+    }
+    // The build of the website copies the pictures, for the README too.
+    const picture = /^(?:\.\.\/)*images\/(.+)$/.exec(target)?.[1];
+    const url = picture === undefined ? resolve(target, documentUrl) : `${base}images/${picture}`;
+    return new URL(url.replace(/^(\/.+\/)(?=#|$)/, "$1index.md"), origin).href;
+  };
+  return readFileSync(documentUrl, "utf8")
+    .replace(searchComment, `Web page: <${origin}${base}${slug}/>\n\n`)
+    .replace(/^<a id="[^"]*"><\/a>\n+/gm, "")
+    // Code stays as it is.
+    .replace(/^( *)```[\s\S]*?^\1```$|`[^`\n]+`(?!\])|\]\(([^)\s]+)\)/gm, (all, _indent, target?: string) =>
+      target === undefined ? all : `](${absolute(target)})`,
+    );
 }
 
 const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
@@ -91,6 +106,11 @@ export const documents: MdastPluginDefinition = {
   heading(node, context) {
     // The page already shows the title.
     if (node.depth === 1) {
+      context.removeNode(node);
+    }
+  },
+  html(node, context) {
+    if (searchComment.test(`${node.value}\n`)) {
       context.removeNode(node);
     }
   },
