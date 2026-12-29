@@ -24,7 +24,19 @@ The packages have the server of Plotgres in two versions. Both do the same, and 
 - **The program.** The package manager installs the Go program for your system, and Plotgres starts it beside your application. It ends with your application, however that ends. This is what usually runs.
 - **WebAssembly**, in a thread of your process. It takes over where the program cannot run, and is slower and needs more memory.
 
-@@COST@@
+Medians of 7 runs with the same PostgreSQL and Express, on Linux on an Apple M-series processor, which also had other work to do:
+
+| | In Node, as a program | In Node, as WebAssembly | The program alone |
+|---|---|---|---|
+| Memory at the start | 74 MB for the application, 37 MB for Plotgres | 269 MB | 36 MB |
+| Memory after 8 seconds of queries | 186 MB and 63 MB | 380 MB | 63 MB |
+| Ready after | 0.5 s | 0.9 s | 0.4 s |
+| A chart with 4 rows | 3.7 ms | 5.6 ms | 3.2 ms |
+| 2,000 rows | 5.9 ms | 11 ms | 5.6 ms |
+| 50,000 rows | 49 ms | 123 ms | 67 ms |
+| Queries a second, six at a time | 990 | 510 | 1,390 |
+
+Express alone needs about 60 MB of that memory. Under load, Node keeps more for a while, because all answers pass through it.
 
 | System | Processor | |
 |---|---|---|
@@ -39,7 +51,7 @@ The packages have the server of Plotgres in two versions. Both do the same, and 
 - the host does not let your application start other programs, or start anything from this folder;
 - the file has lost the right to be executed while it was copied. The log has `EACCES` then.
 
-@@SIZES@@ Nothing is downloaded or compiled later, and no script runs at the installation. `node_modules` can be read-only.
+`@plotgres/core` is a download of 11 MB, and the program one of 12 to 14 MB. Unpacked, they need 11 MB and 30 to 33 MB. Nothing is downloaded or compiled later, and no script runs at the installation. `node_modules` can be read-only.
 
 To choose yourself, set `runAs`, or `PLOTGRES_RUN_AS`:
 
@@ -50,10 +62,11 @@ If the program has started and then stops, for example because a setting is wron
 
 ## When the container is better
 
-[The container](installation.md) is as fast as the program here, and a deployment of its own. Use it if:
+[The container](installation.md) has the same program, and a deployment of its own. Use it if:
 
 - whoever can change your application must not read what is in Plotgres, see [security](#security);
 - your application starts again all the time, for example with each deployment. Everybody waits for a moment then, and running queries end;
+- many people work at the same time: it answers about 40% more queries, because they do not pass through Node;
 - you run many processes of your application on one machine. Each has a Plotgres of its own;
 - you want to limit the memory and the processors of Plotgres, or update it, without your application.
 

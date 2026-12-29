@@ -74,7 +74,22 @@ What protects against whom:
 
 ## What it costs
 
-@@COST@@
+Medians of 7 runs in turns, on 30 December 2026, in containers with Linux and Node 24 on an Apple M-series processor, while other programs ran on it. `node/test/measure.ts` measures it. The first number of the memory is that of the application with Express, and the second that of the program.
+
+| | As a program | As WebAssembly | The program alone |
+|---|---|---|---|
+| Memory at the start | 74 + 37 MB | 269 MB | 36 MB |
+| Memory after 8 seconds of queries | 186 + 63 MB | 380 MB | 63 MB |
+| Ready after | 0.45 s | 0.93 s | 0.41 s |
+| Sign-in | 31 ms | 51 ms | 29 ms |
+| A chart with 4 rows | 3.7 ms | 5.6 ms | 3.2 ms |
+| 2,000 rows | 5.9 ms | 11 ms | 5.6 ms |
+| 50,000 rows | 49 ms | 123 ms | 67 ms |
+| Queries a second, six at a time | 990 | 510 | 1,390 |
+
+- The number of queries depends most on what else runs: it was between 840 and 1,270 for the program in Node, and between 980 and 1,460 for the program alone. On 29 December, with less work beside it, the program alone had 2,230.
+- **The way through Node costs a third of the queries**, and nearly nothing for one at a time. The large result is faster than alone, perhaps because the program passes it on in larger parts. We did not look into it.
+- The memory of Node grows under load, because all answers pass through it. That is garbage which it has not collected yet.
 
 ### The memory of the WebAssembly
 
@@ -86,7 +101,7 @@ Of the memory at the start, 47 MB are Node, and about 60 MB the WebAssembly file
 - `GOGC` and `GOMEMLIMIT` changed less than two runs differ, so their defaults stay. `memoryLimitMegabytes` sets the second one.
 - Without the web app in the file, about 13 MB would be saved. It would then have to come from about 500 files at each start.
 
-@@SIZE@@
+Sizes: the WebAssembly has 53 MB, and 11 MB with Brotli. The programs have 30 to 33 MB, and are downloads of 12 to 14 MB. An installation has the core and one program: 24 MB to download, and 41 to 44 MB on the disk.
 
 ## Alternatives
 
