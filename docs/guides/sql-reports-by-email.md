@@ -21,13 +21,20 @@ trap 'rm -r "$folder"' EXIT
 title="Orders by month"
 sql="SELECT to_char(ordered_at, 'YYYY-MM') AS month, count(*) AS orders, sum(total) AS revenue
   FROM orders
-  WHERE ordered_at >= date_trunc('month', now()) - interval '6 months' AND ordered_at < date_trunc('month', now())
+  WHERE ordered_at >= date_trunc('month', now()) - interval '6 months'
+    AND ordered_at < date_trunc('month', now())
   GROUP BY 1 ORDER BY 1"
 
-{ echo "<h1>$title</h1>"; psql "$DATABASE_URL" --no-psqlrc --html --command "$sql"; } >"$folder/report.html"
-psql "$DATABASE_URL" --no-psqlrc --csv --command "$sql" >"$folder/report.csv"
+# One transaction, so that the table and the file have the same numbers.
+psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 <<END
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+$sql
+\g (format=html title='$title') $folder/report.html
+\g (format=csv) $folder/report.csv
+COMMIT;
+END
 
-curl --silent --show-error --ssl-reqd --netrc "smtp://smtp.example.com:587" \
+curl --silent --show-error --max-time 60 --ssl-reqd --netrc "smtp://smtp.example.com:587" \
   --mail-from reports@example.com --mail-rcpt ada@example.com --mail-rcpt grace@example.com \
   --header "From: Reports <reports@example.com>" --header "To: ada@example.com, grace@example.com" \
   --header "Subject: $title" --header "Date: $(LC_ALL=C date '+%a, %d %b %Y %H:%M:%S %z')" \
@@ -35,23 +42,31 @@ curl --silent --show-error --ssl-reqd --netrc "smtp://smtp.example.com:587" \
   --form "=@$folder/report.csv;type=text/csv;encoder=base64"
 ```
 
-The user and the password of the mail server go into `~/.netrc`, so that they are neither in the script nor in the list of processes. Only you may read that file (`chmod 600 ~/.netrc`):
+The passwords go into two files, so that they are neither in the script nor in the list of processes. Only you may read them (`chmod 600 ~/.netrc ~/.pgpass`). `curl` finds that of the mail server in `~/.netrc`:
 
 ```text
 machine smtp.example.com login reports password change-me
 ```
 
+And `psql` finds that of the database in `~/.pgpass`:
+
+```text
+localhost:5432:shop:reader:change-me
+```
+
 Run it every Monday at 7, with `crontab -e`:
 
 ```text
-DATABASE_URL=postgres://reader:change-me@localhost:5432/shop
+PGHOST=localhost
+PGDATABASE=shop
+PGUSER=reader
 0 7 * * 1 bash /opt/reports/report.sh
 ```
 
 - **If the query fails, nothing is sent.** `set -e` stops the script, and cron sends the error to the owner of the crontab, if the server can send mail. Try it once with a mistake in the query.
 - **Cron has its own time zone**, usually that of the server. 7 o'clock can be another hour for the people who read it.
 - `--ssl-reqd` refuses to send without encryption.
-- `psql --html` replaces characters such as `<` in your data, so a value cannot become part of the page.
+- **HTML from `psql` is safe to send**: it replaces characters such as `<` in your data, so a value cannot become part of the page. `\g` with a format needs `psql` 13 or later.
 
 ## What makes a report useful
 
