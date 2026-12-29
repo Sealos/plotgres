@@ -499,7 +499,7 @@ func TestMessagesWhilePasswordsAreOff(t *testing.T) {
 	refused := invite("refused").want(http.StatusCreated).decode()["id"]
 	a.exec("UPDATE plotgres.users SET connect_by_email = false WHERE id = $1", refused)
 	admin.send("POST", "/api/users/"+reset+"/password-link", object{"has_password": true, "send_email": true}).want(http.StatusNoContent)
-	a.sendResetLink(t.Context(), forgottenPassword{t.Context(), "forgot@example.com"})
+	a.sendResetLink(t.Context(), forgottenPassword{t.Context(), "forgot@example.com", func() {}})
 	if n := a.count("deliveries WHERE status = 'waiting'"); n != 4 {
 		t.Fatalf("%d messages wait", n)
 	}
@@ -577,7 +577,7 @@ func TestAccountsFromFilesWaitForAnInvitation(t *testing.T) {
 	ask := func() int {
 		t.Helper()
 		a.client().forgot("bo@example.com").want(http.StatusNoContent) // The answer is that for everybody.
-		a.sendResetLink(t.Context(), forgottenPassword{t.Context(), "bo@example.com"})
+		a.sendResetLink(t.Context(), forgottenPassword{t.Context(), "bo@example.com", func() {}})
 		return a.count("deliveries WHERE kind = 'password_forgotten' AND user_id = '" + person + "'")
 	}
 	if n := ask(); n != 0 {

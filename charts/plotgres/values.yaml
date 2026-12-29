@@ -422,6 +422,25 @@ sqlHelp:
   # PLOTGRES_SQL_HELP_TIMEOUT_SECONDS: how long an answer can take. Default: 120.
   timeoutSeconds: null
 
+# -- Due work --------------------------------------------------------------------
+# Who runs schedules, alerts and reports, sends messages again and deletes old records. By
+# default Plotgres does it by itself, which is right for a pod that runs all the time.
+dueWork:
+  # PLOTGRES_DUE_WORK: background, route or off. With route, something such as a CronJob has to
+  # call the route. Off refuses schedules, alerts and reports.
+  mode: ""
+  # PLOTGRES_CRON_SECRET: what a caller of the route sends. Use exactly one of the three with
+  # route. The chart stores this one in a Secret.
+  cronSecret: ""
+  # A Secret of yours that contains it.
+  cronSecretSecret:
+    name: ""
+    key: PLOTGRES_CRON_SECRET
+  # PLOTGRES_CRON_SECRET_FILE: path in the container, see extraVolumes.
+  cronSecretFile: ""
+  # PLOTGRES_CRON_SECONDS: how long one call can take. Default: 50.
+  cronSeconds: null
+
 # Any other environment variable, as in a pod: value, or valueFrom with a
 # secretKeyRef or configMapKeyRef. Settings listed above are refused here.
 extraEnv: []
