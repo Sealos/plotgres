@@ -87,7 +87,7 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 		return err
 	}
 	defer app.close()
-	whenAnswered(app.outbox.Afterwards.Wait)
+	whenAnswered(app.settle)
 	var started atomic.Bool
 	srv, err := server.New(server.Options{
 		Logger:         logger,
@@ -97,6 +97,7 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 		EnterToken:     app.tokens.Enter,
 		Ready:          metadata.Ping,
 		Started:        started.Load,
+		Began:          app.requests.Begin,
 		WebApp:         web.Files(),
 		EmbedOrigins:   app.sharing.EmbedOrigins, SignedEmbedOrigins: app.sharing.SignedEmbedOrigins,
 		ImageOrigin: cfg.Maps.TilesOrigin,

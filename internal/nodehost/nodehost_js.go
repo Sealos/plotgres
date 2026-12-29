@@ -13,7 +13,6 @@ import (
 	"net"
 	"os"
 	"syscall/js"
-	"time"
 	_ "time/tzdata" // Windows has no files with time zones, and small images have none either.
 
 	"github.com/Sealos/plotgres/internal/jshost"
@@ -51,23 +50,18 @@ func Connect() {
 	}))
 }
 
-// WhenAnswered gives JavaScript the function settled. It gets a callback, which is called when nothing goes on any more
-// that an answer has left behind, or after some time. wait returns then.
+// WhenAnswered gives JavaScript the function settled. It gets a callback, which is called when wait returns: when nothing
+// goes on any more that an answer has left behind.
 func WhenAnswered(wait func(context.Context)) {
 	js.Global().Get("plotgresHost").Set("settled", js.FuncOf(func(_ js.Value, arguments []js.Value) any {
 		callback := arguments[0]
 		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), longestWork)
-			defer cancel()
-			wait(ctx)
+			wait(context.Background())
 			callback.Invoke()
 		}()
 		return nil
 	}))
 }
-
-// longestWork is a little more than a message to an email server can take.
-const longestWork = 45 * time.Second
 
 // UntilStopped returns a context that ends when JavaScript calls stop.
 func UntilStopped(parent context.Context) (context.Context, context.CancelFunc) {

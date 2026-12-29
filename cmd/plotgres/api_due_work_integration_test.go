@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"sync"
@@ -167,14 +168,14 @@ func TestTwoCallsAtOnceDoNothingTwice(t *testing.T) {
 
 func TestACallEndsInTime(t *testing.T) {
 	t.Parallel()
-	a := newAPI(t, byRoute(9*time.Second)) // Two seconds of work, and seven to end.
+	a := newAPI(t, byRoute(15*time.Second)) // Five seconds of work, and the rest to end.
 	connection := a.connection()
 	slow := a.question(connection, "SELECT pg_sleep(30)::text AS n")
 	a.admin.schedule(slow, object{"frequency": "interval", "interval_minutes": 60})
 	a.makeDue()
 	start := time.Now()
 	got := a.cron().send("GET", "/api/due-work", nil).want(http.StatusOK).decode()
-	if took := time.Since(start); took > 9*time.Second {
+	if took := time.Since(start); took > 15*time.Second {
 		t.Errorf("it took %s", took)
 	}
 	if got["interrupted"] != 1.0 || got["still_due"] != 1.0 {
@@ -188,6 +189,72 @@ func TestACallEndsInTime(t *testing.T) {
 	a.admin.send("PATCH", "/api/questions/"+slow, object{"sql": "SELECT 1 AS n"})
 	if failures := scan[int](t, a.metadata, "SELECT max(failures) FROM plotgres.schedule_runs"); failures != 0 {
 		t.Errorf("%d failures", failures)
+	}
+}
+
+func TestACallDoesNotWaitForItsNote(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, byRoute(20*time.Second))
+	a.admin.schedule(a.question(a.connection(), "SELECT 1 AS n"), object{"frequency": "interval", "interval_minutes": 60})
+	a.makeDue()
+	tx, err := a.metadata.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), "SELECT FROM plotgres.instance_settings FOR UPDATE"); err != nil {
+		t.Fatal(err)
+	}
+	limited, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	response := a.cron().start(limited, "GET", "/api/due-work", nil)
+	var done dueWorkDone
+	if err := json.NewDecoder(response.Body).Decode(&done); err != nil || done.Succeeded != 1 {
+		t.Errorf("%+v, %v", done, err)
+	}
+}
+
+func TestAHostIsToldWhenAnAbandonedCallHasEnded(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, byRoute(60*time.Second))
+	a.admin.schedule(a.question(a.connection(), "SELECT pg_sleep(50)::text AS n"), object{"frequency": "interval", "interval_minutes": 60})
+	a.makeDue()
+	calling, hangUp := context.WithCancel(t.Context())
+	r, err := http.NewRequestWithContext(calling, http.MethodGet, a.url+"/api/due-work", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Authorization", "Bearer "+cronSecret)
+	gone := make(chan struct{})
+	go func() {
+		defer close(gone)
+		if response, err := ownClient.Do(r); err == nil {
+			_ = response.Body.Close()
+		}
+	}()
+	a.awaitActive(1)
+	hangUp()
+	<-gone
+	a.modules.settle(t.Context())
+	if a.runsOf("running") != 0 || a.runsOf("waiting") != 1 {
+		t.Error("the host may stop the process, but the run is not given back")
+	}
+}
+
+func TestACallHasRoomForItsLastMessage(t *testing.T) {
+	t.Parallel()
+	for _, limit := range []time.Duration{15 * time.Second, 50 * time.Second, 5 * time.Minute, time.Hour} {
+		times := timesOf(limit)
+		if times.beginJobs <= 0 || times.beginJobs >= times.endJobs || times.message < 3*time.Second {
+			t.Errorf("%s: %+v", limit, times)
+		}
+		if end := times.beginMessages + times.message; end > limit-timeToRecord {
+			t.Errorf("%s: a message can end after %s", limit, end)
+		}
+		// What a job makes at its very end still begins.
+		if times.beginMessages <= times.endJobs {
+			t.Errorf("%s: messages of the last job wait for the next call", limit)
+		}
 	}
 }
 
@@ -237,14 +304,14 @@ func TestMessagesForPeopleDoNotWaitForACall(t *testing.T) {
 			// What a host is told that would stop the process after the answer.
 			waiting, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
-			a.modules.outbox.Afterwards.Wait(waiting)
+			a.modules.settle(waiting)
 			if got := len(mail.Messages()) - before; got != 1 {
 				t.Fatalf("%d messages when the work was over", got)
 			}
 			nobody.send("POST", "/api/password-reset", object{"email": "nobody@example.com"}).want(http.StatusNoContent)
-			a.modules.outbox.Afterwards.Wait(waiting)
+			a.modules.settle(waiting)
 			a.admin.send("POST", "/api/users", object{"name": "Bob", "email": "bob." + name + "@example.com", "role": "viewer", "invite": true})
-			a.modules.outbox.Afterwards.Wait(waiting)
+			a.modules.settle(waiting)
 			if waiting.Err() != nil {
 				t.Error("it never ended")
 			}

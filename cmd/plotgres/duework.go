@@ -18,6 +18,12 @@ const (
 	dueWorkPath = "/api/due-work"
 	// timeToEnd is the end of a call in which jobs are given back and messages recorded, see limits.stop in jobs.
 	timeToEnd = 7 * time.Second
+	// timeToRecord is for the end of the last message and for counting what is left.
+	timeToRecord = 3 * time.Second
+	// timeToNote is for the time of the call, which somebody else can lock.
+	timeToNote = time.Second
+	// longestMessage is that of the background too, see sendTimeout in delivery.
+	longestMessage = 45 * time.Second
 )
 
 // dueWorkRoutes are for installations where nothing runs by itself, because their host stops the server between requests.
@@ -59,7 +65,7 @@ func (m *modules) serveDueWork(w http.ResponseWriter, r *http.Request, logger *s
 		m.authentication.WrongSecret(w, r)
 		return
 	}
-	done, err := m.doDueWork(r.Context())
+	done, err := m.doDueWork(r.Context(), logger)
 	if err != nil {
 		server.WriteFailure(w, r, logger, err)
 		return
@@ -69,25 +75,47 @@ func (m *modules) serveDueWork(w http.ResponseWriter, r *http.Request, logger *s
 	server.WriteJSON(w, http.StatusOK, done)
 }
 
-// doDueWork does what is due, until nothing is left or the time is over. Nothing new begins in the last third.
-func (m *modules) doDueWork(ctx context.Context) (done dueWorkDone, err error) {
-	if err := m.jobs.NoteCall(ctx); err != nil {
-		return done, err
-	}
-	limit := m.dueWork.Time
-	begin, cancelBegin := context.WithTimeout(ctx, min(limit*2/3, limit-timeToEnd))
+// dueTimes shares out the time of a call. Its end has room for what began before.
+type dueTimes struct {
+	// beginJobs is until when jobs begin, and endJobs when those that still run are given back.
+	beginJobs, endJobs time.Duration
+	// beginMessages is until when messages begin, and message how long one can take. So none is cut off at the end of the
+	// call, after which it could arrive twice.
+	beginMessages, message time.Duration
+}
+
+func timesOf(limit time.Duration) dueTimes {
+	message := min(limit/5, longestMessage)
+	endJobs := limit - timeToEnd - message
+	return dueTimes{beginJobs: endJobs * 3 / 4, endJobs: endJobs, beginMessages: limit - timeToRecord - message, message: message}
+}
+
+// doDueWork does what is due, until nothing is left or the time is over.
+func (m *modules) doDueWork(ctx context.Context, logger *slog.Logger) (done dueWorkDone, err error) {
+	times := timesOf(m.dueWork.Time)
+	begin, cancelBegin := context.WithTimeout(ctx, times.beginJobs)
 	defer cancelBegin()
-	working, cancelWorking := context.WithTimeout(ctx, limit-timeToEnd)
+	working, cancelWorking := context.WithTimeout(ctx, times.endJobs)
 	defer cancelWorking()
-	// A message takes less time than a job, and one that a job made at its end should not wait for the next call.
-	sending, cancelSending := context.WithTimeout(ctx, limit-timeToEnd-time.Second)
+	beginSending, cancelBeginSending := context.WithTimeout(ctx, times.beginMessages)
+	defer cancelBeginSending()
+	// Unlike a job, a message goes on if the caller hangs up.
+	sending, cancelSending := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelSending()
 	// When the server stops, what runs is given back, as in the background.
 	defer context.AfterFunc(m.stopping, func() {
 		cancelBegin()
-		cancelSending()
 		cancelWorking()
+		cancelBeginSending()
+		cancelSending()
 	})()
+
+	noting, cancelNoting := context.WithTimeout(begin, timeToNote)
+	if err := m.jobs.NoteCall(noting); err != nil {
+		// Administrators then see an older time, which is no reason to do nothing.
+		logger.LogAttrs(ctx, slog.LevelWarn, "a call for due work could not be recorded", slog.Any("error", err))
+	}
+	cancelNoting()
 
 	var (
 		wg       sync.WaitGroup
@@ -100,7 +128,7 @@ func (m *modules) doDueWork(ctx context.Context) (done dueWorkDone, err error) {
 		ended, jobsErr = m.jobs.WorkDue(begin, working)
 	})
 	// Jobs make messages, so this goes on until they are done.
-	wg.Go(func() { done.Messages = m.outbox.SendDue(sending, working, jobsDone) })
+	wg.Go(func() { done.Messages = m.outbox.SendDue(beginSending, sending, jobsDone, times.message) })
 	for _, f := range m.features {
 		for _, work := range f.now {
 			wg.Go(func() { work(begin) })
@@ -120,4 +148,27 @@ func (m *modules) doDueWork(ctx context.Context) (done dueWorkDone, err error) {
 	messages, err := m.outbox.CountDue(counting)
 	done.StillDue = schedules + messages
 	return done, err
+}
+
+const (
+	// timeToArrive is what a request that was given up needs at most to reach its handler, inside of one computer.
+	timeToArrive = 50 * time.Millisecond
+	// patience is a little more than one message can take, with everything around it.
+	patience = 80 * time.Second
+	// longestSettling is the longest time that hosts for functions usually allow.
+	longestSettling = 5 * time.Minute
+)
+
+// settle returns when nothing goes on any more that the requests until now have caused: their handlers, which work for a
+// moment after the client has gone, and messages about accounts. If there are many, it waits while they move forward.
+func (m *modules) settle(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, longestSettling)
+	defer cancel()
+	select {
+	case <-time.After(timeToArrive):
+	case <-ctx.Done():
+		return
+	}
+	m.requests.WaitForPresent(ctx)
+	m.outbox.Afterwards.Wait(ctx, patience)
 }

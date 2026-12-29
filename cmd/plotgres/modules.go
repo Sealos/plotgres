@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/afterwards"
 	"github.com/Sealos/plotgres/internal/alerts"
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/auth"
@@ -92,6 +93,8 @@ type modules struct {
 	tokens         *tokens.Service
 	sqlHelp        *sqlhelp.Service
 	dueWork        config.DueWork
+	// requests counts those whose handler works, also after the client has gone. See settle.
+	requests afterwards.Work
 	// stopping ends when the server begins to stop, and stop ends it.
 	stopping context.Context //nolint:containedctx // The requests that need it have another one.
 	stop     context.CancelFunc

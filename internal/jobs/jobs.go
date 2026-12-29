@@ -211,11 +211,15 @@ type Service struct {
 	DueWork config.DueWorkMode
 	// ended wakes the loop, because the schedule of the job can be due again.
 	ended chan struct{}
+	// places has one element for each job that runs on this instance, or is about to, and turn one while somebody claims.
+	// Several calls of WorkDue share them, so that the limits are those of the instance.
+	places, turn chan struct{}
+	makePlaces   sync.Once
 }
 
 // New returns a Service for these kinds of jobs. Every instance can run it.
 func New(db *pgxpool.Pool, logger *slog.Logger, checkSession access.CheckSession, kinds ...Kind) *Service {
-	s := &Service{db: db, logger: logger, checkSession: checkSession, kinds: map[string]Kind{}, bounded: map[string]*bound{}, inTurn: []string{}, limits: defaults, ended: make(chan struct{}, 1)}
+	s := &Service{db: db, logger: logger, checkSession: checkSession, kinds: map[string]Kind{}, bounded: map[string]*bound{}, inTurn: []string{}, limits: defaults, ended: make(chan struct{}, 1), turn: make(chan struct{}, 1)}
 	for _, kind := range kinds {
 		s.kinds[kind.Name()] = kind
 		s.names = append(s.names, kind.Name())
@@ -268,28 +272,40 @@ func Retention(days, rows int) retention.Rule {
 // Work runs jobs when they are due, until ctx ends. Those in progress are then given
 // back, so that another instance or the next start goes on with them. Without a kind
 // of job it does nothing.
-func (s *Service) Work(ctx context.Context) { _, _ = s.work(ctx, ctx, false) }
+func (s *Service) Work(ctx context.Context) { _, _ = s.work(ctx, ctx, nil) }
 
 // Ended counts how runs ended.
 type Ended struct{ Succeeded, Failed, Interrupted int }
 
 // WorkDue runs what is due until nothing is left. It starts no run after begin ends. Those that still run when ctx ends are
 // given back, as when the server stops, and the next call goes on with them.
-func (s *Service) WorkDue(begin, ctx context.Context) (Ended, error) { return s.work(begin, ctx, true) }
+//
+// Only what was due at the beginning counts. Otherwise a schedule whose next time comes in the meantime would run twice.
+func (s *Service) WorkDue(begin, ctx context.Context) (Ended, error) {
+	var now time.Time
+	if err := s.db.QueryRow(begin, "SELECT now()").Scan(&now); err != nil {
+		return Ended{}, fmt.Errorf("read the time: %w", err)
+	}
+	return s.work(begin, ctx, &now)
+}
 
 // CountDue returns how many schedules could run now.
-func (s *Service) CountDue(ctx context.Context) (count int, err error) {
-	if err := s.db.QueryRow(ctx, "SELECT count(*)"+waiting+" AND s.due_at <= now()", s.names).Scan(&count); err != nil {
+func (s *Service) CountDue(ctx context.Context) (int, error) { return s.countDue(ctx, nil) }
+
+// countDue counts the schedules that were due at a time, or are now.
+func (s *Service) countDue(ctx context.Context, at *time.Time) (count int, err error) {
+	if err := s.db.QueryRow(ctx, "SELECT count(*)"+waiting+" AND s.due_at <= coalesce($2, now())", s.names, at).Scan(&count); err != nil {
 		return 0, fmt.Errorf("count the schedules that are due: %w", err)
 	}
 	return count, nil
 }
 
-// work runs jobs until begin ends or, with onlyDue, until nothing is due and nothing runs.
-func (s *Service) work(begin, ctx context.Context, onlyDue bool) (ended Ended, err error) {
+// work runs jobs until begin ends. With dueAt, it runs only what was due then, and ends when nothing of that is left.
+func (s *Service) work(begin, ctx context.Context, dueAt *time.Time) (ended Ended, err error) {
 	if len(s.kinds) == 0 {
 		return ended, nil
 	}
+	s.makePlaces.Do(func() { s.places = make(chan struct{}, s.limits.workers) })
 	// What must not be cut off by the end of ctx has until this one ends.
 	late, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
@@ -299,28 +315,37 @@ func (s *Service) work(begin, ctx context.Context, onlyDue bool) (ended Ended, e
 		running sync.WaitGroup
 		mu      sync.Mutex // Protects ended.
 	)
-	workers := make(chan struct{}, s.limits.workers)
+	var problem error
 	failing := false
 	for begin.Err() == nil {
 		select {
-		case workers <- struct{}{}:
+		case s.places <- struct{}{}:
 		case <-begin.Done():
 			continue
 		}
-		// Asked first: a job that ends in the meantime can leave its place to one that is due and had none.
-		isAlone := len(workers) == 1
+		// One after the other, because a kind can have fewer places, and only the claim tells of which kind the run is.
+		select {
+		case s.turn <- struct{}{}:
+		case <-begin.Done():
+			<-s.places
+			continue
+		}
+		kinds := s.free()
 		// Otherwise nobody would know of a run whose claim is committed just when ctx ends.
-		run, wait, err := s.claim(late)
+		run, wait, err := s.claimDue(late, dueAt)
+		if run != nil {
+			s.count(run.kind.Name(), 1)
+		}
+		<-s.turn
 		if run != nil {
 			kind := run.kind.Name()
-			s.count(kind, 1)
 			running.Go(func() {
 				status := s.execute(ctx, late, run)
 				s.count(kind, -1)
 				mu.Lock()
 				ended.add(status)
 				mu.Unlock()
-				<-workers
+				<-s.places
 				select {
 				case s.ended <- struct{}{}:
 				default:
@@ -328,10 +353,17 @@ func (s *Service) work(begin, ctx context.Context, onlyDue bool) (ended Ended, e
 			})
 			continue
 		}
-		<-workers
-		if onlyDue && isAlone {
-			running.Wait()
-			return ended, err
+		<-s.places
+		if dueAt != nil {
+			// Something can still be due of a kind that has no place now.
+			left := 0
+			if err == nil && len(kinds) < len(s.names) {
+				left, err = s.countDue(late, dueAt)
+			}
+			if err != nil || left == 0 {
+				problem = err
+				break
+			}
 		}
 		if err != nil {
 			wait = s.limits.poll
@@ -340,7 +372,7 @@ func (s *Service) work(begin, ctx context.Context, onlyDue bool) (ended Ended, e
 			}
 		}
 		failing = err != nil
-		if onlyDue {
+		if dueAt != nil {
 			wait = min(wait, time.Second) // Another call can take the sign that a job ended.
 		}
 		timer := time.NewTimer(wait)
@@ -363,7 +395,7 @@ func (s *Service) work(begin, ctx context.Context, onlyDue bool) (ended Ended, e
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	return ended, nil
+	return ended, problem
 }
 
 func (e *Ended) add(status string) {
@@ -388,12 +420,17 @@ const waiting = `
 // one, it returns how long to wait. Every time comes from the database, because the clocks of
 // instances differ.
 func (s *Service) claim(ctx context.Context) (run *Run, wait time.Duration, err error) {
+	return s.claimDue(ctx, nil)
+}
+
+// claimDue is claim for what was due at a time.
+func (s *Service) claimDue(ctx context.Context, at *time.Time) (run *Run, wait time.Duration, err error) {
 	ctx, cancel := context.WithTimeout(ctx, recordTimeout)
 	defer cancel()
 	for run == nil && wait == 0 && err == nil {
 		claimed := time.Now()
 		err = store.InTx(ctx, s.db, func(tx pgx.Tx) (err error) {
-			run, wait, err = s.claimNext(ctx, tx)
+			run, wait, err = s.claimNext(ctx, tx, at)
 			return err
 		})
 		if run != nil {
@@ -408,7 +445,7 @@ func (s *Service) claim(ctx context.Context) (run *Run, wait time.Duration, err 
 
 // claimNext returns neither a run nor a time if it only ended a run. The schedule is
 // then due again at its next regular time, which can be now.
-func (s *Service) claimNext(ctx context.Context, tx pgx.Tx) (*Run, time.Duration, error) {
+func (s *Service) claimNext(ctx context.Context, tx pgx.Tx, at *time.Time) (*Run, time.Duration, error) {
 	kinds := s.free()
 	var (
 		run       = &Run{db: s.db, limits: s.limits}
@@ -425,10 +462,10 @@ func (s *Service) claimNext(ctx context.Context, tx pgx.Tx) (*Run, time.Duration
 	// for them no longer than otherwise.
 	err := tx.QueryRow(ctx, `
 		SELECT s.id::text, s.kind, s.next_run_at, now(), s.updated_at > s.next_run_at, u.id::text, u.email, u.name, u.role, u.active, `+scheduleColumns+waiting+`
-			AND s.due_at <= now()
+			AND s.due_at <= coalesce($3, now())
 		ORDER BY s.kind = ANY ($2) DESC,
 			CASE WHEN s.kind = ANY ($2) THEN (SELECT max(o.claimed_at) FROM plotgres.schedules o WHERE o.owner_id = s.owner_id AND o.kind = s.kind) END NULLS FIRST,
-			s.due_at, s.id LIMIT 1 FOR UPDATE OF s SKIP LOCKED`, kinds, s.inTurn).
+			s.due_at, s.id LIMIT 1 FOR UPDATE OF s SKIP LOCKED`, kinds, s.inTurn, at).
 		Scan(append([]any{&run.ScheduleID, &kind, &next, &now, &stood, &run.Owner.ID, &run.Owner.Email, &run.Owner.Name, &run.Owner.Role, &active},
 			schedule.fields()...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
