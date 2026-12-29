@@ -29,8 +29,8 @@ const (
 	mostWaiting = 256 << 10
 	// timeAlone is how long the program can take to end after Node is gone.
 	timeAlone = 5 * time.Second
-	// timeToFinish is how long the last answers can take to leave after the server has ended.
-	timeToFinish = 2 * time.Second
+	// timeToFinish is how long a slow client can take for the end of its answer after the server has ended.
+	timeToFinish = 8 * time.Second
 )
 
 // peer is the address from which every request seems to come. Node adds the address of the client to X-Forwarded-For and

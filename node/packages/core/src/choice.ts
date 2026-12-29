@@ -106,7 +106,14 @@ export class Choice extends EventEmitter<{ message: [FromWorker]; error: [unknow
   }
 
   #useWorker(reason: string) {
-    this.#use(this.#startWorker(this.#data), { type: "runs", as: "webassembly", reason, isWanted: this.#runAs === "webassembly" });
+    let worker: Thread;
+    try {
+      worker = this.#startWorker(this.#data);
+    } catch (error) { // Often nobody could catch it, because a program was tried first.
+      setImmediate(() => { this.emit("error", error); });
+      return;
+    }
+    this.#use(worker, { type: "runs", as: "webassembly", reason, isWanted: this.#runAs === "webassembly" });
   }
 
   #use(thread: Thread, message: FromWorker) {

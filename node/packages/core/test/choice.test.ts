@@ -119,3 +119,9 @@ test("a system without a program says so", () => {
   assert.deepEqual(findProgram("aix-ppc64"), { reason: "there is no program for aix-ppc64" });
   assert.match((findProgram("linux-x64") as { reason: string }).reason, /@plotgres\/linux-x64 is not installed/);
 });
+
+test("if nothing can run, it is an error that the application can handle", onUnix, async () => {
+  const choice = new Choice(data, "auto", () => { throw new Error("no threads"); }, () => ({ file: join(folder, "missing") }));
+  const [error] = await once(choice, "error") as [Error];
+  assert.equal(error.message, "no threads");
+});

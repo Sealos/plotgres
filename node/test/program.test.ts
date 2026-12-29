@@ -5,14 +5,21 @@ import { once } from "node:events";
 import { chmodSync, existsSync, readdirSync, readFileSync, readlinkSync, renameSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { after, describe, test } from "node:test";
+import { after, before, describe, test } from "node:test";
 
 import { type Application, connect, encryptionKey, howItRuns, isAlive, isRunning, logOf, makeReader, newDatabase, Person, run, setUp, startApplication, until } from "./support.ts";
 
 const path = process.env.TEST_PATH ?? "";
 const onUnix = { skip: process.platform === "win32" };
 const started: Application[] = [];
-after(async () => { for (const application of started) { await application.stop(); } });
+async function stopAll() {
+  for (const application of started.splice(0)) {
+    const { pid } = logOf(application).find(({ runs_as: runsAs }) => runsAs === "program") ?? {};
+    await application.stop();
+    await until("the program to end", () => typeof pid !== "number" || !isAlive(pid));
+  }
+}
+after(stopAll);
 
 async function start(more: Record<string, string> = {}, options: Parameters<typeof startApplication>[2] = {}): Promise<Application> {
   const application = await startApplication(["apps/program.js"], { PLOTGRES_DATABASE_URL: (await newDatabase()).url, ...more }, { path, ...options });
@@ -149,6 +156,8 @@ describe("where the program cannot run", () => {
   const folder = dirname(require.resolve(`${name}/package.json`, { paths: [dirname(require.resolve("@plotgres/core/package.json"))] }));
   const file = join(folder, process.platform === "win32" ? "plotgres.exe" : "plotgres");
 
+  before(stopAll); // Windows does not move the file of a program that runs.
+
   async function check(reason: RegExp) {
     const application = await start();
     const how = await howItRuns(application);
@@ -185,4 +194,14 @@ describe("where the program cannot run", () => {
     const how = await howItRuns(await start({ PLOTGRES_RUN_AS: "webassembly" }));
     assert.deepEqual([how.runs_as, how.level], ["webassembly", "INFO"]);
   });
+});
+
+test("a request that waits for a start that fails gets 503", async () => {
+  // The first requests come before the program has read its settings.
+  const application = await start({ PLOTGRES_SMTP_PORT: "none" }, { isAnswer: async (origin) => {
+    const { status } = await fetch(`${origin + path}/api/account`);
+    assert.equal(status, 503);
+    return true;
+  } });
+  await until("the error", () => logOf(application).find(({ level }) => level === "ERROR"));
 });

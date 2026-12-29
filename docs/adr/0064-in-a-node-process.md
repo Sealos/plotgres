@@ -29,7 +29,7 @@ The [demo](0015-demo.md) already runs the same server as WebAssembly in a browse
 - It is a small protocol of our own (`internal/nodepipe`): frames with the number of a request, which are the messages that the worker gets too. Requests go through Go's HTTP client and server inside the program, as in the other version, so all limits are the same. Many requests share the pipe, and at most 256 kB of each answer wait for its client.
 - **The program ends when its input ends**, and the operating system sees to that, however the application ends. Then it cancels its queries and hands back its work in the background. This took 0.2 seconds in tests, and after 5 seconds it ends in any case. It is not detached, and nothing watches process numbers.
 - It ignores the signals that a terminal or a supervisor sends to all processes at once, because the application decides what they mean. `close()` sends a message, which also works on Windows.
-- **The settings come through the pipe, after the hello.** The arguments have only `in-node`, and the environment has nothing of the application. The program refuses settings that do not begin with `PLOTGRES_`.
+- **The settings come through the pipe, after the hello.** The arguments have only `in-node`, and the environment has nothing of the application. On Windows, Node adds the folders of the system and the name of the user. The program refuses settings that do not begin with `PLOTGRES_`.
 - This mode can be started only with that argument, not with a variable, and it needs a pipe. It listens nowhere, so a program that someone starts like this by mistake does nothing but wait.
 
 What protects against whom:
@@ -106,7 +106,6 @@ Of the memory at the start, 47 MB are Node, and about 60 MB the WebAssembly file
 - If the application gives up rights after its start (`process.setuid`), the program keeps those from before.
 - Every platform is another file that has to work. Tests in CI start those for Linux on x64, for Windows on x64 and for macOS on x64. That for macOS on arm64 is tried by hand, and Windows on arm64 by nobody.
 - Like the program alone, that in the package has no certificate of Apple or Microsoft. npm does not mark what it installs as coming from the internet, so macOS starts it. A virus scanner or a policy can refuse it, and then the WebAssembly runs.
-- A driver of PostgreSQL also reads files in the home directory, such as `.pgpass`. The program finds them and the WebAssembly does not. It matters only if `databaseUrl` has no password.
 - **Whoever can change the application can read the encryption key and all data.** The container separates them, and this cannot.
 - New code that connects somewhere has to use `pgdial`, or it does not work as WebAssembly. The tests of the packages find this only for what they try.
 - The authorities are those at the start.

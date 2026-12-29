@@ -20,9 +20,6 @@ const hello = Buffer.concat([Buffer.from("p"), Buffer.alloc(headerSize - 1)]);
 /** How long the program can take to say hello. The first time, a virus scanner can look at all of it. */
 const mostToStart = 30_000;
 
-/** What Windows needs to open connections. Nothing else of the environment is for the program. */
-const ofSystem = ["SystemRoot", "SystemDrive", "windir"];
-
 interface Events {
   message: [message: FromWorker];
   error: [error: Error];
@@ -46,11 +43,8 @@ export class Program extends EventEmitter<Events> implements Thread {
   /** Fails if this process may not start another one. */
   constructor(file: string, { settings, certificates, runtime }: WorkerData) {
     super();
-    const env: Record<string, string> = { ...runtime };
-    for (const name of process.platform === "win32" ? ofSystem : []) {
-      env[name] = process.env[name] ?? "";
-    }
-    this.#child = spawn(file, ["in-node"], { env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    // On Windows, Node adds what every program needs there: the folders of the system, and the name of the user.
+    this.#child = spawn(file, ["in-node"], { env: runtime, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     this.#child.on("error", (error) => {
       if (this.#child.pid === undefined) {
         this.#refuse(error.message);
