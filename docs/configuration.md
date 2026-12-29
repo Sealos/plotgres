@@ -468,7 +468,7 @@ Schedules, alerts and reports run at certain times, messages are sent again if t
 |---|---|
 | `background` | Plotgres itself. This is the default, and right for a container |
 | `route` | Plotgres, but only when something calls it, such as cron |
-| `off` | Nobody. Plotgres refuses new schedules, alerts and reports, and says why. Old records are deleted when it starts |
+| `off` | Nobody. Plotgres refuses new schedules, alerts and reports, and says why. Old records are deleted, and the [rights of database users](security.md#check-what-the-role-can-do) checked, when it starts |
 
 With `route`, also set `PLOTGRES_CRON_SECRET`. Then call this address regularly. This line for cron does it every 5 minutes:
 
