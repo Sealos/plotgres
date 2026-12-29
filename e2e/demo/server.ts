@@ -1,4 +1,4 @@
-// Serves the built website as GitHub Pages does: below /plotgres/, without headers of
+// Serves the built website as GitHub Pages does: without headers of
 // our own, and with 404.html for what does not exist.
 //
 // Browsers apply the policy of a page not to its workers, but that of the answer with
@@ -19,7 +19,7 @@ import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
 
 const root = join(import.meta.dirname, "../../website/dist");
-const base = "/plotgres/";
+const base = "/";
 const types: Record<string, string> = {
   ".css": "text/css",
   ".gz": "application/gzip",

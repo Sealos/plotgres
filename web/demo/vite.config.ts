@@ -69,7 +69,7 @@ const { collect, write } = licences();
 export default defineConfig({
   root,
   // Where website/ publishes it.
-  base: "/plotgres/demo/",
+  base: "/demo/",
   mode: "demo",
   publicDir: "../public",
   plugins: [react(), roomForNote, renew, collect, write],

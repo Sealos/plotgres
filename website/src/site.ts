@@ -1,8 +1,8 @@
 import { globSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const origin = "https://sealos.github.io";
-export const base = "/plotgres/";
+export const origin = "https://plotgres.com";
+export const base = "/";
 export const repository = "https://github.com/Sealos/plotgres";
 export const name = "Plotgres";
 export const tagline = "Simply PostgreSQL analytics";

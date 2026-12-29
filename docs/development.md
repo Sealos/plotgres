@@ -695,7 +695,7 @@ If a run is complete but GitHub still shows one of its jobs in progress, and the
 
 ## Website
 
-The public website, <https://sealos.github.io/plotgres/>, is built from `website` with [Astro Starlight](https://starlight.astro.build). Its documentation is the Markdown in `docs`, so write for both GitHub and the website:
+The public website, <https://plotgres.com/>, is built from `website` with [Astro Starlight](https://starlight.astro.build). Its documentation is the Markdown in `docs`, so write for both GitHub and the website:
 
 - Start each file with one `#` heading, which people see on the page. After it comes a comment, which GitHub hides, with a `title:` and a `description:` for search results and for the tab of the browser. Look at the first lines of any file. Write them for someone who has a question and does not know Plotgres, say only what is on the page, and end no sentence in the middle. Without "Plotgres" in it, the title gets it at its end. `make site-check` checks that both are there only once, and their lengths.
 - Link to other files with relative paths, also to source files: `[config.go](../internal/config/config.go)`. The build fails if the file does not exist.
@@ -706,11 +706,11 @@ The public website, <https://sealos.github.io/plotgres/>, is built from `website
 - Programs can read each page as Markdown, at its address with `index.md` behind it. `llms.txt` lists them all, [as proposed](https://llmstxt.org), and `llms-full.txt` has the text of those for users.
 - The website allows no request to other hosts: no remote fonts, images or scripts.
 
-`make site-dev` shows the website at http://localhost:5200/plotgres/ and follows your changes. Only its search needs a full build. Every pull request runs `make site-check`, because renaming any file can break a link. A push to `master` that changes the website or what it shows publishes it.
+`make site-dev` shows the website at http://localhost:5200/ and follows your changes. Only its search needs a full build. Every pull request runs `make site-check`, because renaming any file can break a link. A push to `master` that changes the website or what it shows publishes it.
 
 ### The demo
 
-<https://sealos.github.io/plotgres/demo/> is the whole of Plotgres in the browser: the server as WebAssembly, and PGlite in the place of PostgreSQL. [ADR 15](adr/0015-demo.md) explains how. It is built from the same source, so new features reach it by themselves.
+<https://plotgres.com/demo/> is the whole of Plotgres in the browser: the server as WebAssembly, and PGlite in the place of PostgreSQL. [ADR 15](adr/0015-demo.md) explains how. It is built from the same source, so new features reach it by themselves.
 
 ```sh
 make demo site
@@ -718,7 +718,7 @@ make demo-test
 make demo-up
 ```
 
-The first command builds the demo and the website around it. The second tests it in Chrome, and with `DEMO_BROWSERS="firefox webkit"` in others that Playwright has installed. The last one shows it at <http://localhost:8091/plotgres/demo/>.
+The first command builds the demo and the website around it. The second tests it in Chrome, and with `DEMO_BROWSERS="firefox webkit"` in others that Playwright has installed. The last one shows it at <http://localhost:8091/demo/>.
 
 - `internal/demo` connects the server with JavaScript, and `web/demo` has the page, the workers, the shop (`shop.sql`), its support (`support.sql`) and the example questions (`example.ts`), and two people who see other rows (`people.sql` and `people.ts`). `bridge.ts` lets the shop read the support, in the place of `postgres_fdw`. `web/src/demo.ts` is the only place where the web app knows about it.
 - If a change of the API breaks what `example.ts` sends, the test fails: adapt it there.
