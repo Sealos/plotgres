@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
+import { useEffect } from "react";
 
+import type { ConnectionDetails, ExcessKind, RightsCheck } from "../api/types";
 import { useResource } from "../api/useResource";
 import { PageSection } from "../app/PageSection";
 import { ResourceView } from "../app/ResourceView";
@@ -7,11 +8,24 @@ import { describeWarning } from "./connection";
 import { CopyField } from "../app/CopyField";
 import { Button, Icon } from "../ui";
 import styles from "./DatabaseUser.module.css";
+import { Note } from "./Note";
 import { type Right, type RightsAnswer, sourceOf, titleOf, whoRuns } from "./rights";
+import { useHideRights } from "./useHideRights";
 
-/** What the user of a connection may do in the database besides reading, and the SQL that takes it away. */
-export function DatabaseUser({ connectionId }: { connectionId: string }) {
-  const rights = useResource<RightsAnswer>(`/api/connections/${connectionId}/rights`);
+/**
+ * What the user of a connection may do in the database besides reading, and the SQL that takes it away. The server remembers
+ * what it finds, so `onLooked` has to load the connection again.
+ */
+export function DatabaseUser({ connection: { id, rights_check: check }, onLooked }: { connection: ConnectionDetails; onLooked: () => void }) {
+  const rights = useResource<RightsAnswer>(`/api/connections/${id}/rights`, "POST");
+  const { data } = rights;
+  useEffect(() => {
+    if (data !== undefined) {
+      onLooked();
+    }
+  }, [data, onLooked]);
+  const { pending, region, hide } = useHideRights(id, onLooked);
+  const excess = check?.excess ?? [];
   return (
     <ResourceView resource={rights} loading="Looking at the rights of the database user" failed="The rights could not be read">
       {({ role, rights: found, cut, refusal, warnings }) => {
@@ -24,7 +38,10 @@ export function DatabaseUser({ connectionId }: { connectionId: string }) {
                 Plotgres only needs to read. Whatever else <strong>{role}</strong> may do, people who write SQL here can do too. Below is what it may do, with SQL that takes
                 it away. <strong>Plotgres never runs this SQL.</strong> Give it to whoever administers the database.
               </p>
-              <Button pending={rights.loading} onClick={rights.reload}>Look again</Button>
+              <div ref={region} tabIndex={-1} className={styles.actions}>
+                <Button pending={rights.loading} onClick={rights.reload}>Look again</Button>
+                {excess.length > 0 && <WarningSwitch excess={excess} pending={pending} onHide={hide} />}
+              </div>
             </div>
             {refusal !== null && <Note tone="danger" title="Plotgres does not use this connection">{refusal}</Note>}
             {warnings.map((warning) => <Note key={warning.code} tone="warning" title="It may reach the data of Plotgres">{describeWarning(warning)}</Note>)}
@@ -49,16 +66,14 @@ export function DatabaseUser({ connectionId }: { connectionId: string }) {
   );
 }
 
-function Note({ tone, title, children }: { tone: "warning" | "danger"; title: string; children: ReactNode }) {
-  return (
-    <div className={styles.note} data-tone={tone}>
-      <Icon name={tone === "danger" ? "error" : "warning"} />
-      <div>
-        <h2>{title}</h2>
-        <p>{children}</p>
-      </div>
-    </div>
-  );
+/** Decides whether other pages warn about these rights. */
+function WarningSwitch({ excess, pending, onHide }: { excess: RightsCheck["excess"]; pending: boolean; onHide: (kinds: readonly ExcessKind[]) => void }) {
+  return excess.every(({ hidden }) => hidden) ? (
+    <>
+      <Button pending={pending} onClick={() => { onHide([]); }}>Show warning</Button>
+      <p>The warning is hidden until this user can do something of another kind.</p>
+    </>
+  ) : <Button pending={pending} onClick={() => { onHide(excess.map(({ kind }) => kind)); }}>Hide warning</Button>;
 }
 
 const linesFor = (sql: string) => Math.min(12, sql.split("\n").length + 2);

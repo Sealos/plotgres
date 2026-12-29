@@ -315,6 +315,19 @@ export interface ConnectionDetails extends ConnectionSummary, ConnectionSettings
   ssh_host_key_fingerprint?: string;
   /** Names the key with which the database checks who runs a query. Empty without one. */
   identity_key_id?: string;
+  /** Only in the answers to GET. */
+  rights_check?: RightsCheck;
+}
+
+/** The sorts of rights that a database user for reading does not need, the worst first. docs/adr/0067-watching-database-users.md says what belongs to each. */
+export type ExcessKind = "controls_server" | "changes_data" | "creates_objects" | "other";
+
+/** What Plotgres found when it last looked at the rights of the user of a connection. */
+export interface RightsCheck {
+  /** null until the database answered once. */
+  checked_at: string | null;
+  /** Empty if the user can only read. The worst comes first. */
+  excess: readonly { kind: ExcessKind; /** Whether an administrator wants no warning about it. */ hidden: boolean }[];
 }
 
 /** What makes a database check who runs a query. The key is on the page only until it is saved. */
