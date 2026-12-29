@@ -156,9 +156,16 @@ func TestCancelReachesAStalledClient(t *testing.T) {
 	a.admin.header = map[string]string{"Accept-Encoding": "identity"} // All of it can fit into the buffers if it is compressed.
 	response := a.admin.start(t.Context(), "POST", "/api/connections/"+id+"/run",
 		object{"sql": "SELECT repeat('x', 1000) FROM generate_series(1, 500000)"})
+	// PostgreSQL also waits for moments while the buffers fill, because it is quicker than Plotgres.
+	var since time.Time
 	a.await("a full network buffer", func() bool {
-		return scan[bool](t, a.data, `SELECT EXISTS (SELECT FROM pg_stat_activity
-			WHERE usename = $1 AND state = 'active' AND wait_event = 'ClientWrite')`, a.reader)
+		if !scan[bool](t, a.data, `SELECT EXISTS (SELECT FROM pg_stat_activity
+			WHERE usename = $1 AND state = 'active' AND wait_event = 'ClientWrite')`, a.reader) {
+			since = time.Time{}
+		} else if since.IsZero() {
+			since = time.Now()
+		}
+		return !since.IsZero() && time.Since(since) > time.Second
 	})
 	started := time.Now()
 	a.admin.send("POST", "/api/executions/"+response.Header.Get("Plotgres-Execution-Id")+"/cancel", nil).want(http.StatusNoContent)
