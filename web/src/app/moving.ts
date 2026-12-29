@@ -1,4 +1,4 @@
-import { fromElsewhere } from "../address";
+import { pageAddress, pagesBegin } from "../address";
 import { describeError } from "../api/failures";
 import type { Named } from "../api/types";
 import { useSession } from "../session/session";
@@ -43,11 +43,11 @@ export function kindOf(items: readonly ItemReference[]): string {
 /** The name of one item, or how many there are. */
 export const nameOf = (items: readonly NamedReference[]) => (items.length === 1 ? (items[0]?.name ?? "") : `${String(items.length)} ${kindOf(items)}`);
 
-/** What a drag from the library has. Links have an address of their own, which is enough for one item. */
+/** What a drag from the library has: whole addresses, because it can end in the window of another Plotgres. Links have one of their own. */
 const dragType = "application/x-plotgres-items";
 
 export function startDrag(data: DataTransfer, items: readonly ItemReference[]) {
-  data.setData(dragType, items.map(({ kind, id }) => `${kind}/${id}`).join(" "));
+  data.setData(dragType, items.map(({ kind, id }) => location.origin + pageAddress(`/${kind}s/${id}`)).join(" "));
   data.effectAllowed = "move";
 }
 
@@ -58,8 +58,9 @@ export const mayDrop = ({ types }: DataTransfer) => types.includes(dragType) || 
 export function droppedItems(data: DataTransfer): readonly ItemReference[] {
   const text = data.getData(dragType) || data.getData("text/uri-list");
   const items = text.split(/\s+/).flatMap((entry) => {
-    const [, kind, id] = /(?:^|\/)(question|dashboard)s?\/([0-9a-f-]{36})(?:$|[/?#])/.exec(entry) ?? [];
-    return kind === undefined || id === undefined || (/^\w+:/.test(entry) && !entry.startsWith(fromElsewhere("/"))) ? [] : [{ kind: kind as ItemReference["kind"], id }];
+    const here = location.origin + pagesBegin;
+    const [, kind, id] = /^(question|dashboard)s\/([0-9a-f-]{36})(?:$|[/?#])/.exec(entry.startsWith(here) ? entry.slice(here.length) : "") ?? [];
+    return kind === undefined || id === undefined ? [] : [{ kind: kind as ItemReference["kind"], id }];
   });
   return items;
 }

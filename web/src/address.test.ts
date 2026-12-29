@@ -65,9 +65,17 @@ it("leads to pages below the path from a text that a visitor sees", async () => 
 
 it("takes only links to this Plotgres into a folder", async () => {
   await startBelow("/analytics");
-  const { droppedItems } = await import("./app/moving");
+  const { droppedItems, startDrag } = await import("./app/moving");
   const id = "00000000-0000-4000-8000-000000000001";
   const drop = (text: string) => droppedItems({ getData: (type: string) => (type === "text/uri-list" ? text : "") } as unknown as DataTransfer);
   expect(drop(`${location.origin}/analytics/questions/${id}`)).toEqual([{ kind: "question", id }]);
   expect(drop(`${location.origin}/questions/${id}`)).toEqual([]);
+  // A drag of several items can come from the window of another Plotgres too, which can have items with the same identifiers.
+  const dragged = new Map<string, string>();
+  const transfer = { setData: (type: string, text: string) => dragged.set(type, text), getData: (type: string) => dragged.get(type) ?? "" } as unknown as DataTransfer;
+  startDrag(transfer, [{ kind: "question", id }, { kind: "dashboard", id }]);
+  expect(droppedItems(transfer)).toEqual([{ kind: "question", id }, { kind: "dashboard", id }]);
+  await startBelow("/staging");
+  const staging = await import("./app/moving");
+  expect(staging.droppedItems(transfer)).toEqual([]);
 });

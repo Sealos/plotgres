@@ -20,6 +20,7 @@ func TestParse(t *testing.T) {
 		"http://[2001:DB8::1]:8080/a_b/c-d/e.f/~g": {"http://[2001:db8::1]:8080", "/a_b/c-d/e.f/~g"},
 		"https://example.com/api":                  {"https://example.com", "/api"},
 		"https://example.com/healthz/plotgres":     {"https://example.com", "/healthz/plotgres"},
+		"https://example.com/a/.well-known":        {"https://example.com", "/a/.well-known"},
 	} {
 		got, err := Parse(value)
 		if err != nil || got.Origin() != want.origin || got.Path() != want.path || got.String() != string(want.origin)+want.path {
@@ -55,6 +56,8 @@ func TestParseRefuses(t *testing.T) {
 		"https://example.com/{id}":              errPath,
 		"https://example.com/healthz":           errHealth,
 		"https://example.com/readyz/":           errHealth,
+		"https://example.com/.well-known":       errKnown,
+		"https://example.com/.well-known/a/":    errKnown,
 		"https://a/" + strings.Repeat("a", 200): errPath,
 	} {
 		if got, err := Parse(value); err != want { //nolint:errorlint // They are never wrapped.

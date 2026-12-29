@@ -180,7 +180,7 @@ describe("folders", () => {
     open("/library");
     await table("Library");
     const ids = Array.from({ length: 30 }, (_, index) => `${String(index).padStart(8, "0")}-0000-4000-8000-000000000000`);
-    const data = new Map([["application/x-plotgres-items", [...ids.map((each) => `dashboard/${each}`), `question/${id(8)}`].join(" ")]]);
+    const data = new Map([["application/x-plotgres-items", [...ids.map((each) => `${location.origin}/dashboards/${each}`), `${location.origin}/questions/${id(8)}`].join(" ")]]);
     const dataTransfer = { types: [...data.keys()], getData: (type: string) => data.get(type) ?? "" };
     fireEvent.drop(within(screen.getByRole("navigation", { name: "Filters" })).getByRole("link", { name: /^Sales/ }), { dataTransfer });
     expect(await screen.findByText("31 items are in Sales now. Visitors of public links and other sites do not see this event any more: Release.")).toBeDefined();

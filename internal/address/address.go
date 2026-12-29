@@ -38,6 +38,7 @@ var (
 	errIPv6   = errors.New("has an invalid IPv6 address")
 	errPath   = fmt.Errorf("has a path that Plotgres cannot be below: it can have letters, digits, hyphens, underscores, dots and ~, with single slashes between the parts, no part that is only dots, and at most %d characters", maxPath)
 	errHealth = errors.New("must not have the path /healthz or /readyz, where the health checks are")
+	errKnown  = errors.New("must not have a path that begins with /.well-known, which the standards keep for descriptions of the host")
 )
 
 // Parse reads an address as people write it. A slash at the end makes no difference.
@@ -111,6 +112,9 @@ func pathOf(escaped string) (string, error) {
 	}
 	if path == "/healthz" || path == "/readyz" {
 		return "", errHealth
+	}
+	if path == "/.well-known" || strings.HasPrefix(path, "/.well-known/") {
+		return "", errKnown
 	}
 	return path, nil
 }
