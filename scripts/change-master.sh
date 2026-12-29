@@ -52,7 +52,7 @@ gh workflow run ci.yml --ref "$branch"
 for _ in $(seq 160); do
 	sleep 30
 	result=$(gh api "repos/$repository/commits/$commit/check-runs?check_name=Required&filter=latest" \
-		--jq '[.check_runs[] | select(.status == "completed")][0].conclusion // empty')
+		--jq '[.check_runs[] | select(.status == "completed")][0].conclusion // empty') || continue # GitHub does not always answer.
 	if [[ $result == success ]]; then
 		gh pr merge "$number" --squash --delete-branch --match-head-commit "$commit"
 		exit
