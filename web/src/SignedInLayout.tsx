@@ -238,7 +238,7 @@ function Shell({ connections, library }: { connections: Resource<{ connections: 
       </FacetsContext>
       <GoTo open={dialog === "go-to"} onClose={close} userId={user.id} create={create} pages={navigationFor(user.role, isLooking)} />
       <ShortcutsDialog open={dialog === "shortcuts"} onClose={close} />
-      <ScrollRestoration />
+      <ScrollRestoration storageKey={storageName("scroll")} />
       <ConfirmDialog
         open={dialog === "sign-out"}
         danger
