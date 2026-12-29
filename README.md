@@ -4,7 +4,7 @@ Simply PostgreSQL analytics.
 
 Dashboards, questions and alerts for your PostgreSQL, on your own server. Use the visual query builder or write SQL, draw the answer as a chart, and share it with your team.
 
-- **Small.** One container, a download of 14 MB, and one PostgreSQL database. When idle it needs about 40 MB of memory, where Metabase needed 1.6 GB [in the same benchmark](https://github.com/Sealos/plotgres/tree/master/benchmark/runs/2026-12-26T0040-50c48ea), mostly [because we gave it a heap of 2 GB](docs/benchmarks.md), as it advises.
+- **Small.** One container, a download of 14 MB, and one PostgreSQL database. When idle it needs about 40 MB of memory, where Metabase needed 1.6 GB [in the same benchmark](https://github.com/Sealos/plotgres/tree/master/benchmark/runs/2026-12-26T0040-50c48ea), mostly [because we gave it a heap of 2 GB](docs/benchmarks.md), as its documentation recommends.
 - **Everything is included, for free.** Sign-in with OpenID Connect and SAML, two-factor authentication, signed embedding without our branding, row-level security of PostgreSQL, an audit log, version history and Git sync. There is no paid edition.
 
 ![A dashboard in Plotgres with sample data of a shop.](https://plotgres.com/images/dashboard-light.webp)

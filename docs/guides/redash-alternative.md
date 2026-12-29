@@ -5,9 +5,9 @@ title: A Redash alternative for PostgreSQL: when it fits
 description: When to stay with Redash and when Plotgres fits better: data sources, features, services and memory with sources, how to move, and what you would lose.
 -->
 
-Redash wants to [help everyone in an organization to use data](https://github.com/getredash/redash/blob/v26.9.0/README.md): people who know SQL write the queries, and the others work with the results. Plotgres does the same, but only for PostgreSQL, and in one container. It also has a query builder, with which people can ask questions of their own without SQL. This page says what is different, what you would lose, and how to move.
+Redash wants to [help everyone in an organization to use data](https://github.com/getredash/redash/blob/v26.9.0/README.md): people who know SQL write the queries, and the others work with the results. Plotgres does the same, but only for PostgreSQL, and in one container. It also has a query builder, with which people can ask questions of their own without SQL. This page compares the two, and shows how to move.
 
-We make Plotgres and have nothing to do with Redash. The facts about it are from its own documentation and code, for version 26.9, read on 29 December 2026.
+We make Plotgres and are not affiliated with Redash. The comparison is for Redash 26.9, and links to its documentation and code.
 
 ## Stay with Redash if
 
@@ -15,15 +15,15 @@ We make Plotgres and have nothing to do with Redash. The facts about it are from
 - **your alerts go to PagerDuty, Discord, Mattermost** or another of [its destinations](https://github.com/getredash/redash/tree/v26.9.0/redash/destinations). Plotgres has email, Slack, Microsoft Teams and webhooks.
 - **your people sign in with LDAP.** Redash [has that](https://github.com/getredash/redash/blob/v26.9.0/redash/authentication/ldap_auth.py), and Plotgres does not.
 - **you use its Sankey or sunburst charts, or word clouds.** Plotgres has none of them.
-- **you want an open-source licence.** Redash has the [BSD licence](https://github.com/getredash/redash/blob/v26.9.0/LICENSE). Plotgres is source-available: free to use, and not to be sold.
+- **you want an open-source licence.** Redash has the [BSD licence](https://github.com/getredash/redash/blob/v26.9.0/LICENSE). Plotgres is source-available: you can use it for free, but not sell it.
 
 **If you stay**, choose the version of the image yourself. The tag `latest` of `redash/redash` [was last changed in 2019](https://hub.docker.com/r/redash/redash/tags).
 
 ## Try Plotgres if
 
 - your data is in PostgreSQL 14 or later, in one database or several
-- some of your colleagues want to ask without SQL
-- you want one container to look after, and not several with a queue
+- some of your colleagues do not write SQL
+- you want to run one container instead of several with a queue
 
 ## What is different
 
@@ -31,17 +31,17 @@ We make Plotgres and have nothing to do with Redash. The facts about it are from
 |---|---|---|
 | Sources | PostgreSQL 14 and later | [More than 35 kinds](https://github.com/getredash/redash/blob/v26.9.0/README.md#supported-data-sources) |
 | Runs as | One container and PostgreSQL | [Server, scheduler, workers, Redis, PostgreSQL and nginx](https://github.com/getredash/setup/blob/master/data/compose.yaml) |
-| Memory | 39 MB when idle, [as we measured it](bi-tool-memory.md) | 3,169 MB when idle in the same measurement. The makers ask for [4 GB](https://redash.io/help/open-source/setup) |
+| [Memory when idle](bi-tool-memory.md) | 39 MB | 3,169 MB. Redash recommends a server with [4 GB](https://redash.io/help/open-source/setup) |
 | Questions without SQL | Yes | No |
 | Sign-in with SAML | Yes | [Yes](https://redash.io/help/user-guide/users/authentication-options) |
 | Sign-in with OpenID Connect | Yes | Google. [Others are merged](https://github.com/getredash/redash/pull/6783), but not in a release yet |
 | Who may do what | Results only, also the query builder, or also SQL, for each connection | [View existing queries and their results, or also run new ones](https://redash.io/help/user-guide/users/permissions-groups), for each source and group |
-| Each person sees only their own rows | Yes, with [policies in PostgreSQL](row-level-security.md) and [their limits](row-level-security.md#with-plotgres) | Not found |
+| Each person sees only their own rows | Yes, with [policies in PostgreSQL](row-level-security.md) and [their limits](row-level-security.md#with-plotgres) | Not documented |
 | Share a dashboard without an account | [Public link](../sharing.md), or [signed for each customer](embed-customer-dashboards.md) | [Secret link](https://redash.io/help/user-guide/dashboards/sharing-dashboards) |
 | Dashboards by email | [Yes](sql-reports-by-email.md) | [Not yet](https://github.com/getredash/redash/issues/14) |
 | Values in a query | Sent apart from the SQL, so nobody can put SQL into them | Checked by their type, and [written into the text of the query](https://github.com/getredash/redash/blob/v26.9.0/redash/models/parameterized_query.py). [Free text needs full access to the source](https://redash.io/help/user-guide/querying/query-parameters) |
 
-*Not found* means that we found nothing about it in the documentation or the code, not that the makers say no. [Is it for you?](../who-it-is-for.md#compared-with-others) compares more products, and has [what Plotgres is missing](../who-it-is-for.md#who-its-not-for).
+*Not documented* means that we found nothing about it in the documentation or the code. [Is it for you?](../who-it-is-for.md#compared-with-others) compares more products, and has [what Plotgres is missing](../who-it-is-for.md#who-its-not-for).
 
 ![A question in Plotgres. The tables of the database are on the left, the SQL with a parameter for the first day is above, and a line chart of orders per month is below.](../images/question-light.webp)
 
@@ -60,7 +60,7 @@ A parameter cannot be the name of a table or a column in Plotgres. The import sk
 
 ## Move step by step
 
-Both can run side by side on the same database, and the import only reads Redash.
+You can run both side by side on the same database. The import only reads from Redash and changes nothing there.
 
 1. [Install Plotgres](../installation.md) beside it, and give it [a database user that can only read](../security.md#a-read-only-role-for-your-data).
 2. In Redash, copy the API key of an administrator from their profile.
@@ -68,4 +68,4 @@ Both can run side by side on the same database, and the import only reads Redash
 4. Import, enter the passwords of the connections, and compare the numbers that matter.
 5. Make the alerts and schedules again, and turn them off in Redash.
 
-People, their access and secret links do not come along either. [What the import keeps, in detail](../import.md).
+People, their access and secret links are not imported either. [What the import keeps, in detail](../import.md).

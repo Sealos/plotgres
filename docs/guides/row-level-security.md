@@ -7,7 +7,7 @@ description: Let each person see only their own rows on a dashboard: policies in
 
 One dashboard for everyone, and each person sees only their own rows. PostgreSQL can do that itself with **row-level security**: a policy on the table decides which rows a query gets, whatever the query says.
 
-The difficult part is not the policy. A dashboard tool usually signs in to the database with one user for all people, so the database has to be told who is asking. This page shows both parts, and where they do not help.
+Writing the policy is the easy part. Most dashboard tools use one database user for everyone, so the database also needs to know who is asking. This page shows how to do both, and what policies cannot do.
 
 ## A policy to try
 
@@ -29,12 +29,12 @@ CREATE POLICY own_sales ON sales FOR SELECT TO dashboard
   USING (seller = (SELECT current_setting('app.user', true)));
 ```
 
-`app.user` is a setting with a name of our own. The program that asks sets it before each query, and the policy compares it with the column. With `true`, a setting that is missing gives null and not an error, so nobody means no rows.
+`app.user` is a name that we chose. Your application sets it before each query, and the policy compares it with the column. If it is not set, the query returns no rows instead of an error, because of the `true`.
 
 Sign in as `dashboard`, and try it:
 
 ```sql
-SELECT count(*) FROM sales; -- 0: nobody asks
+SELECT count(*) FROM sales; -- 0: no user is set
 
 BEGIN;
 SELECT set_config('app.user', 'ada@example.com', true);
@@ -44,11 +44,11 @@ COMMIT;
 SELECT count(*) FROM sales; -- 0 again
 ```
 
-The last argument of `set_config` makes the setting end with the transaction. That matters with a pool of connections: otherwise the next person gets the connection with the name of the one before.
+The last argument of `set_config` makes the setting end with the transaction. That matters with a pool of connections: otherwise the next person could get a connection that still has the previous name.
 
 The `SELECT` around `current_setting` lets PostgreSQL read it once for each query, and not once for each row.
 
-## People who may see everything
+## Let some people see everything
 
 Several policies on a table are joined with "or". So a second one can add rows for some people. Sign in as the owner of `sales` again to make it:
 
@@ -93,6 +93,6 @@ The documentation of PostgreSQL has [all rules for policies](https://www.postgre
 
 People who write their own SQL could still set the name themselves. For that, choose **Let the database check it**: Plotgres signs the email, and a function in your database checks the signature. [The steps, and what this does not cover](../security.md#let-the-database-check-it).
 
-There is a price. Such a connection has no schedules, alerts, reports, public links or signed embedding, because nobody is there to ask for. [A second connection](../security.md#two-connections-for-row-level-security-and-automation) is for those.
+Such a connection has no schedules, alerts, reports, public links or signed embedding, because these run without a signed-in person. Use [a second connection](../security.md#two-connections-for-row-level-security-and-automation) for them.
 
 If the people are your customers, and see the dashboard in your own application, you need no policies: [your server signs who the customer is](embed-customer-dashboards.md).

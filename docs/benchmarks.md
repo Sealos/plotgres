@@ -15,17 +15,17 @@ On the website, the newest tables are in this place. Here on GitHub, they are in
 
 ### The targets
 
-The numbers are those of 0.6.1, from [the run of 26 December 2026](../benchmark/runs/2026-12-26T0040-50c48ea). They are medians of seven rounds. MB are 1,000,000 bytes.
+These numbers are for version 0.6.1, from [this run](../benchmark/runs/2026-12-26T0040-50c48ea). They are medians of seven rounds. 1 MB is 1,000,000 bytes.
 
-| Target of issue 1 | For a team | Small | |
+| Target | Server for a team | Small server | |
 |---|---:|---:|---|
 | Idle, below 100 MB for the application | 39 MB | 41 MB | Met |
 | Small team, below 256 MB for the application | 52 MB | 50 MB | Met |
 | Modest work on a server with 1 processor and 1 GB | | No request failed | Met, with 1 GB for the containers alone |
 
-Without pauses and with a large result, which the issue does not name, we hold Plotgres to 256 MB too. In the highest of these rounds it had 75 MB on the server for a team and 89 MB on the small one. For idle processor use, time to start, size of the image and large results, the issue asks for numbers and sets no target.
+The limit of 256 MB also applies to queries without pauses and to large results. There, Plotgres used at most 75 MB on the server for a team and 89 MB on the small one. Idle processor use, start time and image size are measured too, but have no target.
 
-### Metabase and Redash, on 26 December 2026
+### Metabase and Redash
 
 The same run measured Plotgres 0.6.1, Metabase 0.66.3 and Redash 26.9.0. These are medians of three rounds on the server for a team. The products took turns on one virtual machine of GitHub, an Intel Xeon 6975P-C with 4 processors and 15 GB:
 
@@ -45,7 +45,7 @@ The same run measured Plotgres 0.6.1, Metabase 0.66.3 and Redash 26.9.0. These a
 - **Under load, Plotgres used more memory in its own database** than the others did. Idle, it used less than Metabase and more than Redash.
 - [Redash is not measured in quite the same way](#what-is-not-the-same). Nearly every card there takes a second or more, however quick the server is.
 
-On the small server, Plotgres completed all rounds. Metabase ran out of memory while it was set up. Redash completed the work with failures: 23 requests failed, processes were ended for lack of memory in every round, and the large result never arrived. Both ask for more memory than this server has.
+On the small server, Plotgres completed all rounds. Metabase ran out of memory during setup. Redash completed them with errors: 23 requests failed, processes ran out of memory in every round, and the large result never arrived. Both need more memory than this server has.
 
 ### Plotgres becomes heavier
 

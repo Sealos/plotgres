@@ -238,7 +238,7 @@ Rules that the schema alone does not express:
 - Window functions need no extra columns: they are ordered by the question's time bucket and partitioned by its other groups.
 - `role` of a user is always the one that applies. `role_by_hand` keeps the other one while something else decides. See [ADR 24](adr/0024-groups-of-providers.md).
 - An execution with a `share_link_id` was run by a visitor, with the access of `user_id`, who made the link. The link can be gone by now. It has the version of the question in place of the SQL.
-- A public link that ended is deleted a week later, and one that is revoked at once. It is also deleted with its card, its maker and its dashboard, if that is deleted for good. While the dashboard is private or in the archive, the link only stops.
+- A public link that ended is deleted a week later, and one that is revoked at once. It is also deleted with its card, its creator and its dashboard, if that is deleted for good. While the dashboard is private or in the archive, the link only stops.
 - `token_id` refers to nothing with a foreign key, because the history outlives a token that was revoked. Its name is as it was then.
 - Parameter values are not stored in `executions`, because they may be personal data.
 - The instance that runs an execution renews its `last_seen_at`. An execution that nobody renews ends as `interrupted`, so a crash leaves none running.

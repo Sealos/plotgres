@@ -5,15 +5,15 @@ title: Embed PostgreSQL dashboards for customers in a web app
 description: Show each customer a dashboard with only their own rows inside your web application: three ways compared, a complete example in Python, and how to test it.
 -->
 
-Your customers sign in to your application, and want to see their own numbers there: invoices, orders, usage. The data is in your PostgreSQL. This page compares the ways to do it, and builds one of them to the end, with an example in Python.
+Your customers sign in to your application and want to see their own numbers there, such as invoices, orders or usage. This page compares three ways to do that, and shows one of them step by step with an example in Python.
 
 ## Three ways
 
 1. **Build it yourself**, with queries in your backend and a library for charts. That is good for a few charts that rarely change. Every new chart is a release.
 2. **Put a public link in a frame.** That is good for numbers that everyone may see. Whoever has the link can enter any customer into a filter.
-3. **Use a signed embed.** Your server signs a short token that says which customer it is for. That is good for many customers, and for dashboards that change often. The key that signs is as valuable as the data.
+3. **Use a signed embed.** Your server signs a short token that says which customer it is for. That is good for many customers, and for dashboards that change often. Keep the signing key as safe as the data itself.
 
-A filter in the address, such as `?customer=42`, is never a protection. People change it to 43.
+A filter in the address, such as `?customer=42`, does not protect anything. Anyone can change it to 43.
 
 With a signed embed, the browser gets a token that it can read but not change:
 
@@ -21,7 +21,7 @@ With a signed embed, the browser gets a token that it can read but not change:
 2. Your page shows a frame with the token in its address, behind a `#`. Browsers do not send that part to a server, so it is not in the logs.
 3. The dashboard tool checks the signature, and puts the 42 into every query itself.
 
-The rest of this page does that with [Plotgres](../who-it-is-for.md), a small analytics tool for PostgreSQL that you run yourself. Embeds have no name or logo of Plotgres on them, and customers need no account.
+The rest of this page does that with [Plotgres](../who-it-is-for.md), a small analytics tool for PostgreSQL that you run yourself. Embedded dashboards have no Plotgres branding, and your customers do not need an account.
 
 ## The data
 
