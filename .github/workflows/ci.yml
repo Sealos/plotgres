@@ -514,6 +514,7 @@ jobs:
         run: |
           export TEST_DATABASE_URL="postgres://$PGUSER:$PGPASSWORD@localhost:5432/postgres?sslmode=disable"
           export TEST_PATH=/analytics
+          export MSYS2_ENV_CONV_EXCL=TEST_PATH # Otherwise this shell makes C:/Program Files/Git/analytics of it.
           export TEST_PSQL='["psql", "--host", "localhost"]'
           packed=$(dirname "$(find "$RUNNER_TEMP/packages" -name 'plotgres-core-*.tgz')")
           node node/test/install.ts "$(cygpath --windows "$packed")" "$(cygpath --windows "$RUNNER_TEMP/installed")" windows.test.ts
