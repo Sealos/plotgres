@@ -137,6 +137,9 @@ export class Program extends EventEmitter<Events> implements Thread {
         this.#bodies.delete(message.id);
         this.#write("c", message.id);
         break;
+      case "settle":
+        this.#write("w", message.id);
+        break;
       case "stop":
         this.#write("q", 0);
     }
@@ -249,6 +252,9 @@ export class Program extends EventEmitter<Events> implements Thread {
         if (!this.#passBody(id)) {
           this.emit("message", { type: "more", id });
         }
+        break;
+      case "w":
+        this.emit("message", { type: "settled", id });
         break;
       case "y":
         this.emit("message", { type: "ready" });

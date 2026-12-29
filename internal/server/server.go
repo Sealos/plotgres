@@ -54,6 +54,9 @@ type Options struct {
 	ImageOrigin string
 	// SignedEmbedOrigins returns the same for dashboards with signed tokens.
 	SignedEmbedOrigins func(context.Context) []string
+	// Began is called when a request arrives, and what it returns when its handler has ended, which can be after the client
+	// has gone. Nil means that nobody has to know.
+	Began func() (ended func())
 	// Routes are the endpoints of the other modules.
 	Routes []Route
 
@@ -137,7 +140,14 @@ func newHandler(options Options, writeTimeout time.Duration) (http.Handler, erro
 	}
 	path := options.PublicAddress.Path()
 	inside, outside := withErrorPages(routes, always(handler)), always(outsideOf(path))
-	return withRequestID(belowPath(path, inside, outside)), nil
+	handler = withRequestID(belowPath(path, inside, outside))
+	if options.Began == nil {
+		return handler, nil
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer options.Began()()
+		handler.ServeHTTP(w, r)
+	}), nil
 }
 
 // Handler returns what the server does with a request, for tests.

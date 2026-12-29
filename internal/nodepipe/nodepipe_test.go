@@ -80,14 +80,17 @@ func (n *node) next(kind byte) frame {
 // answer returns the status, the headers and the body of the next answer.
 func (n *node) answer() (head answerHead, body string) {
 	n.t.Helper()
-	if err := json.Unmarshal(n.next(toHead).content, &head); err != nil {
-		n.t.Fatal(err)
-	}
 	for {
 		f, err := readFrame(n.in, mostContent)
 		switch {
 		case err != nil:
 			n.t.Fatal(err)
+		case f.kind == toMore: // Go looks whether there is more than the length says.
+			n.send(fromBodyEnd, f.number, nil)
+		case f.kind == toHead:
+			if err := json.Unmarshal(f.content, &head); err != nil {
+				n.t.Fatal(err)
+			}
 		case f.kind == toData:
 			body += string(f.content)
 		case f.kind == toEnd:
@@ -117,8 +120,6 @@ func TestPassesARequestOn(t *testing.T) {
 	n.request(number, request{Method: "POST", URL: "/a?b=%20c", Headers: [][2]string{{"Host", "example.com"}, {"X-Text", "\u00e9"}, {"X-Text", "2"}}, Length: 5})
 	n.next(toMore)
 	n.send(fromBody, number, []byte("hello"))
-	n.next(toMore) // Go looks whether there is more than the length says.
-	n.send(fromBodyEnd, number, nil)
 	head, body := n.answer()
 	if want := `POST /a?b=%20c example.com ["\xe9" "2"] [] hello`; head.Status != http.StatusCreated || body != want {
 		t.Errorf("the answer is %d %s, want %s", head.Status, body, want)
@@ -201,6 +202,22 @@ func TestCancels(t *testing.T) {
 	<-ended
 	if f := n.next(toEnd); len(f.content) == 0 {
 		t.Error("the end does not say that the answer is not complete")
+	}
+}
+
+func TestTellsWhenNothingGoesOn(t *testing.T) {
+	t.Parallel()
+	n := connect(t, func(http.ResponseWriter, *http.Request) {})
+	n.send(fromSettle, 1, nil)
+	n.next(toSettled) // The server has not begun, so there is nothing.
+	working := make(chan struct{})
+	n.host.WhenAnswered(func(context.Context) { <-working })
+	n.send(fromSettle, 2, nil)
+	n.request(3, request{Method: "GET", URL: "/"})
+	n.answer() // Others do not wait for it.
+	close(working)
+	if f := n.next(toSettled); f.number != 2 {
+		t.Errorf("the answer is for %d", f.number)
 	}
 }
 

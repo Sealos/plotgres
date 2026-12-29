@@ -46,6 +46,7 @@ type Host struct {
 
 	mu      sync.Mutex
 	running map[uint64]*exchange
+	settled func(context.Context)
 	all     sync.WaitGroup
 }
 
@@ -107,6 +108,24 @@ func (f frame) apply() error {
 	return nil
 }
 
+// WhenAnswered takes a function that waits until nothing goes on any more that an answer has left behind. No address of the
+// server tells that, because the time that it takes can show whether an account exists.
+func (h *Host) WhenAnswered(wait func(context.Context)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.settled = wait
+}
+
+func (h *Host) settle(number uint64) {
+	h.mu.Lock()
+	wait := h.settled
+	h.mu.Unlock()
+	if wait != nil {
+		wait(context.Background())
+	}
+	_ = h.out.write(toSettled, number, nil)
+}
+
 // Listener has the requests of Node.
 func (h *Host) Listener() net.Listener { return h.listener }
 
@@ -133,6 +152,8 @@ func (h *Host) receive(stop func()) error {
 		switch f.kind {
 		case fromStop:
 			stop()
+		case fromSettle:
+			go h.settle(f.number)
 		case fromRequest:
 			var r request
 			if err := json.Unmarshal(f.content, &r); err != nil {

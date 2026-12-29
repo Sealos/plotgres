@@ -65,6 +65,7 @@ export const settingNames = [
   "PLOTGRES_SQL_HELP_TOTAL",
   "PLOTGRES_SQL_HELP_MAX_KILOBYTES",
   "PLOTGRES_SQL_HELP_TIMEOUT_SECONDS",
+  "PLOTGRES_CRON_SECRET_FILE",
   "PLOTGRES_LOG_LEVEL",
   "PLOTGRES_OIDC_ISSUER",
   "PLOTGRES_OIDC_CLIENT_ID",
@@ -116,7 +117,7 @@ export type SettingName = (typeof settingNames)[number];
 /** With this begin the names that files with connections choose, see docs/files.md. */
 export const secretPrefix = "PLOTGRES_SECRET_";
 
-type Named = Exclude<keyof PlotgresOptions, "settings" | "log" | "onError">;
+type Named = Exclude<keyof PlotgresOptions, "settings" | "log" | "onError" | "waitUntil">;
 
 /** Settings that have an option, or none because they mean nothing here, and what to do instead. */
 export const ownSettings: Record<string, { option?: Named; instead: string }> = {
@@ -125,5 +126,8 @@ export const ownSettings: Record<string, { option?: Named; instead: string }> = 
   PLOTGRES_PUBLIC_URL: { option: "publicUrl", instead: "Use the option publicUrl." },
   PLOTGRES_MEMORY_LIMIT_MEGABYTES: { option: "memoryLimitMegabytes", instead: "Use the option memoryLimitMegabytes." },
   PLOTGRES_RUN_AS: { option: "runAs", instead: "Use the option runAs." },
+  PLOTGRES_DUE_WORK: { option: "dueWork", instead: "Use the option dueWork." },
+  PLOTGRES_CRON_SECRET: { option: "cronSecret", instead: "Use the option cronSecret." },
+  PLOTGRES_CRON_SECONDS: { option: "cronSeconds", instead: "Use the option cronSeconds." },
   PLOTGRES_LISTEN_ADDRESS: { instead: "Your application listens, and Plotgres only answers the requests that it passes on." },
 };

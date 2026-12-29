@@ -138,6 +138,10 @@ export function check({ name, command, cwd, environment = {}, hasNoAddress = fal
       assert.doesNotMatch(application.output(), /203\.0\.113\.7|secret-of-the-application/);
     });
 
+    test("the application and Plotgres understand each other", () => {
+      assert.doesNotMatch(application.output(), /A function that the application gave to Plotgres failed/);
+    });
+
     test("ends with the application", async () => {
       const { pid } = await howItRuns(application);
       const code = await application.stop();

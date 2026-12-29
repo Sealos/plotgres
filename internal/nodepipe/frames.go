@@ -30,17 +30,19 @@ const (
 	fromBodyEnd  = 'e' // There is no other part.
 	fromTaken    = 't' // The client took this many bytes.
 	fromCancel   = 'c' // The client went away.
+	fromSettle   = 'w' // Asks for toSettled.
 	fromStop     = 'q' // The server should stop.
 )
 
 // What Node gets.
 const (
-	toHello = 'p' // The program can run here. The first frame, before it does anything.
-	toReady = 'y' // It can do its work.
-	toMore  = 'm' // Asks for the next part of a body.
-	toHead  = 'h' // An answerHead as JSON.
-	toData  = 'd' // The next part of an answer.
-	toEnd   = 'e' // The end of an answer. If there is content, it says why the answer is not complete.
+	toHello   = 'p' // The program can run here. The first frame, before it does anything.
+	toReady   = 'y' // It can do its work.
+	toSettled = 'w' // Nothing goes on that an answer has left behind, such as an email.
+	toMore    = 'm' // Asks for the next part of a body.
+	toHead    = 'h' // An answerHead as JSON.
+	toData    = 'd' // The next part of an answer.
+	toEnd     = 'e' // The end of an answer. If there is content, it says why the answer is not complete.
 )
 
 type settings struct {

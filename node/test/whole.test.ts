@@ -7,42 +7,12 @@ import { type IncomingMessage, request as httpRequest } from "node:http";
 import { createConnection, type Socket } from "node:net";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { createServer as createTLSServer, type Server } from "node:tls";
 
+import { startMailServer } from "./mail.ts";
 import { type Application, connect, encryptionKey, howItRuns, isRunning, logOf, makeReader, newDatabase, password, Person, run, setUp, sql, startApplication, target, until } from "./support.ts";
 
 const { TEST_CERTIFICATES: certificates = "", TEST_OIDC_ISSUER: issuer = "", TEST_PORT: port = "", TEST_PATH: path = "" } = process.env;
 const authority = join(certificates, "authority.pem");
-
-/** An email server with TLS that keeps what it gets. */
-async function startMailServer(): Promise<{ server: Server; port: number; mails: string[] }> {
-  const mails: string[] = [];
-  const server = createTLSServer({ key: readFileSync(join(certificates, "server.key")), cert: readFileSync(join(certificates, "server.pem")) }, (socket) => {
-    let text = "";
-    let isMessage = false;
-    socket.on("error", () => undefined);
-    socket.write("220 localhost\r\n");
-    socket.setEncoding("utf8").on("data", (part: string) => {
-      text += part;
-      for (let end: number; (end = text.indexOf(isMessage ? "\r\n.\r\n" : "\r\n")) >= 0;) {
-        const line = text.slice(0, end);
-        text = text.slice(end + (isMessage ? 5 : 2));
-        if (isMessage) {
-          mails.push(line);
-          isMessage = false;
-          socket.write("250 taken\r\n");
-        } else if (line === "DATA") {
-          isMessage = true;
-          socket.write("354 go on\r\n");
-        } else {
-          socket.write(line === "QUIT" ? "221 bye\r\n" : "250 ok\r\n");
-        }
-      }
-    });
-  }).listen(0, "127.0.0.1");
-  await once(server, "listening");
-  return { server, port: (server.address() as { port: number }).port, mails };
-}
 
 /** That of the application and of the program, in megabytes, or always 0 where nothing tells it so simply. */
 async function memoryOf(application: Application): Promise<number> {

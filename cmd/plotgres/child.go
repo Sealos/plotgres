@@ -34,8 +34,10 @@ func serveInNode(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	err = serve(host.Listen(context.WithoutCancel(ctx)), config.Getenv, os.Stderr,
-		func(context.Context, string) (net.Listener, error) { return host.Listener(), nil })
+	err = serve(host.Listen(context.WithoutCancel(ctx)), config.Getenv, os.Stderr, surroundings{
+		open:         func(context.Context, string) (net.Listener, error) { return host.Listener(), nil },
+		whenAnswered: host.WhenAnswered,
+	})
 	if err == nil { // Otherwise the end of this program is the answer to every request.
 		host.Finish()
 	}

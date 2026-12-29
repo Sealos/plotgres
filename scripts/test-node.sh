@@ -16,7 +16,7 @@ cd "$(dirname "$0")/.."
 export TEST_PATH=${TEST_PATH-/analytics}
 packages=$(cd "$1" && pwd)
 shift
-if [[ $# -eq 0 ]]; then set -- whole.test.ts frameworks.test.ts program.test.ts; fi
+if [[ $# -eq 0 ]]; then set -- whole.test.ts due-work.test.ts frameworks.test.ts program.test.ts; fi
 export TEST_RUN_AS=${TEST_RUN_AS:-program}
 prefix="${DOCKER_PREFIX:-plotgres-dev}-packages"
 work=$(mktemp -d)

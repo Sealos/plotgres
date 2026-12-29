@@ -444,6 +444,23 @@ a test there fails if one is missing. Secret values are only referenced.
   value: {{ . | int64 | quote }}
 {{- end }}
 {{- end }}
+{{- with include "plotgres.dueWork" . | fromYaml }}
+{{- with .mode }}
+- name: PLOTGRES_DUE_WORK
+  value: {{ . | quote }}
+{{- end }}
+{{- if .cronSecretFile }}
+- name: PLOTGRES_CRON_SECRET_FILE
+  value: {{ .cronSecretFile | quote }}
+{{- else if or .cronSecret .cronSecretSecret.name }}
+- name: PLOTGRES_CRON_SECRET
+  {{- include "plotgres.secretRef" (list .cronSecretSecret $secret "PLOTGRES_CRON_SECRET") | nindent 2 }}
+{{- end }}
+{{- with .cronSeconds }}
+- name: PLOTGRES_CRON_SECONDS
+  value: {{ . | int64 | quote }}
+{{- end }}
+{{- end }}
 {{- with include "plotgres.teams" . | fromYaml }}
 {{- if .webhooksFile }}
 - name: PLOTGRES_TEAMS_WEBHOOKS_FILE
@@ -583,6 +600,10 @@ PLOTGRES_SQL_HELP_PER_USER: sqlHelp.perUser
 PLOTGRES_SQL_HELP_TOTAL: sqlHelp.total
 PLOTGRES_SQL_HELP_MAX_KILOBYTES: sqlHelp.maxKilobytes
 PLOTGRES_SQL_HELP_TIMEOUT_SECONDS: sqlHelp.timeoutSeconds
+PLOTGRES_DUE_WORK: dueWork.mode
+PLOTGRES_CRON_SECRET: dueWork.cronSecret or dueWork.cronSecretSecret
+PLOTGRES_CRON_SECRET_FILE: dueWork.cronSecretFile
+PLOTGRES_CRON_SECONDS: dueWork.cronSeconds
 PLOTGRES_TEAMS_WEBHOOKS: teams.webhooks or teams.webhooksSecret
 PLOTGRES_TEAMS_WEBHOOKS_FILE: teams.webhooksFile
 PLOTGRES_WEBHOOKS: webhooks.addresses or webhooks.addressesSecret

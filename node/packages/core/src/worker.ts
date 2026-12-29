@@ -41,6 +41,7 @@ interface Host {
     onEnd: (error: string | null) => void,
   ) => () => void;
   stop?: () => void;
+  settled?: (done: () => void) => void;
 }
 
 /** What wasm_exec.js of the Go distribution adds to the global object, and what it expects there. */
@@ -146,6 +147,10 @@ function receive(message: ToWorker) {
   }
   if (!listening) {
     early.push(message);
+    return;
+  }
+  if (message.type === "settle") {
+    host.settled?.(() => { post({ type: "settled", id: message.id }); });
     return;
   }
   if (message.type === "request") {

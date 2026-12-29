@@ -53,3 +53,6 @@ podDisruptionBudget:
   enabled: true
 networkPolicy:
   enabled: true
+dueWork:
+  mode: route
+  cronSecretFile: /run/secrets/plotgres/cron

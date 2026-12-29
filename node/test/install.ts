@@ -20,7 +20,7 @@ const npm = async (cwd: string, ...parameters: string[]) => {
 };
 
 mkdirSync(folder, { recursive: true });
-for (const name of ["support.ts", "check.ts", ...tests]) {
+for (const name of ["support.ts", "check.ts", "mail.ts", ...tests]) {
   cpSync(join(here, name), join(folder, name));
 }
 /** The small applications, or one of the large ones that a test names: next.test.ts needs large/next. */

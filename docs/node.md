@@ -110,7 +110,7 @@ export const dynamic = "force-dynamic";
 export const { GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS } = plotgres();
 ```
 
-Next.js must not put Plotgres into its bundles, because Plotgres starts a program or a thread from its own files. Without this, the build fails with `Can't resolve '../server/'`:
+Next.js must not put Plotgres into its bundles, because Plotgres starts a program or a thread from its own files. Without this, the build fails with `Can't resolve '../server/...'`:
 
 ```js
 // next.config.js
@@ -176,6 +176,9 @@ Everything can be in the environment or in the code. The names in the environmen
 | `memoryLimitMegabytes` | `PLOTGRES_MEMORY_LIMIT_MEGABYTES` | How much memory the server tries to stay below, from 50 to 4000. It is no hard limit: some more is needed around it, and with WebAssembly about 230 MB for Node and the code of the server |
 | `runAs` | `PLOTGRES_RUN_AS` | `program`, `webassembly` or `auto`, the default. See [above](#the-program-and-the-webassembly) |
 | `settings` | their names | Every other setting: `settings: { PLOTGRES_SMTP_HOST: "smtp.example.com" }` |
+| `dueWork` | `PLOTGRES_DUE_WORK` | `route` or `off`, if Plotgres must not run [schedules](configuration.md#due-work) by itself |
+| `cronSecret`, `cronSeconds` | `PLOTGRES_CRON_SECRET`, `PLOTGRES_CRON_SECONDS` | What a caller of the route sends, and how long a call can take |
+| `waitUntil` | | For [hosts that stop between requests](#serverless-hosts): function that gets a promise for the work after an answer |
 | `log` | | Function that gets each line of the log as an object |
 | `onError` | | Function that learns that Plotgres could not start, or stopped by itself |
 
@@ -233,6 +236,58 @@ The limits on wrong passwords count by address, and the history shows it. Withou
 - **Name the proxy**, in `PLOTGRES_TRUSTED_PROXIES` or in your framework: `app.set("trust proxy", "10.0.0.5")` in Express and NestJS, or `app.proxy` with `app.maxIpsCount` in Koa. If the framework trusts everybody, as with `app.set("trust proxy", true)`, Plotgres does not follow it, because anyone could then write any address. Fastify does not say whom it trusts, so there only `PLOTGRES_TRUSTED_PROXIES` counts.
 - **The proxy must pass on the whole path**, as [below a path](reverse-proxy.md#below-a-path) says.
 - With `fetch`, say the address yourself, from the connection, or from a header that your own proxy always replaces. Without it, everybody shares one limit, so one attacker can keep all others from signing in. The log warns about this once.
+
+## Serverless hosts
+
+Hosts such as Vercel start a process with a request, stop it between two requests, and end it without a word. Several can run at once. **We expect Plotgres to work there, but have not tried it on Vercel itself.** We simulated such a host, on macOS and Linux: a process that stands still as soon as everything is answered, loses its connections in the meantime, is ended in the middle of a query, and starts four times at the same moment.
+
+[The container](installation.md) is still the better choice if you can have one. Here, the first request to a new process takes 1.0 to 1.3 seconds, with one processor and tables that exist already, and each process needs about 300 MB.
+
+What it needs:
+
+- **Something that calls Plotgres**, or schedules, alerts and reports do not run. Set `dueWork: "route"`, see [due work](configuration.md#due-work). With `dueWork: "off"`, nobody can make any.
+- **`waitUntil`**, so that the host lets an email leave before it stops the process. With Next.js, the package does this by itself. Usually this takes a second or two. An email server that hardly answers can take 45 seconds for one email, and if many people ask at once, their emails leave one after the other. Plotgres then asks the host to wait for as long as one leaves after the other, at most 5 minutes. So let the function run for at least a minute (`maxDuration` on Vercel). If the host ends it earlier, the emails that are left go with the next call.
+- **Few connections.** Each process has its own. Set `PLOTGRES_DATABASE_CONNECTIONS` to 3 and add `pool_max_conn_idle_time=10s` to the address of the database. With many processes, put a pooler in front of the database. PgBouncer in transaction mode works, with prepared statements turned on (`max_prepared_statements`).
+- **The administrator before anything else.** While there is none, each process that starts makes a new token, and only the newest works. Run your application on your own computer with the same database and key, and [create the administrator](#create-the-administrator) there.
+
+What is different:
+
+- **The limits count for each process.** Whoever guesses passwords gets as many attempts as there are processes. Limits for queries at the same time also count for each.
+- An export or a query that takes longer than the host allows is cut off.
+- Exports and large results are streams, which many hosts allow to be larger than other answers.
+
+### Vercel
+
+The route file for [Next.js](#nextjs), with the address of the client and the secret that Vercel sends:
+
+```js
+// app/analytics/[[...path]]/route.js
+import { plotgres } from "@plotgres/next";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 300;
+export const { GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS } = plotgres({
+  dueWork: "route",
+  cronSecret: process.env.CRON_SECRET,
+  cronSeconds: 280, // Less than maxDuration.
+  // Vercel always replaces this header, so nobody can choose it.
+  clientAddress: (request) => request.headers.get("x-forwarded-for") ?? undefined,
+});
+```
+
+```json
+{
+  "crons": [{ "path": "/analytics/api/due-work", "schedule": "*/5 * * * *" }]
+}
+```
+
+This is `vercel.json`. Set `CRON_SECRET` in the settings of the project, at least 16 characters. Plotgres never takes it from the environment by itself, because it can belong to something else.
+
+**How often Vercel calls depends on your plan.** On Hobby, a cron job runs [at most once a day](https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing), at any time within the hour, and a schedule for more makes the deployment fail. On Pro, it can be every minute. On Hobby, call the address from [somewhere else](configuration.md#due-work) if once a day is not enough. Vercel calls these cron jobs a legacy feature, and [Schedules](https://vercel.com/docs/schedules) their successor, which we have not looked at closely.
+
+Without Next.js, give `waitUntil` of `@vercel/functions`: `plotgres({ waitUntil, ... })`.
+
+The files of Plotgres are 12 MB of the 250 MB that a function can have. Next.js finds them by itself.
 
 ## Security
 
