@@ -151,7 +151,7 @@ func TestAnswersThatSayTheWrongThing(t *testing.T) {
 		"not valid yet":                   {func(a *answer) { a.notBefore = long(1) }, "not yet valid"},
 		"issued long ago":                 {func(a *answer) { a.issued = long(-1) }, "expired"},
 		"issued in the future":            {func(a *answer) { a.issued = long(1) }, "future"},
-		"an ended session":                {func(a *answer) { a.session = ` SessionNotOnOrAfter="2020-01-01T00:00:00Z"` }, "session at the provider has ended"},
+		"an ended session":                {func(a *answer) { a.session = ` SessionNotOnOrAfter="2020-01-01T00:00:00Z"` }, "SessionNotOnOrAfter"},
 		"SAML 1.1":                        {func(a *answer) { a.version = "1.1" }, "Version"},
 		"a condition that is not known":   {func(a *answer) { a.conditions = `<x:Weekday xmlns:x="urn:x">Monday</x:Weekday>` }, "unrecognised conditions"},
 		"no ID":                           {func(a *answer) { a.id, a.sign = "", []string{"Response"} }, "no ID"},
