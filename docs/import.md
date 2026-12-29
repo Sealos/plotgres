@@ -105,6 +105,7 @@ Nobody can prove that a query gives the same everywhere. So compare the numbers 
 **What Plotgres does not have**, and what becomes of it:
 
 - *Sankey and waterfall charts*: a table, or bars.
+- *Groups of numbers, such as a histogram*: a bar chart with the groups that Metabase made. For a [histogram](daily-use.md#histograms), make the question again in the query builder.
 - *Maps of states or of regions that somebody added*: a table. Plotgres has only [countries](daily-use.md#maps-of-regions).
 - *A map whose export does not say which regions it shows*: a map of countries if its column has countries, by its meaning in Metabase or its name, and a table otherwise. The report says so.
 - *The order that somebody gave the steps of a funnel*: the steps are in the order of the rows, so sort them in the SQL.

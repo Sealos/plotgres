@@ -161,6 +161,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `question_versions` | question_id, version, content (`json`), connection_id (not a foreign key), private_to (the owner, if it was in their personal folder), saved_at, saved_by, saved_with_token, restored_from, replaced_at |
 | `question_parameters` | question_id, position, name, label, type, default_value, required, multiple, default_values |
 | `builder_sources` | question_id, alias, schema_name and table_name, or source_question_id, row_limit, fill_periods, match_any; and for cohorts cohort_who_alias, cohort_who_column, cohort_time_alias, cohort_time_column, cohort_period, cohort_periods; and for boxes box_alias and box_column, or box_formula, box_json_path, box_json_type, box_json_lenient |
+| `builder_histograms` | question_id, source_alias and column_name, or formula_name, json_path, json_type, json_lenient, and group_count or group_width. The field of a histogram |
 | `builder_joins` | question_id, position, type, left_alias, alias, schema_name and table_name, or list_name |
 | `builder_join_columns` | question_id, join_position, position, left_column, right_column |
 | `builder_formulas` | question_id, position, name |
@@ -229,6 +230,7 @@ Rules that the schema alone does not express:
 - The rows of a pivot table are its `x_column`, and its columns are the values of its `group_column`.
 - A question has either columns or cohorts. Cohorts have columns with fixed names, so their visualization names only the one that is shown. See [ADR 51](adr/0051-cohorts.md).
 - A question about how values spread has the field in its source, and at most one column, which forms the groups. The columns of its result have fixed names, so a box plot names only the one of the groups. See [ADR 57](adr/0057-funnels-gauges-boxes-and-regions.md).
+- A question about how often values occur has its field in `builder_histograms`, and no columns. The columns of its result have fixed names, so a histogram names none. See [ADR 65](adr/0065-five-more-kinds-of-charts.md).
 - The lowest and the highest value of a gauge, and the ends of the scale of a box plot, are `y_min` and `y_max`.
 - The places of a map are its `x_column`, or its `latitude_column` and `longitude_column`. Its `group_column` has the colours, and its series are what people read of a place, of any type.
 - A link in a table to a dashboard works only if everybody who may open the question may also open the dashboard: it is in a folder of the team, or both are private to the same person. It also has to have all its filters. Otherwise only those who can edit the question learn that there is one, without its name. See [ADR 29](adr/0029-tables.md).

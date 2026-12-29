@@ -252,6 +252,17 @@ CREATE INDEX CONCURRENTLY ON orders (customer_id, ordered_at);
 
 Or give the question a [schedule](#schedules), so that people see the stored result at once. On a very large table, a materialized view with one row for each person and month is quicker still. Use it as the table here.
 
+### Distribution (histogram)
+
+*See how often values occur.*
+
+**Add histogram**, at the end of the panel, puts the numbers of a column into groups of the same width and counts them, as a [histogram](#histograms). You choose:
+
+- **Values of** is the column with the numbers, or a [formula](#calculate-between-columns).
+- **Groups** is how they are made. **Chosen for you** makes about 20. You can also choose about how many there are, or how wide each one is.
+
+PostgreSQL counts every row that matches the filters, so a row limit does not change the picture. A click on a bar leads to the [rows behind it](#the-drill-down-menu), or splits it by another column. For dates, use a bar chart with a period instead.
+
 <a id="see-how-values-spread"></a>
 
 ### Distribution (box plot)
@@ -582,6 +593,7 @@ Open **Chart** above the result. Plotgres suggests one from the result: lines ov
 | Funnel | [How many are left](#funnels) after each step |
 | Gauge | [One number](#gauges) between a lowest and a highest one |
 | Box plot | [How numbers spread](#box-plots): the middle half, the median and what is far away |
+| Histogram | [How often numbers occur](#histograms), in groups of the same width |
 | Pivot table | The values of one column as rows, and those of another one as columns. **Shade by value** colours the cells, as in a heat map |
 | Cohorts | [Retention](#retention-cohorts): who comes back. Only for a result that has its columns |
 
@@ -697,6 +709,22 @@ A gauge shows one number, from the [first row](#one-number-from-several-rows), b
 - **A goal** is a line across the gauge. It is fixed, or comes from a column of the result.
 - **Without a lowest value** it begins at zero, or below if the number is. **Without a highest one** it ends at a round number, which changes with the number, and which is above the start of the last range. To compare a gauge over time, choose both.
 - **A number outside** stops at the end of the gauge, and a note says so.
+
+### Histograms
+
+A histogram shows how often numbers occur. Each bar stands for a group of numbers, and all groups have the same width. In the query builder, choose [Distribution (histogram)](#distribution-histogram).
+
+- **A group has its lowest number and not its highest.** In "10 to 20" are 10 and 19.99, and 20 is in the next group.
+- **The widths are round numbers**, so the number of groups that you choose is only about right.
+- **Rows without a number** are in no group. A note says how many there are. `NaN` and infinity count as such.
+- **One number that is far away** makes all groups wide. Filter it out, or choose a smaller width. Up to 500 groups can be drawn, with the empty ones between them.
+
+A list of numbers cannot be drawn as a histogram: PostgreSQL has to count them, because a result with a row limit would give a wrong picture. In SQL, return the columns `bin_from`, `bin_to` and `value_count`, with one row for each group. Groups without a number can be missing. This one has groups of 10:
+
+```sql
+SELECT floor(total / 10) * 10 AS bin_from, floor(total / 10) * 10 + 10 AS bin_to, count(*) AS value_count
+FROM orders GROUP BY 1, 2 ORDER BY 1
+```
 
 ### Box plots
 
@@ -925,7 +953,7 @@ While you edit a dashboard, choose **What a click does** in the menu of a card.
 | Pivot table | A cell. Totals and headings do nothing |
 | Cohorts | Nothing yet |
 | KPI card, gauge and large numbers | The number |
-| Funnel, box plot | A step or a box |
+| Funnel, box plot, histogram | A step, a box or a bar |
 | Table | A cell. With one of the actions above, one press is enough. A link in a cell comes first |
 | Map, map of regions | The button in the details of a place |
 

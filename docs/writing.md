@@ -39,7 +39,7 @@ This guide is for the texts of the app, its messages and these documents. One wo
 | **Visitor** | guest, user | Someone who sees a public link or an embed |
 | **People** | users | Those who sign in. A **database user** is the one with which a connection signs in |
 | **Retention** | who comes back | The chart of how many people come back. A **cohort** is one of its groups, so a heading can say "Retention (cohorts)" |
-| **Distribution** | boxes, how values spread | How numbers spread in each group. The chart is a **box plot**, so a heading can say "Distribution (box plot)" |
+| **Distribution** | boxes, how values spread | How numbers spread in each group. The chart is a **box plot** or a **histogram**, so a heading can say "Distribution (box plot)" |
 | **Version history** | revisions, backups | The earlier versions of a question or a dashboard |
 | **Two-factor authentication (2FA)** | MFA, second factor as the name of the setting | The setting that asks for a **code** from an app after the password. What somebody sets up or resets, the app with its key, is their **second factor** |
 | **Drill-down** | go deeper, next steps | What a click on a part of a chart offers: the rows behind it, or a closer look. The button is **Drill down** |

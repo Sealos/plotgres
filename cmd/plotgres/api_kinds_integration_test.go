@@ -76,6 +76,53 @@ func TestBoxesAreQuestions(t *testing.T) {
 	a.admin.send("POST", "/api/questions", builtOn(connection, pricesByMaker, "visualization", with(drawn, "series", []object{{"column": "median", "label": ""}}))).want(http.StatusUnprocessableEntity)
 }
 
+// TestHistogramsAreQuestions does the same for groups of numbers. The prices are those of items, from 1 on.
+func TestHistogramsAreQuestions(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.createItems()
+	connection := a.connection()
+	prices := object{"source": items, "columns": []object{}, "histogram": with(column("items", "price"), "width", 5)}
+	drawn := object{"type": "histogram", "series": []object{}}
+	saved := a.admin.send("POST", "/api/questions", builtOn(connection, prices, "visualization", drawn)).want(http.StatusCreated).decode()
+	id := saved["id"].(string)
+	if histogram := fmt.Sprint(saved["definition"].(object)["histogram"]); histogram != "map[alias:items column:price width:5]" {
+		t.Errorf("the histogram is saved as %s", histogram)
+	}
+	asked := object{"definition": prices, "parameters": []object{}, "values": object{}}
+	lines := strings.Split(strings.TrimSpace(a.admin.send("POST", "/api/questions/"+id+"/export", object{"format": "csv", "values": object{}}).want(http.StatusOK).body), "\r\n")
+	if lines[0] != "bin_from,bin_to,value_count" || len(lines) < 3 {
+		t.Fatalf("the file: %q", lines)
+	}
+	if all := a.admin.send("POST", "/api/questions/"+id+"/run", object{"values": object{}}).want(http.StatusOK).body; !strings.Contains(all, `"title":"From price"`) || !strings.Contains(all, `"title":"Number of rows"`) {
+		t.Errorf("the titles: %s", all)
+	}
+	for _, line := range lines[1:] {
+		bin := strings.Split(line, ",")
+		group := func(at int) object {
+			if bin[at] == "" {
+				return object{"column": at, "empty": true}
+			}
+			return object{"column": at, "values": []string{bin[at]}}
+		}
+		part := object{"groups": []object{group(0), group(1)}}
+		if rows := a.admin.send("POST", "/api/connections/"+connection+"/builder/run", with(asked, "behind", part)).want(http.StatusOK).body; !strings.Contains(rows, `"row_count":`+bin[2]) {
+			t.Errorf("the rows behind %s: %s", line, rows)
+		}
+	}
+	for name, wrong := range map[string]object{
+		"a text":             with(prices, "histogram", column("items", "state")),
+		"groups and a width": with(prices, "histogram", with(column("items", "price"), "width", 5, "groups", 5)),
+		"a column":           with(prices, "columns", []object{column("items", "state")}),
+		"a box plot":         with(prices, "box", column("items", "price")),
+	} {
+		if status := a.admin.send("POST", "/api/questions", builtOn(connection, wrong)).status; status != http.StatusUnprocessableEntity {
+			t.Errorf("%s: %d", name, status)
+		}
+	}
+	a.admin.send("POST", "/api/questions", builtOn(connection, prices, "visualization", with(drawn, "x_column", "bin_from"))).want(http.StatusUnprocessableEntity)
+}
+
 // Programs write and read the new settings, and what they read can be written again.
 func TestProgramsBuildGaugesFunnelsAndBoxes(t *testing.T) {
 	t.Parallel()
@@ -87,9 +134,10 @@ func TestProgramsBuildGaugesFunnelsAndBoxes(t *testing.T) {
 	gauge := object{"type": "gauge", "series": []object{{"column": "score"}}, "y_min": 0, "y_max": 100,
 		"ranges": []object{{"from": 0, "color": "red", "label": "Low"}, {"from": 50, "color": "green"}}, "goals": []object{{"value": 80}}}
 	for name, made := range map[string]object{
-		"gauge":  with(draft, "name", "Score", "sql", "SELECT 72 AS score", "visualization", gauge),
-		"funnel": with(draft, "name", "Steps", "sql", "SELECT 'Visit' AS step, 9 AS n", "visualization", object{"type": "funnel", "x_column": "step", "series": []object{{"column": "n"}}}),
-		"box":    with(draft, "name", "Prices", "definition", pricesByMaker, "visualization", object{"type": "boxplot", "x_column": "maker_id"}),
+		"gauge":     with(draft, "name", "Score", "sql", "SELECT 72 AS score", "visualization", gauge),
+		"funnel":    with(draft, "name", "Steps", "sql", "SELECT 'Visit' AS step, 9 AS n", "visualization", object{"type": "funnel", "x_column": "step", "series": []object{{"column": "n"}}}),
+		"box":       with(draft, "name", "Prices", "definition", pricesByMaker, "visualization", object{"type": "boxplot", "x_column": "maker_id"}),
+		"histogram": with(draft, "name", "Often", "definition", object{"source": items, "histogram": with(column("items", "price"), "groups", 8)}, "visualization", object{"type": "histogram"}),
 	} {
 		id := token.does("create_question", made)["id"]
 		read := token.does("get_question", object{"id": id})
