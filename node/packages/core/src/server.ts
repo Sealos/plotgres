@@ -16,10 +16,17 @@ export type AboutRequest = Extract<FromWorker, { id: number }>;
 export interface Listeners {
   log: (entry: LogEntry) => unknown;
   onError?: ((error: Error) => unknown) | undefined;
+  waitUntil?: ((work: Promise<unknown>) => unknown) | undefined;
 }
 
 /** The server takes 8 seconds for its requests, as when it gets SIGTERM, and then ends its work in the background. */
 const mostToStop = 20_000;
+
+/**
+ * How long requests wait for the start. It usually takes less than a second, and nobody should get an error for that. If
+ * the tables are changed for longer, the server answers that it is starting.
+ */
+const longestStart = 10_000;
 
 /**
  * The worker with the server, from its start to its end. It never starts again by itself: a mistake in the settings
@@ -38,6 +45,9 @@ export class Server {
   readonly #ready = Promise.withResolvers<undefined>();
   readonly #ended = Promise.withResolvers<undefined>();
   #last = 0;
+  /** Messages from before the server is ready, or undefined afterwards. */
+  #early: ToWorker[] | undefined = [];
+  readonly #startTimer: NodeJS.Timeout;
   #gone = false;
   #closing: Promise<void> | undefined;
 
@@ -45,6 +55,8 @@ export class Server {
     this.listeners = listeners;
     this.ready = this.#ready.promise;
     this.ready.catch(() => undefined); // Nobody has to wait for it, and the log has the reason too.
+    this.#startTimer = setTimeout(() => { this.#open(); }, longestStart);
+    this.#startTimer.unref(); // The thread keeps the process running.
     this.#thread = start(data);
     this.#thread.on("message", (message) => { this.#receive(message); });
     this.#thread.on("error", (error) => { this.#end(error instanceof Error ? error : new Error(String(error))); });
@@ -63,7 +75,44 @@ export class Server {
     if (message.type === "cancel") {
       this.#requests.delete(message.id);
     }
-    this.#thread.postMessage(message, transferred(message));
+    // Health checks get their answer as soon as there is one.
+    if (this.#early !== undefined && !(message.type === "request" && /\/(?:healthz|readyz)(?:\?|$)/.test(message.url))) {
+      this.#early.push(message);
+    } else {
+      this.#thread.postMessage(message, transferred(message));
+    }
+  }
+
+  /** Lets the requests go on that waited for the start. */
+  #open() {
+    clearTimeout(this.#startTimer);
+    const early = this.#early ?? [];
+    this.#early = undefined;
+    for (const message of early) {
+      this.#thread.postMessage(message, transferred(message));
+    }
+  }
+
+  /** Settles when nothing goes on that an answer has left behind. It never fails. */
+  settled(): Promise<void> {
+    if (this.stopped !== undefined) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      const id = ++this.#last;
+      this.#requests.set(id, () => {
+        this.#requests.delete(id);
+        resolve();
+      });
+      this.send({ type: "settle", id });
+    });
+  }
+
+  /** Tells the application, and so its host, about work that goes on after an answer. */
+  waitUntil(work: () => Promise<void>) {
+    if (this.listeners.waitUntil !== undefined) {
+      this.#tell(() => this.listeners.waitUntil?.(work()));
+    }
   }
 
   write(level: LogEntry["level"], msg: string, more?: object) {
@@ -96,6 +145,7 @@ export class Server {
         break;
       case "ready":
         this.#ready.resolve(undefined);
+        this.#open();
         break;
       case "stopped": {
         const words = this.#words.join("\n").replace(/^plotgres: /, "");
@@ -137,6 +187,7 @@ export class Server {
       return;
     }
     this.#gone = true;
+    clearTimeout(this.#startTimer);
     const wanted = this.stopped === "closed";
     this.stopped ??= "failed";
     for (const [id, answer] of this.#requests) {

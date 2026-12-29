@@ -50,12 +50,15 @@ class FakeWorker extends EventEmitter {
 }
 
 let count = 0;
-function start(publicUrl = "http://localhost", more: object = {}) {
+function start(publicUrl = "http://localhost", more: object = {}, isReady = true) {
   const worker = new FakeWorker();
   const log: LogEntry[] = [];
   const errors: Error[] = [];
   const handler = create({ databaseUrl: `postgres://db/test${String(++count)}`, encryptionKey: "key", publicUrl, log: (entry) => log.push(entry), onError: (error) => errors.push(error), ...more },
     (data) => Object.assign(worker, { data }));
+  if (isReady) {
+    worker.say({ type: "ready" });
+  }
   return { worker, handler, log, errors };
 }
 
@@ -269,10 +272,9 @@ test("answers HTTP/2", async () => {
 });
 
 test("a server that stops by itself is an error, and answers 503", async () => {
-  const { worker, handler, log, errors } = start();
+  const { worker, handler, log, errors } = start("http://localhost", {}, false);
   const origin = await serve(handler);
   const waiting = fetch(origin);
-  await worker.next("request");
   worker.say({ type: "log", line: "plotgres: invalid configuration:" });
   worker.say({ type: "log", line: "PLOTGRES_SMTP_PORT must be a port" });
   worker.say({ type: "stopped", code: 1 });
@@ -302,7 +304,7 @@ test("a crash in the middle of an answer cuts it", async () => {
 });
 
 test("closes once, and answers 503 from then on", async () => {
-  const { worker, handler, errors } = start();
+  const { worker, handler, errors } = start("http://localhost", {}, false);
   handler.ready().catch(() => undefined);
   const closing = [handler.close(), handler.close()];
   assert.equal((await handler.fetch(new Request("http://localhost/"))).status, 503);
@@ -477,7 +479,7 @@ test("a client that left before its request arrives here costs nothing", async (
 
 test("a mistake in a function of the application stays there", async (context) => {
   const failed = context.mock.method(console, "error", () => undefined);
-  const { worker, handler } = start("http://localhost", { log: () => { throw new Error("log"); }, onError: () => { throw new Error("onError"); } });
+  const { worker, handler } = start("http://localhost", { log: () => { throw new Error("log"); }, onError: () => { throw new Error("onError"); } }, false);
   worker.say({ type: "log", line: '{"msg":"x"}' });
   worker.say({ type: "stopped", code: 1 });
   await assert.rejects(handler.ready());
@@ -486,7 +488,7 @@ test("a mistake in a function of the application stays there", async (context) =
 
 test("so does one in an asynchronous function", async (context) => {
   const failed = context.mock.method(console, "error", () => undefined);
-  const { worker, handler } = start("http://localhost", { log: () => Promise.reject(new Error("log")), onError: () => Promise.reject(new Error("onError")) });
+  const { worker, handler } = start("http://localhost", { log: () => Promise.reject(new Error("log")), onError: () => Promise.reject(new Error("onError")) }, false);
   worker.say({ type: "log", line: '{"msg":"x"}' });
   worker.say({ type: "stopped", code: 1 });
   await assert.rejects(handler.ready());
@@ -505,4 +507,66 @@ test("does not write a second answer", async () => {
   worker.say({ type: "head", id, status: 200, headers: [["X-Other", "1"]] });
   await assert.rejects(answer.text());
   assert.equal((await worker.next("cancel")).id, id);
+});
+
+test("tells the host about work that goes on after an answer", async () => {
+  const works: Promise<unknown>[] = [];
+  const { worker, handler } = start("http://localhost", { waitUntil: (work: Promise<unknown>) => { works.push(work); } });
+  worker.answer = hello(worker);
+  await (await handler.fetch(new Request("http://localhost/"))).text();
+  assert.equal(works.length, 0, "a GET leaves nothing behind");
+  await (await handler.fetch(new Request("http://localhost/", { method: "POST" }))).text();
+  assert.equal(works.length, 1);
+  let isOver = false;
+  void works[0]?.then(() => { isOver = true; });
+  const { id } = await worker.next("settle");
+  await new Promise(setImmediate);
+  assert.equal(isOver, false);
+  worker.say({ type: "settled", id });
+  await works[0];
+
+  // Whoever goes away, or ends the server, leaves nobody waiting.
+  worker.answer = undefined;
+  const controller = new AbortController();
+  const left = handler.fetch(new Request("http://localhost/", { method: "POST", signal: controller.signal }));
+  controller.abort();
+  await assert.rejects(left);
+  worker.say({ type: "settled", id: (await worker.next("settle")).id });
+  await works[1];
+  const ending = handler.fetch(new Request("http://localhost/", { method: "POST" }));
+  await handler.close();
+  assert.equal((await ending).status, 503);
+  await works[2];
+});
+
+test("a host that takes no promise, or fails, changes nothing", async (context) => {
+  const failed = context.mock.method(console, "error", () => undefined);
+  const { worker, handler } = start("http://localhost", { waitUntil: () => { throw new Error("outside of a request"); } });
+  worker.answer = hello(worker);
+  assert.equal(await (await handler.fetch(new Request("http://localhost/", { method: "POST" }))).text(), "hello");
+  assert.equal(failed.mock.callCount(), 1);
+});
+
+test("requests wait for the start, but not health checks", async () => {
+  const { worker, handler } = start("http://localhost", {}, false);
+  worker.answer = hello(worker);
+  assert.equal(await (await handler.fetch(new Request("http://localhost/readyz"))).text(), "hello");
+  await worker.next("request");
+  const waiting = handler.fetch(new Request("http://localhost/api/due-work"));
+  const controller = new AbortController();
+  const left = handler.fetch(new Request("http://localhost/left", { signal: controller.signal }));
+  controller.abort();
+  await assert.rejects(left);
+  await new Promise(setImmediate);
+  assert.equal(worker.sent.length, 0);
+  worker.say({ type: "ready" });
+  assert.equal(await (await waiting).text(), "hello");
+  assert.deepEqual(worker.sent.filter(({ type }) => type !== "taken").map((message) => (message.type === "request" ? message.url : message.type)), ["/api/due-work", "/left", "cancel"]);
+});
+
+test("a server that fails at the start answers whoever waits", async () => {
+  const { worker, handler } = start("http://localhost", {}, false);
+  const waiting = handler.fetch(new Request("http://localhost/"));
+  worker.say({ type: "stopped", code: 1 });
+  assert.equal((await waiting).status, 503);
 });

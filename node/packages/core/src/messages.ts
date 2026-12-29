@@ -20,12 +20,16 @@ export type ToWorker =
   /** The client took this many bytes. */
   | { type: "taken"; id: number; size: number }
   | { type: "cancel"; id: number }
+  /** Asks for `settled`. */
+  | { type: "settle"; id: number }
   | { type: "stop" };
 
 export type FromWorker =
   | { type: "head"; id: number; status: number; headers: Headers }
   | { type: "data"; id: number; bytes: Uint8Array<ArrayBuffer> }
   | { type: "end"; id: number; error: string | null }
+  /** Nothing goes on that an answer has left behind, such as an email. */
+  | { type: "settled"; id: number }
   /** Asks for the next part of a body. */
   | { type: "more"; id: number }
   | { type: "log"; line: string }

@@ -30,6 +30,20 @@ export interface PlotgresOptions {
   settings?: Settings | undefined;
   /** How much memory, in megabytes, the server tries to stay below, or PLOTGRES_MEMORY_LIMIT_MEGABYTES. Node itself and the code of the server come on top. */
   memoryLimitMegabytes?: number | undefined;
+  /**
+   * Who runs schedules, alerts and reports, or PLOTGRES_DUE_WORK: `background`, the default, for Plotgres itself, `route` for
+   * whoever calls the address `/api/due-work` below publicUrl, and `off` for nobody.
+   */
+  dueWork?: "background" | "route" | "off" | undefined;
+  /** What a caller of the route sends as `Authorization: Bearer ...`, or PLOTGRES_CRON_SECRET. */
+  cronSecret?: string | undefined;
+  /** How long one call of the route can take, from 15 to 3600, or PLOTGRES_CRON_SECONDS. */
+  cronSeconds?: number | undefined;
+  /**
+   * For a host that stops the process between requests: gets a promise for the work that goes on after an answer, such as
+   * an email. On Vercel, this is `waitUntil` of `@vercel/functions`.
+   */
+  waitUntil?: ((work: Promise<unknown>) => unknown) | undefined;
   /** Takes the log. Without it, the log goes to the standard error output, one JSON object in each line. */
   log?: ((entry: LogEntry) => void) | undefined;
   /** Learns that Plotgres could not start, or stopped by itself. It answers 503 from then on, until `plotgres` is called again. */

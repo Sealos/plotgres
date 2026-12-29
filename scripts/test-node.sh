@@ -15,7 +15,7 @@ cd "$(dirname "$0")/.."
 export TEST_PATH=${TEST_PATH-/analytics}
 packages=$(cd "$1" && pwd)
 shift
-if [[ $# -eq 0 ]]; then set -- whole.test.ts frameworks.test.ts; fi
+if [[ $# -eq 0 ]]; then set -- whole.test.ts due-work.test.ts frameworks.test.ts; fi
 prefix="${DOCKER_PREFIX:-plotgres-dev}-packages"
 work=$(mktemp -d)
 
@@ -64,4 +64,4 @@ export TEST_CERTIFICATES="$work" TEST_OIDC_ISSUER="http://localhost:$oidc/dex" T
 export NODE_NO_WARNINGS=1
 node node/test/install.ts "$work/files" "$work/installed" "$@"
 cd "$work/installed"
-node --test --test-concurrency=2 "$@"
+node --test --test-concurrency=2 --test-timeout=180000 "$@"

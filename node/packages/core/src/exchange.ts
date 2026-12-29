@@ -34,6 +34,10 @@ export interface Exchange {
 
 export function exchange(server: Server, request: { method: string; url: string; headers: Headers; body: Body }, receiver: Receiver): Exchange {
   let ended = false;
+  const { promise: over, resolve: end } = Promise.withResolvers<undefined>();
+  if (!/^(?:GET|HEAD|OPTIONS)$/.test(request.method)) { // The others leave nothing behind.
+    server.waitUntil(() => over.then(() => server.settled()));
+  }
   /** Bytes that the server may send once the client took enough. */
   let owed = 0;
   const { method, url, headers, body } = request;
@@ -58,6 +62,7 @@ export function exchange(server: Server, request: { method: string; url: string;
         break;
       case "end":
         ended = true;
+        end(undefined);
         receiver.end(message.error === null ? undefined : (whyNot(server)
           ?? { status: 502, code: "no_answer", message: "Plotgres did not answer. The log of the application can say why." }));
     }
@@ -79,6 +84,7 @@ export function exchange(server: Server, request: { method: string; url: string;
     cancel() {
       if (!ended) {
         ended = true;
+        end(undefined);
         server.send({ type: "cancel", id });
       }
     },
