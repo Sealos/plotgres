@@ -1,0 +1,39 @@
+/** What the thread of the application and the worker with the server say to each other. */
+
+/** Names and values, in their order. A name can be there several times. */
+export type Headers = [name: string, value: string][];
+
+export interface WorkerData {
+  /** Variables of the server. */
+  settings: [name: string, value: string][];
+  /** Authorities for TLS, as PEM. */
+  certificates: string;
+  /** For the runtime of Go, which reads them before anything else. */
+  runtime: Record<string, string>;
+}
+
+export type ToWorker =
+  /** `body` is what an application has read already, `true` if it comes in parts, and `null` if there is none. */
+  | { type: "request"; id: number; method: string; url: string; headers: Headers; body: Uint8Array<ArrayBuffer> | boolean }
+  /** The next part of a body, after `more`. `null` is the end. */
+  | { type: "body"; id: number; bytes: Uint8Array<ArrayBuffer> | null }
+  /** The client took this many bytes. */
+  | { type: "taken"; id: number; size: number }
+  | { type: "cancel"; id: number }
+  | { type: "stop" };
+
+export type FromWorker =
+  | { type: "head"; id: number; status: number; headers: Headers }
+  | { type: "data"; id: number; bytes: Uint8Array<ArrayBuffer> }
+  | { type: "end"; id: number; error: string | null }
+  /** Asks for the next part of a body. */
+  | { type: "more"; id: number }
+  | { type: "log"; line: string }
+  | { type: "ready" }
+  /** The program ended. Nothing comes after this. */
+  | { type: "stopped"; code: number };
+
+/** Passed on without a copy. Everything else is so small that copying it takes less time. */
+export const transferred = (message: ToWorker | FromWorker): ArrayBuffer[] =>
+  "bytes" in message && message.bytes !== null ? [message.bytes.buffer] : [];
+

@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgproto3"
+
+	"github.com/Sealos/plotgres/internal/jshost"
 )
 
 const (
@@ -148,7 +150,7 @@ func (s *session) refuse(code, message string) error {
 // greet accepts whoever connects, unless the database is missing or others keep the server
 // busy: nobody else can reach this address.
 func (s *session) greet() error {
-	if err := await(s.host.Call("connect", s.index)); err != nil {
+	if _, err := jshost.Await(s.host.Call("connect", s.index)); err != nil {
 		return s.refuse("3D000", "database does not exist")
 	}
 	if !s.isFree() {
@@ -235,7 +237,7 @@ func (s *session) execute(message []byte, ends bool, to io.Writer) error {
 	go func() { written <- chunks.writeTo(to) }()
 	tail := []byte{}
 	onData := js.FuncOf(func(_ js.Value, data []js.Value) any {
-		chunk := toBytes(data[0])
+		chunk := jshost.ToBytes(data[0])
 		tail = append(tail, chunk[max(0, len(chunk)-6):]...)
 		tail = tail[max(0, len(tail)-6):]
 		chunks.add(chunk)
@@ -259,7 +261,7 @@ func (s *session) execute(message []byte, ends bool, to io.Writer) error {
 		}
 	}()
 
-	err := await(s.host.Call("execute", s.index, fromBytes(message), onData))
+	_, err := jshost.Await(s.host.Call("execute", s.index, jshost.FromBytes(message), onData))
 	close(finished) // Not later: a slow reader is no reason to throw PGlite away.
 	chunks.close()
 	if err != nil {

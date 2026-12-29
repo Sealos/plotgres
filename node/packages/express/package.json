@@ -1,0 +1,38 @@
+{
+  "name": "@plotgres/express",
+  "version": "0.0.0-development",
+  "description": "Plotgres, simply PostgreSQL analytics, in your Express application",
+  "license": "SEE LICENSE IN LICENSE",
+  "homepage": "https://sealos.github.io/plotgres/",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Sealos/plotgres.git",
+    "directory": "node/packages/express"
+  },
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "peerDependencies": {
+    "@plotgres/core": "workspace:*",
+    "express": "^4.22.0 || ^5.0.0"
+  },
+  "devDependencies": {
+    "@plotgres/core": "workspace:*",
+    "@types/express": "5.0.6",
+    "express": "5.3.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

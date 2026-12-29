@@ -1,0 +1,37 @@
+{
+  "name": "@plotgres/fastify",
+  "version": "0.0.0-development",
+  "description": "Plotgres, simply PostgreSQL analytics, in your Fastify application",
+  "license": "SEE LICENSE IN LICENSE",
+  "homepage": "https://sealos.github.io/plotgres/",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Sealos/plotgres.git",
+    "directory": "node/packages/fastify"
+  },
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "peerDependencies": {
+    "@plotgres/core": "workspace:*",
+    "fastify": "^5.0.0"
+  },
+  "devDependencies": {
+    "@plotgres/core": "workspace:*",
+    "fastify": "5.12.10"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

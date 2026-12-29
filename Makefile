@@ -102,6 +102,13 @@ $(WEB_DEPS) $(E2E_DEPS): %/node_modules/.modules.yaml: %/package.json %/pnpm-loc
 	cd $* && pnpm install --frozen-lockfile
 	@touch $@
 
+NODE := cd node &&
+NODE_DEPS := node/node_modules/.modules.yaml
+
+$(NODE_DEPS): node/package.json $(wildcard node/packages/*/package.json) node/pnpm-lock.yaml node/pnpm-workspace.yaml
+	$(NODE) pnpm install --frozen-lockfile
+	@touch $@
+
 SITE := cd website &&
 SITE_DEPS := website/node_modules/.modules.yaml
 
@@ -156,11 +163,11 @@ clean: ## Remove build output and the development containers, data and caches
 	$(COMPOSE) --profile oidc --profile saml down --volumes
 	scripts/e2e.sh --down
 	docker volume rm --force "$(DOCKER_PREFIX)-go-mod" "$(DOCKER_PREFIX)-go-build" "$(DOCKER_PREFIX)-lint"
-	rm -rf bin web/dist web/demo/dist web/demo/generated website/dist website/.astro
+	rm -rf bin node/packages/*/lib web/dist web/demo/dist web/demo/generated website/dist website/.astro
 
 .PHONY: check
 check: db-up oidc-up saml-up $(WEB_DEPS) $(E2E_DEPS) ## Run every check, in parallel
-	@$(MAKE) $(PARALLEL) lint-go test-unit test-integration lint-web typecheck-web test-web build-web lint-e2e
+	@$(MAKE) $(PARALLEL) lint-go test-unit test-integration lint-web typecheck-web test-web build-web lint-e2e check-node
 	@echo "All checks passed."
 
 .PHONY: lint-go
@@ -207,6 +214,21 @@ VERSION ?= development
 programs: ## Build the archives of a release into bin/programs, with VERSION=v1.2.3
 	rm -rf bin/programs
 	scripts/build-programs.sh "$(VERSION)" bin/programs
+
+.PHONY: packages
+packages: ## Build the npm packages into bin/packages, each in a folder of its own, with VERSION=v1.2.3
+	rm -rf bin/packages
+	scripts/build-packages.sh "$(VERSION)" bin/packages
+
+# TESTS are files in node/test. An empty TEST_PATH puts Plotgres at the root of the host, and not below /analytics.
+.PHONY: test-packages
+test-packages: ## Install the packages of `make packages` into a new folder, and test them with the common frameworks
+	scripts/test-node.sh bin/packages $(TESTS)
+
+.PHONY: check-node
+check-node: $(NODE_DEPS) ## Lint the npm packages, check their types and run the tests that need no server
+	$(NODE) pnpm lint
+	$(NODE) pnpm test
 
 .PHONY: lint-chart
 lint-chart: ## Lint the Helm chart (needs Helm)
@@ -258,7 +280,7 @@ scan-go: ## Look for known vulnerabilities in the Go code
 	@scripts/scan.sh go $(GO) run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 
 .PHONY: scan-packages
-scan-packages: ## Look for known vulnerabilities in the packages of web, website and e2e
+scan-packages: ## Look for known vulnerabilities in the packages of web, website, e2e and node
 	@scripts/scan.sh packages
 
 SCAN_IMAGE ?= plotgres:dev

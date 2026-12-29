@@ -191,6 +191,10 @@ An [AI application in the cloud](public-api.md#connect-by-signing-in) needs thes
 
 Some proxies answer addresses below `/.well-known/` themselves, for example for certificates. They have to pass these two on. If Plotgres is [below a path](#below-a-path), both end with it, or have it in the middle: see the table there.
 
+## In a Node.js application
+
+If Plotgres is [a part of your application](node.md), the proxy is in front of that application. Pass on the same addresses, and [name the proxy](node.md#the-address-of-the-client) in the settings of Plotgres or of your framework.
+
 ## Check it
 
 **The cookie.** Sign in through the proxy with your own account. If the password contains `"` or `\`, write a `\` before each of them. The command shows the attributes of the cookie, but not its value:

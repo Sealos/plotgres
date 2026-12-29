@@ -1,0 +1,189 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import * as tls from "node:tls";
+
+import type { WorkerData } from "./messages.js";
+import { ownSettings, secretPrefix, type SettingName, settingNames } from "./settings.js";
+
+/** One line of the log of Plotgres. Which other fields there are depends on the message. */
+export interface LogEntry {
+  time: string;
+  level: "DEBUG" | "INFO" | "WARN" | "ERROR";
+  msg: string;
+  /** With this, the first administrator is created. It is there once at each start, while nobody uses Plotgres yet. */
+  setup_token?: string;
+  [field: string]: unknown;
+}
+
+/**
+ * Everything can be given here or in the environment, by the names in docs/configuration.md. What is here counts, and
+ * `undefined` is like nothing.
+ */
+export interface PlotgresOptions {
+  /** The database where Plotgres keeps its own data, or PLOTGRES_DATABASE_URL: `postgres://user:password@host:5432/database`. */
+  databaseUrl?: string | undefined;
+  /** 32 bytes in base64, which encrypt the passwords of your databases, or PLOTGRES_ENCRYPTION_KEY. Create it once, with `openssl rand -base64 32`. */
+  encryptionKey?: string | undefined;
+  /** Where people open Plotgres, or PLOTGRES_PUBLIC_URL, with the path below which your application has it: `https://example.com/analytics`. */
+  publicUrl?: string | undefined;
+  /** Every other setting by its name, such as `PLOTGRES_SMTP_HOST`. */
+  settings?: Settings | undefined;
+  /** How much memory, in megabytes, the server tries to stay below, or PLOTGRES_MEMORY_LIMIT_MEGABYTES. Node itself and the code of the server come on top. */
+  memoryLimitMegabytes?: number | undefined;
+  /** Takes the log. Without it, the log goes to the standard error output, one JSON object in each line. */
+  log?: ((entry: LogEntry) => void) | undefined;
+  /** Learns that Plotgres could not start, or stopped by itself. It answers 503 from then on, until `plotgres` is called again. */
+  onError?: ((error: Error) => void) | undefined;
+}
+
+type Value = string | number | boolean | undefined;
+export type Settings = Partial<Record<SettingName, Value>> & Record<`PLOTGRES_SECRET_${string}`, Value>;
+
+export interface Read {
+  data: WorkerData;
+  publicUrl: string;
+  /** The path of the public address, without a slash at the end. */
+  path: string;
+  /** Which installation this is: there is one instance for each of them in a process. */
+  installation: string;
+  /** For the log. Without a password. */
+  place: { host: string; database: string; schema: string };
+}
+
+/**
+ * The address from which every request reaches the server inside of the program. The server takes the address of the
+ * client from the header that `exchange.ts` writes, because this one counts as a proxy. It is reserved for examples (RFC
+ * 5737), so nobody can come from it, and a proxy on this machine still has to be named in PLOTGRES_TRUSTED_PROXIES.
+ */
+export const peer = "192.0.2.1";
+
+type Environment = Record<string, string | undefined>;
+
+/** Checks what can be checked at once. The server checks the values, and `ready` says what is wrong with them. */
+export function read(options: PlotgresOptions = {}, environment: Environment = process.env): Read {
+  const values = collect(options, environment);
+  const missing = required.flatMap(({ option, name, meaning }) =>
+    (values.get(name) || (name === "PLOTGRES_ENCRYPTION_KEY" && values.get(`${name}_FILE`))
+      ? []
+      : [`${option} is missing: ${meaning}. Give it at the init, or set ${name}.`]));
+  if (missing.length > 0) {
+    if (!values.get("PLOTGRES_DATABASE_URL") && environment.DATABASE_URL !== undefined) {
+      missing.push("There is a DATABASE_URL in the environment. Plotgres does not use it, because it can belong to your application.");
+    }
+    throw new TypeError(missing.join("\n"));
+  }
+  const text = (name: string) => values.get(name) ?? "";
+  const publicUrl = text("PLOTGRES_PUBLIC_URL");
+  if (!URL.canParse(publicUrl) || !/^https?:\/\//i.test(publicUrl)) {
+    throw new TypeError("publicUrl, or PLOTGRES_PUBLIC_URL, must start with https:// or http://, such as https://example.com/analytics");
+  }
+  const memory = text(memoryName);
+  if (memory !== "" && !(/^\d+$/.test(memory) && Number(memory) >= 50 && Number(memory) <= 4000)) {
+    throw new TypeError(`memoryLimitMegabytes, or ${memoryName}, must be a whole number from 50 to 4000`);
+  }
+  values.delete(memoryName);
+  values.set("PLOTGRES_TRUSTED_PROXIES", [peer, text("PLOTGRES_TRUSTED_PROXIES")].filter((part) => part.trim() !== "").join(", "));
+  const place = placeOf(text("PLOTGRES_DATABASE_URL"), text("PLOTGRES_DATABASE_SCHEMA") || "plotgres");
+  return {
+    data: { settings: [...values], certificates: authorities(), runtime: memory === "" ? {} : { GOMEMLIMIT: `${memory}MiB` } },
+    publicUrl,
+    path: new URL(publicUrl).pathname.replace(/\/+$/, ""),
+    installation: createHash("sha256").update(JSON.stringify([placeOfOrAll(text("PLOTGRES_DATABASE_URL")), place.schema])).digest("base64"),
+    place,
+  };
+}
+
+const memoryName = "PLOTGRES_MEMORY_LIMIT_MEGABYTES";
+
+const required = [
+  { option: "databaseUrl", name: "PLOTGRES_DATABASE_URL", meaning: "the database for the data of Plotgres, such as postgres://user:password@host:5432/database" },
+  { option: "encryptionKey", name: "PLOTGRES_ENCRYPTION_KEY", meaning: "32 bytes in base64, which you create once with: openssl rand -base64 32" },
+  { option: "publicUrl", name: "PLOTGRES_PUBLIC_URL", meaning: "where people open Plotgres, such as https://example.com/analytics" },
+];
+
+/** The settings by their names. Nothing else of the environment is looked at, because the application has secrets there. */
+function collect(options: PlotgresOptions, environment: Environment): Map<string, string> {
+  const known = new Set<string>([...settingNames, ...Object.keys(ownSettings)]);
+  const given = new Map<string, string>();
+  const give = (name: string, value: unknown, label: string) => {
+    if (value === undefined) {
+      return;
+    }
+    if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {
+      throw new TypeError(`${label} must be a text, a number, true or false`);
+    }
+    given.set(name, String(value));
+  };
+  for (const [name, { option }] of Object.entries(ownSettings)) {
+    if (option !== undefined) {
+      give(name, options[option], option);
+    }
+  }
+  for (const [name, value] of Object.entries(options.settings ?? {})) {
+    const own = ownSettings[name];
+    if (own !== undefined) {
+      throw new TypeError(`${name} does not belong into settings. ${own.instead}`);
+    }
+    if (!known.has(name) && !name.startsWith(secretPrefix)) {
+      throw new TypeError(`There is no setting ${name}. See https://sealos.github.io/plotgres/configuration/ for their names.`);
+    }
+    give(name, value, `The setting ${name}`);
+  }
+  // A value and the file that has it are one setting, so the init replaces both.
+  const setting = (name: string) => (name.startsWith(secretPrefix) ? name : name.replace(/^(PLOTGRES_SAML_METADATA)_URL$|_FILE$/, "$1"));
+  const settled = new Set([...given.keys()].map(setting));
+  for (const [name, value] of Object.entries(environment)) {
+    if (value !== undefined && (known.has(name) || name.startsWith(secretPrefix)) && name !== listenAddress && !settled.has(setting(name))) {
+      given.set(name, value);
+    }
+  }
+  const file = given.get(databaseFile);
+  given.delete(databaseFile);
+  if (file) {
+    if (given.get("PLOTGRES_DATABASE_URL")) {
+      throw new TypeError(`Set either PLOTGRES_DATABASE_URL or ${databaseFile}, not both`);
+    }
+    given.set("PLOTGRES_DATABASE_URL", contentOf(file));
+  }
+  return given;
+}
+
+const listenAddress = "PLOTGRES_LISTEN_ADDRESS";
+const databaseFile = "PLOTGRES_DATABASE_URL_FILE";
+
+function contentOf(file: string): string {
+  try {
+    return readFileSync(file, "utf8").trim();
+  } catch (error) {
+    throw new TypeError(`The file in ${databaseFile} cannot be read: ${(error as NodeJS.ErrnoException).code ?? "unknown error"}`, { cause: error });
+  }
+}
+
+function placeOf(databaseUrl: string, schema: string): Read["place"] {
+  if (!URL.canParse(databaseUrl)) {
+    return { host: "", database: "", schema }; // The server says what is wrong with it.
+  }
+  const { host, pathname, searchParams } = new URL(databaseUrl);
+  // With an @, it is a password with a / that nobody encoded.
+  return { host: host || (searchParams.get("host") ?? ""), database: pathname.includes("@") ? "" : pathname.slice(1), schema };
+}
+
+/** The address without the user, so that a new password is not another installation. There can be several hosts, which URL does not read. */
+function placeOfOrAll(databaseUrl: string): string {
+  if (!URL.canParse(databaseUrl)) {
+    return databaseUrl;
+  }
+  const { host, pathname, search } = new URL(databaseUrl);
+  return host + pathname + search;
+}
+
+/** What Node trusts, also with NODE_EXTRA_CA_CERTS and --use-system-ca. Go finds none by itself here. */
+function authorities(): string {
+  // Since Node 22.15.
+  if ("getCACertificates" in tls) {
+    return tls.getCACertificates("default").join("\n");
+  }
+  const { rootCertificates } = tls as { rootCertificates: readonly string[] };
+  const extra = process.env.NODE_EXTRA_CA_CERTS;
+  return [...rootCertificates, ...(extra ? [readFileSync(extra, "utf8")] : [])].join("\n");
+}

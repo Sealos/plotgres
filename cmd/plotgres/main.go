@@ -9,10 +9,8 @@ import (
 	"log/slog"
 	"net"
 	"os"
-	"os/signal"
 	"strings"
 	"sync/atomic"
-	"syscall"
 
 	"github.com/Sealos/plotgres/internal/auth"
 	"github.com/Sealos/plotgres/internal/config"
@@ -39,7 +37,7 @@ Without arguments, runs the server. It is configured by environment variables.
                  computer. Run plotgres export or plotgres apply alone to read more`
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := untilStopped(context.Background())
 	// After the first signal, a second one ends the process at once.
 	context.AfterFunc(ctx, stop)
 

@@ -1,0 +1,5 @@
+packages: ["packages/*"]
+# Refuse packages published less than three days ago, so that a compromised
+# release has time to be noticed.
+minimumReleaseAge: 4320
+minimumReleaseAgeStrict: true

@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": false, "composite": true, "declaration": true, "allowJs": false, "checkJs": false },
+  "include": []
+}

@@ -56,6 +56,20 @@ updates:
         update-types: ["version-update:semver-major"]
 
   - package-ecosystem: npm
+    # The packages, and the applications that test them.
+    directories: [/node, /node/test/apps, /node/test/large/nestjs, /node/test/large/next]
+    schedule: { interval: weekly }
+    commit-message: { prefix: chore }
+    # At least the minimumReleaseAge in node/pnpm-workspace.yaml.
+    cooldown: { default-days: 3 }
+    groups:
+      node: { patterns: ["*"], update-types: [minor, patch] }
+    ignore:
+      # typescript-eslint does not support TypeScript 7 yet.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: npm
     directory: /website
     schedule: { interval: weekly }
     commit-message: { prefix: chore }

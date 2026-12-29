@@ -71,7 +71,7 @@ scan_go() {
 
 scan_packages() {
 	local folder
-	for folder in web website e2e; do
+	for folder in web website e2e node; do
 		# It also fails if it finds something. Only an answer has advisories.
 		(cd "$folder" && pnpm audit --json) >"$work/audit.json" || true
 		jq --exit-status '.advisories | type == "object"' "$work/audit.json" >/dev/null 2>&1 ||

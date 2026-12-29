@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Sealos/plotgres/internal/sockets"
 	"github.com/Sealos/plotgres/internal/store/schema"
 )
 
@@ -68,6 +69,7 @@ func Open(ctx context.Context, databaseURL, schemaName string, connections ...in
 	schema.Use(cfg.ConnConfig, schemaName)
 
 	cfg.ConnConfig.Tracer = newVisitorShare(cfg.MaxConns)
+	sockets.Use(&cfg.ConnConfig.Config)
 
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
