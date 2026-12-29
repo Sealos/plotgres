@@ -127,7 +127,7 @@ node portal.mjs
 
 `PLOTGRES_URL` has no slash at the end. If your Plotgres is [below a path](reverse-proxy.md#below-a-path), it has that path, but the messages between the two pages name only the origin, which has none.
 
-Choose the colours with `/embed/signed?theme=light#…` or `?theme=dark`, before the `#`. Without it, they are those of the device. If your site has a content security policy, it needs `frame-src` with the address of your Plotgres.
+Choose the colours with `/embed/signed?theme=light#…` or `?theme=dark`, before the `#`. Without it, they are those of the device. If your site has a content security policy, it needs `frame-src` with the address of your Plotgres, without a path.
 
 ## The token
 

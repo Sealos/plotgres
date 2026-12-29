@@ -93,7 +93,7 @@ The page tells the one around it how high it is, each time that this changes. Th
 
 `height` is in pixels. Check that `event.origin` is the address of your Plotgres, without a path and without a slash at the end, and find the frame whose `contentWindow` is `event.source`. Only the sites in the list get the message. The page listens to no messages itself.
 
-If the site has a content security policy, it needs `frame-src` with the address of your Plotgres, and has to allow the script.
+If the site has a content security policy, it needs `frame-src` with the address of your Plotgres, without a path, and has to allow the script.
 
 ## Limits
 

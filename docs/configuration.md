@@ -269,7 +269,7 @@ Plotgres assumes that people open it with HTTPS. Then `PLOTGRES_PUBLIC_URL` is o
 
 **With an `https://` address**, Plotgres sends the header `Strict-Transport-Security`. Browsers that opened it once then use only HTTPS for this host name for one year, on every port. Do not run something else with plain HTTP under the same name. Other names, also below this one, are not affected.
 
-**The address can have a path**, such as `https://example.com/analytics` or `https://example.com/team/analytics`. Then all of Plotgres is below it, and every link, cookie and address to register has it. Anything else on the host gets 404 from Plotgres, except `/healthz` and `/readyz`, which answer at the root of the host too.
+**The address can have a path**, such as `https://example.com/analytics` or `https://example.com/team/analytics`. Then all of Plotgres is below it, and every link, cookie and address to register has it. Anything else on the host gets 404 from Plotgres, except `/healthz` and `/readyz`, which answer at the root of the host too, and [two addresses](reverse-proxy.md#below-a-path) for applications that connect by signing in.
 
 - Requests must arrive with the whole path: Plotgres takes it off itself. [Below a path](reverse-proxy.md#below-a-path) has examples for proxies.
 - **Whatever else is on the host can act as the people who are signed in to Plotgres.** Read [what sharing a host means](security.md#other-applications-on-the-same-host) first.

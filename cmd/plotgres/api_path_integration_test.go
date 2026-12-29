@@ -73,6 +73,9 @@ func TestBelowAPath(t *testing.T) {
 	if q := token.send("GET", "/api/v1/questions/"+question, nil).want(http.StatusOK).decode(); q["url"] != where+"/questions/"+question {
 		t.Errorf("url = %v", q["url"])
 	}
+	if about := token.send("GET", "/api/v1/openapi.json", nil).want(http.StatusOK).decode(); about["servers"].([]any)[0].(object)["url"] != "/team/analytics/api/v1" {
+		t.Errorf("servers = %v", about["servers"])
+	}
 	token.header = map[string]string{"Origin": "https://example.com"}
 	token.send("GET", "/api/v1/questions", nil).want(http.StatusOK)
 	token.header = map[string]string{"Origin": "https://other.example.com"}

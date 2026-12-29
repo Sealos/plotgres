@@ -1,5 +1,7 @@
 import { createContext, type MouseEvent, type ReactNode, use } from "react";
 
+import { pageAddress } from "../address";
+
 /** How the app goes to another page of its own. The page for visitors has none of them. */
 export interface InnerLinks {
   hrefOf: (path: string) => string;
@@ -19,7 +21,7 @@ export function CellLink({ address, className, tabIndex, children }: { address: 
   return (
     <a
       {...common}
-      href={inner?.hrefOf(address) ?? address}
+      href={(inner?.hrefOf ?? pageAddress)(address)}
       onClick={(event: MouseEvent) => {
         // Everything else opens a tab or a window.
         if (inner !== undefined && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {

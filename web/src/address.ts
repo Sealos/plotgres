@@ -15,6 +15,9 @@ const { path = "" } = document.documentElement.dataset;
  */
 export const pagesBegin = path !== "" ? `${path}/` : import.meta.env.BASE_URL === "./" ? "/" : import.meta.env.BASE_URL;
 
+/** The address of a page, such as /dashboards/1, for a link that the router does not make. */
+export const pageAddress = (page: string): string => pagesBegin + page.slice(1);
+
 /** The address of a route of the server on this host, such as /api/dashboards. */
 export const onServer = (route: string): string => path + route;
 

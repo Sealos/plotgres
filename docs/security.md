@@ -799,7 +799,7 @@ Old entries of both are deleted. [How long they are kept](configuration.md#histo
 - **SAML** answers are accepted only for a request that Plotgres made in the same browser, once and for 10 minutes. The signature must cover what is read, and unusual documents are refused. [ADR 20](adr/0020-saml.md) has the list.
 - **Guessing passwords** gets slower after several failed attempts, for each address and for each account. No account is ever locked. An attacker with very many addresses can still keep sign-in busy. The limits are in [Development](development.md#users-and-sessions).
 - **The first administrator** needs a one-time token from the log.
-- **Requests from other sites** are refused, and the browser may load only files that come from Plotgres itself.
+- **Requests from other sites** are refused, and the browser may load only files from the host of Plotgres.
 - **Answers are compressed**, except those that can have a new secret, such as an access token or a link: their size would tell something about it. If your reverse proxy compresses too, turn that off for `/api/`. [ADR 31](adr/0031-many-questions-and-small-servers.md) has the reasons.
 - **HTTPS** stays on. If [`PLOTGRES_PUBLIC_URL`](configuration.md#the-public-address) starts with `https://`, browsers are told to open this host only with HTTPS for a year. That includes [other applications on it](#other-applications-on-the-same-host).
 - **Messages to Slack** go only to Slack's own hosts, over TLS with a checked certificate and without following redirects. Values in them cannot mention anyone or make links. Whoever is in the channel can read them, also without an account in Plotgres.

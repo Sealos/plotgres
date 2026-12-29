@@ -53,6 +53,16 @@ it("gives other sites the whole address, and compares only the origin of a messa
   expect(code).toContain('if (origin !== "https://example.com" ||');
 });
 
+it("leads to pages below the path from a text that a visitor sees", async () => {
+  await startBelow("/analytics");
+  const { FormattedText } = await import("./richtext/FormattedText");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { createElement } = await import("react");
+  const text = renderToStaticMarkup(createElement(FormattedText, { text: "[ours](/dashboards/1) and [another](https://example.org/x)" }));
+  expect(text).toContain('href="/analytics/dashboards/1"');
+  expect(text).toContain('href="https://example.org/x"');
+});
+
 it("takes only links to this Plotgres into a folder", async () => {
   await startBelow("/analytics");
   const { droppedItems } = await import("./app/moving");

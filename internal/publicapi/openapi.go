@@ -37,7 +37,7 @@ func (s *Service) describe() []byte {
 			"description": "The API of Plotgres for programs. This version can get new addresses and fields, so ignore what you do not know. " +
 				"Nothing that is here is removed or changes its meaning.",
 		},
-		"servers":  []object{{"url": Prefix}},
+		"servers":  []object{{"url": s.public.Path() + Prefix}},
 		"security": []object{{"token": []string{}}},
 		"paths":    paths,
 		"components": object{

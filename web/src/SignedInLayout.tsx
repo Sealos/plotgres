@@ -1,7 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Outlet, ScrollRestoration, useLocation, useMatches, useNavigate, useSearchParams } from "react-router";
 
-import { pagesBegin, storageName } from "./address";
+import { pageAddress, storageName } from "./address";
 import { toApiError } from "./api/failures";
 import type { ConnectionSummary, Folder } from "./api/types";
 import { type Resource, useResource } from "./api/useResource";
@@ -184,7 +184,7 @@ function Shell({ connections, library }: { connections: Resource<{ connections: 
   const tab = search.get(tabParameter);
   const innerLinks = useMemo<InnerLinks>(() => ({
     // The demo on the website is not at the root of its address.
-    hrefOf: (path) => pagesBegin + keepingTab(path, pathname, tab).slice(1),
+    hrefOf: (path) => pageAddress(keepingTab(path, pathname, tab)),
     go: (path) => { void navigate(keepingTab(path, pathname, tab)); },
   }), [navigate, pathname, tab]);
   return (

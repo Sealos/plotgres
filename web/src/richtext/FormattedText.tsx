@@ -1,5 +1,6 @@
 import { type ComponentType, Fragment, type ReactNode, useMemo } from "react";
 
+import { pageAddress } from "../address";
 import styles from "./FormattedText.module.css";
 import { type Block, parse, type Span } from "./parse";
 
@@ -7,7 +8,7 @@ import { type Block, parse, type Span } from "./parse";
 export type TextLink = ComponentType<{ address: string; children: ReactNode }>;
 
 /** In a new tab of the browser. The page that opens cannot reach this one, and does not learn its address. */
-const OutsideLink: TextLink = ({ address, children }) => <a href={address} target="_blank" rel="noopener noreferrer">{children}</a>;
+const OutsideLink: TextLink = ({ address, children }) => <a href={address.startsWith("/") ? pageAddress(address) : address} target="_blank" rel="noopener noreferrer">{children}</a>;
 
 interface FormattedTextProps {
   text: string;
