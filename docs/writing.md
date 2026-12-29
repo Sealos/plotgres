@@ -23,6 +23,7 @@ This guide is for the texts of the app, its messages and these documents. One wo
 | **Alert** | notification, monitor | A condition that is checked on a schedule, and whom to tell. What people receive is a **message** |
 | **Check failed** | no answer | Plotgres could not tell whether the condition of an alert is met. It is never counted as normal |
 | **Schedule** | cron, timer | When a question, an alert or a report runs. It can be **paused**, and never "stands still" |
+| **Due work** | cron, background tasks | What Plotgres has to do now: schedules, messages that wait, and old records. The words are only for whoever runs the server |
 | **Connection** | data source | A PostgreSQL database that Plotgres can query. The **database** is the one behind it |
 | **Refresh schema** | read again, sync | Reads the tables and columns of a connection again. To run a query again is to **refresh** a result |
 | **Library** | collection, home | All questions and dashboards, in folders |
