@@ -67,8 +67,8 @@ func settingNames(t *testing.T) []string {
 			if err != nil {
 				return err
 			}
-			// Its variable is only for the tests.
-			if entry.IsDir() && entry.Name() == "testdb" {
+			// Their variables are only for the tests.
+			if entry.IsDir() && (entry.Name() == "testdb" || entry.Name() == "addresstest") {
 				return filepath.SkipDir
 			}
 			if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
