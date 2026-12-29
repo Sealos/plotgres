@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -667,10 +668,33 @@ func (c *comparison) askTags() {
 	}
 }
 
+// runAllJobs runs what is on a schedule. These are 450 jobs, and the reports among them go one after the other, so how long all of
+// it takes depends on the machine. It goes on while jobs end, and stops when none did for as long as await waits.
+func (c *comparison) runAllJobs() {
+	c.t.Helper()
+	c.exec("UPDATE plotgres.schedules SET next_run_at = now() - interval '1 second', due_at = now() - interval '1 second'")
+	started := time.Now()
+	ended, last := 0, started
+	c.whileJobsRun(func() {
+		for ; !c.nothingDue(); time.Sleep(10 * time.Millisecond) {
+			if now := scan[int](c.t, c.metadata, "SELECT count(*) FROM plotgres.schedule_runs WHERE ended_at IS NOT NULL"); now > ended {
+				ended, last = now, time.Now()
+			} else if time.Since(last) > patience {
+				c.t.Fatalf("no job ended for %s, after %d of them. The others: %s", patience, ended, scan[string](c.t, c.metadata, `
+					SELECT string_agg(concat_ws(' ', n, kind, status, error), ', ') FROM (
+						SELECT s.kind, coalesce(r.status, 'not started') AS status, r.error, count(*) AS n
+						FROM plotgres.schedules s LEFT JOIN plotgres.schedule_runs r ON r.schedule_id = s.id
+						WHERE r.ended_at IS NULL GROUP BY s.kind, r.status, r.error) open`))
+			}
+		}
+	})
+	c.t.Logf("%d jobs in %s", ended, time.Since(started).Round(100*time.Millisecond))
+}
+
 // askJobs runs everything that is scheduled, as its owner.
 func (c *comparison) askJobs() {
 	c.t.Helper()
-	c.runDue(c.nothingDue)
+	c.runAllJobs()
 	for _, o := range c.things {
 		has := func(sql string) bool { return scan[bool](c.t, c.metadata, "SELECT EXISTS ("+sql+")", o.id) }
 		if o.kind == "dashboard" {
