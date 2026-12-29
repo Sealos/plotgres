@@ -153,6 +153,7 @@ func TestCancelReachesAStalledClient(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)
 	id := a.connection("row_limit", 500_000, "byte_limit_megabytes", 1000)
+	a.admin.header = map[string]string{"Accept-Encoding": "identity"} // All of it can fit into the buffers if it is compressed.
 	response := a.admin.start(t.Context(), "POST", "/api/connections/"+id+"/run",
 		object{"sql": "SELECT repeat('x', 1000) FROM generate_series(1, 500000)"})
 	a.await("a full network buffer", func() bool {
