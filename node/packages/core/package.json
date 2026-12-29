@@ -22,6 +22,7 @@
     "server",
     "THIRD-PARTY-LICENSES.txt"
   ],
+  "preferUnplugged": true,
   "engines": {
     "node": ">=22"
   },

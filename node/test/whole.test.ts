@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { createServer as createTLSServer, type Server } from "node:tls";
 
-import { type Application, connect, encryptionKey, isRunning, logOf, makeReader, newDatabase, password, Person, run, setUp, sql, startApplication, target, until } from "./support.ts";
+import { type Application, connect, encryptionKey, howItRuns, isRunning, logOf, makeReader, newDatabase, password, Person, run, setUp, sql, startApplication, target, until } from "./support.ts";
 
 const { TEST_CERTIFICATES: certificates = "", TEST_OIDC_ISSUER: issuer = "", TEST_PORT: port = "", TEST_PATH: path = "" } = process.env;
 const authority = join(certificates, "authority.pem");
@@ -44,9 +44,12 @@ async function startMailServer(): Promise<{ server: Server; port: number; mails:
   return { server, port: (server.address() as { port: number }).port, mails };
 }
 
-/** In megabytes, or always 0 where nothing tells it so simply. */
-const memoryOf = ({ process: { pid } }: Application) =>
-  process.platform === "linux" ? Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${String(pid)}/status`, "utf8"))?.[1]) / 1000 : 0;
+/** That of the application and of the program, in megabytes, or always 0 where nothing tells it so simply. */
+async function memoryOf(application: Application): Promise<number> {
+  const { pid } = await howItRuns(application);
+  return process.platform !== "linux" ? 0 : [application.process.pid, ...(pid === undefined ? [] : [pid])]
+    .reduce<number>((sum, one) => sum + Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${String(one)}/status`, "utf8"))?.[1]) / 1000, 0);
+}
 
 /** Signs in at the test provider, and returns what it sends back to Plotgres. */
 async function approve(address: string, email: string) {
@@ -141,7 +144,7 @@ describe("the whole of Plotgres", () => {
 
   test("waits for a slow reader, and holds little of a large result", async () => {
     const mark = `slow_${randomUUID().slice(0, 8)}`;
-    const before = memoryOf(application);
+    const before = await memoryOf(application);
     // Not with fetch, which reads on whether somebody wants it or not.
     const request = httpRequest(`${ada.base}/api/connections/${connection}/run`, { method: "POST", headers: { Cookie: ada.cookie, "Content-Type": "application/json" } });
     request.end(JSON.stringify({ sql: `SELECT repeat('${mark}', 80) FROM generate_series(1, 150000)` }));
@@ -150,7 +153,8 @@ describe("the whole of Plotgres", () => {
     response.pause();
     await new Promise((resolve) => setTimeout(resolve, 2000));
     assert.ok(await isRunning(mark), "PostgreSQL has sent everything already, so something holds it");
-    assert.ok(memoryOf(application) - before < 60, `the memory grew by ${String(memoryOf(application) - before)} MB`);
+    const grown = await memoryOf(application) - before;
+    assert.ok(grown < 60, `the memory grew by ${String(grown)} MB`);
     for await (const part of response as AsyncIterable<Buffer>) {
       received += part.length;
     }
@@ -214,11 +218,11 @@ describe("the whole of Plotgres", () => {
   });
 
   test("does not lose its place with many connections", async () => {
-    const before = memoryOf(application);
+    const before = await memoryOf(application);
     for (let round = 0; round < 40; round++) {
       await Promise.all(Array.from({ length: 10 }, () => ada.ask("POST", "/api/connections/test", target("Tested", round % 2 === 0 ? { port: 1 } : {}))));
     }
-    const grown = memoryOf(application) - before;
+    const grown = await memoryOf(application) - before;
     assert.ok(grown < 80, `the memory grew by ${String(grown)} MB`);
     await until("the connections to end", async () => Number(await sql("SELECT count(*) FROM pg_stat_activity WHERE usename = 'plotgres_reader'")) <= 10);
   });

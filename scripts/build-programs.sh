@@ -7,7 +7,8 @@
 # usage: scripts/build-programs.sh VERSION FOLDER [PLATFORM...]
 #
 # VERSION is the tag of a release, such as v1.2.3, or "development". The platforms
-# are such as linux/arm64. Without any, it builds those of a release.
+# are such as linux/arm64. Without any, it builds those of a release. The npm packages have
+# more: see scripts/build-packages.sh.
 set -euo pipefail
 
 if [[ $# -lt 2 || ! $1 =~ ^(v[0-9]+\.[0-9]+\.[0-9]+.*|development)$ ]]; then

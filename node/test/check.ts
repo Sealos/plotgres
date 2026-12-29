@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
-import { afterTooLarge, type Application, connect, isRunning, logOf, makeReader, newDatabase, password, Person, run, setUp, startApplication, until } from "./support.ts";
+import { afterTooLarge, type Application, connect, howItRuns, isAlive, isRunning, logOf, makeReader, newDatabase, password, Person, run, runsAs, setUp, startApplication, until } from "./support.ts";
 
 export interface Framework {
   name: string;
@@ -32,6 +32,10 @@ export function check({ name, command, cwd, environment = {}, hasNoAddress = fal
       connection = await connect(ada, "Example");
     });
     after(async () => { await application.stop(); });
+
+    test("runs as it should", async () => {
+      assert.equal((await howItRuns(application)).runs_as, runsAs);
+    });
 
     test("shows the page and its files", async () => {
       const page = await ada.ask("GET", "/");
@@ -135,7 +139,11 @@ export function check({ name, command, cwd, environment = {}, hasNoAddress = fal
     });
 
     test("ends with the application", async () => {
+      const { pid } = await howItRuns(application);
       const code = await application.stop();
+      if (pid !== undefined) {
+        await until("the program to end", () => !isAlive(pid));
+      }
       if (!isNotClosed) {
         assert.match(application.output(), /shutting down/);
         assert.ok(code === 0 || code === null, `it ended with code ${String(code)}`); // NestJS passes the signal on at the end.
