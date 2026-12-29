@@ -124,7 +124,7 @@ export default {
 - **Next.js does not tell the address of the client.** Say where it is with the option `clientAddress`, a function that gets the request. See [the address of the client](#the-address-of-the-client).
 - Next.js ends without telling Plotgres. Queries that run end with their connections.
 - For applications that sign in at the MCP server, a second file is needed, `app/.well-known/[...path]/route.js`. It exports `GET` from the first one.
-- It needs a process that goes on running, with `next start` or `output: "standalone"`. The second one takes the files of Plotgres along, also the program. Build it on the system where it will run. The edge runtime cannot run it.
+- It works with `next start`, with `output: "standalone"`, and on [hosts for functions](#serverless-hosts). The second one takes the files of Plotgres along, also the program. Build it on the system where it will run. The edge runtime cannot run it.
 
 ### Other frameworks
 
@@ -260,7 +260,7 @@ The limits on wrong passwords count by address, and the history shows it. Withou
 
 Hosts such as Vercel start a process with a request, stop it between two requests, and end it without a word. Several can run at once. **We expect Plotgres to work there, but have not tried it on Vercel itself.** We simulated such a host, on macOS and Linux: a process that stands still as soon as everything is answered, loses its connections in the meantime, is ended in the middle of a query, and starts four times at the same moment.
 
-[The container](installation.md) is still the better choice if you can have one. Here, the first request to a new process takes 1.0 to 1.3 seconds, with one processor and tables that exist already, and each process needs about 300 MB.
+[The container](installation.md) is still the better choice if you can have one. Here, with one processor and tables that exist already, the first request to a new process took 0.1 to 0.2 seconds with [the program](#the-program-and-the-webassembly), and 1.0 to 1.2 seconds with WebAssembly. At the start, a process needs about 105 MB with the program, and 275 MB with WebAssembly. We do not know whether every such host starts the program. The log says it.
 
 What it needs:
 
@@ -306,7 +306,7 @@ This is `vercel.json`. Set `CRON_SECRET` in the settings of the project, at leas
 
 Without Next.js, give `waitUntil` of `@vercel/functions`: `plotgres({ waitUntil, ... })`.
 
-The files of Plotgres are 12 MB of the 250 MB that a function can have. Next.js finds them by itself.
+The files of Plotgres are about 44 MB of the 250 MB that a function can have, 11 MB of them for WebAssembly. Next.js finds them by itself, also the program.
 
 ## Security
 
@@ -323,7 +323,7 @@ Everything else is as in [security](security.md). Plotgres checks every address 
 
 ## Limits
 
-- **Not for hosts that stop between requests**, such as serverless functions: schedules, alerts and reports need a process that runs. The edge runtimes of Vercel and Cloudflare cannot run it at all.
+- On hosts that stop between requests, schedules need [something that calls Plotgres](#serverless-hosts). The edge runtimes of Vercel and Cloudflare cannot run it at all.
 - WebAssembly uses one processor. A large export makes others in Plotgres wait, but not your application.
 - With WebAssembly on Windows, `PLOTGRES_SECRETS_DIRECTORY` does not work: the server takes a path that begins with a letter and a colon for an incomplete one.
 - Commands such as [`plotgres password-link`](sign-in.md#if-no-administrator-can-sign-in) and `plotgres export` are not in the packages. Run them with the [container or the program](installation.md#without-docker) of the same version and the same settings.
