@@ -13,7 +13,9 @@ staticClients:
     secret: made-up-client-secret
     redirectURIs:
       - '{{ getenv "PLOTGRES_ORIGIN" }}/sign-in/oidc/callback'
-      - http://plotgres.test/sign-in/oidc/callback # The Go tests, which never go there.
+      # The Go tests, which never go there. The second one is for PLOTGRES_TEST_PATH=/team/analytics.
+      - http://plotgres.test/sign-in/oidc/callback
+      - http://plotgres.test/team/analytics/sign-in/oidc/callback
 enablePasswordDB: true
 # The password of everyone is "made-up password".
 staticPasswords:

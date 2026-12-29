@@ -10,6 +10,8 @@ function variable(name: string): string {
 
 /** Address of Plotgres in the browser. */
 export const url = variable("E2E_URL");
+/** The path below which Plotgres is, such as /analytics, or nothing at the root of the host. */
+export const path = process.env.E2E_PATH ?? "";
 /** Whether the web app comes from Vite instead of the production build. */
 export const development = process.env.E2E_DEV === "1";
 /** Separates the output of environments that run at the same time. */

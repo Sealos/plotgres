@@ -83,7 +83,7 @@ const page = (customer) => `<!doctype html>
 <title>Your orders</title>
 <iframe id="orders" title="Your orders" src="${PLOTGRES_URL}/embed/signed#${tokenFor(customer)}" width="100%" height="600" style="border: 0"></iframe>
 <script>
-  const plotgres = ${JSON.stringify(PLOTGRES_URL)};
+  const plotgres = ${JSON.stringify(new URL(PLOTGRES_URL).origin)};
   const frame = document.getElementById("orders");
   addEventListener("message", async ({ origin, source, data }) => {
     if (origin !== plotgres || source !== frame.contentWindow) return;
@@ -125,7 +125,7 @@ EMBED_ID=0b9d8c7a-6e5f-4d3c-8b2a-190807060504 \
 node portal.mjs
 ```
 
-`PLOTGRES_URL` has no path and no slash at the end.
+`PLOTGRES_URL` has no slash at the end. If your Plotgres is [below a path](reverse-proxy.md#below-a-path), it has that path, but the messages between the two pages name only the origin, which has none.
 
 Choose the colours with `/embed/signed?theme=light#…` or `?theme=dark`, before the `#`. Without it, they are those of the device. If your site has a content security policy, it needs `frame-src` with the address of your Plotgres.
 

@@ -607,7 +607,7 @@ test("another site shows a dashboard only if it is listed", async ({ page, libra
       messages = [];
       addEventListener("message", ({ origin, source, data }) => {
         messages.push({ origin, data });
-        if (origin !== "${url}" || data?.type !== "plotgres:height") return;
+        if (origin !== "${new URL(url).origin}" || data?.type !== "plotgres:height") return;
         for (const frame of document.querySelectorAll("iframe")) {
           if (frame.contentWindow === source) frame.style.height = \`\${data.height}px\`;
         }
@@ -631,7 +631,7 @@ test("another site shows a dashboard only if it is listed", async ({ page, libra
   const heights = () => page.evaluate(() => (window as unknown as { messages: { origin: string; data: { type: string; height: number } }[] }).messages);
   await expect.poll(async () => (await heights()).at(-1)?.data.height ?? 0).toBeGreaterThan(700);
   const last = (await heights()).at(-1);
-  expect(last).toEqual({ origin: url, data: { type: "plotgres:height", height: last?.data.height } });
+  expect(last).toEqual({ origin: new URL(url).origin, data: { type: "plotgres:height", height: last?.data.height } });
   const box = await page.getByTitle("Sales").boundingBox();
   expect(Math.round(box?.height ?? 0)).toBe(last?.data.height);
   // Nothing in it scrolls, and it gets smaller again.

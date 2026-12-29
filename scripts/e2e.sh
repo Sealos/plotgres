@@ -7,7 +7,7 @@
 # usage: scripts/e2e.sh [COMMAND [ARGUMENT...]]
 #        scripts/e2e.sh --down
 #
-# E2E_IMAGE is an image to run instead of building one.
+# E2E_IMAGE is an image to run instead of building one. With E2E_PATH=/analytics, Plotgres is below that path.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -55,6 +55,11 @@ fail() { # fail MESSAGE [SERVICE]: also prints the end of the log
   compose logs --tail 50 ${2:+"$2"} >&2
   exit 1
 }
+
+if [[ -n ${E2E_PATH:-} && ${E2E_DEV:-} == 1 ]]; then
+  echo "The web app from Vite is always at the root of its host. Leave out E2E_PATH or DEV=1." >&2
+  exit 1
+fi
 
 mkdir "$lock" 2>/dev/null || already_exists
 # Whatever Docker already has belongs to another copy, so only the lock is removed.

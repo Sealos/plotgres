@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 
+import { url } from "../environment.ts";
 import { expect, screenshot, signedOut, signIn, test } from "../fixtures.ts";
 import { mailTo } from "../mail.ts";
 
@@ -23,7 +24,7 @@ test("someone new signs in through a provider, and gets to the page that they wa
   await button.click();
   await signInAtProvider(page, "nele@example.org");
   await expect(page.getByRole("heading", { name: "Questions", exact: true, level: 1 })).toBeVisible();
-  await expect(page).toHaveURL("/questions?search=orders");
+  await expect(page).toHaveURL(`${url}/questions?search=orders`);
   expect(await (await page.request.get("/api/account")).json()).toMatchObject({
     email: "nele@example.org", name: "Nele Newcomer", role: "viewer",
   });
@@ -46,7 +47,7 @@ for (const [email, reason] of [
     await expect(page.getByRole("heading", { name: "That did not work" })).toBeFocused();
     await expect(page.getByText("This account cannot be used here.")).toBeVisible();
     // The code of the provider is not left in the address.
-    await expect(page).toHaveURL("/sign-in/oidc/callback");
+    await expect(page).toHaveURL(`${url}/sign-in/oidc/callback`);
     await screenshot(page, "sign-in-refused");
     await page.getByRole("link", { name: "Open Plotgres" }).click();
     await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
@@ -132,7 +133,7 @@ test.describe("as an administrator", () => {
   test("the settings of the server and the providers of a user are shown", async ({ page, browser }) => {
     await page.goto("/users/sign-in");
     // The address from before leads to all settings.
-    await expect(page).toHaveURL("/settings");
+    await expect(page).toHaveURL(`${url}/settings`);
     await expect(page.getByRole("heading", { name: "Sign-in with Example Inc." })).toBeVisible();
     await page.getByRole("region", { name: "Email", exact: true }).getByText("Values from environment variables").click();
     await expect(page.getByText("mail, port 1025")).toBeVisible();

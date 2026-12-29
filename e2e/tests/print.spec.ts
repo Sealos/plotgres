@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 
 import type { BrowserContextOptions, Page } from "@playwright/test";
 
-import { accounts, url } from "../environment.ts";
+import { accounts, path, url } from "../environment.ts";
 import { expect, signedOut, signIn, test } from "../fixtures.ts";
 import { chart, type CardOptions, type Library, unique } from "../library.ts";
 import { squeezed } from "../pdf.ts";
@@ -424,7 +424,7 @@ test.describe("as a viewer", () => {
     const dashboard = await library.dashboard([{ question: await library.question(await library.connection(), sql, { name: unique("Shops"), ...options }), title: "Shops", width: 12, height: 6 }]);
     // One orange pixel stands for the streets.
     const tile = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8n8HwHwAFgAJ/Yt8dUgAAAABJRU5ErkJggg==", "base64");
-    await page.route("**/api/map", (route) => route.fulfill({ json: { tiles_url: "/streets/{z}/{x}/{y}.png", attribution: "Streets of Example" } }));
+    await page.route("**/api/map", (route) => route.fulfill({ json: { tiles_url: `${path}/streets/{z}/{x}/{y}.png`, attribution: "Streets of Example" } }));
     await page.route("**/streets/**", (route) => route.fulfill({ body: tile, contentType: "image/png" }));
     await watchPrinting(page);
     await page.goto(`/dashboards/${dashboard.id}`);

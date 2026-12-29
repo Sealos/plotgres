@@ -2,21 +2,21 @@ import { randomInt, randomUUID } from "node:crypto";
 
 import type { Page } from "@playwright/test";
 
-import { accounts } from "../environment.ts";
+import { accounts, url } from "../environment.ts";
 import { expect, screenshot, signIn, test } from "../fixtures.ts";
 
 // Sent by the page itself, so that the browser applies its rules for cookies and origins.
-function send(page: Page, method: string, path: string, data?: unknown) {
+function send(page: Page, method: string, route: string, data?: unknown) {
   return page.evaluate(
-    async ([method, path, body]) => {
-      const response = await fetch(path, {
+    async ([method, address, body]) => {
+      const response = await fetch(address, {
         method,
         headers: { "Content-Type": "application/json" },
         ...(body === undefined ? {} : { body }),
       });
       return response.status;
     },
-    [method, path, data === undefined ? undefined : JSON.stringify(data)] as const,
+    [method, url + route, data === undefined ? undefined : JSON.stringify(data)] as const,
   );
 }
 

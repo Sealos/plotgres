@@ -12,12 +12,12 @@ test("the status page shows that the server is ready", async ({ page }) => {
 test("the status page checks again", async ({ page, browserErrors }) => {
   browserErrors.expect(/ERR_FAILED/);
   // The first check gets no answer, so that the page looks different after the second.
-  await page.route("/readyz", (route) => route.abort());
+  await page.route("**/readyz", (route) => route.abort());
   await page.goto("/status");
   await expect(page.getByRole("status")).toContainText("Unreachable");
-  await page.unroute("/readyz");
+  await page.unroute("**/readyz");
 
-  const answer = page.waitForResponse("/readyz");
+  const answer = page.waitForResponse("**/readyz");
   await page.getByRole("button", { name: "Check again" }).click();
   expect((await answer).status()).toBe(200);
   await expect(page.getByRole("status")).toContainText("Ready");

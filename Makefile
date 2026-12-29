@@ -46,7 +46,9 @@ export BEFORE ?= ghcr.io/sealos/plotgres:latest
 export AFTER ?= plotgres:dev
 export E2E_OIDC_PORT ?= 5566
 export E2E_SAML_PORT ?= 5567
-export E2E_URL = http://localhost:$(if $(E2E_DEV),$(E2E_WEB_PORT),$(E2E_PORT))
+# Below which path Plotgres is, for example /analytics. Without it, it is at the root of its host.
+export E2E_PATH ?=
+export E2E_URL = http://localhost:$(if $(E2E_DEV),$(E2E_WEB_PORT),$(E2E_PORT))$(E2E_PATH)
 COMPOSE := docker compose --project-name "$(DOCKER_PREFIX)" --file compose.dev.yaml
 
 # Use the host's Go if there is one, otherwise the official image. GO_DB can
