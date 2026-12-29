@@ -9,12 +9,16 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Sealos/plotgres/internal/afterwards"
 	"github.com/Sealos/plotgres/internal/retention"
 	"github.com/Sealos/plotgres/internal/store"
 )
@@ -170,8 +174,10 @@ type Outbox struct {
 	composers map[Kind]Composer
 	finished  map[Kind]Finisher
 	wake      map[string]chan struct{}
-	pause     time.Duration
-	stop      time.Duration
+	// Afterwards counts the calls of Wake after which nobody has looked yet, and what others add who end with one.
+	Afterwards afterwards.Work
+	pause      time.Duration
+	stop       time.Duration
 }
 
 // New returns an Outbox for the channels that are configured.
@@ -288,50 +294,123 @@ func Cancel(ctx context.Context, tx pgx.Tx, userID string) error {
 
 // Wake makes this instance look for new messages now.
 func (o *Outbox) Wake(channel string) {
+	o.Afterwards.Begin()
 	select {
-	case o.wake[channel] <- struct{}{}:
-	default: // It is awake, or the channel is not configured.
+	case o.wake[channel] <- struct{}{}: // Whoever takes it counts the end.
+	default: // It will look anyway, or the channel is not configured.
+		o.Afterwards.End()
 	}
 }
 
 // Run sends messages until ctx ends. One that is being sent is then given back, so that
 // another instance or the next start sends it. Every instance can run it. Without a channel
 // it ends at once.
-func (o *Outbox) Run(ctx context.Context) {
+func (o *Outbox) Run(ctx context.Context) { o.run(ctx, ctx, nil, everything) }
+
+// RunForPeople is Run for an installation where nothing runs by itself. When somebody calls Wake, it sends the messages about
+// accounts, because a person waits for them, and tries again for as long as the process runs. The others stay for SendDue.
+func (o *Outbox) RunForPeople(ctx context.Context) { o.run(ctx, ctx, nil, onlyPeople) }
+
+// SendDue sends what is due, and what becomes due until noMore is closed. It begins nothing after begin ends, and gives back
+// what is being sent when ctx ends. It returns how many messages were sent.
+func (o *Outbox) SendDue(begin, ctx context.Context, noMore <-chan struct{}) int {
+	return o.run(begin, ctx, noMore, everything)
+}
+
+// CountDue returns how many messages could be sent now.
+func (o *Outbox) CountDue(ctx context.Context) (count int, err error) {
+	names := slices.Collect(maps.Keys(o.channels))
+	err = o.db.QueryRow(ctx, `
+		SELECT count(*) FROM plotgres.deliveries d WHERE status = 'waiting' AND channel = ANY ($1) AND next_attempt_at <= now()
+			AND NOT EXISTS (SELECT FROM plotgres.delivery_pauses p WHERE p.channel = d.channel AND until > now())`, names).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("count the messages: %w", err)
+	}
+	return count, nil
+}
+
+// serving is which messages are sent: all of them, also without a call of Wake, or those about accounts after one.
+type serving bool
+
+const (
+	everything serving = false
+	onlyPeople serving = true
+)
+
+func (o *Outbox) run(begin, ctx context.Context, noMore <-chan struct{}, how serving) int {
 	// What must not be cut off by the end of ctx has until this one ends.
 	late, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
 	defer context.AfterFunc(ctx, func() { time.AfterFunc(o.stop, cancel) })()
 
-	var wg sync.WaitGroup
+	var (
+		wg   sync.WaitGroup
+		sent atomic.Int64
+	)
 	for name, channel := range o.channels {
-		wg.Go(func() { o.serve(ctx, late, channel, o.wake[name]) })
+		wg.Go(func() { o.serve(begin, ctx, late, channel, o.wake[name], noMore, how, &sent) })
 	}
 	wg.Wait()
+	return int(sent.Load())
 }
 
-func (o *Outbox) serve(ctx, late context.Context, channel Channel, wake <-chan struct{}) {
+func (o *Outbox) serve(begin, ctx, late context.Context, channel Channel, wake, noMore <-chan struct{}, how serving, sent *atomic.Int64) {
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
-	for ctx.Err() == nil {
-		found, err := o.next(ctx, late, channel)
+	woken := false
+	rest := func() { // Nothing is due.
+		if woken {
+			o.Afterwards.End()
+		}
+		woken = false
+	}
+	defer func() { rest() }()
+	if how == onlyPeople {
+		select {
+		case <-wake:
+			woken = true
+		case <-ticker.C:
+		case <-begin.Done():
+			return
+		}
+	}
+	for begin.Err() == nil {
+		found, isSent, err := o.next(ctx, late, channel, how)
+		if isSent {
+			sent.Add(1)
+		}
 		if err != nil && ctx.Err() == nil {
 			o.logger.LogAttrs(ctx, slog.LevelError, "messages could not be delivered", slog.String("channel", channel.Name()), slog.Any("error", err))
 		}
 		if found {
 			select {
 			case <-time.After(o.pause):
-			case <-ctx.Done():
+			case <-begin.Done():
 				return
 			}
 			if err == nil {
 				continue
 			}
 		}
+		rest()
+		select {
+		case <-noMore: // Not beside the others, because then it could be missed that something was added before.
+			select {
+			case <-wake:
+				woken = true
+				continue
+			default:
+				return
+			}
+		default:
+		}
 		select {
 		case <-wake:
+			woken = true
+		case <-noMore:
+			// Once more, for what was added without a call of Wake.
 		case <-ticker.C:
-		case <-ctx.Done():
+		case <-begin.Done():
 			return
 		}
 	}
@@ -349,17 +428,17 @@ type claimed struct {
 // next sends the message that is due for the longest time, if there is one. An instance
 // that dies meanwhile leaves it to be claimed again, so in rare cases it is sent twice.
 // ctx ends when the server begins to stop, and late when nothing can be recorded any more.
-func (o *Outbox) next(ctx, late context.Context, channel Channel) (found bool, err error) {
+func (o *Outbox) next(ctx, late context.Context, channel Channel, how serving) (found, sent bool, err error) {
 	// Otherwise nobody would know of a claim that is committed just when ctx ends.
-	d, err := o.claim(late, channel)
+	d, err := o.claim(late, channel, how)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
+		return false, false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("claim a delivery: %w", err)
+		return false, false, fmt.Errorf("claim a delivery: %w", err)
 	}
 	if d.expired {
-		return true, o.finish(late, d, `
+		return true, false, o.finish(late, d, `
 			UPDATE plotgres.deliveries SET status = 'failed', sending = false, finished_at = now(), error = coalesce(error, 'It could not be sent in time.')
 			WHERE id = $1 AND attempts = $2 AND status = 'waiting' RETURNING status`)
 	}
@@ -373,13 +452,13 @@ func (o *Outbox) next(ctx, late context.Context, channel Channel) (found bool, e
 	switch {
 	case err == nil:
 		o.logger.LogAttrs(ctx, slog.LevelInfo, "message sent", d.attrs()...)
-		return true, o.sent(late, d)
+		return true, true, o.sent(late, d)
 	case ctx.Err() != nil:
-		return true, o.giveBack(late, d)
+		return true, false, o.giveBack(late, d)
 	case errors.Is(err, ErrObsolete):
-		return true, o.obsolete(late, d)
+		return true, false, o.obsolete(late, d)
 	default:
-		return true, o.fail(late, d, err)
+		return true, false, o.fail(late, d, err)
 	}
 }
 
@@ -387,20 +466,20 @@ func (d claimed) attrs() []slog.Attr {
 	return []slog.Attr{slog.String("delivery_id", d.id), slog.String("kind", string(d.Kind)), slog.String("user_id", d.UserID), slog.Int("attempt", d.attempt)}
 }
 
-func (o *Outbox) claim(ctx context.Context, channel Channel) (d claimed, err error) {
+func (o *Outbox) claim(ctx context.Context, channel Channel, how serving) (d claimed, err error) {
 	ctx, cancel := context.WithTimeout(ctx, stepTimeout)
 	defer cancel()
 	err = store.InTx(ctx, o.db, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			WITH due AS MATERIALIZED (
 				SELECT id FROM plotgres.deliveries
-				WHERE status = 'waiting' AND channel = $1 AND next_attempt_at <= now()
+				WHERE status = 'waiting' AND channel = $1 AND next_attempt_at <= now() AND (NOT $3 OR kind IN `+ofAccounts+`)
 					AND NOT EXISTS (SELECT FROM plotgres.delivery_pauses WHERE channel = $1 AND until > now())
 				-- Somebody waits for the others, and one alert or report can have many messages.
 				ORDER BY CASE kind WHEN 'alert' THEN 1 WHEN 'report' THEN 2 ELSE 0 END, next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED)
 			UPDATE plotgres.deliveries d SET attempts = attempts + 1, sending = true, next_attempt_at = now() + $2::interval
 			FROM due WHERE d.id = due.id
-			RETURNING d.id, d.channel, d.user_id, coalesce(d.subject_id::text, ''), d.recipient, d.kind, d.attempts, d.expires_at <= now()`, channel.Name(), claimTime).
+			RETURNING d.id, d.channel, d.user_id, coalesce(d.subject_id::text, ''), d.recipient, d.kind, d.attempts, d.expires_at <= now()`, channel.Name(), claimTime, how == onlyPeople).
 			Scan(&d.id, &d.To.Channel, &d.UserID, &d.SubjectID, &d.To.Recipient, &d.Kind, &d.attempt, &d.expired)
 	})
 	return d, err

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -63,8 +64,12 @@ type feature struct {
 	records []retention.Rule
 	// job is what it does on schedules, or nil.
 	job jobs.Kind
-	// background is its regular work until the server begins to stop, and untilDrained that until the last request has ended.
-	background, untilDrained works
+	// background is its regular work until the server begins to stop. now does all of the same once, and is called where
+	// nothing runs by itself, see dueWork. Schedules and messages have a way of their own there.
+	background, now works
+	// own is what this instance does for itself, wherever it runs: until the server begins to stop, and untilDrained until
+	// the last request has ended.
+	own, untilDrained works
 }
 
 // works are functions that work until their context ends.
@@ -86,6 +91,10 @@ type modules struct {
 	sharing        *sharing.Service
 	tokens         *tokens.Service
 	sqlHelp        *sqlhelp.Service
+	dueWork        config.DueWork
+	// stopping ends when the server begins to stop, and stop ends it.
+	stopping context.Context //nolint:containedctx // The requests that need it have another one.
+	stop     context.CancelFunc
 }
 
 func (m *modules) add(f feature) { m.features = append(m.features, f) }
@@ -164,7 +173,14 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	dialer := pgdial.NewDialer(cfg.AllowedHosts, cfg.AllowedNetworks)
 	at := metadata.Pool().Config().ConnConfig
 	place := query.Metadata{Host: at.Host, Port: strconv.Itoa(int(at.Port)), Database: at.Database, Schema: cfg.DatabaseSchema}
+	var idle time.Duration // The default.
+	if cfg.DueWork.Mode == config.DueByRoute || cfg.DueWork.Mode == config.DueNever {
+		// A host that stops the program between requests does so in several places at once, and each has connections. Those
+		// that were idle for longer may be gone without a word.
+		idle = 10 * time.Second
+	}
 	queries, err := query.NewManager(query.Options{
+		IdleTimeout:    idle,
 		Dialer:         dialer,
 		MetadataSystem: metadata.SystemIdentifier,
 		Metadata:       place,
@@ -192,13 +208,17 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	}
 	m.outbox = delivery.New(db, logger, channels...)
 	m.add(feature{routes: m.outbox.Routes(), records: []retention.Rule{delivery.Retention()}, background: works{m.outbox.Run}})
+	if cfg.DueWork.Mode == config.DueByRoute || cfg.DueWork.Mode == config.DueNever {
+		m.add(feature{own: works{m.outbox.RunForPeople}})
+	}
 
 	m.authentication = auth.New(db, logger, cfg.PublicAddress, m.outbox, auth.Methods{
 		Keys: keys, RequireSecondFactor: cfg.SignIn.RequireSecondFactor,
-		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: append(providers.Methods(cfg.PublicAddress), provider.Methods()...),
+		DueWork: cfg.DueWork.Mode, PasswordsOff: cfg.SignIn.PasswordsOff, Providers: append(providers.Methods(cfg.PublicAddress), provider.Methods()...),
 	})
 	recheck, checkSession := m.authentication.Recheck, m.authentication.CheckOwnSession
 	m.add(feature{routes: m.authentication.Routes(), background: works{m.authentication.CleanUp, m.authentication.WatchLooks},
+		now:          works{m.authentication.CleanUpNow, m.authentication.EndLooks},
 		untilDrained: works{m.authentication.SendResetLinks}})
 	m.add(feature{routes: openid.New(m.authentication, logger, keys, dialer, cfg.PublicAddress, providers).Routes()})
 	m.add(samlFeature(db, m.authentication, logger, keys, cfg.PublicAddress, provider))
@@ -232,7 +252,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	asked := questions.New(db, logger, recheck, schemas, pasted, content, m.calendars, keeper)
 	m.add(feature{routes: asked.Routes()})
 	m.lists = lists.New(logger, recheck, pasted, asked)
-	m.add(feature{routes: m.lists.Routes(), background: works{m.lists.Renew}})
+	m.add(feature{routes: m.lists.Routes(), background: works{m.lists.Renew}, now: works{m.lists.Renew}})
 
 	m.runs = runs.New(db, logger, connected, queries, recheck, asked.Compiler(), m.calendars, stored, schemas, runs.ExportLimits{
 		Rows: int64(cfg.ExportRows), Bytes: int64(cfg.ExportMegabytes) * bytesPerMegabyte,
@@ -277,7 +297,12 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		rules = append(rules, f.records...)
 	}
 	m.retention = retention.New(db, logger, rules...)
-	m.add(feature{background: works{m.retention.Run}})
+	m.add(feature{background: works{m.retention.Run}, now: works{m.retention.Once}})
+	m.stopping, m.stop = context.WithCancel(context.Background()) //nolint:gosec // background calls stop.
+	m.jobs.DueWork, m.dueWork = cfg.DueWork.Mode, cfg.DueWork
+	if cfg.DueWork.Mode == config.DueByRoute {
+		m.add(feature{routes: m.dueWorkRoutes(logger)})
+	}
 	return m, nil
 }
 
@@ -285,16 +310,37 @@ func (m *modules) routes() (routes []server.Route) {
 	for _, f := range m.features {
 		routes = append(routes, f.routes...)
 	}
+	if m.dueWork.Mode == config.DueNever {
+		for i := range routes {
+			next := routes[i].Handler
+			routes[i].Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				next.ServeHTTP(w, r.WithContext(jobs.WhereNothingRuns(r.Context())))
+			})
+		}
+	}
 	return routes
 }
 
-// background does the regular work of the modules until ctx ends. Queries are watched, and
+// background does the regular work of the modules until ctx ends, if this installation has some. Queries are watched, and
 // requests for a new password worked on, until the last request has ended.
 func (m *modules) background(ctx, drained context.Context) {
+	context.AfterFunc(ctx, m.stop)
 	var wg sync.WaitGroup
 	for _, f := range m.features {
-		for _, work := range f.background {
+		for _, work := range f.own {
 			wg.Go(func() { work(ctx) })
+		}
+		switch m.dueWork.Mode {
+		case config.DueByRoute:
+		case config.DueNever:
+			// Otherwise the history and the sessions would grow for ever.
+			for _, work := range f.now {
+				wg.Go(func() { work(ctx) })
+			}
+		case config.DueInBackground, "": // Tests leave it out.
+			for _, work := range f.background {
+				wg.Go(func() { work(ctx) })
+			}
 		}
 		for _, work := range f.untilDrained {
 			wg.Go(func() { work(drained) })

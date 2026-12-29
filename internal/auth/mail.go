@@ -254,10 +254,12 @@ func (s *Service) forgotPassword(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, errInvalidEmail)
 		return
 	}
+	s.outbox.Afterwards.Begin()
 	select {
 	case s.forgotten <- forgottenPassword{context.WithoutCancel(r.Context()), address}:
 		w.WriteHeader(http.StatusNoContent)
 	default:
+		s.outbox.Afterwards.End()
 		w.Header().Set("Retry-After", "1")
 		s.fail(w, r, errBusy)
 	}
@@ -269,6 +271,7 @@ func (s *Service) SendResetLinks(ctx context.Context) {
 		select {
 		case request := <-s.forgotten:
 			s.sendResetLink(ctx, request)
+			s.outbox.Afterwards.End()
 		case <-ctx.Done():
 			return
 		}

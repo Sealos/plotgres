@@ -29,6 +29,8 @@ type Methods struct {
 	// administrators do.
 	Keys                *secret.Keyring
 	RequireSecondFactor *bool
+	// DueWork is who runs schedules. The app tells people who make one if that is not the server by itself.
+	DueWork config.DueWorkMode
 }
 
 // Provider is an identity provider, whatever its protocol.

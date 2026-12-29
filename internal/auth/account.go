@@ -11,6 +11,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
+	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/themes"
 )
@@ -32,6 +33,15 @@ type ownAccount struct {
 	Theme themes.Chosen `json:"theme"`
 	// Look is there while an administrator sees Plotgres as this user.
 	Look *lookBody `json:"look,omitempty"`
+	// DueWork is there only if schedules do not run by themselves: "route" or "off".
+	DueWork config.DueWorkMode `json:"due_work,omitempty"`
+}
+
+func (s *Service) dueWork() config.DueWorkMode {
+	if s.methods.DueWork == config.DueInBackground {
+		return ""
+	}
+	return s.methods.DueWork
 }
 
 func (s *Service) getAccount(w http.ResponseWriter, r *http.Request) {
@@ -45,7 +55,7 @@ func (s *Service) getAccount(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	server.WriteJSON(w, http.StatusOK, ownAccount{user, theme, lookOf(current)})
+	server.WriteJSON(w, http.StatusOK, ownAccount{user, theme, lookOf(current), s.dueWork()})
 }
 
 // updateAccount changes only the name. The email is what people sign in with, so
@@ -86,7 +96,7 @@ func (s *Service) updateAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.info(r, "account updated", slog.String("user_id", user.ID))
-	server.WriteJSON(w, http.StatusOK, ownAccount{user, theme, nil})
+	server.WriteJSON(w, http.StatusOK, ownAccount{user, theme, nil, s.dueWork()})
 }
 
 type sessionBody struct {
