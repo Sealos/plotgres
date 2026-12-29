@@ -24,7 +24,7 @@ Go runs 8 tests at once in a package, and most of them wait. The time from the s
 
 **A workflow renews the times once a week**, from the last five successful runs on `master`. It changes the file only if the longest part became more than 15% longer than the average, and new times help.
 
-**Workflows change `master` like everybody else**, with a pull request that needs the same check. `scripts/change-master.sh` does this for the results of the benchmark and for the times. GitHub starts no checks for a pull request that a workflow made, except if the workflow starts them itself. So it starts CI for its branch, waits, and merges if `Required` passed.
+**Workflows change `master` like everybody else**, with a pull request that needs the same check. `scripts/change-master.sh` does this for the results of the benchmark and for the times. GitHub starts no checks for a pull request that a workflow made, except if the workflow starts them itself. So it starts CI for its branch, waits, and merges if `Required` passed. The rules do not count a check that was started like this, but they count a status, so the script writes the result down as one, for exactly the commit that was checked.
 
 **The checks of the website are a called workflow.** `check-website.yml` runs as a part of CI for pull requests, and of `website.yml` for what is published.
 

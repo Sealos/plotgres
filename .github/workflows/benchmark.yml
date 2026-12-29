@@ -83,6 +83,7 @@ jobs:
       pull-requests: write
       actions: write
       checks: read
+      statuses: write
     concurrency:
       group: benchmark-publish
     steps:
