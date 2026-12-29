@@ -232,9 +232,41 @@ func TestManyRightsAreCut(t *testing.T) {
 	t.Parallel()
 	d := newDatabase(t)
 	d.closed()
-	d.exec(fmt.Sprintf(`DO $$ BEGIN FOR i IN 1..%d LOOP EXECUTE format('CREATE TABLE t%%s (a int); GRANT INSERT ON t%%s TO %s', i, i); END LOOP; END $$`, mostRights+5, d.reader))
+	d.exec("CREATE TABLE sales (a int)", "GRANT DELETE ON sales TO "+d.reader,
+		fmt.Sprintf(`DO $$ BEGIN FOR i IN 1..%d LOOP EXECUTE format('CREATE SEQUENCE s%%s; GRANT USAGE ON SEQUENCE s%%s TO %s', i, i); END LOOP; END $$`, mostRights+5, d.reader))
 	report := d.rights(newManager(t, nil))
 	if !report.Cut {
 		t.Error("nothing says that there are more")
 	}
+	if want := []Excess{ExcessData, ExcessOther}; !slices.Equal(report.Excess, want) {
+		t.Errorf("the worst was cut off: %q, want %q", report.Excess, want)
+	}
+}
+
+// What PostgreSQL itself gives to every role is no reason for a warning, in whatever version.
+func TestExcessInRealDatabases(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	m := newManager(t, nil)
+	d.exec("CREATE TABLE sales (a int)", "GRANT SELECT ON sales TO "+d.reader, "CREATE FUNCTION risky() RETURNS integer LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'")
+	step := func(sql string, want ...Excess) {
+		t.Helper()
+		if sql != "" {
+			d.exec(sql)
+		}
+		if report := d.rights(m); !slices.Equal(report.Excess, want) {
+			t.Errorf("after %q: %q, want %q, from %+v", sql, report.Excess, want, report.Rights)
+		}
+	}
+	step("")
+	step("GRANT UPDATE (a) ON sales TO PUBLIC", ExcessData)
+	step("REVOKE UPDATE (a) ON sales FROM PUBLIC")
+	step("GRANT CREATE ON SCHEMA public TO "+d.reader, ExcessObjects)
+	step("GRANT pg_signal_backend TO "+d.reader, ExcessObjects, ExcessOther)
+	makesRoles := []Excess{ExcessObjects, ExcessOther}
+	if d.version() < 160000 {
+		makesRoles = []Excess{ExcessServer}
+	}
+	step("ALTER ROLE "+d.reader+" CREATEROLE", makesRoles...)
+	step("ALTER ROLE "+d.reader+" SUPERUSER", ExcessServer)
 }

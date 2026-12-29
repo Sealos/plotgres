@@ -73,6 +73,8 @@ type Right struct {
 type RightsReport struct {
 	Role   string
 	Rights []Right
+	// Excess has the sorts of these that are too much for a role that should only read, the worst first.
+	Excess []Excess
 	// Cut is whether there are more than were looked at.
 	Cut bool
 	// Refusal is why the connection cannot be used, or nil.
@@ -84,7 +86,7 @@ type RightsReport struct {
 // privilegeOrder is that in which PostgreSQL names them.
 var privilegeOrder = []string{"INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER", "MAINTAIN", "CREATE", "CONNECT", "TEMPORARY", "USAGE"}
 
-// mostRights is how many privileges on objects are looked at.
+// mostRights is how many privileges on objects are looked at. The worst kinds come first, so that the others are cut off.
 const mostRights = 2000
 
 // rightsSQL lists what the role has, one line for each object and place that it comes from. The roles are those that
@@ -142,7 +144,8 @@ const rightsSQL = reachableRoles + `, grantee (oid, name, source) AS (
 	FROM given v, LATERAL aclexplode(v.acl) a JOIN grantee g ON g.oid = a.grantee
 	WHERE a.privilege_type = ANY (v.wanted) AND a.grantee <> v.owner
 )
-SELECT DISTINCT kind, can, object, source, holder, run_as, by_other, passes_on FROM found ORDER BY kind, object, source, holder, run_as, can LIMIT ` // mostRights follows.
+SELECT * FROM (SELECT DISTINCT kind, can, object, source, holder, run_as, by_other, passes_on FROM found) once
+ORDER BY kind NOT IN ('attribute', 'member', 'owner', 'file_function'), kind <> 'table', kind, object, source, holder, run_as, can LIMIT ` // mostRights follows.
 
 // waysSQL says through which memberships of its own the role reaches each group.
 const waysSQL = reachableRoles + `
@@ -308,6 +311,7 @@ func (m *Manager) Rights(ctx context.Context, c Connection) (report RightsReport
 		if report.Role, report.Rights, report.Cut, err = in.rights(ctx); err != nil {
 			return err
 		}
+		report.Excess = excessOf(report.Rights, in.version < 160000)
 		if report.Warnings, err = in.warnings(ctx, c.ExposeUserIdentity); err != nil {
 			return err
 		}
