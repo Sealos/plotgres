@@ -1,3 +1,4 @@
+import { fromElsewhere } from "../address";
 import { describeError } from "../api/failures";
 import type { Named } from "../api/types";
 import { useSession } from "../session/session";
@@ -58,7 +59,7 @@ export function droppedItems(data: DataTransfer): readonly ItemReference[] {
   const text = data.getData(dragType) || data.getData("text/uri-list");
   const items = text.split(/\s+/).flatMap((entry) => {
     const [, kind, id] = /(?:^|\/)(question|dashboard)s?\/([0-9a-f-]{36})(?:$|[/?#])/.exec(entry) ?? [];
-    return kind === undefined || id === undefined || (/^\w+:/.test(entry) && !entry.startsWith(`${location.origin}/`)) ? [] : [{ kind: kind as ItemReference["kind"], id }];
+    return kind === undefined || id === undefined || (/^\w+:/.test(entry) && !entry.startsWith(fromElsewhere("/"))) ? [] : [{ kind: kind as ItemReference["kind"], id }];
   });
   return items;
 }

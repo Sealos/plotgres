@@ -121,6 +121,23 @@ describe("before the first paint", () => {
     expect(open("/dashboards")).toEqual(fjord);
   });
 
+  it("knows the path below which Plotgres is, and what was kept there", () => {
+    keep({ "--color-link": "light-dark(#000000, #000000)" }); // Of another Plotgres, at the root.
+    localStorage.setItem("plotgres:/analytics:colors", JSON.stringify(fjord));
+    localStorage.setItem("plotgres:/analytics:theme", "dark");
+    const { dataset } = document.documentElement;
+    dataset.path = "/analytics";
+    try {
+      expect(open("/analytics/dashboards")).toEqual(fjord);
+      expect(dataset.theme).toBe("dark");
+      expect(open("/analytics/sign-in/google")).toEqual({});
+    } finally {
+      delete dataset.path;
+      delete dataset.theme;
+      localStorage.clear();
+    }
+  });
+
   it("has the usual colours on public links, whoever is signed in", () => {
     expect(sharedPage).not.toContain("/theme.js\"");
     expect(sharedScript).not.toMatch(/localStorage|setProperty/);

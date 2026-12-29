@@ -1,3 +1,4 @@
+import { storageName } from "../address";
 import type { LibraryKind } from "./library";
 
 /*
@@ -5,7 +6,7 @@ import type { LibraryKind } from "./library";
  * lists, which know what the person may see.
  */
 const most = 40;
-const keyFor = (userId: string) => `plotgres.recent.${userId}`;
+const keyFor = (userId: string) => storageName(`recent.${userId}`);
 
 export type Recent = readonly string[];
 

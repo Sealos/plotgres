@@ -42,7 +42,7 @@ function precompress(): Plugin {
 }
 
 /** What a visitor with a public link has no use for. Loading it would slow down other people's sites. */
-const notForVisitors = /\/node_modules\/(?:codemirror|@codemirror|react-router|react-grid-layout|sql-formatter)\/|^src\/(?!shared|dashboards|charts|results|print|app\/(?:saveFile|useRepeat)|questions\/chartSpec|api\/(?:errors|failures|ndjson)|runs\/|editor\/(?:Parameters|PeriodField|ListField|useDependents|settlingContext)|schedules\/words|richtext|sql\/|theme|ui|styles)/;
+const notForVisitors = /\/node_modules\/(?:codemirror|@codemirror|react-router|react-grid-layout|sql-formatter)\/|^src\/(?!shared|address\.ts|dashboards|charts|results|print|app\/(?:saveFile|useRepeat)|questions\/chartSpec|api\/(?:errors|failures|ndjson)|runs\/|editor\/(?:Parameters|PeriodField|ListField|useDependents|settlingContext)|schedules\/words|richtext|sql\/|theme|ui|styles)/;
 
 /** Builds shared.html as a small app of its own, and fails if a part of the signed-in app gets into it. */
 function sharedPage(): Plugin {
@@ -81,10 +81,22 @@ function sharedPage(): Plugin {
   };
 }
 
+/**
+ * Files of the build find each other from where they are, so the same ones work below every path. Pages are not files with an
+ * address of their own: the server sends them at many. So what they load begins at the root, and the server puts the path
+ * before that, see internal/server/path.go.
+ */
+const pagesFromTheRoot: Plugin = {
+  name: "pages-from-the-root",
+  apply: "build",
+  transformIndexHtml: { order: "post", handler: (html) => html.replaceAll(/(\s(?:src|href)=")\.\//g, "$1/") },
+};
+
 const backend = `http://127.0.0.1:${process.env.PLOTGRES_DEV_PORT ?? "8080"}`;
 
-export default defineConfig({
-  plugins: [react(), sharedPage(), precompress(), firstLoads(), licences(`${import.meta.dirname}/../bin/web-licences.txt`)],
+export default defineConfig(({ command }) => ({
+  base: command === "build" ? "./" : "/",
+  plugins: [react(), sharedPage(), pagesFromTheRoot, precompress(), firstLoads(), licences(`${import.meta.dirname}/../bin/web-licences.txt`)],
   build: {
     // Data URLs for fonts or scripts would violate the content security policy.
     assetsInlineLimit: 0,
@@ -111,4 +123,4 @@ export default defineConfig({
     restoreMocks: true,
     unstubGlobals: true,
   },
-});
+}));

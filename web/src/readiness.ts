@@ -1,8 +1,10 @@
+import { onServer } from "./address";
+
 export type Readiness = "ready" | "starting" | "database-unavailable" | "server-unreachable";
 
 export async function fetchReadiness(signal: AbortSignal): Promise<Readiness> {
   try {
-    const response = await fetch("/readyz", { signal });
+    const response = await fetch(onServer("/readyz"), { signal });
     const body = await readBody(response);
     if (response.ok && body?.status === "ready") {
       return "ready";

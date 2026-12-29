@@ -1,3 +1,5 @@
+import { onServer } from "../address";
+
 /*
  * A page asks the server only once its code is there. What every page needs is worth asking for while that still loads:
  * the answer waits here for the client that asks for it, which treats it as if it had just sent the request.
@@ -25,7 +27,7 @@ export function askAhead(path: string) {
   waiting = {
     path,
     sentAt: performance.now(),
-    response: fetch(path, { method: "GET", headers: { Accept: "application/json" }, signal: controller.signal }),
+    response: fetch(onServer(path), { method: "GET", headers: { Accept: "application/json" }, signal: controller.signal }),
     stop: (reason) => { controller.abort(reason); },
   };
   // Whoever takes it handles that it failed.

@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { createBrowserRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
 
+import { pagesBegin } from "./address";
 import { routes } from "./routes";
 import "./styles/tokens.css";
 import "./styles/base.css";
@@ -14,7 +15,6 @@ if (root === null) {
 
 createRoot(root).render(
   <StrictMode>
-    {/* The demo on the website is not at the root of its address. */}
-    <RouterProvider router={createBrowserRouter(routes, { basename: import.meta.env.BASE_URL })} />
+    <RouterProvider router={createBrowserRouter(routes, { basename: pagesBegin })} />
   </StrictMode>,
 );

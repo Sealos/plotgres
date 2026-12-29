@@ -1,6 +1,8 @@
 import { useState } from "react";
 
-const keyOf = (userId: string) => `plotgres.words.${userId}`;
+import { storageName } from "../address";
+
+const keyOf = (userId: string) => storageName(`words.${userId}`);
 
 /** What the person chose, or undefined. */
 function read(userId: string): boolean | undefined {

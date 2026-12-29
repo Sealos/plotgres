@@ -1,3 +1,4 @@
+import { onServer } from "../address";
 import { ApiError, errorFromResponse, isAborted } from "../api/errors";
 import { toApiError } from "../api/failures";
 import { readLines } from "../api/ndjson";
@@ -94,7 +95,7 @@ async function send(door: Door, path: string, body: object | undefined, signal: 
 async function sendOnce(door: Door, path: string, body: object | undefined, signal: AbortSignal): Promise<Response> {
   let response: Response;
   try {
-    response = await fetch(door.base + path, {
+    response = await fetch(onServer(door.base + path), {
       method: body === undefined ? "GET" : "POST",
       // Whoever is signed in at this browser makes no difference.
       credentials: "omit",

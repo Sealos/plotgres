@@ -1,6 +1,8 @@
 import { useState } from "react";
 
-const keyOf = (userId: string) => `plotgres.chartSettings.${userId}`;
+import { storageName } from "../address";
+
+const keyOf = (userId: string) => storageName(`chartSettings.${userId}`);
 
 function read(userId: string): boolean {
   try {

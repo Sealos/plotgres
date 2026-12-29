@@ -1,4 +1,6 @@
-const key = "plotgres.provider";
+import { storageName } from "../address";
+
+const key = storageName("provider");
 
 /** Leaves Plotgres. A module of its own, because tests cannot replace window.location. */
 export function goTo(url: string) {

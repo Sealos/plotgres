@@ -1,5 +1,7 @@
 import { createContext } from "react";
 
+import { onServer } from "../address";
+
 /** The server for the pictures of a map that an administrator chose. */
 export interface Tiles {
   url: string;
@@ -32,7 +34,7 @@ export function askOnce(ask: () => Promise<Tiles | null>): () => Promise<Tiles |
 
 /** Finds the pictures below a map. Whoever is signed in asks with their session, and the page of a public link with its link. */
 export const MapBackgroundContext = createContext(askOnce(async () => {
-  const response = await fetch("/api/map");
+  const response = await fetch(onServer("/api/map"));
   if (!response.ok) {
     throw new Error("The settings of maps could not be loaded");
   }

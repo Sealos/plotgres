@@ -1,6 +1,8 @@
 import { type LoaderFunctionArgs, replace } from "react-router";
 
-const key = "plotgres.connect";
+import { storageName } from "../address";
+
+const key = storageName("connect");
 
 /**
  * What an application asks for comes in the address. It stays in this tab, so that it is still there after a sign-in

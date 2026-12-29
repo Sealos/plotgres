@@ -1,10 +1,11 @@
+import { storageName } from "../address";
 import type { Receiver } from "./types";
 
 /*
  * To whom a person agreed to send something, for each connection and in this browser. If it goes to another model, they
  * read again what is sent.
  */
-const keyFor = (userId: string, connectionId: string) => `plotgres.sqlHelp.${userId}.${connectionId}`;
+const keyFor = (userId: string, connectionId: string) => storageName(`sqlHelp.${userId}.${connectionId}`);
 const nameOf = ({ host, model }: Receiver) => `${host} ${model}`;
 
 export function hasAgreed(userId: string, connectionId: string, receiver: Receiver): boolean {

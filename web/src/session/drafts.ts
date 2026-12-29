@@ -1,10 +1,12 @@
+import { storageName } from "../address";
+
 /*
  * Unsaved work, kept in this browser tab until it is saved or discarded. It survives a
  * reload, leaving the page and an ended session, but not signing out, in whichever tab of
  * the browser that happens. What the browser
  * cannot store survives everything except the reload, which then asks first.
  */
-const prefix = "plotgres.draft.";
+const prefix = storageName("draft.");
 
 const keyOf = (userId: string, name: string) => `${prefix}${userId}.${name}`;
 
@@ -105,14 +107,14 @@ export function clearDrafts(exceptUserId?: string) {
 }
 
 /** All tabs share the last sign-out. Each one remembers which it knows, also while the browser has unloaded it. */
-export const signOutKey = "plotgres.sign-out";
+export const signOutKey = storageName("sign-out");
 /**
  * The session of this tab begins when the tab first sees that person signed in after nobody
  * or somebody else, and a sign-out that was asked for before that removes nothing from it.
  *
  * This is that time and the person, or only the time once the session has ended.
  */
-const sessionKey = "plotgres.session";
+const sessionKey = storageName("session");
 
 const sessionOfTab = () => (sessionStorage.getItem(sessionKey) ?? "0").split(" ");
 

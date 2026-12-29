@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 
+import { storageName } from "../address";
 import { colorsVersion, subscribeToColors } from "./colors";
 
 export type ThemeChoice = "system" | "light" | "dark";
@@ -10,7 +11,7 @@ export const themeChoices: readonly { value: ThemeChoice; label: string }[] = [
 ];
 
 /** Also read by public/theme.js, which applies the choice before the first paint. */
-const storageKey = "plotgres.theme";
+const storageKey = storageName("theme");
 
 const listeners = new Set<() => void>();
 const systemIsDark = window.matchMedia("(prefers-color-scheme: dark)");
