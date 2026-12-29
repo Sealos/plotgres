@@ -48,7 +48,7 @@ export function article(slug: string, { title, description: summary }: Descripti
     url: `${home}${slug}/`,
     image: `${home}social.png`,
     inLanguage: "en",
-    dateModified: lastChange(`docs/${slug}.md`),
+    dateModified: lastChange(slug),
     author: maker,
   });
 }

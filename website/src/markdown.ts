@@ -56,12 +56,16 @@ function resolve(url: string, documentUrl: URL): string {
     : sourceUrl(target.slice(repositoryRoot.length)).replace("/blob/", statSync(target).isDirectory() ? "/tree/" : "/blob/") + hash;
 }
 
-/** A document as Markdown for programs that read the website, with links that work from anywhere. */
-export function portable(slug: string): string {
+/**
+ * A document as Markdown for programs that read the website, with links that work from
+ * anywhere. Beside others in one file, a link to its own section needs the whole address:
+ * another document can have a section with the same name.
+ */
+export function portable(slug: string, { besideOthers = false } = {}): string {
   const documentUrl = pathToFileURL(`${docsRoot}${slug}.md`);
   const absolute = (target: string) => {
     if (target.startsWith("#")) {
-      return target;
+      return besideOthers ? `${origin}${base}${slug}/index.md${target}` : target;
     }
     // The build of the website copies the pictures, for the README too.
     const picture = /^(?:\.\.\/)*images\/(.+)$/.exec(target)?.[1];

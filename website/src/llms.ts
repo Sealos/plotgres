@@ -43,4 +43,4 @@ ${list(pages.contribute)}
 
 /** Everything for people who use Plotgres, in one file. */
 export const everything = `${head}
-${[...pages.use, ...pages.guides].map(portable).join("\n\n---\n\n")}`;
+${[...pages.use, ...pages.guides].map((slug) => portable(slug, { besideOthers: true })).join("\n\n---\n\n")}`;

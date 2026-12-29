@@ -34,7 +34,7 @@ export default defineConfig({
       filter: (url) => !pages.contribute.includes(slugOf(url)),
       serialize: (item) => ({
         ...item,
-        lastmod: lastChange(item.url === home ? "website/src/pages/index.astro" : `docs/${slugOf(item.url)}.md`),
+        lastmod: lastChange(slugOf(item.url)),
       }),
     }),
     starlight({
