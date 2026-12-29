@@ -12,6 +12,8 @@ Plotgres needs a database user that can only read. The test of a connection warn
 
 **Every instance can do it, and one does.** `rights_due_at` says when to look next. An instance moves it into the future before it begins, and skips rows that somebody else has locked. When it stores the result, the time must still be the one that it wrote. Otherwise somebody saved the connection or looked in the meantime, and the result could be about another user, so it is thrown away. Schedules of `internal/jobs` belong to a person, with whose access they run and to whom failures are shown. This has neither.
 
+**Where nothing runs by itself** ([ADR 65](0065-due-work-by-a-route.md)), a call of the route looks at what is due, with the same code. With `off`, each start does. Nothing looks right after saving there, but the test of the connection and the tab do.
+
 **It takes little from the database**: one session at a time in each instance, as background work that waits for people, 30 seconds at most, and only the system catalogs. The time of the next look varies by a fifth, so that connections that were made together drift apart.
 
 **A database that does not answer changes nothing.** The last result stays with its time, the log has a line only at the level `debug`, and the next attempt is after six hours. Whoever uses the connection hears of the failure anyway.
