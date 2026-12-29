@@ -515,7 +515,7 @@ function Section({ title, description, children }: { title: string; description:
 
 /** A message of the server, in which an address of the documentation is a link. Others stay text. */
 function WithLink({ text }: { text: string }) {
-  const [before = "", address, after] = text.split(/(https:\/\/sealos\.github\.io\/plotgres\/\S*)/);
+  const [before = "", address, after] = text.split(/(https:\/\/plotgres\.com\/\S*)/);
   if (address === undefined) {
     return text;
   }

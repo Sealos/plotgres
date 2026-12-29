@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { type BrowserContext, expect, type Locator, type Page, type Request, test } from "@playwright/test";
 
-const demo = "/plotgres/demo/";
+const demo = "/demo/";
 const note = (page: Page) => page.getByRole("complementary", { name: "About this demo" });
 const chart = (page: Page, card: string) => page.getByRole("region", { name: card, exact: true })
   .getByRole("img").or(page.getByRole("region", { name: card, exact: true }).getByRole("list", { name: /^Bar chart/ }));
@@ -153,7 +153,7 @@ test("the note stays above the app when a long dashboard scrolls", async ({ page
 });
 
 test("somebody tries it, comes back, and starts again", async ({ page }) => {
-  await page.goto("/plotgres/");
+  await page.goto("/");
   await page.getByRole("link", { name: "Try the demo" }).click();
   await expect(title(page, "Coffee and tea")).toBeVisible();
   await expect(note(page)).toContainText("Your changes stay here.");
@@ -490,7 +490,7 @@ test("what an older version of the server stored is migrated", async ({ page }) 
 });
 
 test("data of a demo with another shop or PostgreSQL is replaced, which the note says once", async ({ page }) => {
-  await page.goto("/plotgres/");
+  await page.goto("/");
   const stores = () => page.evaluate(async () => (await indexedDB.databases()).map(({ name }) => name));
   await page.evaluate(async () => {
     // One that was used, and one of a visit that ended too early.
@@ -575,7 +575,7 @@ test("a second dashboard joins two databases, and says which table is from where
 
   await test.step("both are connections of their own", async () => {
     await goTo(page, "Connections");
-    await expect(page.getByRole("link", { name: "Combine databases" })).toHaveAttribute("href", "https://sealos.github.io/plotgres/combine-databases/");
+    await expect(page.getByRole("link", { name: "Combine databases" })).toHaveAttribute("href", "https://plotgres.com/combine-databases/");
     await page.getByRole("link", { name: "Write SQL on Support" }).click();
     await writeAndRun(page, "select current_user as who, max(opened_at) > now() - interval '2 days' as fresh from tickets");
     await expect(page.getByRole("gridcell", { name: "support_reader" })).toBeVisible();
@@ -1023,7 +1023,7 @@ test("the note fits on a small phone, and starting again asks first", async ({ p
   expect(await note(page).evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(320);
   const text = note(page).getByRole("paragraph");
   expect(await text.evaluate((element) => element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight)).toBe(false);
-  await expect(note(page).getByRole("link", { name: /^Install/ })).toHaveAttribute("href", "https://sealos.github.io/plotgres/#install");
+  await expect(note(page).getByRole("link", { name: /^Install/ })).toHaveAttribute("href", "https://plotgres.com/#install");
   const again = note(page).getByRole("button", { name: "Start again" });
   expect(await again.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
   await again.click();

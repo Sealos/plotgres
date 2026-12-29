@@ -11,7 +11,7 @@ import (
 )
 
 // guide has the addresses of the documentation that help with a connection.
-const guide = "https://sealos.github.io/plotgres/configuration/#a-database-on-the-same-machine"
+const guide = "https://plotgres.com/configuration/#a-database-on-the-same-machine"
 
 // Advice says in whole sentences what an administrator can do after err, or nothing if the text of
 // the error says it already. It knows the certificate of the server, so it is for nobody else.

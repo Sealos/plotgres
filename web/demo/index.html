@@ -13,15 +13,15 @@
     <meta name="description" content="Try Plotgres in your browser, with the data of a sample shop. Nothing to install." />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <script src="/theme.js"></script>
-    <script src="/plotgres/demo/renew.js"></script>
+    <script src="/demo/renew.js"></script>
     <title>Demo of Plotgres</title>
   </head>
   <body>
     <aside id="demo-note" aria-label="About this demo" hidden>
       <p><span class="demo-long">This is a demo in your browser. </span><span class="demo-short">Demo. </span><span id="demo-kept"></span></p>
       <button type="button" id="demo-again">Start again</button>
-      <a href="https://sealos.github.io/plotgres/#install">Install<span class="demo-long"> Plotgres</span></a>
-      <a class="demo-long" href="/plotgres/demo/licences.txt">Licences</a>
+      <a href="https://plotgres.com/#install">Install<span class="demo-long"> Plotgres</span></a>
+      <a class="demo-long" href="/demo/licences.txt">Licences</a>
     </aside>
     <main id="demo-start">
       <img src="/icon.svg" alt="" width="48" height="48" />
@@ -32,15 +32,15 @@
       <p id="demo-actions" hidden>
         <button type="button" id="demo-retry">Try again</button>
         <button type="button" id="demo-reset">Start again from the beginning</button>
-        <a id="demo-website" href="https://sealos.github.io/plotgres/">Back to the website</a>
-        <a id="demo-pictures" href="https://sealos.github.io/plotgres/#interface" hidden>See pictures instead</a>
+        <a id="demo-website" href="https://plotgres.com/">Back to the website</a>
+        <a id="demo-pictures" href="https://plotgres.com/#interface" hidden>See pictures instead</a>
       </p>
       <noscript><p>The demo needs JavaScript.</p></noscript>
       <!-- website/scripts/demo-pictures.ts takes them. Only the one that is shown is loaded, because of "lazy". -->
       <figure id="demo-preview">
         <figcaption>Preview of the first dashboard</figcaption>
-        <img vite-ignore class="demo-light" src="/plotgres/demo/preview-light.webp" alt="Preview of the first dashboard: revenue last month, by month and by country" width="2400" height="1560" loading="lazy" fetchpriority="high" />
-        <img vite-ignore class="demo-dark" src="/plotgres/demo/preview-dark.webp" alt="Preview of the first dashboard: revenue last month, by month and by country" width="2400" height="1560" loading="lazy" fetchpriority="high" />
+        <img vite-ignore class="demo-light" src="/demo/preview-light.webp" alt="Preview of the first dashboard: revenue last month, by month and by country" width="2400" height="1560" loading="lazy" fetchpriority="high" />
+        <img vite-ignore class="demo-dark" src="/demo/preview-dark.webp" alt="Preview of the first dashboard: revenue last month, by month and by country" width="2400" height="1560" loading="lazy" fetchpriority="high" />
       </figure>
     </main>
     <div id="root"></div>

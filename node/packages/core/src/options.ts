@@ -140,7 +140,7 @@ function collect(options: PlotgresOptions, environment: Environment): Map<string
       throw new TypeError(`${name} does not belong into settings. ${own.instead}`);
     }
     if (!known.has(name) && !name.startsWith(secretPrefix)) {
-      throw new TypeError(`There is no setting ${name}. See https://sealos.github.io/plotgres/configuration/ for their names.`);
+      throw new TypeError(`There is no setting ${name}. See https://plotgres.com/configuration/ for their names.`);
     }
     give(name, value, `The setting ${name}`);
   }
