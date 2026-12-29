@@ -1,5 +1,10 @@
 # Daily use
 
+<!--
+title: How to use Plotgres: queries, charts, dashboards, alerts
+description: How to build questions with or without SQL, draw charts and maps, filter dashboards, and set up schedules, alerts and reports for PostgreSQL.
+-->
+
 What helps when you work with Plotgres every day. [Getting started](getting-started.md) explains the first steps.
 
 ## Finding your way
@@ -237,7 +242,7 @@ What counts as the first time:
 - **Every other filter counts for the first time too.** With a filter for Italy, it is the first time in Italy. This is also so for the filters of a dashboard.
 - Rows without a person or without a date do not count, and nor do those with a date after today.
 
-Months and weeks are those of the calendar in the time zone of the connection, and weeks begin on Monday. The result can be saved, exported and shown on a dashboard like every other one, and **Continue in SQL** keeps the drawing. Lines, areas, bars and dots can show the newest eight cohorts, each in its own colour, and a note says if there are more. They do not tell which months are not over yet. A pivot table shows them all. Pies, KPI cards, maps, stacks and totals are not offered: percents of different cohorts cannot be added up, and one number does not stand for all. A question in SQL that returns the same columns follows the same rules. A click on a cell does nothing yet.
+Months and weeks are those of the calendar in the time zone of the connection, and weeks begin on Monday. The result can be saved, exported and shown on a dashboard like every other one, and **Continue in SQL** keeps the drawing. Lines, areas, bars and dots can show the newest eight cohorts, each in its own colour, and a note says if there are more. They do not tell which months are not over yet. A pivot table shows them all. Pies, KPI cards, maps, stacks and totals are not offered: percents of different cohorts cannot be added up, and one number does not stand for all. A question in SQL that returns the same columns follows the same rules. A click on a cell does nothing yet. [Retention in SQL](guides/retention-cohorts.md) explains such a query step by step.
 
 **If it is slow:** the query reads the whole table each time. An administrator of the database can add an index that has both columns, and those of your filters after them:
 
@@ -949,7 +954,7 @@ Administrators see all schedules under **Activity**, with their runs and failure
 
 An alert runs a question at certain times, and tells people when its result needs attention. Everyone who may open a saved question can make one: press the bell on its page. On a phone, **Alerts** can be in the menu. All your alerts are under **Alerts** in the navigation, where **New alert** asks for the question first.
 
-**Choose what to look for:**
+**Choose what to look for.** [Alerts from a query](guides/postgresql-alerts.md) has some to begin with:
 
 | Condition | It is met when |
 |---|---|
@@ -1005,7 +1010,7 @@ Only you and administrators see your alerts. Administrators see all of them unde
 
 ## Reports
 
-A report sends a dashboard to people regularly, by email, to Slack or Microsoft Teams, or to a webhook. Everyone who may open a dashboard can make one: press the envelope on its page. On a phone, **Reports** is in the menu. All your reports are under **Reports** in the navigation, where **New report** asks for the dashboard first.
+A report sends a dashboard to people regularly, by email, to Slack or Microsoft Teams, or to a webhook. Everyone who may open a dashboard can make one: press the envelope on its page. On a phone, **Reports** is in the menu. All your reports are under **Reports** in the navigation, where **New report** asks for the dashboard first. [SQL reports by email](guides/sql-reports-by-email.md) shows how to do it with a script.
 
 - **Filters.** A new report begins with the values that are on the screen. A field that you leave empty has the default of the dashboard, as it is on the day of the report. If a filter with a value is removed from the dashboard later, nothing is sent until you save the report again.
 - **When.** Every hour, every day, on chosen days or every month, at a time in a time zone.

@@ -1,5 +1,10 @@
 # Webhooks
 
+<!--
+title: Webhooks: send alerts and reports to your program
+description: The JSON that Plotgres sends to your program for alerts and reports, how to check its signature, and what happens after a failed attempt.
+-->
+
 Plotgres can send [alerts](daily-use.md#alerts) and [reports](daily-use.md#reports) to any program that takes a POST request with HTTPS. This page is for whoever writes that program. [Configuration](configuration.md#webhooks) says how an administrator adds its address.
 
 ## The request

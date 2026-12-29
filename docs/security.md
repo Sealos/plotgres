@@ -1,5 +1,10 @@
 # Security
 
+<!--
+title: Security: read-only roles, encryption and access
+description: How to connect a PostgreSQL database safely: a role that can only read, row-level security, the encryption key, sign-in and the audit log.
+-->
+
 This page is for people who run Plotgres. It says what you have to do yourself, and what Plotgres does.
 
 ## What Plotgres protects, and what it does not
@@ -546,7 +551,7 @@ Some databases want a certificate from whoever connects, in place of the passwor
 
 #### Tell the database who runs a query
 
-With this setting, policies for row-level security can read the email of the person with `current_setting('plotgres.user', true)`.
+With this setting, policies for row-level security can read the email of the person with `current_setting('plotgres.user', true)`. If policies are new to you, [begin with an example](guides/row-level-security.md).
 
 **It protects saved questions and dashboards, not against people with the level SQL.** They can write `set_config('plotgres.user', ...)` into their query, and then see the rows of anyone. So give the level SQL on such a connection only to people who may see all rows that the role can read, or let the database check who asks.
 

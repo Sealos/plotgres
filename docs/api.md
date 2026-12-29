@@ -1,5 +1,10 @@
 # HTTP API
 
+<!--
+title: The internal HTTP API of Plotgres
+description: Every route of the server that the web app of Plotgres uses. It can change with any version, so your own programs should use the public API.
+-->
+
 The web app and the server are one release, so this API can change with any version. For your own programs, use [the public API](public-api.md), which stays. The addresses here accept no access token, except the two for [files](#content-in-files). [Development](development.md#add-a-route) describes what all routes share: sessions, errors and content types. The [domain model](domain-model.md#permissions) has the rules behind the access levels.
 
 ## Routes

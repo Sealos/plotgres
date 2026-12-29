@@ -1,6 +1,11 @@
 # Benchmarks
 
-Plotgres is made to run on a small server, and [issue 1](https://github.com/Sealos/plotgres/issues/1) set [targets](#the-targets) for that. This page says how we measure them, what came out, and what the numbers cannot tell. Metabase and Redash are measured in the same way, so that we know where Plotgres stands. We choose features over speed, and these numbers are a tool for us, not a promise.
+<!--
+title: Memory and speed of Plotgres, Metabase and Redash
+description: How much memory Plotgres, Metabase and Redash need, how quick they are with the same data, how we measured it, and what the numbers cannot tell.
+-->
+
+Plotgres is made to run on a small server, and [issue 1](https://github.com/Sealos/plotgres/issues/1) set [targets](#the-targets) for that. This page says how we measure them, what came out, and what the numbers cannot tell. Metabase and Redash are measured in the same way, so that we know where Plotgres stands. We choose features over speed, and these numbers are a tool for us, not a promise. [How much memory does a BI tool need?](guides/bi-tool-memory.md) is the short version, for choosing a server.
 
 ## Results
 

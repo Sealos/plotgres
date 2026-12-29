@@ -1,5 +1,10 @@
 # Development
 
+<!--
+title: Work on the code of Plotgres
+description: How to build, test and change Plotgres: the commands, the layout of the code, the rules for routes and migrations, and how a release is made.
+-->
+
 ## Setup
 
 You need Docker, Make, Node 24 and [pnpm](https://pnpm.io/installation). Go is optional: without it, the Makefile runs the Go version from `go.mod` in a container, with its caches in Docker volumes.
@@ -692,11 +697,13 @@ If a run is complete but GitHub still shows one of its jobs in progress, and the
 
 The public website, <https://sealos.github.io/plotgres/>, is built from `website` with [Astro Starlight](https://starlight.astro.build). Its documentation is the Markdown in `docs`, so write for both GitHub and the website:
 
-- Start each file with one `#` heading. It becomes the title. No front matter is needed.
+- Start each file with one `#` heading, which people see on the page. After it comes a comment, which GitHub hides, with a `title:` and a `description:` for search results and for the tab of the browser. Look at the first lines of any file. Write them for someone who has a question and does not know Plotgres, say only what is on the page, and end no sentence in the middle. Without "Plotgres" in it, the title gets it at its end. `make site-check` checks that both are there only once, and their lengths.
 - Link to other files with relative paths, also to source files: `[config.go](../internal/config/config.go)`. The build fails if the file does not exist.
 - Mermaid diagrams are drawn during the build. An `accTitle:` line describes the diagram to people who cannot see it. Flowcharts, state, sequence, class and entity relationship diagrams work.
-- Add new pages to `website/sidebar.ts`. The build fails if one is missing. Files in `docs/adr` and `docs/research` stay on GitHub, and links lead there.
+- Add new pages to `website/sidebar.ts`. The build fails if one is missing. That list also decides what is in the sitemap, `llms.txt` and the structured data. An address never changes afterwards, so choose the name of the file well. Files in `docs/adr` and `docs/research` stay on GitHub, and links lead there.
 - Give each code block its language. `make site-check` parses `sh`, `yaml` and `json`. Write "Save this as `compose.yaml`" before a Compose file: `docker compose config` then checks it, and an override together with the file that it extends.
+- `docs/guides` answers questions that people also have without Plotgres. Each guide has something that they can use without it, and its SQL and commands were tried on PostgreSQL 14 and 18. Facts about other products have a link and the day on which someone read them. There is no page that only says the same with other words, for a search engine.
+- Programs can read each page as Markdown, at its address with `index.md` behind it. `llms.txt` lists them all, [as proposed](https://llmstxt.org), and `llms-full.txt` has the text of those for users.
 - The website allows no request to other hosts: no remote fonts, images or scripts.
 
 `make site-dev` shows the website at http://localhost:5200/plotgres/ and follows your changes. Only its search needs a full build. Every pull request runs `make site-check`, because renaming any file can break a link. A push to `master` that changes the website or what it shows publishes it.
@@ -729,7 +736,7 @@ The first command builds the demo and the website around it. The second tests it
 **The pictures of Plotgres are taken again whenever the website is published**, from a container with the same code. So they always show the present interface. `make site-images` does the same on your computer. It needs Docker and Google Chrome:
 
 - `scripts/website-images.sh` starts Plotgres as the [installation](installation.md#with-a-new-postgresql) says, with the [example](getting-started.md#the-example) of the guide, and removes both afterwards. The commands and the Compose file come from these documents, so a mistake in them is noticed too.
-- `website/scripts/images.ts` makes the questions and the dashboard, and says what is on each picture. It waits until a page shows what it should. If something is missing, it fails, and the website is not published.
+- `website/scripts/images.ts` makes the questions and the dashboard, also with the data and the SQL of two of the guides, and says what is on each picture. It waits until a page shows what it should. If something is missing, it fails, and the website is not published.
 - `make site-images SITE_IMAGE=ghcr.io/sealos/plotgres:latest` takes them from an image that is there already.
 
 `docs/images` has the pictures for people who read the guides on GitHub, and for a website that you build yourself. They can be older. Commit new ones when the interface looks different. The README shows the one of the website.
