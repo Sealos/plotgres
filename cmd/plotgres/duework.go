@@ -18,7 +18,7 @@ const (
 	dueWorkPath = "/api/due-work"
 	// timeToEnd is the end of a call in which jobs are given back and messages recorded, see limits.stop in jobs.
 	timeToEnd = 7 * time.Second
-	// timeToRecord is for the end of the last message and for counting what is left.
+	// timeToRecord is for the end of the last message, which has half of it, and for counting what is left.
 	timeToRecord = 3 * time.Second
 	// timeToNote is for the time of the call, which somebody else can lock.
 	timeToNote = time.Second
@@ -110,6 +110,10 @@ func (m *modules) doDueWork(ctx context.Context, logger *slog.Logger) (done dueW
 		cancelSending()
 	})()
 
+	called, err := m.jobs.Now(begin) // Before anything else that can take time.
+	if err != nil {
+		return done, err
+	}
 	noting, cancelNoting := context.WithTimeout(begin, timeToNote)
 	if err := m.jobs.NoteCall(noting); err != nil {
 		// Administrators then see an older time, which is no reason to do nothing.
@@ -125,10 +129,12 @@ func (m *modules) doDueWork(ctx context.Context, logger *slog.Logger) (done dueW
 	)
 	wg.Go(func() {
 		defer close(jobsDone)
-		ended, jobsErr = m.jobs.WorkDue(begin, working)
+		ended, jobsErr = m.jobs.WorkDue(begin, working, called)
 	})
 	// Jobs make messages, so this goes on until they are done.
-	wg.Go(func() { done.Messages = m.outbox.SendDue(beginSending, sending, jobsDone, times.message) })
+	wg.Go(func() {
+		done.Messages = m.outbox.SendDue(beginSending, sending, jobsDone, times.message, timeToRecord/2)
+	})
 	for _, f := range m.features {
 		for _, work := range f.now {
 			wg.Go(func() { work(begin) })
@@ -154,7 +160,7 @@ const (
 	// timeToArrive is what a request that was given up needs at most to reach its handler, inside of one computer.
 	timeToArrive = 50 * time.Millisecond
 	// patience is a little more than one message can take, with everything around it.
-	patience = 80 * time.Second
+	patience = 100 * time.Second
 	// longestSettling is the longest time that hosts for functions usually allow.
 	longestSettling = 5 * time.Minute
 )

@@ -214,6 +214,19 @@ func TestACallDoesNotWaitForItsNote(t *testing.T) {
 	}
 }
 
+func TestACallRunsWhatWasDueWhenItCame(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, byRoute(20*time.Second))
+	a.admin.schedule(a.question(a.connection(), "SELECT 1 AS n"), object{"frequency": "interval", "interval_minutes": 60})
+	// The schedule becomes due while the call is noted.
+	a.exec(`CREATE FUNCTION plotgres.become_due() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+		UPDATE plotgres.schedules SET next_run_at = clock_timestamp(), due_at = clock_timestamp(); RETURN NEW; END $$`)
+	a.exec("CREATE TRIGGER due BEFORE UPDATE ON plotgres.instance_settings FOR EACH ROW EXECUTE FUNCTION plotgres.become_due()")
+	if got := a.cron().send("GET", "/api/due-work", nil).want(http.StatusOK).decode(); got["succeeded"] != 0.0 || got["still_due"] != 1.0 {
+		t.Errorf("the answer is %v", got)
+	}
+}
+
 func TestAHostIsToldWhenAnAbandonedCallHasEnded(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t, byRoute(60*time.Second))

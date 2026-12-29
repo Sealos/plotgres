@@ -280,13 +280,18 @@ type Ended struct{ Succeeded, Failed, Interrupted int }
 // WorkDue runs what is due until nothing is left. It starts no run after begin ends. Those that still run when ctx ends are
 // given back, as when the server stops, and the next call goes on with them.
 //
-// Only what was due at the beginning counts. Otherwise a schedule whose next time comes in the meantime would run twice.
-func (s *Service) WorkDue(begin, ctx context.Context) (Ended, error) {
-	var now time.Time
-	if err := s.db.QueryRow(begin, "SELECT now()").Scan(&now); err != nil {
-		return Ended{}, fmt.Errorf("read the time: %w", err)
+// Only what was due at a time counts, which is that of the call. Otherwise a schedule whose next time comes in the meantime
+// would run twice.
+func (s *Service) WorkDue(begin, ctx context.Context, at time.Time) (Ended, error) {
+	return s.work(begin, ctx, &at)
+}
+
+// Now returns the time of the database, by which schedules run.
+func (s *Service) Now(ctx context.Context) (now time.Time, err error) {
+	if err := s.db.QueryRow(ctx, "SELECT now()").Scan(&now); err != nil {
+		return now, fmt.Errorf("read the time: %w", err)
 	}
-	return s.work(begin, ctx, &now)
+	return now, nil
 }
 
 // CountDue returns how many schedules could run now.

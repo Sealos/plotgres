@@ -21,6 +21,8 @@ func (m *most) run(length time.Duration) {
 	m.now.Add(-1)
 }
 
+func (w *world) now() time.Time { return get[time.Time](w, "SELECT now()") }
+
 func (w *world) callTwice(s *Service) (total Ended) {
 	w.t.Helper()
 	var (
@@ -29,7 +31,7 @@ func (w *world) callTwice(s *Service) (total Ended) {
 	)
 	for range 2 {
 		wg.Go(func() {
-			ended, err := s.WorkDue(w.t.Context(), w.t.Context())
+			ended, err := s.WorkDue(w.t.Context(), w.t.Context(), w.now())
 			if err != nil {
 				w.t.Error(err)
 			}
@@ -90,7 +92,7 @@ func TestACallRunsAScheduleOnce(t *testing.T) {
 	w.pass(id, "2 hours")
 	limited, cancel := context.WithTimeout(t.Context(), 5*time.Second) // Otherwise a mistake here never ends.
 	defer cancel()
-	ended, err := s.WorkDue(limited, t.Context())
+	ended, err := s.WorkDue(limited, t.Context(), w.now())
 	if err != nil || ended.Succeeded != 1 {
 		t.Errorf("%+v, %v", ended, err)
 	}

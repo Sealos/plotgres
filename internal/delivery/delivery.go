@@ -27,6 +27,8 @@ const (
 	// pollInterval is how soon an instance finds what is due for another attempt, or what
 	// another instance left. New messages wake the instance that has the request.
 	pollInterval = 30 * time.Second
+	// lookInterval is the same while the jobs of a call go on, which make messages.
+	lookInterval = time.Second
 	// pause limits how fast an instance sends, so that no server takes it for a source of spam.
 	pause = time.Second
 	// sendTimeout ends before the claim, so that no two instances send the same message.
@@ -178,6 +180,7 @@ type Outbox struct {
 	composers map[Kind]Composer
 	finished  map[Kind]Finisher
 	wake      map[string]chan func()
+	lines     map[string]*line
 	// Afterwards counts the calls of Wake after which nobody has looked yet, and what others add who end with one.
 	Afterwards afterwards.Work
 	pause      time.Duration
@@ -186,11 +189,12 @@ type Outbox struct {
 
 // New returns an Outbox for the channels that are configured.
 func New(db *pgxpool.Pool, logger *slog.Logger, channels ...Channel) *Outbox {
-	o := &Outbox{db: db, logger: logger, channels: map[string]Channel{}, composers: map[Kind]Composer{}, finished: map[Kind]Finisher{}, wake: map[string]chan func(){}, pause: pause, stop: stopTimeout}
+	o := &Outbox{db: db, logger: logger, channels: map[string]Channel{}, composers: map[Kind]Composer{}, finished: map[Kind]Finisher{}, wake: map[string]chan func(){}, lines: map[string]*line{}, pause: pause, stop: stopTimeout}
 	o.Compose(Failed, composeFailed)
 	for _, channel := range channels {
 		o.channels[channel.Name()] = channel
 		o.wake[channel.Name()] = make(chan func(), 1)
+		o.lines[channel.Name()] = &line{place: make(chan struct{}, 1)}
 	}
 	return o
 }
@@ -309,17 +313,71 @@ func (o *Outbox) Wake(channel string) {
 // Run sends messages until ctx ends. One that is being sent is then given back, so that
 // another instance or the next start sends it. Every instance can run it. Without a channel
 // it ends at once.
-func (o *Outbox) Run(ctx context.Context) { o.run(ctx, ctx, nil, everything) }
+func (o *Outbox) Run(ctx context.Context) { o.run(ctx, everything) }
 
 // RunForPeople is Run for an installation where nothing runs by itself. When somebody calls Wake, it sends the messages about
 // accounts, because a person waits for them, and tries again for as long as the process runs. The others stay for SendDue.
-func (o *Outbox) RunForPeople(ctx context.Context) { o.run(ctx, ctx, nil, onlyPeople) }
+func (o *Outbox) RunForPeople(ctx context.Context) { o.run(ctx, onlyPeople) }
 
 // SendDue sends what is due, and what becomes due until noMore is closed. It begins nothing after begin ends. A message that
-// is being sent then has until limit to end, because it can arrive twice if it is cut off. Only the end of ctx does that,
-// which is that of the server. It returns how many messages were sent.
-func (o *Outbox) SendDue(begin, ctx context.Context, noMore <-chan struct{}, limit time.Duration) int {
-	return o.run(begin, ctx, noMore, serving{limit: min(limit, sendTimeout)})
+// is being sent then has the rest of limit, which is for all of it, and some more to be recorded, because it can arrive
+// twice if it is cut off. Only the end of ctx does that, which is that of the server. It returns how many messages were sent.
+//
+// It does not listen to Wake, which others may hear in its place.
+func (o *Outbox) SendDue(begin, ctx context.Context, noMore <-chan struct{}, limit, record time.Duration) int {
+	late, cancel := o.lateOf(ctx)
+	defer cancel()
+	how := serving{limit: limit, record: record}
+	var sent atomic.Int64
+	for begin.Err() == nil {
+		var (
+			wg    sync.WaitGroup
+			found atomic.Bool
+		)
+		for _, channel := range o.channels {
+			wg.Go(func() {
+				if o.empty(begin, ctx, late, channel, noMore, how, &sent) {
+					found.Store(true)
+				}
+			})
+		}
+		wg.Wait()
+		// A message that fails for good makes one for another channel, which may have looked before. So there is another round
+		// after everything has ended, until one finds nothing.
+		if !found.Load() {
+			break
+		}
+	}
+	return int(sent.Load())
+}
+
+// empty sends the messages of a channel until noMore is closed and nothing is due after that. It reports whether there were any.
+func (o *Outbox) empty(begin, ctx, late context.Context, channel Channel, noMore <-chan struct{}, how serving, sent *atomic.Int64) (any bool) {
+	for begin.Err() == nil {
+		isComplete := false // Asked before the look, so that nothing is added in between.
+		select {
+		case <-noMore:
+			isComplete = true
+		default:
+		}
+		found, isSent, _ := o.step(begin, ctx, late, channel, how)
+		if isSent {
+			sent.Add(1)
+		}
+		if found {
+			any = true
+			continue
+		}
+		if isComplete {
+			return any
+		}
+		select {
+		case <-noMore:
+		case <-time.After(lookInterval):
+		case <-begin.Done():
+		}
+	}
+	return any
 }
 
 // CountDue returns how many messages could be sent now.
@@ -334,87 +392,110 @@ func (o *Outbox) CountDue(ctx context.Context) (count int, err error) {
 	return count, nil
 }
 
-// serving says which messages are sent: all of them, or those about accounts, which wait for a call of Wake first. limit is for
-// the claim of one message, and for writing and sending it.
+// serving says which messages are sent, and in what time.
 type serving struct {
+	// onlyPeople is for those about accounts, which wait for a call of Wake first.
 	onlyPeople bool
-	limit      time.Duration
+	// limit is for the claim of one message, and for writing and sending it, together. record is for what is stored after
+	// that. With 0, each step has its own time.
+	limit, record time.Duration
 }
 
 var (
-	everything = serving{limit: sendTimeout}
-	onlyPeople = serving{true, sendTimeout}
+	everything = serving{}
+	onlyPeople = serving{onlyPeople: true}
 )
 
-func (o *Outbox) run(begin, ctx context.Context, noMore <-chan struct{}, how serving) int {
-	// What must not be cut off by the end of ctx has until this one ends.
+// lateOf returns a context for what must not be cut off by the end of ctx.
+func (o *Outbox) lateOf(ctx context.Context) (context.Context, context.CancelFunc) {
 	late, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	defer cancel()
-	defer context.AfterFunc(ctx, func() { time.AfterFunc(o.stop, cancel) })()
-
-	var (
-		wg   sync.WaitGroup
-		sent atomic.Int64
-	)
-	for name, channel := range o.channels {
-		wg.Go(func() { o.serve(begin, ctx, late, channel, o.wake[name], noMore, how, &sent) })
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(o.stop, cancel) })
+	return late, func() {
+		stop()
+		cancel()
 	}
-	wg.Wait()
-	return int(sent.Load())
 }
 
-func (o *Outbox) serve(begin, ctx, late context.Context, channel Channel, wake <-chan func(), noMore <-chan struct{}, how serving, sent *atomic.Int64) {
+func (o *Outbox) run(ctx context.Context, how serving) {
+	late, cancel := o.lateOf(ctx)
+	defer cancel()
+	var wg sync.WaitGroup
+	for name, channel := range o.channels {
+		wg.Go(func() { o.serve(ctx, late, channel, o.wake[name], how) })
+	}
+	wg.Wait()
+}
+
+func (o *Outbox) serve(ctx, late context.Context, channel Channel, wake <-chan func(), how serving) {
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
 	woken := func() {} // Ends what Wake began.
 	defer func() { woken() }()
-	if how.onlyPeople {
-		select {
-		case woken = <-wake:
-		case <-ticker.C:
-		case <-begin.Done():
-			return
-		}
-	}
-	for begin.Err() == nil {
-		found, isSent, err := o.next(ctx, late, channel, how)
-		if isSent {
-			sent.Add(1)
-		}
-		if err != nil && ctx.Err() == nil {
-			o.logger.LogAttrs(ctx, slog.LevelError, "messages could not be delivered", slog.String("channel", channel.Name()), slog.Any("error", err))
-		}
-		if found {
-			o.Afterwards.Moved()
-			select {
-			case <-time.After(o.pause):
-			case <-begin.Done():
-				return
-			}
-			if err == nil {
+	for isFirst := true; ctx.Err() == nil; isFirst = false {
+		if !isFirst || !how.onlyPeople {
+			if found, _, err := o.step(ctx, ctx, late, channel, how); found && err == nil {
 				continue
 			}
 		}
 		woken() // Nothing is due.
 		select {
-		case <-noMore: // Not beside the others, because then it could be missed that something was added before.
-			select {
-			case woken = <-wake:
-				continue
-			default:
-				return
-			}
-		default:
-		}
-		select {
 		case woken = <-wake:
-		case <-noMore:
-			// Once more, for what was added without a call of Wake.
 		case <-ticker.C:
-		case <-begin.Done():
+		case <-ctx.Done():
 			return
 		}
 	}
+}
+
+// line lets messages into a channel one after the other, with a pause between them. Everybody on this instance who sends
+// shares it.
+type line struct {
+	place chan struct{} // has one element while somebody is in it
+	last  time.Time     // when the last message ended
+}
+
+// enter waits for the place and the pause. It returns false if ctx ends before.
+func (l *line) enter(ctx context.Context, pause time.Duration) bool {
+	select {
+	case l.place <- struct{}{}:
+	case <-ctx.Done():
+		return false
+	}
+	if wait := time.Until(l.last.Add(pause)); wait > 0 {
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+		}
+	}
+	if ctx.Err() != nil {
+		<-l.place
+		return false
+	}
+	return true
+}
+
+func (l *line) leave(hadMessage bool) {
+	if hadMessage {
+		l.last = time.Now()
+	}
+	<-l.place
+}
+
+// step sends the next message of a channel when it is its turn, unless begin ends before.
+func (o *Outbox) step(begin, ctx, late context.Context, channel Channel, how serving) (found, sent bool, err error) {
+	l := o.lines[channel.Name()]
+	if !l.enter(begin, o.pause) {
+		return false, false, nil
+	}
+	found, sent, err = o.next(ctx, late, channel, how)
+	l.leave(found)
+	if found {
+		o.Afterwards.Moved()
+	}
+	if err != nil && ctx.Err() == nil {
+		o.logger.LogAttrs(ctx, slog.LevelError, "messages could not be delivered", slog.String("channel", channel.Name()), slog.Any("error", err))
+	}
+	return found, sent, err
 }
 
 // claimed is a message that this instance sends. attempt tells it from later claims, in
@@ -430,9 +511,19 @@ type claimed struct {
 // that dies meanwhile leaves it to be claimed again, so in rare cases it is sent twice.
 // ctx ends when the server begins to stop, and late when nothing can be recorded any more.
 func (o *Outbox) next(ctx, late context.Context, channel Channel, how serving) (found, sent bool, err error) {
-	deadline := time.Now().Add(how.limit) // For all of it.
+	working, claiming, recording := ctx, late, late
+	if how.limit > 0 {
+		end := time.Now().Add(how.limit)
+		var cancelWorking, cancelClaiming, cancelRecording context.CancelFunc
+		working, cancelWorking = context.WithDeadline(ctx, end)
+		defer cancelWorking()
+		claiming, cancelClaiming = context.WithDeadline(late, end)
+		defer cancelClaiming()
+		recording, cancelRecording = context.WithDeadline(late, end.Add(how.record))
+		defer cancelRecording()
+	}
 	// Otherwise nobody would know of a claim that is committed just when ctx ends.
-	d, err := o.claim(late, channel, how)
+	d, err := o.claim(claiming, channel, how)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, false, nil
 	}
@@ -440,27 +531,27 @@ func (o *Outbox) next(ctx, late context.Context, channel Channel, how serving) (
 		return false, false, fmt.Errorf("claim a delivery: %w", err)
 	}
 	if d.expired {
-		return true, false, o.finish(late, d, `
+		return true, false, o.finish(recording, d, `
 			UPDATE plotgres.deliveries SET status = 'failed', sending = false, finished_at = now(), error = coalesce(error, 'It could not be sent in time.')
 			WHERE id = $1 AND attempts = $2 AND status = 'waiting' RETURNING status`)
 	}
-	sending, cancel := context.WithDeadline(ctx, deadline)
-	defer cancel()
-	message, err := o.compose(sending, d)
+	message, err := o.compose(working, d)
 	if err == nil {
 		message.ID = d.id
+		sending, cancel := context.WithTimeout(working, sendTimeout)
 		err = channel.Send(sending, d.To.Recipient, message)
+		cancel()
 	}
 	switch {
 	case err == nil:
 		o.logger.LogAttrs(ctx, slog.LevelInfo, "message sent", d.attrs()...)
-		return true, true, o.sent(late, d)
+		return true, true, o.sent(recording, d)
 	case ctx.Err() != nil:
-		return true, false, o.giveBack(late, d)
+		return true, false, o.giveBack(recording, d)
 	case errors.Is(err, ErrObsolete):
-		return true, false, o.obsolete(late, d)
+		return true, false, o.obsolete(recording, d)
 	default:
-		return true, false, o.fail(late, d, err)
+		return true, false, o.fail(recording, d, err)
 	}
 }
 
@@ -469,7 +560,7 @@ func (d claimed) attrs() []slog.Attr {
 }
 
 func (o *Outbox) claim(ctx context.Context, channel Channel, how serving) (d claimed, err error) {
-	ctx, cancel := context.WithTimeout(ctx, min(stepTimeout, how.limit))
+	ctx, cancel := context.WithTimeout(ctx, stepTimeout)
 	defer cancel()
 	err = store.InTx(ctx, o.db, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
