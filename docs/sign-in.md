@@ -1,5 +1,10 @@
 # Sign-in providers
 
+<!--
+title: Sign in with Google, Microsoft, OpenID Connect or SAML
+description: Set up single sign-on for Plotgres with Google, Microsoft Entra ID, Keycloak, Okta or any other OpenID Connect or SAML provider, with groups.
+-->
+
 People can sign in with an account that they already have at Google, at Microsoft, or at any provider that speaks OpenID Connect or SAML 2.0, such as Keycloak or Okta. You set this up with environment variables. Nothing has to be entered in Plotgres.
 
 **`PLOTGRES_PUBLIC_URL` is required**, because the provider sends people back to this address. [Add or change a setting](configuration.md#add-or-change-a-setting) says where to write the variables. With Kubernetes, use [the values of the chart](kubernetes.md#sign-in-providers).

@@ -1,6 +1,11 @@
 # Move from Metabase or Redash
 
-Plotgres can read an installation of Metabase or Redash, show what would become of its connections, questions and dashboards, and import them. The other product is only read. It goes on as before, so you can use both until you are sure.
+<!--
+title: Move from Metabase or Redash to Plotgres
+description: Import PostgreSQL connections, questions and dashboards from Metabase or Redash. What is kept, what is different, and what you do by hand.
+-->
+
+Plotgres can read an installation of Metabase or Redash, show what would become of its connections, questions and dashboards, and import them. The other product is only read. It goes on as before, so you can use both until you are sure. If you have not decided yet, compare it with [Metabase](guides/metabase-alternative.md) or [Redash](guides/redash-alternative.md) first.
 
 ## What the import does not keep
 

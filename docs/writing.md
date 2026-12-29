@@ -1,5 +1,10 @@
 # Words and writing
 
+<!--
+title: Words and writing in Plotgres
+description: Which words the app and the documents of Plotgres use for each thing, and the rules for buttons, errors, numbers and limits.
+-->
+
 This guide is for the texts of the app, its messages and these documents. One word for each thing makes Plotgres easier to learn and to search. The [domain model](domain-model.md) defines what each thing is; this page says what to call it.
 
 ## Terms

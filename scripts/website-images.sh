@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Takes the pictures of the website and the guides from a real Plotgres: starts an image as docs/installation.md says,
-# adds the example of docs/getting-started.md, takes the pictures into docs/images, and removes everything.
+# adds the example of docs/getting-started.md and the data of a guide, takes the pictures into docs/images, and
+# removes everything.
 # website/scripts/images.ts says what is on them.
 #
 # usage: scripts/website-images.sh IMAGE
@@ -46,7 +47,11 @@ cat >"$folder/override.yaml" <<END
 services:
   plotgres:
     image: $image
-    environment: { PLOTGRES_PUBLIC_URL: "http://localhost:$port" }
+    environment:
+      PLOTGRES_PUBLIC_URL: "http://localhost:$port"
+      # Nothing can be sent there. With it, forms offer email.
+      PLOTGRES_SMTP_HOST: smtp.example.com
+      PLOTGRES_SMTP_FROM: plotgres@example.com
     ports: !override ["127.0.0.1:$port:8080"]
 END
 
@@ -58,6 +63,13 @@ for attempt in 1 2 3; do
 done
 # The file that the document downloads, from this copy.
 docker compose exec -T postgres psql -U plotgres --quiet --set ON_ERROR_STOP=1 <docs/examples/shop.sql
+# The data of a guide, in a database of its own.
+{
+  echo 'CREATE DATABASE customers;'
+  echo '\connect customers'
+  example guides/retention-cohorts.md 'CREATE TABLE purchases'
+  echo 'GRANT SELECT ON purchases TO plotgres_reader;'
+} | docker compose exec -T postgres psql -U plotgres --quiet --set ON_ERROR_STOP=1
 
 token=$(docker compose logs --no-log-prefix plotgres | sed -n 's/.*"setup_token":"\([^"]*\)".*/\1/p' | tail -1)
 (cd website && SETUP_TOKEN=$token node scripts/images.ts "http://localhost:$port") || {

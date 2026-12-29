@@ -28,6 +28,7 @@ Row-level security [has a limit](docs/security.md#tell-the-database-who-runs-a-q
 - [Signed embedding](docs/embedding.md): show each customer their own data in your site
 - [Configuration](docs/configuration.md), with email, Slack, Microsoft Teams and [webhooks](docs/webhooks.md), and [sign-in with Google, Microsoft, OpenID Connect or SAML](docs/sign-in.md)
 - [Security](docs/security.md), before you connect a database that matters
+- [Guides](docs/guides) for questions about PostgreSQL that you may have anyway: retention, row-level security, alerts, reports by email, dashboards for customers and an MCP server
 - [Development](docs/development.md), to work on it, and [how to contribute](CONTRIBUTING.md)
 
 The same documentation is on the website: <https://plotgres.com/>.
