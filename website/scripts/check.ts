@@ -4,6 +4,9 @@
 //   - every link to a file on GitHub leads to a file of this repository
 //   - every page forbids requests to other hosts, asks for none, and allows what it needs itself
 //   - every page has one title, a description, and an alternative text for each image
+//   - titles and descriptions for search engines are there once and have a sensible length
+//   - structured data can be read, and leads to pages that exist
+//   - the sitemap has every page but those that are left out on purpose, and llms.txt every document
 //   - the documented settings are the ones that the server reads
 //   - the shell, YAML and JSON examples have no syntax errors, and Docker Compose accepts its files
 // Links to other websites are not opened, so that their problems do not fail a build.
@@ -16,12 +19,15 @@ import { join } from "node:path";
 import { ELEMENT_NODE, parse, walkSync } from "ultrahtml";
 import { parseAllDocuments } from "yaml";
 
-import { base, docsRoot, origin, repository, repositoryRoot } from "../src/site.ts";
+import { pages as documents } from "../sidebar.ts";
+import { base, docsRoot, name as product, origin, repository, repositoryRoot } from "../src/site.ts";
 
 const problems: string[] = [];
 const root = "dist";
 /** The app itself, which `make demo` builds. It is not always there. */
 const demoPage = "demo/index.html";
+
+const structuredData = "application/ld+json";
 
 interface Element {
   name: string;
@@ -32,7 +38,9 @@ interface Element {
 
 function read(file: string): Element[] {
   const elements: Element[] = [];
-  walkSync(parse(readFileSync(join(root, file), "utf8")), (node) => {
+  // The button that copies an example has its code in an attribute, where the parser would take HTML for elements.
+  const html = readFileSync(join(root, file), "utf8").replace(/ data-code="[^"]*"/g, "");
+  walkSync(parse(html), (node) => {
     if (node.type === ELEMENT_NODE) {
       const content = ["script", "style"].includes(node.name) ? (node.children[0]?.value ?? "") : "";
       elements.push({ name: node.name, attributes: node.attributes, content });
@@ -41,6 +49,9 @@ function read(file: string): Element[] {
   return elements;
 }
 
+/** As people read it. */
+const decode = (text: string) =>
+  text.replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code))).replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
 const unescape = (text: string) => text.replace(/&#(?:38|x26);|&amp;/gi, "&");
 const files = globSync("**/*.html", { cwd: root });
 const pages = new Map(files.map((file) => [file, read(file)]));
@@ -88,7 +99,8 @@ function neededSources(file: string, elements: Element[]): Record<string, string
   }
   const inline = (name: string) =>
     elements
-      .filter((element) => element.name === name && element.attributes.src === undefined)
+      // Structured data does not run.
+      .filter((element) => element.name === name && element.attributes.src === undefined && element.attributes.type !== structuredData)
       .map(({ content }) => `'sha256-${createHash("sha256").update(content).digest("base64")}'`);
   return {
     "default-src": ["'none'"],
@@ -159,6 +171,9 @@ for (const [file, elements] of pages) {
         report(`${source} is not a file of this repository`);
       }
     }
+    if (element.name === "link" && element.attributes.rel === "alternate") {
+      checkInternal(file, new URL(unescape(element.attributes.href!), address));
+    }
     if (element.name === "img" && element.attributes.alt === undefined) {
       report(`${element.attributes.src} has no alternative text`);
     }
@@ -201,6 +216,119 @@ for (const [file, elements] of pages) {
   ] as const) {
     if (count !== 1) {
       report(`has ${count} × ${what} instead of one`);
+    }
+  }
+}
+
+const text = (file: string) => (existsSync(join(root, file)) ? readFileSync(join(root, file), "utf8") : "");
+const slugs = Object.values(documents).flat();
+/** A page of this website, for each address in it. */
+const known = new Map<string, string>();
+
+for (const [file, elements] of pages) {
+  const report = (problem: string) => problems.push(`${file}: ${problem}`);
+  const meta = (key: string) => elements.find(({ name, attributes }) => name === "meta" && [attributes.name, attributes.property].includes(key))?.attributes.content;
+  // Neither is for search engines to list: the page for a wrong address, and the app itself.
+  if (file === demoPage || meta("robots") === "noindex") {
+    continue;
+  }
+  const address = `${origin}${base}${file.replace(/index\.html$/, "")}`;
+  const canonical = elements.filter(({ name, attributes }) => name === "link" && attributes.rel === "canonical");
+  if (canonical.length !== 1 || canonical[0]!.attributes.href !== address) {
+    report(`the canonical address is not ${address}`);
+  }
+
+  const title = decode(/<title>([^<]*)<\/title>/.exec(text(file))?.[1] ?? "");
+  const description = decode(meta("description") ?? "");
+  for (const [what, value, least, most] of [["title", title, 25, 65], ["description", description, 100, 160]] as const) {
+    if (value.length < least || value.length > most) {
+      report(`the ${what} has ${value.length} characters, and search results have room for ${least} to ${most}: ${value}`);
+    }
+    if (known.has(value)) {
+      report(`has the same ${what} as ${known.get(value)}`);
+    }
+    known.set(value, file);
+  }
+  if (!title.includes(product)) {
+    report(`the title does not name ${product}`);
+  }
+  if (!/[.?]$/.test(description)) {
+    report("the description does not end with a sentence");
+  }
+  for (const key of ["og:title", "og:description", "og:type", "og:url", "og:image", "og:image:alt", "twitter:card"]) {
+    if (!meta(key)) {
+      report(`has no ${key}`);
+    }
+  }
+
+  const levels = elements.map(({ name }) => Number(/^h([1-6])$/.exec(name)?.[1])).filter((level) => level > 0);
+  levels.slice(levels.indexOf(1)).reduce((before, level) => {
+    if (level > before + 1) {
+      report(`a heading of level ${level} comes after one of level ${before}`);
+    }
+    return level;
+  });
+
+  const kinds = elements
+    .filter(({ name, attributes }) => name === "script" && attributes.type === structuredData)
+    .map(({ content }) => {
+      try {
+        const data = JSON.parse(content) as Record<string, unknown>;
+        for (const [, url] of content.matchAll(/"(https?:[^"]+)"/g)) {
+          if (url!.startsWith(origin)) {
+            checkInternal(file, new URL(url!));
+          }
+        }
+        if (/"(?:aggregateRating|review)"/.test(content)) {
+          report("the structured data has a rating, and nobody gave one");
+        }
+        return data["@context"] === "https://schema.org" ? String(data["@type"]) : "";
+      } catch (error) {
+        return String(error);
+      }
+    });
+  const expected = file === "index.html" ? "SoftwareApplication" : "BreadcrumbList";
+  if (!kinds.includes(expected) || kinds.some((kind) => !["SoftwareApplication", "BreadcrumbList", "TechArticle"].includes(kind))) {
+    report(`the structured data is not as expected: ${kinds.join(", ") || "none"}`);
+  }
+}
+
+const inSitemap = new Set(
+  globSync("sitemap-[0-9]*.xml", { cwd: root }).flatMap((file) => [...text(file).matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) => url!)),
+);
+const wanted = new Set(["", "demo/", ...[...documents.use, ...documents.guides].map((slug) => `${slug}/`)].map((path) => `${origin}${base}${path}`));
+for (const url of wanted.symmetricDifference(inSitemap)) {
+  problems.push(`the sitemap ${inSitemap.has(url) ? "has" : "lacks"} ${url}`);
+}
+if (!text("robots.txt").includes(`Sitemap: ${origin}${base}sitemap-index.xml`)) {
+  problems.push("robots.txt does not name the sitemap");
+}
+
+// What programs read in place of the pages. Links in it have to work from anywhere.
+for (const slug of slugs) {
+  if (!text("llms.txt").includes(`(${origin}${base}${slug}/index.md): `)) {
+    problems.push(`llms.txt: ${slug} is missing`);
+  }
+}
+for (const slug of [...documents.use, ...documents.guides]) {
+  if (!text("llms-full.txt").includes(`<${origin}${base}${slug}/>`)) {
+    problems.push(`llms-full.txt: ${slug} is missing`);
+  }
+}
+for (const slug of documents.guides) {
+  if (!pages.get("index.html")?.some(({ name, attributes }) => name === "a" && attributes.href === `${base}${slug}/`)) {
+    problems.push(`index.html: has no link to ${slug}`);
+  }
+}
+for (const file of ["llms.txt", ...slugs.map((slug) => `${slug}/index.md`)]) {
+  for (const [, target] of text(file).replace(/^( *)```[\s\S]*?^\1```$|`[^`\n]+`(?!\])/gm, "").matchAll(/\]\(([^)\s]+)\)/g)) {
+    if (!/^(https?:|#)/.test(target!)) {
+      problems.push(`${file}: the link to ${target} works only from there`);
+    } else if (target!.startsWith(origin)) {
+      const url = new URL(target!);
+      // The anchors are checked in the pages.
+      url.hash = "";
+      checkInternal(file, url);
     }
   }
 }
