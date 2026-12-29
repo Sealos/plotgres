@@ -51,6 +51,16 @@ export class Program extends EventEmitter<Events> implements Thread {
       env[name] = process.env[name] ?? "";
     }
     this.#child = spawn(file, ["in-node"], { env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    this.#child.on("error", (error) => {
+      if (this.#child.pid === undefined) {
+        this.#refuse(error.message);
+        this.#closed.resolve(undefined);
+      }
+    });
+    // Without a pipe, there are no streams either, whatever the types say.
+    if ((this.#child.stdout as unknown) === undefined) {
+      throw new Error("there are too many open files");
+    }
     const timer = setTimeout(() => { this.#refuse(`it did nothing for ${String(mostToStart / 1000)} seconds`); }, mostToStart);
     const words: string[] = [];
     this.#child.stderr.on("data", byLine((line) => {
@@ -69,12 +79,6 @@ export class Program extends EventEmitter<Events> implements Thread {
     this.once("refused", () => { clearTimeout(timer); });
     void this.#closed.promise.then(() => { clearTimeout(timer); });
     this.#child.stdin.on("error", () => undefined); // It ended, which "close" says too.
-    this.#child.on("error", (error) => {
-      if (this.#child.pid === undefined) {
-        this.#refuse(error.message);
-        this.#closed.resolve(undefined);
-      }
-    });
     this.#child.on("close", (code, signal) => {
       this.#closed.resolve(undefined);
       const how = signal === null ? `it ended with code ${String(code)}` : `it was ended by ${signal}`;
