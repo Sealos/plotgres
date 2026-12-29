@@ -397,6 +397,129 @@ jobs:
         run: |
           scripts/test-program.sh "$RUNNER_TEMP/programs/plotgres_$PLATFORM.tar.gz" "$VERSION" 14 18
 
+  # The npm packages: see docs/node.md. Nothing publishes them yet.
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      built: ${{ steps.changes.outputs.node }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: changes
+        run: scripts/changes.sh >>"$GITHUB_OUTPUT"
+      - if: steps.changes.outputs.node == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: node/package.json
+      - if: steps.changes.outputs.node == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: node/pnpm-lock.yaml
+      - if: steps.changes.outputs.node == 'true'
+        run: make check-node
+      - if: steps.changes.outputs.node == 'true'
+        run: make packages VERSION="$VERSION"
+        env:
+          VERSION: *version
+      - if: steps.changes.outputs.node == 'true'
+        run: make test-packages
+      # The oldest version of Node that the packages allow, and the root of the host.
+      - if: steps.changes.outputs.node == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - if: steps.changes.outputs.node == 'true'
+        run: TEST_PATH='' make test-packages TESTS=frameworks.test.ts
+      - if: steps.changes.outputs.node == 'true'
+        run: |
+          mkdir "$RUNNER_TEMP/packed"
+          while read -r name; do
+            npm pack --pack-destination "$RUNNER_TEMP/packed" "./bin/packages/$name"
+          done <bin/packages/order.txt
+      - if: steps.changes.outputs.node == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: |
+            bin/packages
+            ${{ runner.temp }}/packed
+          compression-level: 0 # They are compressed.
+          if-no-files-found: error
+          retention-days: 3
+
+  # Each of these frameworks brings hundreds of packages, so they do not hold up the job above.
+  try-large-framework:
+    name: try packages with ${{ matrix.framework }}
+    if: needs.packages.outputs.built == 'true'
+    needs: packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        framework: [nestjs, next]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: ${{ runner.temp }}/packages
+      - run: scripts/test-node.sh "$(dirname "$(find "$RUNNER_TEMP/packages" -name order.txt)")" "$FRAMEWORK.test.ts"
+        env:
+          FRAMEWORK: ${{ matrix.framework }}
+
+  # Starts Plotgres, sets it up and asks a question, with the PostgreSQL that the machine has.
+  try-windows:
+    name: try packages on Windows
+    if: needs.packages.outputs.built == 'true'
+    needs: packages
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: ${{ runner.temp }}/packages
+      # Its service is there but off, and the variables PGBIN, PGUSER and PGPASSWORD say how to reach it.
+      - name: Start PostgreSQL
+        shell: pwsh
+        run: |
+          $service = Get-Service -Name 'postgresql*' | Select-Object -First 1
+          Set-Service -InputObject $service -StartupType Manual
+          Start-Service -InputObject $service
+          foreach ($attempt in 1..60) {
+            & "$env:PGBIN\pg_isready.exe" --host localhost
+            if ($LASTEXITCODE -eq 0) { break }
+            Start-Sleep -Seconds 1
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $env:PGBIN
+      - name: Install the packages and test them
+        shell: bash
+        run: |
+          export TEST_DATABASE_URL="postgres://$PGUSER:$PGPASSWORD@localhost:5432/postgres?sslmode=disable"
+          export TEST_PATH=/analytics
+          export TEST_PSQL='["psql", "--host", "localhost"]'
+          packed=$(dirname "$(find "$RUNNER_TEMP/packages" -name 'plotgres-core-*.tgz')")
+          node node/test/install.ts "$(cygpath --windows "$packed")" "$(cygpath --windows "$RUNNER_TEMP/installed")" windows.test.ts
+          cd "$RUNNER_TEMP/installed"
+          node --test windows.test.ts
+
   # Publishes only what passed every check. The images have no tag until both
   # architectures are there, so nobody gets half a version.
   push-image:
