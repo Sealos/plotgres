@@ -28,7 +28,7 @@ var stopped, stop = context.WithCancel(context.Background())
 //	settings: [name, value][]
 //	certificates: string        authorities as PEM
 //	peer: string                address from which requests seem to come
-//	sockets                     see node/lib/sockets.js
+//	sockets                     see node/packages/core/src/sockets.ts
 func Connect() {
 	host := js.Global().Get("plotgresHost")
 	// Not the environment of wasm_exec.js, which has room for 8 kB.

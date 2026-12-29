@@ -1,7 +1,7 @@
 //go:build nodehost
 
 // Package sockets opens the connections of the server to everything outside. Go's net package connects only within the
-// program when it runs in JavaScript, so here Node.js opens them. node/lib/sockets.js is the other half.
+// program when it runs in JavaScript, so here Node.js opens them. node/packages/core/src/sockets.ts is the other half.
 package sockets
 
 import (
@@ -29,7 +29,7 @@ const (
 	writeSize = 64 << 10
 )
 
-// node has the functions of node/lib/sockets.js. There is one callback for each kind of event and not for each connection,
+// node has the functions of node/packages/core/src/sockets.ts. There is one callback for each kind of event and not for each connection,
 // because a js.Func has to be released, and is easy to forget.
 var (
 	node    js.Value
@@ -44,7 +44,7 @@ type found struct {
 	err       error
 }
 
-// Connect must be called before anything connects. sockets is what node/lib/sockets.js exports, and gets the callbacks.
+// Connect must be called before anything connects. sockets is what node/packages/core/src/sockets.ts exports, and gets the callbacks.
 func Connect(sockets js.Value) {
 	node = sockets
 	on := func(name string, f func(c *conn, arguments []js.Value)) {
