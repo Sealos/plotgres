@@ -38,7 +38,7 @@ chmod 644 "$work"/server.*
 
 docker rm --force --volumes "$prefix-postgres" "$prefix-oidc" >/dev/null 2>&1 || true
 docker run --detach --name "$prefix-postgres" --publish "127.0.0.1:${TEST_DB_PORT:-}:5432" --volume "$work:/certificates:ro" \
-	--env POSTGRES_PASSWORD=made-up --entrypoint sh "postgres:${TEST_POSTGRES:-18}-alpine" -euc '
+	--env POSTGRES_PASSWORD=made-up --entrypoint sh "postgres:${TEST_POSTGRES:-19}-alpine" -euc '
 		install -o postgres -m 600 /certificates/server.key /certificates/server.pem /tmp/
 		exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/server.pem -c ssl_key_file=/tmp/server.key \
 			-c max_connections=300 -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c log_connections=on' >/dev/null

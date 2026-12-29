@@ -145,7 +145,7 @@ func (b *compiler) column(part string, c Column, aggregated bool) expression {
 			b.fail(part+".each_element", "needs a list whose values have an order")
 			return expression{}
 		}
-		e.sql, e.nullable = "unnest("+e.sql+")", true
+		e.sql, e.nullable = b.element(e.sql), true
 		return e
 	case c.Aggregate == "":
 		if aggregated && !e.t.groupable() {
@@ -184,6 +184,27 @@ func (b *compiler) column(part string, c Column, aggregated bool) expression {
 		t:        e.t,
 		nullable: (e.nullable || canBeOfNothing) && c.Aggregate != Count && c.Aggregate != CountDistinct,
 	}
+}
+
+// element takes a list apart: a row becomes one for each value. In the select list, that is short and easy to read. But a window
+// function that compares the values of each group repeats the expression, and from version 19 on, PostgreSQL refuses it there. Then
+// it is a part of FROM, with the same rows. With added periods, the window functions use the names of the columns anyway.
+func (b *compiler) element(list string) string {
+	compares := slices.ContainsFunc(b.definition.Columns, func(c Column) bool {
+		return c.WindowFunction == RunningTotal || c.WindowFunction == Change || c.WindowFunction == ChangePercent
+	})
+	if !compares || b.isFilling() {
+		return "unnest(" + list + ")"
+	}
+	name := "element"
+	for {
+		if _, taken := b.relations[name]; !taken {
+			break
+		}
+		name += "_"
+	}
+	b.elements = "CROSS JOIN LATERAL unnest(" + list + ") AS " + name + " (value)"
+	return name + ".value"
 }
 
 func windowName(name string, c Column) string {

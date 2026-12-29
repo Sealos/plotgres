@@ -324,7 +324,7 @@ The kinds with `Picture` in `kinds.go` are also drawn for [emails](adr/0058-pict
 - Never give Leaflet a string from a result: it takes it for HTML. Give it an element with `textContent`.
 - `scripts/map-outlines.ts` makes the coastlines and borders from two files of Natural Earth. `scripts/map-countries.ts` makes the shapes of the countries from another one, and says where to get it.
 - A map of regions is a map whose places are countries: `prepareRegions` in `web/src/charts/regionModel.ts` makes the same `MapChart`, with what is below it. `web/src/charts/countries.ts` finds a country by a text. Add a name that people use to `otherNames` there. All of this is loaded only for such a map, so `prepareChart` gets it as an argument, and says `loading` without it.
-- The tests with PostGIS begin with `testdb.NeedPostGIS(t)`, which skips them where PostgreSQL does not have it, as in `make db-up`. CI has it, and sets `PLOTGRES_TEST_NEEDS_POSTGIS`, with which they fail instead. To run them, start a server from [compose.test.yaml](../compose.test.yaml), such as `docker compose --file compose.test.yaml up --detach --wait tested-18`, and set `PLOTGRES_TEST_DATABASE_URL` to it. Its port is 25432. The image exists only for amd64, so it is slow on other machines.
+- The tests with PostGIS begin with `testdb.NeedPostGIS(t)`, which skips them where PostgreSQL does not have it, as in `make db-up`. CI has it, and sets `PLOTGRES_TEST_NEEDS_POSTGIS`, with which they fail instead. To run them, start a server from [compose.test.yaml](../compose.test.yaml), such as `docker compose --file compose.test.yaml up --detach --wait tested-19`, and set `PLOTGRES_TEST_DATABASE_URL` to it. Its port is 25432. The image exists only for amd64, so it is slow on other machines.
 
 ## Paper and pictures
 
@@ -511,7 +511,7 @@ Most of the time of these tests is waiting, so what they wait for counts:
 - `make pooler-up` starts PgBouncer in transaction mode, and `PLOTGRES_TEST_POOLER` is its host and port. `make test-integration` does both. Tests of what depends on a transaction or a session use `everyWay` in `internal/query`, which runs them directly and through the pooler.
 - The SQL that `internal/query/rights.go` writes is for the databases of others. `TestTheSQLTakesTheRightAway` runs it and looks again: add each new right there. Names in it come from the database, so they are always quoted, and never in a comment.
 - The SQL of `internal/query/identity.go` runs in the databases of others and has to hold against any SQL. Add each new idea to get around it to `TestSignedIdentityCannotBeChanged`.
-- `testdb.NewForeign(t)` returns a database on another server, for tests of foreign tables. CI gives a PostgreSQL 14 to the tests with 18, and the other way round, with `PLOTGRES_TEST_FOREIGN_DATABASE_URL`, and with `PLOTGRES_TEST_FOREIGN_ADDRESS` for the host and port that the first server has to use. Without them, it is the same server, which then connects to itself.
+- `testdb.NewForeign(t)` returns a database on another server, for tests of foreign tables. CI gives a PostgreSQL 14 to the tests with 19, one with 15 to those with 18, and so on, with `PLOTGRES_TEST_FOREIGN_DATABASE_URL`, and with `PLOTGRES_TEST_FOREIGN_ADDRESS` for the host and port that the first server has to use. Without them, it is the same server, which then connects to itself.
 - Wait for a signal, such as a line in the log or a row, with `await`, and never for a time. A time is right only to show that something does *not* happen.
 - PostgreSQL sends rows when it has 8 kB of them. A slow query with short rows seems to hang until then: add `repeat('x', 9000)`.
 - Failed sign-ins to one account wait longer each time, up to 8 seconds. Use a new e-mail address for each.
@@ -701,7 +701,22 @@ A new commit in a pull request stops the runs for the commit before it. Every ru
 | Website | Builds the website and checks its links. If something changed that the demo is made of, also the demo and its tests |
 | Publish | Only on `master` and for a version |
 
-The API and package tests run in four kinds. The plain one has PostgreSQL 18 and looks for data races (`-race`), which is slow. The others have PostgreSQL 14, or **other schema**: a name that needs quotes, with Plotgres below a path.
+The API and package tests run in several kinds. The plain one has the newest PostgreSQL and looks for data races (`-race`), which is slow. **Other schema** is a name that needs quotes, with Plotgres below a path.
+
+### Versions of PostgreSQL
+
+Plotgres supports PostgreSQL 14 to 19. `versions` in `scripts/checks/plan.mjs` has the list, and `compose.test.yaml` a server of each.
+
+| What | Versions |
+|---|---|
+| A pull request | 19 |
+| A pull request that changes the query builder, the schema browser, foreign tables, how queries run, or the migrations | 19 and 14 |
+| A pull request that changes `compose.test.yaml` | All |
+| A push to `master`, and a version | All. No image is published before each of them passed |
+
+- **To run all of them for a branch**, start CI by hand: `gh workflow run ci.yml --ref BRANCH`.
+- **If `master` fails**, a workflow opens the issue "master is red", with the jobs that failed. GitHub tells the owner of the repository. The issue closes itself when `master` is green.
+- **A new version** is one more number in `versions`, two servers in `compose.test.yaml`, and the version of `compose.dev.yaml`, `compose.e2e.yaml` and the scripts that start a PostgreSQL.
 
 ### Change what runs
 
@@ -814,7 +829,7 @@ Each image comes with a list of its contents and a record of how it was built. I
 
 The image and the archives have `THIRD-PARTY-LICENSES.txt`, because whoever passes on a copy of other software has to pass on its licence. `scripts/go-licences.sh` writes the part of Go and of the modules that are in the program for that platform, and `web/licences.ts` that of the packages in the files of the web app. The demo uses both too. The build fails if something has no licence, or one that is not on the short list in these two files. They allow licences that ask only for their text and the file `NOTICE`, which is included. Before you add another, read what it asks for: MPL-2.0 also wants a way to the source.
 
-The job `programs` builds the archives, and `try-programs` starts those for Linux, each on its own kind of machine. It runs in a container without anything else, with PostgreSQL 14 and 18: setup, sign-in and one question. Nothing tries the program for macOS on GitHub, which can take hours to find such a machine. **So try it on your own Mac before a release**, with `scripts/test-program.sh`. The programs for macOS have no certificate of Apple and are not notarised, which costs an account at Apple. [Installation](installation.md#macos) says what that means.
+The job `programs` builds the archives, and `try-programs` starts those for Linux, each on its own kind of machine. It runs in a container without anything else, with the oldest and the newest PostgreSQL that `plan.mjs` names, in a pull request usually only the newest: setup, sign-in and one question. Nothing tries the program for macOS on GitHub, which can take hours to find such a machine. **So try it on your own Mac before a release**, with `scripts/test-program.sh`. The programs for macOS have no certificate of Apple and are not notarised, which costs an account at Apple. [Installation](installation.md#macos) says what that means.
 
 ## npm packages
 

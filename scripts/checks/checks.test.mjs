@@ -7,13 +7,15 @@ import { fileURLToPath } from "node:url";
 
 import { GoOutput } from "./go-output.mjs";
 import { least, readTimes, share } from "./parts.mjs";
-import { browserMatrix, checks, checksFor, goMatrix, plan } from "./plan.mjs";
+import { browserMatrix, checks, checksFor, goMatrix, plan, versions } from "./plan.mjs";
 import { judge } from "./required.mjs";
 import { combine, format, outdated } from "./times.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const read = (file) => readFileSync(root + file, "utf8");
 const everything = Object.keys(checks);
+/** Without what only master, versions and a few changes need. */
+const newest = everything.filter((name) => !["oldest", "between"].includes(name));
 const run = (...files) => checksFor(files).run;
 const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" }).split("\0").filter(Boolean);
 
@@ -23,10 +25,10 @@ test("documents need only the website", () => {
 });
 
 test("what nobody wrote down makes everything run", () => {
-  for (const file of ["new-folder/file", "Makefile", "Dockerfile", "compose.test.yaml", "LICENSE", ".github/workflows/ci.yml", "scripts/checks/plan.mjs", "e2e/new/file.ts", "docs-new/a.md"]) {
-    assert.deepEqual(run(file, "docs/writing.md"), everything, file);
+  for (const file of ["new-folder/file", "Makefile", "Dockerfile", "compose.dev.yaml", "LICENSE", ".github/workflows/ci.yml", "scripts/checks/plan.mjs", "e2e/new/file.ts", "docs-new/a.md"]) {
+    assert.deepEqual(run(file, "docs/writing.md"), newest, file);
   }
-  assert.deepEqual(run(), everything);
+  assert.deepEqual(run(), newest);
 });
 
 test("master and a version run everything, and the website has its own workflow there", () => {
@@ -39,11 +41,30 @@ test("master and a version run everything, and the website has its own workflow 
 });
 
 test("code runs what it can break", () => {
-  assert.deepEqual(everything.filter((name) => !run("internal/auth/auth.go").includes(name)), ["web", "browser-lint", "terraform"]);
+  assert.deepEqual(newest.filter((name) => !run("internal/auth/auth.go").includes(name)), ["web", "browser-lint", "terraform"]);
   assert.ok(!run("web/src/app/App.tsx").includes("api"));
   assert.ok(run("web/src/charts/kinds.json").includes("api"));
   assert.deepEqual(run("terraform/main.tf"), ["terraform", "website"]);
   assert.ok(run("node/package.json").includes("web"), "a new package is looked up in the list of vulnerabilities");
+});
+
+test("pull requests use the newest PostgreSQL, and master every one that is supported", () => {
+  const used = (decided) => [...new Set(goMatrix(decided).map(({ postgres }) => postgres))].sort();
+  assert.deepEqual(used(run("internal/auth/auth.go")), [versions.at(-1)]);
+  assert.deepEqual(used(run("Makefile")), [versions.at(-1)]);
+  assert.deepEqual(used(run("internal/query/access.go")), [versions[0], versions.at(-1)]);
+  assert.deepEqual(used(run("compose.test.yaml")), versions);
+  const onMaster = plan({ event: "push", ref: "refs/heads/master", files: [] });
+  assert.deepEqual(used(onMaster.run), versions);
+  // Foreign tables are between different versions there, and each version is on both sides.
+  const kinds = onMaster.go.filter(({ race, other }) => !other || race);
+  assert.ok(kinds.every(({ postgres, elsewhere }) => postgres !== elsewhere));
+  assert.deepEqual([...new Set(kinds.map(({ elsewhere }) => elsewhere))].sort(), versions);
+  const servers = read("compose.test.yaml");
+  for (const version of versions) {
+    assert.match(servers, new RegExp(`^  tested-${version}:\\n.*\\n    image: postgis/postgis:${version}-[^@]*@sha256:`, "m"));
+    assert.match(servers, new RegExp(`^  elsewhere-${version}:\\n.*\\n    image: postgres:${version}-alpine$`, "m"));
+  }
 });
 
 /** Files elsewhere in the repository that tests name, with what they belong to. */

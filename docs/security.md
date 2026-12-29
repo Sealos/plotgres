@@ -345,7 +345,7 @@ If you want to use tables of another database too, see [Combine databases](combi
 
 ### Backslashes in strings
 
-PostgreSQL has a setting, `standard_conforming_strings`, that says whether a backslash in `'…'` is an ordinary character. It is on by default since version 9.1. **Plotgres turns it on for each of its queries**, whatever the server or the role says, because it has to know where strings end. Otherwise something that people chose could get out of a string.
+PostgreSQL has a setting, `standard_conforming_strings`, that says whether a backslash in `'…'` is an ordinary character. It is on by default since version 9.1, and cannot be turned off any more from version 19 on. **Plotgres turns it on for each of its queries**, whatever the server or the role says, because it has to know where strings end. Otherwise something that people chose could get out of a string.
 
 This concerns you only if your database has it off, usually because of an old application. Ask it, as the role that Plotgres uses:
 

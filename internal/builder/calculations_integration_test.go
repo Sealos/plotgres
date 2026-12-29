@@ -207,6 +207,14 @@ func TestEachElement(t *testing.T) {
 	d = Definition{Source: source, Joins: []Join{{JoinInner, "posts", "replies", "public", "replies", []string{"id"}, []string{"post"}, ""}}, Sorts: []Sort{{}},
 		Columns: []Column{tag, {Field: field("replies", "words"), Aggregate: Sum}}}
 	equal(t, "joined", flat(answer(t, conn, c, d, nil)), "a 17, b 15")
+	// Each value of the list is compared with itself in the period before.
+	d = Definition{Source: source, Sorts: []Sort{{Column: 1}, {}}, Columns: []Column{
+		{Field: field("posts", "day"), TimeBucket: Year}, tag, {Aggregate: Count, WindowFunction: RunningTotal}, {Aggregate: Count, WindowFunction: Change}, {Aggregate: Count, WindowFunction: PercentOfPeriod}}}
+	equal(t, "compared", flat(answer(t, conn, c, d, nil)), "2026-01-01 a 3 NULL 50.0000000000000000, 2026-01-01 b 2 NULL 33.3333333333333333, 2026-01-01 NULL 1 NULL 16.6666666666666667")
+	// The name that this needs in FROM can be that of a table.
+	d.Source.Alias = "element"
+	d.Columns = []Column{{Field: field("element", "day"), TimeBucket: Year}, {Field: field("element", "tags"), EachElement: true}, {Aggregate: Count, WindowFunction: RunningTotal}}
+	equal(t, "with the same name", flat(answer(t, conn, c, d, nil)), "2026-01-01 a 3, 2026-01-01 b 2, 2026-01-01 NULL 1")
 }
 
 // jsonTexts are read as every type. PostgreSQL itself says which of them are right.

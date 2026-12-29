@@ -49,8 +49,12 @@ func TestTextFilters(t *testing.T) {
 		StartsWith:  func(a, b int) bool { return strings.HasPrefix(lower(a), lower(b)) },
 		EndsWith:    func(a, b int) bool { return strings.HasSuffix(lower(a), lower(b)) },
 	}
-	for _, conforming := range []string{"on", "off"} {
-		exec(t, conn, "SET standard_conforming_strings = "+conforming+"; SET backslash_quote = off; SET escape_string_warning = off")
+	ways := []string{"SET standard_conforming_strings = on"}
+	if mustRun(t, conn, "SHOW server_version_num")[0][0] < "190000" { // Later versions know no other way.
+		ways = append(ways, "SET standard_conforming_strings = off; SET backslash_quote = off; SET escape_string_warning = off")
+	}
+	for _, way := range ways {
+		exec(t, conn, way)
 		for _, f := range []Field{field("facts", "text"), field("facts", "varchar"), field("facts", "document", `it's "\ {{p}}`)} {
 			for operator, match := range matches {
 				for searched, text := range hostileTexts {

@@ -12,6 +12,9 @@ export const checks = {
   "go-unit": ["unit"],
   api: ["go-tests"],
   packages: ["go-tests"],
+  // The same tests with older versions of PostgreSQL: the oldest one that we support, and those between it and the newest.
+  oldest: ["go-tests"],
+  between: ["go-tests"],
   web: ["web"],
   "browser-lint": ["lint-browser-tests"],
   browser: ["browser-tests"],
@@ -28,6 +31,10 @@ export const checks = {
 
 const everything = Object.keys(checks);
 const goTests = ["go-unit", "api", "packages"];
+/** What only pushes to master, versions and a few changes need. */
+const older = ["oldest", "between"];
+/** What a pull request runs if it can break anything. */
+const newest = everything.filter((name) => !older.includes(name));
 /** What has the server or the web app inside. */
 const builds = ["browser", "images", "chart", "programs", "npm", "website", "demo", "pictures"];
 
@@ -37,6 +44,9 @@ const builds = ["browser", "images", "chart", "programs", "npm", "website", "dem
  */
 const rules = [
   [/^(cmd|internal)\/|^go\.(mod|sum)$/, ["go-lint", ...goTests, ...builds]],
+  // What depends on the version of PostgreSQL more than the rest does.
+  [/^internal\/(builder|catalog|foreign|query|store\/migrations)\//, ["oldest"]],
+  [/^compose\.test\.yaml$/, [...goTests, ...older]],
   [/^web\//, ["web", ...builds]],
   // The server is compiled with some of these, and tests in Go read others.
   [/^web\/.*\.(json|go)$/, ["go-lint", ...goTests]],
@@ -66,12 +76,12 @@ export function checksFor(files) {
   for (const file of files) {
     const fitting = rules.filter(([pattern]) => pattern.test(file));
     if (fitting.length === 0) {
-      return { run: everything, reason: `Nothing says what \`${file}\` can break, so everything runs.` };
+      return { run: newest, reason: `Nothing says what \`${file}\` can break, so everything runs, with the newest PostgreSQL.` };
     }
     fitting.forEach(([, names]) => names.forEach((name) => wanted.add(name)));
   }
   return files.length === 0
-    ? { run: everything, reason: "No file changed, so everything runs." }
+    ? { run: newest, reason: "No file changed, so everything runs, with the newest PostgreSQL." }
     : { run: everything.filter((name) => wanted.has(name)), reason: `What ${files.length === 1 ? "the changed file" : `the ${files.length} changed files`} can break runs.` };
 }
 
@@ -80,21 +90,34 @@ function parts(count, label, values) {
   return Array.from({ length: count }, (_, i) => ({ name: `${label}${count > 1 ? ` (${i + 1}/${count})` : ""}`, ...values, part: i + 1, parts: count }));
 }
 
+/** The versions of PostgreSQL that Plotgres supports. compose.test.yaml has a server of each. */
+export const versions = [14, 15, 16, 17, 18, 19];
+const [oldestVersion, newestVersion] = [versions[0], versions.at(-1)];
+
 /**
- * The tests in Go that need a database. Looking for data races makes them two to three times slower, and neither the version of
- * PostgreSQL nor the schema changes what it finds, so only one kind does it.
+ * The tests in Go that need a database, with a version of PostgreSQL. Looking for data races makes them two to three times slower, and
+ * neither the version nor the schema changes what it finds, so only the newest version does it. The other schema has a name that needs
+ * quotes, which no version treats in its own way, so the newest and the oldest one are enough.
  */
 const goKinds = [
-  { special: "", postgres: 18, race: true, other: false, api: 4, packages: 2 },
-  { special: " / PostgreSQL 14", postgres: 14, race: false, other: false, api: 2, packages: 1 },
-  { special: " / PostgreSQL 14, other schema", postgres: 14, race: false, other: true, api: 2, packages: 1 },
-  { special: " / PostgreSQL 18, other schema", postgres: 18, race: false, other: true, api: 2, packages: 1 },
+  { needs: undefined, special: "", postgres: newestVersion, race: true, other: false, api: 4, packages: 2 },
+  { needs: undefined, special: " / other schema", postgres: newestVersion, race: false, other: true, api: 2, packages: 1 },
+  ...versions.slice(0, -1).map((postgres) => (
+    { needs: postgres === oldestVersion ? "oldest" : "between", special: ` / PostgreSQL ${postgres}`, postgres, race: false, other: false, api: 2, packages: 1 })),
+  { needs: "between", special: ` / PostgreSQL ${oldestVersion}, other schema`, postgres: oldestVersion, race: false, other: true, api: 2, packages: 1 },
 ];
+
+/** The other server of the tests with foreign tables: the newest for the oldest, and so on. Without older versions, it is the same. */
+const elsewhere = (postgres, run) => (run.includes("between") ? versions.at(-1 - versions.indexOf(postgres)) : run.includes("oldest") && postgres === newestVersion ? oldestVersion : newestVersion);
 
 export function goMatrix(run) {
   return [["api", "API tests"], ["packages", "Package tests"]].filter(([group]) => run.includes(group)).flatMap(([group, label]) =>
-    goKinds.flatMap(({ special, postgres, race, other, ...counts }) => parts(counts[group], label + special, { group, postgres, race, other })));
+    goKinds.filter(({ needs }) => needs === undefined || run.includes(needs)).flatMap(({ special, postgres, race, other, ...counts }) =>
+      parts(counts[group], label + special, { group, postgres, elsewhere: elsewhere(postgres, run), race, other })));
 }
+
+/** With which versions the compiled programs are tried. */
+export const programVersions = (run) => (run.includes("oldest") ? [oldestVersion, newestVersion] : [newestVersion]);
 
 export const browserMatrix = [
   ...parts(3, "Browser tests", { below: false }),
@@ -112,7 +135,7 @@ export function plan({ event, ref = "", files }) {
     decided = { run: everything.filter((name) => !website.includes(name)), reason: "Everything runs on master and for a version. The workflow Website checks the website there, and publishes it." };
   }
   const { run, reason } = decided;
-  return { run, reason, jobs: [...new Set(run.flatMap((name) => checks[name]))], go: goMatrix(run), browser: browserMatrix };
+  return { run, reason, jobs: [...new Set(run.flatMap((name) => checks[name]))], go: goMatrix(run), browser: browserMatrix, postgres: programVersions(run).join(" ") };
 }
 
 export function summary({ run, reason, go, browser }) {
@@ -135,8 +158,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const text = summary(decided);
   console.log(text);
   if (process.env.GITHUB_OUTPUT) {
-    const outputs = { jobs: decided.jobs, go: decided.go, browser: decided.browser, demo: decided.run.includes("demo"), pictures: decided.run.includes("pictures") };
-    appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(outputs).map(([name, value]) => `${name}=${JSON.stringify(value)}\n`).join(""));
+    const outputs = { jobs: decided.jobs, go: decided.go, browser: decided.browser, postgres: decided.postgres, demo: decided.run.includes("demo"), pictures: decided.run.includes("pictures") };
+    appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(outputs).map(([name, value]) => `${name}=${typeof value === "string" ? value : JSON.stringify(value)}\n`).join(""));
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, text);
   }
 }
