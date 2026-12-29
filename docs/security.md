@@ -736,6 +736,28 @@ The rows that arrived before stay with the person. While Plotgres cannot reach i
 
 <a id="earlier-versions"></a>
 
+## Other applications on the same host
+
+Plotgres can be [below a path](reverse-proxy.md#below-a-path), with other applications on the same host. **A script of any of these applications can act as whoever is signed in to Plotgres in that browser.** It can read every result that they can see, run queries and change dashboards. For someone who signs in without a password, it can also make an access token, which goes on working later. For an administrator, that is nearly everything. Nobody notices, because to the browser and to Plotgres it looks like the page of Plotgres.
+
+Browsers separate sites by their origin, which is the scheme, the host and the port. The path does not count. So Plotgres cannot prevent this:
+
+- The check that refuses requests from other sites lets these through.
+- The cookie of the session cannot be read by a script, but the browser sends it with the requests that the script makes.
+- The storage of the browser is shared too. It has SQL that someone has not saved yet.
+
+This is also true if the other application means no harm, but has a mistake that lets an attacker run a script in it. A wiki, a blog with comments or anything that shows files of its users is a common case.
+
+- **Give Plotgres a host name of its own**, such as `analytics.example.com`, unless you trust everything on the host as much as Plotgres, and whoever can change it.
+- Use a path for applications that belong together, for example Plotgres and the tool of your company that has it in its menu.
+
+What is different below a path:
+
+- **The cookies have the path**, so the browser does not send them to the other applications. A server of another application therefore never gets the session of anyone, but its pages can use it, as above.
+- **Their prefix is `__Secure-` and not `__Host-`**, because browsers allow `__Host-` only for the whole host. So another host of your domain, such as `blog.example.com`, can set a cookie with the same name. It cannot read the session of anyone, but it can sign somebody in to another account, or keep them from signing in.
+- **Two Plotgres on one host** below different paths have different sessions, and names of their own in the storage of the browser. A script of one can still act in the other. Do not put one below the path of the other, as with `/analytics` and `/analytics/team`: the browser then sends the session of the outer one to the inner one too.
+- `Strict-Transport-Security` is about the whole host, and so also about the other applications.
+
 ## Version history
 
 Plotgres keeps what questions and dashboards were before each change, with their SQL. Who may change one sees its [earlier versions](daily-use.md#version-history), if their present access allows it: a version on another connection needs the access there, and what was replaced in a personal folder stays with whoever owned it then and the administrators. A card in an earlier version of a dashboard needs access to its question as it is now, and to the connection that the question had then. Visitors with a public link, and those of a site that embeds a dashboard, get no versions.
@@ -779,7 +801,7 @@ Old entries of both are deleted. [How long they are kept](configuration.md#histo
 - **The first administrator** needs a one-time token from the log.
 - **Requests from other sites** are refused, and the browser may load only files that come from Plotgres itself.
 - **Answers are compressed**, except those that can have a new secret, such as an access token or a link: their size would tell something about it. If your reverse proxy compresses too, turn that off for `/api/`. [ADR 31](adr/0031-many-questions-and-small-servers.md) has the reasons.
-- **HTTPS** stays on. If [`PLOTGRES_PUBLIC_URL`](configuration.md#the-public-address) starts with `https://`, browsers are told to open this host only with HTTPS for a year.
+- **HTTPS** stays on. If [`PLOTGRES_PUBLIC_URL`](configuration.md#the-public-address) starts with `https://`, browsers are told to open this host only with HTTPS for a year. That includes [other applications on it](#other-applications-on-the-same-host).
 - **Messages to Slack** go only to Slack's own hosts, over TLS with a checked certificate and without following redirects. Values in them cannot mention anyone or make links. Whoever is in the channel can read them, also without an account in Plotgres.
 - **Messages to Microsoft Teams and webhooks** go only to the addresses that administrators enter, over TLS with a checked certificate and without following redirects. They follow the same [rules for addresses](configuration.md#allowed-hosts) as connections, checked at each request against what the name leads to then. An error never says what a receiver answered, only its status, so an address cannot be used to read something inside your network. Messages to webhooks are [signed](webhooks.md#check-the-signature).
 - **The [AI SQL assistant](#what-the-ai-sql-assistant-sends)** goes only to the address that whoever runs Plotgres or an administrator chose, without following redirects. An address that an administrator enters needs HTTPS and follows the allowed hosts. If it fails, people see the status and the kind of error, such as `not_found_error`, and nothing else of the answer.

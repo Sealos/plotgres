@@ -67,7 +67,7 @@ Now [check it](#check-it). Then you can [invite colleagues](getting-started.md#i
 
 Any reverse proxy works if it does three things:
 
-- It serves Plotgres at the root of its own host name. A path such as `/plotgres` does not work.
+- It serves Plotgres at the root of a host name of its own, or [below a path](#below-a-path).
 - It adds the address of the client to `X-Forwarded-For`, or replaces the header.
 - It waits long enough for an answer. The app gets something from a query every 15 seconds, but a script only if it [asks for it](api.md#result-stream), an export sends nothing before its first row, and a built question nothing while Plotgres reads the tables of the database. Both can first wait up to 5 minutes for other queries of the same person. So allow at least 5 minutes more than the longest time limit of your connections.
 
@@ -119,6 +119,51 @@ Open `plotgres.env` in an editor. Change `PLOTGRES_PUBLIC_URL` to your `https://
 
 In both cases, keep the port published on `127.0.0.1` only. Otherwise people can go around nginx. This is for Docker on Linux. Docker Desktop changes the addresses, so it is not suited for a server.
 
+## Below a path
+
+One host can have Plotgres and other things, for example with Plotgres at `https://example.com/analytics`. Set `PLOTGRES_PUBLIC_URL` to that whole address. There is no other setting.
+
+**A host name of its own is safer.** Every application on the same host can act as the people who are signed in to Plotgres. [Security](security.md#other-applications-on-the-same-host) explains it.
+
+The proxy must pass on these, **with the whole path**. Plotgres takes `/analytics` off itself, and answers 404 if the proxy did it:
+
+| Address | For |
+|---|---|
+| `/analytics` and everything below `/analytics/` | Plotgres |
+| `/.well-known/oauth-protected-resource/analytics/api/mcp` and `/.well-known/oauth-authorization-server/analytics` | Only [applications that connect by signing in](#applications-in-the-cloud). The standards put them there, and not below the path |
+
+With Caddy, put this into a `Caddyfile`. In the [example above](#example-with-caddy), mount it as `/etc/caddy/Caddyfile` and leave out `command`:
+
+```text
+example.com {
+    @plotgres path /analytics /analytics/* /.well-known/oauth-protected-resource/analytics/* /.well-known/oauth-authorization-server/analytics
+    reverse_proxy @plotgres plotgres:8080
+    # What else is on this host goes here.
+}
+```
+
+With nginx, use this in place of `location /`:
+
+```nginx
+location /analytics/ {
+    proxy_pass http://127.0.0.1:8080; # Nothing after the port, not even a slash: it would take off the path.
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_read_timeout 1h; # Otherwise nginx gives up after 60 seconds without data.
+}
+
+# Only for applications that connect by signing in.
+location ~ ^/\.well-known/oauth-(protected-resource|authorization-server)/analytics(/|$) {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+}
+```
+
+nginx itself redirects `/analytics` to `/analytics/`. The addresses in the rest of this guide then have the path too, for example `/analytics/api/incoming-events/`.
+
+If the page stays empty, or the log of the browser shows 404 for files below `/assets/`, the proxy takes off the path, or `PLOTGRES_PUBLIC_URL` has another one.
+
 ## Public links
 
 If you use [public links](sharing.md), the proxy must pass on the header `Plotgres-Link`, and must not add `X-Frame-Options` to `/embed` or replace its `Content-Security-Policy`. For dashboards [in other sites](embedding.md), the same holds for the header `Plotgres-Embed` and `/embed/signed`. The link itself is never in the address that the proxy sees. Do not log these headers.
@@ -144,7 +189,7 @@ The log of Plotgres still has each of these requests, with its time, its status 
 
 An [AI application in the cloud](public-api.md#connect-by-signing-in) needs these addresses: `/api/mcp`, `/api/oauth/token`, `/.well-known/oauth-protected-resource/api/mcp` and `/.well-known/oauth-authorization-server`. Its people open the page to sign in themselves, in their browser. So the rest of Plotgres can stay inside your network. Many companies say from which networks their applications come, so you can let in only those.
 
-Some proxies answer addresses below `/.well-known/` themselves, for example for certificates. They have to pass these two on.
+Some proxies answer addresses below `/.well-known/` themselves, for example for certificates. They have to pass these two on. If Plotgres is [below a path](#below-a-path), both end with it, or have it in the middle: see the table there.
 
 ## Check it
 
@@ -163,6 +208,8 @@ The answer must have the prefix `__Host-` and the word `Secure`:
 HTTP/2 200
 set-cookie: __Host-plotgres_session=...; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax
 ```
+
+If Plotgres is [below a path](#below-a-path), the prefix is `__Secure-`, and `Path` is that path.
 
 If one of them is missing, `PLOTGRES_PUBLIC_URL` still has an `http://` address, or the container was not created again. If there is no cookie at all, signing in failed: the first line has the status.
 

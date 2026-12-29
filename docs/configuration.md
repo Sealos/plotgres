@@ -16,7 +16,7 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` | none | Comma-separated keys that can still decrypt, after you [replaced the encryption key](security.md#replace-the-key) |
 | `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS_FILE` | none | Path of a file that contains them. Set this or the variable above, not both |
 | `PLOTGRES_ALLOWED_HOSTS` | every host | Comma-separated host names, addresses and networks that Plotgres may connect to, for example `db.example.com, 10.0.0.0/8`. `0.0.0.0`, link-local and cloud metadata addresses are refused even if listed. See [allowed hosts](#allowed-hosts) |
-| `PLOTGRES_PUBLIC_URL` | none | Address where people open Plotgres, for example `https://plotgres.example.com` |
+| `PLOTGRES_PUBLIC_URL` | none | Address where people open Plotgres, for example `https://plotgres.example.com` or `https://example.com/analytics`. See [the public address](#the-public-address) |
 | `PLOTGRES_TRUSTED_PROXIES` | none | Comma-separated addresses or networks of your reverse proxies, for example `10.0.0.5, 172.30.0.0/24` |
 | `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Address and port to listen on. In a container, leave it as it is |
 | `PLOTGRES_EXPORT_MAX_ROWS` | 1000000 | Rows in one export, as CSV or to Excel |
@@ -263,12 +263,18 @@ Plotgres assumes that people open it with HTTPS. Then `PLOTGRES_PUBLIC_URL` is o
 
 - **You use plain HTTP**, for example `http://localhost:8080` for a test. Without the setting, signing in fails with an explanation, because browsers do not send a protected cookie over plain HTTP. [When you add a proxy](reverse-proxy.md), change it to the `https://` address: with an `http://` address the session cookie is not protected.
 - **A reverse proxy changes the `Host` header.** Without the setting, Plotgres can take requests of its own page for requests of another site and refuse them. Current browsers send another header that prevents this. Older ones do not.
+- **Plotgres is below a path**, such as `https://example.com/analytics`.
 - **People sign in through a [provider](sign-in.md)**, which sends them back to this address.
 - **Plotgres sends email, or messages to Slack, Microsoft Teams or a webhook.** The links in them start with this address. Plotgres never takes it from a request, because whoever sends a request can write any address into it.
 
 **With an `https://` address**, Plotgres sends the header `Strict-Transport-Security`. Browsers that opened it once then use only HTTPS for this host name for one year, on every port. Do not run something else with plain HTTP under the same name. Other names, also below this one, are not affected.
 
-The address must not have a path. Plotgres cannot run below a path such as `https://example.com/plotgres`.
+**The address can have a path**, such as `https://example.com/analytics` or `https://example.com/team/analytics`. Then all of Plotgres is below it, and every link, cookie and address to register has it. Anything else on the host gets 404 from Plotgres, except `/healthz` and `/readyz`, which answer at the root of the host too.
+
+- Requests must arrive with the whole path: Plotgres takes it off itself. [Below a path](reverse-proxy.md#below-a-path) has examples for proxies.
+- **Whatever else is on the host can act as the people who are signed in to Plotgres.** Read [what sharing a host means](security.md#other-applications-on-the-same-host) first.
+- A path can have letters, digits, `-`, `_`, `.` and `~`, and several parts with single slashes between them. A slash at the end makes no difference. `/healthz` and `/readyz` are not possible.
+- If you change the address later, everyone signs in again. Public links, embeds, the addresses that you registered at [providers](sign-in.md) and the addresses in programs need the new one. What somebody did not save, and the settings that only their browser knows, stay behind.
 
 ## Allowed hosts
 
