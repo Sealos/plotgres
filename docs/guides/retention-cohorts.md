@@ -103,7 +103,7 @@ ORDER BY cohort;
 ## What often goes wrong
 
 - **Filtering by date too early.** `WHERE purchased_at >= '2026-09-01'` inside `months` makes old customers look new, because their first purchase is cut off. Filter the cohorts in the last step.
-- **The current month.** It is not over, so its numbers are too low. Leave it out with `WHERE purchased_at < date_trunc('month', now())`, or mark it.
+- **The current month.** It is not over, so its numbers are too low. Mark it, or leave it out, with the same time zone as in the cohorts: `WHERE purchased_at < date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`.
 - **The time zone.** `date_trunc` uses the time zone of the session. `AT TIME ZONE` with the zone of your business makes the result the same for everyone.
 - **Missing or zero.** If nobody of a cohort came back in a month, the query returns no row for it. In the triangle, that looks like a month that has not begun.
 - **The average of the percentages.** A cohort of 10 people then counts as much as one of 1,000. Divide the sum of the customers who came back by the sum of the sizes of their cohorts.

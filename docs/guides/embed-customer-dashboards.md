@@ -120,7 +120,7 @@ EMBED_ID=0b9d8c7a-6e5f-4d3c-8b2a-190807060504 \
 python3 portal.py
 ```
 
-The token is an ordinary JSON Web Token, so in a real application a library for your language can make it. The dashboard stops after 5 minutes here. [The guide for signed embedding](../embedding.md#build-the-page) has the same in Node.js, with a page that asks your server for a new token and fits the height of the frame.
+The token is an ordinary JSON Web Token, so in a real application a library for your language can make it. This page never sends a second token. So after 5 minutes the dashboard loads nothing more, but what is on the screen stays there until it tries to load something again. [The guide for signed embedding](../embedding.md#build-the-page) has the same in Node.js, with a page that asks your server for a new token and fits the height of the frame.
 
 ## Test it as two customers
 

@@ -11,7 +11,7 @@ The difficult part is not the policy. A dashboard tool usually signs in to the d
 
 ## A policy to try
 
-Run this as the owner of a database for tests:
+Run this in a database for tests, as a superuser, or as its owner if that role has `CREATEROLE`:
 
 ```sql
 CREATE TABLE sales (id int PRIMARY KEY, seller text NOT NULL, country text NOT NULL, total numeric NOT NULL);
@@ -50,7 +50,7 @@ The `SELECT` around `current_setting` lets PostgreSQL read it once for each quer
 
 ## People who may see everything
 
-Several policies on a table are joined with "or". So a second one can add rows for some people:
+Several policies on a table are joined with "or". So a second one can add rows for some people. Sign in as the owner of `sales` again to make it:
 
 ```sql
 CREATE TABLE managers (email text PRIMARY KEY);

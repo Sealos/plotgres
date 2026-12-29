@@ -34,13 +34,20 @@ The last two lines hold for all users. Give the right back to those who need it.
 - **Grant single tables**, and not `ALL TABLES`. Then a new table is hidden until you decide.
 - Do not use a superuser, the owner of the tables or `pg_read_all_data`.
 
-Then sign in as `assistant`, and try what must fail:
+Then sign in as `assistant`, and try what must fail. Even if one of these is allowed by mistake, it changes nothing:
 
 ```sql
-SET default_transaction_read_only = off;
-DELETE FROM orders;          -- permission denied for table orders
-SELECT email FROM customers; -- permission denied for table customers
+SELECT current_user; -- assistant, and nobody else
+
+BEGIN READ WRITE;
+DELETE FROM orders WHERE false; -- permission denied for table orders
+ROLLBACK;
+
+BEGIN READ WRITE;
 CREATE TABLE notes (id int); -- permission denied for schema public
+ROLLBACK;
+
+SELECT email FROM customers LIMIT 0; -- permission denied for table customers
 ```
 
 ## What reading alone can do
