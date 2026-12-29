@@ -16,6 +16,7 @@ export default defineConfig<Options>({
   reporter: [
     ci ? ["github"] : ["list"],
     ["html", { open: "never", outputFolder: `test-results/${prefix}/report` }],
+    ...(process.env.E2E_TIMES ? [["./times.ts"] as const] : []),
   ],
   projects: [
     // Sets Plotgres up in the browser, once, before every other test.

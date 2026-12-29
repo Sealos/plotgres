@@ -72,14 +72,17 @@ jobs:
           retention-days: 90
 
   # The only job that can write. No pull request starts this workflow. What it gets from the jobs above are numbers,
-  # which publish.ts checks. It commits to master without a review, and only in the folder benchmark.
+  # which publish.ts checks. It changes only the folder benchmark on master, without a review and after all checks passed.
   publish:
     if: github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')
     needs: measure
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
+    timeout-minutes: 50
+    permissions: # What scripts/change-master.sh needs.
       contents: write
+      pull-requests: write
+      actions: write
+      checks: read
     concurrency:
       group: benchmark-publish
     steps:

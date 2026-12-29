@@ -1,6 +1,6 @@
 # 42. Benchmarks that run by themselves
 
-Status: accepted
+Status: accepted. Results reach `master` through a pull request since [ADR 66](0066-one-required-check.md).
 
 ## Context
 
@@ -69,15 +69,15 @@ Metabase and Redash are measured after a release and by hand. Their versions are
 
 Until 26 December 2026, the results were on a branch of their own, `benchmark-results`. Then the branch was deleted, probably while old branches were cleared, and the links on the start page led nowhere until it was restored. It stays, because the guides of 0.6.1 and 0.7.0 link to it, and gets nothing new after 0.7.0.
 
-- One job writes, after all measurements, and has only the right to write to the repository. Its commits reach `master` without a review, so its script adds nothing but this folder. It runs nothing that was built or downloaded: it reads numbers, and `publish.ts` accepts only numbers and simple texts. What another product answered when it failed is shortened, and keeps only letters, digits and simple marks. Another job, with only the right to start a workflow, then starts the one of the website, because a push with the token of a workflow starts nothing.
+- One job writes, after all measurements, and has only the rights that a pull request needs. Its commits reach `master` without a review, so its script adds nothing but this folder. It runs nothing that was built or downloaded: it reads numbers, and `publish.ts` accepts only numbers and simple texts. What another product answered when it failed is shortened, and keeps only letters, digits and simple marks. Another job, with only the right to start a workflow, then starts the one of the website, because a push with the token of a workflow starts nothing.
 - No pull request starts the workflow. By hand, only people who may write to the repository can, and it writes only for `master` and the tags of releases.
-- The commit starts no checks, because the token of a workflow made it. It has only numbers and simple texts, and the next commit tests it too. If somebody merges at the same moment, the push is refused and the job begins again with the new `master`. It never overwrites anything.
+- The commit reaches `master` with a pull request of the workflow, after the same checks as every other. The job starts them itself, because the token of a workflow starts none, and merges when they have passed. See `scripts/change-master.sh`.
 
 | | The folder | A branch of its own | A pull request for `docs/benchmarks.md` | The archives of the runs |
 |---|---|---|---|---|
 | Work for people | None | None | Somebody merges it each week. Its checks do not start by themselves, because the token of a workflow made it | None |
 | `master` | A commit with numbers each week, about 60 kB | Untouched | A commit with numbers each week | Untouched |
-| Settings of the repository | None, as long as `master` accepts the push of a workflow | None | Workflows must be allowed to open pull requests | None |
+| Settings of the repository | Workflows must be allowed to open pull requests | None | Workflows must be allowed to open pull requests | None |
 | Earlier results | All, in one place, and in each clone | All, until somebody deletes the branch | In the history of one file | Gone after 90 days |
 
 ## Alternatives

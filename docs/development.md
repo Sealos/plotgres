@@ -533,7 +533,7 @@ To run several environments at the same time, give each its own `DOCKER_PREFIX` 
 
 ### Results
 
-`e2e/test-results/<DOCKER_PREFIX>` has the results of the last run. For each failed test, `failures` has a trace, a screenshot and the server log from that time. `report` is the same as a web page. In CI, the artifacts `e2e-1` and `e2e-2` have them if a test failed, even if it passed when repeated. A test that passes only when repeated is reported as flaky: find the cause.
+`e2e/test-results/<DOCKER_PREFIX>` has the results of the last run. For each failed test, `failures` has a trace, a screenshot and the server log from that time. `report` is the same as a web page. In CI, the artifacts `browser-tests-…` have them if a test failed, even if it passed when repeated. A test that passes only when repeated is reported as flaky: find the cause.
 
 ### Add a test
 
@@ -677,9 +677,35 @@ If a scan cannot run, a pull request only gets a warning, unless it changes the 
 
 ## What CI runs
 
-A new commit in a pull request stops the runs for the commit before it. If a pull request changes only `docs`, `website` or Markdown files at the top, the jobs for images, end-to-end tests, integration tests and the chart end after a few seconds. They still report success, because pull requests wait for them. `scripts/changes.sh` decides this. The demo is built and tested in the workflow of the website, only if something changed that it is made of or tested with. A push to `master` that changes only documents publishes the demo that was tested before, from the cache. All other jobs always run for pushes to `master`.
+A new commit in a pull request stops the runs for the commit before it. Every run begins with the check **Plan** and ends with **Required**:
 
-The integration tests run in ten jobs: `program` has those of `cmd/plotgres`, and `packages` all others, each with PostgreSQL 14 and 18. Those with PostgreSQL 18 also look for data races (`-race`), which is slow, so three machines share the ones of the program: `scripts/test-shard.sh` gives each every third test. The same two exist with `another schema`, a name that needs quotes, for the packages that depend on it. A new package is part of `packages` by itself. Pull requests wait for `integration (PostgreSQL 14)` and `integration (PostgreSQL 18)`, which run no tests: both fail unless every part succeeded. Do not rename them. A new kind of run belongs in the matrix of `integration-part`, where it counts too. For a new `part`, say in the last step which packages it has.
+- **Plan** looks at the changed files and decides what runs. Its summary says what, and why. Documents need only the website. A file that no rule knows makes everything run, and so does every push to `master`.
+- **Required** passes if every check passed that the plan asked for. It is the only check that the rules of `master` need. [ADR 66](adr/0066-one-required-check.md) has the reasons.
+
+| Check | What it does |
+|---|---|
+| Lint / Go, Lint / browser tests, Web app | Lint, types, the tests of the web app, and known vulnerabilities |
+| Unit tests | Tests in Go that need no database |
+| API tests | The tests of `cmd/plotgres`, with a real PostgreSQL |
+| Package tests | Those of all other packages |
+| Browser tests | The [end-to-end tests](#end-to-end-tests), and a few of them once more with Plotgres below a path |
+| Images, Helm chart, Terraform module, Programs, npm packages | Build and try what people install |
+| Website | Builds the website and checks its links. If something changed that the demo is made of, also the demo and its tests |
+| Publish | Only on `master` and for a version |
+
+The API and package tests run in four kinds. The plain one has PostgreSQL 18 and looks for data races (`-race`), which is slow. The others have PostgreSQL 14, or **other schema**: a name that needs quotes, with Plotgres below a path.
+
+### Change what runs
+
+Everything about this is in `scripts/checks`, and `make test-checks` tests it.
+
+- **A new folder** makes everything run until `rules` in `plan.mjs` says what a change in it can break. If a test reads a file from somewhere else, such as a guide, the rules need that too. For most of them, a test says so.
+- **A new job** belongs into `checks` in `plan.mjs`, into the list of `required` and, if a version must not be published without it, into that of `push-image`. It asks the plan with `if: contains(fromJSON(needs.plan.outputs.jobs), …)`. A test fails if one of these is missing.
+- **More parts** are a number in `plan.mjs`. Each part also needs about a minute to start, and GitHub gives us 20 jobs at once.
+- **A new test** needs nothing. `parts.mjs` puts each into exactly one part, so that all take about the same time by `times.json`. The workflow **Times of the checks** renews that file once a week if the parts become uneven. `scripts/update-check-times.sh --print` does it on your computer.
+- **A workflow that changes `master`** uses `scripts/change-master.sh`. Nobody can push there without the check **Required**.
+
+### Their database
 
 - Their PostgreSQL does not wait for the disk (`fsync=off` and similar), does not compile queries (`jit=off`) and accepts 300 connections. This is only for tests: a crash destroys the data. `make db-up` has the connections, but keeps its data safe, so the tests are slower there. If that is a problem, start a PostgreSQL with the settings in `compose.test.yaml` and set `PLOTGRES_TEST_DATABASE_URL`.
 - They have PostGIS, from the images `postgis/postgis`. `compose.test.yaml` names them with their digest, and the automatic updates renew it. A new version of PostGIS or PostgreSQL is a change by hand.
@@ -751,7 +777,7 @@ scripts/publish-screenshots.sh <pull request> <folder>
 
 Dependabot proposes updates every week: Go modules, npm packages, images and GitHub Actions. A version must be at least 3 days old, unless it closes a known security hole.
 
-- **Minor and patch versions** are merged by themselves once every required check has passed. This includes steps such as 0.4 to 0.5.
+- **Minor and patch versions** are merged by themselves once the check **Required** has passed. This includes steps such as 0.4 to 0.5.
 - **Major versions** come one by one and wait for a maintainer.
 - **GitHub Actions** wait for a maintainer too, because GitHub does not let a workflow change workflows.
 - If somebody adds a commit to an update, it also waits.
@@ -778,7 +804,7 @@ Each image comes with a list of its contents and a record of how it was built. I
 
 The image and the archives have `THIRD-PARTY-LICENSES.txt`, because whoever passes on a copy of other software has to pass on its licence. `scripts/go-licences.sh` writes the part of Go and of the modules that are in the program for that platform, and `web/licences.ts` that of the packages in the files of the web app. The demo uses both too. The build fails if something has no licence, or one that is not on the short list in these two files. They allow licences that ask only for their text and the file `NOTICE`, which is included. Before you add another, read what it asks for: MPL-2.0 also wants a way to the source.
 
-The job `programs` builds the archives for every pull request, and `try-program` starts those for Linux, each on its own kind of machine. It runs in a container without anything else, with PostgreSQL 14 and 18: setup, sign-in and one question. Nothing tries the program for macOS on GitHub, which can take hours to find such a machine. **So try it on your own Mac before a release**, with `scripts/test-program.sh`. The programs for macOS have no certificate of Apple and are not notarised, which costs an account at Apple. [Installation](installation.md#macos) says what that means.
+The job `programs` builds the archives, and `try-programs` starts those for Linux, each on its own kind of machine. It runs in a container without anything else, with PostgreSQL 14 and 18: setup, sign-in and one question. Nothing tries the program for macOS on GitHub, which can take hours to find such a machine. **So try it on your own Mac before a release**, with `scripts/test-program.sh`. The programs for macOS have no certificate of Apple and are not notarised, which costs an account at Apple. [Installation](installation.md#macos) says what that means.
 
 ## npm packages
 
@@ -814,7 +840,7 @@ GitHub locks the files of a release when it is published, and [recommends](https
 | | Step | If it fails |
 |---|---|---|
 | 1 | `release.yml`: release-please creates the tag and the draft with the changelog, and starts CI for the tag | If the step of release-please failed, run the job again. Do not leave it, or the next push to `master` does the same. If two drafts are there afterwards, delete one. If only the start of CI failed, running it again does nothing, so start CI: `gh workflow run ci.yml --ref v1.2.3` |
-| 2 | `ci.yml`: all checks, as for `master`. `programs` builds the archives, and `try-program` starts them | Nothing is public. Run the failed jobs again |
+| 2 | `ci.yml`: all checks, as for `master`. `programs` builds the archives, and `try-programs` starts them | Nothing is public. Run the failed jobs again |
 | 3 | `push-image` uploads the images without a version, and refuses a tag that is not on `master` | The same |
 | 4 | `find-draft` has looked for the draft, right at the start. `attest-programs` signs the archives, and checks the signatures with the command of the installation | The same |
 | 5 | `attach-programs` uploads the archives to the draft, downloads them again and compares them | The same. It replaces what is there |
