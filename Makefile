@@ -275,6 +275,10 @@ measure-browser: $(E2E_DEPS) ## Compare how two versions do in the browser, with
 benchmark: test-benchmark ## Measure what Plotgres needs, beside its last release or, with SET=products, beside others
 	node e2e/benchmark/run.ts
 
+.PHONY: test-checks
+test-checks: ## Test which checks run for a change, and how tests are shared out among machines
+	node --test --test-reporter=dot scripts/checks/checks.test.mjs
+
 .PHONY: test-benchmark
 test-benchmark: ## Test how the benchmark judges and publishes numbers
 	node --test e2e/benchmark/*.test.ts

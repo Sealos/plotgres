@@ -8,7 +8,7 @@ test("editing keeps the password, unless it would go elsewhere", async ({ page, 
   const connection = await library.connection();
   await page.goto(`/connections/${connection.id}`);
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue(connection.name);
-  await page.getByLabel("Name").fill(`${connection.name} renamed`);
+  await page.getByLabel("Name", { exact: true }).fill(`${connection.name} renamed`);
   await page.getByRole("button", { name: "Save connection" }).click();
   await expect(page.getByRole("link", { name: `${connection.name} renamed`, exact: true })).toBeVisible();
   // It still works, so the password is still there.

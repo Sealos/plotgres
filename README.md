@@ -15,7 +15,7 @@ If you set up a language model, the [AI SQL assistant](docs/daily-use.md#ai-sql-
 
 Row-level security [has a limit](docs/security.md#tell-the-database-who-runs-a-query) for people who write SQL. It is much harder to get around once your database [checks who asks](docs/security.md#let-the-database-check-it).
 
-**Is it for you?** Plotgres reads only PostgreSQL, you run it yourself, and it is new: nobody from outside has audited it. [Who it's for, who it's not for, and how it compares](docs/who-it-is-for.md).
+**Is it for you?** Plotgres reads only PostgreSQL, you run it yourself, and it is new. [Who it's for, who it's not for, and how it compares](docs/who-it-is-for.md).
 
 - [Try it in your browser](https://plotgres.com/demo/), with the data of a sample shop and nothing to install
 - [Installation](docs/installation.md), with Docker, as [one program](docs/installation.md#without-docker), on [Kubernetes](docs/kubernetes.md), also with [Terraform](docs/terraform.md), or [inside a Node.js application](docs/node.md)
