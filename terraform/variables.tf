@@ -4,8 +4,8 @@ variable "public_url" {
   nullable    = false
 
   validation {
-    condition     = can(regex("^https?://[^/@?#\\s]+/?$", var.public_url))
-    error_message = "public_url must be an address without a path or password, such as https://plotgres.example.com."
+    condition     = can(regex("^https?://[^/@?#\\s]+(/[A-Za-z0-9._~-]*[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*/?$", var.public_url))
+    error_message = "public_url must be an address without a password, such as https://plotgres.example.com or https://example.com/analytics."
   }
 }
 

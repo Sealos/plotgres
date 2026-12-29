@@ -17,8 +17,15 @@ spec:
   hostnames:
     {{- toYaml . | nindent 4 }}
   {{- end }}
+  {{- $paths := include "plotgres.paths" . | fromJsonArray }}
   rules:
-    - backendRefs:
+    - {{- if gt (len $paths) 1 }}
+      matches:
+        {{- range $paths }}
+        - path: { type: PathPrefix, value: {{ . }} }
+        {{- end }}
+      {{- end }}
+      backendRefs:
         - name: {{ include "plotgres.fullname" . | quote }}
           port: {{ .Values.service.port }}
       {{- with .Values.httpRoute.timeouts }}

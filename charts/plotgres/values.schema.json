@@ -223,7 +223,7 @@
       "properties": {
         "publicUrl": {
           "type": "string",
-          "description": "PLOTGRES_PUBLIC_URL, for example https://plotgres.example.com, without a path. Checked by the templates, because an error of the schema would print the value."
+          "description": "PLOTGRES_PUBLIC_URL, for example https://plotgres.example.com or https://example.com/analytics. Checked by the templates, because an error of the schema would print the value."
         },
         "trustedProxies": {
           "type": "array",

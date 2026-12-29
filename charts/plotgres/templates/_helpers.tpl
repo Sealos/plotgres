@@ -47,6 +47,20 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 {{- end }}
 
+{{/*
+What an ingress or a route passes on, as a list in JSON. Below a path, applications find the descriptions of the MCP server
+before that path: see docs/reverse-proxy.md.
+*/}}
+{{- define "plotgres.paths" -}}
+{{- $path := .Values.settings.publicUrl | default "" | regexFind "[^/:]/.*$" | trimSuffix "/" }}
+{{- if le (len $path) 1 }}
+{{- list "/" | toJson }}
+{{- else }}
+{{- $path = substr 1 -1 $path }}
+{{- list $path (printf "/.well-known/oauth-protected-resource%s" $path) (printf "/.well-known/oauth-authorization-server%s" $path) | toJson }}
+{{- end }}
+{{- end }}
+
 {{- define "plotgres.image" -}}
 {{- .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}
 {{- with .Values.image.digest }}@{{ . }}{{ end }}
