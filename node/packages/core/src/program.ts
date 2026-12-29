@@ -102,6 +102,9 @@ export class Program extends EventEmitter<Events> implements Thread {
   get pid(): number | undefined { return this.#child.pid; }
 
   postMessage(message: ToWorker) {
+    if (this.#gone) {
+      return;
+    }
     switch (message.type) {
       case "request": {
         const { id, method, url, headers, body } = message;
@@ -148,6 +151,7 @@ export class Program extends EventEmitter<Events> implements Thread {
   async terminate(): Promise<void> {
     if (!this.#gone) {
       this.#gone = true;
+      this.#bodies.clear();
       this.#child.kill("SIGKILL");
     }
     await this.#closed.promise;

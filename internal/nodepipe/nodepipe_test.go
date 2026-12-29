@@ -260,6 +260,15 @@ func TestRefusesALargeFrame(t *testing.T) {
 	}
 }
 
+func TestSendsNoFrameThatIsTooLarge(t *testing.T) {
+	t.Parallel()
+	var output bytes.Buffer
+	w := &writer{to: &output}
+	if err := w.write(toHead, 1, make([]byte, mostSettings+1)); err == nil || output.Len() != 0 {
+		t.Errorf("the error is %v, and %d bytes were sent", err, output.Len())
+	}
+}
+
 func TestSaysHelloFirst(t *testing.T) {
 	t.Parallel()
 	var output bytes.Buffer

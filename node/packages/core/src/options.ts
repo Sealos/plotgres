@@ -67,6 +67,8 @@ export interface Read {
   /** Whether the log has the level `debug`. */
   isDebug: boolean;
   publicUrl: string;
+  /** The start of the public address, for the log. */
+  origin: string;
   /** The path of the public address, without a slash at the end. */
   path: string;
   /** Which installation this is: there is one instance for each of them in a process. */
@@ -102,6 +104,10 @@ export function read(options: PlotgresOptions = {}, environment: Environment = p
   if (!URL.canParse(publicUrl) || !/^https?:\/\//i.test(publicUrl)) {
     throw new TypeError("publicUrl, or PLOTGRES_PUBLIC_URL, must start with https:// or http://, such as https://example.com/analytics");
   }
+  const { username, password, origin, pathname } = new URL(publicUrl);
+  if (username !== "" || password !== "") {
+    throw new TypeError("publicUrl, or PLOTGRES_PUBLIC_URL, must not have a user or a password");
+  }
   const memory = text(memoryName);
   if (memory !== "" && !(/^\d+$/.test(memory) && Number(memory) >= 50 && Number(memory) <= 4000)) {
     throw new TypeError(`memoryLimitMegabytes, or ${memoryName}, must be a whole number from 50 to 4000`);
@@ -124,7 +130,8 @@ export function read(options: PlotgresOptions = {}, environment: Environment = p
     runAs,
     isDebug: values.get(levelName) === "debug",
     publicUrl,
-    path: new URL(publicUrl).pathname.replace(/\/+$/, ""),
+    origin,
+    path: pathname.replace(/\/+$/, ""),
     installation: createHash("sha256").update(JSON.stringify([placeOfOrAll(text("PLOTGRES_DATABASE_URL")), place.schema])).digest("base64"),
     place,
   };

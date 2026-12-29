@@ -586,15 +586,19 @@ test("a server that fails at the start answers whoever waits", async () => {
 test("with the level debug, the log says what was passed on, and no secret", async () => {
   const { worker, handler, log } = start("https://example.com/analytics", { settings: { PLOTGRES_LOG_LEVEL: "debug" } });
   worker.answer = hello(worker);
-  for (const path of ["/api/incoming-events/a-secret?b=a-secret", "/questions/1?city=a-secret"]) {
+  const paths = {
+    "": "", "/": "/", "/api/session": "/api/session", "/healthz?a=a-secret": "/healthz", "/questions/a-secret?city=a-secret": "/questions/...",
+    "/api/incoming-events/a-secret?b=a-secret": "/api/incoming-events/...", "/api/public/cards/a-secret/run": "/api/public/...",
+    // Go reads these as the same address, or as one that nobody knows.
+    "/%61pi/incoming-events/a-secret": "/...", "/api/incoming%2Devents/a-secret": "/api/...", "/api//a-secret": "/api/...", "//api/a-secret": "/...",
+    "/A-SECRET-a-secret": "/...", [`/${"a-secret".repeat(5)}`]: "/...",
+  };
+  for (const path of Object.keys(paths)) {
     await handler.fetch(new Request(`https://example.com/analytics${path}`, { headers: { Cookie: "a-secret", Authorization: "a-secret" } }), { clientAddress: "127.0.0.1" });
   }
   const lines = log.filter(({ level }) => level === "DEBUG");
-  assert.deepEqual(lines.map(({ msg, path }) => [msg, path]), [
-    ["Plotgres answers below this path", "/analytics"],
-    ["the application passed a request on", "/analytics/api/incoming-events/..."],
-    ["the application passed a request on", "/analytics/questions/1"],
-  ]);
+  assert.deepEqual([lines[0]?.msg, lines[0]?.path, lines[0]?.origin], ["Plotgres answers below this path", "/analytics", "https://example.com"]);
+  assert.deepEqual(lines.slice(1).map(({ msg, path }) => [msg, path]), Object.values(paths).map((path) => ["the application passed a request on", `/analytics${path}`]));
   assert.doesNotMatch(JSON.stringify(log), /a-secret/);
 
   const quiet = start();

@@ -78,6 +78,7 @@ test("a mistake at the init is an error at once", () => {
   assert.throws(wrong({ settings: { PLOTGRES_LISTEN_ADDRESS: ":80" } }), /Your application listens/);
   assert.throws(wrong({ settings: { PLOTGRES_SMTP_HOST: null } }), /PLOTGRES_SMTP_HOST must be a text/);
   assert.throws(wrong({ publicUrl: "example.com" }), /publicUrl, or PLOTGRES_PUBLIC_URL, must start with/);
+  assert.throws(wrong({ publicUrl: "https://someone:a-secret@example.com/analytics" }), /^TypeError: publicUrl, or PLOTGRES_PUBLIC_URL, must not have a user or a password$/);
   assert.throws(wrong({ memoryLimitMegabytes: 1 }), /from 50 to 4000/);
 });
 

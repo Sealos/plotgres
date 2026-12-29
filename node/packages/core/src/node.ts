@@ -121,7 +121,7 @@ export function answerNode(server: Server, base: string, request: NodeRequest, t
   if ("authority" in request && request.headers.host === undefined) {
     headers.push(["Host", request.authority]);
   }
-  const one = exchange(server, { method: request.method ?? "GET", url, headers, body }, {
+  const one = exchange(server, { method: request.method ?? "GET", url, base, headers, body }, {
     head(status, answered) {
       if (response.headersSent) { // By something else in the application.
         one.cancel();

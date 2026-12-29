@@ -168,6 +168,23 @@ test("headers that are too large are refused before they get to the program", on
   await choice.terminate();
 });
 
+test("a program that is ended by force keeps no body", onUnix, async () => {
+  assert.ok(gc !== undefined, "run this with --expose-gc");
+  writeFileSync(join(folder, "sent"), "");
+  const { choice, next } = choose(asker(""));
+  await next("runs");
+  const pass = () => {
+    const body = new Uint8Array(1000);
+    choice.postMessage({ type: "request", id: 1, method: "POST", url: "/", headers: [], body }, []);
+    return new WeakRef(body);
+  };
+  const body = pass(); // The program never asks for it.
+  await choice.terminate();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  gc();
+  assert.equal(body.deref(), undefined);
+});
+
 test("a start that fails keeps nothing of the requests that waited", onUnix, async () => {
   assert.ok(gc !== undefined, "run this with --expose-gc");
   const { choice } = choose(program("/bin/sleep 0.2; exit 3"), "program");
