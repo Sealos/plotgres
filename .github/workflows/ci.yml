@@ -427,7 +427,7 @@ jobs:
             ${{ runner.temp }}/packed
           compression-level: 0 # They are compressed.
           if-no-files-found: error
-          retention-days: 3
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 30 }} # As for the programs.
 
   # Each of these frameworks brings hundreds of packages, so they do not hold up the job above.
   try-npm:

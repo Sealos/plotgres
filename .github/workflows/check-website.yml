@@ -155,7 +155,8 @@ jobs:
         with:
           name: website-with-demo
           path: website/dist
-          retention-days: 3
+          # GitHub can run failed jobs again for 30 days.
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 30 }}
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         if: github.event_name != 'pull_request'
         with:
