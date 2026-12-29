@@ -84,7 +84,7 @@ func (b *compiler) histogram(query *Query, from []string) (*Query, error) {
 
 	query.types = map[uint32]catalog.Type{}
 	for i, name := range BinColumns() {
-		column := catalog.Column{Name: name, Position: int16(i + 1), Type: typeNumeric, Nullable: name != BinCount} //nolint:gosec // There are three.
+		column := catalog.Column{Name: name, Position: int16(i + 1), Type: typeNumeric, Nullable: name != BinCount}
 		if name == BinCount {
 			column.Type = typeBigint
 		}
