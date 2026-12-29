@@ -225,7 +225,7 @@ func (s *Service) newSetup(user accountBody, passwordHash string, f *factor) set
 	content := binary.BigEndian.AppendUint64(nil, uint64(s.now().Add(ticketLifetime).Unix())) //nolint:gosec // Never negative.
 	content = append(append(content, stateOf(passwordHash, f)...), secret...)
 	return setupBody{
-		Secret: base32Text.EncodeToString(secret), Address: codeAddress(secret, user.Email, s.publicOrigin),
+		Secret: base32Text.EncodeToString(secret), Address: codeAddress(secret, user.Email, s.public),
 		Ticket: base32Text.EncodeToString(s.methods.Keys.Seal(ticketPurpose(user.ID), content)),
 	}
 }

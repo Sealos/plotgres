@@ -137,7 +137,7 @@ func TestLoadRetention(t *testing.T) {
 	}
 }
 
-func TestPublicOriginIsWrittenAsBrowsersDo(t *testing.T) {
+func TestPublicAddressIsWrittenAsBrowsersDo(t *testing.T) {
 	tests := map[string]string{
 		"":                               "",
 		"https://plotgres.example.com":   "https://plotgres.example.com",
@@ -152,11 +152,12 @@ func TestPublicOriginIsWrittenAsBrowsersDo(t *testing.T) {
 		"https://[0:0:0:0:0:0:0:1]:8443": "https://[::1]:8443",
 		"http://[::ffff:192.0.2.7]":      "http://[::ffff:c000:207]",
 		"https://xn--bcher-kva.example/": "https://xn--bcher-kva.example",
+		"https://Example.com/analytics/": "https://example.com/analytics",
 	}
 	for value, want := range tests {
 		cfg, err := Load(env(map[string]string{"PLOTGRES_PUBLIC_URL": value}))
-		if err != nil || cfg.PublicOrigin != want {
-			t.Errorf("PLOTGRES_PUBLIC_URL=%q gives %q, %v; want %q", value, cfg.PublicOrigin, err, want)
+		if err != nil || cfg.PublicAddress.String() != want {
+			t.Errorf("PLOTGRES_PUBLIC_URL=%q gives %q, %v; want %q", value, cfg.PublicAddress, err, want)
 		}
 	}
 }
@@ -233,7 +234,7 @@ func TestLoadRejects(t *testing.T) {
 		"bad proxy":                 {map[string]string{"PLOTGRES_TRUSTED_PROXIES": "10.0.0.0/8,proxy"}, `"proxy"`},
 		"public URL no scheme":      {map[string]string{"PLOTGRES_PUBLIC_URL": "plotgres.example"}, "PLOTGRES_PUBLIC_URL"},
 		"public URL bad scheme":     {map[string]string{"PLOTGRES_PUBLIC_URL": "ftp://plotgres.example"}, "PLOTGRES_PUBLIC_URL"},
-		"public URL with path":      {map[string]string{"PLOTGRES_PUBLIC_URL": "https://example.com/plotgres"}, "must not have a path"},
+		"public URL with path":      {map[string]string{"PLOTGRES_PUBLIC_URL": "https://example.com/plotgres/../a"}, "PLOTGRES_PUBLIC_URL has a path that"},
 		"public URL with password":  {map[string]string{"PLOTGRES_PUBLIC_URL": "https://u:hunter2@example.com"}, "PLOTGRES_PUBLIC_URL"},
 		"public URL not ASCII":      {map[string]string{"PLOTGRES_PUBLIC_URL": "https://bücher.example"}, "xn--"},
 		"proxy wider than IPv4":     {map[string]string{"PLOTGRES_TRUSTED_PROXIES": "::ffff:10.0.0.0/90"}, "PLOTGRES_TRUSTED_PROXIES"},

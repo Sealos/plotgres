@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store/storetest"
@@ -371,7 +372,7 @@ func TestResettingASecondFactor(t *testing.T) {
 func TestSecondFactorsAfterAChangeOfTheKey(t *testing.T) {
 	t.Parallel()
 	database := storetest.New(t)
-	a := openApp(t, database, "")
+	a := openApp(t, database, address.Public{})
 	advance := a.clock()
 	p, recovery := a.administrator().protect(adminPassword)
 	next := config.NewSecret([]byte(strings.Repeat("k", 32)))

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/timeline"
 )
@@ -237,7 +238,7 @@ func TestMessagesNameTheRow(t *testing.T) {
 	a := &alert{name: "Orders", condition: Condition{Kind: Below, Column: "count", Lower: text("700"), LatestBy: "ordered_at_month"},
 		titles: map[string]string{"count": "Number of rows", "ordered_at_month": "Month of ordered at"}, include: inclusion{Condition: true, Value: true}}
 	fields := func() (all []string) {
-		for _, f := range a.message(told{state: Triggered, value: "593", date: "Dec 2026 (not over yet)", at: time.Now()}, "").Fields {
+		for _, f := range a.message(told{state: Triggered, value: "593", date: "Dec 2026 (not over yet)", at: time.Now()}, address.Public{}).Fields {
 			all = append(all, f.Name+": "+f.Value)
 		}
 		return all

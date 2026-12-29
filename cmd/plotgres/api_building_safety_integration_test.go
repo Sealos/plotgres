@@ -324,7 +324,7 @@ func TestTryingTakesWhatSavingTakes(t *testing.T) {
 // A path alone is no link that a model could give to its person.
 func TestToolsNameAPageThatPeopleCanOpen(t *testing.T) {
 	t.Parallel()
-	for what, change := range map[string]func(*config.Config){"with": withPublicOrigin, "without": func(*config.Config) {}} {
+	for what, change := range map[string]func(*config.Config){"with": withPublicAddress, "without": func(*config.Config) {}} {
 		a := newAPI(t, tokensOn, change)
 		connection := a.connection()
 		token := a.sql(connection, "Owner").issue("Assistant", allScopes...)
@@ -334,7 +334,7 @@ func TestToolsNameAPageThatPeopleCanOpen(t *testing.T) {
 			"/questions/" + question["id"].(string): question, "/dashboards/" + board["id"].(string): board, "/alerts": token.does("create_alert", with(quietAlert, "question_id", question["id"])),
 		} {
 			page, _ := got["page"].(string)
-			if what == "with" && (got["url"] != "https://plotgres.example.com"+path || page != "") ||
+			if what == "with" && (got["url"] != home.To(path) || page != "") ||
 				what == "without" && (got["url"] != nil || !strings.HasPrefix(page, path+" (only the path") || !strings.Contains(page, "PLOTGRES_PUBLIC_URL")) {
 				t.Errorf("%s an address: %v", what, got)
 			}

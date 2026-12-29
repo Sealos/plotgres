@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Sealos/plotgres/internal/address"
 )
 
 const (
@@ -206,8 +208,8 @@ func withRecovery(logger *slog.Logger, next http.Handler) http.Handler {
 // hosts of the domain are not Plotgres's business.
 const strictTransportSecurity = "max-age=31536000"
 
-func withSecurityHeaders(publicOrigin, policy string, next http.Handler) http.Handler {
-	https := strings.HasPrefix(publicOrigin, "https://")
+func withSecurityHeaders(public address.Public, policy string, next http.Handler) http.Handler {
+	https := public.IsHTTPS()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", policy)

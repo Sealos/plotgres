@@ -12,13 +12,15 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Sealos/plotgres/internal/address/addresstest"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 	"github.com/Sealos/plotgres/internal/store/storetest"
 )
 
-const origin = "https://plotgres.example.com"
+// home is where people open the Plotgres of these tests.
+var home = addresstest.At("https://plotgres.example.com")
 
 // mailbox is a channel that keeps what it sends.
 type mailbox struct {
@@ -63,7 +65,7 @@ func (m *mailbox) all() []mailed {
 func mailApp(t *testing.T) (*app, *mailbox) {
 	t.Helper()
 	m := &mailbox{}
-	a := openApp(t, storetest.New(t), origin, m)
+	a := openApp(t, storetest.New(t), home, m)
 	a.resets.free = 1_000_000
 	return a, m
 }
@@ -82,7 +84,7 @@ func (m *mailbox) next(t *testing.T, n int, to string) (token string, message ma
 	t.Helper()
 	eventually(t, "a message arrives", func() bool { return len(m.all()) >= n })
 	message = m.all()[n-1]
-	token, found := strings.CutPrefix(message.Link.URL, origin+"/choose-password#")
+	token, found := strings.CutPrefix(message.Link.URL, home.To("/choose-password#"))
 	if !found || message.to != to {
 		t.Fatalf("message = %+v, link = %+v", message, message.Link)
 	}
@@ -109,7 +111,7 @@ func TestInviteByEmail(t *testing.T) {
 	}
 	a.work()
 	token, message := mail.next(t, 1, "bo@example.com")
-	if text := strings.Join(message.Paragraphs, " "); !strings.Contains(text, "Hello Bo") || !strings.Contains(text, origin) {
+	if text := strings.Join(message.Paragraphs, " "); !strings.Contains(text, "Hello Bo") || !strings.Contains(text, home.String()) {
 		t.Errorf("text = %s", text)
 	}
 	if n := a.count("deliveries d WHERE to_jsonb(d)::text LIKE '%" + token + "%'"); n != 0 {
@@ -528,7 +530,7 @@ func TestMessagesWhilePasswordsAreOff(t *testing.T) {
 	}
 	for _, message := range sent {
 		text := strings.Join(message.Paragraphs, " ")
-		if message.Link.URL != origin || !strings.Contains(text, "Sign in with Google, using your account there with the email "+message.to) {
+		if message.Link.URL != home.String() || !strings.Contains(text, "Sign in with Google, using your account there with the email "+message.to) {
 			t.Errorf("message = %+v, link = %+v", message, message.Link)
 		}
 	}

@@ -4,11 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/Sealos/plotgres/internal/address"
 )
 
 // MaxTokenDays is the longest time for which an administrator can allow access tokens.
@@ -71,12 +72,11 @@ func ApplicationHosts(values []string) ([]string, error) {
 
 // CanSignInApplications reports whether applications can send people to a public address to sign in: with TLS, or on
 // the own machine.
-func CanSignInApplications(publicOrigin string) bool {
-	parsed, err := url.Parse(publicOrigin)
-	return err == nil && (parsed.Scheme == "https" && parsed.Host != "" || parsed.Scheme == "http" && IsLocalhost(parsed.Hostname()))
+func CanSignInApplications(public address.Public) bool {
+	return public.IsHTTPS() || public.IsPlainHTTP() && IsLocalhost(public.Hostname())
 }
 
-func applicationHosts(getenv func(string) string, publicOrigin string) ([]string, error) {
+func applicationHosts(getenv func(string) string, public address.Public) ([]string, error) {
 	const name = "PLOTGRES_MCP_APPLICATION_HOSTS"
 	switch value := getenv(name); value {
 	case "":
@@ -88,15 +88,15 @@ func applicationHosts(getenv func(string) string, publicOrigin string) ([]string
 		if err != nil {
 			return nil, fmt.Errorf("%s must be none, or a comma-separated list of hosts: %w", name, err)
 		}
-		if !CanSignInApplications(publicOrigin) {
+		if !CanSignInApplications(public) {
 			return nil, fmt.Errorf("%s needs PLOTGRES_PUBLIC_URL with https://", name)
 		}
 		return hosts, nil
 	}
 }
 
-func api(getenv func(string) string, publicOrigin string) (a API, err error) {
-	if a.ApplicationHosts, err = applicationHosts(getenv, publicOrigin); err != nil {
+func api(getenv func(string) string, public address.Public) (a API, err error) {
+	if a.ApplicationHosts, err = applicationHosts(getenv, public); err != nil {
 		return a, err
 	}
 	if a.Tokens, err = choice(getenv, "PLOTGRES_API_TOKENS"); err != nil {

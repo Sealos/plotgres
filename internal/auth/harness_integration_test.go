@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/crypto/argon2"
 
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/secret"
@@ -67,9 +68,9 @@ func keysOf(t *testing.T, current config.Secret, previous ...config.Secret) *sec
 	return keys
 }
 
-func newApp(t *testing.T) *app { return openApp(t, storetest.New(t), "") }
+func newApp(t *testing.T) *app { return openApp(t, storetest.New(t), address.Public{}) }
 
-func openApp(t *testing.T, databaseURL, publicOrigin string, channels ...delivery.Channel) *app {
+func openApp(t *testing.T, databaseURL string, public address.Public, channels ...delivery.Channel) *app {
 	t.Helper()
 	logs := &safeBuffer{}
 	logger := slog.New(slog.NewJSONHandler(logs, nil))
@@ -85,7 +86,7 @@ func openApp(t *testing.T, databaseURL, publicOrigin string, channels ...deliver
 		t.Fatal(err)
 	}
 
-	s := New(metadata.Pool(), logger, publicOrigin, delivery.New(metadata.Pool(), logger, channels...), Methods{Keys: keysOf(t, config.NewSecret(make([]byte, 32)))})
+	s := New(metadata.Pool(), logger, public, delivery.New(metadata.Pool(), logger, channels...), Methods{Keys: keysOf(t, config.NewSecret(make([]byte, 32)))})
 	s.hasher.params = hashParams{memory: 64, time: 1, threads: 1}
 	s.addresses.free, s.accounts.free = 1_000_000, 1_000_000
 
@@ -96,7 +97,7 @@ func openApp(t *testing.T, databaseURL, publicOrigin string, channels ...deliver
 		routes = append(routes, server.Route{Method: "GET", Path: "/api/test/" + path, Access: access,
 			Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })})
 	}
-	srv, err := server.New(server.Options{Logger: logger, PublicOrigin: publicOrigin, Authenticate: s.Authenticate, Routes: routes})
+	srv, err := server.New(server.Options{Logger: logger, PublicAddress: public, Authenticate: s.Authenticate, Routes: routes})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +145,7 @@ func (c *client) send(method, path string, body any, headers ...string) response
 	if method == http.MethodGet {
 		encoded = nil // Routes without a session refuse one.
 	}
-	r := httptest.NewRequest(method, path, bytes.NewReader(encoded))
+	r := httptest.NewRequest(method, c.app.public.Path()+path, bytes.NewReader(encoded))
 	r.RemoteAddr = c.address + ":1234"
 	r.Header.Set("Content-Type", "application/json")
 	for i := 0; i < len(headers); i += 2 {

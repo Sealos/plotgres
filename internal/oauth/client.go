@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/server"
@@ -50,8 +51,8 @@ type Clients struct {
 }
 
 // NewClients returns Clients for a Plotgres with this public address.
-func NewClients(publicOrigin string) *Clients {
-	local := strings.HasPrefix(publicOrigin, "http://")
+func NewClients(public address.Public) *Clients {
+	local := public.IsPlainHTTP()
 	return newClients(local, func(ctx context.Context, host string, port uint16) (net.Conn, error) {
 		if local && config.IsLocalhost(host) {
 			return pgdial.NewDialer([]string{host}, nil).Dial(ctx, host, port) // Listed, because of OrbStack: see ADR 8.

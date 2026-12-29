@@ -206,7 +206,7 @@ func TestInviteAgain(t *testing.T) {
 	a.work()
 	eventually(t, "nothing waits", func() bool { return a.count("deliveries WHERE status = 'waiting'") == 0 })
 	sent := mail.all()
-	if len(sent) != 1 || sent[0].to != "bo@example.com" || sent[0].Link.URL != origin {
+	if len(sent) != 1 || sent[0].to != "bo@example.com" || sent[0].Link.URL != home.String() {
 		t.Fatalf("messages = %+v", sent)
 	}
 	if n := a.count("audit_events WHERE action = 'invitation_requested'"); n != 2 {
@@ -261,7 +261,7 @@ func TestAnAdministratorKeepsAWayIn(t *testing.T) {
 
 	hash := hashToken("token")
 	a.exec("INSERT INTO plotgres.sessions (token_hash, user_id, expires_at) VALUES ($1, $2, now() + interval '1 day')", hash, id)
-	second.cookie = &http.Cookie{Name: a.cookieName(), Value: "token"}
+	second.cookie = &http.Cookie{Name: a.public.CookieName(sessionCookie), Value: "token"}
 	second.send("DELETE", identity(issuer), nil).wantError(http.StatusConflict, "only_way_in")
 	second.send("GET", "/api/account", nil).want(http.StatusOK)
 	// Somebody else may do it.

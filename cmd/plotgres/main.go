@@ -91,7 +91,7 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 	srv, err := server.New(server.Options{
 		Logger:         logger,
 		TrustedProxies: cfg.TrustedProxies,
-		PublicOrigin:   cfg.PublicOrigin,
+		PublicAddress:  cfg.PublicAddress,
 		Authenticate:   app.authentication.Authenticate,
 		EnterToken:     app.tokens.Enter,
 		Ready:          metadata.Ping,
@@ -145,18 +145,18 @@ func printPasswordLink(ctx context.Context, email string, getenv func(string) st
 		return err
 	}
 	provider.Load(ctx) // Only for its name, so it does not matter if it fails.
-	authentication := auth.New(metadata.Pool(), logger, cfg.PublicOrigin, delivery.New(metadata.Pool(), logger), auth.Methods{
-		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: append(openid.Providers(cfg.SignIn.Providers).Methods(cfg.PublicOrigin), provider.Methods()...),
+	authentication := auth.New(metadata.Pool(), logger, cfg.PublicAddress, delivery.New(metadata.Pool(), logger), auth.Methods{
+		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: append(openid.Providers(cfg.SignIn.Providers).Methods(cfg.PublicAddress), provider.Methods()...),
 	})
 	recovery, err := authentication.RecoverAdministrator(ctx, email)
 	if err != nil {
 		return err
 	}
-	if cfg.PublicOrigin == "" {
+	if !cfg.PublicAddress.IsKnown() {
 		_, err = fmt.Fprintln(output, "Add this to the address where you open Plotgres:")
 	}
 	if err == nil {
-		_, err = fmt.Fprintf(output, "%s%s\nIt works once, until %s.\n", cfg.PublicOrigin, recovery.Path, recovery.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC"))
+		_, err = fmt.Fprintf(output, "%s\nIt works once, until %s.\n", cfg.PublicAddress.To(recovery.Path), recovery.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC"))
 	}
 	if err == nil && len(recovery.Disconnected) > 0 {
 		_, err = fmt.Fprintf(output, "Disconnected from the account: %s. Connect them again after signing in.\n", strings.Join(recovery.Disconnected, ", "))

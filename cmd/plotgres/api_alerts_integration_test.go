@@ -169,8 +169,8 @@ func TestAlertIsToldOnceAndWhenItIsNormalAgain(t *testing.T) {
 		t.Errorf("the check is %v", last)
 	}
 	a.awaitMail(mail, "ada Alert: Stock", "bo Alert: Stock")
-	content := mail.Messages()[0].Content
-	if !strings.Contains(content, "n: 10.5") || !strings.Contains(content, "https://plotgres.example.com/questions/"+question) ||
+	content := readable(t, mail.Messages()[0])
+	if !strings.Contains(content, "n: 10.5") || !strings.Contains(content, home.To("/questions/")+question) ||
 		!strings.Contains(content, "This alert belongs to Owner") || strings.Contains(content, "above") || strings.Contains(content, "Question: ") {
 		t.Errorf("the message is %s", content)
 	}
@@ -781,7 +781,7 @@ func TestAlertReadsTheLatestRow(t *testing.T) {
 func TestAlertsGoToSlack(t *testing.T) {
 	t.Parallel()
 	fake := new(testslack.Server).Start(t)
-	a := newAPI(t, withPublicOrigin)
+	a := newAPI(t, withPublicAddress)
 	a.useSlack(fake)
 	a.post()
 	question := a.question(a.connection(), "SELECT 20 AS n")

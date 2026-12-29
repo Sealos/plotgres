@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/pictures"
 	"github.com/Sealos/plotgres/internal/query"
@@ -314,7 +315,7 @@ func TestAlternativeTextsOfMoreKinds(t *testing.T) {
 func BenchmarkRegions(b *testing.B) {
 	v := drawn(questions.Regions, "place", "people")
 	v.Combine = "sum"
-	table := newTable(&questions.Question{Visualization: v}, 20, "")
+	table := newTable(&questions.Question{Visualization: v}, 20, address.Public{})
 	table.draws = true
 	if err := table.Columns(b.Context(), []query.Column{{Name: "place", Type: "text"}, {Name: "people", Type: "integer"}}); err != nil {
 		b.Fatal(err)

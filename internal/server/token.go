@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+
+	"github.com/Sealos/plotgres/internal/address"
 )
 
 // Scope is something that a token may be used for. It only takes away from what the person, or
@@ -181,7 +183,7 @@ func challenge(w http.ResponseWriter, r *http.Request, route Route, err error) {
 // a page sent it is refused, unless it is one of Plotgres itself.
 func (o Options) authorizeToken(route Route, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if origin := r.Header.Get("Origin"); origin != "" && origin != o.PublicOrigin {
+		if origin := r.Header.Get("Origin"); origin != "" && address.Origin(origin) != o.PublicAddress.Origin() {
 			WriteError(w, r, http.StatusForbidden, "cross_origin", "This address is for programs, and not for pages of other sites.")
 			return
 		}

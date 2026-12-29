@@ -120,7 +120,7 @@ func (s *Service) composeInvitation(ctx context.Context, tx pgx.Tx, r delivery.R
 	name, link, err := s.linkFor(ctx, tx, linksFromAdministrators, userID, recipient, passwordLinkLifetime)
 	return delivery.Message{
 		Title:      "Welcome to Plotgres: choose your password",
-		Paragraphs: []string{"Hello " + name + ",", "An account was created for you on Plotgres at " + s.publicOrigin + ". Choose a password, and then sign in with the email " + recipient + "."},
+		Paragraphs: []string{"Hello " + name + ",", "An account was created for you on Plotgres at " + s.public.String() + ". Choose a password, and then sign in with the email " + recipient + "."},
 		Link:       link,
 		Note:       "The link works once, within 24 hours. A newer link replaces it. If you did not expect this email, you can ignore it.",
 	}, err
@@ -143,9 +143,9 @@ func (s *Service) composeInvitationToProvider(ctx context.Context, tx pgx.Tx, us
 	}
 	return delivery.Message{
 		Title: "You have an account on Plotgres",
-		Paragraphs: []string{"Hello " + name + ",", "An account was created for you on Plotgres at " + s.publicOrigin + ". You do not need a password. Sign in with " +
+		Paragraphs: []string{"Hello " + name + ",", "An account was created for you on Plotgres at " + s.public.String() + ". You do not need a password. Sign in with " +
 			strings.Join(providers, " or ") + ", using your account there with the email " + recipient + "."},
-		Link: &delivery.Link{Label: "Open Plotgres", URL: s.publicOrigin},
+		Link: &delivery.Link{Label: "Open Plotgres", URL: s.public.String()},
 		Note: "If you did not expect this email, you can ignore it.",
 	}, nil
 }
@@ -155,7 +155,7 @@ func (s *Service) composePasswordReset(ctx context.Context, tx pgx.Tx, r deliver
 	name, link, err := s.linkFor(ctx, tx, linksFromAdministrators, userID, recipient, passwordLinkLifetime)
 	return delivery.Message{
 		Title:      "Choose a new password for Plotgres",
-		Paragraphs: []string{"Hello " + name + ",", "An administrator reset your password for Plotgres at " + s.publicOrigin + ". The old one does not work any more. Choose a new one to sign in."},
+		Paragraphs: []string{"Hello " + name + ",", "An administrator reset your password for Plotgres at " + s.public.String() + ". The old one does not work any more. Choose a new one to sign in."},
 		Link:       link,
 		Note:       "The link works once, within 24 hours. A newer link replaces it.",
 	}, err
@@ -166,7 +166,7 @@ func (s *Service) composePasswordForgotten(ctx context.Context, tx pgx.Tx, r del
 	name, link, err := s.linkFor(ctx, tx, linksOnRequest, userID, recipient, resetLinkLifetime)
 	return delivery.Message{
 		Title:      "Choose a new password for Plotgres",
-		Paragraphs: []string{"Hello " + name + ",", "Someone asked for a new password for your account on Plotgres at " + s.publicOrigin + ". If it was you, choose one now."},
+		Paragraphs: []string{"Hello " + name + ",", "Someone asked for a new password for your account on Plotgres at " + s.public.String() + ". If it was you, choose one now."},
 		Link:       link,
 		Note:       "The link works once, within one hour. If it was not you, ignore this email: your password stays as it is.",
 	}, err
@@ -196,7 +196,7 @@ func (s *Service) linkFor(ctx context.Context, tx pgx.Tx, table linkTable, userI
 		return name, nil, err
 	}
 	// After the #, so that it reaches neither the log of a proxy nor another site.
-	return name, &delivery.Link{Label: "Choose a password", URL: s.publicOrigin + "/choose-password#" + made.Token}, nil
+	return name, &delivery.Link{Label: "Choose a password", URL: s.public.To("/choose-password#" + made.Token)}, nil
 }
 
 // lockRecipient returns ErrObsolete if the user is not active or has another address now. It

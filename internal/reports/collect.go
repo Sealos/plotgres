@@ -460,7 +460,7 @@ func (c *collection) add(card dashboards.ShownCard, refusal string) error {
 	if c.r.Context().Err() != nil {
 		return c.late(card)
 	}
-	table := newTable(card.Question, c.rows, c.publicOrigin)
+	table := newTable(card.Question, c.rows, c.public)
 	table.draws = c.what.pictures
 	var file *runs.File
 	if c.what.files {

@@ -42,7 +42,7 @@ func atDex(t *testing.T, address, email string) (code, state string) {
 		t.Fatal(err)
 	}
 	client := &http.Client{Jar: jar, CheckRedirect: func(r *http.Request, _ []*http.Request) error {
-		if strings.HasPrefix(r.URL.String(), origin) {
+		if strings.HasPrefix(r.URL.String(), home.String()) {
 			return http.ErrUseLastResponse
 		}
 		return nil
@@ -470,7 +470,7 @@ func TestGoogle(t *testing.T) {
 	a := newApp(t, with(google), i.url, "")
 	a.user("admin@example.org", "administrator")
 	address := a.browser().begin("google")
-	if !strings.Contains(address, "prompt=select_account") || !strings.Contains(address, url.QueryEscape(origin+"/sign-in/google/callback")) {
+	if !strings.Contains(address, "prompt=select_account") || !strings.Contains(address, url.QueryEscape(home.To("/sign-in/google/callback"))) {
 		t.Errorf("the address is %s", address)
 	}
 
@@ -718,7 +718,7 @@ func TestPasswordsOff(t *testing.T) {
 		t.Error("the session goes on after the identity was removed")
 	}
 	settings := other.send("GET", "/api/sign-in/settings", nil).want(http.StatusOK).body
-	if settings["providers"].([]any)[0].(object)["redirect_url"] != origin+"/sign-in/oidc/callback" {
+	if settings["providers"].([]any)[0].(object)["redirect_url"] != home.To("/sign-in/oidc/callback") {
 		t.Errorf("settings = %v", settings)
 	}
 

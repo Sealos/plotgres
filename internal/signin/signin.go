@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/auth"
 	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/secret"
@@ -58,15 +59,15 @@ type Flow struct {
 
 // Flows starts and ends sign-ins.
 type Flows struct {
-	auth         *auth.Service
-	logger       *slog.Logger
-	keys         *secret.Keyring
-	publicOrigin string
+	auth   *auth.Service
+	logger *slog.Logger
+	keys   *secret.Keyring
+	public address.Public
 }
 
 // NewFlows returns Flows for the providers of one protocol.
-func NewFlows(authentication *auth.Service, logger *slog.Logger, keys *secret.Keyring, publicOrigin string) *Flows {
-	return &Flows{authentication, logger, keys, publicOrigin}
+func NewFlows(authentication *auth.Service, logger *slog.Logger, keys *secret.Keyring, public address.Public) *Flows {
+	return &Flows{authentication, logger, keys, public}
 }
 
 // ReadPublic is that of the package auth, for a request without a session.
@@ -217,14 +218,7 @@ func Same(a, b string) bool {
 // cookie is only sent with requests of Plotgres itself: the page that the provider sends
 // people back to makes one.
 func (s *Flows) cookie(value string, maxAge int) *http.Cookie {
-	plainHTTP := strings.HasPrefix(s.publicOrigin, "http://")
-	name := "__Host-plotgres_sign_in"
-	if plainHTTP {
-		name = "plotgres_sign_in"
-	}
-	return &http.Cookie{ //nolint:gosec // Secure is off only when the operator configures an http:// address.
-		Name: name, Value: value, Path: "/", MaxAge: maxAge, Secure: !plainHTTP, HttpOnly: true, SameSite: http.SameSiteStrictMode,
-	}
+	return s.public.Cookie("plotgres_sign_in", value, maxAge, http.SameSiteStrictMode)
 }
 
 func (s *Flows) read(r *http.Request) (f Flow, ok bool) {

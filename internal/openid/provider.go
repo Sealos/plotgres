@@ -15,6 +15,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/auth"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/server"
@@ -102,10 +103,10 @@ func newProvider(c config.OpenIDProvider, google, microsoft string) *provider {
 }
 
 // Methods describes the providers for the package auth.
-func (l ProviderList) Methods(publicOrigin string) []auth.Provider {
+func (l ProviderList) Methods(public address.Public) []auth.Provider {
 	var providers []auth.Provider
 	for _, p := range l {
-		method := auth.Provider{ID: p.ID, Name: p.Name, RedirectURL: redirectURL(publicOrigin, p.ID), Settings: p.Settings, Groups: p.Groups}
+		method := auth.Provider{ID: p.ID, Name: p.Name, RedirectURL: redirectURL(public, p.ID), Settings: p.Settings, Groups: p.Groups}
 		for i, issuer := range p.issuers {
 			domains := p.AllowedDomains
 			if p.ID == config.Microsoft && p.Tenants[i] == config.PersonalTenant {
@@ -119,8 +120,8 @@ func (l ProviderList) Methods(publicOrigin string) []auth.Provider {
 }
 
 // redirectURL never depends on a request, whose Host header anyone can choose.
-func redirectURL(publicOrigin, id string) string {
-	return publicOrigin + "/sign-in/" + id + "/callback"
+func redirectURL(public address.Public, id string) string {
+	return public.To("/sign-in/" + id + "/callback")
 }
 
 // claims are what the rules look at.
@@ -232,7 +233,7 @@ func (i *issuer) discover(ctx context.Context) (*oidc.Provider, error) {
 }
 
 // oauth returns how to talk to the provider.
-func (p *provider) oauth(ctx context.Context, publicOrigin string) (*oauth2.Config, metadata, error) {
+func (p *provider) oauth(ctx context.Context, public address.Public) (*oauth2.Config, metadata, error) {
 	found, err := p.entrance.discover(ctx)
 	if err != nil {
 		return nil, metadata{}, err
@@ -261,7 +262,7 @@ func (p *provider) oauth(ctx context.Context, publicOrigin string) (*oauth2.Conf
 	}
 	return &oauth2.Config{
 		ClientID: p.ClientID, ClientSecret: string(p.ClientSecret.Reveal()), Endpoint: endpoint,
-		RedirectURL: redirectURL(publicOrigin, p.ID), Scopes: scopes,
+		RedirectURL: redirectURL(public, p.ID), Scopes: scopes,
 	}, m, nil
 }
 
@@ -298,8 +299,8 @@ type asker struct {
 }
 
 // identify exchanges a code and returns whom the token is about.
-func (p *provider) identify(ctx context.Context, publicOrigin string, f signin.Flow, answer answer, ask asker) (auth.Person, error) {
-	client, m, err := p.oauth(ctx, publicOrigin)
+func (p *provider) identify(ctx context.Context, public address.Public, f signin.Flow, answer answer, ask asker) (auth.Person, error) {
+	client, m, err := p.oauth(ctx, public)
 	if err != nil {
 		return auth.Person{}, err
 	}

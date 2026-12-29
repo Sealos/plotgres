@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/builder"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/query"
@@ -36,8 +37,8 @@ const (
 type table struct {
 	question *questions.Question
 	most     int // rows
-	// origin is that of Plotgres, for links in cells.
-	origin  string
+	// public is where people open Plotgres, for links in cells.
+	public  address.Public
 	columns []query.Column
 	// shown are the columns of the table that are not hidden, and needed those whose values are kept for it: the
 	// first ones, and those that their links name.
@@ -70,8 +71,8 @@ type point struct {
 	order, value float64
 }
 
-func newTable(q *questions.Question, most int, origin string) *table {
-	return &table{question: q, most: most, origin: origin}
+func newTable(q *questions.Question, most int, public address.Public) *table {
+	return &table{question: q, most: most, public: public}
 }
 
 // About implements timeline.Aware.
@@ -498,7 +499,7 @@ func (t *table) looksOf(row []*string, shown []questions.Shown) []delivery.Look 
 			return questions.Cell{}
 		})
 		if strings.HasPrefix(looks[i].Address, "/") {
-			looks[i].Address = t.origin + looks[i].Address
+			looks[i].Address = t.public.To(looks[i].Address)
 		}
 	}
 	return looks

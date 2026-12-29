@@ -44,7 +44,7 @@ func TestBrowsersAreToldToKeepHTTPS(t *testing.T) {
 		"https://plotgres.example.com": "max-age=31536000", "http://localhost:8080": "", "": "",
 	} {
 		options := testOptions()
-		options.PublicOrigin = origin
+		options.PublicAddress = addressOf(origin)
 		for _, target := range []string{"/", "/healthz", "/api/unknown"} {
 			if got := request(testHandler(t, options), "GET", target).Header().Get("Strict-Transport-Security"); got != want {
 				t.Errorf("%q, %s: %q, want %q", origin, target, got, want)

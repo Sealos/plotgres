@@ -44,7 +44,7 @@ func receivers(t *testing.T) *testslack.Server {
 func TestWebhooksAreEnteredInTheApp(t *testing.T) {
 	t.Parallel()
 	fake := receivers(t)
-	a := newAPI(t, withPublicOrigin)
+	a := newAPI(t, withPublicAddress)
 	b := a.another()
 	a.useWebhooks(fake)
 	b.useWebhooks(fake)
@@ -120,7 +120,7 @@ func TestWebhooksAreEnteredInTheApp(t *testing.T) {
 
 func TestWrongWebhooksAreRefused(t *testing.T) {
 	t.Parallel()
-	a := newAPI(t, withPublicOrigin)
+	a := newAPI(t, withPublicAddress)
 	for name, test := range map[string]struct {
 		body object
 		code string
@@ -153,7 +153,7 @@ func TestWrongWebhooksAreRefused(t *testing.T) {
 func TestWebhooksSetByTheServer(t *testing.T) {
 	t.Parallel()
 	fake := receivers(t)
-	a := newAPI(t, withPublicOrigin, func(c *config.Config) {
+	a := newAPI(t, withPublicAddress, func(c *config.Config) {
 		c.TeamsWebhooks = []config.Webhook{{Name: "Sales", Address: config.NewSecret([]byte(teamsAddress))}}
 	})
 	a.useWebhooks(fake)
@@ -169,7 +169,7 @@ func TestWebhooksSetByTheServer(t *testing.T) {
 func TestTheKeyForWebhooksIsReplaced(t *testing.T) {
 	t.Parallel()
 	fake := receivers(t)
-	a := newAPI(t, withPublicOrigin)
+	a := newAPI(t, withPublicAddress)
 	id, _ := a.hook("Stock")
 	key := make([]byte, 32)
 	key[0] = 1
@@ -266,7 +266,7 @@ func TestAlertsGoToWebhooksAndTeams(t *testing.T) {
 func TestReportsGoToWebhooksAndTeams(t *testing.T) {
 	t.Parallel()
 	fake := receivers(t)
-	a := newAPI(t, withPublicOrigin)
+	a := newAPI(t, withPublicAddress)
 	a.useWebhooks(fake)
 	a.hook("Stock")
 	a.admin.send("POST", "/api/webhooks", object{"channel": "teams", "name": "Sales", "address": teamsAddress}).want(http.StatusCreated)

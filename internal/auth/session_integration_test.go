@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 	"github.com/Sealos/plotgres/internal/store/storetest"
@@ -66,14 +67,21 @@ func TestSigningInAgainReplacesTheSession(t *testing.T) {
 
 func TestCookieAttributes(t *testing.T) {
 	t.Parallel()
-	for publicOrigin, want := range map[string]string{
-		"":                        "__Host-plotgres_session=TOKEN; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax",
-		"https://example.com":     "__Host-plotgres_session=TOKEN; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax",
-		"http://example.com:8080": "plotgres_session=TOKEN; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax",
+	for where, want := range map[string]string{
+		"":                    "__Host-plotgres_session=TOKEN; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax",
+		"https://example.com": "__Host-plotgres_session=TOKEN; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax",
+		// Browsers accept __Host- only for the path /.
+		"https://example.com/analytics":   "__Secure-plotgres_session=TOKEN; Path=/analytics; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax",
+		"http://localhost:8080/analytics": "plotgres_session=TOKEN; Path=/analytics; Max-Age=2592000; HttpOnly; SameSite=Lax",
+		"http://example.com:8080":         "plotgres_session=TOKEN; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax",
 	} {
-		t.Run(publicOrigin, func(t *testing.T) {
+		t.Run(where, func(t *testing.T) {
 			t.Parallel()
-			a := openApp(t, storetest.New(t), publicOrigin)
+			public := address.Public{}
+			if where != "" {
+				public = address.MustParse(where)
+			}
+			a := openApp(t, storetest.New(t), public)
 			c := a.administrator()
 			w := c.signIn(adminEmail, adminPassword).want(http.StatusOK)
 			if got := strings.Replace(w.Header().Get("Set-Cookie"), c.cookie.Value, "TOKEN", 1); got != want {
@@ -192,7 +200,7 @@ func TestInvalidCookies(t *testing.T) {
 func TestCleanupDeletesOnlyEndedSessions(t *testing.T) {
 	t.Parallel()
 	databaseURL := storetest.New(t)
-	a, b := openApp(t, databaseURL, ""), openApp(t, databaseURL, "")
+	a, b := openApp(t, databaseURL, address.Public{}), openApp(t, databaseURL, address.Public{})
 	c := a.administrator()
 	const ended = 2*cleanupBatch + 10
 	a.exec(`INSERT INTO plotgres.sessions (token_hash, user_id, created_at, last_seen_at, expires_at)
@@ -604,7 +612,7 @@ func TestSignInDuringARevocation(t *testing.T) {
 // ends in a serialization failure.
 func TestDatabaseWithStricterIsolation(t *testing.T) {
 	t.Parallel()
-	a := openApp(t, testdb.WithParameters(t, testdb.New(t), url.Values{"default_transaction_isolation": {"repeatable read"}}), "")
+	a := openApp(t, testdb.WithParameters(t, testdb.New(t), url.Values{"default_transaction_isolation": {"repeatable read"}}), address.Public{})
 	c := a.administrator()
 	a.exec("UPDATE plotgres.sessions SET last_seen_at = last_seen_at - interval '1 day'")
 	var wg sync.WaitGroup

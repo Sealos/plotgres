@@ -137,7 +137,7 @@ func TestReportIsSentByEmailAndToSlack(t *testing.T) {
 	content := readable(t, mail.Messages()[0])
 	wantTexts(t, "the email", content, []string{
 		"Sales <board>\n", "Sales &lt;board&gt;", "City: Rome", "Hello <b>all</b>", "Hello &lt;b&gt;all&lt;/b&gt;", "revenue: 930,000", "(Europe/Rome)",
-		"The first 20 of 30 rows.", "All rows are in the file Orders.csv.", "https://plotgres.example.com/dashboards/" + board["id"].(string) + "?city=Rome",
+		"The first 20 of 30 rows.", "All rows are in the file Orders.csv.", home.To("/dashboards/") + board["id"].(string) + "?city=Rome",
 		"This report belongs to Owner, who decides", "prefers-color-scheme:dark",
 	}, []string{"Bern", "<b>all</b></p>"})
 	_, file, _ := strings.Cut(strings.ReplaceAll(mail.Messages()[0].Content, "\r", ""), "filename=Orders.csv")

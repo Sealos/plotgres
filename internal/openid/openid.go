@@ -10,6 +10,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/auth"
 	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/secret"
@@ -19,17 +20,17 @@ import (
 
 // Service has the routes for signing in through a provider.
 type Service struct {
-	flows        *signin.Flows
-	logger       *slog.Logger
-	publicOrigin string
-	providers    map[string]*provider
-	clients      map[string]*http.Client
+	flows     *signin.Flows
+	logger    *slog.Logger
+	public    address.Public
+	providers map[string]*provider
+	clients   map[string]*http.Client
 }
 
 // New returns a Service. Without providers, its routes find nothing.
-func New(authentication *auth.Service, logger *slog.Logger, keys *secret.Keyring, dialer *pgdial.Dialer, publicOrigin string, providers ProviderList) *Service {
+func New(authentication *auth.Service, logger *slog.Logger, keys *secret.Keyring, dialer *pgdial.Dialer, public address.Public, providers ProviderList) *Service {
 	s := &Service{
-		flows: signin.NewFlows(authentication, logger, keys, publicOrigin), logger: logger, publicOrigin: publicOrigin,
+		flows: signin.NewFlows(authentication, logger, keys, public), logger: logger, public: public,
 		providers: map[string]*provider{}, clients: map[string]*http.Client{},
 	}
 	for _, p := range providers {
@@ -77,7 +78,7 @@ func (s *Service) begin(w http.ResponseWriter, r *http.Request, f signin.Flow) {
 		return
 	}
 	ctx := s.withClient(r.Context(), p)
-	client, _, err := p.oauth(ctx, s.publicOrigin)
+	client, _, err := p.oauth(ctx, s.public)
 	if err != nil {
 		s.flows.Fail(w, r, p.ID, err)
 		return
@@ -114,7 +115,7 @@ func (s *Service) complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.flows.Finish(w, r, f, p.Name, func(ctx context.Context) (auth.Person, error) {
-		person, err := p.identify(s.withClient(ctx, p), s.publicOrigin, f, input, asker{
+		person, err := p.identify(s.withClient(ctx, p), s.public, f, input, asker{
 			client:  s.clients[p.ID],
 			mapped:  func(ctx context.Context) ([]string, error) { return s.flows.MappedGroups(ctx, p.ID) },
 			explain: func(why error) { s.flows.LogGroups(ctx, p.ID, why) },

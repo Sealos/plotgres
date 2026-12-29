@@ -16,6 +16,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Sealos/plotgres/internal/address/addresstest"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/server"
 )
@@ -35,9 +36,10 @@ type application struct {
 	requests int // for the document
 }
 
-const applicationOrigin = "http://localhost"
+// applicationHome is where Plotgres is, for applications.
+var applicationHome = addresstest.At("http://localhost")
 
-func applicationsPossible(c *config.Config) { c.PublicOrigin = applicationOrigin }
+func applicationsPossible(c *config.Config) { c.PublicAddress = applicationHome }
 
 func (a *api) application() *application {
 	a.t.Helper()
@@ -70,7 +72,7 @@ func withApplications(t *testing.T, change ...func(*config.Config)) (*api, *appl
 func (app *application) query(changes ...string) string {
 	hash := sha256.Sum256([]byte(app.verifier))
 	values := url.Values{"response_type": {"code"}, "client_id": {app.id}, "redirect_uri": {app.redirect}, "state": {app.state}, "scope": {app.scope},
-		"code_challenge": {base64.RawURLEncoding.EncodeToString(hash[:])}, "code_challenge_method": {"S256"}, "resource": {applicationOrigin + "/api/mcp"}}
+		"code_challenge": {base64.RawURLEncoding.EncodeToString(hash[:])}, "code_challenge_method": {"S256"}, "resource": {applicationHome.To("/api/mcp")}}
 	for i := 0; i < len(changes); i += 2 {
 		values.Set(changes[i], changes[i+1])
 	}
@@ -91,7 +93,7 @@ func (app *application) allow(who *person, scopes ...string) (code string) {
 			app.t.Fatalf("the answer goes to %s", back)
 		}
 		values := answer.Query()
-		if values.Get("state") != app.state || values.Get("iss") != applicationOrigin || values.Get("code") == "" || values.Has("error") {
+		if values.Get("state") != app.state || values.Get("iss") != applicationHome.String() || values.Get("code") == "" || values.Has("error") {
 			app.t.Fatalf("answer = %s", back)
 		}
 		code = values.Get("code")
@@ -124,11 +126,11 @@ func (app *application) fetch(values url.Values) answer {
 
 func (app *application) codeForm(code string, changes ...string) url.Values {
 	return form(url.Values{"grant_type": {"authorization_code"}, "code": {code}, "client_id": {app.id}, "redirect_uri": {app.redirect},
-		"code_verifier": {app.verifier}, "resource": {applicationOrigin + "/api/mcp"}}, changes...)
+		"code_verifier": {app.verifier}, "resource": {applicationHome.To("/api/mcp")}}, changes...)
 }
 
 func (app *application) refreshForm(token string, changes ...string) url.Values {
-	return form(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {token}, "client_id": {app.id}, "resource": {applicationOrigin + "/api/mcp"}}, changes...)
+	return form(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {token}, "client_id": {app.id}, "resource": {applicationHome.To("/api/mcp")}}, changes...)
 }
 
 // form changes values. An empty one is removed.
@@ -190,7 +192,10 @@ func TestAnApplicationConnectsByItsAddress(t *testing.T) {
 	owner := a.sql(connection, "Owner")
 	get := func(address string) object {
 		t.Helper()
-		return a.nobody().send("GET", strings.TrimPrefix(address, applicationOrigin), nil).want(200).decode()
+		// The standards put these addresses at the root of the host, also if Plotgres is below a path.
+		host := *a
+		host.url = a.hostURL
+		return host.nobody().send("GET", strings.TrimPrefix(address, string(applicationHome.Origin())), nil).want(200).decode()
 	}
 	refused := a.nobody().send("POST", "/api/mcp", ping).want(http.StatusUnauthorized)
 	challenge := refused.header.Get("WWW-Authenticate")
@@ -199,11 +204,11 @@ func TestAnApplicationConnectsByItsAddress(t *testing.T) {
 		t.Fatalf("challenge = %s", challenge)
 	}
 	resource := get(strings.TrimSuffix(address, `"`))
-	if resource["resource"] != applicationOrigin+"/api/mcp" || resource["authorization_servers"].([]any)[0] != applicationOrigin || len(resource["scopes_supported"].([]any)) != len(allScopes) {
+	if resource["resource"] != applicationHome.To("/api/mcp") || resource["authorization_servers"].([]any)[0] != applicationHome.String() || len(resource["scopes_supported"].([]any)) != len(allScopes) {
 		t.Fatalf("resource = %v", resource)
 	}
-	about := get(applicationOrigin + "/.well-known/oauth-authorization-server")
-	want := object{"issuer": applicationOrigin, "authorization_endpoint": applicationOrigin + "/connect", "token_endpoint": applicationOrigin + "/api/oauth/token",
+	about := get(string(applicationHome.Origin()) + "/.well-known/oauth-authorization-server" + applicationHome.Path())
+	want := object{"issuer": applicationHome.String(), "authorization_endpoint": applicationHome.To("/connect"), "token_endpoint": applicationHome.To("/api/oauth/token"),
 		"client_id_metadata_document_supported": true, "authorization_response_iss_parameter_supported": true}
 	for name, value := range want {
 		if about[name] != value {
@@ -223,7 +228,7 @@ func TestAnApplicationConnectsByItsAddress(t *testing.T) {
 	if shown["name"] != "Assistant" || shown["host"] != app.host || shown["on_computer"] != true || shown["needs_password"] != true || shown["problem"] != nil || len(shown["scopes"].([]any)) != len(allScopes) || shown["max_days"] != 90.0 {
 		t.Errorf("shown = %v", shown)
 	}
-	if declined, err := url.Parse(shown["decline_url"].(string)); err != nil || declined.Query().Get("error") != "access_denied" || declined.Query().Get("state") != app.state || declined.Query().Get("iss") != applicationOrigin {
+	if declined, err := url.Parse(shown["decline_url"].(string)); err != nil || declined.Query().Get("error") != "access_denied" || declined.Query().Get("state") != app.state || declined.Query().Get("iss") != applicationHome.String() {
 		t.Errorf("declined = %v", shown["decline_url"])
 	}
 	code := app.allow(owner, "library:read", "sql:run")
@@ -241,7 +246,7 @@ func TestAnApplicationConnectsByItsAddress(t *testing.T) {
 	}
 	// What was not chosen is not there, and the answer says where to ask for more.
 	more := held.access.send("POST", "/api/mcp", call("get_schema", object{"connection_id": connection})).want(http.StatusForbidden)
-	if challenge := more.header.Get("WWW-Authenticate"); !strings.Contains(challenge, `error="insufficient_scope", scope="schema:read", resource_metadata="`+applicationOrigin+"/.well-known/") {
+	if challenge := more.header.Get("WWW-Authenticate"); !strings.Contains(challenge, `error="insufficient_scope", scope="schema:read", resource_metadata="`+string(applicationHome.Origin())+"/.well-known/") {
 		t.Errorf("challenge = %s", challenge)
 	}
 	// It is in the lists, in the history and in the events, with its name.

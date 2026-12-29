@@ -50,7 +50,7 @@ func writeSection(b *strings.Builder, s delivery.Section, addressOf func(*delive
 		b.WriteString(`<h2 style="margin:0 0 8px;font-size:17px;line-height:1.35">` + html.EscapeString(s.Title) + "</h2>")
 	}
 	if s.Formatted {
-		writeText(b, s.Text, s.Origin)
+		writeText(b, s.Text, s.Base)
 	} else {
 		text(`<p style="margin:0;white-space:pre-wrap">`, s.Text)
 	}
@@ -104,11 +104,11 @@ var headingStyles = [3]string{"font-size:20px;line-height:1.3", "font-size:17px;
 
 // writeText writes what somebody formatted. Every character of it is escaped, and the addresses of links are those that
 // package richtext accepts.
-func writeText(b *strings.Builder, text, origin string) {
+func writeText(b *strings.Builder, text, base string) {
 	line := func(spans []richtext.Span) {
 		for _, part := range richtext.Links(spans) {
 			if part.Address != "" {
-				b.WriteString(`<a href="` + html.EscapeString(richtext.Absolute(origin, part.Address)) + `" class="ink" style="color:#2b2a26">`)
+				b.WriteString(`<a href="` + html.EscapeString(richtext.Absolute(base, part.Address)) + `" class="ink" style="color:#2b2a26">`)
 			}
 			for _, span := range part.Spans {
 				open, end := "", ""

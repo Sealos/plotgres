@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
@@ -21,7 +22,7 @@ import (
 
 func tableOf(t *testing.T, v questions.Visualization, columns []query.Column, rows ...[]*string) *table {
 	t.Helper()
-	table := newTable(&questions.Question{Visualization: v}, 3, "https://plotgres.example.org")
+	table := newTable(&questions.Question{Visualization: v}, 3, address.MustParse("https://plotgres.example.org"))
 	if err := table.Columns(t.Context(), columns); err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +174,7 @@ func TestWhatIsATimeSeries(t *testing.T) {
 		"a pie, with the largest first": {drawn(questions.Pie, "due", "amount"), []query.Column{due, amount}, false},
 	} {
 		if err := (func() error {
-			table := newTable(&questions.Question{Visualization: test.v}, 2, "")
+			table := newTable(&questions.Question{Visualization: test.v}, 2, address.Public{})
 			if err := table.Columns(t.Context(), test.columns); err != nil {
 				return err
 			}
@@ -386,7 +387,7 @@ var now = timeline.At(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 
 func sectionNow(t *testing.T, v questions.Visualization, summary query.Summary, columns []query.Column, rows ...[2]string) delivery.Section {
 	t.Helper()
-	table := newTable(&questions.Question{Visualization: v}, 3, "https://plotgres.example.org")
+	table := newTable(&questions.Question{Visualization: v}, 3, address.MustParse("https://plotgres.example.org"))
 	table.About(timeline.Run{Now: now, Visualization: v})
 	if err := table.Columns(t.Context(), columns); err != nil {
 		t.Fatal(err)
@@ -528,7 +529,7 @@ func TestAFileNeedsAColumn(t *testing.T) {
 		"one is left":            {[]questions.Column{{Column: "sales", Hidden: true}}, "target\r\n8000\r\n"},
 	} {
 		v := questions.Visualization{Type: questions.KPI, Series: []questions.Series{{Column: "sales"}}, Columns: test.hidden}
-		c, table, file := &collection{names: map[string]bool{}}, newTable(&questions.Question{Visualization: v}, 3, ""), runs.NewFile(1000)
+		c, table, file := &collection{names: map[string]bool{}}, newTable(&questions.Question{Visualization: v}, 3, address.Public{}), runs.NewFile(1000)
 		to := both{table, file}
 		if err := to.Columns(t.Context(), columns); err != nil {
 			t.Fatal(err)

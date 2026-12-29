@@ -24,6 +24,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc/oidctest"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Sealos/plotgres/internal/address/addresstest"
 	"github.com/Sealos/plotgres/internal/auth"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/delivery"
@@ -40,9 +41,11 @@ func TestMain(m *testing.M) { storetest.Main(m) }
 const (
 	clientID     = "plotgres"
 	clientSecret = "made-up-client-secret"
-	origin       = "http://plotgres.test"
 	password     = "a password of a person"
 )
+
+// home is where Plotgres is.
+var home = addresstest.At("http://plotgres.test")
 
 type object = map[string]any
 
@@ -248,9 +251,9 @@ func openApp(t *testing.T, databaseURL string, methods config.SignIn, google, mi
 		providers = append(providers, p)
 	}
 	a := &app{t: t, db: metadata.Pool(), logs: logs}
-	a.auth = auth.New(a.db, logger, origin, delivery.New(a.db, logger), auth.Methods{PasswordsOff: methods.PasswordsOff, Providers: providers.Methods(origin)})
-	a.openid = New(a.auth, logger, keys, dialer, origin, providers)
-	srv, err := server.New(server.Options{Logger: logger, PublicOrigin: origin, Authenticate: a.auth.Authenticate, Routes: append(a.auth.Routes(), a.openid.Routes()...)})
+	a.auth = auth.New(a.db, logger, home, delivery.New(a.db, logger), auth.Methods{PasswordsOff: methods.PasswordsOff, Providers: providers.Methods(home)})
+	a.openid = New(a.auth, logger, keys, dialer, home, providers)
+	srv, err := server.New(server.Options{Logger: logger, PublicAddress: home, Authenticate: a.auth.Authenticate, Routes: append(a.auth.Routes(), a.openid.Routes()...)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,9 +285,9 @@ func (b *browser) send(method, path string, body any) reply {
 	if method == http.MethodGet {
 		encoded = nil // Routes without a session refuse one.
 	}
-	r := httptest.NewRequest(method, origin+path, bytes.NewReader(encoded))
+	r := httptest.NewRequest(method, home.To(path), bytes.NewReader(encoded))
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("Origin", origin)
+	r.Header.Set("Origin", string(home.Origin()))
 	for name, value := range b.cookies {
 		r.AddCookie(&http.Cookie{Name: name, Value: value})
 	}

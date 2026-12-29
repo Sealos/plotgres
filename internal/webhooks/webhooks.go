@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/outbound"
@@ -30,12 +31,12 @@ var errUnreadable = &delivery.Error{Reason: "The address was encrypted with anot
 
 // Service stores, shows, changes and tests the addresses, and sends to them.
 type Service struct {
-	db           *pgxpool.Pool
-	logger       *slog.Logger
-	recheck      access.Recheck
-	keys         *secret.Keyring
-	publicOrigin string
-	dialer       *pgdial.Dialer
+	db      *pgxpool.Pool
+	logger  *slog.Logger
+	recheck access.Recheck
+	keys    *secret.Keyring
+	public  address.Public
+	dialer  *pgdial.Dialer
 	// network replaces dialer in tests.
 	network *outbound.Network
 	// fixed are the addresses of the environment. A channel without any is set up in the app.
@@ -44,8 +45,8 @@ type Service struct {
 }
 
 // New returns a Service. The channels work before UseRecheck, but the routes do not.
-func New(db *pgxpool.Pool, logger *slog.Logger, keys *secret.Keyring, publicOrigin string, dialer *pgdial.Dialer, teams, others []config.Webhook) *Service {
-	return &Service{db: db, logger: logger, keys: keys, publicOrigin: publicOrigin, dialer: dialer,
+func New(db *pgxpool.Pool, logger *slog.Logger, keys *secret.Keyring, public address.Public, dialer *pgdial.Dialer, teams, others []config.Webhook) *Service {
+	return &Service{db: db, logger: logger, keys: keys, public: public, dialer: dialer,
 		fixed: map[string][]config.Webhook{delivery.Teams: teams, delivery.Webhook: others}}
 }
 
@@ -70,7 +71,7 @@ type channel struct {
 func (c *channel) Name() string { return c.name }
 
 func (c *channel) Accepts(ctx context.Context, recipient string) (bool, error) {
-	if c.publicOrigin == "" {
+	if !c.public.IsKnown() {
 		return false, nil
 	}
 	found, err := c.find(ctx, c.name, recipient)
@@ -86,7 +87,7 @@ func (c *channel) Send(ctx context.Context, recipient string, message delivery.M
 		return err
 	case to == nil:
 		return &delivery.Error{Reason: "An administrator removed this address.", Permanent: true}
-	case c.publicOrigin == "":
+	case !c.public.IsKnown():
 		return &delivery.Error{Reason: errNoPublicURL.Message}
 	}
 	address := string(to.Address.Reveal())

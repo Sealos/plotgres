@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/Sealos/plotgres/internal/address"
 )
 
 // Sharing is what the environment decides about public links and embeds. What it leaves open is up to
@@ -43,9 +45,10 @@ var (
 // a content security policy can name it. It accepts no path and no wildcard. The error is
 // ErrNoOrigin or ErrUnnamedHost.
 func Origin(value string) (string, error) {
-	origin, err := publicOrigin(func(string) string { return strings.TrimSpace(value) })
+	site, err := address.Parse(strings.TrimSpace(value))
+	origin := string(site.Origin())
 	switch {
-	case err != nil || len(origin) > 300:
+	case err != nil || site.Path() != "" || len(origin) > 300:
 		return "", ErrNoOrigin
 	case webOrigin.MatchString(origin):
 		return origin, nil

@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/email"
@@ -32,7 +33,7 @@ import (
 // chartTable is a table that wants a picture.
 func chartTable(t *testing.T, v questions.Visualization, columns []query.Column, rows [][]*string) *table {
 	t.Helper()
-	table := newTable(&questions.Question{Visualization: v}, 20, "https://plotgres.example.org")
+	table := newTable(&questions.Question{Visualization: v}, 20, address.MustParse("https://plotgres.example.org"))
 	table.draws = true
 	if err := table.Columns(t.Context(), columns); err != nil {
 		t.Fatal(err)

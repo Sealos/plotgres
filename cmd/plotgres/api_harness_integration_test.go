@@ -44,6 +44,8 @@ type api struct {
 	modules *modules
 	pool    *pgxpool.Pool // the one that modules use
 	url     string
+	// hostURL is url without the path below which Plotgres is.
+	hostURL string
 	handler http.Handler
 	config  config.Config
 	// metadataURL is what another instance needs too.
@@ -109,7 +111,7 @@ func (a *api) serve() {
 	if a.modules, err = newModules(a.config, metadata, logger); err != nil {
 		t.Fatal(err)
 	}
-	srv, err := server.New(server.Options{Logger: logger, TrustedProxies: a.config.TrustedProxies, Authenticate: a.modules.authentication.Authenticate, EnterToken: a.modules.tokens.Enter,
+	srv, err := server.New(server.Options{Logger: logger, PublicAddress: a.config.PublicAddress, TrustedProxies: a.config.TrustedProxies, Authenticate: a.modules.authentication.Authenticate, EnterToken: a.modules.tokens.Enter,
 		EmbedOrigins: a.modules.sharing.EmbedOrigins, SignedEmbedOrigins: a.modules.sharing.SignedEmbedOrigins, Routes: a.modules.routes()})
 	if err != nil {
 		t.Fatal(err)
@@ -121,7 +123,8 @@ func (a *api) serve() {
 		web.CloseClientConnections()
 		web.Close()
 	})
-	a.url = web.URL
+	a.hostURL = web.URL
+	a.url = web.URL + a.config.PublicAddress.Path()
 }
 
 // another starts a second instance with the same metadata.
@@ -219,10 +222,7 @@ func (a *api) person(name string, role server.Role) *person {
 
 // sessionCookie is what the browser of a person sends. Without TLS, it has another name.
 func (p *person) sessionCookie() string {
-	if strings.HasPrefix(p.a.config.PublicOrigin, "http://") {
-		return "plotgres_session=" + p.cookie
-	}
-	return "__Host-plotgres_session=" + p.cookie
+	return p.a.config.PublicAddress.CookieName("plotgres_session") + "=" + p.cookie
 }
 
 // incoming is an answer that is still arriving. The end of the test closes it.

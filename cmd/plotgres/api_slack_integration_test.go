@@ -12,6 +12,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Sealos/plotgres/internal/address"
+	"github.com/Sealos/plotgres/internal/address/addresstest"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/server"
@@ -26,7 +28,10 @@ const (
 	slackWebhook = "https://hooks.slack.com/services/T000/B000/hunter2"
 )
 
-func withPublicOrigin(c *config.Config) { c.PublicOrigin = "https://plotgres.example.com" }
+// home is where people open the Plotgres of a test that has a public address.
+var home = addresstest.At("https://plotgres.example.com")
+
+func withPublicAddress(c *config.Config) { c.PublicAddress = home }
 
 // useSlack makes a instance reach the server of the test in place of Slack.
 func (a *api) useSlack(fake *testslack.Server) {
@@ -40,7 +45,7 @@ func viaToken(changes ...any) object {
 func TestSlackIsConnectedInTheApp(t *testing.T) {
 	t.Parallel()
 	fake := new(testslack.Server).Start(t)
-	a := newAPI(t, withPublicOrigin)
+	a := newAPI(t, withPublicAddress)
 	b := a.another()
 	a.useSlack(fake)
 	b.useSlack(fake)
@@ -76,7 +81,7 @@ func TestSlackIsConnectedInTheApp(t *testing.T) {
 	admin.send("POST", "/api/slack/test", object{"channel": "#other"}).wantError(http.StatusUnprocessableEntity, "channel_not_allowed")
 	got := fake.Requests()
 	if len(got) != 2 || got[0].Message["channel"] != "#alerts" || got[1].Message["channel"] != "C0123456789" || got[0].Authorization != "Bearer "+slackToken ||
-		!strings.Contains(got[0].Body, "https://plotgres.example.com") {
+		!strings.Contains(got[0].Body, home.String()) {
 		t.Errorf("requests = %+v", got)
 	}
 	if got := editor.send("GET", "/api/slack/channels", nil).want(http.StatusOK).decode(); fmt.Sprint(got) != "map[channels:[#alerts #sales C0123456789] default:#alerts]" {
@@ -144,7 +149,7 @@ func TestSlackIsConnectedInTheApp(t *testing.T) {
 
 func TestWrongSettingsForSlackAreRefused(t *testing.T) {
 	t.Parallel()
-	a := newAPI(t, withPublicOrigin)
+	a := newAPI(t, withPublicAddress)
 	for name, test := range map[string]struct {
 		body object
 		code string
@@ -178,7 +183,7 @@ func TestWrongSettingsForSlackAreRefused(t *testing.T) {
 func TestSlackSetByTheServer(t *testing.T) {
 	t.Parallel()
 	fake := new(testslack.Server).Start(t)
-	a := newAPI(t, withPublicOrigin, func(c *config.Config) {
+	a := newAPI(t, withPublicAddress, func(c *config.Config) {
 		c.Slack = &config.Slack{Method: config.SlackWebhook, Secret: config.NewSecret([]byte(slackWebhook))}
 	})
 	a.useSlack(fake)
@@ -210,7 +215,7 @@ func TestSlackSetByTheServer(t *testing.T) {
 func TestTheKeyForSlackIsReplaced(t *testing.T) {
 	t.Parallel()
 	fake := new(testslack.Server).Start(t)
-	a := newAPI(t, withPublicOrigin)
+	a := newAPI(t, withPublicAddress)
 	a.useSlack(fake)
 	a.admin.send("PUT", "/api/slack", viaToken()).want(http.StatusOK)
 
@@ -239,7 +244,7 @@ func TestTheKeyForSlackIsReplaced(t *testing.T) {
 	d.admin.at(d).send("PUT", "/api/slack", viaToken("secret", nil)).wantError(http.StatusUnprocessableEntity, "secret_required")
 
 	// The setting for the links can be removed later.
-	d.config.PublicOrigin = ""
+	d.config.PublicAddress = address.Public{}
 	e := d.another()
 	e.useSlack(fake)
 	e.admin.at(e).send("POST", "/api/slack/test", object{}).wantError(http.StatusConflict, "public_url_required")

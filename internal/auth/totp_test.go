@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Sealos/plotgres/internal/address"
 )
 
 // The values are those of RFC 6238, appendix B, of which the last six digits are the code.
@@ -54,7 +56,7 @@ func TestRecoveryCodes(t *testing.T) {
 }
 
 func TestAddressForTheApp(t *testing.T) {
-	address, err := url.Parse(codeAddress([]byte("12345678901234567890"), "ada+x@example.com", "https://bi.example.com:8443"))
+	address, err := url.Parse(codeAddress([]byte("12345678901234567890"), "ada+x@example.com", address.MustParse("https://bi.example.com:8443")))
 	if err != nil {
 		t.Fatal(err)
 	}

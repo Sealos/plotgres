@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/auth"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/connections"
@@ -27,11 +28,11 @@ import (
 type samlProvider = saml.Provider
 
 func newSAMLProvider(cfg config.Config, logger *slog.Logger, db *pgxpool.Pool, dialer *pgdial.Dialer) (*samlProvider, error) {
-	return saml.NewProvider(cfg.SignIn.SAML, logger, db, dialer, cfg.PublicOrigin)
+	return saml.NewProvider(cfg.SignIn.SAML, logger, db, dialer, cfg.PublicAddress)
 }
 
-func samlFeature(db *pgxpool.Pool, a *auth.Service, logger *slog.Logger, keys *secret.Keyring, publicOrigin string, p *samlProvider) feature {
-	return feature{routes: saml.New(db, a, logger, keys, publicOrigin, p).Routes(), records: []retention.Rule{saml.Retention()}, background: works{p.Run}}
+func samlFeature(db *pgxpool.Pool, a *auth.Service, logger *slog.Logger, keys *secret.Keyring, public address.Public, p *samlProvider) feature {
+	return feature{routes: saml.New(db, a, logger, keys, public, p).Routes(), records: []retention.Rule{saml.Retention()}, background: works{p.Run}}
 }
 
 func importRoutes(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, dialer *pgdial.Dialer,

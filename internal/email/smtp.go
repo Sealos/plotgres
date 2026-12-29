@@ -12,12 +12,12 @@ import (
 	"net"
 	"net/smtp"
 	"net/textproto"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
 	"unicode"
 
+	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/pgdial"
@@ -36,11 +36,11 @@ type Sender struct {
 	roots *x509.CertPool
 }
 
-// NewSender returns a Sender. publicOrigin is where people open Plotgres.
-func NewSender(c config.SMTP, publicOrigin string) *Sender {
+// NewSender returns a Sender. public is where people open Plotgres.
+func NewSender(c config.SMTP, public address.Public) *Sender {
 	name := "localhost"
-	if origin, err := url.Parse(publicOrigin); err == nil && net.ParseIP(origin.Hostname()) == nil && origin.Hostname() != "" {
-		name = origin.Hostname()
+	if host := public.Hostname(); net.ParseIP(host) == nil && host != "" {
+		name = host
 	}
 	// Whoever runs the server chose this host, so it counts as listed, as the one in
 	// DATABASE_URL does. Addresses that are always refused still are.

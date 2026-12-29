@@ -98,7 +98,7 @@ func TestOriginCheck(t *testing.T) {
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
 			options := testOptions(Route{Method: test.method, Path: "/api/x", Access: Public, Handler: http.HandlerFunc(ok)})
-			options.PublicOrigin = test.publicOrigin
+			options.PublicAddress = addressOf(test.publicOrigin)
 			w := request(testHandler(t, options), test.method, "/api/x", append(test.headers, "Content-Type", json)...)
 			if test.code != "" {
 				assertError(t, w, test.status, test.code)
