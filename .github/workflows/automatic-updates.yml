@@ -41,13 +41,11 @@ jobs:
           NUMBER: ${{ github.event.pull_request.number }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          # Without required checks, GitHub would merge at once.
+          # Without a required check, GitHub would merge at once. This one needs all others, see ci.yml.
           required=$(gh api "repos/$GH_REPO/rules/branches/master" \
             --jq '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context]')
-          for check in title lint unit web e2e build chart "integration (PostgreSQL 14)" "integration (PostgreSQL 18)" "image (amd64)" "image (arm64)"; do
-            if ! jq --exit-status --arg check "$check" 'index($check) != null' <<<"$required" >/dev/null; then
-              echo "::error::The rules of master do not require the check $check, so nothing is merged."
-              exit 1
-            fi
-          done
+          if ! jq --exit-status 'index("Required") != null' <<<"$required" >/dev/null; then
+            echo "::error::The rules of master do not require the check Required, so nothing is merged."
+            exit 1
+          fi
           gh pr merge "$NUMBER" --auto --squash --match-head-commit "$HEAD"

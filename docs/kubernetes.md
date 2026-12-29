@@ -226,6 +226,10 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `sqlHelp.total` | `PLOTGRES_SQL_HELP_TOTAL` | 1000 | Requests that all people can send in a day |
 | `sqlHelp.maxKilobytes` | `PLOTGRES_SQL_HELP_MAX_KILOBYTES` | 40 | Size of one request |
 | `sqlHelp.timeoutSeconds` | `PLOTGRES_SQL_HELP_TIMEOUT_SECONDS` | 120 | Seconds that an answer can take |
+| `dueWork.mode` | `PLOTGRES_DUE_WORK` | `background` | `route` or `off`, if Plotgres must not run [schedules](configuration.md#due-work) by itself |
+| `dueWork.cronSecret` or `dueWork.cronSecretSecret` | `PLOTGRES_CRON_SECRET` | required with `route` | What a caller of the route sends |
+| `dueWork.cronSecretFile` | `PLOTGRES_CRON_SECRET_FILE` | none | Path of a file with the secret, in place of the two above |
+| `dueWork.cronSeconds` | `PLOTGRES_CRON_SECONDS` | 50 | Seconds that one call can take |
 
 [values.yaml](../charts/plotgres/values.yaml) explains every other value: image, resources, scheduling, security, service and so on. A misspelled value is an error.
 

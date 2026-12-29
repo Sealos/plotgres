@@ -71,7 +71,7 @@ before that path: see docs/reverse-proxy.md.
 {{- end }}
 
 {{/*
-The values below slack, sqlHelp, teams, webhooks and smtp. After an upgrade with --reuse-values from a version
+The values below slack, sqlHelp, dueWork, teams, webhooks and smtp. After an upgrade with --reuse-values from a version
 without them, they have only what somebody set, or are missing.
 */}}
 {{- define "plotgres.slack" -}}
@@ -82,6 +82,11 @@ without them, they have only what somebody set, or are missing.
 {{- define "plotgres.sqlHelp" -}}
 {{- $defaults := dict "keySecret" (dict "name" "" "key" "PLOTGRES_SQL_HELP_KEY") }}
 {{- merge (deepCopy (.Values.sqlHelp | default dict)) $defaults | toYaml }}
+{{- end }}
+
+{{- define "plotgres.dueWork" -}}
+{{- $defaults := dict "cronSecretSecret" (dict "name" "" "key" "PLOTGRES_CRON_SECRET") }}
+{{- merge (deepCopy (.Values.dueWork | default dict)) $defaults | toYaml }}
 {{- end }}
 
 {{- define "plotgres.teams" -}}

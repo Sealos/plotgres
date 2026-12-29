@@ -83,7 +83,7 @@ test.describe("as an editor", () => {
     const address = unique("Deployments");
     await page.goto("/events/addresses");
     await page.getByRole("button", { name: "New address" }).first().click();
-    await page.getByLabel("Name").fill(address);
+    await page.getByLabel("Name", { exact: true }).fill(address);
     await page.getByLabel("Folder").selectOption(folder.id);
     await page.getByRole("button", { name: "Make address" }).click();
     await expectAccessible(page, async () => { await expect(page.getByLabel("Secret", { exact: true })).toBeVisible(); });

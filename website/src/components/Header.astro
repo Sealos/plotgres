@@ -17,6 +17,7 @@ import Peak from "./Peak.astro";
       <option value="light">Light</option>
       <option value="dark">Dark</option>
     </select>
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
   </label>
 </header>
 
@@ -77,6 +78,11 @@ import Peak from "./Peak.astro";
     text-decoration: underline;
   }
 
+  .theme {
+    display: grid;
+    align-items: center;
+  }
+
   .theme span {
     position: absolute;
     width: 1px;
@@ -85,15 +91,45 @@ import Peak from "./Peak.astro";
     clip-path: inset(50%);
   }
 
+  /* The arrow of the browser sticks to the edge, so this has its own. */
+  select,
+  .theme svg {
+    grid-area: 1 / 1;
+  }
+
   select {
-    height: var(--control-height);
-    padding-inline: var(--space-2);
+    height: 2.25rem;
+    padding-inline: var(--space-3) 2.25rem;
     border: 1px solid var(--color-control-border);
     border-radius: var(--radius-control);
     background: var(--color-surface);
     color: var(--color-text);
     font: inherit;
-    font-size: var(--text-control);
+    appearance: none;
+    cursor: pointer;
+  }
+
+  select:hover {
+    background: var(--color-hover);
+  }
+
+  .theme svg {
+    justify-self: end;
+    width: 1rem;
+    margin-right: var(--space-3);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+  }
+
+  /* A finger needs more room than a mouse. */
+  @media (pointer: coarse) {
+    select {
+      height: 2.75rem;
+    }
   }
 
   /* The theme stays beside the name, and the links get their own line. */

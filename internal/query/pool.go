@@ -111,7 +111,8 @@ func (p *pools) get(ctx context.Context, c Connection, fresh bool) (*conn, error
 		last := len(current.idle) - 1
 		found := current.idle[last]
 		current.idle = current.idle[:last]
-		if time.Since(found.opened) >= p.maxLifetime {
+		// closeExpired is late if the host stopped the program in the meantime.
+		if time.Since(found.opened) >= p.maxLifetime || time.Since(found.idle) >= p.idleTimeout {
 			discarded = append(discarded, found)
 			continue
 		}

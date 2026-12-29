@@ -27,7 +27,7 @@ It does not fit if
 - your data is in MySQL, a warehouse such as BigQuery or Snowflake, or files. Plotgres reads only PostgreSQL.
 - nobody can look after a server. There is no hosted Plotgres.
 - you need a modelling language of its own for metrics. Plotgres has none, and uses [views in PostgreSQL](daily-use.md#views-as-a-semantic-layer) for what should be defined once.
-- you need something that many others have used for years, or that an external security audit has covered. See [how mature it is](#how-mature-it-is).
+- you need something that many others have used for years. See [how mature it is](#how-mature-it-is).
 - you want to sell it, or a service that is mostly Plotgres. See [the licence](#the-licence-in-plain-words).
 
 This is missing too, and you may expect it:
@@ -41,7 +41,7 @@ This is missing too, and you may expect it:
 
 ## How mature it is
 
-Plotgres had its first release in December 2026, and there has been no external security audit yet. You can judge it by its [tests](development.md), its [decisions](https://github.com/Sealos/plotgres/tree/master/docs/adr) and [what it protects, and what not](security.md#what-plotgres-protects-and-what-it-does-not), which are all public. This is how to start with little risk:
+Plotgres had its first release in December 2026. You can judge it by its [tests](development.md), its [decisions](https://github.com/Sealos/plotgres/tree/master/docs/adr) and [what it protects, and what not](security.md#what-plotgres-protects-and-what-it-does-not), which are all public. This is how to start with little risk:
 
 1. Connect it with [a role that can only read](security.md#a-read-only-role-for-your-data). Then a mistake in Plotgres cannot change your data.
 2. [Make backups](installation.md#back-up) of its own database and keep its key, before you build a lot in it.

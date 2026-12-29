@@ -112,7 +112,7 @@ func (a *api) serve() {
 		t.Fatal(err)
 	}
 	srv, err := server.New(server.Options{Logger: logger, PublicAddress: a.config.PublicAddress, TrustedProxies: a.config.TrustedProxies, Authenticate: a.modules.authentication.Authenticate, EnterToken: a.modules.tokens.Enter,
-		EmbedOrigins: a.modules.sharing.EmbedOrigins, SignedEmbedOrigins: a.modules.sharing.SignedEmbedOrigins, Routes: a.modules.routes()})
+		EmbedOrigins: a.modules.sharing.EmbedOrigins, SignedEmbedOrigins: a.modules.sharing.SignedEmbedOrigins, Began: a.modules.requests.Begin, Routes: a.modules.routes()})
 	if err != nil {
 		t.Fatal(err)
 	}

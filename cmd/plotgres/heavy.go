@@ -32,7 +32,7 @@ func newSAMLProvider(cfg config.Config, logger *slog.Logger, db *pgxpool.Pool, d
 }
 
 func samlFeature(db *pgxpool.Pool, a *auth.Service, logger *slog.Logger, keys *secret.Keyring, public address.Public, p *samlProvider) feature {
-	return feature{routes: saml.New(db, a, logger, keys, public, p).Routes(), records: []retention.Rule{saml.Retention()}, background: works{p.Run}}
+	return feature{routes: saml.New(db, a, logger, keys, public, p).Routes(), records: []retention.Rule{saml.Retention()}, own: works{p.Run}}
 }
 
 func importRoutes(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, dialer *pgdial.Dialer,

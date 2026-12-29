@@ -11,7 +11,7 @@ const npm = (cwd: string, ...parameters: string[]) =>
   execFileSync("npm", [...parameters, "--no-audit", "--no-fund", "--loglevel=error"], { cwd, stdio: "inherit", shell: process.platform === "win32" });
 
 mkdirSync(folder, { recursive: true });
-for (const name of ["support.ts", "check.ts", ...tests]) {
+for (const name of ["support.ts", "check.ts", "mail.ts", ...tests]) {
   cpSync(join(here, name), join(folder, name));
 }
 const packed = readdirSync(files).map((name) => join(files, name));
