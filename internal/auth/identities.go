@@ -537,7 +537,7 @@ func (s *Service) WarnIfLockedOut(ctx context.Context) {
 		return
 	}
 	s.logger.LogAttrs(ctx, slog.LevelWarn, "no administrator can sign in yet with the current settings. "+
-		"One who was never connected to a provider is connected when they sign in there, if it confirms their email. Otherwise see https://sealos.github.io/plotgres/sign-in/")
+		"One who was never connected to a provider is connected when they sign in there, if it confirms their email. Otherwise see https://plotgres.com/sign-in/")
 }
 
 type providerBody struct {

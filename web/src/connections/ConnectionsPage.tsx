@@ -113,7 +113,7 @@ export function ConnectionsPage() {
           <PageSection title="Both in one question">
             <p>
               Shop also has the table <code>support.tickets</code>, which it reads from Support. The demo does this with <code>file_fdw</code>. An
-              installation uses <code>postgres_fdw</code>: see <a href="https://sealos.github.io/plotgres/combine-databases/">Combine databases</a>.
+              installation uses <code>postgres_fdw</code>: see <a href="https://plotgres.com/combine-databases/">Combine databases</a>.
             </p>
           </PageSection>
         </div>

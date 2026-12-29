@@ -451,7 +451,7 @@ const walkthrough = ({ visits }: Others) => `### Why did revenue change, and whe
 2. In **Revenue by country**, click Italy. The other cards follow.
 3. Open [My visits](/dashboards/${visits}) and see it as another person.
 
-Then [install Plotgres for your own database](https://sealos.github.io/plotgres/#install)`;
+Then [install Plotgres for your own database](https://plotgres.com/#install)`;
 
 const home: Dashboard = {
   name: "Coffee and tea",
@@ -473,7 +473,7 @@ const combined: Dashboard = {
   description: "Questions that join two databases",
   texts: [{
     body: () => `Each question uses two databases: support.tickets is in the database Support, and customers, orders and products are in the database Shop. Try Spain as the country.
-This demo reads the other database with file_fdw. An installation uses postgres_fdw: see [Combine databases](https://sealos.github.io/plotgres/combine-databases/).`,
+This demo reads the other database with file_fdw. An installation uses postgres_fdw: see [Combine databases](https://plotgres.com/combine-databases/).`,
     place: [0, 0, 12, 2],
   }],
   questions: combinedQuestions,

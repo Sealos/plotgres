@@ -388,7 +388,7 @@ describe("connection form", () => {
   });
 
   it("links to the guide, but to nothing else that a message names", () => {
-    const guide = "https://sealos.github.io/plotgres/security/#a-read-only-role-for-your-data";
+    const guide = "https://plotgres.com/security/#a-read-only-role-for-your-data";
     setUp({ test: { state: "failed", message: `Role "x" is refused. See ${guide} for what to do.` } });
     expect(screen.getByRole("link", { name: guide }).getAttribute("href")).toBe(guide);
     expect(screen.getByText(/Role "x" is refused/).textContent).toBe(`Role "x" is refused. See ${guide} for what to do.`);
