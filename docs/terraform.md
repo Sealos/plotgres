@@ -1,5 +1,10 @@
 # Terraform
 
+<!--
+title: Install Plotgres on Kubernetes with Terraform
+description: A Terraform and OpenTofu module that installs Plotgres in a Kubernetes cluster you already have, with its inputs, secrets and updates.
+-->
+
 This module installs Plotgres in a Kubernetes cluster that you already have. It installs the [Helm chart](kubernetes.md) in a namespace that exists, and creates the Secrets if you do not have them. You provide the PostgreSQL database (14 or later) where Plotgres keeps its own data.
 
 You need Terraform or OpenTofu 1.11 or later, Kubernetes 1.30 or later, and `kubectl`. The first version of Plotgres with this module is 0.2.0.

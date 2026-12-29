@@ -266,7 +266,7 @@ jobs:
             files=(path sign-in saml sharing email tokens maps)
             files=("${files[@]/%/.spec.ts}")
           else
-            mapfile -t files < <(cd e2e/tests && find * -name '*.spec.ts' | node ../../scripts/checks/parts.mjs browser "$PART" "$PARTS")
+            mapfile -t files < <(cd e2e/tests && find . -name '*.spec.ts' | sed 's|^./||' | node ../../scripts/checks/parts.mjs browser "$PART" "$PARTS")
           fi
           ((${#files[@]} > 0))
           make e2e E2E_IMAGE=plotgres:ci ARGS="${files[*]/#/tests/}"

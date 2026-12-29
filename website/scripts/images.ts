@@ -67,6 +67,15 @@ const questions = [
   },
 ];
 
+const table = { type: "table", x_column: null, group_column: null, stacked: false, show_legend: true, show_labels: false, series: [] };
+
+/** Enters a value in a field, in the page. React notices only a change that is made without its own setter. */
+const fill = `(field, value) => {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value").set.call(field, value);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  field.dispatchEvent(new Event("change", { bubbles: true }));
+}`;
+
 /** Sends requests from the page, which has the session. */
 const client =
   (page: Page) =>
@@ -105,15 +114,18 @@ await withPage(async (page) => {
       await setTimeout(200);
     }
   };
-  /** The workflow of the website lists the names. Takes a picture once the page has everything, so that none shows something that is loading or went wrong. */
-  const take = async (name: string, has: { charts?: string[]; text: string }) => {
+  /** The workflow of the website lists the names. Takes a picture once the page has everything, so that none shows something that is loading or went wrong. With a selector for a part, of that part alone. */
+  const take = async (name: string, has: { charts?: string[]; text: string }, part?: string) => {
     for (const chart of has.charts ?? []) {
       await waitFor(`${chart} on ${name}`, `document.querySelector(${JSON.stringify(`:is([role=img], [role=application])[aria-label*="${chart}"]`)})`);
     }
     await waitFor(`"${has.text}" on ${name}`, `document.body.innerText.includes(${JSON.stringify(has.text)})`);
     await page.evaluate("document.fonts.ready.then(() => undefined)");
     await setTimeout(1000); // For what is drawn on a canvas.
-    const { data } = await page.send<{ data: string }>("Page.captureScreenshot", { format: "webp", quality: 80 });
+    const clip = part === undefined ? undefined : await page.evaluate<object>(
+      `(({ x, y, width, height }) => ({ x, y, width, height, scale: 1 }))(document.querySelector(${JSON.stringify(part)}).getBoundingClientRect())`,
+    );
+    const { data } = await page.send<{ data: string }>("Page.captureScreenshot", { format: "webp", quality: 80, clip });
     writeFileSync(`${docsRoot}images/${name}.webp`, Buffer.from(data, "base64"));
     console.log(name, `${Math.round((data.length * 3) / 4096)} KiB`);
   };
@@ -135,12 +147,10 @@ await withPage(async (page) => {
       sql,
       parameters,
       visualization: {
+        ...table,
         type: chart?.type ?? "table",
         x_column: chart?.x ?? null,
-        group_column: null,
         stacked: chart?.stacked ?? false,
-        show_legend: true,
-        show_labels: false,
         series: (chart?.series ?? []).map((column) => ({ column, label: "", color: null })),
       },
     });
@@ -179,10 +189,7 @@ await withPage(async (page) => {
   const { name, host, database, username, password: secret, tls_mode: tlsMode } = connection;
   await page.evaluate(`{
     for (const [name, value] of Object.entries(${JSON.stringify({ name, host, database, username, password: secret, tlsMode })})) {
-      const field = document.querySelector(\`form [name="\${name}"]\`);
-      // React notices only a change that is made without its own setter.
-      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value").set.call(field, value);
-      field.dispatchEvent(new Event("change", { bubbles: true }));
+      (${fill})(document.querySelector(\`form [name="\${name}"]\`), value);
     }
     [...document.querySelectorAll("button")].find((button) => button.textContent === "Test connection").click();
   }`);
@@ -191,4 +198,51 @@ await withPage(async (page) => {
   const end = await page.evaluate<number>(`Math.max(...[...document.querySelectorAll("main button")].map((button) => button.getBoundingClientRect().bottom))`);
   await page.resize(1000, Math.ceil(end) + 40, 2);
   await take("connection", { text: "The connection works" });
+
+  // For the guides. Their data is in another database, so that the pictures above have only the tables of the shop.
+  const press = async (button: string) => {
+    const found = `[...document.querySelectorAll("button")].findLast((each) => (each.ariaLabel ?? each.textContent).trim() === ${JSON.stringify(button)} && !each.disabled)`;
+    await waitFor(`button ${button}`, found);
+    await page.evaluate(`${found}.click()`);
+  };
+  const customers = await send("/api/connections", { ...connection, name: "Customers", database: "customers" });
+  const purchases = (column: string) => ({ alias: "purchases", column });
+  const retention = await send("/api/questions", {
+    connection_id: customers.id,
+    name: "Customers who come back",
+    description: "",
+    kind: "builder",
+    parameters: [],
+    definition: {
+      source: { alias: "purchases", schema: "public", table: "purchases" },
+      columns: [],
+      filters: [],
+      cohort: { who: purchases("customer_id"), time: purchases("purchased_at"), period: "month", periods: 6 },
+    },
+    visualization: { ...table, type: "cohort", series: [{ column: "percent", label: "", color: null }] },
+  });
+  await page.resize(1400, 560, 2);
+  await page.open(`${app}/questions/${retention.id}`);
+  await take("retention", { text: "Average" });
+
+  const newOrders = await send("/api/questions", {
+    connection_id: connectionId,
+    name: "Orders in the last hour",
+    description: "",
+    kind: "sql",
+    sql: example("guides/postgresql-alerts.md", "SELECT count(*) AS orders"),
+    parameters: [],
+    visualization: { ...table, type: "kpi", series: [{ column: "orders", label: "", color: null }] },
+  });
+  await page.resize(1000, 1100, 2);
+  await page.open(`${app}/questions/${newOrders.id}`);
+  await press("Alerts");
+  await press("New alert");
+  for (const [name, value] of Object.entries({ condition: "below", lower: "1", name: "No orders in the last hour" })) {
+    const field = `document.querySelector('dialog [name="${name}"]')`;
+    await waitFor(`field ${name} of an alert`, field);
+    await page.evaluate(`(${fill})(${field}, ${JSON.stringify(value)})`);
+  }
+  await press("Try it");
+  await take("alert", { text: "The condition is met now." }, "dialog[open]");
 });

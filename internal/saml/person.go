@@ -6,7 +6,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -34,11 +33,6 @@ var verifiedAttributes = []string{"email_verified", "emailVerified"}
 
 // person returns whom an assertion is about. It must have been verified.
 func (p *Provider) person(assertion *saml.Assertion) (auth.Person, error) {
-	for _, statement := range assertion.AuthnStatements {
-		if end := statement.SessionNotOnOrAfter; end != nil && !time.Now().Before(end.Add(saml.MaxClockSkew)) {
-			return auth.Person{}, fmt.Errorf("%w: the session at the provider has ended", auth.ErrNotConfirmed)
-		}
-	}
 	attributes := readAttributes(assertion)
 	subject, err := p.subject(assertion, attributes)
 	if err != nil {

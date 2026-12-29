@@ -45,13 +45,15 @@ jobs:
           # Only what the script writes, or the cache would bring back an older version of any other picture.
           path: |
             docs/images/access.webp
+            docs/images/alert.webp
             docs/images/connection.webp
             docs/images/dashboard-dark.webp
             docs/images/dashboard-light.webp
             docs/images/question-dark.webp
             docs/images/question-light.webp
+            docs/images/retention.webp
             website/public/social.png
-          key: pictures-${{ hashFiles('.github/workflows/check-website.yml', 'Dockerfile', 'Makefile', 'cmd/**', 'docs/examples/**', 'docs/getting-started.md', 'docs/installation.md', 'go.mod', 'go.sum', 'internal/**', 'scripts/picture-fonts.sh', 'scripts/website-images.sh', 'web/**', 'website/scripts/**', 'website/src/examples.ts', 'website/src/site.ts') }}
+          key: pictures-${{ hashFiles('.github/workflows/check-website.yml', 'Dockerfile', 'Makefile', 'cmd/**', 'docs/examples/**', 'docs/getting-started.md', 'docs/guides/postgresql-alerts.md', 'docs/guides/retention-cohorts.md', 'docs/installation.md', 'go.mod', 'go.sum', 'internal/**', 'scripts/picture-fonts.sh', 'scripts/website-images.sh', 'web/**', 'website/scripts/**', 'website/src/examples.ts', 'website/src/site.ts') }}
       - id: take
         env:
           NEEDED: ${{ steps.before.outputs.cache-hit != 'true' }}
@@ -80,11 +82,13 @@ jobs:
           name: pictures
           path: |
             docs/images/access.webp
+            docs/images/alert.webp
             docs/images/connection.webp
             docs/images/dashboard-dark.webp
             docs/images/dashboard-light.webp
             docs/images/question-dark.webp
             docs/images/question-light.webp
+            docs/images/retention.webp
             website/public/social.png
           retention-days: 7
 
@@ -103,6 +107,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # What is published has the days of the last changes, from all commits.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 1 || 0 }}
       - if: inputs.pictures
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

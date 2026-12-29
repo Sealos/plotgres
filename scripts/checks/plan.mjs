@@ -52,7 +52,7 @@ const rules = [
   [/^(web|website|e2e|node)\/(.*\/)?(package\.json|pnpm-[^/]+)$/, ["web"]],
   [/^(docs|benchmark)\/|^[^/]+\.md$/, ["website"]],
   [/^website\//, ["website", "demo"]],
-  [/^website\/(scripts\/|src\/(examples|site)\.ts$)|^docs\/((installation|getting-started)\.md$|examples\/)/, ["website", "pictures"]],
+  [/^website\/(scripts\/|src\/(examples|site)\.ts$)|^docs\/((installation|getting-started|guides\/(postgresql-alerts|retention-cohorts))\.md$|examples\/)/, ["website", "pictures"]],
   // Documents that tests read, see checks.test.mjs.
   [/^docs\/(embedding|kubernetes|security)\.md$/, ["go-unit"]],
   [/^docs\/(files|security)\.md$/, ["api"]],

@@ -10,9 +10,11 @@ interface Props {
   description?: string;
   /** Leave out for a page that search engines should not list. */
   path?: string;
+  /** Structured data, see src/structured-data.ts. */
+  data?: string;
 }
 
-const { title, description = siteDescription, path } = Astro.props;
+const { title, description = siteDescription, path, data } = Astro.props;
 const url = path === undefined ? undefined : `${origin}${base}${path}`;
 const image = `${origin}${base}social.png`;
 ---
@@ -28,6 +30,7 @@ const image = `${origin}${base}social.png`;
     <meta name="referrer" content="no-referrer" />
     <link rel="icon" href={`${base}icon.svg`} type="image/svg+xml" />
     <link rel="sitemap" href={`${base}sitemap-index.xml`} />
+    <link rel="describedby" href={`${base}llms.txt`} type="text/plain" />
     {url === undefined ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={url} />}
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Plotgres" />
@@ -35,8 +38,11 @@ const image = `${origin}${base}social.png`;
     <meta property="og:description" content={description} />
     {url !== undefined && <meta property="og:url" content={url} />}
     <meta property="og:image" content={image} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Plotgres. Simply PostgreSQL analytics." />
     <meta name="twitter:card" content="summary_large_image" />
+    {data !== undefined && <script is:inline type="application/ld+json" set:html={data} />}
     <script is:inline>
       // Before the first paint. The documentation uses the same key.
       try {
