@@ -13,11 +13,15 @@ import (
 // most counts how many run at the same time.
 type most struct{ now, top atomic.Int64 }
 
-func (m *most) run(length time.Duration) {
+// run lasts until as many as wanted run at the same time, however long a busy machine needs to start them, and then a moment
+// for one too many.
+func (m *most) run(want int64) {
 	now := m.now.Add(1)
 	for top := m.top.Load(); now > top && !m.top.CompareAndSwap(top, now); top = m.top.Load() {
 	}
-	time.Sleep(length)
+	for end := time.Now().Add(10 * time.Second); m.top.Load() < want && time.Now().Before(end); time.Sleep(time.Millisecond) {
+	}
+	time.Sleep(50 * time.Millisecond)
 	m.now.Add(-1)
 }
 
@@ -60,7 +64,7 @@ func TestTwoCallsShareTheLimitsOfTheInstance(t *testing.T) {
 			w := newWorld(t)
 			var jobs most
 			s := w.instance(func(context.Context, *Run) error {
-				jobs.run(50 * time.Millisecond)
+				jobs.run(test.want)
 				return nil
 			})
 			test.limit(s)
