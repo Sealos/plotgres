@@ -32,7 +32,7 @@ failed=
 incomplete=
 
 # A scan that fails, for example because of the network, stops nobody. But what may
-# have broken it must not be merged. This needs the last two commits, see changes.sh.
+# have broken it must not be merged. This needs the last two commits, see scripts/checks/plan.mjs.
 must_work=$strict
 if [[ ${GITHUB_EVENT_NAME:-} == pull_request ]] &&
 	! git diff --quiet HEAD^1 HEAD -- scripts/scan.sh .github/scanner Makefile go.mod '*/package.json' '*/pnpm-*.yaml' .github/workflows/ci.yml; then

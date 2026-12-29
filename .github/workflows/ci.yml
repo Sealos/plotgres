@@ -17,7 +17,30 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Decides which checks run and with how many parts, see scripts/checks/plan.mjs. All others wait for it, so it installs nothing.
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+      go: ${{ steps.plan.outputs.go }}
+      browser: ${{ steps.plan.outputs.browser }}
+      demo: ${{ steps.plan.outputs.demo }}
+      pictures: ${{ steps.plan.outputs.pictures }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # What a pull request changes is the difference to the first parent.
+      - run: make test-checks
+      - id: plan
+        run: node scripts/checks/plan.mjs
+
   lint:
+    name: Lint / Go
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'lint')
+    needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -37,7 +60,30 @@ jobs:
       - if: github.event_name == 'pull_request'
         run: make scan-go
 
+  lint-browser-tests:
+    name: Lint / browser tests
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'lint-browser-tests')
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: e2e/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: e2e/pnpm-lock.yaml
+      - run: make lint-e2e test-benchmark
+
   unit:
+    name: Unit tests
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'unit')
+    needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -52,30 +98,18 @@ jobs:
           cache-dependency-path: go.sum
       - run: make test-unit GOTESTFLAGS=-race
 
-  # Pull requests wait for the job "integration" below, which collects the results.
-  integration-part:
-    name: ${{ matrix.part }} with PostgreSQL ${{ matrix.postgres }}
+  # The tests that need PostgreSQL. "Other schema" is a name that needs quotes, and Plotgres is below a path there.
+  go-tests:
+    name: ${{ matrix.name }}
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'go-tests')
+    needs: plan
     runs-on: ubuntu-24.04
-    # Three to seven minutes, and ten when many runs start together.
+    # Three to five minutes, and more when many runs start together.
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        # The oldest supported version and the one used in development.
-        postgres: [14, 18]
-        part: [program, packages, 'program, another schema', 'packages, another schema']
-        # Looking for data races makes the tests of the program two to three times slower,
-        # and neither the version nor the schema changes what it finds. So it is done once
-        # for each test, and shared out among several machines.
-        race: ['']
-        exclude:
-          - { postgres: 18, part: program }
-          - { postgres: 18, part: packages }
-        include:
-          - { postgres: 18, part: packages, race: -race }
-          - { postgres: 18, part: 'program, 1 of 3', race: -race }
-          - { postgres: 18, part: 'program, 2 of 3', race: -race }
-          - { postgres: 18, part: 'program, 3 of 3', race: -race }
+        include: ${{ fromJSON(needs.plan.outputs.go) }}
     env:
       PLOTGRES_TEST_FOREIGN_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:25433/postgres?sslmode=disable
       # How the server of the tests reaches it, in the network of both.
@@ -90,12 +124,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
-      - id: changes
-        run: scripts/changes.sh >>"$GITHUB_OUTPUT"
       # Not services, because the automatic updates do not read those.
       - name: Start PostgreSQL
-        if: steps.changes.outputs.code == 'true'
         run: |
           servers=("tested-$TESTED" "elsewhere-$ELSEWHERE")
           # Docker Hub sometimes refuses a download. If it still does, the last command says so.
@@ -107,67 +137,42 @@ jobs:
         env:
           TESTED: ${{ matrix.postgres }}
           ELSEWHERE: ${{ matrix.postgres == 14 && 18 || 14 }}
-      - if: steps.changes.outputs.code == 'true'
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           # As in the job "unit" with -race, and as in "lint" without.
-          cache-dependency-path: ${{ matrix.race != '' && 'go.sum' || 'go.mod' }}
+          cache-dependency-path: ${{ matrix.race && 'go.sum' || 'go.mod' }}
       # Not services, because their configuration is in the repository.
-      - if: steps.changes.outputs.code == 'true' && startsWith(matrix.part, 'packages')
+      - if: matrix.group == 'packages'
         run: |
           scripts/pooler.sh plotgres-pooler host 127.0.0.1:25432 postgres &
           make oidc-up saml-up
           wait $!
-      - if: steps.changes.outputs.code == 'true'
-        # Most tests wait, for PostgreSQL or for a time limit, so more of them than there
-        # are processors run at once in each package.
-        run: |
-          case $PART in
-            program,*of*)
-              read -r part _ count <<<"${PART#program, }"
-              # shellcheck disable=SC2086 # No argument without a value.
-              exec scripts/test-shard.sh "$part" "$count" ./cmd/plotgres $RACE -parallel 8 ;;
-            program) part=./cmd/plotgres ;;
-            packages) part=$(go list -tags integration ./... | grep --invert-match '/cmd/plotgres$') ;;
-            'program, another schema') part=./cmd/plotgres ;;
-            # The other packages do not depend on the name, or test several themselves.
-            'packages, another schema') part='./internal/store ./internal/auth ./internal/openid ./internal/saml ./internal/jobs ./internal/delivery' ;;
-            *) echo "::error::Nothing says what $PART is."; exit 1 ;;
-          esac
-          # shellcheck disable=SC2086 # One argument for each package.
-          go test $RACE -count=1 -parallel 8 -tags integration $part
+      - run: scripts/checks/go-tests.sh "$GROUP" "$PART" "$PARTS" "$RUNNER_TEMP/times.json" ${RACE:+"$RACE"}
         env:
+          GROUP: ${{ matrix.group }}
           PART: ${{ matrix.part }}
-          RACE: ${{ matrix.race }}
+          PARTS: ${{ matrix.parts }}
+          RACE: ${{ matrix.race && '-race' || '' }}
           # A name of the metadata schema that needs quotes.
-          PLOTGRES_TEST_DATABASE_SCHEMA: ${{ endsWith(matrix.part, 'another schema') && 'My "BI" data' || '' }}
+          PLOTGRES_TEST_DATABASE_SCHEMA: ${{ matrix.other && 'My "BI" data' || '' }}
           # The same parts have Plotgres below a path, where they have a public address. Neither changes what the other finds.
-          PLOTGRES_TEST_PATH: ${{ endsWith(matrix.part, 'another schema') && '/team/analytics' || '' }}
+          PLOTGRES_TEST_PATH: ${{ matrix.other && '/team/analytics' || '' }}
+      # From these, check-times.yml makes the parts of later runs.
+      - if: matrix.race
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: times-${{ matrix.group }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/times.json
+          retention-days: 30
       - name: Show the end of the log of PostgreSQL
-        if: failure() && steps.changes.outputs.code == 'true'
+        if: failure()
         run: docker compose --file compose.test.yaml logs --tail 500
 
-  # Fails if any part failed, was cancelled or did not run. It must always run itself,
-  # because GitHub takes a skipped job for a success.
-  integration:
-    name: integration (PostgreSQL ${{ matrix.postgres }})
-    if: always()
-    needs: integration-part
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    strategy:
-      fail-fast: false
-      matrix:
-        postgres: [14, 18]
-    steps:
-      - env:
-          RESULT: ${{ needs.integration-part.result }}
-        run: |
-          echo "All parts together: $RESULT"
-          [[ $RESULT == success ]]
-
   web:
+    name: Web app
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'web')
+    needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -187,10 +192,11 @@ jobs:
       - if: github.event_name == 'pull_request'
         run: make scan-packages
 
-  # Each architecture is built and run on a machine of its own kind. This job and the
-  # other slow ones do nothing if only documents changed, see scripts/changes.sh.
-  image:
-    name: image (${{ matrix.arch }})
+  # Each architecture is built and run on a machine of its own kind.
+  images:
+    name: Images / ${{ matrix.arch }}
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'images')
+    needs: plan
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
@@ -203,126 +209,113 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
-      - id: changes
-        run: scripts/changes.sh >>"$GITHUB_OUTPUT"
-      - if: steps.changes.outputs.code == 'true'
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - if: steps.changes.outputs.code == 'true'
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           load: true
           tags: plotgres:ci
           cache-from: type=gha,scope=image-${{ matrix.arch }}
           cache-to: type=gha,scope=image-${{ matrix.arch }},mode=max
-      - if: steps.changes.outputs.code == 'true'
-        run: scripts/smoke-test.sh plotgres:ci
+      - run: scripts/smoke-test.sh plotgres:ci
       # Both architectures have the same packages.
-      - if: github.event_name == 'pull_request' && matrix.arch == 'amd64' && steps.changes.outputs.code == 'true'
+      - if: github.event_name == 'pull_request' && matrix.arch == 'amd64'
         run: make scan-image SCAN_IMAGE=plotgres:ci
 
-  # As for the integration tests, pull requests wait for the job "e2e" below.
-  e2e-part:
-    name: end to end, ${{ matrix.part }} of 2
+  browser-tests:
+    name: ${{ matrix.name }}
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'browser-tests')
+    needs: plan
     runs-on: ubuntu-24.04
-    # Six minutes. Without a cache for the image, building it alone can take fifteen.
+    # Four minutes. Without a cache for the image, building it alone can take fifteen.
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
+        include: ${{ fromJSON(needs.plan.outputs.browser) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
-      - id: changes
-        run: scripts/changes.sh >>"$GITHUB_OUTPUT"
-      - if: steps.changes.outputs.code == 'true'
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: e2e/package.json
-      - if: steps.changes.outputs.code == 'true'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
           cache-dependency-path: e2e/pnpm-lock.yaml
-      - if: steps.changes.outputs.code == 'true'
-        run: make lint-e2e test-benchmark
-      - if: steps.changes.outputs.code == 'true'
-        # Without --with-deps: the machine has the libraries, because it has Chrome. The rest are
-        # fonts, which sometimes take minutes to arrive.
-        run: pnpm exec playwright install --only-shell chromium
+      # Without --with-deps: the machine has the libraries, because it has Chrome. The rest are fonts, which
+      # sometimes take minutes to arrive.
+      - run: pnpm exec playwright install --only-shell chromium
         working-directory: e2e
-      - if: steps.changes.outputs.code == 'true'
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # The image job writes the cache. Waiting for it would take longer than
       # compiling the server again.
       - name: Build the image
-        if: steps.changes.outputs.code == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           load: true
           tags: plotgres:ci
           cache-from: type=gha,scope=image-amd64
-      - id: e2e
-        if: steps.changes.outputs.code == 'true'
-        run: make e2e E2E_IMAGE=plotgres:ci ARGS=--shard=${{ matrix.part }}/2
-      # The files with the most addresses, once more. Its results have a folder of their own.
-      - id: below
-        if: steps.changes.outputs.code == 'true' && matrix.part == 1
-        run: make e2e E2E_IMAGE=plotgres:ci DOCKER_PREFIX=plotgres-path E2E_PATH=/team/analytics ARGS='tests/path.spec.ts tests/sign-in.spec.ts tests/saml.spec.ts tests/sharing.spec.ts tests/email.spec.ts tests/tokens.spec.ts tests/maps.spec.ts'
-      - name: Keep the report, traces, screenshots and server log
-        # Also when a test passed only the second time: each failed attempt has a folder.
-        if: ${{ !cancelled() && (steps.e2e.outcome == 'failure' || steps.below.outcome == 'failure' || hashFiles('e2e/test-results/*/failures/*/*') != '') }}
+      - run: |
+          if [[ $BELOW == true ]]; then
+            # The files with the most addresses, once more.
+            export E2E_PATH=/team/analytics
+            files=(path sign-in saml sharing email tokens maps)
+            files=("${files[@]/%/.spec.ts}")
+          else
+            mapfile -t files < <(cd e2e/tests && find . -name '*.spec.ts' | sed 's|^./||' | node ../../scripts/checks/parts.mjs browser "$PART" "$PARTS")
+          fi
+          ((${#files[@]} > 0))
+          make e2e E2E_IMAGE=plotgres:ci ARGS="${files[*]/#/tests/}"
+        env:
+          BELOW: ${{ matrix.below }}
+          PART: ${{ matrix.part }}
+          PARTS: ${{ matrix.parts }}
+          E2E_TIMES: ${{ runner.temp }}/times.json
+      - if: ${{ !matrix.below }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-${{ matrix.part }}
+          name: times-browser-${{ matrix.part }}
+          path: ${{ runner.temp }}/times.json
+          retention-days: 30
+      - name: Keep the report, traces, screenshots and server log
+        # Also when a test passed only the second time: each failed attempt has a folder.
+        if: ${{ !cancelled() && (failure() || hashFiles('e2e/test-results/*/failures/*/*') != '') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-tests-${{ matrix.below && 'below-a-path' || matrix.part }}
           path: e2e/test-results
           retention-days: 7
 
-  e2e:
-    if: always()
-    needs: e2e-part
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - env:
-          RESULT: ${{ needs.e2e-part.result }}
-        run: |
-          echo "Both parts together: $RESULT"
-          [[ $RESULT == success ]]
-
   # Uses the Helm, kind and kubectl of the runner image.
   chart:
+    name: Helm chart
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'chart')
+    needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
-      - id: changes
-        run: scripts/changes.sh >>"$GITHUB_OUTPUT"
-      - if: steps.changes.outputs.code == 'true'
-        run: make lint-chart
-      - if: steps.changes.outputs.code == 'true'
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - run: make lint-chart
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the image
-        if: steps.changes.outputs.code == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           load: true
           tags: plotgres:ci
           cache-from: type=gha,scope=image-amd64
-      - if: steps.changes.outputs.code == 'true'
-        run: scripts/test-chart.sh plotgres:ci
+      - run: scripts/test-chart.sh plotgres:ci
 
   terraform:
+    name: Terraform module
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'terraform')
+    needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -344,25 +337,20 @@ jobs:
   # built and tried for every change, so that a release has no surprise. Its files are
   # the ones of this job.
   programs:
+    name: Programs / build
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'programs')
+    needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    outputs:
-      built: ${{ steps.changes.outputs.code }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
-      - id: changes
-        run: scripts/changes.sh >>"$GITHUB_OUTPUT"
-      - if: steps.changes.outputs.code == 'true'
-        run: node scripts/test-release.mjs
-      - if: steps.changes.outputs.code == 'true'
-        run: scripts/build-programs.sh "$VERSION" "$RUNNER_TEMP/programs"
+      - run: node scripts/test-release.mjs
+      - run: scripts/build-programs.sh "$VERSION" "$RUNNER_TEMP/programs"
         env:
           VERSION: &version ${{ github.ref_type == 'tag' && github.ref_name || 'development' }}
-      - if: steps.changes.outputs.code == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: programs
           path: ${{ runner.temp }}/programs
@@ -371,18 +359,18 @@ jobs:
           # GitHub can run failed jobs again for 30 days, also those of a release.
           retention-days: ${{ github.event_name == 'pull_request' && 3 || 30 }}
 
-  try-program:
-    name: try program (${{ matrix.platform }})
-    if: needs.programs.outputs.built == 'true'
-    needs: programs
+  try-programs:
+    name: Programs / try on ${{ matrix.platform }}
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'try-programs')
+    needs: [plan, programs]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { platform: linux_amd64, runner: ubuntu-24.04 }
-          - { platform: linux_arm64, runner: ubuntu-24.04-arm }
+          - { platform: Linux amd64, archive: linux_amd64, runner: ubuntu-24.04 }
+          - { platform: Linux arm64, archive: linux_arm64, runner: ubuntu-24.04-arm }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -393,56 +381,45 @@ jobs:
           path: ${{ runner.temp }}/programs
       - env:
           VERSION: *version
-          PLATFORM: ${{ matrix.platform }}
+          ARCHIVE: ${{ matrix.archive }}
         run: |
-          scripts/test-program.sh "$RUNNER_TEMP/programs/plotgres_$PLATFORM.tar.gz" "$VERSION" 14 18
+          scripts/test-program.sh "$RUNNER_TEMP/programs/plotgres_$ARCHIVE.tar.gz" "$VERSION" 14 18
 
   # The npm packages: see docs/node.md. Nothing publishes them yet.
-  packages:
+  npm:
+    name: npm packages / build
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'npm')
+    needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    outputs:
-      built: ${{ steps.changes.outputs.node }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
-      - id: changes
-        run: scripts/changes.sh >>"$GITHUB_OUTPUT"
-      - if: steps.changes.outputs.node == 'true'
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: node/package.json
-      - if: steps.changes.outputs.node == 'true'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
           cache-dependency-path: node/pnpm-lock.yaml
-      - if: steps.changes.outputs.node == 'true'
-        run: make check-node
-      - if: steps.changes.outputs.node == 'true'
-        run: make packages VERSION="$VERSION"
+      - run: make check-node
+      - run: make packages VERSION="$VERSION"
         env:
           VERSION: *version
-      - if: steps.changes.outputs.node == 'true'
-        run: make test-packages
+      - run: make test-packages
       # The oldest version of Node that the packages allow, and the root of the host.
-      - if: steps.changes.outputs.node == 'true'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - if: steps.changes.outputs.node == 'true'
-        run: TEST_PATH='' make test-packages TESTS=frameworks.test.ts
-      - if: steps.changes.outputs.node == 'true'
-        run: |
+      - run: TEST_PATH='' make test-packages TESTS=frameworks.test.ts
+      - run: |
           mkdir "$RUNNER_TEMP/packed"
           while read -r name; do
             npm pack --pack-destination "$RUNNER_TEMP/packed" "./bin/packages/$name"
           done <bin/packages/order.txt
-      - if: steps.changes.outputs.node == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages
           path: |
@@ -450,19 +427,21 @@ jobs:
             ${{ runner.temp }}/packed
           compression-level: 0 # They are compressed.
           if-no-files-found: error
-          retention-days: 3
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 30 }} # As for the programs.
 
   # Each of these frameworks brings hundreds of packages, so they do not hold up the job above.
-  try-large-framework:
-    name: try packages with ${{ matrix.framework }}
-    if: needs.packages.outputs.built == 'true'
-    needs: packages
+  try-npm:
+    name: npm packages / try with ${{ matrix.framework }}
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'try-npm')
+    needs: [plan, npm]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        framework: [nestjs, next]
+        include:
+          - { framework: NestJS, test: nestjs }
+          - { framework: Next.js, test: next }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -474,15 +453,15 @@ jobs:
         with:
           name: packages
           path: ${{ runner.temp }}/packages
-      - run: scripts/test-node.sh "$(dirname "$(find "$RUNNER_TEMP/packages" -name order.txt)")" "$FRAMEWORK.test.ts"
+      - run: scripts/test-node.sh "$(dirname "$(find "$RUNNER_TEMP/packages" -name order.txt)")" "$NAME.test.ts"
         env:
-          FRAMEWORK: ${{ matrix.framework }}
+          NAME: ${{ matrix.test }}
 
   # Starts Plotgres, sets it up and asks a question, with the PostgreSQL that the machine has.
-  try-windows:
-    name: try packages on Windows
-    if: needs.packages.outputs.built == 'true'
-    needs: packages
+  try-npm-on-windows:
+    name: npm packages / try on Windows
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'try-npm-on-windows')
+    needs: [plan, npm]
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
@@ -521,14 +500,42 @@ jobs:
           cd "$RUNNER_TEMP/installed"
           node --test windows.test.ts
 
+  # On master, website.yml does it, which also publishes.
+  website:
+    name: Website
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'website')
+    needs: plan
+    uses: ./.github/workflows/check-website.yml
+    with:
+      demo: ${{ needs.plan.outputs.demo == 'true' }}
+      pictures: ${{ needs.plan.outputs.pictures == 'true' }}
+
+  # The only check that the rules of master ask for. It fails unless every job above succeeded or the plan left it out. It must
+  # always run itself, because GitHub takes a skipped job for a success.
+  required:
+    name: Required
+    if: always()
+    needs: [plan, lint, lint-browser-tests, unit, go-tests, web, images, browser-tests, chart, terraform, programs, try-programs, npm, try-npm, try-npm-on-windows, website]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node scripts/checks/required.mjs
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          JOBS: ${{ needs.plan.outputs.jobs }}
+
   # Publishes only what passed every check. The images have no tag until both
   # architectures are there, so nobody gets half a version.
   push-image:
-    name: push image (${{ matrix.arch }})
+    name: Publish / push image ${{ matrix.arch }}
     if: >-
       github.repository == 'Sealos/plotgres' && github.event_name != 'pull_request' &&
       (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [lint, unit, integration, web, image, e2e, chart, terraform, try-program]
+    # Not Required: a job counts as skipped if one before it was, and the website is skipped here.
+    needs: [plan, lint, lint-browser-tests, unit, go-tests, web, images, browser-tests, chart, terraform, programs, try-programs, npm, try-npm, try-npm-on-windows]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     permissions:
@@ -607,7 +614,7 @@ jobs:
   # versions, and when all of that is there, the release becomes public. See "Releases"
   # in docs/development.md.
   find-draft:
-    name: find draft
+    name: Publish / find draft
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -625,7 +632,7 @@ jobs:
         run: scripts/release.sh find "$GITHUB_REF_NAME" >>"$GITHUB_OUTPUT"
 
   attest-programs:
-    name: attest programs
+    name: Publish / sign programs
     if: startsWith(github.ref, 'refs/tags/v')
     # The first refuses a version that is not on master, the second one without a draft.
     needs: [push-image, find-draft]
@@ -665,7 +672,7 @@ jobs:
           done
 
   attach-programs:
-    name: attach programs
+    name: Publish / attach programs
     if: startsWith(github.ref, 'refs/tags/v')
     needs: attest-programs
     runs-on: ubuntu-24.04
@@ -685,6 +692,7 @@ jobs:
         run: scripts/release.sh attach "$GITHUB_REF_NAME" "$RUNNER_TEMP/programs"
 
   publish:
+    name: Publish / images
     # A push to master has no release, so there the job before is skipped. For a version
     # it must have succeeded.
     if: >-
@@ -722,7 +730,7 @@ jobs:
           # The benchmark commits its results to master, which starts no CI and changes no image.
           newest=false
           if [[ $GITHUB_REF == refs/heads/master ]] &&
-            git -C "$history" diff --quiet "$GITHUB_SHA" refs/heads/master -- . ':(exclude)benchmark'; then
+            git -C "$history" diff --quiet "$GITHUB_SHA" refs/heads/master -- . ':(exclude)benchmark' ':(exclude)scripts/checks/times.json'; then
             newest=true
           fi
           is() { [[ $1 == "$2" ]] && echo true || echo false; }
@@ -804,7 +812,7 @@ jobs:
 
   # A job of its own, because only this one may change the release.
   publish-image-sizes:
-    name: publish image sizes
+    name: Publish / image sizes
     if: startsWith(github.ref, 'refs/tags/v')
     needs: publish
     runs-on: ubuntu-24.04
@@ -822,6 +830,7 @@ jobs:
 
   # Runs after the images, so that a published chart can always be installed.
   publish-chart:
+    name: Publish / Helm chart
     if: startsWith(github.ref, 'refs/tags/v')
     needs: publish
     runs-on: ubuntu-24.04
@@ -869,7 +878,7 @@ jobs:
 
   # The last step, so whatever failed before, the release is still a draft.
   publish-release:
-    name: publish release
+    name: Publish / release
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [attach-programs, publish, publish-image-sizes, publish-chart]
     runs-on: ubuntu-24.04
@@ -887,7 +896,7 @@ jobs:
   # GitHub starts no workflow for a release that a workflow's own token publishes. The
   # release is complete here, and whatever happens to the benchmark changes nothing.
   start-benchmark:
-    name: start the benchmark
+    name: Publish / start benchmark
     if: startsWith(github.ref, 'refs/tags/v')
     needs: publish-release
     runs-on: ubuntu-24.04

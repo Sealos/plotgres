@@ -15,7 +15,7 @@ test.describe("as an editor", () => {
 
     for (const name of [outer, inner]) {
       await page.getByRole("button", { name: "New folder" }).click();
-      await page.getByLabel("Name").fill(name);
+      await page.getByLabel("Name", { exact: true }).fill(name);
       await page.getByRole("button", { name: "Create folder" }).click();
       await filters.getByRole("link", { name }).click();
       await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
