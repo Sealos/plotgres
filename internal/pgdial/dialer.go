@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/Sealos/plotgres/internal/sockets"
 )
 
 const (
@@ -41,13 +43,8 @@ func NewDialer(names []string, networks []netip.Prefix) *Dialer {
 	d := &Dialer{
 		tunnels:  newTunnels(),
 		networks: networks,
-		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
-			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-		},
-		dial: (&net.Dialer{KeepAliveConfig: net.KeepAliveConfig{
-			// Finds a server that vanished before the next user waits for it.
-			Enable: true, Idle: 15 * time.Second, Interval: 5 * time.Second, Count: 3,
-		}}).DialContext,
+		lookup:   sockets.Lookup,
+		dial:     sockets.Dial,
 	}
 	for _, name := range names {
 		d.names = append(d.names, normalizeHost(name))
