@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-const demo = "/plotgres/demo/";
+const demo = "/demo/";
 const opened = (page: Page) => expect(page.getByRole("heading", { name: "Coffee and tea", exact: true, level: 1 })).toBeVisible();
 const picture = (page: Page) => page.getByRole("img", { name: /^Preview of the first dashboard/ });
 const isLarge = (url: string) => /\/(?:server|postgres|postgresFiles|initdb)-[\w-]+\.gz$/.test(new URL(url).pathname);
@@ -47,7 +47,7 @@ for (const theme of ["light", "dark"] as const) {
     const before = [await progress.boundingBox(), await picture(page).boundingBox()];
     await expect.poll(() => picture(page).evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth)).toBe(2400);
     expect([await progress.boundingBox(), await picture(page).boundingBox()]).toEqual(before);
-    expect(pictures).toEqual([`/plotgres/demo/preview-${theme}.webp`]);
+    expect(pictures).toEqual([`/demo/preview-${theme}.webp`]);
     goOn?.();
     await opened(page);
     await expect(picture(page)).toBeHidden();
@@ -56,8 +56,8 @@ for (const theme of ["light", "dark"] as const) {
 
 test("the large files stay in the browser, and those of an older demo do not", async ({ page }) => {
   const asked = watchFiles(page);
-  await page.goto("/plotgres/");
-  await page.evaluate(async (name) => { await (await caches.open(name)).put("/plotgres/demo/assets/server-old.gz", new Response("old")); }, cacheName);
+  await page.goto("/");
+  await page.evaluate(async (name) => { await (await caches.open(name)).put("/demo/assets/server-old.gz", new Response("old")); }, cacheName);
   await page.goto(demo);
   await opened(page);
   expect(new Set(asked).size).toBe(4);
@@ -103,7 +103,7 @@ for (const { told, connection, why } of [
     await expect(page.getByRole("status").filter({ hasText: why })).toBeVisible();
     await expect(page.getByRole("button", { name: "Load the demo" })).toBeFocused();
     await expect(page.getByRole("button", { name: "Load the demo" })).toHaveAccessibleDescription(why);
-    await expect(page.getByRole("link", { name: "See pictures instead" })).toHaveAttribute("href", /\/plotgres\/#interface$/);
+    await expect(page.getByRole("link", { name: "See pictures instead" })).toHaveAttribute("href", /\/#interface$/);
     await expect(page.getByRole("button", { name: "Start again from the beginning" })).toBeHidden();
     await expect(page.getByRole("progressbar")).toBeHidden();
     await expect(picture(page)).toBeVisible();

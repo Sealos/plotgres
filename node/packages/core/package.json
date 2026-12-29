@@ -3,7 +3,7 @@
   "version": "0.0.0-development",
   "description": "Simply PostgreSQL analytics, in your Node.js application",
   "license": "SEE LICENSE IN LICENSE",
-  "homepage": "https://sealos.github.io/plotgres/",
+  "homepage": "https://plotgres.com/",
   "type": "module",
   "repository": {
     "type": "git",

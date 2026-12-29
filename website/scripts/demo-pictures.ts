@@ -10,7 +10,7 @@ import { setTimeout } from "node:timers/promises";
 import { withPage } from "./browser.ts";
 
 const root = join(import.meta.dirname, "../../web/demo/dist");
-const base = "/plotgres/demo/";
+const base = "/demo/";
 const language = "en-US";
 /** What index.html says too. */
 const [width, height, scale] = [1200, 780, 2];
