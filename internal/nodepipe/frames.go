@@ -105,6 +105,9 @@ func (w *writer) inPlace(kind byte, number uint64, buffer []byte) error {
 }
 
 func (w *writer) write(kind byte, number uint64, content []byte) error {
+	if len(content) > mostSettings { // Nothing here is as large, and the length has room for only 4 GB.
+		return fmt.Errorf("a frame %q has %d bytes, which is too much", kind, len(content))
+	}
 	return w.inPlace(kind, number, append(make([]byte, headerSize, headerSize+len(content)), content...))
 }
 

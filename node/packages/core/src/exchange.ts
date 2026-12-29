@@ -32,7 +32,7 @@ export interface Exchange {
   cancel: () => void;
 }
 
-export function exchange(server: Server, request: { method: string; url: string; headers: Headers; body: Body }, receiver: Receiver): Exchange {
+export function exchange(server: Server, request: { method: string; url: string; base: string; headers: Headers; body: Body }, receiver: Receiver): Exchange {
   let ended = false;
   // What reads leaves nothing behind once it was answered. If the client goes away before, the server needs a moment to end it.
   const onlyReads = /^(?:GET|HEAD|OPTIONS)$/.test(request.method);
@@ -40,8 +40,8 @@ export function exchange(server: Server, request: { method: string; url: string;
   server.waitUntil(() => over.then((how) => (onlyReads && how === "answered" ? undefined : server.settled())));
   /** Bytes that the server may send once the client took enough. */
   let owed = 0;
-  const { method, url, headers, body } = request;
-  server.debug("the application passed a request on", { method, path: beginningOf(url) });
+  const { method, url, base, headers, body } = request;
+  server.debug("the application passed a request on", { method, path: beginningOf(url, base) });
   const answer = (message: AboutRequest) => {
     if (ended) {
       return;
@@ -93,10 +93,17 @@ export function exchange(server: Server, request: { method: string; url: string;
 }
 
 /**
- * Only where a request goes: what comes after the first name below /api/ can be a secret, as in the addresses for events, and
- * so can what comes after the question mark. The server writes the whole route when it has answered.
+ * Where a request goes, for the log. An address can have a secret, for example that for events, and there are many ways to
+ * write one. So this has only the beginning, and only if it looks like the names that Plotgres gives.
  */
-const beginningOf = (url: string) => (url.split("?", 1)[0] ?? "").replace(/(\/api\/[^/]*\/).+$/, "$1...");
+function beginningOf(url: string, base: string): string {
+  const [path = ""] = url.split("?", 1);
+  if (path === base || path === `${base}/` || addressesBelow(base).includes(path)) {
+    return path;
+  }
+  const [known = ""] = /^\/(?:api\/)?[a-z-]{1,24}(?=\/|$)/.exec(path.slice(base.length)) ?? [];
+  return base + known + (path === base + known ? "" : "/...");
+}
 
 /** Why the server cannot answer now. */
 export function whyNot(server: Server): Refusal | undefined {
