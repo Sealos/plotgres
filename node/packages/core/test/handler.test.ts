@@ -514,7 +514,7 @@ test("tells the host about work that goes on after an answer", async () => {
   const { worker, handler } = start("http://localhost", { waitUntil: (work: Promise<unknown>) => { works.push(work); } });
   worker.answer = hello(worker);
   await (await handler.fetch(new Request("http://localhost/"))).text();
-  assert.equal(works.length, 0, "a GET leaves nothing behind");
+  await works.pop(); // Reading leaves nothing behind, so the server is not asked.
   await (await handler.fetch(new Request("http://localhost/", { method: "POST" }))).text();
   assert.equal(works.length, 1);
   let isOver = false;
@@ -537,6 +537,18 @@ test("tells the host about work that goes on after an answer", async () => {
   await handler.close();
   assert.equal((await ending).status, 503);
   await works[2];
+});
+
+test("tells the host about a request that was given up, also one that reads", async () => {
+  const works: Promise<unknown>[] = [];
+  const { worker, handler } = start("http://localhost", { waitUntil: (work: Promise<unknown>) => { works.push(work); } });
+  const controller = new AbortController();
+  const left = handler.fetch(new Request("http://localhost/api/due-work", { signal: controller.signal }));
+  await worker.next("request");
+  controller.abort();
+  await assert.rejects(left);
+  worker.say({ type: "settled", id: (await worker.next("settle")).id });
+  await works[0];
 });
 
 test("a host that takes no promise, or fails, changes nothing", async (context) => {

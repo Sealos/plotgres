@@ -109,7 +109,7 @@ export class Server {
   }
 
   /** Tells the application, and so its host, about work that goes on after an answer. */
-  waitUntil(work: () => Promise<void>) {
+  waitUntil(work: () => Promise<unknown>) {
     if (this.listeners.waitUntil !== undefined) {
       this.#tell(() => this.listeners.waitUntil?.(work()));
     }
