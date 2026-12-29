@@ -131,7 +131,7 @@
       "properties": {
         "url": {
           "type": "string",
-          "description": "DATABASE_URL"
+          "description": "PLOTGRES_DATABASE_URL"
         },
         "existingSecret": {
           "$ref": "#/definitions/secretKey"

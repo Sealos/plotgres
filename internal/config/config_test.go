@@ -20,7 +20,7 @@ const testURL = "postgres://plotgres:hunter2@localhost:5432/plotgres"
 var testKey = base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))
 
 func env(overrides map[string]string) func(string) string {
-	values := map[string]string{"DATABASE_URL": testURL, "PLOTGRES_ENCRYPTION_KEY": testKey}
+	values := map[string]string{"PLOTGRES_DATABASE_URL": testURL, "PLOTGRES_ENCRYPTION_KEY": testKey}
 	for name, value := range overrides {
 		values[name] = value
 	}
@@ -80,7 +80,7 @@ func TestLoadDatabaseSchema(t *testing.T) {
 		}
 	}
 	// Set to nothing is a mistake, but only here.
-	t.Setenv("DATABASE_URL", testURL)
+	t.Setenv("PLOTGRES_DATABASE_URL", testURL)
 	t.Setenv("PLOTGRES_ENCRYPTION_KEY", testKey)
 	t.Setenv("PLOTGRES_LOG_LEVEL", "")
 	t.Setenv(name, "")
@@ -103,12 +103,12 @@ func TestLoadExportLimits(t *testing.T) {
 func TestLoadDatabaseConnections(t *testing.T) {
 	const name, withPool = "PLOTGRES_DATABASE_CONNECTIONS", "postgres://db/plotgres?pool_max_conns=3"
 	// Without the setting, the store knows how many there are, or the URL says it.
-	for want, settings := range map[int]map[string]string{0: {"DATABASE_URL": withPool}, 7: {name: "7"}} {
+	for want, settings := range map[int]map[string]string{0: {"PLOTGRES_DATABASE_URL": withPool}, 7: {name: "7"}} {
 		if cfg, err := Load(env(settings)); err != nil || cfg.DatabaseConnections != want {
 			t.Errorf("%v gives %d, %v", settings, cfg.DatabaseConnections, err)
 		}
 	}
-	for _, settings := range []map[string]string{{name: "0"}, {name: "1001"}, {name: "many"}, {name: "7", "DATABASE_URL": withPool}} {
+	for _, settings := range []map[string]string{{name: "0"}, {name: "1001"}, {name: "many"}, {name: "7", "PLOTGRES_DATABASE_URL": withPool}} {
 		if _, err := Load(env(settings)); err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("%v gives %v", settings, err)
 		}
@@ -218,10 +218,10 @@ func TestLoadRejects(t *testing.T) {
 		env  map[string]string
 		want string
 	}{
-		"missing database":          {map[string]string{"DATABASE_URL": ""}, "DATABASE_URL is required"},
-		"not a URL":                 {map[string]string{"DATABASE_URL": "host=db password=hunter2"}, "must start with postgres://"},
-		"malformed URL":             {map[string]string{"DATABASE_URL": "postgres://u:hunter2%zz@db/x"}, "percent-encoded"},
-		"bad port in URL":           {map[string]string{"DATABASE_URL": "postgres://u:hunter2#1@db:x/y"}, "not a valid PostgreSQL URL"},
+		"missing database":          {map[string]string{"PLOTGRES_DATABASE_URL": ""}, "PLOTGRES_DATABASE_URL is required"},
+		"not a URL":                 {map[string]string{"PLOTGRES_DATABASE_URL": "host=db password=hunter2"}, "must start with postgres://"},
+		"malformed URL":             {map[string]string{"PLOTGRES_DATABASE_URL": "postgres://u:hunter2%zz@db/x"}, "percent-encoded"},
+		"bad port in URL":           {map[string]string{"PLOTGRES_DATABASE_URL": "postgres://u:hunter2#1@db:x/y"}, "not a valid PostgreSQL URL"},
 		"missing key":               {map[string]string{"PLOTGRES_ENCRYPTION_KEY": ""}, "openssl rand -base64 32"},
 		"short key":                 {map[string]string{"PLOTGRES_ENCRYPTION_KEY": "aHVudGVyMg=="}, "must be 32 bytes"},
 		"key not base64":            {map[string]string{"PLOTGRES_ENCRYPTION_KEY": "hunter2!"}, "must be 32 bytes"},
@@ -373,7 +373,7 @@ func TestLoadReportsEveryProblem(t *testing.T) {
 	if err == nil {
 		t.Fatal("no error")
 	}
-	for _, name := range []string{"DATABASE_URL", "PLOTGRES_ENCRYPTION_KEY"} {
+	for _, name := range []string{"PLOTGRES_DATABASE_URL", "PLOTGRES_ENCRYPTION_KEY"} {
 		if !strings.Contains(err.Error(), name) {
 			t.Errorf("error %q does not mention %s", err, name)
 		}

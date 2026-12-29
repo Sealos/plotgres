@@ -147,7 +147,7 @@ Create the Secret with the address of the database and the key. This asks for bo
 
 ```sh
 (printf 'Database address: ' >&2 && read -r url && printf 'Encryption key: ' >&2 && read -r key &&
-  printf 'DATABASE_URL=%s\nPLOTGRES_ENCRYPTION_KEY=%s\n' "$url" "$key" |
+  printf 'PLOTGRES_DATABASE_URL=%s\nPLOTGRES_ENCRYPTION_KEY=%s\n' "$url" "$key" |
   kubectl --namespace plotgres create secret generic plotgres --from-env-file /dev/stdin)
 ```
 
@@ -170,7 +170,7 @@ Keep the state in a [backend](https://developer.hashicorp.com/terraform/language
 | Input | Default | Meaning |
 |---|---|---|
 | `public_url` | required | Address where people open Plotgres |
-| `database_url` or `database_url_secret` | one is required | Address of the database, or an existing Secret with it: `{ name = "plotgres", key = "DATABASE_URL" }`. You can leave out this `key` |
+| `database_url` or `database_url_secret` | one is required | Address of the database, or an existing Secret with it: `{ name = "plotgres", key = "PLOTGRES_DATABASE_URL" }`. You can leave out this `key` |
 | `encryption_key` or `encryption_key_secret` | one is required | The encryption key, or an existing Secret with it: `{ name = "plotgres", key = "PLOTGRES_ENCRYPTION_KEY" }`. You can leave out this `key` |
 | `database_url_revision` | 1 | Raise it to apply a changed `database_url` |
 | `database_schema` | `plotgres` | [Schema for the tables of Plotgres](configuration.md#the-schema) |
@@ -210,7 +210,7 @@ To move there from `database_url` and `encryption_key`:
      kubectl --namespace plotgres create secret generic plotgres --from-env-file /dev/stdin
    ```
 
-2. Check the copy. `kubectl --namespace plotgres describe secret plotgres` must show `DATABASE_URL`, and `PLOTGRES_ENCRYPTION_KEY` with 44 bytes.
+2. Check the copy. `kubectl --namespace plotgres describe secret plotgres` must show `PLOTGRES_DATABASE_URL`, and `PLOTGRES_ENCRYPTION_KEY` with 44 bytes.
 3. In the module, replace the two inputs with `database_url_secret = { name = "plotgres" }` and `encryption_key_secret = { name = "plotgres" }`.
 4. Run `terraform apply`.
 

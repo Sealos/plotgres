@@ -58,7 +58,7 @@ fi
 said=$(run version)
 [[ $said == "$version" ]] || fail "it says that it is version \"$said\", not \"$version\""
 if run >"$work/log" 2>&1; then fail "it starts without settings"; fi
-grep -q 'DATABASE_URL is required' "$work/log" || fail "it does not say that a setting is missing"
+grep -q 'PLOTGRES_DATABASE_URL is required' "$work/log" || fail "it does not say that a setting is missing"
 echo "ok    $name: version $said"
 
 # request STATUS METHOD PATH [JSON]: leaves $work/headers and $work/body
@@ -99,13 +99,13 @@ for postgres; do
 		port=$(docker port "$prefix-postgres" 5432/tcp | head -n 1 | sed 's/.*://')
 		listen=127.0.0.1:${PROGRAM_PORT:-8099}
 		url=http://$listen
-		settings+=(DATABASE_URL="postgres://postgres:made-up@$host:$port/postgres?sslmode=disable" PLOTGRES_LISTEN_ADDRESS="$listen")
+		settings+=(PLOTGRES_DATABASE_URL="postgres://postgres:made-up@$host:$port/postgres?sslmode=disable" PLOTGRES_LISTEN_ADDRESS="$listen")
 		env -i "${settings[@]}" "$work/$name/plotgres" 2>"$work/log" &
 		process=$!
 	else
 		host=$prefix-postgres
 		port=5432
-		settings+=(DATABASE_URL="postgres://postgres:made-up@$host:$port/postgres?sslmode=disable")
+		settings+=(PLOTGRES_DATABASE_URL="postgres://postgres:made-up@$host:$port/postgres?sslmode=disable")
 		docker run --detach --name "$prefix-server" --platform "$platform" --network "$prefix" --publish 127.0.0.1::8080 \
 			--user 65534 --read-only --cap-drop ALL --volume "$work/$name:/program:ro" "${settings[@]/#/--env=}" \
 			debian:13-slim /program/plotgres >/dev/null

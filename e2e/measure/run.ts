@@ -81,9 +81,11 @@ class Version {
 
   async start() {
     psql("postgres", `CREATE DATABASE ${this.name}`);
+    const database = `postgres://postgres:made-up@${prefix}-proxy:${this.counted}/${this.name}?sslmode=disable`;
     // One processor, as a small server has. A limit of the time alone would not hide the others.
     docker("run", "--detach", "--name", this.container, "--network", prefix, "--cpuset-cpus", "0", "--memory", "1g", "--publish", `127.0.0.1:${new URL(this.url).port}:8080`,
-      "--env", `DATABASE_URL=postgres://postgres:made-up@${prefix}-proxy:${this.counted}/${this.name}?sslmode=disable`, "--env", `PLOTGRES_ENCRYPTION_KEY=${key}`, "--env", `PLOTGRES_PUBLIC_URL=${this.url}`, this.image);
+      "--env", `PLOTGRES_DATABASE_URL=${database}`, "--env", `DATABASE_URL=${database}`, // Up to 0.7.0 it was the second one.
+      "--env", `PLOTGRES_ENCRYPTION_KEY=${key}`, "--env", `PLOTGRES_PUBLIC_URL=${this.url}`, this.image);
     await until(this.name, async () => (await fetch(`${this.url}/readyz`)).ok);
     const token = /"setup_token":"([^"]+)"/.exec(execFileSync("sh", ["-c", `docker logs ${this.container} 2>&1`], { encoding: "utf8" }))?.[1];
     const setup = await this.send("POST", "/api/setup", { token, name: "Ada Admin", email: "admin@example.com", password });

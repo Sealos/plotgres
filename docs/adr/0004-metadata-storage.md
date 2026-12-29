@@ -8,7 +8,7 @@ Plotgres needs durable storage for users, connections, questions and dashboards.
 
 ## Decision
 
-Store metadata in one schema of a PostgreSQL 14 or later database, given by `DATABASE_URL`. It can be a dedicated database or an existing one. The schema is called `plotgres` unless [another name](0019-name-of-the-schema.md) is set. Migrations are numbered, forward-only SQL files embedded in the binary. They run at startup, each in a transaction, under a PostgreSQL advisory lock so several instances can start together.
+Store metadata in one schema of a PostgreSQL 14 or later database, given by `PLOTGRES_DATABASE_URL`. It can be a dedicated database or an existing one. The schema is called `plotgres` unless [another name](0019-name-of-the-schema.md) is set. Migrations are numbered, forward-only SQL files embedded in the binary. They run at startup, each in a transaction, under a PostgreSQL advisory lock so several instances can start together.
 
 Definitions use typed columns and child tables, not JSON.
 

@@ -185,7 +185,7 @@ async function start(persistent: boolean, timeZone: string) {
   const go = new globals.Go();
   go.env = {
     // One connection, because PGlite has one session.
-    DATABASE_URL: "postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable&pool_max_conns=1",
+    PLOTGRES_DATABASE_URL: "postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable&pool_max_conns=1",
     PLOTGRES_LISTEN_ADDRESS: "127.0.0.1:8080",
     // Not a secret: what it encrypts is in the same browser.
     PLOTGRES_ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",

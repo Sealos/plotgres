@@ -8,7 +8,7 @@ Two settings are required: the address of its database and the encryption key. I
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DATABASE_URL` | required | Database where Plotgres keeps its own data. PostgreSQL 14 or later |
+| `PLOTGRES_DATABASE_URL` | required | Database where Plotgres keeps its own data. PostgreSQL 14 or later |
 | `PLOTGRES_DATABASE_SCHEMA` | `plotgres` | [Schema](#the-schema) of that database for the tables of Plotgres |
 | `PLOTGRES_DATABASE_CONNECTIONS` | 20 | [Connections](#connections-to-the-database-of-plotgres) to that database at the same time |
 | `PLOTGRES_ENCRYPTION_KEY` | required, or the file | 32 bytes in base64. Create it with `openssl rand -base64 32` |
@@ -171,7 +171,7 @@ Inside a container, `localhost` is the container itself. For a PostgreSQL that r
 
   With `docker run`, add `--add-host host.docker.internal:host-gateway` to the command.
 
-  PostgreSQL must also accept connections from Docker: `listen_addresses` has to include the address of the Docker bridge, usually `172.17.0.1`, and `pg_hba.conf` needs a line for the network of the container, for example `host shop plotgres_reader 172.18.0.0/16 scram-sha-256`. For the database in `DATABASE_URL`, write its own name and user. This prints the network for `docker run`, even before Plotgres runs:
+  PostgreSQL must also accept connections from Docker: `listen_addresses` has to include the address of the Docker bridge, usually `172.17.0.1`, and `pg_hba.conf` needs a line for the network of the container, for example `host shop plotgres_reader 172.18.0.0/16 scram-sha-256`. For the database in `PLOTGRES_DATABASE_URL`, write its own name and user. This prints the network for `docker run`, even before Plotgres runs:
 
   ```sh
   docker network inspect --format '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' bridge
@@ -180,11 +180,11 @@ Inside a container, `localhost` is the container itself. For a PostgreSQL that r
   With Compose, run `docker compose up --detach` first, even if Plotgres does not start yet, because this creates the network. Find its name with `docker network ls`: it is the name of your folder in a simpler form, and ends in `_default`. Write that name instead of `bridge`. If you use `--network` with `docker run`, write the name of that network.
 
   Restart PostgreSQL after these changes. If there is a firewall, it must let the connection through.
-- **OrbStack** knows the name, but gives it an address that Plotgres connects to only if you list it. This is not needed for `DATABASE_URL`, only for the databases that you connect in Plotgres. [Add the setting](#add-or-change-a-setting) `PLOTGRES_ALLOWED_HOSTS` with the value `host.docker.internal`. From then on, Plotgres connects only to what is listed, so add your other databases too, separated by commas: `host.docker.internal, db.example.com`. The [example of the guide](getting-started.md#the-example) has the host `postgres`.
+- **OrbStack** knows the name, but gives it an address that Plotgres connects to only if you list it. This is not needed for `PLOTGRES_DATABASE_URL`, only for the databases that you connect in Plotgres. [Add the setting](#add-or-change-a-setting) `PLOTGRES_ALLOWED_HOSTS` with the value `host.docker.internal`. From then on, Plotgres connects only to what is listed, so add your other databases too, separated by commas: `host.docker.internal, db.example.com`. The [example of the guide](getting-started.md#the-example) has the host `postgres`.
 
 ## The database address
 
-`DATABASE_URL` looks like this:
+`PLOTGRES_DATABASE_URL` looks like this:
 
 ```text
 postgres://user:password@host:5432/database?sslmode=verify-full
@@ -220,7 +220,7 @@ Plotgres opens connections to its own database when it needs them, up to 20, and
 - Raise it if the database is far away, so that each question takes long, and pages become slow when many people come at once.
 - Lower it, for example to 8, if the database is on the same machine and has little memory. Each connection takes about 8 MB there once it was used for dashboards.
 - Visitors with [public links](sharing.md) get at most half of them.
-- `pool_max_conns` in `DATABASE_URL` does the same. Set only one of the two.
+- `pool_max_conns` in `PLOTGRES_DATABASE_URL` does the same. Set only one of the two.
 
 ## The schema
 
@@ -272,7 +272,7 @@ The address must not have a path. Plotgres cannot run below a path such as `http
 
 ## Allowed hosts
 
-Without `PLOTGRES_ALLOWED_HOSTS`, administrators can connect every database that Plotgres can reach. With it, only those that the setting lists: exact host names, addresses, and networks such as `10.0.0.0/8`. A listed name is trusted whatever address it leads to. The setting is about the databases that administrators enter, and about the address of an [import](import.md), not about the servers in `DATABASE_URL` and `PLOTGRES_SMTP_HOST`, which only you can choose, not about [sign-in providers](sign-in.md), and not about [Slack](#slack) and [Microsoft Teams](#microsoft-teams), whose hosts are fixed. The [webhooks](#webhooks) and the address of a [model](#ai-sql-assistant) that administrators enter have to follow it.
+Without `PLOTGRES_ALLOWED_HOSTS`, administrators can connect every database that Plotgres can reach. With it, only those that the setting lists: exact host names, addresses, and networks such as `10.0.0.0/8`. A listed name is trusted whatever address it leads to. The setting is about the databases that administrators enter, and about the address of an [import](import.md), not about the servers in `PLOTGRES_DATABASE_URL` and `PLOTGRES_SMTP_HOST`, which only you can choose, not about [sign-in providers](sign-in.md), and not about [Slack](#slack) and [Microsoft Teams](#microsoft-teams), whose hosts are fixed. The [webhooks](#webhooks) and the address of a [model](#ai-sql-assistant) that administrators enter have to follow it.
 
 Two kinds of addresses are special:
 
