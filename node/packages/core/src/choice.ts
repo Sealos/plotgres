@@ -79,6 +79,9 @@ export class Choice extends EventEmitter<{ message: [FromWorker]; error: [unknow
   }
 
   postMessage(message: ToWorker, transfer: ArrayBuffer[]) {
+    if (this.#ended) {
+      return; // Nobody will ever get it, and it can have a large body.
+    }
     if (this.#thread === undefined) {
       this.#early.push([message, transfer]);
     } else {
@@ -87,7 +90,7 @@ export class Choice extends EventEmitter<{ message: [FromWorker]; error: [unknow
   }
 
   async terminate(): Promise<void> {
-    this.#ended = true;
+    this.#giveUp();
     await (this.#thread ?? this.#trying)?.terminate();
   }
 
@@ -96,8 +99,10 @@ export class Choice extends EventEmitter<{ message: [FromWorker]; error: [unknow
       return;
     }
     if (this.#early.some(([{ type }]) => type === "stop")) {
+      this.#giveUp();
       this.emit("message", { type: "stopped", code: 0 });
     } else if (this.#runAs === "program") {
+      this.#giveUp();
       // Not at once, because nobody listens yet.
       setImmediate(() => { this.emit("error", new Error(`it should run as a program, but ${reason}`)); });
     } else {
@@ -105,11 +110,18 @@ export class Choice extends EventEmitter<{ message: [FromWorker]; error: [unknow
     }
   }
 
+  /** Nothing runs, and nothing will. */
+  #giveUp() {
+    this.#ended = true;
+    this.#early = [];
+  }
+
   #useWorker(reason: string) {
     let worker: Thread;
     try {
       worker = this.#startWorker(this.#data);
     } catch (error) { // Often nobody could catch it, because a program was tried first.
+      this.#giveUp();
       setImmediate(() => { this.emit("error", error); });
       return;
     }

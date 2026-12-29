@@ -14,6 +14,10 @@ import type { Thread } from "./server.js";
 const numberSize = 6;
 const headerSize = 1 + numberSize + 4;
 
+/** A body goes to the program in parts of this size, each when the server wants it. It refuses frames above 1 MB. */
+const mostAtOnce = 256 << 10;
+const mostContent = 1 << 20;
+
 /** The first frame of the program, without a number and content. */
 const hello = Buffer.concat([Buffer.from("p"), Buffer.alloc(headerSize - 1)]);
 
@@ -35,6 +39,8 @@ export class Program extends EventEmitter<Events> implements Thread {
   readonly #closed = Promise.withResolvers<undefined>();
   #started = false;
   #gone = false;
+  /** Bodies of which the program has only a part, by the request. `isAll` says that nothing comes after it. */
+  readonly #bodies = new Map<number, { bytes: Uint8Array; isAll: boolean }>();
   /** What came of a frame that is not complete. */
   #rest: Buffer[] = [];
   #waiting = 0;
@@ -84,6 +90,7 @@ export class Program extends EventEmitter<Events> implements Thread {
         return;
       }
       this.#gone = true;
+      this.#bodies.clear();
       if (code === null) {
         this.emit("error", new Error(how));
       } else {
@@ -98,17 +105,26 @@ export class Program extends EventEmitter<Events> implements Thread {
     switch (message.type) {
       case "request": {
         const { id, method, url, headers, body } = message;
-        const about = Buffer.from(JSON.stringify({ method, url, headers, in_parts: body === true }));
-        const length = Buffer.allocUnsafe(4);
-        length.writeUInt32BE(about.length);
-        this.#write("r", id, length, about, ...(typeof body === "boolean" ? [] : [body]));
+        const about = Buffer.from(JSON.stringify({ method, url, headers, length: body === true ? -1 : body === false ? 0 : body.length }));
+        if (about.length > mostContent) { // The server would say the same of much less.
+          setImmediate(() => {
+            this.emit("message", { type: "head", id, status: 431, headers: [] });
+            this.emit("message", { type: "end", id, error: null });
+          });
+          break;
+        }
+        if (typeof body !== "boolean") {
+          this.#bodies.set(id, { bytes: body, isAll: true });
+        }
+        this.#write("r", id, about);
         break;
       }
       case "body":
         if (message.bytes === null) {
           this.#write("e", message.id);
         } else {
-          this.#write("b", message.id, message.bytes);
+          this.#bodies.set(message.id, { bytes: message.bytes, isAll: false });
+          this.#passBody(message.id);
         }
         break;
       case "taken": {
@@ -118,6 +134,7 @@ export class Program extends EventEmitter<Events> implements Thread {
         break;
       }
       case "cancel":
+        this.#bodies.delete(message.id);
         this.#write("c", message.id);
         break;
       case "stop":
@@ -131,6 +148,25 @@ export class Program extends EventEmitter<Events> implements Thread {
       this.#child.kill("SIGKILL");
     }
     await this.#closed.promise;
+  }
+
+  /** Sends the next part of what is there of a body. Returns whether there was anything to say. */
+  #passBody(id: number): boolean {
+    const body = this.#bodies.get(id);
+    if (body === undefined) {
+      return false;
+    }
+    if (body.bytes.length === 0) {
+      this.#bodies.delete(id);
+      this.#write("e", id);
+      return true;
+    }
+    this.#write("b", id, body.bytes.subarray(0, mostAtOnce));
+    body.bytes = body.bytes.subarray(mostAtOnce);
+    if (body.bytes.length === 0 && !body.isAll) {
+      this.#bodies.delete(id);
+    }
+    return true;
   }
 
   #refuse(reason: string) {
@@ -206,10 +242,13 @@ export class Program extends EventEmitter<Events> implements Thread {
         this.emit("message", { type: "data", id, bytes: new Uint8Array(content) });
         break;
       case "e":
+        this.#bodies.delete(id);
         this.emit("message", { type: "end", id, error: content.length === 0 ? null : content.toString() });
         break;
       case "m":
-        this.emit("message", { type: "more", id });
+        if (!this.#passBody(id)) {
+          this.emit("message", { type: "more", id });
+        }
         break;
       case "y":
         this.emit("message", { type: "ready" });

@@ -56,7 +56,7 @@ func Connect(in io.Reader, out io.Writer) (*Host, error) {
 	if err := h.out.write(toHello, 0, nil); err != nil {
 		return nil, err
 	}
-	first, err := readFrame(h.in)
+	first, err := readFrame(h.in, mostSettings)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +126,7 @@ func (h *Host) Listen(parent context.Context) context.Context {
 
 func (h *Host) receive(stop func()) error {
 	for {
-		f, err := readFrame(h.in)
+		f, err := readFrame(h.in, mostContent)
 		if err != nil {
 			return err
 		}
@@ -134,11 +134,11 @@ func (h *Host) receive(stop func()) error {
 		case fromStop:
 			stop()
 		case fromRequest:
-			r, body, err := splitRequest(f.content)
-			if err != nil {
-				return err
+			var r request
+			if err := json.Unmarshal(f.content, &r); err != nil {
+				return fmt.Errorf("read a request: %w", err)
 			}
-			h.start(f.number, r, body)
+			h.start(f.number, r)
 		default:
 			h.mu.Lock()
 			e := h.running[f.number]
@@ -153,7 +153,7 @@ func (h *Host) receive(stop func()) error {
 	}
 }
 
-func (h *Host) start(number uint64, r request, body []byte) {
+func (h *Host) start(number uint64, r request) {
 	ctx, cancel := context.WithCancel(context.Background())
 	e := &exchange{number: number, host: h, ctx: ctx, cancel: cancel, parts: make(chan []byte, 1), room: make(chan struct{}, 1)}
 	h.mu.Lock()
@@ -162,7 +162,7 @@ func (h *Host) start(number uint64, r request, body []byte) {
 	h.all.Go(func() {
 		defer cancel()
 		problem := ""
-		if err := e.run(r, body); err != nil {
+		if err := e.run(r); err != nil {
 			problem = err.Error()
 		}
 		h.mu.Lock()

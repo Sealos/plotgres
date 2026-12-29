@@ -8,7 +8,7 @@
   "scripts": {
     "build": "tsc --build packages/*/tsconfig.json",
     "lint": "tsc --build packages/*/tsconfig.json && eslint --max-warnings 0 . && tsc",
-    "test": "pnpm build && node --test --test-timeout=30000 packages/*/test/*.test.ts"
+    "test": "pnpm build && node --expose-gc --test --test-timeout=30000 packages/*/test/*.test.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

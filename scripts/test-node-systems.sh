@@ -35,6 +35,7 @@ else
 	cp "$packages"/*.tgz "$work/files/"
 fi
 chmod -R a+rX "$work"
+version=$(tar -xzOf "$work"/files/plotgres-core-*.tgz package/package.json | node -p 'JSON.parse(fs.readFileSync(0, "utf8")).version')
 
 docker network create "$prefix" >/dev/null
 docker run --detach --name "$prefix-postgres" --network "$prefix" --env POSTGRES_PASSWORD=made-up postgres:18-alpine >/dev/null
@@ -74,7 +75,7 @@ try 'program 200' 'npm in Debian, slim' node:24-slim "$npm; node start.js"
 try 'program 200' 'pnpm' node:24-alpine "$begin; corepack enable; corepack prepare pnpm@12.30.1 --activate; pnpm add --silent @plotgres/core; node start.js"
 try 'program 200' "Yarn with Plug'n'Play" node:24-alpine "$begin; rm .npmrc; corepack enable
 	printf 'enableTelemetry: false\nenableGlobalCache: false\nenableImmutableInstalls: false\nunsafeHttpWhitelist: [\"*\"]\nnpmScopes: {plotgres: {npmRegistryServer: \"http://$prefix-registry:4873\"}}\n' >.yarnrc.yml
-	corepack use yarn@4.12.0 >/dev/null; yarn add @plotgres/core@0.0.0-development >/dev/null; test -f .pnp.cjs; yarn node start.js"
+	corepack use yarn@4.12.0 >/dev/null; yarn add @plotgres/core@$version >/dev/null; test -f .pnp.cjs; yarn node start.js"
 try 'webassembly 200 the package @plotgres/linux-.* is not installed' 'without optional dependencies' node:24-alpine "$npm --omit=optional; node start.js"
 try 'webassembly 200 the package @plotgres/linux-.* is not installed' 'node_modules of a Mac' node:24-alpine "$npm --os=darwin --cpu=arm64; ls node_modules/@plotgres | grep -q darwin-arm64; node start.js"
 try 'error .*should run as a program, but the package' 'the same, if it has to be the program' --env PLOTGRES_RUN_AS=program node:24-alpine "$npm --omit=optional; node start.js || true"

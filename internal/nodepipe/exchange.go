@@ -1,7 +1,6 @@
 package nodepipe
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -29,8 +28,8 @@ type exchange struct {
 
 var buffers = sync.Pool{New: func() any { return new([headerSize + partSize]byte) }}
 
-func (e *exchange) run(r request, body []byte) error {
-	sent, err := e.request(r, body)
+func (e *exchange) run(r request) error {
+	sent, err := e.request(r)
 	if err != nil { // The method or the address is not valid, which the server would say too.
 		return e.host.out.writeJSON(toHead, e.number, answerHead{http.StatusBadRequest, [][2]string{}})
 	}
@@ -70,7 +69,7 @@ func (e *exchange) run(r request, body []byte) error {
 	}
 }
 
-func (e *exchange) request(from request, body []byte) (*http.Request, error) {
+func (e *exchange) request(from request) (*http.Request, error) {
 	r, err := http.NewRequestWithContext(e.ctx, toBytes(from.Method), "http://localhost"+toBytes(from.URL), nil)
 	if err != nil {
 		return nil, err
@@ -84,17 +83,12 @@ func (e *exchange) request(from request, body []byte) (*http.Request, error) {
 	if r.Header.Get("User-Agent") == "" {
 		r.Header["User-Agent"] = []string{""} // Otherwise Go names itself.
 	}
-	if len(body) > 0 {
-		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+	r.ContentLength = from.Length
+	if length, err := strconv.ParseInt(r.Header.Get("Content-Length"), 10, 64); err == nil && from.Length < 0 {
+		r.ContentLength = length
 	}
-	if from.InParts {
-		r.ContentLength = -1
-		if length, err := strconv.ParseInt(r.Header.Get("Content-Length"), 10, 64); err == nil {
-			r.ContentLength = length
-		}
-		if r.ContentLength != 0 { // Otherwise Go looks whether there is something all the same.
-			r.Body = e
-		}
+	if r.ContentLength != 0 { // Otherwise Go looks whether there is something all the same.
+		r.Body = e
 	}
 	return r, nil
 }

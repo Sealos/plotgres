@@ -5,7 +5,7 @@
 # usage: scripts/build-packages.sh VERSION FOLDER [PROGRAMS...]
 #
 # VERSION is the tag of a release, such as v1.2.3, or "development". It is the version of all of them. PROGRAMS are
-# folders with archives that scripts/build-programs.sh wrote for the same version. It builds those that are missing.
+# folders that scripts/build-programs.sh wrote for the same version and commit. It builds the programs that are missing.
 set -euo pipefail
 
 if [[ $# -lt 2 || ! $1 =~ ^(v[0-9]+\.[0-9]+\.[0-9]+.*|development)$ ]]; then
@@ -23,6 +23,15 @@ shift 2
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/programs"
+wanted="$version $(git -C "$(dirname "$0")" rev-parse HEAD)"
+for programs; do
+	built=$(cat "$programs/VERSION") || exit 1
+	if [[ $built != "$wanted" ]]; then
+		echo "The programs in $programs are of \"$built\", and not of \"$wanted\"." >&2
+		exit 1
+	fi
+	(cd "$programs" && sha256sum --check --quiet SHA256SUMS) || exit 1
+done
 # Every platform for which there is a package: node/scripts/pack.ts has their names in npm.
 missing=()
 for platform in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do

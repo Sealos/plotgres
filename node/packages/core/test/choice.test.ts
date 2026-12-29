@@ -10,7 +10,11 @@ import { Choice, findProgram, type RunAs } from "../lib/choice.js";
 import type { FromWorker, ToWorker, WorkerData } from "../lib/messages.js";
 
 const folder = mkdtempSync(join(tmpdir(), "plotgres-choice-"));
-after(() => { rmSync(folder, { recursive: true }); });
+const choices: Choice[] = [];
+after(async () => {
+  await Promise.all(choices.map((choice) => choice.terminate())); // Those of a test that failed go on otherwise.
+  rmSync(folder, { recursive: true });
+});
 const data: WorkerData = { settings: [["PLOTGRES_ENCRYPTION_KEY", "a secret"]], certificates: "", runtime: {} };
 
 let count = 0;
@@ -37,6 +41,7 @@ function choose(found: string | { reason: string }, runAs: RunAs = "auto") {
     workers.push(worker);
     return worker;
   }, () => (typeof found === "string" ? { file: found } : found));
+  choices.push(choice);
   choice.on("message", (message) => { messages.push(message); });
   const next = async (type: FromWorker["type"]) => {
     for (;;) {
@@ -124,4 +129,56 @@ test("if nothing can run, it is an error that the application can handle", onUni
   const choice = new Choice(data, "auto", () => { throw new Error("no threads"); }, () => ({ file: join(folder, "missing") }));
   const [error] = await once(choice, "error") as [Error];
   assert.equal(error.message, "no threads");
+});
+
+/** Reads the frames that a program gets, and answers with those of `reply`. */
+const asker = (reply: string) => program(`${hello}; ${reply} exec /bin/cat >>"${join(folder, "sent")}"`);
+
+test("a large body goes to the program in parts, each when it is asked for", onUnix, async () => {
+  const more = "printf 'm\\0\\0\\0\\0\\0\\7\\0\\0\\0\\0';";
+  // It asks three times, and gets two parts and the end.
+  const { choice, next } = choose(asker(`/bin/sleep 0.3; ${more} ${more} ${more}`));
+  writeFileSync(join(folder, "sent"), "");
+  await next("runs");
+  const size = 300_000;
+  choice.postMessage({ type: "request", id: 7, method: "POST", url: "/", headers: [], body: new Uint8Array(size).fill(120) }, []);
+  const frames = () => {
+    const all = readFileSync(join(folder, "sent"));
+    const found: [kind: string, length: number][] = [];
+    for (let at = 0; at + 11 <= all.length;) {
+      const length = all.readUInt32BE(at + 7);
+      found.push([String.fromCharCode(all[at] ?? 0), length]);
+      at += 11 + length;
+    }
+    return found.filter(([kind]) => kind === "b" || kind === "e");
+  };
+  for (let i = 0; i < 200 && !frames().some(([kind]) => kind === "e"); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.deepEqual(frames(), [["b", 256 << 10], ["b", size - (256 << 10)], ["e", 0]]);
+  await choice.terminate();
+});
+
+test("headers that are too large are refused before they get to the program", onUnix, async () => {
+  const { choice, messages, next } = choose(asker(""));
+  await next("runs");
+  choice.postMessage({ type: "request", id: 1, method: "GET", url: "/", headers: [["X-Large", "x".repeat(2 << 20)]], body: false }, []);
+  await next("end");
+  assert.deepEqual(messages.filter(({ type }) => type === "head"), [{ type: "head", id: 1, status: 431, headers: [] }]);
+  await choice.terminate();
+});
+
+test("a start that fails keeps nothing of the requests that waited", onUnix, async () => {
+  assert.ok(gc !== undefined, "run this with --expose-gc");
+  const { choice } = choose(program("/bin/sleep 0.2; exit 3"), "program");
+  const wait = (body: Uint8Array<ArrayBuffer>) => {
+    choice.postMessage({ type: "request", id: 1, method: "POST", url: "/", headers: [], body }, []);
+    return new WeakRef(body);
+  };
+  const before = wait(new Uint8Array(1000));
+  await once(choice, "error");
+  const after = wait(new Uint8Array(1000));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  gc();
+  assert.deepEqual([before.deref(), after.deref()], [undefined, undefined]);
 });

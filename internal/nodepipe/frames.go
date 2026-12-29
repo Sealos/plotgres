@@ -14,12 +14,18 @@ import (
 const (
 	numberSize = 6
 	headerSize = 1 + numberSize + 4
+
+	// mostSettings and mostContent are the largest contents of the first frame and of the others that Node may send. It
+	// sends a body in parts that are smaller, so that the limits of the server for bodies count before there is room for
+	// all of it.
+	mostSettings = 16 << 20
+	mostContent  = 1 << 20
 )
 
 // What Node sends.
 const (
 	fromSettings = 's' // A settings as JSON. The first frame, and only once.
-	fromRequest  = 'r' // The length of a request as JSON, this JSON, and the body if all of it is there.
+	fromRequest  = 'r' // A request as JSON.
 	fromBody     = 'b' // The next part of a body, after toMore.
 	fromBodyEnd  = 'e' // There is no other part.
 	fromTaken    = 't' // The client took this many bytes.
@@ -47,7 +53,7 @@ type request struct {
 	Method  string      `json:"method"`
 	URL     string      `json:"url"`
 	Headers [][2]string `json:"headers"`
-	InParts bool        `json:"in_parts"` // The body has to be asked for.
+	Length  int64       `json:"length"` // Of the body, which has to be asked for. If it is not known, -1.
 }
 
 type answerHead struct {
@@ -61,14 +67,18 @@ type frame struct {
 	content []byte
 }
 
-func readFrame(from *bufio.Reader) (frame, error) {
+func readFrame(from *bufio.Reader, most uint32) (frame, error) {
 	var header [headerSize]byte
 	if _, err := io.ReadFull(from, header[:]); err != nil {
 		return frame{}, err
 	}
 	var number [8]byte
 	copy(number[8-numberSize:], header[1:])
-	f := frame{kind: header[0], number: binary.BigEndian.Uint64(number[:]), content: make([]byte, binary.BigEndian.Uint32(header[1+numberSize:]))}
+	size := binary.BigEndian.Uint32(header[1+numberSize:])
+	if size > most {
+		return frame{}, fmt.Errorf("a frame %q has %d bytes, and at most %d are allowed", header[0], size, most)
+	}
+	f := frame{kind: header[0], number: binary.BigEndian.Uint64(number[:]), content: make([]byte, size)}
 	_, err := io.ReadFull(from, f.content)
 	return f, err
 }
@@ -102,21 +112,6 @@ func (w *writer) writeJSON(kind byte, number uint64, value any) error {
 		return err
 	}
 	return w.write(kind, number, content)
-}
-
-// splitRequest returns the request and its body, which is empty if it comes in parts or if there is none.
-func splitRequest(content []byte) (r request, body []byte, err error) {
-	if len(content) < 4 {
-		return r, nil, io.ErrUnexpectedEOF
-	}
-	size := int(binary.BigEndian.Uint32(content))
-	if size > len(content)-4 {
-		return r, nil, io.ErrUnexpectedEOF
-	}
-	if err := json.Unmarshal(content[4:4+size], &r); err != nil {
-		return r, nil, fmt.Errorf("read a request: %w", err)
-	}
-	return r, content[4+size:], nil
 }
 
 // toBytes returns the bytes of a text with a character for each of them.
