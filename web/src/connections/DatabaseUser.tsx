@@ -71,7 +71,7 @@ function WarningSwitch({ excess, pending, onHide }: { excess: RightsCheck["exces
   return excess.every(({ hidden }) => hidden) ? (
     <>
       <Button pending={pending} onClick={() => { onHide([]); }}>Show warning</Button>
-      <p>The warning is hidden until this user can do something of another kind.</p>
+      <p>The warning is hidden. It comes back if this user gets another kind of right.</p>
     </>
   ) : <Button pending={pending} onClick={() => { onHide(excess.map(({ kind }) => kind)); }}>Hide warning</Button>;
 }

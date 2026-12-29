@@ -155,14 +155,14 @@ test("a database user that can change data has a warning, until somebody hides i
   await page.getByRole("link", { name: connection.name, exact: true }).click();
   await expectAccessible(page, async () => { await expect(page.getByText(`${sample.writer.user} can change data.`)).toBeVisible(); });
   await screenshot(page, "connection-warning");
-  await page.getByRole("link", { name: /^See its rights/ }).click();
+  await page.getByRole("link", { name: /^Show its rights/ }).click();
   await expect(page.getByRole("region", { name: "More than reading" })).toContainText("Add rows");
   await page.getByRole("button", { name: "Hide warning" }).click();
   await expect(page.getByRole("button", { name: "Show warning" })).toBeVisible();
   await screenshot(page, "connection-warning-hidden");
   await page.getByRole("tab", { name: "Access" }).click();
   await expect(page.getByText("Everyone has the default access.")).toBeVisible();
-  await expect(page.getByText("The database user can do more than read")).toBeHidden();
+  await expect(page.getByText("This database user can do more than read")).toBeHidden();
   await page.goto("/connections");
   await expect(line).toBeVisible();
   await expect(line.getByText("Can change data")).toBeHidden();

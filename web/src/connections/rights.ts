@@ -29,8 +29,8 @@ export interface RightsAnswer {
 export const excessWords: Record<ExcessKind, { short: string; long: string }> = {
   controls_server: { short: "Can control the server", long: "can control the database server" },
   changes_data: { short: "Can change data", long: "can change data" },
-  creates_objects: { short: "Can create objects", long: "can create objects in the database, such as tables" },
-  other: { short: "Can do more than read", long: "has other rights that reading does not need" },
+  creates_objects: { short: "Can create objects", long: "can create objects such as tables" },
+  other: { short: "Can do more than read", long: "has rights it does not need for reading" },
 };
 
 /** The worst right that is too much, or undefined if there is none or nobody wants a warning. */

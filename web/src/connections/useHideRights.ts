@@ -8,7 +8,7 @@ export function useHideRights(connectionId: string, onDone: () => void) {
     ...rest,
     hide: (kinds: readonly ExcessKind[]) => {
       void send(`/api/connections/${connectionId}/rights/hidden`, { method: "PUT", body: { kinds } },
-        kinds.length === 0 ? "The warning is shown again." : "The warning is hidden.", "The warning was not changed.");
+        kinds.length === 0 ? "Warning shown again." : "Warning hidden.", "The warning could not be changed.");
     },
   };
 }

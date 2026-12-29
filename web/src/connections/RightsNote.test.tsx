@@ -51,19 +51,19 @@ function open(path: string, connection: ConnectionDetails | ConnectionSummary, f
 const check = (...excess: RightsCheck["excess"]): RightsCheck => ({ checked_at: new Date().toISOString(), excess });
 const changesData = { kind: "changes_data", hidden: false } as const;
 const createsObjects = { kind: "creates_objects", hidden: false } as const;
-const title = "The database user can do more than read";
+const title = "This database user can do more than read";
 
 it("warns with the worst right, and leads to the SQL", async () => {
   open("/connections/c1/access", testConnection({ rights_check: check(changesData, createsObjects) }));
   expect(await screen.findByRole("heading", { name: title })).toBeDefined();
   expect(screen.getByText("reader can change data.")).toBeDefined();
-  expect(screen.getByText(/Everyone who may write SQL here could do that too/)).toBeDefined();
-  expect(screen.getByRole("link", { name: "See its rights, with the SQL that takes them away" }).getAttribute("href")).toBe("/connections/c1/user");
+  expect(screen.getByText(/Anyone who can write SQL on this connection could do the same/)).toBeDefined();
+  expect(screen.getByRole("link", { name: "Show its rights and the SQL to revoke them" }).getAttribute("href")).toBe("/connections/c1/user");
 });
 
 it("says that such a connection is not used, unless somebody allowed it", async () => {
   open("/connections/c1/access", testConnection({ rights_check: check({ kind: "controls_server", hidden: false }) }));
-  expect(await screen.findByText(/does not use such a connection unless its settings allow it/)).toBeDefined();
+  expect(await screen.findByText(/refuses to use this connection unless you allow that in its settings/)).toBeDefined();
 });
 
 it("says nothing about a user that can only read, or that nobody looked at", async () => {
@@ -88,7 +88,7 @@ it("can be hidden, and comes back when there is more", async () => {
 
 it("goes away once the tab has looked again and the rights are gone", async () => {
   const { sent } = open("/connections/c1/access", testConnection({ rights_check: check(changesData) }));
-  fireEvent.click(await screen.findByRole("link", { name: /^See its rights/ }));
+  fireEvent.click(await screen.findByRole("link", { name: /^Show its rights/ }));
   expect(await screen.findByText("Nothing. This user can only read.")).toBeDefined();
   await waitFor(() => { expect(screen.queryByRole("button", { name: "Hide warning" })).toBeNull(); });
   fireEvent.click(screen.getByRole("tab", { name: "Access" }));

@@ -27,6 +27,11 @@
   font-size: var(--text-body);
 }
 
+/* At the top of a page. */
+.above:not(:empty) {
+  margin-block: var(--space-4) var(--space-2);
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
