@@ -1,6 +1,6 @@
 locals {
   # From the object that the module creates, so that Terraform keeps the order.
-  database_url_secret   = var.database_url_secret != null ? var.database_url_secret : { name = kubernetes_secret_v1.database_url[0].metadata[0].name, key = "DATABASE_URL" }
+  database_url_secret   = var.database_url_secret != null ? var.database_url_secret : { name = kubernetes_secret_v1.database_url[0].metadata[0].name, key = "PLOTGRES_DATABASE_URL" }
   encryption_key_secret = var.encryption_key_secret != null ? var.encryption_key_secret : { name = kubernetes_secret_v1.encryption_key[0].metadata[0].name, key = "PLOTGRES_ENCRYPTION_KEY" }
 }
 
@@ -13,7 +13,7 @@ resource "kubernetes_secret_v1" "database_url" {
     name      = "plotgres-database-url"
     namespace = var.namespace
   }
-  data_wo          = { DATABASE_URL = var.database_url }
+  data_wo          = { PLOTGRES_DATABASE_URL = var.database_url }
   data_wo_revision = var.database_url_revision
 }
 

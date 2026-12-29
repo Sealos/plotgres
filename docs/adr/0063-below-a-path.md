@@ -47,7 +47,6 @@ The web app reads `data-path` in `src/address.ts`, and gets from there every add
 ## Consequences
 
 - Below a path, pages have no copy with Brotli. A page has about 1 KB, so it makes no difference.
-- The names of all scripts change once with this version, as with most versions.
 - Another host of the domain can set a cookie with the same name below a path. `__Host-` prevented it, and still does at the root.
 - One Plotgres below the path of another gets the cookie of the outer one. The guide says not to do that.
 - The development server of Vite is always at the root. `make e2e E2E_PATH=/analytics` tests the real build below a path, and every test fails if a page asks for something outside of it.

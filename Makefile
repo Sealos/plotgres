@@ -74,7 +74,7 @@ GO = $(DOCKER_GO) $(GO_IMAGE) go
 GO_SHELL = $(DOCKER_GO) $(GO_IMAGE) sh
 # Every PLOTGRES_ variable of the caller, except the two whose values are only
 # valid on the host: the container has its own address and cannot see the file.
-SERVER_ENV = DATABASE_URL PLOTGRES_ENCRYPTION_KEY $(filter-out PLOTGRES_LISTEN_ADDRESS PLOTGRES_ENCRYPTION_KEY_FILE, \
+SERVER_ENV = PLOTGRES_DATABASE_URL PLOTGRES_ENCRYPTION_KEY $(filter-out PLOTGRES_LISTEN_ADDRESS PLOTGRES_ENCRYPTION_KEY_FILE, \
 	$(filter PLOTGRES_%,$(.VARIABLES)))
 GO_DB = $(DOCKER_GO) --network "$(DOCKER_PREFIX)_default" $(addprefix --env ,$(sort $(SERVER_ENV))) $(GO_IMAGE) go
 GO_SERVER = $(subst $(GO_IMAGE),--publish 127.0.0.1:$(PLOTGRES_DEV_PORT):8080 $(GO_IMAGE),$(GO_DB))
@@ -119,7 +119,7 @@ dev: db-up $(WEB_DEPS) ## Start PostgreSQL, the server and the web app
 	@$(MAKE) --no-print-directory -j2 dev-server dev-web
 
 .PHONY: dev-server
-dev-server: export DATABASE_URL = $(DEV_DATABASE_URL)
+dev-server: export PLOTGRES_DATABASE_URL = $(DEV_DATABASE_URL)
 # A fixed key is acceptable only because development data is disposable.
 dev-server: export PLOTGRES_ENCRYPTION_KEY = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
 dev-server:

@@ -115,7 +115,7 @@ func TestCommandsBelowAPath(t *testing.T) {
 	if err := healthcheck(t.Context(), getenv); err != nil {
 		t.Errorf("healthcheck: %v", err)
 	}
-	conn := testdb.Connect(t, usual("DATABASE_URL"), testdb.Schema())
+	conn := testdb.Connect(t, usual("PLOTGRES_DATABASE_URL"), testdb.Schema())
 	if _, err := conn.Exec(t.Context(), `INSERT INTO plotgres.users (email, name, role, password_hash) VALUES ('ada@example.com', 'Ada', 'administrator', '$argon2id$none')`); err != nil {
 		t.Fatal(err)
 	}

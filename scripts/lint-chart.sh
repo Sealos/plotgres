@@ -29,7 +29,7 @@ done
 # Every variable that the chart knows must come out of at least one value set.
 template="$chart/templates/_env.tpl"
 sed -n '/define "plotgres.settingNames"/,/end }}/s/^\([A-Z_]*\): .*/\1/p' "$template" | sort >"$work/known"
-sed -nE 's/^ *- name: (DATABASE_URL|PGPASSWORD|PLOTGRES_[A-Z_]*)$/\1/p' "$work"/*.yaml | sort -u >"$work/rendered"
+sed -nE 's/^ *- name: (PGPASSWORD|PLOTGRES_[A-Z_]*)$/\1/p' "$work"/*.yaml | sort -u >"$work/rendered"
 if [[ -s "$work/known" ]] && diff "$work/known" "$work/rendered"; then
   printf 'ok    renders each of %s settings\n' "$(wc -l <"$work/known" | tr -d ' ')"
 else
@@ -95,7 +95,7 @@ refuses 'a schema with a space at the end' 'start or end with a space' "${minima
 refuses 'a schema that is a space' 'start or end with a space' "${minimal[@]}" --set database.schema=' '
 refuses 'a schema with a line break' 'control characters' "${minimal[@]}" --set-json 'database.schema="a\nb"'
 refuses 'a schema with $$' 'or $$' "${minimal[@]}" --set database.schema='a$$b'
-contains 'keeps a variable in the name of the schema' 'value: "a$$(DATABASE_URL)"' "${minimal[@]}" --set database.schema='a$(DATABASE_URL)'
+contains 'keeps a variable in the name of the schema' 'value: "a$$(PLOTGRES_DATABASE_URL)"' "${minimal[@]}" --set database.schema='a$(PLOTGRES_DATABASE_URL)'
 contains 'quotes the name of the schema' 'value: "My \"BI\" data"' "${full[@]}"
 refuses 'a key name without a Secret' 'previousEncryptionKeys.existingSecret.key is used only' "${minimal[@]}" --set previousEncryptionKeys.existingSecret.key=old
 refuses 'a node port of a ClusterIP' 'used only with service.type' "${minimal[@]}" --set service.nodePort=30000

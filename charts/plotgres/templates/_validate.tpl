@@ -5,7 +5,7 @@ What the schema cannot check, or could only report by printing a secret value.
 {{- with .Values.database }}
 {{- $given := compact (list .url .existingSecret.name .host) | len }}
 {{- if eq $given 0 }}
-{{- fail "\n\nPlotgres needs a PostgreSQL database for its own data. Set database.existingSecret.name to a Secret with the key DATABASE_URL, or set database.url or database.host." }}
+{{- fail "\n\nPlotgres needs a PostgreSQL database for its own data. Set database.existingSecret.name to a Secret with the key PLOTGRES_DATABASE_URL, or set database.url or database.host." }}
 {{- else if gt $given 1 }}
 {{- fail "\n\nSet only one of database.url, database.existingSecret.name and database.host." }}
 {{- end }}
@@ -223,7 +223,7 @@ What the schema cannot check, or could only report by printing a secret value.
 {{- $own := include "plotgres.secretName" . }}
 {{- $signIn := .Values.signIn | default dict }}
 {{- range $path, $given := dict
-  "database.existingSecret" (list .Values.database.existingSecret "DATABASE_URL")
+  "database.existingSecret" (list .Values.database.existingSecret "PLOTGRES_DATABASE_URL")
   "database.passwordSecret" (list .Values.database.passwordSecret "password")
   "encryptionKey.existingSecret" (list .Values.encryptionKey.existingSecret "PLOTGRES_ENCRYPTION_KEY")
   "previousEncryptionKeys.existingSecret" (list .Values.previousEncryptionKeys.existingSecret "PLOTGRES_PREVIOUS_ENCRYPTION_KEYS")

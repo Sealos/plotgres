@@ -146,7 +146,7 @@ This ends when the time limit ends the queries, and begins again at their next t
 A foreign table can lead to the database where Plotgres keeps its own data, with the hashes of passwords. Plotgres refuses a connection whose role can read such a table, if it recognises it:
 
 - in a schema called `plotgres` on any server
-- in the schema of this Plotgres, if the foreign server has the same host, port and database as `DATABASE_URL`, or if it leads back to its own database server, and that is also the one of Plotgres
+- in the schema of this Plotgres, if the foreign server has the same host, port and database as `PLOTGRES_DATABASE_URL`, or if it leads back to its own database server, and that is also the one of Plotgres
 - by columns that only a Plotgres has, whatever the schema is called
 
 **Test connection** only warns where it can also be something else: another table in the database of Plotgres, a schema with the same name elsewhere, a server that may lead to this database, such as one with the option `service`, or a table with columns that other programs can have too, such as public links. Another name for the same host, or a view on the other server, cannot be recognised from here. So never give the user on the other server access to the data of a Plotgres.

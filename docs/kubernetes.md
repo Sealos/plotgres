@@ -17,7 +17,7 @@ If you manage your cluster with Terraform, there is a [module](terraform.md) tha
    ```sh
    kubectl create namespace plotgres
    (printf 'Database address: ' >&2 && read -r url && printf 'Encryption key: ' >&2 && read -r key &&
-     printf 'DATABASE_URL=%s\nPLOTGRES_ENCRYPTION_KEY=%s\n' "$url" "$key" |
+     printf 'PLOTGRES_DATABASE_URL=%s\nPLOTGRES_ENCRYPTION_KEY=%s\n' "$url" "$key" |
      kubectl --namespace plotgres create secret generic plotgres --from-env-file /dev/stdin)
    ```
 
@@ -111,7 +111,7 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 
 | Value | Variable | Default | Meaning |
 |---|---|---|---|
-| `database.url`, `database.existingSecret` or `database.host` and the fields after it | `DATABASE_URL` | required | Database of Plotgres itself |
+| `database.url`, `database.existingSecret` or `database.host` and the fields after it | `PLOTGRES_DATABASE_URL` | required | Database of Plotgres itself |
 | `database.schema` | `PLOTGRES_DATABASE_SCHEMA` | `plotgres` | [Schema for the tables of Plotgres](configuration.md#the-schema), with any of the ways above to give the address |
 | `encryptionKey.value` or `encryptionKey.existingSecret` | `PLOTGRES_ENCRYPTION_KEY` | required | 32 bytes in base64 |
 | `encryptionKey.file` | `PLOTGRES_ENCRYPTION_KEY_FILE` | none | Path of a file with the key, in place of the two above |

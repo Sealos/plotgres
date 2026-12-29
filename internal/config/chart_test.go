@@ -14,7 +14,7 @@ import (
 // chart cannot set or that its guide does not explain.
 func TestChartHasEverySetting(t *testing.T) {
 	names := settingNames(t)
-	if !slices.Contains(names, "DATABASE_URL") || !slices.Contains(names, "PLOTGRES_ENCRYPTION_KEY_FILE") {
+	if !slices.Contains(names, "PLOTGRES_DATABASE_URL") || !slices.Contains(names, "PLOTGRES_ENCRYPTION_KEY_FILE") {
 		t.Fatalf("the settings were not found, only %q", names)
 	}
 	for path, format := range map[string]string{
@@ -61,7 +61,7 @@ func settingNames(t *testing.T) []string {
 		})
 	}
 
-	literal := regexp.MustCompile(`"(DATABASE_URL|PLOTGRES_[A-Z0-9_]+)"`)
+	literal := regexp.MustCompile(`"(PLOTGRES_[A-Z0-9_]+)"`)
 	for _, root := range []string{"../../cmd", "../../internal"} {
 		err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
 			if err != nil {

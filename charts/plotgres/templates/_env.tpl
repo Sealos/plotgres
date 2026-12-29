@@ -5,7 +5,7 @@ a test there fails if one is missing. Secret values are only referenced.
 {{- define "plotgres.env" -}}
 {{- $secret := include "plotgres.secretName" . }}
 {{- with .Values.database }}
-- name: DATABASE_URL
+- name: PLOTGRES_DATABASE_URL
 {{- if .host }}
   value: {{ include "plotgres.databaseURL" . | quote }}
 {{- if or .password .passwordSecret.name }}
@@ -14,7 +14,7 @@ a test there fails if one is missing. Secret values are only referenced.
   {{- include "plotgres.secretRef" (list .passwordSecret $secret "PGPASSWORD") | nindent 2 }}
 {{- end }}
 {{- else }}
-  {{- include "plotgres.secretRef" (list .existingSecret $secret "DATABASE_URL") | nindent 2 }}
+  {{- include "plotgres.secretRef" (list .existingSecret $secret "PLOTGRES_DATABASE_URL") | nindent 2 }}
 {{- end }}
 {{- with .schema }}
 {{- /* Kubernetes would replace $(NAME) with another variable. */}}
@@ -478,7 +478,7 @@ a test there fails if one is missing. Secret values are only referenced.
 
 {{/* Which value of the chart sets each variable, for extraEnv. */}}
 {{- define "plotgres.settingNames" -}}
-DATABASE_URL: database
+PLOTGRES_DATABASE_URL: database
 PGPASSWORD: database.password or database.passwordSecret
 PLOTGRES_DATABASE_SCHEMA: database.schema
 PLOTGRES_ENCRYPTION_KEY: encryptionKey

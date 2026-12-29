@@ -200,16 +200,16 @@ func secretsDirectory(getenv func(string) string) (string, error) {
 }
 
 func databaseURL(getenv func(string) string) (Secret, error) {
-	value := getenv("DATABASE_URL")
+	value := getenv("PLOTGRES_DATABASE_URL")
 	if value == "" {
-		return Secret{}, errors.New("DATABASE_URL is required, for example postgres://user:password@host:5432/database")
+		return Secret{}, errors.New("PLOTGRES_DATABASE_URL is required, for example postgres://user:password@host:5432/database")
 	}
 	if !strings.HasPrefix(value, "postgres://") && !strings.HasPrefix(value, "postgresql://") {
-		return Secret{}, errors.New("DATABASE_URL must start with postgres:// or postgresql://")
+		return Secret{}, errors.New("PLOTGRES_DATABASE_URL must start with postgres:// or postgresql://")
 	}
 	// The parser's own message is dropped because it can quote the URL.
 	if _, err := pgxpool.ParseConfig(value); err != nil {
-		return Secret{}, errors.New("DATABASE_URL is not a valid PostgreSQL URL; special characters in the password must be percent-encoded")
+		return Secret{}, errors.New("PLOTGRES_DATABASE_URL is not a valid PostgreSQL URL; special characters in the password must be percent-encoded")
 	}
 	return NewSecret([]byte(value)), nil
 }
@@ -219,8 +219,8 @@ func databaseConnections(getenv func(string) string) (int, error) {
 	if getenv(name) == "" {
 		return 0, nil
 	}
-	if store.NamesConnections(getenv("DATABASE_URL")) {
-		return 0, fmt.Errorf("set either %s or %s in DATABASE_URL, not both", name, store.ConnectionsInURL)
+	if store.NamesConnections(getenv("PLOTGRES_DATABASE_URL")) {
+		return 0, fmt.Errorf("set either %s or %s in PLOTGRES_DATABASE_URL, not both", name, store.ConnectionsInURL)
 	}
 	return positiveNumber(getenv, name, 1, maxDatabaseConnections)
 }

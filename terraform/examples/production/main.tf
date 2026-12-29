@@ -1,6 +1,6 @@
 # Plotgres at https://plotgres.example.com: two pods, an ingress with TLS, and
 # Secrets that Terraform never reads. Create the namespace first, and in it:
-#   - the Secret plotgres with DATABASE_URL and PLOTGRES_ENCRYPTION_KEY
+#   - the Secret plotgres with PLOTGRES_DATABASE_URL and PLOTGRES_ENCRYPTION_KEY
 #   - the TLS Secret plotgres-tls with the certificate
 # The guide is docs/terraform.md in the repository.
 

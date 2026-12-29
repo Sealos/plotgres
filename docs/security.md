@@ -334,7 +334,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO plotgres_rea
 - The last line lets the role read tables that you create later. It applies only to tables created by the role that runs it. Repeat it for every role that creates tables. For more schemas, repeat the last three lines.
 - If PostgreSQL warns that "no privileges were granted", the command did nothing. The owner of the object or a superuser must run it.
 - Do not use `pg_read_all_data` or a superuser. They can read far more than you want to show. [Plotgres refuses or warns about](#enter-it-in-plotgres) only some of these roles.
-- Do not use the role from `DATABASE_URL`. It owns the data of Plotgres.
+- Do not use the role from `PLOTGRES_DATABASE_URL`. It owns the data of Plotgres.
 
 If you want to use tables of another database too, see [Combine databases](combine-databases.md). It needs a role of its own on the other server.
 

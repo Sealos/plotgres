@@ -20,7 +20,7 @@ var ownClient = &http.Client{Transport: http.DefaultTransport.(*http.Transport).
 
 func TestInvalidConfigurationStopsStartup(t *testing.T) {
 	err := run(t.Context(), nil, func(string) string { return "" }, io.Discard, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "DATABASE_URL is required") {
+	if err == nil || !strings.Contains(err.Error(), "PLOTGRES_DATABASE_URL is required") {
 		t.Errorf("error = %v", err)
 	}
 }

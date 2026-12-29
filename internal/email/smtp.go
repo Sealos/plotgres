@@ -43,7 +43,7 @@ func NewSender(c config.SMTP, public address.Public) *Sender {
 		name = host
 	}
 	// Whoever runs the server chose this host, so it counts as listed, as the one in
-	// DATABASE_URL does. Addresses that are always refused still are.
+	// PLOTGRES_DATABASE_URL does. Addresses that are always refused still are.
 	return &Sender{config: c, dialer: pgdial.NewDialer([]string{c.Host}, nil), name: name}
 }
 

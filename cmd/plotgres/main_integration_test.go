@@ -36,7 +36,7 @@ func environment(t *testing.T, databaseURL string) func(string) string {
 	defer func() { _ = listener.Close() }()
 
 	values := map[string]string{
-		"DATABASE_URL":             databaseURL,
+		"PLOTGRES_DATABASE_URL":    databaseURL,
 		"PLOTGRES_ENCRYPTION_KEY":  base64.StdEncoding.EncodeToString(make([]byte, 32)),
 		"PLOTGRES_LISTEN_ADDRESS":  listener.Addr().String(),
 		"PLOTGRES_DATABASE_SCHEMA": testdb.Schema(),

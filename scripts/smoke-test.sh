@@ -72,11 +72,11 @@ wait_healthy "$database"
 
 if docker run --rm "$image" >"$work/output" 2>&1; then status=0; else status=$?; fi
 check 'no configuration: exit status' "$status" 1
-check 'no configuration: names the setting' "$(grep -c 'DATABASE_URL is required' "$work/output")" 1
+check 'no configuration: names the setting' "$(grep -c 'PLOTGRES_DATABASE_URL is required' "$work/output")" 1
 
 docker run --detach --name "$server" --network "$prefix" --publish 127.0.0.1::8080 \
   --read-only --cap-drop ALL --security-opt no-new-privileges \
-  --env DATABASE_URL="postgres://plotgres:plotgres@$database/plotgres?sslmode=disable" \
+  --env PLOTGRES_DATABASE_URL="postgres://plotgres:plotgres@$database/plotgres?sslmode=disable" \
   --env PLOTGRES_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
   "$image" >/dev/null
 wait_healthy "$server"

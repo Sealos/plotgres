@@ -15,7 +15,7 @@ variable "database_url_secret" {
   description = "An existing Secret with the address of the database, in the namespace of Plotgres. Use this or database_url."
   type = object({
     name = string
-    key  = optional(string, "DATABASE_URL")
+    key  = optional(string, "PLOTGRES_DATABASE_URL")
   })
   default = null
 
