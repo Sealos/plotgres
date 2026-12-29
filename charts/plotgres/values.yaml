@@ -537,7 +537,7 @@ service:
   externalTrafficPolicy: ""
   annotations: {}
 
-# Plotgres is served from the root of its address, so there are no paths to set.
+# The path is that of settings.publicUrl, so there is none to set here.
 ingress:
   enabled: false
   className: ""
