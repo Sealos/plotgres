@@ -86,7 +86,7 @@ Compared on 26 December 2026: the versions that you run yourself, by the documen
 
 *Not found* means that we found nothing about it in the documentation or the code, not that the makers say no.
 
-**What others do better:** Metabase has more kinds of charts, such as [treemaps, Sankey, waterfall and sunburst charts and histograms](https://github.com/metabase/metabase/blob/v0.66.3/docs/questions/visualizations/visualizing-results.md), a much more capable way to ask without SQL, translations, sign-in with LDAP, and years of use by many people. Superset has rules for rows inside the app, so you need no policies in your database, and access for each table. Redash can read almost anything that has data.
+**What others do better:** Metabase has more kinds of charts, such as [treemaps, Sankey, waterfall and sunburst charts and histograms](https://github.com/metabase/metabase/blob/v0.66.3/docs/questions/visualizations/visualizing-results.md), a much more capable way to ask without SQL, translations, sign-in with LDAP, and years of use by many people. Superset has rules for rows inside the app, so you need no policies in your database, and access for each table. Redash can read almost anything that has data, and has sign-in with LDAP too.
 
 ### Grafana and Lightdash
 

@@ -15,7 +15,7 @@ Read on 29 December 2026:
 
 | | At least | More |
 |---|---|---|
-| Metabase | [1 processor and 1 GB](https://www.metabase.com/learn/metabase-basics/administration/administration-and-operation/metabase-in-production), and 1 processor and 2 GB for its own database | 1 processor and 2 GB for each 20 people at the same time |
+| Metabase | [1 processor and 1 GB](https://www.metabase.com/learn/metabase-basics/administration/administration-and-operation/metabase-in-production), and 1 processor and 2 GB for its own database | 1 processor and 2 GB more for each 20 people at the same time |
 | Redash | [4 GB](https://redash.io/help/open-source/setup) | "Reasonable" processors, without a number |
 | Plotgres | [One container and one PostgreSQL](../installation.md). We test it with 1 processor and 1 GB for both together | |
 

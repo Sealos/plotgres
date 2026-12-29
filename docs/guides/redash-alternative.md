@@ -5,14 +5,15 @@ title: A Redash alternative for PostgreSQL: when it fits
 description: When to stay with Redash and when Plotgres fits better: data sources, features, services and memory with sources, how to move, and what you would lose.
 -->
 
-Redash is made for people who write SQL and want to share the result. So is Plotgres, but only for PostgreSQL, and in one container. It also has a query builder for people who do not write SQL. This page says what is different, what you would lose, and how to move.
+Redash wants to [help everyone in an organization to use data](https://github.com/getredash/redash/blob/v26.9.0/README.md): people who know SQL write the queries, and the others work with the results. Plotgres does the same, but only for PostgreSQL, and in one container. It also has a query builder, with which people can ask questions of their own without SQL. This page says what is different, what you would lose, and how to move.
 
 We make Plotgres and have nothing to do with Redash. The facts about it are from its own documentation and code, for version 26.9, read on 29 December 2026.
 
 ## Stay with Redash if
 
-- **your data is not only in PostgreSQL.** Redash reads [more than 35 kinds of sources](https://github.com/getredash/redash/blob/v26.9.0/README.md#supported-data-sources), and can also run [Python](https://github.com/getredash/redash/blob/v26.9.0/redash/query_runner/python.py) or query [the results of other queries](https://github.com/getredash/redash/blob/v26.9.0/redash/query_runner/query_results.py). Plotgres reads only PostgreSQL, although one question can use [several databases](../combine-databases.md).
+- **your data is not only in PostgreSQL.** Redash reads [more than 35 kinds of sources](https://github.com/getredash/redash/blob/v26.9.0/README.md#supported-data-sources), and can also query [the results of other queries](https://github.com/getredash/redash/blob/v26.9.0/redash/query_runner/query_results.py) or, if an administrator [turns it on](https://github.com/getredash/redash/blob/v26.9.0/redash/settings/__init__.py), run [Python](https://github.com/getredash/redash/blob/v26.9.0/redash/query_runner/python.py). Plotgres reads only PostgreSQL, although one question can use [several databases](../combine-databases.md).
 - **your alerts go to PagerDuty, Discord, Mattermost** or another of [its destinations](https://github.com/getredash/redash/tree/v26.9.0/redash/destinations). Plotgres has email, Slack, Microsoft Teams and webhooks.
+- **your people sign in with LDAP.** Redash [has that](https://github.com/getredash/redash/blob/v26.9.0/redash/authentication/ldap_auth.py), and Plotgres does not.
 - **you use its Sankey or sunburst charts, or word clouds.** Plotgres has none of them.
 - **you want an open-source licence.** Redash has the [BSD licence](https://github.com/getredash/redash/blob/v26.9.0/LICENSE). Plotgres is source-available: free to use, and not to be sold.
 - **you want something that many people have used for years.** Redash exists since 2013, and Plotgres since December 2026. Nobody from outside has audited the security of Plotgres.
@@ -35,7 +36,7 @@ We make Plotgres and have nothing to do with Redash. The facts about it are from
 | Questions without SQL | Yes | No |
 | Sign-in with SAML | Yes | [Yes](https://redash.io/help/user-guide/users/authentication-options) |
 | Sign-in with OpenID Connect | Yes | Google. [Others are merged](https://github.com/getredash/redash/pull/6783), but not in a release yet |
-| Who may do what | Results only, also the query builder, or also SQL, for each connection | [Results only or also queries](https://redash.io/help/user-guide/users/permissions-groups), for each source and group |
+| Who may do what | Results only, also the query builder, or also SQL, for each connection | [View existing queries and their results, or also run new ones](https://redash.io/help/user-guide/users/permissions-groups), for each source and group |
 | Each person sees only their own rows | Yes, with [policies in PostgreSQL](row-level-security.md) and [their limits](row-level-security.md#with-plotgres) | Not found |
 | Share a dashboard without an account | [Public link](../sharing.md), or [signed for each customer](embed-customer-dashboards.md) | [Secret link](https://redash.io/help/user-guide/dashboards/sharing-dashboards) |
 | Dashboards by email | [Yes](sql-reports-by-email.md) | [Not yet](https://github.com/getredash/redash/issues/14) |

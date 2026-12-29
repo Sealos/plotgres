@@ -32,7 +32,7 @@ We make Plotgres and have nothing to do with Metabase. The facts about it are fr
 |---|---|---|
 | Databases | PostgreSQL 14 and later | [About 20 kinds](https://github.com/metabase/metabase/blob/v0.66.3/docs/databases/connecting.md) |
 | Price | Free, everything included | Free, or [Pro](https://www.metabase.com/pricing/) for 575 dollars a month with 10 people, and 12 dollars for each other one |
-| Sign-in with OpenID Connect or SAML | Included | [Pro](https://www.metabase.com/pricing/). Sign-in with Google and LDAP is free |
+| Sign-in with OpenID Connect or SAML | Included | [Pro](https://www.metabase.com/pricing.md). Sign-in with Google is free, and with LDAP in its basic form |
 | Two-factor authentication | Included | [Pro](https://github.com/metabase/metabase/blob/v0.66.3/docs/people-and-groups/two-factor-authentication.md) |
 | Each person sees only their own rows | Included, with [policies in your PostgreSQL](row-level-security.md). Such a connection [has no alerts, reports or embedding](row-level-security.md#with-plotgres) | [Pro](https://github.com/metabase/metabase/blob/v0.66.3/docs/permissions/row-and-column-security.md), with rules in Metabase |
 | Dashboards for your customers, signed | [Included, without our name](embed-customer-dashboards.md) | [Free with a banner of Metabase](https://github.com/metabase/metabase/blob/v0.66.3/docs/embedding/guest-embedding.md), Pro without |
