@@ -159,8 +159,8 @@ func (m *modules) doDueWork(ctx context.Context, logger *slog.Logger) (done dueW
 const (
 	// timeToArrive is what a request that was given up needs at most to reach its handler, inside of one computer.
 	timeToArrive = 50 * time.Millisecond
-	// patience is a little more than one message can take, with everything around it.
-	patience = 100 * time.Second
+	// settlePatience is a little more than one message can take, with everything around it.
+	settlePatience = 100 * time.Second
 	// longestSettling is the longest time that hosts for functions usually allow.
 	longestSettling = 5 * time.Minute
 )
@@ -176,5 +176,5 @@ func (m *modules) settle(ctx context.Context) {
 		return
 	}
 	m.requests.WaitForPresent(ctx)
-	m.outbox.Afterwards.Wait(ctx, patience)
+	m.outbox.Afterwards.Wait(ctx, settlePatience)
 }
