@@ -158,10 +158,19 @@ export function answerNode(server: Server, base: string, request: NodeRequest, t
   if (typeof body === "function") {
     // One part at a time, when the server wants it.
     request.pause();
-    request.on("data", (chunk: Uint8Array) => {
+    const pass = (chunk: Uint8Array) => {
       request.pause();
       isAsked = false;
       one.give(new Uint8Array(chunk)); // What Node reads can be a view of memory that it shares.
+    };
+    request.on("data", pass);
+    // The server answers before it has read everything if it refuses the body. The rest has to go, or the next request on
+    // this connection would wait behind it. Node does the same, but not in every case if somebody began to read.
+    response.on("finish", () => {
+      if (!isRead) {
+        request.off("data", pass);
+        request.resume();
+      }
     });
     request.on("end", () => {
       isRead = true;

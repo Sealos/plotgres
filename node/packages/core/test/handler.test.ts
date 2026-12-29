@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
 import { createServer, request as httpRequest, type RequestListener, type Server } from "node:http";
 import { createServer as createHTTP2Server, connect } from "node:http2";
+import { connect as connectSocket } from "node:net";
 import { afterEach, test } from "node:test";
 
 import { create } from "../lib/create.js";
@@ -377,7 +378,18 @@ test("nobody holds a body that nobody reads any more", async () => {
     const { worker, handler } = start();
     const controller = new AbortController();
     let isFreed = false;
-    const body = new ReadableStream<Uint8Array>({ cancel() { isFreed = true; } });
+    let parts = 0;
+    const body = new ReadableStream<Uint8Array>(end === "abort" ? { cancel() { isFreed = true; } } : {
+      pull(stream) {
+        parts += 1;
+        if (parts > 20) {
+          isFreed = true; // All of it was read.
+          stream.close();
+        } else {
+          stream.enqueue(bytes("part"));
+        }
+      },
+    });
     const answer = handler.fetch(new Request("http://localhost/", { method: "POST", body, duplex: "half", signal: controller.signal }));
     const { id } = await worker.next("request");
     worker.say({ type: "more", id });
@@ -389,9 +401,46 @@ test("nobody holds a body that nobody reads any more", async () => {
       worker.say({ type: "end", id, error: null });
       assert.equal((await answer).status, 413);
     }
-    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setTimeout(resolve, 20));
     assert.ok(isFreed, `after the ${end}`);
   }
+});
+
+for (const [what, status, refusal] of [
+  ["a body that is refused", 413, (id: number): FromWorker[] => [{ type: "head", id, status: 413, headers: [] }, { type: "end", id, error: null }]],
+  ["a server that fails in the middle of a body", 502, (id: number): FromWorker[] => [{ type: "end", id, error: "it failed" }]],
+] as const) test(`after ${what}, the connection works for the next request`, async () => {
+  const { worker, handler } = start();
+  worker.answer = ({ id, method }) => {
+    if (method === "GET") {
+      hello(worker)({ id } as SentRequest);
+    } else {
+      worker.say({ type: "more", id });
+      setTimeout(() => { // The first part is there. That is enough to refuse it.
+        assert.equal(worker.sent.filter(({ type }) => type === "body").length, 1);
+        refusal(id).forEach((message) => { worker.say(message); });
+      }, 100);
+    }
+  };
+  // A connection of its own, because clients that notice the early answer take another one.
+  const { port } = new URL(await serve(handler));
+  const socket = connectSocket(Number(port), "127.0.0.1");
+  servers.push({ close: () => { socket.destroy(); } });
+  let received = "";
+  socket.setEncoding("utf8").on("data", (text: string) => { received += text; });
+  const statuses = () => received.match(/HTTP\/1\.1 \d+/g) ?? [];
+  const until = async (count: number) => {
+    for (let waited = 0; statuses().length < count; waited += 10) {
+      assert.ok(waited < 3000, `only ${JSON.stringify(statuses())} came`);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  };
+  socket.write("POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3000000\r\n\r\n");
+  socket.write(new Uint8Array(3_000_000));
+  await until(1);
+  socket.write("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
+  await until(2);
+  assert.deepEqual(statuses(), [`HTTP/1.1 ${String(status)}`, "HTTP/1.1 200"]);
 });
 
 test("keeps the cookies that the application set before", async () => {

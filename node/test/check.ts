@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
-import { type Application, connect, isRunning, logOf, makeReader, newDatabase, password, Person, run, setUp, startApplication, until } from "./support.ts";
+import { afterTooLarge, type Application, connect, isRunning, logOf, makeReader, newDatabase, password, Person, run, setUp, startApplication, until } from "./support.ts";
 
 export interface Framework {
   name: string;
@@ -82,6 +82,13 @@ export function check({ name, command, cwd, environment = {}, hasNoAddress = fal
       assert.ok(tooLarge instanceof Error || tooLarge instanceof TypeError || (tooLarge as { status: number }).status === 413, JSON.stringify(tooLarge).slice(0, 300));
     });
 
+    test("goes on after a body that is too large, on the same connection", async () => {
+      const seen = await afterTooLarge(ada, connection);
+      // It can also end the connection, but must not let the next request wait.
+      assert.match(seen[0] ?? "", /^HTTP\/1\.1 413/, seen.join(", "));
+      assert.ok(seen.some((line) => line.startsWith("HTTP/1.1 200")) || seen.some((line) => !line.startsWith("HTTP") && !line.startsWith("nothing") && Number(/ (\d+) ms/.exec(line)?.[1]) < 3000), seen.join(", "));
+    });
+
     test("cancels a query when the client goes away", async () => {
       const mark = `cancelled_${name.replace(/\W/g, "_")}`;
       const controller = new AbortController();
@@ -95,14 +102,25 @@ export function check({ name, command, cwd, environment = {}, hasNoAddress = fal
 
     test("leaves the rest to the application", async () => {
       const sent = { a: [1, 2, 3] };
-      const echo = await fetch(`${application.origin}/echo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sent) });
+      const asked: string[] = [];
+      const ask = async (address: string, init?: RequestInit) => {
+        const began = performance.now();
+        try {
+          return await fetch(application.origin + address, init);
+        } catch (error) {
+          throw new Error(`${address} failed after ${String(Math.round(performance.now() - began))} ms, after ${asked.join(", ") || "nothing else"}`, { cause: error });
+        } finally {
+          asked.push(address);
+        }
+      };
+      const echo = await ask("/echo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sent) });
       if (path === "") {
         return; // Then everything is for Plotgres.
       }
       assert.deepEqual(await echo.json(), sent);
-      const elsewhere = await fetch(`${application.origin}/elsewhere`);
+      const elsewhere = await ask("/elsewhere");
       // Not on yet, but it is Plotgres that says so.
-      const description = await fetch(`${application.origin}/.well-known/oauth-authorization-server${path}`);
+      const description = await ask(`/.well-known/oauth-authorization-server${path}`);
       assert.ok(description.headers.has("X-Request-Id"), "the description for applications that sign in is missing");
       assert.deepEqual([elsewhere.status, elsewhere.headers.get("Content-Security-Policy")?.includes("default-src 'none'") ?? false], [404, false]);
     });

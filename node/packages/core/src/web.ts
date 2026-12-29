@@ -23,6 +23,32 @@ function refuse(request: Request, { status, code, message }: Refusal): Response 
 /** Bytes that wait for the client before the server has to wait too. */
 const mostWaiting = 64 << 10;
 
+const mostToSkip = 64 << 20;
+const mostTimeToSkip = 5000;
+
+/**
+ * Reads the rest of a body that the server refused, and drops it. Otherwise it would stay before the next request on the
+ * same connection. Whoever sends without an end is cut off. Without effect if everything was read.
+ */
+async function skip(reader: ReadableStreamDefaultReader<Uint8Array>) {
+  const timer = setTimeout(() => { reader.cancel().catch(() => undefined); }, mostTimeToSkip);
+  try {
+    for (let skipped = 0; ;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        return;
+      }
+      skipped += value.length;
+      if (skipped > mostToSkip) {
+        await reader.cancel();
+        return;
+      }
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function answerWeb(server: Server, base: string, request: Request, context: WebContext): Promise<Response> {
   const address = new URL(request.url);
   if (!isOwn(address.pathname, base)) {
@@ -67,9 +93,11 @@ export function answerWeb(server: Server, base: string, request: Request, contex
     stream?.error(reason);
   };
   const abort = () => { giveUp(request.signal.reason as Error); };
-  const done = () => {
+  const done = (isAnswered = false) => {
     request.signal.removeEventListener("abort", abort);
-    reader?.cancel().catch(() => undefined); // Nobody reads the rest of the body. Without effect at its end.
+    if (reader !== undefined) {
+      void (isAnswered ? skip(reader) : reader.cancel()).catch(() => undefined);
+    }
   };
   const one = exchange(server, { method: request.method, url: address.pathname + address.search, headers, body }, {
     head(status, answered) {
@@ -95,7 +123,7 @@ export function answerWeb(server: Server, base: string, request: Request, contex
       return stream === undefined || (stream.desiredSize ?? 0) > 0;
     },
     end(failed) {
-      done();
+      done(true);
       if (failed === undefined) {
         stream?.close();
       } else {

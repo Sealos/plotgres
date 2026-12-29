@@ -1,7 +1,7 @@
 /* What the tests of the installed packages share. scripts/test-node.sh sets the variables. */
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { once } from "node:events";
-import { createServer } from "node:net";
+import { connect as connectSocket, createServer } from "node:net";
 import { promisify } from "node:util";
 
 const { TEST_DATABASE_URL: databaseUrl = "", TEST_PSQL: psql = '["psql"]' } = process.env;
@@ -159,6 +159,36 @@ export class Person {
     }
     return answer.body;
   }
+}
+
+/**
+ * Sends a body that is too large and then another request, both on one connection, as a proxy or a browser does. Returns
+ * the first line of each answer, and what happened to the connection. Clients in Node hide this, because most take
+ * another connection.
+ */
+export async function afterTooLarge(person: Person, connection: string): Promise<string[]> {
+  const { hostname, port, host, pathname } = new URL(person.base);
+  const began = performance.now();
+  const seen: string[] = [];
+  const socket = connectSocket(Number(port), hostname);
+  const note = (what: string) => { seen.push(`${what} after ${String(Math.round(performance.now() - began))} ms`); };
+  socket.setEncoding("utf8").on("data", (text: string) => { text.match(/HTTP\/1\.1 \d+/g)?.forEach(note); });
+  socket.on("end", () => { note("end"); }).on("error", (error: NodeJS.ErrnoException) => { note(error.code ?? error.message); });
+  const closed = new Promise<void>((resolve) => { socket.on("close", () => { resolve(); }); });
+  const size = 30_000_000;
+  socket.write(`POST ${pathname.replace(/\/$/, "")}/api/connections/${connection}/run HTTP/1.1\r\nHost: ${host}\r\nCookie: ${person.cookie}\r\nContent-Type: application/json\r\nContent-Length: ${String(size)}\r\n\r\n`);
+  socket.write(new Uint8Array(size).fill(120));
+  const answered = (count: number) => until(`answer ${String(count)}`, () => socket.destroyed || seen.filter((line) => line.startsWith("HTTP")).length >= count);
+  try {
+    await answered(1);
+    socket.write(`GET ${pathname.replace(/\/$/, "")}/healthz HTTP/1.1\r\nHost: ${host}\r\n\r\n`);
+    await answered(2);
+  } catch {
+    note("nothing more"); // The caller shows what came.
+  }
+  socket.destroy();
+  await closed;
+  return seen;
 }
 
 /** Finds the token in the output, creates the administrator, and signs in. */
