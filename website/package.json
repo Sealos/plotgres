@@ -15,7 +15,7 @@
   },
   "devDependencies": {
     "@astrojs/markdown-satteri": "0.5.1",
-    "@astrojs/starlight": "0.43.3",
+    "@astrojs/starlight": "0.43.4",
     "astro": "7.5.3",
     "astro-expressive-code": "0.44.4",
     "beautiful-mermaid": "1.1.3",
