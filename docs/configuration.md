@@ -479,8 +479,8 @@ The answer only has numbers:
 
 - **Nothing runs more often than you call.** A schedule for every 5 minutes runs once a day if you call once a day. The forms for schedules, alerts and reports say so, and administrators see under **Activity**, **Schedules** when the last call was, and since when something is due.
 - **If nobody called for a while**, each schedule runs once, for the latest time that it missed, as after a container was off. There is no flood of messages.
-- **A call ends in time**, after `PLOTGRES_CRON_SECONDS` at the latest. Set this below the limit of your host, and of whatever calls. In the last third, nothing new begins. A question that still runs near the end is stopped, counts as `interrupted`, and starts again with the next call. So a question that takes longer than about two thirds of this time never ends.
-- **You can call twice at once**, or beside a container with the same database. Nothing runs twice.
+- **A call ends in time**, after `PLOTGRES_CRON_SECONDS` at the latest. Set this below the limit of your host, and of whatever calls. Questions begin in the first half. One that still runs after about two thirds is stopped, counts as `interrupted`, and starts again with the next call. So a question that takes longer than that never ends. The rest is for messages: one can take a fifth of the time, at most 45 seconds, and none is cut off because the call ends.
+- **You can call twice at once**, or beside a container with the same database. Nothing runs twice. In one call, each schedule runs at most once, even if its next time comes while the call goes on.
 - **If the host ends the process in the middle**, the next call after two minutes tries again what was running. As after a crash of the container, a message can arrive twice in rare cases.
 - **Messages about accounts do not wait for a call**: an invitation, or the link for a forgotten password. If one cannot be sent at once, Plotgres tries again while the process runs, and with the next call.
 - **Every other message** that could not be sent is tried again with the next call, but only for 24 hours. If you call once a day, that can be too late.

@@ -16,7 +16,10 @@ As [a part of a Node.js application](0064-in-a-node-process.md), Plotgres can be
 - **There is no second version of the work.** `jobs.Work` and `jobs.WorkDue` are one loop, which ends when nothing is due in the second case. The same is true for `delivery.Run` and `SendDue`. What a feature does regularly is in `now`, and its loop calls it.
 - **So the locks of [ADR 11](0011-scheduled-jobs.md) count here too.** Two calls at once share the work. If the host ends the process, the lease ends after two minutes, and the next call takes the run. It counts as lost, as after a crash of a container. An entry of the history that says "running" ends in the same way.
 - **After a day without a call**, a schedule runs once, for the latest time that it missed. This is also as before.
-- Time: nothing begins after two thirds of `PLOTGRES_CRON_SECONDS`, and the last 7 seconds are for giving back what still runs. That is no failed attempt.
+- **Only what was due at the beginning of a call runs in it.** Otherwise a schedule whose next time comes in the meantime would run twice.
+- The limits for jobs at the same time are those of the instance, also if several calls work there: four, half of them for alerts, and one report.
+- Time: with 50 seconds, jobs begin for 25 seconds and are given back after 33, which is no failed attempt. Messages begin for 37 seconds, and each has 10. So one that a job makes at its very end still leaves, and none is cut off in the middle, after which it could arrive twice. If the caller hangs up, jobs are given back, but a message that began goes on.
+- The time of the call is noted within a second or not at all, because somebody can hold a lock on that row.
 - `GET` changes something, against our rule. Vercel can send nothing else. No other site can make a browser send the secret, and `HEAD` is refused.
 - **The secret** has at least 16 characters and is compared by its hash in constant time. A right one always works, also from an address with too many wrong ones: otherwise anyone could keep the caller out where all addresses look the same. So the limit makes guessing slow, but the length is what protects.
 - The answer has only numbers, because whoever reads the log of a cron job may not know more.
@@ -32,7 +35,7 @@ Creating, changing and resuming a schedule fails with the name of the setting. T
 ### What goes on after an answer
 
 - An invitation or a link for a forgotten password cannot wait for a call that comes once a day. In these modes, each process sends messages about accounts when somebody causes one, and nothing else.
-- The answer to "forgot password" comes before anyone looks whether the account exists, so that its time tells nothing. The email is therefore always sent after the answer. The server counts such work, and `waitUntil` gives the host a promise for it. Without `waitUntil`, a process that stands still sends it when it is woken up, or the next call does.
+- The answer to "forgot password" comes before anyone looks whether the account exists, so that its time tells nothing. The email is therefore always sent after the answer. The server counts such work, and `waitUntil` gives the host a promise for it. The counting is in Go (`internal/afterwards`), and has two parts: the requests whose handler still works, because a call for due work goes on for a moment after its client has gone, and the messages about accounts. The promise settles when both have ended, after 80 seconds without any step, or after 5 minutes. A message about an account that a stopping call gives back wakes up whoever sends those, so it is counted again. Without `waitUntil`, a process that stands still sends it when it is woken up, or the next call does.
 
 ### Connections after a pause
 

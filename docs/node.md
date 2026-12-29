@@ -208,7 +208,7 @@ Hosts such as Vercel start a process with a request, stop it between two request
 What it needs:
 
 - **Something that calls Plotgres**, or schedules, alerts and reports do not run. Set `dueWork: "route"`, see [due work](configuration.md#due-work). With `dueWork: "off"`, nobody can make any.
-- **`waitUntil`**, so that the host lets an email leave before it stops the process. With Next.js, the package does this by itself.
+- **`waitUntil`**, so that the host lets an email leave before it stops the process. With Next.js, the package does this by itself. Usually this takes a second or two. An email server that hardly answers can take 45 seconds for one email, and if many people ask at once, their emails leave one after the other. Plotgres then asks the host to wait for as long as one leaves after the other, at most 5 minutes. So let the function run for at least a minute (`maxDuration` on Vercel). If the host ends it earlier, the emails that are left go with the next call.
 - **Few connections.** Each process has its own. Set `PLOTGRES_DATABASE_CONNECTIONS` to 3 and add `pool_max_conn_idle_time=10s` to the address of the database. With many processes, put a pooler in front of the database. PgBouncer in transaction mode works, with prepared statements turned on (`max_prepared_statements`).
 - **The administrator before anything else.** While there is none, each process that starts makes a new token, and only the newest works. Run your application on your own computer with the same database and key, and [create the administrator](#create-the-administrator) there.
 
