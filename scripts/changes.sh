@@ -26,7 +26,7 @@ if [[ ${GITHUB_EVENT_NAME:-} == pull_request ]]; then
 		code=false
 	fi
 	if [[ -n $changed ]] && ! grep --quiet --extended-regexp \
-		'^(cmd/|internal/|web/|node/|e2e/openid/|docs/configuration\.md|go\.(mod|sum)|Dockerfile|\.dockerignore|compose\.dev\.yaml|Makefile|scripts/(build-(node-server|packages)|test-node|go-licences|changes)\.sh|\.github/workflows/ci\.yml)' <<<"$changed"; then
+		'^(cmd/|internal/|web/|node/|e2e/openid/|docs/configuration\.md|go\.(mod|sum)|Dockerfile|\.dockerignore|compose\.dev\.yaml|Makefile|scripts/(build-(node-server|packages|programs)|test-node(-systems)?|go-licences|changes)\.sh|\.github/workflows/ci\.yml)' <<<"$changed"; then
 		node=false
 	fi
 	if [[ -n $changed ]] && ! grep --quiet --extended-regexp \

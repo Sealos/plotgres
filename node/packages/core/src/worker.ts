@@ -208,16 +208,16 @@ globals.fs = filesWithLog();
 globals.path = path;
 // Go's HTTP client would use it if somebody forgot to give it a dialer, and nobody would check the address.
 globals.fetch = undefined;
-const files = new URL("../server/", import.meta.url);
-await import(new URL("wasm_exec.js", files).href);
+// Written out one by one, because tools that collect the files of an application look for exactly this.
+await import(new URL("../server/wasm_exec.js", import.meta.url).href);
 const go = new globals.Go();
 go.env = runtime;
 let code = 0;
 go.exit = (status) => { code = status; };
-const { size } = JSON.parse(fs.readFileSync(new URL("plotgres.json", files), "utf8")) as { size: number };
+const { size } = JSON.parse(fs.readFileSync(new URL("../server/plotgres.json", import.meta.url), "utf8")) as { size: number };
 // In one piece of the right size, which is given back at once. Unpacking and compiling it as a stream takes 45 to 80 MB
 // more, which the process then keeps.
-const compiled = await WebAssembly.compile(brotliDecompressSync(fs.readFileSync(new URL("plotgres.wasm.br", files)), { chunkSize: size + 1 }));
+const compiled = await WebAssembly.compile(brotliDecompressSync(fs.readFileSync(new URL("../server/plotgres.wasm.br", import.meta.url)), { chunkSize: size + 1 }));
 const instance = await WebAssembly.instantiate(compiled, go.importObject);
 if (!(stopping as boolean)) {
   const stopped = go.run(instance); // It runs until it waits for something, so request and stop are there now.

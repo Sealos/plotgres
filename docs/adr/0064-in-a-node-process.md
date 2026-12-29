@@ -6,24 +6,55 @@ Status: accepted. It builds on [8](0008-outbound-connections.md), [15](0015-demo
 
 Many teams have an application in Node.js and one PostgreSQL, and nobody who wants to run another container. Tools such as dashboards for job queues are a middleware there: one line, and the tool is below a path of the application. Plotgres is a Go server, which such an application cannot call.
 
-The [demo](0015-demo.md) already runs the same server as WebAssembly in a browser. In Node, it can also open connections.
+The [demo](0015-demo.md) already runs the same server as WebAssembly in a browser. In Node, it can also open connections. So the first version of the packages had only that. It worked everywhere, but needed five to eight times the memory of the program, and answered a quarter of the queries.
 
 ## Decision
 
-- **The npm packages have the whole server, compiled to WebAssembly**, with the web app inside. It runs in a worker thread, so that its work does not stop the application. There is no second implementation of anything.
-- **The program that people install does not change.** What only Node needs has the build tag `nodehost` and `GOOS=js`. `GOOS=js` alone is the demo. A test looks at the packages of every build.
-- **Three places know about it**, each with one implementation for the operating system and one for Node: `internal/sockets` opens connections and looks up names, `untilStopped` in `cmd/plotgres` waits for the end, and `internal/nodehost` takes the settings and authorities from JavaScript. `internal/jshost` passes requests on, for the demo too.
+- **The packages bring the Go program for the usual systems and start it as a child process.** It is the program of the release, byte for byte, with the web app inside.
+- **Where that is not possible, the same server runs as WebAssembly** in a worker thread, so that its work does not stop the application. It is always in `@plotgres/core`. There is no second implementation of anything.
+- For the application, nothing differs but the speed and the memory. Both versions take the same messages from the same code (`messages.ts`), and all tests run with both.
+- **What only WebAssembly in Node needs is in no program**: it has the build tag `nodehost` and `GOOS=js`. `GOOS=js` alone is the demo. A test looks at the packages of every build.
+- **Three places know about WebAssembly**, each with one implementation for the operating system and one for Node: `internal/sockets` opens connections and looks up names, `untilStopped` in `cmd/plotgres` waits for the end, and `internal/nodehost` takes the settings and authorities from JavaScript. `internal/jshost` passes requests on, for the demo too.
 
-### Connections
+### Which one runs
+
+- Each system has a package of its own, such as `@plotgres/linux-x64`, with `os` and `cpu`. They are optional dependencies of the core with exactly its version, so a package manager installs only the one that fits. No script runs at the installation, and nothing is downloaded later. The program is static, so there is one for glibc and musl.
+- **The first thing that the program does is to say hello.** It has not read a setting then. If the hello does not come, because the package is missing, the file may not be executed, or the system ends it, the WebAssembly takes over, and the log says why. **After the hello, nothing takes its place**: the reason of a failure is then a setting or the database, and a second attempt would hide it and start twice.
+- `runAs` or `PLOTGRES_RUN_AS` asks for one of the two. If that one is not possible, it is an error.
+- The packages do not change files in `node_modules`, for example to make the program executable.
+
+### The program and the application
+
+- **They speak through the standard input and output of the program.** There is no port, no socket with a name and no temporary file, so there is nothing that another user could connect to, no secret for that, no path that is too long, and nothing that is left after a crash. Node makes these pipes before the program starts, and closes its ends when it starts anything else.
+- It is a small protocol of our own (`internal/nodepipe`): frames with the number of a request, which are the messages that the worker gets too. Requests go through Go's HTTP client and server inside the program, as in the other version, so all limits are the same. Many requests share the pipe, and at most 256 kB of each answer wait for its client.
+- **The program ends when its input ends**, and the operating system sees to that, however the application ends. Then it cancels its queries and hands back its work in the background. This took 0.2 seconds in tests, and after 5 seconds it ends in any case. It is not detached, and nothing watches process numbers.
+- It ignores the signals that a terminal or a supervisor sends to all processes at once, because the application decides what they mean. `close()` sends a message, which also works on Windows.
+- **The settings come through the pipe, after the hello.** The arguments have only `in-node`, and the environment has nothing of the application. The program refuses settings that do not begin with `PLOTGRES_`.
+- This mode can be started only with that argument, not with a variable, and it needs a pipe. It listens nowhere, so a program that someone starts like this by mistake does nothing but wait.
+
+What protects against whom:
+
+| Who | What they can do |
+|---|---|
+| Other users of the machine | They see that the program runs, and its path. They cannot connect to it, read its environment or memory, or end it. A test tries that in a container |
+| The same user, and root | Everything, as with every process of their own. They could also read the memory of the application, which has the same secrets |
+| The application and its packages | Everything. See [the guide](../node.md#security) |
+
+### Connections of the WebAssembly
 
 - Go's `net` package connects only within the program in JavaScript. So Node opens every connection to the outside. **The policy of [ADR 8](0008-outbound-connections.md) stays in Go**: `pgdial` looks up a name with Node, checks each address, and connects to that address. `internal/sockets` and its JavaScript both refuse a name, so nothing can be looked up a second time without a check. TLS and SSH are in Go too.
 - A connection of Go that nobody gave a dialer reaches only the program itself. Go's HTTP client would use `fetch` in this case, so the worker has none.
 - Node stops reading from a connection when 256 kB wait for Go, and Go waits when Node's own buffer is full. There is one callback for each kind of event, and not for each connection, so none can be forgotten.
-- Go finds no authorities for TLS there. It gets those of Node with `x509.SetFallbackRoots`, so also those of `NODE_EXTRA_CA_CERTS`.
+
+### Authorities for TLS
+
+- Both versions get one list, with `x509.SetFallbackRoots`: what Node trusts, with `NODE_EXTRA_CA_CERTS`, and what the system does. In the program it replaces the list that Go would read, so that a connection does not depend on which version runs. Small images have no list of their own, and get that of Node.
+- Before version 22.15, Node cannot tell what the system trusts, so only its own list counts, in both versions.
+- The container and the program alone trust only the system. On macOS and Windows, they also ask it to check the certificate, and the packages do not.
 
 ### Requests
 
-- Requests go through Go's HTTP client and server inside of the program, as in the demo, so limits, time limits and the end of the server are the same. Bodies and answers are streams. At most 256 kB of an answer wait for a client.
+- Requests go through Go's HTTP client and server inside the program, as in the demo, so limits, time limits and the end of the server are the same. Bodies and answers are streams. At most 256 kB of an answer wait for a client.
 - **The server sees each request come from 192.0.2.1**, which is reserved for examples, and trusts this address as a proxy. The JavaScript adds the address of the connection to `X-Forwarded-For`. So `PLOTGRES_TRUSTED_PROXIES` works as always, and a proxy on 127.0.0.1 is not trusted unless somebody names it. With 127.0.0.1 for the requests of the program itself, everyone who connects from there could choose an address.
 - A framework that knows the address from its own list of proxies can say it. Settings with which it believes everybody do not count.
 - **A body that something has read before** is written again only if it is certain: as JSON or as a form, with the length that the client sent, and without numbers that JavaScript changes. Otherwise the request fails and says what to change.
@@ -36,25 +67,16 @@ The [demo](0015-demo.md) already runs the same server as WebAssembly in a browse
 
 ### Settings and life
 
-- Settings are options or variables, whose names all begin with `PLOTGRES_`. Nothing else of the environment reaches the worker: it can be about the application, such as `DATABASE_URL`, or `PGPASSWORD`, which the PostgreSQL driver would read.
-- There is one instance in a process for each database and schema. Development servers load modules again and again, and would otherwise start one each time.
+- Settings are options or variables, whose names all begin with `PLOTGRES_`. Nothing else of the environment reaches the server: it can be about the application, such as `DATABASE_URL`, or `PGPASSWORD`, which the PostgreSQL driver would read.
+- There is one instance in a process of Node for each database and schema. Development servers load modules again and again, and would otherwise start one each time.
 - If the server ends by itself, it is not started again. A wrong setting would do so for ever, and whoever runs the application has something that restarts it.
 - The packages listen for no signal, because that would change how the application ends.
 
 ## What it costs
 
-Medians of 5 runs in turns, on 29 December 2026, in containers with Linux and Node 24 on an Apple M-series processor, while other programs ran on it. `node/test/measure.ts` measures it.
+@@COST@@
 
-| | In Node, with Express | The program |
-|---|---|---|
-| Memory at the start | 274 MB | 36 MB |
-| Memory after 8 seconds of queries | 397 MB | 76 MB |
-| Ready after | 0.8 s | 0.3 s |
-| Sign-in | 50 ms | 25 ms |
-| A chart with 4 rows | 4.6 ms | 1.7 ms |
-| 2,000 rows | 9.5 ms | 4.8 ms |
-| 50,000 rows | 119 ms | 61 ms |
-| Queries a second, six at a time | 580 | 2,230 |
+### The memory of the WebAssembly
 
 Of the memory at the start, 47 MB are Node, and about 60 MB the WebAssembly file, which V8 keeps because it compiles each function only when it is called. The memory of Go itself is 38 MB, and 80 MB under load. What helped, and what did not:
 
@@ -64,11 +86,15 @@ Of the memory at the start, 47 MB are Node, and about 60 MB the WebAssembly file
 - `GOGC` and `GOMEMLIMIT` changed less than two runs differ, so their defaults stay. `memoryLimitMegabytes` sets the second one.
 - Without the web app in the file, about 13 MB would be saved. It would then have to come from about 500 files at each start.
 
-The server has 53 MB, and 11 MB with Brotli.
+@@SIZE@@
 
 ## Alternatives
 
-- **To start the Go program as a child process** needs a file for each system and processor, and a port or a socket. It would be faster and smaller. But many hosts allow no other program, its end and its log have to be watched, and packages with programs inside are what scanners warn about.
+- **Only WebAssembly**, as at first: the numbers above say what that costs.
+- **Only the program** would leave out the hosts that let an application start no other one, systems without a package, and everybody whose package manager left the package out.
+- **A Unix socket in a folder of its own**, and a named pipe on Windows: Node could use its HTTP client. But there is the folder to make, to protect and to remove, paths can have only 104 bytes on a Mac, the folder for temporary files can be missing, and Go has no named pipes in its library.
+- **A port on 127.0.0.1 with a secret** is open to every user of the machine, who can also fill it with connections.
+- **To download the program at the installation or at the start** fails in networks without a way out, and is what attackers do too.
 - **A client of the API** still needs the container.
 - **A native addon** (Go as a C library) needs a build for each system and version of Node. Go's runtime would share the process with that of Node, with its own signals and threads, and a crash would end the application.
 - **To write the server again in TypeScript** would be a second one, with its own mistakes in security.
@@ -76,8 +102,12 @@ The server has 53 MB, and 11 MB with Brotli.
 
 ## Consequences
 
-- It needs five to eight times the memory, and one processor does everything, so it answers a quarter of the queries. The guide says when the container is better.
+- **The program has a limit of its own for memory and processors**: it uses all processors, and its memory is not that of Node. In a container both count together.
+- If the application gives up rights after its start (`process.setuid`), the program keeps those from before.
+- Every platform is another file that has to work. Tests in CI start those for Linux on x64, for Windows on x64 and for macOS on x64. That for macOS on arm64 is tried by hand, and Windows on arm64 by nobody.
+- Like the program alone, that in the package has no certificate of Apple or Microsoft. npm does not mark what it installs as coming from the internet, so macOS starts it. A virus scanner or a policy can refuse it, and then the WebAssembly runs.
+- A driver of PostgreSQL also reads files in the home directory, such as `.pgpass`. The program finds them and the WebAssembly does not. It matters only if `databaseUrl` has no password.
 - **Whoever can change the application can read the encryption key and all data.** The container separates them, and this cannot.
-- New code that connects somewhere has to use `pgdial`, or it does not work in Node. The tests of the packages find this only for what they try.
+- New code that connects somewhere has to use `pgdial`, or it does not work as WebAssembly. The tests of the packages find this only for what they try.
 - The authorities are those at the start.
-- `plotgres password-link`, `export` and `apply` need the program or the container.
+- `plotgres password-link`, `export` and `apply` still need the container or the program of the release. The packages do not say how to start theirs.

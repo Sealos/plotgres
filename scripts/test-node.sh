@@ -3,7 +3,7 @@
 #
 # usage: scripts/test-node.sh FOLDER [TEST...]
 #
-# FOLDER is what scripts/build-packages.sh wrote. The tests are files in node/test, without any those that need no large
+# FOLDER is what scripts/build-packages.sh wrote, or has the files that npm packed from it. The tests are files in node/test, without any those that need no large
 # framework. TEST_RUN_AS=webassembly tests the WebAssembly in place of the program. They have Plotgres below /analytics, or
 # at the root of the host with an empty TEST_PATH.
 set -euo pipefail
@@ -55,9 +55,13 @@ for _ in $(seq 240); do
 done
 
 mkdir "$work/files"
-while read -r name; do
-	npm pack --silent --pack-destination "$work/files" "$packages/$name" >/dev/null
-done <"$packages/order.txt"
+if [[ -f $packages/order.txt ]]; then
+	while read -r name; do
+		npm pack --silent --pack-destination "$work/files" "$packages/$name" >/dev/null
+	done <"$packages/order.txt"
+else
+	cp "$packages"/*.tgz "$work/files/"
+fi
 ls -l "$work/files"
 
 export TEST_DATABASE_URL="postgres://postgres:made-up@localhost:$port/postgres?sslmode=disable"

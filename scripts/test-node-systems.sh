@@ -4,7 +4,7 @@
 #
 # usage: scripts/test-node-systems.sh FOLDER
 #
-# FOLDER is what scripts/build-packages.sh wrote. PLATFORM is that of the containers, such as linux/amd64, and without it
+# FOLDER is what scripts/build-packages.sh wrote, or has the files that npm packed from it. PLATFORM is that of the containers, such as linux/amd64, and without it
 # that of this computer.
 set -euo pipefail
 
@@ -27,9 +27,13 @@ cleanup() {
 trap cleanup EXIT
 cleanup
 mkdir -p "$work/files"
-while read -r name; do
-	if [[ $name == core || $name == *-* ]]; then npm pack --silent --pack-destination "$work/files" "$packages/$name" >/dev/null; fi
-done <"$packages/order.txt"
+if [[ -f $packages/order.txt ]]; then
+	while read -r name; do
+		if [[ $name == core || $name == *-* ]]; then npm pack --silent --pack-destination "$work/files" "$packages/$name" >/dev/null; fi
+	done <"$packages/order.txt"
+else
+	cp "$packages"/*.tgz "$work/files/"
+fi
 chmod -R a+rX "$work"
 
 docker network create "$prefix" >/dev/null

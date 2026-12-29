@@ -55,7 +55,7 @@ func (n *node) request(number uint64, r request, body string) {
 	if err != nil {
 		n.t.Fatal(err)
 	}
-	content := binary.BigEndian.AppendUint32(nil, uint32(len(about))) //nolint:gosec // It is short.
+	content := binary.BigEndian.AppendUint32(nil, uint32(len(about)))
 	n.send(fromRequest, number, append(append(content, about...), body...))
 }
 
@@ -168,7 +168,7 @@ func TestWaitsForASlowClient(t *testing.T) {
 	}
 	n.next(toEnd)
 	for {
-		n.send(fromTaken, 1, binary.BigEndian.AppendUint32(nil, uint32(received-taken))) //nolint:gosec // It is small.
+		n.send(fromTaken, 1, binary.BigEndian.AppendUint32(nil, uint32(received-taken)))
 		taken = received
 		f, err := readFrame(n.in)
 		if err != nil {
