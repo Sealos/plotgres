@@ -1,6 +1,6 @@
 # In a Node.js application
 
-An application in Node.js can have Plotgres as a part of it, for example at `https://example.com/analytics`. It is the whole of Plotgres, the server and the web app, in a thread of your process. There is no container and no other program. You need Node 22 or later, and one PostgreSQL database, version 14 or later.
+An application in Node.js can have Plotgres as a part of it, for example at `https://example.com/analytics`. It is the whole of Plotgres, the server and the web app. There is no container, and nothing else to install or to start. You need Node 22 or later, and one PostgreSQL database, version 14 or later.
 
 ```js
 import express from "express";
@@ -17,26 +17,45 @@ app.listen(3000);
 
 **The packages cannot be used from npm yet.** The names below `@plotgres` are reserved, but what is there does nothing. Until the first version, [build them yourself](#build-and-install-the-packages).
 
+## The program and the WebAssembly
+
+The packages have the server of Plotgres in two versions. Both do the same, and your code does not change:
+
+- **The program.** The package manager installs the Go program for your system, and Plotgres starts it beside your application. It ends with your application, however that ends. This is what usually runs.
+- **WebAssembly**, in a thread of your process. It takes over where the program cannot run, and is slower and needs more memory.
+
+@@COST@@
+
+| System | Processor | |
+|---|---|---|
+| Linux, also Alpine | x64, arm64 | Program |
+| macOS | Apple silicon, Intel | Program |
+| Windows | x64, arm64 | Program. Nobody has tried it on arm64 |
+| Others | | WebAssembly |
+
+**The log says at each start which one runs**, in a line with the field `runs_as`, and why if it is WebAssembly. That happens if:
+
+- the package with the program is missing, because `node_modules` was installed without optional dependencies (`--omit=optional`) or on another system, such as a Mac for an image with Linux. Run the installation where the application runs, for example in the `Dockerfile`;
+- the host does not let your application start other programs, or start anything from this folder;
+- the file has lost the right to be executed while it was copied. The log has `EACCES` then.
+
+@@SIZES@@ Nothing is downloaded or compiled later, and no script runs at the installation. `node_modules` can be read-only.
+
+To choose yourself, set `runAs`, or `PLOTGRES_RUN_AS`:
+
+- `program` if your application should fail rather than run with the slower version. A start without the program is an error then;
+- `webassembly` if you want no second process, for example because something counts them or ends those that it does not know.
+
+If the program has started and then stops, for example because a setting is wrong or the database cannot be reached, the WebAssembly does not take over. It would only fail in the same way.
+
 ## When the container is better
 
-[The container](installation.md) is smaller and faster, and nothing else runs in its process. Medians of 5 runs with the same PostgreSQL, on Linux on an Apple M-series processor:
+[The container](installation.md) is as fast as the program here, and a deployment of its own. Use it if:
 
-| | In Node, with Express | The program alone |
-|---|---|---|
-| Memory at the start | 274 MB | 36 MB |
-| Memory after 8 seconds of queries | 397 MB | 76 MB |
-| Ready after | 0.8 s | 0.3 s |
-| A chart with 4 rows | 4.6 ms | 1.7 ms |
-| 50,000 rows | 119 ms | 61 ms |
-| Queries a second, six at a time | 580 | 2,230 |
-
-Express alone needs about 60 MB of that memory. The package is a download of 11 MB.
-
-Use the container if:
-
-- memory is short, or many people work at the same time. Plotgres uses only one processor here, but your application goes on in the meantime;
 - whoever can change your application must not read what is in Plotgres, see [security](#security);
-- your application starts again all the time, for example with each deployment. Everybody waits for a moment then, and running queries end.
+- your application starts again all the time, for example with each deployment. Everybody waits for a moment then, and running queries end;
+- you run many processes of your application on one machine. Each has a Plotgres of its own;
+- you want to limit the memory and the processors of Plotgres, or update it, without your application.
 
 ## Your framework
 
@@ -73,7 +92,7 @@ export const dynamic = "force-dynamic";
 export const { GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS } = plotgres();
 ```
 
-Next.js must not put Plotgres into its bundles, because Plotgres starts a thread from its own files. Without this, the build fails with `Can't resolve '../server/'`:
+Next.js must not put Plotgres into its bundles, because Plotgres starts a program or a thread from its own files. Without this, the build fails with `Can't resolve '../server/'`:
 
 ```js
 // next.config.js
@@ -87,7 +106,7 @@ export default {
 - **Next.js does not tell the address of the client.** Say where it is with the option `clientAddress`, a function that gets the request. See [the address of the client](#the-address-of-the-client).
 - Next.js ends without telling Plotgres. Queries that run end with their connections.
 - For applications that sign in at the MCP server, a second file is needed, `app/.well-known/[...path]/route.js`. It exports `GET` from the first one.
-- It needs a process that goes on running, with `next start` or `output: "standalone"`. The edge runtime cannot run it.
+- It needs a process that goes on running, with `next start` or `output: "standalone"`. The second one takes the files of Plotgres along, also the program. Build it on the system where it will run. The edge runtime cannot run it.
 
 ### Other frameworks
 
@@ -136,7 +155,8 @@ Everything can be in the environment or in the code. The names in the environmen
 | `databaseUrl` | `PLOTGRES_DATABASE_URL` | Required. Database for the data of Plotgres |
 | `encryptionKey` | `PLOTGRES_ENCRYPTION_KEY` | Required. 32 bytes in base64. Create it once, with `openssl rand -base64 32`, and keep a copy |
 | `publicUrl` | `PLOTGRES_PUBLIC_URL` | Required. Where people open Plotgres, with its path |
-| `memoryLimitMegabytes` | `PLOTGRES_MEMORY_LIMIT_MEGABYTES` | How much memory the server tries to stay below, from 50 to 4000. Node and the code of the server need about 230 MB more |
+| `memoryLimitMegabytes` | `PLOTGRES_MEMORY_LIMIT_MEGABYTES` | How much memory the server tries to stay below, from 50 to 4000. It is no hard limit: some more is needed around it, and with WebAssembly about 230 MB for Node and the code of the server |
+| `runAs` | `PLOTGRES_RUN_AS` | `program`, `webassembly` or `auto`, the default. See [above](#the-program-and-the-webassembly) |
 | `settings` | their names | Every other setting: `settings: { PLOTGRES_SMTP_HOST: "smtp.example.com" }` |
 | `log` | | Function that gets each line of the log as an object |
 | `onError` | | Function that learns that Plotgres could not start, or stopped by itself |
@@ -146,7 +166,7 @@ Everything can be in the environment or in the code. The names in the environmen
 - **Nothing else of the environment reaches Plotgres**, also not `DATABASE_URL` or `PGPASSWORD`. They can belong to your application.
 - `PLOTGRES_LISTEN_ADDRESS` has no meaning here, because your application listens.
 - `PLOTGRES_DATABASE_URL_FILE` is the path of a file with the address of the database.
-- For TLS, Plotgres trusts the authorities that Node trusts. Add one with `NODE_EXTRA_CA_CERTS`.
+- For TLS, Plotgres trusts the authorities of Node and those of the system. Add one with `NODE_EXTRA_CA_CERTS`. Before Node 22.15, those of the system do not count.
 
 **The database can be that of your application.** Plotgres keeps its tables in a [schema of its own](configuration.md#the-schema), `plotgres`, and touches nothing else. When it starts, the log says which database and schema it uses. A role that can only use this schema is safer: see [a PostgreSQL that you already have](installation.md#with-a-postgresql-you-already-have).
 
@@ -177,10 +197,10 @@ process.on("SIGTERM", async () => {
 ```
 
 - **`ready()`** waits until Plotgres can do its work. It fails if it cannot start, and says why. You do not have to call it: until then, the web app says that Plotgres is starting.
-- **`close()`** ends it like the container does. Requests have 8 seconds to end, then queries are cancelled, and schedules, alerts and reports stop. New requests get the status 503. Call it before your process ends. Plotgres never listens for signals itself. Without `close()`, it also keeps the process running.
+- **`close()`** ends it like the container does. Requests have 8 seconds to end, then queries are cancelled, and schedules, alerts and reports stop. New requests get the status 503. Call it before your process ends. If you do not, Plotgres still ends with your process, but cuts off what runs. It never listens for signals itself. Without `close()`, it also keeps the process running.
 - **If Plotgres stops by itself**, for example because its database cannot be reached at the start, your application goes on. Requests for Plotgres get the status 503, the log says why, and `onError` is called. It does not start again by itself. To end the process is the simplest answer, if something starts it again.
 
-**You can run several processes** with one database, for example with `cluster` or on several machines. Schedules, alerts and reports run only once.
+**You can run several processes** with one database, for example with `cluster` or on several machines. Schedules, alerts and reports run only once. Each process has a Plotgres of its own, with its own memory and connections to the database.
 
 ## Update
 
@@ -200,21 +220,23 @@ The limits on wrong passwords count by address, and the history shows it. Withou
 
 **Read first what [sharing a host](security.md#other-applications-on-the-same-host) means.** A script in your application can act as whoever is signed in to Plotgres. If that is too much, give Plotgres a host name of its own and pass only its requests on to it.
 
-Here, Plotgres also shares the process:
+Here, Plotgres also belongs to your application:
 
 - **Whoever can change your application, or one of its packages, can read everything in Plotgres**: the encryption key, the passwords of the databases, all results. The container keeps these apart.
 - A mistake in your application that lets someone run code gives them the same.
-- Both use the same memory and file descriptors. If your application takes all of them, Plotgres stops too.
+- **Other users of the same machine cannot reach it.** The program opens no port and no socket, and takes requests only from the process that started it. Its settings are neither in its arguments nor in its environment.
+- With WebAssembly, both use the same memory and file descriptors. If your application takes all of them, Plotgres stops too.
 
-Everything else is as in [security](security.md). Plotgres checks every address that it connects to in the same way, opens no port, and never sees requests outside of its path.
+Everything else is as in [security](security.md). Plotgres checks every address that it connects to in the same way, and never sees requests outside its path.
 
 ## Limits
 
 - **Not for hosts that stop between requests**, such as serverless functions: schedules, alerts and reports need a process that runs. The edge runtimes of Vercel and Cloudflare cannot run it at all.
-- Plotgres uses one processor. A large export makes others in Plotgres wait, but not your application.
-- On Windows, `PLOTGRES_SECRETS_DIRECTORY` does not work: the server takes a path that begins with a letter and a colon for an incomplete one.
+- WebAssembly uses one processor. A large export makes others in Plotgres wait, but not your application.
+- With WebAssembly on Windows, `PLOTGRES_SECRETS_DIRECTORY` does not work: the server takes a path that begins with a letter and a colon for an incomplete one.
 - Commands such as [`plotgres password-link`](sign-in.md#if-no-administrator-can-sign-in) and `plotgres export` are not in the packages. Run them with the [container or the program](installation.md#without-docker) of the same version and the same settings.
-- **Bun 1.5** ran the setup, a connection, queries and the end in a short try. **Deno 2.9** did too, but did not end cleanly. We test only Node.
+- If your application gives up rights after its start, with `process.setuid`, call `plotgres()` afterwards. The program keeps the rights with which it was started.
+- **Bun 1.5** ran the setup, a connection, queries and the end in a short try. **Deno 2.9** did too, but did not end cleanly. That was with WebAssembly. We test only Node.
 
 ## Build and install the packages
 
@@ -223,15 +245,16 @@ You need Docker, and a copy of the [repository](https://github.com/Sealos/plotgr
 ```sh
 make packages VERSION=v0.7.0
 mkdir -p ~/plotgres-packages
-for name in core express; do npm pack --pack-destination ~/plotgres-packages ./bin/packages/$name; done
+system=$(node -p '`${process.platform}-${process.arch}`')
+for name in "$system" core express; do npm pack --pack-destination ~/plotgres-packages ./bin/packages/$name; done
 ```
 
-Then, in the folder of your application:
+`system` is for example `linux-x64`: the program for the computer where you type this. For another one, write its name. Then, in the folder of your application:
 
 ```sh
-npm install ~/plotgres-packages/plotgres-core-0.7.0.tgz ~/plotgres-packages/plotgres-express-0.7.0.tgz
+npm install ~/plotgres-packages/plotgres-*-0.7.0.tgz
 ```
 
-Always install `core` together with the package of your framework, from the same build.
+Always install them together, from the same build. Without the package of the system, Plotgres runs as WebAssembly.
 
-The packages have the [licence of Plotgres](../LICENSE). `THIRD-PARTY-LICENSES.txt` in `@plotgres/core` has those of the software inside.
+The packages have the [licence of Plotgres](../LICENSE). `THIRD-PARTY-LICENSES.txt` in `@plotgres/core` has those of the software inside, and so has each package with a program.
