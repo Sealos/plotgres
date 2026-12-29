@@ -214,6 +214,10 @@ func (v *Visualization) checkColumns() error {
 		if v.XColumn != nil || v.GroupColumn != nil || len(v.Series) != 1 || !slices.Contains(shown, v.Series[0].Column) {
 			return invalidVisualization("Cohorts show one value, percent or people, and have no axis and no groups.")
 		}
+	case v.Type == Histogram:
+		if v.XColumn != nil || v.GroupColumn != nil || len(v.Series) > 0 {
+			return invalidVisualization("A histogram has no axis, no groups and no series: it draws the columns " + strings.Join(kind.Reads, ", ") + ".")
+		}
 	case !kind.Places:
 		if v.XColumn != nil || v.GroupColumn != nil || len(v.Series) == 0 {
 			if kind.Ranges {

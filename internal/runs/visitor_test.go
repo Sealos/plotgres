@@ -167,7 +167,7 @@ func TestVisitorsGetWhatThePageDraws(t *testing.T) {
 	}
 	var columns []query.Column
 	var row [][]byte
-	for _, name := range strings.Fields("secret day city orders returns target m1 m2 m3 m4 m5 m6 m7 m8 m9 twice twice place north east land cohort people_in_cohort periods_later people percent is_over low q1 median q3 high outliers outlier_count value_count") {
+	for _, name := range strings.Fields("secret day city orders returns target m1 m2 m3 m4 m5 m6 m7 m8 m9 twice twice place north east land cohort people_in_cohort periods_later people percent is_over low q1 median q3 high outliers outlier_count value_count bin_from bin_to") {
 		kind := map[string]string{"secret": "text", "day": "date", "city": "text", "place": "geometry", "land": "text"}[name]
 		if kind == "" {
 			kind = "integer"

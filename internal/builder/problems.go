@@ -53,6 +53,9 @@ var subjects = map[string]string{
 	"each_element":    "Each value of a list",
 	"cohort":          "The question about who comes back",
 	"box":             "The question about how values spread",
+	"histogram":       "The question about how often values occur",
+	"groups":          "The number of groups",
+	"width":           "The width of the groups",
 	"period":          "The period",
 	"periods":         "The number of periods",
 }

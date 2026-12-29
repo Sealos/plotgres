@@ -2,7 +2,7 @@ import type { Named, Parameter, RuleOperator, TableColumn, TableLink, TableRule,
 import { visualizationNames } from "../app/library";
 import { type Column, type Definition, type Field, type Filter, fromSent, filterUnits, type Formula, type Join, type Source, type TableUse } from "../builder/definition";
 import { fieldKey } from "../builder/fields";
-import { cohortWords, columnName, fieldName, filterValue, formulaWords, operatorName } from "../builder/words";
+import { cohortWords, histogramWords, columnName, fieldName, filterValue, formulaWords, operatorName } from "../builder/words";
 import { colorNames, type ColorSlot } from "../charts/colors";
 import type { Combine } from "../charts/decimal";
 import type { DateStyle, NumberStyle } from "../charts/format";
@@ -259,6 +259,10 @@ const definitionWords = ({ labelOf, sources }: DefinitionNames): Words<Definitio
   cohort: (before, after, contents) => [
     before === undefined ? "Shows retention (cohorts) now" : after === undefined ? "Does not show retention (cohorts) any more"
       : `Retention (cohorts) changed from ${quote(cohortWords(before, contents.before))} to ${quote(cohortWords(after, contents.after))}`,
+  ],
+  histogram: (before, after, contents) => [
+    before === undefined ? "Shows a distribution (histogram) now" : after === undefined ? "Does not show a distribution (histogram) any more"
+      : `Distribution (histogram) changed from ${quote(histogramWords(before, contents.before))} to ${quote(histogramWords(after, contents.after))}`,
   ],
   box: (before, after, contents) => [
     before === undefined ? "Shows a distribution (box plot) now" : after === undefined ? "Does not show a distribution (box plot) any more"

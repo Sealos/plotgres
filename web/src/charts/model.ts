@@ -14,6 +14,7 @@ import type { Countries } from "./countries";
 import type { ChartPart } from "./part";
 import { missingPeriods, periodOf, periodToSummarize } from "./periods";
 import { type BoxPlot, prepareBoxes } from "./boxModel";
+import { prepareHistogram } from "./histogramModel";
 import { fitsCohorts, hasCohorts, prepareCohorts, whyNotCohorts } from "./cohorts";
 import { type Cells, crossTable, type Heading, inOrder, nameOf, sharedCells } from "./table";
 
@@ -118,6 +119,10 @@ export interface Slice {
 
 export interface SeriesChart {
   type: "line" | "area" | "bar" | "scatter";
+  /** Where the axis below starts and ends if the bars are groups of equal width, which touch each other. */
+  joined?: { from: number; to: number };
+  /** How the ends of these groups are written. The numbers of the bars are counts. */
+  edges?: Format;
   stacked: boolean;
   xAxis: "category" | "time" | "number";
   xLabel: string;
@@ -388,6 +393,9 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   if (spec.type === "boxplot") {
     return prepareBoxes(result, spec);
   }
+  if (spec.type === "histogram") {
+    return prepareHistogram(result, spec);
+  }
   if (spec.type === "map") {
     return prepareMapChart(result, spec, known);
   }
@@ -461,8 +469,8 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   return prepare[type](result, located);
 }
 
-/** How each kind gets from a result to what is drawn. Maps, regions, cohorts and boxes have functions of their own, because their columns are others. */
-const prepare: Record<Exclude<ChartType, "map" | "cohort" | "boxplot" | "regions">, (result: ResultSet, located: Located) => PreparedChart> = {
+/** How each kind gets from a result to what is drawn. Maps, regions, cohorts, boxes and histograms have functions of their own, because their columns are others. */
+const prepare: Record<Exclude<ChartType, "map" | "cohort" | "boxplot" | "histogram" | "regions">, (result: ResultSet, located: Located) => PreparedChart> = {
   line: (result, located) => prepareSeries(result, located, "line"),
   area: (result, located) => prepareSeries(result, located, "area"),
   bar: (result, located) => prepareSeries(result, located, "bar"),
@@ -1346,5 +1354,8 @@ export function describeChart(chart: Drawing, hidden: ReadonlySet<string>): stri
     const details = [...(overBars ? ["a line"] : []), ...(right ? ["on the right axis"] : [])];
     return details.length === 0 ? label : `${label} (${details.join(" ")})`;
   });
+  if (chart.joined !== undefined) {
+    return `Histogram of ${chart.xLabel}, with ${plural(chart.x.length, "group", "groups")} from ${chart.xText(0)}, up to ${chart.xText(chart.x.length - 1)}.`;
+  }
   return `${kindOf(chart.type).name} of ${names.join(", ")} by ${chart.xLabel}, with ${plural(chart.x.length, "point", "points")}.${chart.goingOn === undefined ? "" : ` ${goingOnNote(chart)}`}${describeGoals(chart.goals)}`;
 }

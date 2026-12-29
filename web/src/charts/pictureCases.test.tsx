@@ -53,6 +53,10 @@ function seen(prepared: PreparedChart): unknown {
   if (chart.type === "pie") {
     return { slices: chart.slices.map(({ label, value, text, color }) => ({ label, value, text, color: color === "other" ? 0 : color })) };
   }
+  if ("joined" in chart) {
+    const { joined: { from, to }, series: [counts] } = chart;
+    return { notes, histogram: { names: chart.x, counts: counts?.numbers, from, to } };
+  }
   if (chart.type !== "line" && chart.type !== "area" && chart.type !== "bar") {
     throw new Error(chart.type);
   }

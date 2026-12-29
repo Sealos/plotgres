@@ -10,6 +10,7 @@ import { Button, ErrorState, Icon, LoadingState, useToast } from "../ui";
 import styles from "./BuilderPanel.module.css";
 import type { Choices, Compiled } from "./choices";
 import { BoxSection, StartBox } from "./BoxSection";
+import { HistogramSection, StartHistogram } from "./HistogramSection";
 import { CohortSection, StartCohort } from "./CohortSection";
 import { ColumnsSection, GroupSection, OrderSection, SummarySection } from "./ColumnSections";
 import { type Building, BuildingContext, type Focus } from "./context";
@@ -256,13 +257,14 @@ function Parts(props: PartsProps) {
         <TablesSection catalog={schema.catalog} publicTables={schema.publicTables} />
         <FormulaSection />
         <FilterSection />
-        {definition.box !== undefined ? <BoxSection box={definition.box} /> : definition.cohort === undefined ? (
+        {definition.histogram !== undefined ? <HistogramSection histogram={definition.histogram} /> : definition.box !== undefined ? <BoxSection box={definition.box} /> : definition.cohort === undefined ? (
           <>
             {!isSummary(definition) && <ColumnsSection />}
             <SummarySection />
             <GroupSection />
             <OrderSection />
             <StartCohort />
+            <StartHistogram />
             <StartBox />
           </>
         ) : <CohortSection cohort={definition.cohort} />}

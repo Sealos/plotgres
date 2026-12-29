@@ -7,6 +7,7 @@ import { haveSameUnits } from "../charts/axes";
 import { colorNames, type ColorSlot, colorSlots } from "../charts/colors";
 import { combineOf, type Combine } from "../charts/decimal";
 import { hasBoxes } from "../charts/boxModel";
+import { hasBins } from "../charts/histogramModel";
 import { drawsCohorts, hasCohorts, whyNotCohorts } from "../charts/cohorts";
 import { EventsContext } from "../charts/events";
 import { chartTypes, kindOf, mostGoals } from "../charts/kinds";
@@ -193,6 +194,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
     <>
       {areCohorts && <p className={styles.hint}>{whyNotCohorts}</p>}
       {kind.located && !areCohorts && <Places result={result} spec={spec} onChange={onChange} />}
+      {type === "histogram" && !hasBins(result) && <p className={styles.hint}>PostgreSQL counts the values. Without SQL, choose “Distribution (histogram)” in the question. For SQL, the guide has an example.</p>}
       {type === "boxplot" && !hasBoxes(result) && <p className={styles.hint}>PostgreSQL works out the quartiles. Without SQL, choose “Distribution (box plot)” in the question. For SQL, the guide has an example.</p>}
       {kind.places !== undefined && !kind.located && !areCohorts && (
         <Select
@@ -573,6 +575,7 @@ function Details({ result, spec, onChange }: SettingsProps) {
       {kindOf(type).shades && (
         <Checkbox name="chart-shading" label="Shade by value" checked={spec.shading === true} onChange={(event) => { change({ shading: event.target.checked }); }} />
       )}
+      {type === "histogram" && <Checkbox name="chart-labels" label="Values in the chart" hint="Those that would overlap are left out." checked={spec.labels === true} onChange={(event) => { change({ labels: event.target.checked }); }} />}
       {type === "boxplot" && (
         <Fold title="Ends of the scale" isOpen={spec.yMin !== undefined || spec.yMax !== undefined}>
           <Ends spec={spec} onChange={onChange} />

@@ -137,6 +137,18 @@ function horizontalAxis(chart: SeriesChart, colors: ChartColors, width: number):
     ...axisTitle(titles.x, colors, 30),
   };
   const axisLabel = axisText(colors);
+  if (chart.joined !== undefined) {
+    // The groups have their places, and the numbers between them an axis of their own.
+    const { from, to } = chart.joined;
+    const { label, ...interval } = numberAxis([from, to], false, chart.edges ?? format);
+    return [
+      { type: "category", data: [...x], show: false },
+      {
+        ...common, ...interval, type: "value", min: from, max: to, position: "bottom", splitNumber: Math.max(Math.floor(width / 90), 2),
+        axisTick: { show: true, length: 4, lineStyle: { color: colors.axis } }, axisPointer: { show: false }, axisLabel: { ...axisLabel, formatter: label },
+      },
+    ];
+  }
   switch (xAxis) {
     case "category":
       return {
@@ -525,8 +537,7 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
           ...base,
           type: "bar",
           // Wide enough for a number inside.
-          barMaxWidth: stacked && labelled(chart) ? 48 : 32,
-          barCategoryGap: "32%",
+          ...(chart.joined === undefined ? { barMaxWidth: stacked && labelled(chart) ? 48 : 32, barCategoryGap: "32%" } : { barCategoryGap: x.length > 100 ? 0 : 1 }),
           barGap: "6%",
           ...(stacked ? { stack } : {}),
           large: many,
@@ -539,7 +550,7 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
                 // The end of a bar below zero is its lower one.
                 ...(labelled(chart) && !stacked && (value ?? 0) < 0 ? { label: { position: "bottom" as const } } : {}),
                 itemStyle: {
-                  borderRadius: stacked ? 0 : (value ?? 0) < 0 ? [0, 0, 3, 3] : [3, 3, 0, 0],
+                  borderRadius: stacked || chart.joined !== undefined ? 0 : (value ?? 0) < 0 ? [0, 0, 3, 3] : [3, 3, 0, 0],
                   // Not a whole one yet.
                   ...(index === chart.goingOn ? { opacity: 0.45, borderColor: color, borderWidth: 1, borderType: "dashed" as const } : {}),
                 },

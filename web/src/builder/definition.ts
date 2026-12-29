@@ -15,7 +15,7 @@ import type {
   TableUse,
   TimeBucket,
 } from "../api/definition";
-import { boxColumns, cohortColumns } from "../charts/kinds";
+import { binColumns, boxColumns, cohortColumns } from "../charts/kinds";
 import type { Catalog, CatalogColumn, CatalogTable, TypeCategory } from "../sql/catalog";
 
 export type * from "../api/definition";
@@ -38,7 +38,7 @@ export const newOperand = (changes: Partial<FormulaOperand>): FormulaOperand => 
 
 /** The same for a whole definition, which can also be one of the API. */
 
-export function fromSent({ source, joins = [], formulas = [], columns = [], filters = [], match_any = false, sorts = [], row_limit = 0, fill_periods = false, cohort, box }: SentDefinition): Definition {
+export function fromSent({ source, joins = [], formulas = [], columns = [], filters = [], match_any = false, sorts = [], row_limit = 0, fill_periods = false, cohort, box, histogram }: SentDefinition): Definition {
   return {
     source: { alias: source.alias, schema: source.schema ?? "", table: source.table ?? "", question_id: source.question_id ?? "" },
     joins: joins.map(({ alias, schema, table, type, left_alias, left_columns, right_columns, list = "" }) =>
@@ -54,6 +54,7 @@ export function fromSent({ source, joins = [], formulas = [], columns = [], filt
       who: { alias: cohort.who.alias, column: cohort.who.column }, time: { alias: cohort.time.alias, column: cohort.time.column }, period: cohort.period, periods: cohort.periods,
     } }),
     ...(box === undefined ? {} : { box: plainField(box) }),
+    ...(histogram === undefined ? {} : { histogram: { ...plainField(histogram), groups: histogram.groups ?? 0, width: histogram.width ?? 0 } }),
   };
 }
 
@@ -76,7 +77,7 @@ export function isDefinition(value: unknown): value is SentDefinition {
 }
 
 /** Whether it summarizes rows, and does not list them. */
-export const isSummary = ({ columns, box }: Pick<Definition, "columns" | "box">) => box !== undefined || columns.some(({ aggregate }) => aggregate !== "");
+export const isSummary = ({ columns, box, histogram }: Pick<Definition, "columns" | "box" | "histogram">) => box !== undefined || histogram !== undefined || columns.some(({ aggregate }) => aggregate !== "");
 
 /** Whether it has exactly one group of periods, which is what missing periods and comparisons need. */
 export const hasPeriods = (definition: Pick<Definition, "columns">) =>
@@ -324,6 +325,16 @@ export function stopBox(definition: Definition, tables: Tables): Definition {
   return box === undefined ? definition : listRows(rest, tables);
 }
 
+/** Asks how often numbers occur, of the same rows. */
+export const startHistogram = (definition: Definition, field: Field): Definition =>
+  ({ ...definition, columns: [], sorts: [], row_limit: 0, fill_periods: false, histogram: { ...field, groups: 0, width: 0 } });
+
+/** Lists the rows again. */
+export function stopHistogram(definition: Definition, tables: Tables): Definition {
+  const { histogram, ...rest } = definition;
+  return histogram === undefined ? definition : listRows(rest, tables);
+}
+
 /** Puts columns in place of the present ones. `from` has the earlier position of each, or -1, which moves the sorts. */
 function withColumns(definition: Definition, columns: readonly Column[], from: readonly number[]): Definition {
   const sorts = definition.sorts
@@ -528,8 +539,8 @@ const noNames: readonly string[] = [];
 export const namesBesides = (definition: Pick<Definition, "box"> | undefined): readonly string[] => (definition?.box === undefined ? noNames : boxColumns);
 
 /** The names of the columns of the result. */
-export const resultNames = ({ cohort, box, columns }: Pick<Definition, "cohort" | "box" | "columns">): readonly string[] =>
-  (cohort !== undefined ? cohortColumns : [...columnNames(columns, namesBesides({ box })), ...namesBesides({ box })]);
+export const resultNames = ({ cohort, box, histogram, columns }: Pick<Definition, "cohort" | "box" | "histogram" | "columns">): readonly string[] =>
+  (cohort !== undefined ? cohortColumns : histogram !== undefined ? binColumns : [...columnNames(columns, namesBesides({ box })), ...namesBesides({ box })]);
 
 /** What the column is called that names the boxes, if there is one. */
 export const nameOfBoxes = ({ columns }: Pick<Definition, "columns">): string | undefined => columnNames(columns, boxColumns)[0];
@@ -581,6 +592,9 @@ export function removeJoin(definition: Definition, at: number, tables: Tables): 
   if (rest.cohort !== undefined && [rest.cohort.who, rest.cohort.time].some(({ alias }) => gone.has(alias))) {
     return stopCohort(rest, tables);
   }
+  if (rest.histogram !== undefined && gone.has(rest.histogram.alias)) {
+    return stopHistogram(rest, tables);
+  }
   return rest.box !== undefined && gone.has(rest.box.alias) ? stopBox(rest, tables) : rest;
 }
 
@@ -589,10 +603,10 @@ export function changeJoin(definition: Definition, at: number, changes: Partial<
 }
 
 /** How much of what the definition uses of an alias is also in another table, from 0 to 1. */
-export function fit({ joins, formulas, columns, filters, cohort, box }: Definition, alias: string, table: CatalogTable): number {
+export function fit({ joins, formulas, columns, filters, cohort, box, histogram }: Definition, alias: string, table: CatalogTable): number {
   const has = new Set(table.columns.map(({ name }) => name));
   const used = [
-    ...[...(cohort === undefined ? [] : [cohort.who, cohort.time]), ...(box === undefined ? [] : [box]), ...columns, ...filters, ...formulas.flatMap(({ operands }) => operands)].filter((field) => field.alias === alias && field.column !== "").map(({ column }) => column),
+    ...[...(cohort === undefined ? [] : [cohort.who, cohort.time]), ...(box === undefined ? [] : [box]), ...(histogram === undefined ? [] : [histogram]), ...columns, ...filters, ...formulas.flatMap(({ operands }) => operands)].filter((field) => field.alias === alias && field.column !== "").map(({ column }) => column),
     ...joins.flatMap((join) => [
       ...(join.left_alias === alias ? join.left_columns : []),
       ...(join.alias === alias ? join.right_columns : []),
@@ -607,7 +621,7 @@ export function fit({ joins, formulas, columns, filters, cohort, box }: Definiti
  * Otherwise it starts again. The alias follows the table, because people read it.
  */
 export function changeSource(definition: Definition, schema: string, table: CatalogTable, tables: Tables, question?: string): Definition {
-  const { source: { alias: before }, joins, formulas, columns, filters, cohort, box } = definition;
+  const { source: { alias: before }, joins, formulas, columns, filters, cohort, box, histogram } = definition;
   if (fit(definition, before, table) < (tables.table(before) === undefined ? 0.5 : 1)) {
     return startWith(schema, table, question);
   }
@@ -625,6 +639,7 @@ export function changeSource(definition: Definition, schema: string, table: Cata
     filters: filters.map(renamed),
     ...(cohort === undefined ? {} : { cohort: { ...cohort, who: renamed(cohort.who), time: renamed(cohort.time) } }),
     ...(box === undefined ? {} : { box: renamed(box) }),
+    ...(histogram === undefined ? {} : { histogram: renamed(histogram) }),
   };
 }
 
@@ -730,6 +745,7 @@ export function changeFormula(definition: Definition, at: number, changes: Parti
     columns: definition.columns.map(renamed),
     filters: definition.filters.map(renamed),
     ...(definition.box === undefined ? {} : { box: renamed(definition.box) }),
+    ...(definition.histogram === undefined ? {} : { histogram: renamed(definition.histogram) }),
   };
 }
 
@@ -748,6 +764,9 @@ function withoutFormulas(definition: Definition, isGone: (formula: Formula, inde
   }
   const filters = tidyGroups(definition.filters.filter(({ formula }) => !gone.has(formula)));
   const rest = removeColumns({ ...definition, formulas, filters }, ({ formula }) => gone.has(formula), tables);
+  if (rest.histogram !== undefined && gone.has(rest.histogram.formula)) {
+    return stopHistogram(rest, tables);
+  }
   return rest.box !== undefined && gone.has(rest.box.formula) ? stopBox(rest, tables) : rest;
 }
 
