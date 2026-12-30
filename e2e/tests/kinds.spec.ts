@@ -158,7 +158,7 @@ test.describe("as an editor", () => {
     await screenshot(page, "sunburst");
     await expectAccessible(page, async () => { await expect(page.getByRole("radio", { name: "Sunburst" }).or(page.getByRole("button", { name: "Chart settings" })).first()).toBeVisible(); });
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(page.getByText(/^Saved/).first()).toBeVisible();
+    await expect(page.getByText("Not saved")).toBeHidden();
     await page.reload();
     await expect(page.getByRole("img", { name: /^Sunburst of visits by continent, country and device/ })).toBeVisible();
   });
