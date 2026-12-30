@@ -581,6 +581,7 @@ Open **Chart** above the result. Plotgres suggests one from the result: lines ov
 |---|---|
 | Line, area, bar | Values along an axis. Areas and bars can be stacked. Areas with values above and below zero are drawn as lines instead. [Bars and lines](#bars-and-lines-together-and-a-second-axis) can be in one chart |
 | Pie | Parts of a whole. The seven largest and the sum of the others, if there are more than eight |
+| Treemap | [Parts of a whole](#treemaps) as areas, on one level or two. Has room for more parts than a pie |
 | Scatter | A dot for each row, over numbers or dates |
 | KPI card | One number, from the [first row](#one-number-from-several-rows). **Compare with** shows the change since another column |
 | Map | [Places](#maps) as points, lines or areas |
@@ -704,6 +705,16 @@ A gauge shows one number, from the [first row](#one-number-from-several-rows), b
 - **A goal** is a line across the gauge. It is fixed, or comes from a column of the result.
 - **Without a lowest value** it begins at zero, or below if the number is. **Without a highest one** it ends at a round number, which changes with the number, and which is above the start of the last range. To compare a gauge over time, choose both.
 - **A number outside** stops at the end of the gauge, and a note says so.
+
+### Treemaps
+
+A treemap shows what a total is made of, for example revenue by category and product. Each value is a rectangle, and the larger the value, the larger its area. **Areas** is the column with the names. **Split by** is optional and divides each area once more, so that every category becomes a block with its products in it.
+
+Rows with the same names are added up, and a note says so. An area needs a value above zero, so rows that are zero, negative or empty are left out, and the note counts them too. Point at an area, or tap it, to see its value and its share of the total and of its block. Small areas have no name of their own, because half a name would be misleading.
+
+There can be 30 areas, or 8 blocks with 20 parts each. The smallest ones beyond that, and those below 0.2% of the total, are put together as "Other". You can click it like any other area to see what is in it. Without blocks, only the seven largest areas have a colour of their own, and the rest are grey.
+
+With the keyboard, the left and right arrow keys go from one area to the next, and down and up go into a block and back out.
 
 ### Histograms
 
@@ -950,6 +961,7 @@ While you edit a dashboard, choose **What a click does** in the menu of a card.
 | Cohorts | Nothing yet |
 | KPI card, gauge and large numbers | The number |
 | Funnel, box plot, histogram | A step, a box or a bar |
+| Treemap | An area, or the heading of a block for all of it |
 | Table | A cell. With one of the actions above, one press is enough. A link in a cell comes first |
 | Map, map of regions | The button in the details of a place |
 

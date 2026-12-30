@@ -137,6 +137,7 @@ func TestProgramsBuildGaugesFunnelsAndBoxes(t *testing.T) {
 		"gauge":     with(draft, "name", "Score", "sql", "SELECT 72 AS score", "visualization", gauge),
 		"funnel":    with(draft, "name", "Steps", "sql", "SELECT 'Visit' AS step, 9 AS n", "visualization", object{"type": "funnel", "x_column": "step", "series": []object{{"column": "n"}}}),
 		"box":       with(draft, "name", "Prices", "definition", pricesByMaker, "visualization", object{"type": "boxplot", "x_column": "maker_id"}),
+		"treemap":   with(draft, "name", "Areas", "sql", "SELECT 'North' AS region, 'Hats' AS product, 9 AS n", "visualization", object{"type": "treemap", "x_column": "region", "group_column": "product", "series": []object{{"column": "n"}}}),
 		"histogram": with(draft, "name", "Often", "definition", object{"source": items, "histogram": with(column("items", "price"), "groups", 8)}, "visualization", object{"type": "histogram"}),
 	} {
 		id := token.does("create_question", made)["id"]
@@ -150,5 +151,6 @@ func TestProgramsBuildGaugesFunnelsAndBoxes(t *testing.T) {
 			t.Errorf("%s: %s", name, words)
 		}
 	}
+	token.refused("create_question", with(draft, "name", "Areas", "sql", "SELECT 9 AS n", "visualization", object{"type": "treemap", "series": []object{{"column": "n"}}}), "A treemap needs")
 	token.refused("create_question", with(draft, "name", "Score", "sql", "SELECT 72 AS score", "visualization", with(gauge, "type", "kpi")), "Only a")
 }

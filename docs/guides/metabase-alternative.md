@@ -14,7 +14,7 @@ We make Plotgres and have nothing to do with Metabase. The facts about it are fr
 - **your data is not only in PostgreSQL.** Metabase [connects to about 20 kinds of databases](https://github.com/metabase/metabase/blob/v0.66.3/docs/databases/connecting.md), such as MySQL, BigQuery and Snowflake.
 - **most people ask without SQL.** Its [query builder](https://github.com/metabase/metabase/blob/v0.66.3/docs/questions/query-builder/editor.md) can do more than ours.
 - **nobody wants to run a server.** Metabase offers [a hosted version and support](https://www.metabase.com/pricing/). Plotgres has neither.
-- **you need its other languages, sign-in with LDAP, or charts that we do not have**: [Sankey, waterfall and sunburst charts, and treemaps](https://github.com/metabase/metabase/blob/v0.66.3/docs/questions/visualizations/visualizing-results.md).
+- **you need its other languages, sign-in with LDAP, or charts that we do not have**: [Sankey, waterfall and sunburst charts](https://github.com/metabase/metabase/blob/v0.66.3/docs/questions/visualizations/visualizing-results.md).
 - **the licence matters to you.** The free Metabase is [open source under the AGPL](https://github.com/metabase/metabase/blob/v0.66.3/LICENSE.txt). Plotgres is source-available: free to use, and not to be sold.
 
 **If memory is your only reason**, try a smaller heap first. Metabase takes `-Xmx` [through the variable `JAVA_OPTS`](https://github.com/metabase/metabase/blob/v0.66.3/docs/troubleshooting-guide/running.md). Without it, Java decides how much it takes from the memory of the machine.

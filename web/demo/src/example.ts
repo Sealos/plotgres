@@ -9,7 +9,7 @@ export const visitor = { email: "visitor@example.com", password: "also only in t
 
 /* The server checks what is sent, so these types only help to write it. docs/api.md has all of it. */
 interface Visualization {
-  type: "table" | "line" | "area" | "bar" | "pie" | "kpi" | "map" | "cohort" | "funnel" | "gauge" | "boxplot" | "histogram" | "regions";
+  type: "table" | "line" | "area" | "bar" | "pie" | "kpi" | "map" | "cohort" | "funnel" | "gauge" | "boxplot" | "histogram" | "treemap" | "regions";
   x_column: string | null;
   group_column: string | null;
   latitude_column?: string;
@@ -221,6 +221,32 @@ ORDER BY day`,
     visualization: { ...table, type: "histogram", number_prefix: "€" },
     tab: "Sales",
     place: [0, 13, 12, 6],
+  },
+  {
+    name: "Revenue by category and product",
+    definition: {
+      source: { alias: "order_lines", schema: "public", table: "order_lines" },
+      joins: [
+        { type: "inner", left_alias: "order_lines", alias: "orders", schema: "public", table: "orders", left_columns: ["order_id"], right_columns: ["id"] },
+        { type: "inner", left_alias: "order_lines", alias: "products", schema: "public", table: "products", left_columns: ["product_id"], right_columns: ["id"] },
+        joinCustomers,
+      ],
+      formulas: [{
+        name: "revenue",
+        operands: [{ alias: "order_lines", column: "quantity" }, { operator: "times", alias: "order_lines", column: "unit_price" }],
+      }],
+      columns: [
+        { alias: "products", column: "category", label: "Category" },
+        { alias: "products", column: "name", label: "Product" },
+        { formula: "revenue", aggregate: "sum", label: "Revenue" },
+      ],
+      filters: [notCancelled, ofCountry],
+      sorts: [{ column: 2, descending: true }],
+    },
+    parameters: [country],
+    visualization: chart("treemap", "Category", { Revenue: "" }, { group_column: "Product", number_prefix: "€" }),
+    tab: "Sales",
+    place: [0, 19, 12, 6],
   },
   {
     name: "Revenue by country on a map",

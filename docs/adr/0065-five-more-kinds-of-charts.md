@@ -24,12 +24,34 @@ There is no histogram for dates. Months differ in length, and a bar chart by per
 
 ECharts draws it as a bar chart without gaps, with the group borders on a separate axis. Tooltips, keyboard, paper and exported pictures work as they do for bars.
 
+### Treemaps
+
+A treemap has the names of its areas in `x_column`, their sizes in one series, and an optional second level in `group_column`. All of that existed already, so there is no new setting.
+
+The rows become a tree in `treeModel.ts`, and the same in `internal/reports/tree.go` for emails. Rows with the same path are added up. Other charts ask first what to do with several rows for one place, but a treemap is about parts of a sum, so any other answer would make the areas wrong. A value of zero has no area and a negative one cannot have any. Those rows are left out and counted in the note below the chart, along with `NULL`, `NaN` and infinity. They still belong to the rows behind their area, since someone who opens "Clothing" expects to find all of it.
+
+Siblings are sorted by size. Once there are too many to tell apart, the small ones are added up as "Other", which knows its rows like every other part. These are the limits:
+
+| | Parts | Why |
+|---|---|---|
+| One level | 30 | The names tell them apart |
+| Two levels, first | 8 | Each block needs a colour, and there are eight |
+| Two levels, second | 20 in each block | More would be too small to press in a card of usual size |
+| Any | At least 0.2% of the total | About 15 by 15 pixels in such a card. A single small part keeps its name, because "Other (1)" says less |
+
+The first level gets its colours from `assignColors`, so a category has the same colour as in other charts. Its parts are a paler step of that colour, mixed with the ground of the chart, and `tokens.test.ts` checks that text can be read on every step. With 30 areas on one level there are not enough colours. The seven largest have one, and the others are grey like "Other".
+
+We lay out the rectangles ourselves with the squarified algorithm, which is about 50 lines, and draw them as elements of the page. ECharts has a treemap, but on a canvas each part would need a second version for screen readers. `squarifyCases.json` makes sure that the web app and the emails divide an area in the same way. A block spends some of its height on its heading, so areas can be compared within a block, but only roughly between two blocks.
+
+In a small card, values disappear first and then names. A name is written in full or not at all. On paper, where nobody can point at an area, the missing ones are listed below.
+
 ## Alternatives
 
 - Counting in the browser and showing a warning when rows are missing. People look at the chart, not the warning.
 - `width_bucket` only returns the number of a group, so we would still have to work out the borders.
 - Rules from statistics that add groups as the table grows. The same question would then change its width every few weeks.
 - An open-ended last group such as "100 and more". Its bar would not show how wide it really is. A filter does the job.
+- A treemap that shows negative values with their absolute size, as Metabase does if all of them are negative. A loss would look like a gain.
 
 ## Consequences
 
