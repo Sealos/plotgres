@@ -252,6 +252,11 @@ test-terraform: ## Test the Terraform module without a cluster (needs Terraform,
 smoke-test: image ## Test the container image against a fresh PostgreSQL
 	scripts/smoke-test.sh plotgres:dev
 
+.PHONY: test-update
+test-update: image ## Update an installation with data from the last release to the container image
+	docker pull --quiet ghcr.io/sealos/plotgres:latest
+	node scripts/test-update.mjs ghcr.io/sealos/plotgres:latest plotgres:dev
+
 .PHONY: import-examples
 import-examples: ## Test the import with a real Metabase and Redash, and record their answers
 	scripts/import-examples.sh

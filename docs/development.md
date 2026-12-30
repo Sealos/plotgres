@@ -31,6 +31,7 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make e2e-up` | Runs Plotgres with sample data and accounts. See [end-to-end tests](#end-to-end-tests) |
 | `make e2e` | Runs the browser tests in a new environment |
 | `make smoke-test` | Builds the container image and tests it against a fresh PostgreSQL |
+| `make test-update` | Builds the container image and [updates](#the-update-from-the-last-release) an installation of the last release to it |
 | `make import-examples` | Tests the [import](#import-from-other-products) with a real Metabase and Redash |
 | `make quick-start` | Follows the [installation](installation.md) and [getting started](getting-started.md) guides with the released image. See [below](#test-the-guides-on-a-clean-machine) |
 | `make measure BEFORE=image AFTER=image` | [Compares two versions](#compare-performance) with a large library and many people |
@@ -1112,6 +1113,16 @@ Keep these details in mind when you change the release workflows:
 - The tag is not locked until the release is published, so the last step compares it with the commit that was built.
 
 `node scripts/test-release.mjs` tests `scripts/release.sh` and `scripts/pre-release.sh` against a mock of GitHub. CI runs it, because the scripts themselves run only for releases and pre-releases.
+
+### The update from the last release
+
+`scripts/test-update.mjs` installs the last released image, gives it two users, a connection, a question, a dashboard and an alert, and starts the new image with the same database. It then checks:
+
+- Everything is as it was, the question returns the same rows, and both users can sign in.
+- With a missing or invalid setting, the new version doesn't start, names the setting and leaves the database as it was.
+- With a different encryption key, it can't read the password of the connection. With the right key, everything works again.
+
+CI does this with PostgreSQL 14 and 19 for every image it builds, so also in the release pull request. If a new feature stores something in a new way, add an example to `fill`, but only once the last release has the feature.
 
 ### If a release cannot be completed
 

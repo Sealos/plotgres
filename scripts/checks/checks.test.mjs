@@ -149,6 +149,13 @@ test("parts take about the same time, and new tests are spread evenly", () => {
   assert.ok(Math.max(...fresh) - Math.min(...fresh) <= 1);
 });
 
+test("a release pull request tests the update from the last release", () => {
+  const { "extra-files": others } = JSON.parse(read(".github/release-please-config.json")).packages["."];
+  const files = [".github/release-please-manifest.json", "CHANGELOG.md", ...others.map(({ path }) => path)];
+  assert.ok(run(...files).includes("images"));
+  assert.match(read(".github/workflows/ci.yml"), /node scripts\/test-update\.mjs/);
+});
+
 test("the parts of the matrices are complete", () => {
   const kinds = Map.groupBy([...goMatrix(everything), ...browserMatrix], ({ name }) => name.replace(/ \(\d+\/\d+\)$/, ""));
   for (const [kind, rows] of kinds) {
