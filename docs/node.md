@@ -26,7 +26,7 @@ app.listen(3000);
 
 Set the [two env variables](#required-settings), start the application, open `http://localhost:3000/analytics` and [create the administrator](#create-the-administrator).
 
-Versions before a release have the npm tag `next`: `npm install @plotgres/core@next @plotgres/express@next`.
+The first stable version on npm will be 0.8.0. Until then, install the beta: `npm install @plotgres/core@next @plotgres/express@next`.
 
 ## Your framework
 

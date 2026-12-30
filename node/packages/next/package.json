@@ -3,7 +3,7 @@
   "version": "0.0.0-development",
   "description": "Plotgres, simply PostgreSQL analytics, in your Next.js application",
   "license": "SEE LICENSE IN LICENSE",
-  "homepage": "https://plotgres.com/",
+  "homepage": "https://plotgres.com/node/",
   "type": "module",
   "repository": {
     "type": "git",

@@ -79,7 +79,10 @@ for (const name of names) {
   const to = `${folder}/${name}`;
   mkdirSync(to, { recursive: true });
   cpSync(`${from}/lib`, `${to}/lib`, { recursive: true, filter: (file) => !file.endsWith(".tsbuildinfo") });
-  cpSync(`${from}/README.md`, `${to}/README.md`);
+  // npm shows this file with each version. Without a tag, people would not get the version that they read about.
+  const readme = readFileSync(`${from}/README.md`, "utf8");
+  const command = /^npm install .+$/gm;
+  writeFileSync(`${to}/README.md`, published.includes("-") ? readme.replace(command, (line) => line.replace(/@plotgres\/[a-z]+/g, "$&@next")) : readme);
   cpSync(`${root}../LICENSE`, `${to}/LICENSE`);
   const manifest = read(name);
   delete manifest.devDependencies; // They only matter here.

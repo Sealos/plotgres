@@ -27,7 +27,7 @@ test("a tag never moves back", () => {
 
 test("the packages are those that are built, in their order", () => {
   const source = readFileSync(`${root}node/scripts/pack.ts`, "utf8");
-  const systems = [...source.matchAll(/os: "(\w+)", cpu: "(\w+)" \}/g)].map(([, os, cpu]) => `${os}-${cpu}`);
+  const systems = [...source.matchAll(/os: "(\w+)",.* cpu: "(\w+)" \}/g)].map(([, os, cpu]) => `${os}-${cpu}`);
   assert.deepEqual(packages.slice(0, systems.length), systems);
   assert.equal(packages[systems.length], "core");
   const others = packages.slice(systems.length + 1);
