@@ -102,7 +102,7 @@ const (
 	areaPadding = 6.0
 )
 
-// divided leaves a gap between neighbours, and none at the edge.
+// divided leaves a gap between neighbours, and none at the edge. An area smaller than the gap still gets a pixel inside.
 func divided(areas []Portion, b box, gap float64) []box {
 	sizes := make([]float64, len(areas))
 	for i, area := range areas {
@@ -111,7 +111,8 @@ func divided(areas []Portion, b box, gap float64) []box {
 	half := gap / 2
 	boxes := squarify(sizes, box{b.left - half, b.top - half, b.right + half, b.bottom + half})
 	for i, one := range boxes {
-		x, y := math.Round(one.left+half), math.Round(one.top+half)
+		x := max(min(math.Round(one.left+half), math.Floor(b.right)-1), b.left)
+		y := max(min(math.Round(one.top+half), math.Floor(b.bottom)-1), b.top)
 		boxes[i] = box{x, y, max(math.Round(one.right-half), x+1), max(math.Round(one.bottom-half), y+1)}
 	}
 	return boxes
@@ -178,6 +179,7 @@ func (t Treemap) Draw(ctx context.Context) (*Picture, error) {
 			text := area.Name + "  " + area.Text
 			if p.width(text) > room {
 				text = p.fit(area.Name, room)
+				leftOut = leftOut || p.width(area.Name) > room
 			}
 			c.text(p, words, text, point{b.left + areaPadding, base}, rightOf)
 			b.top += areaHeading + areaGap
