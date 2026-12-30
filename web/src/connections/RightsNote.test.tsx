@@ -56,7 +56,7 @@ const title = "This database user can do more than read";
 it("warns with the worst right, and leads to the SQL", async () => {
   open("/connections/c1/access", testConnection({ rights_check: check(changesData, createsObjects) }));
   expect(await screen.findByRole("heading", { name: title })).toBeDefined();
-  expect(screen.getByText("reader can change data.")).toBeDefined();
+  expect(screen.getByText(/^reader can change data\./)).toBeDefined();
   expect(screen.getByText(/Anyone who can write SQL on this connection could do the same/)).toBeDefined();
   expect(screen.getByRole("link", { name: "Show its rights and the SQL to revoke them" }).getAttribute("href")).toBe("/connections/c1/user");
 });
@@ -83,7 +83,7 @@ it("can be hidden, and comes back when there is more", async () => {
   expect(sent("PUT /api/connections/c1/rights/hidden")).toEqual([{ kinds: ["changes_data", "creates_objects"] }]);
   cleanup();
   open("/connections/c1/access", testConnection({ rights_check: check({ ...changesData, hidden: true }, createsObjects) }));
-  expect(await screen.findByText("reader can change data.")).toBeDefined();
+  expect(await screen.findByText(/^reader can change data\./)).toBeDefined();
 });
 
 it("goes away once the tab has looked again and the rights are gone", async () => {

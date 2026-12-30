@@ -25,7 +25,7 @@ export function RightsNote({ connection: { id, username, rights_check: check, ..
             </>
           }
         >
-          <strong>{username} {excessWords[worst].long}.</strong> {worst === "controls_server" && !settings.allow_server_programs
+          {username} {excessWords[worst].long}. {worst === "controls_server" && !settings.allow_server_programs
             ? "Plotgres refuses to use this connection unless you allow that in its settings."
             : "Anyone who can write SQL on this connection could do the same. Plotgres only needs read access."}
           {" "}Checked {timeAgo(check.checked_at)}.
