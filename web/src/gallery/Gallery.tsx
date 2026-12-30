@@ -392,6 +392,11 @@ const awkwardAreas = inColumns(areaColumns, [
   ["Everything that somebody ordered by telephone and paid for later", "One with a long name that never fits into a small area", "9000000"], ["Everything that somebody ordered by telephone and paid for later", null, "3000000"],
   [null, "Hats", "2500000"], ["", "", "1200000"], ["Donaudampfschifffahrtsgesellschaft", "Kapitänsmützen", "800000"], ["Returns", "Hats", "-4000"], ["Samples", "Hats", "0"], ["Unknown", "Hats", null], ["Tiny", "Hats", "1"], ["Tinier", "Hats", "0.5"],
 ]);
+const visits = inColumns(
+  [...["continent", "country", "channel", "device"].map((name) => ({ name, type: "text" })), { name: "visits", type: "integer" }],
+  ([["Europe", "Germany", 900], ["Europe", "France", 610], ["Europe", "Italy", 420], ["Europe", "Malta", 9], ["America", "Canada", 380], ["America", "Brazil", 300], ["Asia", "Japan", 260], ["Asia", "India", 240], ["Africa", "Kenya", 40]] as const)
+    .flatMap(([continent, country, size]) => ["Search", "Direct", "Mail"].flatMap((channel, at) => ["Phone", "Computer"].map((device, second) => [continent, country, channel, device, String(Math.ceil(size / (at + 1) / (second + 1)))]))),
+);
 const noAreas = inColumns(areaColumns, [["Returns", "Hats", "-4"], ["Samples", "Hats", "0"]]);
 const countryRows = resultFromColumns(
   [{ name: "country", type: "text" }, { name: "orders", type: "integer" }],
@@ -436,6 +441,10 @@ function chartExamples(): { title: string; result: ResultSet; spec: ChartSpec }[
     { title: "Treemap with one level", result: cities, spec: { type: "treemap", x: "city", series: [{ column: "orders" }] } },
     { title: "Treemap with awkward values", result: awkwardAreas, spec: { type: "treemap", x: "category", group: "product", series: [{ column: "revenue" }] } },
     { title: "Treemap of nothing", result: noAreas, spec: { type: "treemap", x: "category", series: [{ column: "revenue" }] } },
+    { title: "Sunburst", result: areas, spec: { type: "sunburst", x: "category", group: "product", series: [{ column: "revenue" }], format: { prefix: "€", numbers: "compact" } } },
+    { title: "Sunburst with four rings", result: visits, spec: { type: "sunburst", x: "continent", group: "country", levels: ["channel", "device"], series: [{ column: "visits" }] } },
+    { title: "Sunburst with awkward values", result: awkwardAreas, spec: { type: "sunburst", x: "category", group: "product", series: [{ column: "revenue" }] } },
+    { title: "Sunburst of nothing", result: noAreas, spec: { type: "sunburst", x: "category", group: "product", series: [{ column: "revenue" }] } },
     { title: "Map of regions", result: countryRows, spec: { type: "regions", x: "country", series: [{ column: "orders" }] } },
     { title: "One row", result: daily(1), spec: { type: "line", x: "day", series: channels } },
     { title: "50,000 points, truncated", result: daily(50_000, true), spec: { type: "line", x: "day", series: channels } },

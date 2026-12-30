@@ -13,7 +13,7 @@ import type { TreePart } from "./treeModel";
 // questions.Visualization.Drawn, whose test has the same cases: a chart needs all of it, and nothing else.
 interface Case {
   name: string;
-  visualization: Pick<Visualization, "type"> & Partial<Pick<Visualization, "x_column" | "group_column" | "compare_column" | "latitude_column" | "longitude_column" | "size_column">> & { series: readonly string[]; goals?: readonly string[] };
+  visualization: Pick<Visualization, "type"> & Partial<Pick<Visualization, "x_column" | "group_column" | "level_columns" | "compare_column" | "latitude_column" | "longitude_column" | "size_column">> & { series: readonly string[]; goals?: readonly string[] };
   /** null if the chart cannot be drawn. */
   columns: readonly string[] | null;
   rows?: number;
@@ -55,6 +55,7 @@ function seen(prepared: PreparedChart): unknown {
       return chart.rows.map((row) => chart.columns.map((column) => chart.values.map((name, value) => [row.label, column.label, name, chart.cell(row, column, value)])));
     case "funnel":
       return chart.steps.map(({ label, value, ofFirst, ofBefore }) => [label, value, ofFirst, ofBefore]);
+    case "sunburst":
     case "treemap":
       return [chart.levels, chart.total, treeOf(chart.parts)];
     case "gauge":
@@ -71,7 +72,7 @@ function seen(prepared: PreparedChart): unknown {
 it.each(cases)("knows what is drawn of $name", ({ visualization: { series, goals = [], ...chosen }, columns, rows = 0 }) => {
   const spec = toChartSpec({
     ...tableVisualization,
-    x_column: null, group_column: null, compare_column: null, combine: "sum", stacked: false, show_legend: true, show_labels: false, show_totals: true, x_title: "", y_title: "",
+    x_column: null, group_column: null, level_columns: [], compare_column: null, combine: "sum", stacked: false, show_legend: true, show_labels: false, show_totals: true, x_title: "", y_title: "",
     y_min: null, y_max: null, number_style: "plain", decimals: null, number_prefix: "", number_suffix: "", date_style: "iso", columns: [], ...chosen,
     series: series.map((column) => ({ column, label: "", color: null })),
     goals: goals.map((column) => ({ label: "", value: null, column, right_axis: false })),

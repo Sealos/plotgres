@@ -240,6 +240,11 @@ describe("a chart whose columns change", () => {
     expect(follow(grouped, [month, state, count], [month, count])).toEqual(grouped);
     expect(follow(grouped, [month, state, count], [month, count], [month, { ...count, label: "state" }])).toEqual(chart("at_month", "state"));
 
+    const kind = newColumn({ alias: "orders", column: "kind" });
+    const rings: NamedChartSpec = { ...grouped, type: "sunburst", levels: ["kind"] };
+    expect(follow(rings, [month, state, kind, count], [month, state, { ...kind, label: "Kind" }, count])).toEqual({ ...rings, levels: ["Kind"] });
+    expect(follow(rings, [month, state, kind, count], [kind, month, state, count])).toBe(rings);
+
     const card: NamedChartSpec = { type: "kpi", x: "", series: [{ column: "count" }], compare: "sum_total" };
     expect(follow(card, [count, sum], [count, { ...sum, label: "Revenue" }])).toEqual({ ...card, compare: "Revenue" });
     expect(follow(card, [count, sum], [count])).toEqual(card);

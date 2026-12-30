@@ -6,6 +6,11 @@
   border-radius: 3px;
 }
 
+/* What is around it would cut a line outside of it. */
+.frame:focus-visible {
+  outline-offset: -2px;
+}
+
 .frame,
 .paper {
   font-size: var(--text-label);
@@ -30,4 +35,10 @@
   overflow: visible;
   background: none;
   pointer-events: none;
+}
+
+.unnamed {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
 }

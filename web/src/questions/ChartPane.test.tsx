@@ -452,3 +452,28 @@ it("does not tell people to summarize what they cannot change, or what is summar
   show(result({ region: "text" }, ["North"], ["South"]), { type: "bar", x: "city", series: [{ column: "sales" }] }, { isFixed: true });
   expect(screen.getByText("The result does not have the columns that this chart needs.")).toBeDefined();
 });
+
+it("chooses up to four rings of a sunburst, each with a column of its own", () => {
+  const paths = result({ region: "text", shop: "text", kind: "text", sold: "integer" }, ["North", "A", "Shoes", "5"], ["South", "B", "Hats", "4"]);
+  const saved = show(paths, { type: "pie", x: "region", series: [{ column: "sold" }] });
+  choose("Sunburst");
+  expect(saved()).toMatchObject({ type: "sunburst", x_column: "region", group_column: "shop", level_columns: [] });
+  expect(optionsOf("Third ring")).toEqual(["None", "kind", "sold"]);
+  expect(screen.queryByLabelText("Fourth ring")).toBeNull();
+  set("Third ring", "kind");
+  set("Fourth ring", "sold");
+  expect(saved()).toMatchObject({ level_columns: ["kind", "sold"] });
+  set("Third ring", "");
+  expect(saved()).toMatchObject({ level_columns: ["sold"] });
+  set("Second ring", "sold");
+  expect(saved()).toMatchObject({ group_column: "sold", level_columns: [] });
+});
+
+it("forgets the second ring that it chose by itself", () => {
+  const paths = result({ region: "text", shop: "text", sold: "integer" }, ["North", "A", "5"], ["South", "B", "4"]);
+  const bars: NamedChartSpec = { type: "bar", x: "region", series: [{ column: "sold" }] };
+  const rings = changeType(paths, bars, "sunburst");
+  expect(rings).toMatchObject({ group: "shop" });
+  expect(changeType(paths, rings, "bar").group).toBeUndefined();
+  expect(changeType(paths, changeType(paths, { ...bars, group: "shop" }, "sunburst"), "bar").group).toBe("shop");
+});

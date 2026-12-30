@@ -8,7 +8,7 @@ import { type AxisDates, axisDates } from "./events";
 import { type FigureRow, figureOf, notOver, writeStart } from "./figureRow";
 import { type FunnelChart, prepareFunnel } from "./funnelModel";
 import { type GaugeChart, prepareGauge, type RangeSpec } from "./gaugeModel";
-import { type ChartType, kindOf, mostGoals } from "./kinds";
+import { type ChartType, kindOf, moreLevels, mostGoals } from "./kinds";
 import { type MapChart, prepareMap } from "./mapModel";
 import type { Countries } from "./countries";
 import type { ChartPart } from "./part";
@@ -47,6 +47,8 @@ export interface ChartSpec {
   x: ColumnReference;
   /** Splits the values into a series, or a column of a pivot table, for each value of this column. */
   group?: ColumnReference;
+  /** The rings of a sunburst after `x` and `group`. */
+  levels?: readonly ColumnReference[];
   /** What a KPI card compares its value with. */
   compare?: ColumnReference;
   /** Those of a map that has no column with whole places. */
@@ -304,6 +306,8 @@ export interface Located {
   known: Map<string, ColorSlot>;
   x: LocatedColumn;
   group: LocatedColumn | undefined;
+  /** Those after the group. */
+  levels: readonly LocatedColumn[];
   compare: LocatedColumn | undefined;
   /** Those that are shown. */
   series: readonly [LocatedSeries, ...LocatedSeries[]];
@@ -402,10 +406,14 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   const kind = kindOf(type);
   const x = kind.places === undefined ? undefined : spec.x;
   const group = kind.groups === undefined ? undefined : spec.group;
+  const levels = group === undefined ? [] : (spec.levels ?? []).slice(0, moreLevels(type));
   const compare = kind.compares ? spec.compare : undefined;
 
   if (x === "") {
     return incompatible(`Choose a column for the ${(kind.places ?? "").toLowerCase()}.`);
+  }
+  if (moreLevels(type) > 0 && (group === undefined || group === "")) {
+    return incompatible(`Choose a column for the ${(kind.groups ?? "").toLowerCase()} too. With a single ring, a pie shows the same.`);
   }
   // A column that is not shown may be missing.
   const shown = spec.series.slice(0, hasOneSeries(spec) ? 1 : kind.series);
@@ -413,7 +421,7 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   if (type === "cohort") {
     return result.partial === true ? { state: "waiting" } : result.rowCount === 0 && !result.truncated && hasCohorts(result) ? { state: "empty" } : prepareCohorts(result, String(shown[0]?.column ?? ""), spec.format);
   }
-  const problem = missingColumn(result, [x, group, compare, ...shown.map(({ column }) => column), ...goals.map(({ column }) => column)]);
+  const problem = missingColumn(result, [x, group, ...levels, compare, ...shown.map(({ column }) => column), ...goals.map(({ column }) => column)]);
   if (problem !== undefined) {
     return incompatible(problem);
   }
@@ -461,6 +469,7 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
     known,
     x: x === undefined ? { column: 0, name: "", type: "" } : locate(x),
     group: group === undefined ? undefined : locate(group),
+    levels: levels.map(locate),
     compare: comparison,
     series: [first, ...others],
     goals: locatedGoals,
@@ -479,6 +488,7 @@ const prepare: Record<Exclude<ChartType, "map" | "cohort" | "boxplot" | "histogr
   pivot: preparePivot,
   funnel: prepareFunnel,
   treemap: prepareTree,
+  sunburst: prepareTree,
   gauge: prepareGauge,
 };
 

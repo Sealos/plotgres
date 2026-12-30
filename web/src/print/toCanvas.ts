@@ -73,7 +73,18 @@ function drawBox(context: CanvasRenderingContext2D, { left, top, width, height }
   }
 }
 
-/** The shapes of PaperMap. */
+/** A text of an SVG, which can be turned. Its middle is at its place. */
+function drawLabel(context: CanvasRenderingContext2D, text: SVGTextElement, style: CSSStyleDeclaration) {
+  const { a, b, c, d, e, f } = text.transform.baseVal.consolidate()?.matrix ?? new DOMMatrix();
+  context.transform(a, b, c, d, e, f);
+  context.fillStyle = style.fill;
+  context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillText(text.textContent, Number(text.getAttribute("x")), Number(text.getAttribute("y")));
+}
+
+/** The shapes of PaperMap and of the rings of a sunburst. */
 async function drawShapes(context: CanvasRenderingContext2D, svg: SVGSVGElement) {
   const { left, top, width } = svg.getBoundingClientRect();
   const view = svg.viewBox.baseVal;
@@ -81,10 +92,11 @@ async function drawShapes(context: CanvasRenderingContext2D, svg: SVGSVGElement)
   context.save();
   context.translate(left, top);
   context.scale(scale, scale);
+  context.translate(-view.x, -view.y);
   context.beginPath();
-  context.rect(0, 0, view.width, view.height);
+  context.rect(view.x, view.y, view.width, view.height);
   context.clip();
-  for (const shape of svg.querySelectorAll<SVGGraphicsElement>("image, path, circle")) {
+  for (const shape of svg.querySelectorAll<SVGGraphicsElement>("image, path, circle, text")) {
     const style = getComputedStyle(shape);
     const number = (name: string) => Number(shape.getAttribute(name));
     context.save();
@@ -98,6 +110,8 @@ async function drawShapes(context: CanvasRenderingContext2D, svg: SVGSVGElement)
       } catch {
         // The map has a hole there, as on the screen.
       }
+    } else if (shape instanceof SVGTextElement) {
+      drawLabel(context, shape, style);
     } else {
       const path = new Path2D(shape.getAttribute("d") ?? undefined);
       if (shape instanceof SVGCircleElement) {

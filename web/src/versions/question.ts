@@ -87,6 +87,7 @@ const visualizationWords: Words<Visualization> = {
   type: (before, after) => [`Shown as ${visualizationNames[after]} instead of ${visualizationNames[before]}`],
   x_column: setting("Horizontal axis"),
   group_column: setting("Group of the chart"),
+  level_columns: setting("Outer rings", (columns: readonly string[]) => columns.map(quote).join(", ")),
   latitude_column: setting("Latitude"),
   longitude_column: setting("Longitude"),
   size_column: setting("Size of the points"),

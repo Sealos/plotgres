@@ -1,24 +1,33 @@
 import { type CSSProperties, use } from "react";
 
 import { cx } from "../ui";
-import { mostWords } from "./mapParts";
 import { PaperContext } from "./paper";
 import { inkOf, tintOf } from "./treeColors";
 import { pathMark, type Room, TreeFrame } from "./TreeFrame";
 import styles from "./Treemap.module.css";
 import { layoutTreemap } from "./treemapLayout";
-import type { TreeChart } from "./treeModel";
+import type { TreeChart, TreePart } from "./treeModel";
+import { Unnamed } from "./Unnamed";
 
 /** Rectangles whose areas are the values. */
 export function Treemap({ chart }: { chart: TreeChart }) {
   return (
-    <TreeFrame chart={chart} below={(room) => <Unnamed chart={chart} room={room} />}>
+    <TreeFrame chart={chart} below={(room) => <Unnamed chart={chart} parts={withoutName(chart, room)} />}>
       {(room, current) => <Areas chart={chart} room={room} current={current} />}
     </TreeFrame>
   );
 }
 
 const drawn = (chart: TreeChart, { width, height, measure }: Room) => (width === 0 ? [] : layoutTreemap(chart, width, height, measure));
+
+/** The blocks and areas that have no room for their name. */
+function withoutName(chart: TreeChart, room: Room): readonly TreePart[] {
+  const areas = drawn(chart, room);
+  return [
+    ...chart.parts.filter((part, index) => part.children.length > 0 && !areas.some(({ isHeading, path }) => isHeading && path[0] === index)),
+    ...areas.filter(({ lines }) => lines.length === 0).map(({ part }) => part),
+  ];
+}
 
 function Areas({ chart, room, current }: { chart: TreeChart; room: Room; current: string | undefined }) {
   // A sheet can get narrower when it is printed, and the areas with it.
@@ -45,19 +54,4 @@ function Areas({ chart, room, current }: { chart: TreeChart; room: Room; current
       </div>
     );
   });
-}
-
-/** Nobody can point at an area on paper, so those without a name are listed below. */
-function Unnamed({ chart, room }: { chart: TreeChart; room: Room }) {
-  const areas = drawn(chart, room);
-  const without = [
-    ...chart.parts.filter((part, index) => part.children.length > 0 && !areas.some(({ isHeading, path }) => isHeading && path[0] === index)),
-    ...areas.filter(({ lines }) => lines.length === 0).map(({ part }) => part),
-  ];
-  const more = without.length - mostWords;
-  return without.length === 0 ? null : (
-    <p className={styles.unnamed}>
-      Too small for a name: {without.slice(0, mostWords).map((part) => `${part.part.label ?? ""} ${chart.format.number(part.text)}`).join("; ")}{more > 0 ? `; and ${String(more)} more` : ""}.
-    </p>
-  );
 }

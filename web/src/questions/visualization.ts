@@ -6,7 +6,7 @@ import { groupOfBoxes, hasBoxes } from "../charts/boxModel";
 import { hasBins } from "../charts/histogramModel";
 import { hasCohorts } from "../charts/cohorts";
 import { combineOf, defaultCombine } from "../charts/decimal";
-import { kindOf, mostGoals } from "../charts/kinds";
+import { kindOf, moreLevels, mostGoals } from "../charts/kinds";
 import { readPlace } from "../charts/geometry";
 import { canCombine, type ChartSpec, hasOneSeries, mostGroups } from "../charts/model";
 import { isPlaceType } from "../results/places";
@@ -27,6 +27,7 @@ export const tableVisualization: Visualization = {
   type: "table",
   x_column: null,
   group_column: null,
+  level_columns: [],
   compare_column: null,
   latitude_column: null,
   longitude_column: null,
@@ -97,6 +98,7 @@ export function toVisualization(spec: NamedChartSpec | undefined, before: Visual
     type,
     x_column: !hasPlaces(type) || isPair || x === "" ? null : x,
     group_column: canGroup(type) ? (spec.group ?? null) : null,
+    level_columns: spec.group === undefined ? [] : (spec.levels ?? []).slice(0, moreLevels(type)),
     compare_column: kindOf(type).compares ? (compare ?? null) : null,
     latitude_column: isPair ? (spec.latitude ?? null) : null,
     longitude_column: isPair ? (spec.longitude ?? null) : null,
@@ -130,8 +132,8 @@ export function toVisualization(spec: NamedChartSpec | undefined, before: Visual
 }
 
 /** Whether it has all that it needs to be drawn. */
-export const isWhole = ({ type, x, latitude, longitude, series }: NamedChartSpec) =>
-  (kindOf(type).located ? x !== "" || ((latitude ?? "") !== "" && (longitude ?? "") !== "") : (x !== "" || !hasPlaces(type) || kindOf(type).whole) && (series.length > 0 || kindOf(type).reads !== undefined));
+export const isWhole = ({ type, x, group, latitude, longitude, series }: NamedChartSpec) =>
+  (kindOf(type).located ? x !== "" || ((latitude ?? "") !== "" && (longitude ?? "") !== "") : (x !== "" || !hasPlaces(type) || kindOf(type).whole) && (group !== undefined || moreLevels(type) === 0) && (series.length > 0 || kindOf(type).reads !== undefined));
 
 /**
  * The chart after its columns changed. Its axis, its series and the columns that group and
@@ -147,12 +149,12 @@ export function followColumns<S extends NamedChartSpec | undefined>(spec: S, bef
   const places = newPlaces(before, after);
   const renamed = new Map(columnNames(before, taken).map((name, index) => [name, names[places[index] ?? -1]]));
   const nameOf = (name: string) => renamed.get(name) ?? (names.includes(name) ? undefined : name);
-  const { group, compare, latitude, longitude, size, goals, formerly, ...others }: NamedChartSpec = spec;
+  const { group, levels, compare, latitude, longitude, size, goals, formerly, ...others }: NamedChartSpec = spec;
   const [chart, map] = [followColumns(formerly?.chart, before, after, taken), followColumns(formerly?.map, before, after, taken)];
   const named = { group, compare, latitude, longitude, size };
   const ofGoals = goals?.flatMap(({ column }) => (column === undefined ? [] : [column])) ?? [];
   const optional = Object.values(named).filter((name) => name !== undefined);
-  if (chart === formerly?.chart && map === formerly?.map && [spec.x, ...optional, ...ofGoals, ...spec.series.map(({ column }) => column)].every((name) => nameOf(name) === name)) {
+  if (chart === formerly?.chart && map === formerly?.map && [spec.x, ...optional, ...(levels ?? []), ...ofGoals, ...spec.series.map(({ column }) => column)].every((name) => nameOf(name) === name)) {
     return spec;
   }
   const series = spec.series.flatMap((each) => {
@@ -166,6 +168,7 @@ export function followColumns<S extends NamedChartSpec | undefined>(spec: S, bef
       const nextName = name === undefined ? undefined : nameOf(name);
       return nextName === undefined ? [] : [[key, nextName]];
     })),
+    ...(levels === undefined ? {} : { levels: levels.flatMap((name) => nameOf(name) ?? []) }),
     ...(goals === undefined ? {} : { goals: goals.flatMap((goal) => {
       const column = goal.column === undefined ? undefined : nameOf(goal.column);
       return goal.column === undefined ? [goal] : column === undefined ? [] : [{ ...goal, column }];
@@ -183,7 +186,7 @@ export function namedColumns(columns: readonly ResultColumn[]): readonly ResultC
 
 /** Whether a result has every column that a chart shows, with the types that it needs. */
 export function hasColumnsOf(result: ResultSet, spec: NamedChartSpec): boolean {
-  const { type, x, group, compare, latitude, longitude, size, series, goals = [] } = spec;
+  const { type, x, group, levels = [], compare, latitude, longitude, size, series, goals = [] } = spec;
   const { located } = kindOf(type);
   const isPair = located && latitude !== undefined && longitude !== undefined;
   const named = namedColumns(result.columns);
@@ -203,6 +206,7 @@ export function hasColumnsOf(result: ResultSet, spec: NamedChartSpec): boolean {
     (!isPair || (has(latitude, isNumeric) && has(longitude, isNumeric))) &&
     (!located || has(size, isNumeric)) &&
     (!canGroup(type) || has(group)) &&
+    (moreLevels(type) === 0 || (group !== undefined && levels.slice(0, moreLevels(type)).every((name) => has(name)))) &&
     (!kindOf(type).compares || has(compare, isNumeric)) &&
     goals.slice(0, mostGoals(type)).every(({ column }) => has(column, isNumeric)) &&
     (hasOneSeries(spec) ? series.slice(0, 1) : series).every(({ column }) => has(column, located ? undefined : isNumeric))

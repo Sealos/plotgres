@@ -10,6 +10,7 @@ export interface NamedChartSpec extends ChartSpec {
   /** Empty if none was chosen, because the chart has no use for it. */
   x: string;
   group?: string;
+  levels?: readonly string[];
   compare?: string;
   latitude?: string;
   longitude?: string;
@@ -42,6 +43,7 @@ export function toChartSpec(saved: Visualization): NamedChartSpec | undefined {
     type,
     x: x_column ?? "",
     ...(group_column === null ? {} : { group: group_column }),
+    ...(saved.level_columns.length === 0 ? {} : { levels: saved.level_columns }),
     ...(compare_column === null ? {} : { compare: compare_column }),
     ...(saved.latitude_column === null ? {} : { latitude: saved.latitude_column }),
     ...(saved.longitude_column === null ? {} : { longitude: saved.longitude_column }),

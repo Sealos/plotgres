@@ -1,0 +1,121 @@
+.sunburst {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  height: 100%;
+}
+
+.beside {
+  flex-direction: row;
+  justify-content: center;
+}
+
+.rings {
+  flex: none;
+  overflow: visible;
+}
+
+/* Half of the line is in each neighbour, so together they leave a gap of its width. */
+.arc path {
+  stroke: var(--color-surface);
+  stroke-width: 2;
+}
+
+.arc text,
+.total,
+.what {
+  dominant-baseline: central;
+  text-anchor: middle;
+}
+
+.arc text {
+  font-size: var(--text-label);
+  font-weight: 550;
+}
+
+.arc:hover path {
+  filter: brightness(1.06);
+}
+
+.current {
+  fill: none;
+  stroke: var(--color-text);
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+.total {
+  fill: var(--color-text);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.what {
+  fill: var(--color-text-muted);
+  font-size: var(--text-small);
+}
+
+.legend {
+  display: grid;
+  grid-template-columns: auto minmax(0, max-content) auto auto;
+  align-content: center;
+  column-gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.beside .legend {
+  flex: 0 1 auto;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-control);
+}
+
+.row:hover {
+  background: var(--color-hover);
+}
+
+.row[data-current] {
+  outline: 2px solid var(--color-text);
+  outline-offset: -2px;
+}
+
+.key {
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 2px;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.value,
+.share {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.value {
+  font-weight: 550;
+}
+
+.share,
+.more {
+  color: var(--color-text-muted);
+}
+
+.more {
+  grid-column: 1 / -1;
+  padding: 0 var(--space-1);
+}

@@ -7,6 +7,7 @@ export const loadBoxes = () => import("./Boxes");
 export const loadFunnel = () => import("./Funnel");
 export const loadGauge = () => import("./Gauge");
 export const loadTreemap = () => import("./Treemap");
+export const loadSunburst = () => import("./Sunburst");
 
 /**
  * The part that draws each kind. Bars are missing: many are a list that needs no canvas, which only their rows tell, see
@@ -25,6 +26,7 @@ const partOf: Partial<Record<VisualizationType, () => Promise<unknown>>> = {
   histogram: loadCanvas,
   gauge: loadGauge,
   treemap: loadTreemap,
+  sunburst: loadSunburst,
 };
 
 /** Loads what these kinds need while their rows are still on the way. The chart itself says so if it cannot be loaded. */

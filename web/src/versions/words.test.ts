@@ -124,6 +124,7 @@ it("says what changed about axes, goals and maps", () => {
     "Decimals on the right axis set to 1", "Text before numbers on the right axis set to “€”", "Text after numbers on the right axis set to “k”", "Shading of the cells turned on"]);
   expect(drawn({ goals: [{ label: "Plan", value: 5, column: null, right_axis: false }, { label: "", value: null, column: "limit", right_axis: true }] })).toEqual([
     "Goals set to “Plan” at 5, the column “limit” on the right axis"]);
+  expect(drawn({ level_columns: ["city", "shop"] })).toEqual(["Outer rings set to “city”, “shop”"]);
   expect(drawn({ latitude_column: "lat", longitude_column: "lon", size_column: "n" })).toEqual(["Latitude set to “lat”", "Longitude set to “lon”", "Size of the points set to “n”"]);
 });
 

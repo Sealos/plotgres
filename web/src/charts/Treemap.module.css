@@ -52,9 +52,3 @@
   outline-offset: -1px;
   box-shadow: 0 0 0 3px var(--color-surface);
 }
-
-.unnamed {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: var(--text-label);
-}

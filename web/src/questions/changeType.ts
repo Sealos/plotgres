@@ -1,5 +1,5 @@
 import { drawsCohorts, hasCohorts } from "../charts/cohorts";
-import { type ChartType, kindOf } from "../charts/kinds";
+import { type ChartType, kindOf, moreLevels } from "../charts/kinds";
 import { hasOneSeries } from "../charts/model";
 import { isNumeric, type ResultSet } from "../results/resultSet";
 import type { NamedChartSpec } from "./chartSpec";
@@ -56,12 +56,15 @@ function changeChart(result: ResultSet, spec: NamedChartSpec, type: ChartType): 
   const shown = hasOneSeries(now) && hasOneSeries({ ...full, type }) ? now.series : full.series;
   // What is on the right among bars has to be a line.
   const series = kindOf(type).lines ? shown.map((item) => (item.rightAxis === true ? { ...item, asLine: true } : item)) : shown;
-  const next = withoutHidden({ ...full, type, x, series, stacked: full.stacked === true && canStack(type) });
+  // A sunburst needs a second ring. If it was chosen here and not by a person, it goes again with the sunburst.
+  const wasAdded = moreLevels(spec.type) > 0 && moreLevels(type) === 0 && formerly?.chart !== undefined && formerly.chart.group === undefined;
+  const group = wasAdded ? undefined : full.group ?? (moreLevels(type) === 0 ? undefined : namedColumns(result.columns).find((column) => column.name !== x && !isNumeric(column.type))?.name);
+  const next = withoutHidden({ ...withOptional(full, "group", group), type, x, series, stacked: full.stacked === true && canStack(type) });
   // A box plot and a histogram read columns that few results have, and people try it all the same. Nothing of the chart before may be lost.
   if (type !== "boxplot" && type !== "histogram" && start !== undefined && start.x !== "" && fits(result, now) && !fits(result, next)) {
     return { ...start, ...look(now), type }; // What comes to light belongs to columns that are gone.
   }
-  const isLess = next.stacked !== (full.stacked === true) ||
+  const isLess = (group !== undefined && full.group === undefined) || next.stacked !== (full.stacked === true) ||
     full.series.some(({ asLine, rightAxis }, index) => next.series[index] === undefined || next.series[index].asLine !== asLine || next.series[index].rightAxis !== rightAxis);
   return isLess ? { ...next, formerly: { chart: full } } : next;
 }
