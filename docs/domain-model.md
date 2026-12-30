@@ -230,7 +230,7 @@ Rules that the schema alone does not express:
 - The rows of a pivot table are its `x_column`, and its columns are the values of its `group_column`.
 - A question has either columns or cohorts. Cohorts have columns with fixed names, so their visualization names only the one that is shown. See [ADR 51](adr/0051-cohorts.md).
 - A question about how values spread has the field in its source, and at most one column, which forms the groups. The columns of its result have fixed names, so a box plot names only the one of the groups. See [ADR 57](adr/0057-funnels-gauges-boxes-and-regions.md).
-- A question about how often values occur has its field in `builder_histograms`, and no columns. The columns of its result have fixed names, so a histogram names none. See [ADR 65](adr/0065-five-more-kinds-of-charts.md).
+- A question about how often values occur has its field in `builder_histograms`, and no columns. The columns of its result have fixed names, so a histogram names none. See [ADR 67](adr/0067-five-more-kinds-of-charts.md).
 - The flows of a Sankey diagram start at its `x_column` and end at its `group_column`, and it needs both.
 - The lowest and the highest value of a gauge, and the ends of the scale of a box plot, are `y_min` and `y_max`.
 - The places of a map are its `x_column`, or its `latitude_column` and `longitude_column`. Its `group_column` has the colours, and its series are what people read of a place, of any type.
