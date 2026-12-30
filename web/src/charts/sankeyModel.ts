@@ -120,24 +120,48 @@ function totalsOf(flows: readonly Found[]): Map<string, string> {
   }));
 }
 
-/**
- * The largest names and flows. A small name that only has flows in one direction becomes a part of "Other", which changes no other
- * number. One in the middle cannot: "Other" would connect names that have nothing to do with each other. So its flows are left out.
- */
-function largest(all: readonly Found[]): { flows: readonly Found[]; leftOut: readonly Found[] } {
-  let flows: readonly Found[] = merged(all, ({ from, to }) => [from, to]);
-  const leftOut: Found[] = [];
+interface Chosen { flows: readonly Found[]; leftOut: readonly Found[] }
+
+/** The names and flows that are drawn, out of flows that have the largest first. */
+function largest(flows: readonly Found[]): Chosen {
   const totals = [...totalsOf(flows)];
-  if (totals.length > mostNodes) {
-    const size = ([, text]: readonly [string, string]) => ({ text, value: Number(text) });
-    const kept = new Set(totals.sort((a, b) => bySize(size(a), size(b))).slice(0, mostNodes - 2).map(([name]) => name));
-    const [starts, ends] = [new Set(flows.map(({ from }) => from)), new Set(flows.map(({ to }) => to))];
-    const fits = ({ from, to }: Found) => (kept.has(from) || !ends.has(from)) && (kept.has(to) || !starts.has(to));
-    leftOut.push(...flows.filter((flow) => !fits(flow)));
-    flows = merged(flows.filter(fits), ({ from, to }) => [kept.has(from) ? from : otherFrom, kept.has(to) ? to : otherTo]);
+  if (totals.length <= mostNodes) {
+    return atMost(merged(flows, ({ from, to }) => [from, to]), []);
   }
-  leftOut.push(...flows.slice(mostFlows).flatMap(({ parts }) => parts));
-  return { flows: flows.slice(0, mostFlows), leftOut };
+  // Many small names in the middle can leave little or nothing for the largest names. Then the largest flows say more.
+  const [byName, byFlow] = [largestNames(flows, totals), largestFlows(flows)];
+  const drawn = ({ flows: own }: Chosen) => combineValues(own.map(({ text }) => text), "sum") ?? "0";
+  return compareNumbers(drawn(byFlow), drawn(byName)) > 0 ? byFlow : byName;
+}
+
+const atMost = (flows: readonly Found[], leftOut: readonly Found[]): Chosen =>
+  ({ flows: flows.slice(0, mostFlows), leftOut: [...leftOut, ...flows.slice(mostFlows).flatMap(({ parts }) => parts)] });
+
+/**
+ * The largest names. A small one that only has flows in one direction becomes a part of "Other", which changes no other number. One in
+ * the middle cannot: "Other" would connect names that have nothing to do with each other. So its flows are left out.
+ */
+function largestNames(flows: readonly Found[], totals: [string, string][]): Chosen {
+  const size = ([, text]: readonly [string, string]) => ({ text, value: Number(text) });
+  const kept = new Set(totals.sort((a, b) => bySize(size(a), size(b))).slice(0, mostNodes - 2).map(([name]) => name));
+  const [starts, ends] = [new Set(flows.map(({ from }) => from)), new Set(flows.map(({ to }) => to))];
+  const fits = ({ from, to }: Found) => (kept.has(from) || !ends.has(from)) && (kept.has(to) || !starts.has(to));
+  return atMost(merged(flows.filter(fits), ({ from, to }) => [kept.has(from) ? from : otherFrom, kept.has(to) ? to : otherTo]), flows.filter((flow) => !fits(flow)));
+}
+
+/** The largest flows whose names have room. */
+function largestFlows(flows: readonly Found[]): Chosen {
+  const names = new Set<string>();
+  const [fitting, leftOut]: [Found[], Found[]] = [[], []];
+  for (const flow of flows) {
+    if (names.size + Number(!names.has(flow.from)) + Number(!names.has(flow.to)) <= mostNodes) {
+      names.add(flow.from).add(flow.to);
+      fitting.push(flow);
+    } else {
+      leftOut.push(flow);
+    }
+  }
+  return atMost(merged(fitting, ({ from, to }) => [from, to]), leftOut);
 }
 
 /** Adds up the rows between the same two names, and decides which of them are drawn. */
@@ -147,6 +171,14 @@ export function prepareSankey(result: ResultSet, { spec, known, x, group, series
   }
   const keyOf = (value: Value, type: string) => (value === null ? "null" : `value ${isNumeric(type) ? canonical(value) : value}`);
   const ends = Array.from({ length: result.rowCount }, (_, row) => [keyOf(result.value(row, x.column), x.type), keyOf(result.value(row, group.column), group.type)] as const);
+  /** Every row between two names. Those that are not counted belong to a flow too, or a filter on both names would find other rows. */
+  const between = new Map<string, number[]>();
+  for (const [row, [from, to]] of ends.entries()) {
+    const own = between.get(`${from}\0${to}`) ?? [];
+    between.set(`${from}\0${to}`, own);
+    own.push(row);
+  }
+  const rowsOf = ({ parts }: Found) => parts.flatMap(({ from, to }) => between.get(`${from}\0${to}`) ?? []).sort((a, b) => a - b);
   const skipped: Partial<Record<Reason, number>> = {};
   const rows: Found[] = [];
   for (const [row, [from, to]] of ends.entries()) {
@@ -188,7 +220,7 @@ export function prepareSankey(result: ResultSet, { spec, known, x, group, series
   const slots = assignColors(colored.map((key) => names.get(key) ?? ""), known);
   const colors = new Map(colored.map((key, index) => [key, slots[index] ?? 1]));
 
-  const partOf = partsOfNodes(result, ends, flows, members, x.column, group.column);
+  const partOf = partsOfNodes(result, ends, flows, rowsOf, members, x.column, group.column);
   const several = flows.filter(({ parts }) => parts.some((part) => part.rows.length > 1)).length;
   const lines = Object.entries(reasons).flatMap(([reason, words]) => { const count = skipped[reason as Reason]; return count === undefined ? [] : [counted(count, words)]; });
   return {
@@ -208,15 +240,15 @@ export function prepareSankey(result: ResultSet, { spec, known, x, group, series
       fromLabel: x.name,
       toLabel: group.name,
       nodes: keys.map((key) => ({ label: labelOf(key), text: totals.get(key) ?? "0", color: colors.get(key) ?? "other", part: partOf(key, labelOf(key), column) })),
-      flows: flows.map(({ from, to, rows: own, text, value }, index) => ({
+      flows: flows.map((flow, index) => { const { from, to, text, value } = flow; return {
         from: indexes.get(from) ?? 0,
         to: indexes.get(to) ?? 0,
         text,
         value,
         share: writeShare(text, totals.get(from)),
         isBack: back.has(index),
-        part: { result, rows: own, places: [x.column, group.column], column, label: `${labelOf(from)} to ${labelOf(to)}` },
-      })),
+        part: { result, rows: rowsOf(flow), places: [x.column, group.column], column, label: `${labelOf(from)} to ${labelOf(to)}` },
+      }; }),
       format,
     },
   };
@@ -248,7 +280,7 @@ function namesOf(result: ResultSet, ends: readonly (readonly [string, string])[]
  * The rows of a node, if a filter on one column gives exactly these: all its flows go in the same direction, and no other row of the
  * result has its name.
  */
-function partsOfNodes(result: ResultSet, ends: readonly (readonly [string, string])[], flows: readonly Found[], members: ReadonlyMap<string, ReadonlySet<string>>, x: number, group: number) {
+function partsOfNodes(result: ResultSet, ends: readonly (readonly [string, string])[], flows: readonly Found[], rowsOf: (flow: Found) => readonly number[], members: ReadonlyMap<string, ReadonlySet<string>>, x: number, group: number) {
   const withName = new Map<string, number>();
   for (const [from, to] of ends) {
     for (const name of new Set([from, to])) {
@@ -256,9 +288,13 @@ function partsOfNodes(result: ResultSet, ends: readonly (readonly [string, strin
     }
   }
   const sides = new Map<string, { out: number[]; in: number[] }>([...members.keys()].map((key) => [key, { out: [], in: [] }]));
-  for (const { from, to, rows } of flows) {
-    sides.get(from)?.out.push(...rows);
-    sides.get(to)?.in.push(...rows);
+  for (const flow of flows) {
+    const [out, incoming] = [sides.get(flow.from)?.out, sides.get(flow.to)?.in];
+    // One by one: a flow can have more rows than a function takes arguments.
+    for (const row of rowsOf(flow)) {
+      out?.push(row);
+      incoming?.push(row);
+    }
   }
   return (key: string, label: string, column: number): ChartPart | undefined => {
     const side = sides.get(key);

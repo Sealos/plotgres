@@ -63,6 +63,29 @@ it("hands out the rows of a name only if a filter gives exactly these", () => {
   expect(visit && groupsOf(visit, [0, 1])).toEqual([{ column: 0, values: ["Visit"] }, { column: 1, values: ["Basket", "Leave"] }]);
 });
 
+it("draws the largest flows if every flow touches a small name in the middle", () => {
+  const { nodes, flows, notes } = ready(Array.from({ length: 180 }, (_, index) => index).flatMap((index): Row[] => {
+    const [end, middle] = [String(Math.floor(index / 3)), `m${String(index)}`];
+    return [[`a${end}`, middle, "1"], [middle, `b${end}`, "1"]];
+  }));
+  expect(nodes.length).toBeLessThanOrEqual(mostNodes);
+  expect(flows.length).toBeGreaterThan(20);
+  expect(notes).toEqual([expect.stringContaining("small flows are left out")]);
+});
+
+it("counts the rows that add nothing to the rows of their flow", () => {
+  const { flows, nodes } = ready([["A", "B", "1"], ["A", "B", "2"], ["A", "B", "0"], ["A", "B", null]]);
+  const [flow] = flows;
+  expect(flow).toMatchObject({ text: "3", part: { rows: [0, 1, 2, 3] } });
+  expect(flow && groupsOf(flow.part, [0, 1])).toEqual([{ column: 0, values: ["A"] }, { column: 1, values: ["B"] }]);
+  expect(nodes[0]?.part?.rows).toEqual([0, 1, 2, 3]);
+});
+
+it("takes very many rows", () => {
+  expect(ready(Array.from({ length: 200_000 }, (): Row => ["A", "B", "1"])).flows[0]?.text).toBe("200000");
+  expect(ready(Array.from({ length: 200_000 }, (_, index): Row => [`A${String(index)}`, "B", "1"])).nodes).toHaveLength(59);
+}, 60_000);
+
 it("fits as long as the names between the layers have room", () => {
   expect(fitsDrawing(2, { width: 340, height: 300 })).toBe(true);
   expect(fitsDrawing(5, { width: 340, height: 300 })).toBe(false);

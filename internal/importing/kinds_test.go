@@ -211,6 +211,7 @@ func TestSankeyDiagrams(t *testing.T) {
 		t.Errorf("the diagram is %+v", v)
 	}
 	q.says(t, "the first ones that fit")
+	metabaseChart(t, "sankey", `{"sankey.target": "a"}`, "a", "a", "a").says(t, "not known which columns")
 	metabaseChart(t, "sankey", `{"sankey.source": "a"}`, "a").says(t, "not known which columns")
 	redash := redashChart(t, "SANKEY", `{}`)
 	if redash.Visualization.Type != questions.Table {

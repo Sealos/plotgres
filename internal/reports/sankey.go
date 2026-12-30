@@ -107,42 +107,88 @@ func flowTotals(flows []foundFlow) (names []string, totals map[string]string) {
 	return names, totals
 }
 
-// largestFlows are those that are drawn. A small name that only has flows in one direction becomes a part of "Other". The flows of one in the
-// middle are left out, because "Other" would connect names that have nothing to do with each other.
-func largestFlows(all []foundFlow) (flows, leftOut []foundFlow) {
-	flows = mergedFlows(all, func(f foundFlow) (string, string) { return f.from, f.to })
-	if names, totals := flowTotals(flows); len(names) > mostNodes {
-		slices.SortStableFunc(names, func(a, b string) int { return largerFirst(totals[a], totals[b]) })
-		kept, starts, ends := map[string]bool{}, map[string]bool{}, map[string]bool{}
-		for _, name := range names[:mostNodes-2] {
-			kept[name] = true
-		}
-		for _, f := range flows {
-			starts[f.from], ends[f.to] = true, true
-		}
-		var fitting []foundFlow
-		for _, f := range flows {
-			if (kept[f.from] || !ends[f.from]) && (kept[f.to] || !starts[f.to]) {
-				fitting = append(fitting, f)
-			} else {
-				leftOut = append(leftOut, f)
-			}
-		}
-		flows = mergedFlows(fitting, func(f foundFlow) (string, string) {
-			from, to := f.from, f.to
-			if !kept[from] {
-				from = otherFrom
-			}
-			if !kept[to] {
-				to = otherTo
-			}
-			return from, to
-		})
+// largestOf returns the flows that are drawn, out of flows that have the largest first, and the others.
+func largestOf(flows []foundFlow) (drawn, leftOut []foundFlow) {
+	names, totals := flowTotals(flows)
+	if len(names) <= mostNodes {
+		return atMostFlows(mergedFlows(flows, sameEnds), nil)
 	}
-	for _, f := range flows[min(mostFlows, len(flows)):] {
+	// Many small names in the middle can leave little or nothing for the largest names. Then the largest flows say more.
+	drawn, leftOut = largestNames(flows, names, totals)
+	if others, rest := largestFlows(flows); compareNumbers(sumOfFlows(others), sumOfFlows(drawn)) > 0 {
+		return others, rest
+	}
+	return drawn, leftOut
+}
+
+func sameEnds(f foundFlow) (from, to string) { return f.from, f.to }
+
+func sumOfFlows(flows []foundFlow) string {
+	texts := make([]*string, len(flows))
+	for i := range flows {
+		texts[i] = &flows[i].text
+	}
+	return sumOf(texts)
+}
+
+func atMostFlows(flows, leftOut []foundFlow) (drawn, rest []foundFlow) {
+	most := min(mostFlows, len(flows))
+	for _, f := range flows[most:] {
 		leftOut = append(leftOut, f.parts...)
 	}
-	return flows[:min(mostFlows, len(flows))], leftOut
+	return flows[:most], leftOut
+}
+
+// largestNames keeps the largest names. A small one that only has flows in one direction becomes a part of "Other". The flows of one in the
+// middle are left out, because "Other" would connect names that have nothing to do with each other.
+func largestNames(flows []foundFlow, names []string, totals map[string]string) (drawn, leftOut []foundFlow) {
+	slices.SortStableFunc(names, func(a, b string) int { return largerFirst(totals[a], totals[b]) })
+	kept, starts, ends := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, name := range names[:mostNodes-2] {
+		kept[name] = true
+	}
+	for _, f := range flows {
+		starts[f.from], ends[f.to] = true, true
+	}
+	var fitting []foundFlow
+	for _, f := range flows {
+		if (kept[f.from] || !ends[f.from]) && (kept[f.to] || !starts[f.to]) {
+			fitting = append(fitting, f)
+		} else {
+			leftOut = append(leftOut, f)
+		}
+	}
+	return atMostFlows(mergedFlows(fitting, func(f foundFlow) (string, string) {
+		from, to := f.from, f.to
+		if !kept[from] {
+			from = otherFrom
+		}
+		if !kept[to] {
+			to = otherTo
+		}
+		return from, to
+	}), leftOut)
+}
+
+// largestFlows keeps the largest flows whose names have room.
+func largestFlows(flows []foundFlow) (drawn, leftOut []foundFlow) {
+	names := map[string]bool{}
+	var fitting []foundFlow
+	for _, f := range flows {
+		added := 0
+		for _, name := range []string{f.from, f.to} {
+			if !names[name] {
+				added++
+			}
+		}
+		if len(names)+added > mostNodes {
+			leftOut = append(leftOut, f)
+			continue
+		}
+		names[f.from], names[f.to] = true, true
+		fitting = append(fitting, f)
+	}
+	return atMostFlows(mergedFlows(fitting, sameEnds), leftOut)
 }
 
 // The reasons why a row is not shown, in the order in which they are said.
@@ -236,7 +282,7 @@ func (p *plan) sankey(columns []query.Column) (s sankey, notes []string, ok bool
 	if len(rows) == 0 {
 		return s, nil, false
 	}
-	flows, leftOut := largestFlows(mergedFlows(rows, func(f foundFlow) (string, string) { return f.from, f.to }))
+	flows, leftOut := largestOf(mergedFlows(rows, sameEnds))
 	keys, totals := flowTotals(flows)
 	members := map[string]map[string]bool{otherFrom: {}, otherTo: {}}
 	starts, several := map[string]bool{}, 0
@@ -326,15 +372,11 @@ func (p *plan) sankeyNotes(several int, skipped []int, back, small int, leftOut 
 		notes = append(notes, plural(small, "small name is", "small names are")+" grouped as \"Other\".")
 	}
 	if len(leftOut) > 0 {
-		texts := make([]*string, len(leftOut))
-		for i := range leftOut {
-			texts[i] = &leftOut[i].text
-		}
 		them := "them"
 		if len(leftOut) == 1 {
 			them = "it"
 		}
-		notes = append(notes, plural(len(leftOut), "small flow is", "small flows are")+" left out, "+style.write(sumOf(texts))+" in total. The numbers next to the names do not include "+them+".")
+		notes = append(notes, plural(len(leftOut), "small flow is", "small flows are")+" left out, "+style.write(sumOfFlows(leftOut))+" in total. The numbers next to the names do not include "+them+".")
 	}
 	return notes
 }

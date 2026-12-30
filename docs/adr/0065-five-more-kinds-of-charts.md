@@ -32,13 +32,13 @@ We draw it ourselves as SVG, with HTML for the names. ECharts has a Sankey serie
 
 Real data has circles, such as visitors who return to the start page. A depth-first search finds the flows that close one, without recursion because a chain can be long. Those flows do not count for the layers and run back below the diagram as dashed lines. The line itself has one width for all of them. Where it touches a name, a small block shows the real size. The search visits large flows first, so it is usually the smaller one of two opposite flows that goes back.
 
-At most 60 names and 200 flows are drawn. A small name with flows in only one direction can join "Other" without changing any other number. A small name in the middle cannot, because "Other" would then seem to connect names that have nothing to do with each other. Its flows are left out, and the note gives their number and sum.
+At most 60 names and 200 flows are drawn. A small name with flows in only one direction can join "Other" without changing any other number. A small name in the middle cannot, because "Other" would then seem to connect names that have nothing to do with each other. Its flows are left out, and the note gives their number and sum. If there are so many of those that the largest flows alone would show more of the total, the largest flows are drawn instead.
 
 Negative values have no width. Subtracting them from the opposite flow would be a guess, so they are only counted in the note, as are zero, missing values and rows that lead from a name to itself.
 
 A flow can be pressed to see its rows. A name can be pressed only if all its flows go in one direction and no other row of the result mentions it. Otherwise its rows would need "from A or to A", which the filters behind the menu cannot express.
 
-Below about 110 pixels for each step, the names no longer fit, and the diagram becomes a list of flows with bars. That is also what an email shows for more than five steps.
+Below about 110 pixels for each step, the names no longer fit, and the diagram becomes a list of flows with bars. That is also what an email shows for more than five names in a row.
 
 ## Alternatives
 

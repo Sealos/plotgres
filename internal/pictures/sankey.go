@@ -29,6 +29,9 @@ func (s Sankey) Draw(ctx context.Context) (*Picture, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(s.Flows) == 0 {
+		return nil, ErrRoom
+	}
 	layers := OrderFlows(len(s.Nodes), s.Flows)
 	last, most, back := len(layers)-1, 0, 0
 	for _, layer := range layers {

@@ -205,11 +205,19 @@ func (c *mbCard) convertSankey(q *foundQuestion) {
 	from, to, value := s.text("sankey.source"), s.text("sankey.target"), s.text("sankey.value")
 	isKnown := from != "" && to != "" && value != ""
 	if dimensions, metrics := c.guess(); !isKnown && len(dimensions) >= 2 && len(metrics) > 0 {
+		other := func(end string) string { // It stays empty if there is none.
+			for _, name := range dimensions {
+				if name != end {
+					return name
+				}
+			}
+			return ""
+		}
 		if from == "" {
-			from = dimensions[slices.IndexFunc(dimensions, func(name string) bool { return name != to })]
+			from = other(to)
 		}
 		if to == "" {
-			to = dimensions[slices.IndexFunc(dimensions, func(name string) bool { return name != from })]
+			to = other(from)
 		}
 		value = cmp.Or(value, metrics[0])
 	}
