@@ -219,6 +219,7 @@ func TestAlertsGoToWebhooksAndTeams(t *testing.T) {
 		t.Errorf("%d messages or channels have a short pause", n)
 	}
 	fake.Say(nil)
+	a.exec("DELETE FROM plotgres.recipient_pauses") // Both said one second.
 	a.exec("UPDATE plotgres.deliveries SET next_attempt_at = now()")
 	a.modules.outbox.Wake("webhook")
 	a.modules.outbox.Wake("teams")
@@ -298,5 +299,46 @@ func TestReportsGoToWebhooksAndTeams(t *testing.T) {
 	}
 	if a.contents() != 0 {
 		t.Error("what was sent is still stored")
+	}
+}
+
+// Another webhook with the name of a deleted one gets none of its messages, and is not held by its pause.
+func TestADeletedWebhookLeavesNothingToItsSuccessor(t *testing.T) {
+	t.Parallel()
+	fake := receivers(t)
+	a := newAPI(t, withPublicAddress)
+	a.useWebhooks(fake)
+	id, _ := a.hook("Stock")
+	question := a.question(a.connection(), "SELECT 20 AS n")
+	alert := a.admin.alert(question, alertWhen(above10, "destinations", []object{toNamed("webhook", "Stock")}))
+	fake.Say(&testslack.Answer{Status: http.StatusTooManyRequests, Header: map[string]string{"Retry-After": "600"}})
+	a.post()
+	a.check(alert)
+	pauses := func() int {
+		return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.recipient_pauses WHERE recipient = 'Stock' AND until > now() + interval '9 minutes'")
+	}
+	a.await("the pause", func() bool { return pauses() == 1 })
+	a.await("the end of the attempt", func() bool {
+		return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.deliveries WHERE status = 'waiting' AND NOT sending") == 1
+	})
+	// Only a new address ends the pause.
+	a.admin.send("PUT", "/api/webhooks/"+id, object{"new_signing_secret": true}).want(http.StatusOK)
+	if pauses() != 1 {
+		t.Error("a new secret ended the pause")
+	}
+	a.admin.send("PUT", "/api/webhooks/"+id, object{"address": "https://hooks.example.com:8443/hunter2-new"}).want(http.StatusOK)
+	if pauses() != 0 {
+		t.Error("the pause of the old address holds the new one")
+	}
+	fake.Say(nil)
+	before := len(fake.Requests())
+	a.admin.send("DELETE", "/api/webhooks/"+id, nil).want(http.StatusNoContent)
+	a.hook("Stock")
+	a.modules.outbox.Wake("webhook")
+	a.await("the end of the message", func() bool {
+		return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.deliveries WHERE status = 'failed' AND error = 'An administrator removed this address.'") == 1
+	})
+	if n := len(fake.Requests()); n != before {
+		t.Errorf("the new webhook got %d messages of the old one", n-before)
 	}
 }

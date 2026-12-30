@@ -227,6 +227,10 @@ func (s *Service) replace(w http.ResponseWriter, r *http.Request) (any, error) {
 				return err
 			}
 			changes = append(changes, audit.Change{Field: "webhook_address"})
+			// The old address asked for the pause.
+			if err := delivery.EndPauseOf(ctx, tx, before.destination()); err != nil {
+				return err
+			}
 		}
 		if in.NewSigningSecret {
 			signing := newSigningSecret()
@@ -245,7 +249,7 @@ func (s *Service) replace(w http.ResponseWriter, r *http.Request) (any, error) {
 	return saved, nil
 }
 
-// remove also ends what waits to be sent there: Send looks for the address each time.
+// remove also ends what waits to be sent there, because another address can get the same name.
 func (s *Service) remove(_ http.ResponseWriter, r *http.Request) (any, error) {
 	id, err := access.PathID(r, "id")
 	if err != nil {
@@ -263,6 +267,9 @@ func (s *Service) remove(_ http.ResponseWriter, r *http.Request) (any, error) {
 		}
 		if _, err := tx.Exec(ctx, "DELETE FROM plotgres.webhooks WHERE id = $1", id); err != nil {
 			return fmt.Errorf("delete a webhook: %w", err)
+		}
+		if err := delivery.Abandon(ctx, tx, before.destination(), removedReason); err != nil {
+			return err
 		}
 		return record(ctx, tx, audit.WebhookDeleted, id, before.name, audit.Changed("webhook_channel", before.channel, ""))
 	})

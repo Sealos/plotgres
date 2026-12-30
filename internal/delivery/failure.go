@@ -22,12 +22,19 @@ func (o *Outbox) hold(ctx context.Context, channel string, wait time.Duration) e
 		ON CONFLICT (channel) DO UPDATE SET until = greatest(p.until, excluded.until)`, channel, wait)
 }
 
-// postpone keeps the other messages to a recipient for a while, without giving up the last attempt of any.
-func (o *Outbox) postpone(ctx context.Context, d claimed, wait time.Duration) error {
+// holdRecipient is hold for the messages to one recipient. None loses its last attempt, see isHeld.
+func (o *Outbox) holdRecipient(ctx context.Context, to Destination, wait time.Duration) error {
 	return o.update(ctx, `
-		UPDATE plotgres.deliveries SET next_attempt_at = greatest(next_attempt_at, least(now() + $4::interval, expires_at - $5::interval))
-		WHERE channel = $1 AND recipient = $2 AND id <> $3 AND status = 'waiting' AND NOT sending`,
-		d.To.Channel, d.To.Recipient, d.id, wait, lastChance)
+		INSERT INTO plotgres.recipient_pauses AS p (channel, recipient, until) VALUES ($1, $2, now() + $3::interval)
+		ON CONFLICT (channel, recipient) DO UPDATE SET until = greatest(p.until, excluded.until)`, to.Channel, to.Recipient, wait)
+}
+
+// isHeld is a condition in SQL for a delivery d that has to wait for the end of a pause. lastChance is the placeholder of
+// that duration: the pause of a recipient does not take away the last attempt before a message expires.
+func isHeld(lastChance string) string {
+	return `(EXISTS (SELECT FROM plotgres.delivery_pauses p WHERE p.channel = d.channel AND p.until > now())
+		OR d.expires_at - ` + lastChance + `::interval > now()
+			AND EXISTS (SELECT FROM plotgres.recipient_pauses p WHERE p.channel = d.channel AND p.recipient = d.recipient AND p.until > now()))`
 }
 
 // EndPause lets messages go again, because the channel is another one now or not there any more.
@@ -36,6 +43,28 @@ func EndPause(ctx context.Context, tx pgx.Tx, channel string) error {
 		return fmt.Errorf("end the pause of a channel: %w", err)
 	}
 	return nil
+}
+
+// EndPauseOf is EndPause for one recipient.
+func EndPauseOf(ctx context.Context, tx pgx.Tx, to Destination) error {
+	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.recipient_pauses WHERE channel = $1 AND recipient = $2", to.Channel, to.Recipient); err != nil {
+		return fmt.Errorf("end the pause of a recipient: %w", err)
+	}
+	return nil
+}
+
+// Abandon ends what waits for a recipient that is gone, so that a later one with the same name does not get it. The
+// messages expire now, and fail with this reason when the outbox comes to them, which also tells their owners. One that
+// is being sent can still arrive.
+func Abandon(ctx context.Context, tx pgx.Tx, to Destination, reason string) error {
+	_, err := tx.Exec(ctx, `
+		UPDATE plotgres.deliveries SET expires_at = least(expires_at, now()), error = $3,
+			next_attempt_at = CASE WHEN sending THEN next_attempt_at ELSE now() END
+		WHERE channel = $1 AND recipient = $2 AND status = 'waiting'`, to.Channel, to.Recipient, reason)
+	if err != nil {
+		return fmt.Errorf("end the messages to a recipient: %w", err)
+	}
+	return EndPauseOf(ctx, tx, to)
 }
 
 // finish records a failed attempt with sql, which returns the new status. $1 and $2 are the

@@ -385,7 +385,7 @@ func (o *Outbox) CountDue(ctx context.Context) (count int, err error) {
 	names := slices.Collect(maps.Keys(o.channels))
 	err = o.db.QueryRow(ctx, `
 		SELECT count(*) FROM plotgres.deliveries d WHERE status = 'waiting' AND channel = ANY ($1) AND next_attempt_at <= now()
-			AND NOT EXISTS (SELECT FROM plotgres.delivery_pauses p WHERE p.channel = d.channel AND until > now())`, names).Scan(&count)
+			AND NOT `+isHeld("$2"), names, lastChance).Scan(&count)
 	if err != nil {
 		return 0, fmt.Errorf("count the messages: %w", err)
 	}
@@ -565,14 +565,14 @@ func (o *Outbox) claim(ctx context.Context, channel Channel, how serving) (d cla
 	err = store.InTx(ctx, o.db, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			WITH due AS MATERIALIZED (
-				SELECT id FROM plotgres.deliveries
+				SELECT id FROM plotgres.deliveries d
 				WHERE status = 'waiting' AND channel = $1 AND next_attempt_at <= now() AND (NOT $3 OR kind IN `+ofAccounts+`)
-					AND NOT EXISTS (SELECT FROM plotgres.delivery_pauses WHERE channel = $1 AND until > now())
+					AND NOT `+isHeld("$4")+`
 				-- Somebody waits for the others, and one alert or report can have many messages.
 				ORDER BY CASE kind WHEN 'alert' THEN 1 WHEN 'report' THEN 2 ELSE 0 END, next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED)
 			UPDATE plotgres.deliveries d SET attempts = attempts + 1, sending = true, next_attempt_at = now() + $2::interval
 			FROM due WHERE d.id = due.id
-			RETURNING d.id, d.channel, d.user_id, coalesce(d.subject_id::text, ''), d.recipient, d.kind, d.attempts, d.expires_at <= now()`, channel.Name(), claimTime, how.onlyPeople).
+			RETURNING d.id, d.channel, d.user_id, coalesce(d.subject_id::text, ''), d.recipient, d.kind, d.attempts, d.expires_at <= now()`, channel.Name(), claimTime, how.onlyPeople, lastChance).
 			Scan(&d.id, &d.To.Channel, &d.UserID, &d.SubjectID, &d.To.Recipient, &d.Kind, &d.attempt, &d.expired)
 	})
 	return d, err
@@ -615,7 +615,7 @@ func (o *Outbox) fail(ctx context.Context, d claimed, cause error) error {
 	if failure.RetryAfter > 0 {
 		var err error
 		if failure.OnlyRecipient {
-			err = o.postpone(ctx, d, failure.RetryAfter)
+			err = o.holdRecipient(ctx, d.To, failure.RetryAfter)
 		} else {
 			err = o.hold(ctx, d.To.Channel, failure.RetryAfter)
 		}
