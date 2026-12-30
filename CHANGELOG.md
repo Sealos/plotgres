@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.1](https://github.com/Sealos/plotgres/compare/v0.9.0...v0.9.1) (2026-12-30)
+
+
+### Fixed
+
+* make "What changed?" readable on a phone ([#335](https://github.com/Sealos/plotgres/issues/335)) ([268e701](https://github.com/Sealos/plotgres/commit/268e70166500f6f08a59f412959da15fb8d798dc))
+* tell a new webhook what a deleted one was told ([#334](https://github.com/Sealos/plotgres/issues/334)) ([95f03fe](https://github.com/Sealos/plotgres/commit/95f03fedfa32a1bd07c31b0c89808b90500f398b))
+
 ## [0.9.0](https://github.com/Sealos/plotgres/compare/v0.8.0...v0.9.0) (2026-12-30)
 
 
