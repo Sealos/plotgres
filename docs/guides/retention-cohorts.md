@@ -2,16 +2,16 @@
 
 <!--
 title: Retention and cohort analysis in PostgreSQL with SQL
-description: The SQL for a retention table in PostgreSQL, step by step, with sample data to try it: first month, months later, percent, and the usual mistakes.
+description: Build a retention table in PostgreSQL step by step, with sample data to try: cohorts by first month, the percentage who came back, and common mistakes.
 -->
 
-Do new customers come back? A retention table answers that. It puts everyone who bought for the first time in the same month into one group, a **cohort**, and counts how many of them bought again one month later, two months later, and so on.
+A retention table shows how many new customers come back. Customers who first bought in the same month form a **cohort**. For each month after that, the table counts how many of them bought again, including those who skipped a month in between.
 
-You need one table with two columns: who, and when. Purchases, sign-ins and events all work.
+You need a table with a customer ID and a timestamp. The same query works for sign-ins or any other event.
 
-## Data to try it
+## Sample data
 
-This makes a table with 1,000 customers over the last six complete months. Use a database for tests:
+This creates a table with 1,000 customers who bought something in the last six complete months. Run it in a test database:
 
 ```sql
 CREATE TABLE purchases (
@@ -56,7 +56,7 @@ FROM counted
 ORDER BY cohort, months_later;
 ```
 
-The first rows, if you try it in December 2026:
+If you create the sample data in December 2026, the first rows are:
 
 | cohort | months_later | customers | percent |
 |---|---:|---:|---:|
@@ -64,16 +64,16 @@ The first rows, if you try it in December 2026:
 | 2026-06-01 | 1 | 69 | 38.1 |
 | 2026-06-01 | 2 | 54 | 29.8 |
 
-181 customers bought for the first time in June, and 69 of them bought again in July.
+Of the 181 customers who made their first purchase in June, 69 (38.1%) bought again in July.
 
-1. `months` removes repeated purchases, so that someone who buys five times in a month counts once.
-2. `cohorts` finds the first month of each customer.
-3. `counted` counts the customers of a cohort in each month. `age` gives the distance between two months, in years and months.
-4. The last step divides by the size of the cohort, which is its number in month 0.
+1. `months` removes duplicates, so a customer who buys five times in a month counts once.
+2. `cohorts` finds the month of each customer's first purchase.
+3. `counted` counts how many customers of each cohort bought something in each month. `age` returns years and months, so the query multiplies the years by 12 and adds the months to get `months_later`.
+4. The final `SELECT` divides each count by the size of the cohort, which is its count in month 0.
 
 ## One row for each cohort
 
-People read retention as a triangle. Give the result above a name, for example with `CREATE VIEW retention AS …`, and turn the months into columns:
+Retention is usually shown as a triangle: one row per cohort, and one column for each month since the first purchase. Newer cohorts have fewer months to show. Save the query above as a view, with `CREATE VIEW retention AS …`, and pivot it:
 
 ```sql
 SELECT cohort,
@@ -97,30 +97,36 @@ ORDER BY cohort;
 | 2026-10-01 | 182 | 50.5 | | | | |
 | 2026-11-01 | 91 | | | | | |
 
-- **Read a row to the right** to see what became of one cohort.
-- **Read a column downwards** to see whether newer customers come back more often. Here they do: after one month it was 38.1% for the first cohort, and 50.5% for that of October.
+Read across a row to follow one cohort over time. Read down a column to see whether newer customers come back more often. Here they do: 38.1% of the June cohort bought again in the following month, compared with 50.5% of the October cohort.
 
-## What often goes wrong
+## Common mistakes
 
-- **Filtering by date too early.** `WHERE purchased_at >= '2026-09-01'` inside `months` makes old customers look new, because their first purchase is cut off. Filter the cohorts in the last step.
-- **The current month.** It is not over, so its numbers are too low. Mark it, or leave it out, with the same time zone as in the cohorts: `WHERE purchased_at < date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`.
-- **The time zone.** `date_trunc` uses the time zone of the session. `AT TIME ZONE` with the zone of your business makes the result the same for everyone.
-- **Missing or zero.** If nobody of a cohort came back in a month, the query returns no row for it. In the triangle, that looks like a month that has not begun.
-- **The average of the percentages.** A cohort of 10 people then counts as much as one of 1,000. Divide the sum of the customers who came back by the sum of the sizes of their cohorts.
-- **Weeks:** `date_trunc('week', …)` works the same, but the distance is `(week::date - cohort::date) / 7`.
+- Filtering by date too early. With `WHERE purchased_at >= '2026-09-01'` inside `months`, older customers look new because their first purchase is cut off. Filter by `cohort` in the final `SELECT` instead.
+- Comparing the current month with complete ones. Its numbers are still growing, so mark it or leave it out. To leave it out, add `WHERE purchased_at < date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'` inside `months`, with the same time zone as for the cohorts.
+- Depending on the time zone of the session. `date_trunc` uses it for a `timestamptz`, so two people can get different months. The query avoids this with `AT TIME ZONE 'UTC'`. Replace `UTC` with the time zone of your business.
+- Confusing zero with missing data. If nobody in a cohort came back in a month, the query returns no row, and the cell in the triangle is empty. Months that haven't started yet look the same. To tell them apart, generate a row for every cohort and month so far, for example with `generate_series`, and join the counts with a `LEFT JOIN`.
+- Averaging the percentages. That gives a cohort of 10 people the same weight as one of 1,000. For each column, add up the customers who came back and divide by the total size of all cohorts that are old enough, including those where nobody came back.
 
-The query reads the whole table, because a first purchase can be long ago. An index with both columns lets PostgreSQL read only the index:
+## Weekly cohorts
+
+In `months`, use `date_trunc('week', …)` and name the column `week`. In the rest of the query, use this column instead of `month`, and calculate the number of weeks with `(week::date - cohort::date) / 7` instead of `age`. Weeks begin on Monday.
+
+## Large tables
+
+The query reads the whole table, because a customer's first purchase can be years ago. With an index on both columns, PostgreSQL can read the index instead of the table:
 
 ```sql
 CREATE INDEX CONCURRENTLY ON purchases (customer_id, purchased_at);
 ```
 
-On a very large table, keep the rows of `months` in a materialized view, and refresh it every night.
+If that is still too slow, store the rows of `months` in a materialized view and refresh it every night.
 
 ## Without writing the SQL
 
-[Plotgres](../who-it-is-for.md) is a small analytics tool for PostgreSQL that you run yourself. In its visual query builder, choose the table, press **Show cohorts**, and say who and when. This is the table from above:
+[Plotgres](../who-it-is-for.md) is a small, self-hosted analytics tool for PostgreSQL. In its visual query builder, choose the `purchases` table and press **Show cohorts**. Then set **Who** to `customer_id` and **When they came** to `purchased_at`:
 
-![Retention in Plotgres. On the left, the table purchases, the column for who and the column for when are chosen. On the right, a table has a row for each first month and the percent of people who came back in each month after it.](../images/retention.webp)
+![Retention in Plotgres. On the left, the purchases table is selected, with customer_id as Who and purchased_at as When they came. On the right, a table has a row for each first month and the percentage of people who came back in each month after it.](../images/retention.webp)
 
-It marks the month that is not over, tells zero from "not begun", and calculates the average by people. The result can go on a dashboard, and **Continue in SQL** shows the query behind it. [How to read it, and what counts as the first time](../daily-use.md#retention-cohorts).
+Numbers for a month that isn't over yet are pale. 0% means that nobody came back, and an empty cell is a month that hasn't started. The average is weighted by the size of each cohort and leaves out the pale numbers.
+
+You can add the result to a dashboard. With SQL access, **Continue in SQL** opens the query as a new question that you can edit. [Retention in the query builder](../daily-use.md#retention-cohorts) explains how to read the table and what counts as the first time.
