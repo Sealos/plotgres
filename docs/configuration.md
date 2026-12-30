@@ -478,7 +478,7 @@ Some hosts, such as serverless platforms, stop the process between requests. Set
 |---|---|
 | `background` | Plotgres does the work itself. This is the default, and the right choice for a container |
 | `route` | Plotgres does the work only when something calls it, such as cron |
-| `off` | Plotgres refuses new schedules, alerts and reports, and says why. It deletes old records and checks the [rights of database users](security.md#check-what-the-role-can-do) when it starts |
+| `off` | Plotgres refuses new schedules, alerts and reports, and says why. Questions that already have a schedule keep showing their last stored result, also in public links, until it is deleted. Plotgres deletes old records and checks the [rights of database users](security.md#check-what-the-role-can-do) when it starts |
 
 With `route`, set `PLOTGRES_CRON_SECRET` too, and call `/api/due-work` regularly. This crontab line does it every 5 minutes:
 
@@ -494,7 +494,11 @@ The response contains only numbers:
 
 The interval of your calls limits how often anything can run. If you call once a day, a schedule set to every 5 minutes also runs once a day. The forms for schedules, alerts and reports mention this, and administrators can see the time of the last call under **Activity**, **Schedules**. After a longer gap, each schedule runs once for the latest time it missed.
 
-A call ends after `PLOTGRES_CRON_SECONDS` at the latest, so set this below the time limits of your host and of the caller. Questions start in the first half of that time. One that is still running after about two thirds is stopped, counted as `interrupted`, and started again by the next call, so a question that needs longer than that never finishes. The rest of the time is for sending messages. Each can take up to a fifth of the total, and at most 45 seconds.
+A call ends after `PLOTGRES_CRON_SECONDS` at the latest, so set this below the time limits of your host and of the caller. With the default of 50 seconds, questions start in the first 25 seconds, and one that is still running after 33 is stopped and counted as `interrupted`. With 300 seconds, that is 186 and 248. The rest of the time is for sending messages. Each can take up to a fifth of the total, and at most 45 seconds.
+
+The next call starts a stopped question again. After five attempts the run fails, and an alert tells its recipients. For a report, the time counts for all its cards together. If it isn't enough, nothing is sent, and the history of the report says why. Set `PLOTGRES_CRON_SECONDS` higher then.
+
+If a database can't be reached, the next calls try again before an alert says that it failed, or a report is sent without the card. They don't wait if calls are an hour or more apart and the next one would come too late, or if the previous run of the schedule failed too.
 
 Calls can overlap, and a container can use the same database at the same time. If the host kills the process during a call, the work is picked up again by the next call after two minutes. In rare cases, a message is then sent twice.
 
