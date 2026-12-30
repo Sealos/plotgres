@@ -1,8 +1,8 @@
 name: npm packages on a Mac
 
 # Tries the program for Macs with Intel, which nobody here has. It is apart from CI, because it can take hours until GitHub
-# has such a machine, and nothing should wait for that. Start it by hand to try a branch. GitHub says that it ends these machines
-# in 2027. Then this workflow has to go.
+# has such a machine, and nothing should wait for that. Start it by hand to try a branch. By what Homebrew says, GitHub ends
+# these machines in 2027. Then this workflow has to go.
 on:
   schedule:
     - cron: '20 4 * * 1'
