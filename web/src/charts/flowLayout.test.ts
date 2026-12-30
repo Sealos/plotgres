@@ -75,6 +75,12 @@ it("places one flow, two that lead to each other, and one that leads to itself",
   expect(broken(2, self)).toEqual([]);
 });
 
+it("places flows that are almost nothing, and enormous ones", () => {
+  for (const size of [1e-310, 1e308]) {
+    expect(broken(3, [{ from: 0, to: 1, value: size }, { from: 1, to: 2, value: size }, { from: 0, to: 2, value: size }])).toEqual([]);
+  }
+});
+
 it("places a chain of 1,000 nodes, also if it is a circle", () => {
   expect(Math.max(...layersOf(1000, chain, new Set()))).toBe(999);
   expect(broken(1000, chain)).toEqual([]);

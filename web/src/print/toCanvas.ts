@@ -60,10 +60,17 @@ function cutText(context: CanvasRenderingContext2D, text: string, room: number):
     return text;
   }
   const letters = Array.from(text);
-  while (letters.length > 0 && context.measureText(`${letters.join("")}…`).width > room) {
-    letters.pop();
+  const start = (count: number) => `${letters.slice(0, count).join("")}…`;
+  let [low, high] = [0, letters.length];
+  while (low < high) { // How many letters fit. A value can have millions, so not one after the other.
+    const middle = Math.ceil((low + high) / 2);
+    if (context.measureText(start(middle)).width <= room) {
+      low = middle;
+    } else {
+      high = middle - 1;
+    }
   }
-  return `${letters.join("").trimEnd()}…`;
+  return `${letters.slice(0, low).join("").trimEnd()}…`;
 }
 
 function drawBox(context: CanvasRenderingContext2D, { left, top, width, height }: DOMRect, style: CSSStyleDeclaration) {
