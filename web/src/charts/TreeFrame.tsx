@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, use, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, use, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import chartStyles from "./Chart.module.css";
 import { type Measure, measureIn } from "./measure";
@@ -48,6 +48,16 @@ export function TreeFrame({ chart, children, below }: { chart: TreeChart; childr
   /** Where the keyboard is, in the chart that it was in. */
   const [reached, setReached] = useState<{ chart: TreeChart; path: readonly number[] }>();
   const [pointed, setPointed] = useState<{ chart: TreeChart; path: readonly number[]; at: ScreenPoint }>();
+  const isPointed = pointed !== undefined;
+  // The tooltip has a place in the window, and what it is about moves away from it.
+  useEffect(() => {
+    if (!isPointed) {
+      return;
+    }
+    const close = () => { setPointed(undefined); };
+    window.addEventListener("scroll", close, { capture: true, passive: true });
+    return () => { window.removeEventListener("scroll", close, { capture: true }); };
+  }, [isPointed]);
   const current = reached?.chart === chart ? reached.path : undefined;
   const room = size === undefined || measure === undefined ? undefined : { ...size, measure };
   const drawing = room === undefined ? null : children(room, current?.join("."));

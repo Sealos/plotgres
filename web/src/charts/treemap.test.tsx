@@ -158,6 +158,8 @@ describe("a treemap on the page", () => {
     render(<Chart result={sales} spec={nested} label="Sales" />);
     fireEvent.click(await screen.findByText("North"));
     expect(await screen.findByText("70% of the total")).toBeDefined();
+    fireEvent.scroll(document);
+    expect(screen.queryByText("70% of the total")).toBeNull();
   });
 });
 
