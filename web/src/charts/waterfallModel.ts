@@ -33,6 +33,11 @@ export function waterfallLegend(steps: readonly WaterfallStep[]): readonly { way
   return found.has("up") && found.has("down") ? ways.filter(([way]) => found.has(way)).map(([way, name]) => ({ way, name, color: waterfallColors[way] })) : [];
 }
 
+/** About how many pixels each step has. The vertical axis takes the rest. */
+export const bandOf = (steps: readonly WaterfallStep[], width: number) => (width - 70) / steps.length;
+/** Whether there is room for the stripes of the bars that go down. In narrow ones they would turn into noise. */
+export const areStriped = (steps: readonly WaterfallStep[], width: number) => bandOf(steps, width) >= 9;
+
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
 
 /** The same limits as in model.ts. */

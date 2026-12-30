@@ -94,6 +94,9 @@ func (t *table) drawWaterfall(ctx context.Context, mayLackRows bool) (drawn *pic
 	}
 	x := t.columns[t.plan.x]
 	chart := pictures.Chart{Across: pictures.Across{KeepWhole: timeline.IsTemporal(x.Type) || timeline.IsNumeric(x.Type), KeepLast: steps[len(steps)-1].isTotal}, Left: pictures.Up{Write: styleOf(t.plan.v).tick}, FromZero: true, GoingOn: -1}
+	dates := &model{texts: t.plan.kept[t.plan.x], goingOn: -1}
+	dates.findPeriod(x, t.run.Now)
+	chart.GoingOn = dates.goingOn
 	said := make([]string, len(steps))
 	has := map[string]bool{}
 	for i, step := range steps {
@@ -140,8 +143,7 @@ func (t *table) drawWaterfall(ctx context.Context, mayLackRows bool) (drawn *pic
 	if drawn.NamesLeftOut {
 		notes = append(notes, "There is no room for every name in the picture.")
 	}
-	dates := &model{texts: t.plan.kept[t.plan.x], goingOn: -1}
-	if dates.findPeriod(x, t.run.Now); dates.goingOn >= 0 {
+	if dates.goingOn >= 0 {
 		notes = append(notes, steps[dates.goingOn].name+" is not over yet, so its values can still change.")
 	}
 	count := len(dates.texts)

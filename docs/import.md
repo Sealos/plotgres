@@ -111,7 +111,7 @@ To prepare the report, Plotgres makes the updates in a transaction and rolls it 
 | Shading in a pivot table | **Shade by value** |
 | Funnels, gauges and maps of countries | [Funnels](daily-use.md#funnels), [gauges](daily-use.md#gauges) with the same ranges, and [maps of regions](daily-use.md#maps-of-regions) |
 | Progress bars | A gauge from zero to the goal |
-| Waterfall charts | [Waterfall charts](daily-use.md#waterfall-charts), with or without the total as in Metabase. Colours are left out |
+| Waterfall charts | [Waterfall charts](daily-use.md#waterfall-charts), with or without the total as in Metabase. Colours are left out. Metabase sorts steps that are dates or numbers, while Plotgres keeps the order of the rows |
 | Box plots | [Box plots](daily-use.md#box-plots). PostgreSQL calculates the quartiles, in SQL that the import wraps around the question. The mean is left out |
 | Dashboards | Tabs, cards in the same positions, headings, texts, and filters with their connections to cards, including questions built without SQL |
 | Collections | Folders, up to 4 levels |

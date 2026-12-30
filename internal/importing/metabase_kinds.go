@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/Sealos/plotgres/internal/builder"
 	"github.com/Sealos/plotgres/internal/parameters"
@@ -48,6 +49,11 @@ func (c *mbCard) convertFunnel(q *foundQuestion) {
 	}
 }
 
+// isSorted reports whether a column has dates, times or numbers.
+func isSorted(baseType string) bool {
+	return slices.ContainsFunc([]string{"Date", "Time", "Integer", "Decimal", "Float", "Number"}, func(part string) bool { return strings.Contains(baseType, part) })
+}
+
 func (c *mbCard) convertWaterfall(q *foundQuestion) {
 	s := c.Settings
 	dimensions, metrics := c.guess()
@@ -57,7 +63,7 @@ func (c *mbCard) convertWaterfall(q *foundQuestion) {
 		return
 	}
 	v := chart(questions.Waterfall)
-	v.XColumn, v.Series = &step, []questions.Series{{Column: value}}
+	v.XColumn, v.Series = &step, []questions.Series{{Column: value, Label: cut(oneLine(s.under("series_settings").under(value).text("title")), 200)}}
 	v.ShowTotals = true // Metabase stores it only if somebody changed it.
 	s.into("waterfall.show_total", &v.ShowTotals)
 	q.Visualization = v
@@ -67,6 +73,15 @@ func (c *mbCard) convertWaterfall(q *foundQuestion) {
 	}
 	if s.flag("graph.show_goal") {
 		q.approximate("Its goal line is left out, because a waterfall chart has none in Plotgres.", "")
+	}
+	automatic := true
+	s.into("graph.y_axis.auto_range", &automatic)
+	if !automatic || s.text("graph.x_axis.title_text") != "" || s.text("graph.y_axis.title_text") != "" {
+		q.approximate("The titles and the fixed range of its axes are left out.", "")
+	}
+	// Metabase sorts dates and numbers before it adds them up, whatever the order of the rows is.
+	if s.text("graph.x_axis.scale") != "ordinal" && slices.ContainsFunc(c.Columns, func(column mbColumn) bool { return column.Name == step && isSorted(column.BaseType) }) {
+		q.approximate("Metabase sorts its steps by date or number. Plotgres shows them in the order of the rows.", "If the order is wrong, sort the steps in the question.")
 	}
 }
 

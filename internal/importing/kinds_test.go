@@ -41,6 +41,16 @@ func TestWaterfalls(t *testing.T) {
 	}
 	metabaseChart(t, "waterfall", `{`+columns+`, "waterfall.increase_color": "#84BB4C"}`, "step", "amount").says(t, "Its colours are left out")
 	metabaseChart(t, "waterfall", `{`+columns+`, "graph.show_goal": true}`, "step", "amount").says(t, "goal line is left out")
+	named := metabaseChart(t, "waterfall", `{`+columns+`, "series_settings": {"amount": {"title": "Profit"}}, "graph.y_axis.title_text": "Euro"}`, "step", "amount")
+	if named.says(t, "titles and the fixed range"); named.Visualization.Series[0].Label != "Profit" {
+		t.Errorf("the series is %+v", named.Visualization.Series)
+	}
+	for scale, isSaid := range map[string]bool{"timeseries": true, "ordinal": false} {
+		card := &mbCard{Display: "waterfall", Settings: raw(t, `{`+columns+`, "graph.x_axis.scale": "`+scale+`"}`), Columns: []mbColumn{{Name: "step", BaseType: "type/Date"}, {Name: "amount", BaseType: "type/Integer"}}}
+		if q := drawn(t, card.convertChart); (len(q.Notes) > 0) != isSaid {
+			t.Errorf("steps on an axis that is %s: %+v", scale, q.Notes)
+		}
+	}
 	if guessed := metabaseChart(t, "waterfall", `{}`, "step", "n"); guessed.Visualization.Type != questions.Waterfall && guessed.Visualization.Type != questions.Table {
 		t.Errorf("it is %+v", guessed.Visualization)
 	}

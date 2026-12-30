@@ -4,12 +4,7 @@ import type { SeriesChart } from "./model";
 import { textWidth } from "./names";
 import type { ChartColors } from "./options";
 import type { TooltipRow } from "./tooltip";
-import { waterfallColors, type WaterfallStep } from "./waterfallModel";
-
-/** About how many pixels each step has. The vertical axis takes the rest. */
-const bandOf = (steps: readonly WaterfallStep[], width: number) => (width - 70) / steps.length;
-/** Stripes need some room, or they turn into noise. */
-const narrowestStriped = 9;
+import { areStriped, bandOf, waterfallColors, type WaterfallStep } from "./waterfallModel";
 
 /** Nothing is written for a step without a value. */
 const labelOf = ({ change = "", after, isTotal }: WaterfallStep) => (isTotal ? after : change);
@@ -22,15 +17,15 @@ const labelsFor = (steps: readonly WaterfallStep[], width: number) => {
 
 /** What of the drawing depends on its width, see layoutOf. */
 export const waterfallLayout = (steps: readonly WaterfallStep[], width: number) =>
-  [labelsFor(steps, width).map((label) => label !== ""), bandOf(steps, width) >= narrowestStriped];
+  [labelsFor(steps, width).map((label) => label !== ""), areStriped(steps, width)];
 
 /**
  * ECharts has no waterfall, but it can stack bars on a transparent one. It stacks numbers above zero and numbers below it
  * separately, so a bar that crosses zero comes in two parts. None of these pieces takes part in the tooltip or a click:
  * the chart has a single series, and the place on the axis below says which step is meant.
  */
-export function drawWaterfall({ series: [series] }: SeriesChart, steps: readonly WaterfallStep[], colors: ChartColors, width: number): (BarSeriesOption | LineSeriesOption | ScatterSeriesOption)[] {
-  const isStriped = bandOf(steps, width) >= narrowestStriped;
+export function drawWaterfall({ series: [series], goingOn }: SeriesChart, steps: readonly WaterfallStep[], colors: ChartColors, width: number): (BarSeriesOption | LineSeriesOption | ScatterSeriesOption)[] {
+  const isStriped = areStriped(steps, width);
   const stripes = { symbol: "rect", dashArrayX: [1, 0], dashArrayY: [2, 4], rotation: -Math.PI / 4, color: colors.surface };
   const styles = {
     up: { color: colors.series[waterfallColors.up] },
@@ -40,9 +35,13 @@ export function drawWaterfall({ series: [series] }: SeriesChart, steps: readonly
   const quiet = { silent: true, animation: false };
   const bars = { ...quiet, type: "bar" as const, stack: "steps", barMaxWidth: 48, barCategoryGap: "28%" };
   const partOf = (use: (low: number, high: number) => number) =>
-    steps.map(({ way, from, to }) => {
+    steps.map(({ way, from, to }, index) => {
       const size = way === undefined ? 0 : use(Math.min(from, to), Math.max(from, to));
-      return size === 0 || way === undefined ? { value: null } : { value: size, itemStyle: styles[way] };
+      return size === 0 || way === undefined ? { value: null } : {
+        value: size,
+        // Not a whole one yet, as in a bar chart.
+        itemStyle: index === goingOn ? { ...styles[way], opacity: 0.45, borderColor: styles[way].color, borderWidth: 1, borderType: "dashed" as const } : styles[way],
+      };
     });
   const labels = labelsFor(steps, width);
   return [

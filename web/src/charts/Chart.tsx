@@ -22,7 +22,7 @@ import { Pivot } from "./Pivot";
 import { ShownContext, type ShownMemory } from "./shown";
 import { Unplaced } from "./Unplaced";
 import { useCountries } from "./useCountries";
-import { waterfallLegend } from "./waterfallModel";
+import { areStriped, waterfallLegend } from "./waterfallModel";
 import { type Size, sizeOf, watchSize } from "./watchSize";
 
 const ChartCanvas = lazy(loadCanvas);
@@ -254,7 +254,7 @@ export function Chart({ result, spec, label, columns, onGroup, isEdited = false 
         <ul className={styles.legend} aria-label="Colours">
           {ways.map(({ way, name, color }) => (
             <li key={way} className={styles.meaning}>
-              <span className={styles.key} data-mark={way === "down" ? "striped" : "bar"} style={{ color: `var(--chart-${String(color)})` }} />
+              <span className={styles.key} data-mark={way === "down" && (width === 0 || areStriped(drawing?.type === "pie" ? [] : (drawing?.waterfall ?? []), width)) ? "striped" : "bar"} style={{ color: `var(--chart-${String(color)})` }} />
               {name}
             </li>
           ))}

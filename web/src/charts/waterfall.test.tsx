@@ -131,3 +131,14 @@ it("is saved with its total unless somebody turns it off", () => {
   expect(saved).toMatchObject({ type: "waterfall", x_column: "step", group_column: null, combine: "none", show_totals: true });
   expect(toChartSpec({ ...saved, show_totals: false })).toMatchObject({ totals: false });
 });
+
+it("draws the bar of a period that is not over yet pale and dashed", () => {
+  const result = { ...resultFromColumns([{ name: "month", type: "date", period: "month" }, { name: "amount", type: "numeric" }], [["2026-01-01", "2026-02-01", "2026-03-01"], ["5", "-2", "4"]]), timeZone: "UTC", askedAt: Date.UTC(2026, 2, 14) };
+  const prepared = prepareChart(result, { ...spec, x: "month" });
+  if (prepared.state !== "ready" || !isDrawing(prepared.chart) || prepared.chart.type === "pie") {
+    throw new Error(prepared.state);
+  }
+  const parts = optionOf(prepared.chart).series as { id: string; data: readonly { itemStyle?: { opacity?: number; borderType?: string } }[] }[];
+  const styles = parts.find(({ id }) => id === "above")?.data.map(({ itemStyle }) => itemStyle?.borderType);
+  expect(styles).toEqual([undefined, undefined, "dashed", undefined]);
+});
