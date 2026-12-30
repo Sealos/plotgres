@@ -5,11 +5,12 @@
 -- grew the most last month, in any season. The first dashboard asks for it, and shop.test.ts checks it for many days.
 SET timezone = 'UTC';
 -- When last month began in the time zone of the connection, see shop.ts. It can be another month than in UTC.
-SELECT set_config('shop.last_month', (date_trunc('month', now()) - interval '1 month')::text, false);
+SELECT set_config('shop.last_month', (date_trunc('month', now()) - interval '1 month')::text, false), set_config('shop.known_zone', 'UTC', false);
 DO $$
 BEGIN
   PERFORM set_config('timezone', coalesce(current_setting('shop.time_zone', true), 'UTC'), false);
   PERFORM set_config('shop.last_month', (date_trunc('month', now()) - interval '1 month')::text, false);
+  PERFORM set_config('shop.known_zone', current_setting('timezone'), false);
 EXCEPTION WHEN invalid_parameter_value THEN
   NULL; -- PostgreSQL does not know it, so the connection has UTC too.
 END
@@ -172,6 +173,9 @@ INSERT INTO cities VALUES
   ('Amsterdam', 'Netherlands', 52.368, 4.904), ('Rotterdam', 'Netherlands', 51.924, 4.478), ('Utrecht', 'Netherlands', 52.091, 5.122), ('Groningen', 'Netherlands', 53.219, 6.567),
   ('Vienna', 'Austria', 48.208, 16.374), ('Graz', 'Austria', 47.071, 15.440), ('Linz', 'Austria', 48.307, 14.286), ('Salzburg', 'Austria', 47.810, 13.055);
 
+-- The days and months of what follows are those of the connection, as in the questions about them.
+SELECT set_config('timezone', current_setting('shop.known_zone'), false);
+
 -- Each order has numbers between 0 and 1 of its own, which look like chance. The largest city of a country has half of the customers.
 -- What can be found: Quickbird is fast, but not always. Parcels to Spain and those before the holidays take longer, as in support.sql.
 INSERT INTO deliveries
@@ -219,7 +223,9 @@ INSERT INTO web_visits
 WITH paid AS (
   SELECT ordered_at::date AS day, count(*) AS payments FROM orders WHERE channel = 'Web shop' AND ordered_at >= date_trunc('month', now()) - interval '12 months' GROUP BY 1
 ), devices AS (
-  SELECT *, round(payments * share)::int AS bought FROM paid, (VALUES ('Phone', 0.35, 44), ('Computer', 0.55, 21), ('Tablet', 0.1, 30)) AS devices (device, share, visitors)
+  -- The computers have what is left, so that the devices together have every payment.
+  SELECT *, CASE device WHEN 'Computer' THEN payments - round(payments * 0.35)::int - round(payments * 0.1)::int ELSE round(payments * share)::int END AS bought
+  FROM paid, (VALUES ('Phone', 0.35, 44), ('Computer', 0.55, 21), ('Tablet', 0.1, 30)) AS devices (device, share, visitors)
 )
 SELECT day, device, visits, greatest(bought, round(visits * 0.13)::int), greatest(bought, round(visits * 0.06)::int), bought
 FROM devices, LATERAL (SELECT (visitors * (4 + bought + 3 * share * abs(sin(extract(doy FROM day)))))::int AS visits) AS counted;
