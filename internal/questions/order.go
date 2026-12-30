@@ -122,10 +122,10 @@ func OrderOfRowsBehind(d builder.Definition) Order {
 	return Order{Limit: int64(d.Behind.Limit), unsorted: !d.SortsBehind() && !isSourceSorted(d.Source)}
 }
 
-// hasOwnOrder tells whether a definition sorts without being asked: periods without rows are put in their places, and cohorts and
-// boxes have an order of their own.
+// hasOwnOrder tells whether a definition sorts without being asked: periods without rows are put in their places, and cohorts,
+// boxes and histograms have an order of their own.
 func hasOwnOrder(d builder.Definition) bool {
-	return d.AddsPeriods() || d.Cohort != nil || d.Box != nil
+	return d.AddsPeriods() || d.Cohort != nil || d.Box != nil || d.Histogram != nil
 }
 
 // isSourceSorted tells whether what a definition reads can come in an order, which most often stays. That of a question

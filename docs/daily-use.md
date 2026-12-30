@@ -289,6 +289,12 @@ You can also give the question a [schedule](#schedules), so that people see the 
 
 <a id="see-how-values-spread"></a>
 
+### Distribution (histogram)
+
+To see how often values occur, choose **Add histogram** at the end of the panel. Pick a numeric column or a [formula](#calculate-between-columns), and Plotgres divides its values into groups of equal width and draws a [histogram](#histograms) with one bar for each. By default there are about 20 groups. You can ask for more or fewer, or set the width yourself.
+
+PostgreSQL counts every row that matches your filters, so the row limit has no effect on the chart. Click a bar to see the [rows behind it](#the-drill-down-menu) or to split it by another column. For dates, use a bar chart grouped by day, week or month instead.
+
 ### Distribution (box plot)
 
 *See how values spread.*
@@ -635,6 +641,7 @@ You choose the type, the axis and the values beside the chart. In a narrower win
 | Map of regions | [Countries](#maps-of-regions) coloured by a number |
 | Funnel | [How many are left](#funnels) after each step |
 | Gauge | [One number](#gauges) between a lowest and a highest value |
+| Histogram | [How often values occur](#histograms), in groups of equal width |
 | Box plot | [How numbers spread](#box-plots): the middle half, the median and outliers |
 | Pivot table | The values of one column as rows, and those of another as columns. **Shade by value** colours the cells like a heat map |
 | Cohorts | [Retention](#retention-cohorts): who comes back. Only for a result that has its columns |
@@ -751,6 +758,23 @@ A gauge shows one number, from the [first row](#one-number-from-several-rows), b
 - **Goal** is a line across the gauge, either fixed or from a column of the result.
 
 Without a lowest value, the gauge begins at zero, or lower if the number is negative. Without a highest value, it ends at a round number that depends on the current number and lies above the start of the last range. Set both if you want to compare a gauge over time. A number outside the gauge stops at its end, and a note says so.
+
+### Histograms
+
+A histogram shows how often values occur, for example how many orders were worth 10 to 20 euros. In the query builder, choose [Distribution (histogram)](#distribution-histogram).
+
+A value on the border between two groups belongs to the upper one, so 20 is counted in "20 to 30". Group widths are always round numbers, which is why asking for 30 groups can give you 25. If some rows have no value (or `NaN` or infinity), a note below the chart says how many.
+
+A single value far away from the rest makes every group very wide. Filter it out, or set a smaller width. A chart can have up to 500 groups, counting the empty ones in between.
+
+In a SQL query you do the counting yourself and return the columns `bin_from`, `bin_to` and `value_count`, with one row per group. Empty groups can be left out. This query uses a width of 10:
+
+```sql
+SELECT floor(total / 10.0) * 10 AS bin_from, floor(total / 10.0) * 10 + 10 AS bin_to, count(*) AS value_count
+FROM orders GROUP BY 1, 2 ORDER BY 1
+```
+
+Plotgres won't build a histogram from a plain list of values, because the row limit could cut the list off and the chart would be wrong without looking wrong.
 
 ### Box plots
 
@@ -990,7 +1014,7 @@ For questions in SQL, Plotgres doesn't guess which rows are behind a value, beca
 | Pivot table | A cell. Totals and headings do nothing |
 | Cohorts | Nothing yet |
 | KPI card, gauge and large numbers | The number |
-| Funnel, box plot | A step or a box |
+| Funnel, box plot, histogram | A step, a box or a bar |
 | Table | A cell. If you chose one of the actions above, one press is enough. A link in a cell comes first |
 | Map, map of regions | The button in the details of a place |
 
@@ -1107,7 +1131,7 @@ Recipients see everything in the report, even if they have no access to Plotgres
 |---|---|
 | A KPI card, or a single row with up to 6 numbers | The numbers, large, with the change if the card compares two, and [which row](#one-number-from-several-rows) a KPI is from |
 | A gauge | The number, large, and a picture of the gauge |
-| A line, area, bar or pie chart, a funnel, a box plot or a map of regions | A picture of the chart, and a table. A pie begins with its largest slice |
+| A line, area, bar or pie chart, a funnel, a box plot, a histogram or a map of regions | A picture of the chart, and a table. A pie begins with its largest slice |
 | Everything else | A table |
 | A text | The text |
 

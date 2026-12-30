@@ -164,6 +164,7 @@ Definitions are stored in typed columns and child tables. Only the [earlier vers
 | `question_versions` | question_id, version, content (`json`), connection_id (not a foreign key), private_to (the owner, if it was in their personal folder), saved_at, saved_by, saved_with_token, restored_from, replaced_at |
 | `question_parameters` | question_id, position, name, label, type, default_value, required, multiple, default_values |
 | `builder_sources` | question_id, alias, schema_name and table_name, or source_question_id, row_limit, fill_periods, match_any; for cohorts cohort_who_alias, cohort_who_column, cohort_time_alias, cohort_time_column, cohort_period, cohort_periods; and for distributions box_alias and box_column, or box_formula, box_json_path, box_json_type, box_json_lenient |
+| `builder_histograms` | question_id, source_alias and column_name, or formula_name, json_path, json_type, json_lenient, and group_count or group_width |
 | `builder_joins` | question_id, position, type, left_alias, alias, schema_name and table_name, or list_name |
 | `builder_join_columns` | question_id, join_position, position, left_column, right_column |
 | `builder_formulas` | question_id, position, name |
@@ -234,6 +235,7 @@ The code also enforces these rules, which the schema does not show.
 - In a pivot table, `x_column` gives the rows, and the values of `group_column` become the columns.
 - A question has either columns or cohorts. Cohort results have fixed column names, so their visualization names only the column that it shows. See [ADR 51](adr/0051-cohorts.md).
 - For a distribution, the measured field is in `builder_sources`, and the question has at most one column, which forms the groups. The result has fixed column names, so a box plot names only the group column. See [ADR 57](adr/0057-funnels-gauges-boxes-and-regions.md).
+- For a histogram, the measured field is in `builder_histograms`, and the question has no columns. The result has fixed column names, so the visualization names none. See [ADR 67](adr/0067-five-more-kinds-of-charts.md).
 - `y_min` and `y_max` are also the lowest and highest values of a gauge, and the ends of a box plot's scale.
 - A map takes its places from `x_column`, or from `latitude_column` and `longitude_column`. `group_column` sets the colours. The series are the columns shown for a place, and can have any type.
 - A `jsonb` path yields text, so `json_type` records the type to cast it to before filtering or aggregating.

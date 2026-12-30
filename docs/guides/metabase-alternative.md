@@ -15,7 +15,7 @@ We make Plotgres and are not affiliated with Metabase. This comparison covers Me
 - most of your team doesn't write SQL. Plotgres has a visual query builder too, but [Metabase's](https://github.com/metabase/metabase/blob/v0.66.3/docs/questions/query-builder/editor.md) has more features, and questions you import from it can only be edited as SQL.
 - you don't want to run a server yourself. Metabase offers [a hosted version and support](https://www.metabase.com/pricing/), and Plotgres has neither.
 - you need sign-in with LDAP, or the app in a language other than English. Plotgres supports neither.
-- you need [Sankey, waterfall or sunburst charts, treemaps or histograms](https://github.com/metabase/metabase/blob/v0.66.3/docs/questions/visualizations/visualizing-results.md), which Plotgres doesn't have.
+- you need [Sankey, waterfall or sunburst charts, or treemaps](https://github.com/metabase/metabase/blob/v0.66.3/docs/questions/visualizations/visualizing-results.md), which Plotgres doesn't have.
 - you need an open-source licence. The free edition of Metabase is [under the AGPL](https://github.com/metabase/metabase/blob/v0.66.3/LICENSE.txt). Plotgres is source-available: you can use it for free, but not sell it.
 
 If you only want to use less memory, try a smaller Java heap in Metabase first. Set `-Xmx` [in the `JAVA_OPTS` env variable](https://github.com/metabase/metabase/blob/v0.66.3/docs/troubleshooting-guide/running.md). If you don't set it, Java chooses a maximum based on the available RAM.

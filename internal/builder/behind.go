@@ -96,6 +96,9 @@ func (d Definition) sortsBehind(c Column) bool {
 // behind writes the conditions for the part of a summary. Each compares the expression by which PostgreSQL made the groups, so
 // it is true for exactly their rows.
 func (b *compiler) behind(d Definition, chosen Part, write func(value string) operand) []any {
+	if d.Histogram != nil {
+		return d.Histogram.behind(b, chosen, write)
+	}
 	if !d.isSummary() {
 		b.fail("behind", "needs a calculation, because the rows are shown already")
 		return nil
@@ -199,7 +202,7 @@ func (g PartGroup) sql(expression string, write func(value string) operand) []an
 }
 
 func (d Definition) isSummary() bool {
-	return d.Box != nil || slices.ContainsFunc(d.Columns, func(c Column) bool { return c.Aggregate != "" })
+	return d.Box != nil || d.Histogram != nil || slices.ContainsFunc(d.Columns, func(c Column) bool { return c.Aggregate != "" })
 }
 
 // checkGroup says what is wrong with a group of a part.

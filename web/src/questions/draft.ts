@@ -4,7 +4,7 @@ import { newQuestionNames } from "../connections/access";
 import { declarationsFor, type ParameterDeclaration } from "../sql/parameters";
 import { fromSeveral, toSeveral } from "../sql/several";
 import { followTable, toSent } from "./tableColumns";
-import { boxesOf, cohortChart, followColumns, type NamedChartSpec, tableVisualization, toChartSpec, toVisualization } from "./visualization";
+import { boxesOf, cohortChart, followColumns, histogramChart, type NamedChartSpec, tableVisualization, toChartSpec, toVisualization } from "./visualization";
 
 interface DraftOfAnyKind {
   connectionId: string;
@@ -63,6 +63,9 @@ export function redefine(draft: BuilderDraft, definition: Definition): Pick<Buil
   if ((draft.definition?.cohort === undefined) !== (definition.cohort === undefined)) {
     // The result has nothing in common with the one before.
     return definition.cohort === undefined ? { definition, chart: undefined, columns: [], showAs: "table" } : { definition, chart: cohortChart, columns: [], showAs: "chart" };
+  }
+  if ((draft.definition?.histogram === undefined) !== (definition.histogram === undefined)) {
+    return definition.histogram === undefined ? { definition, chart: undefined, columns: [], showAs: "table" } : { definition, chart: histogramChart, columns: [], showAs: "chart" };
   }
   if ((draft.definition?.box === undefined) !== (definition.box === undefined)) {
     return definition.box === undefined ? { definition, chart: undefined, columns: [], showAs: "table" } : { definition, chart: boxesOf(nameOfBoxes(definition)), columns: [], showAs: "chart" };

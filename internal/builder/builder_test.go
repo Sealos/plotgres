@@ -638,14 +638,14 @@ func TestDefinitionIsFlat(t *testing.T) {
 			case f.Tag.Get("json") == "-": // It is stored with the question or the list that it is.
 			case path+f.Name == "Cohort", path+f.Name == "Box": // Its fields are columns of the source.
 				check(path+f.Name+".", kind.Elem(), depth)
-			case path+f.Name == "Formulas.Operands": // It has a table of its own.
+			case path+f.Name == "Formulas.Operands", path+f.Name == "Histogram": // It has a table of its own.
 				check(path+f.Name+".", kind.Elem(), depth)
 			case f.Anonymous || kind.Kind() == reflect.Struct && depth == 0:
 				check(path+f.Name+".", kind, depth+1)
 			case kind.Kind() == reflect.Slice && kind.Elem().Kind() == reflect.Struct && depth == 0:
 				check(path+f.Name+".", kind.Elem(), depth+1)
 			case kind.Kind() == reflect.Slice && kind.Elem().Kind() == reflect.String,
-				kind.Kind() == reflect.String, kind.Kind() == reflect.Int, kind.Kind() == reflect.Bool:
+				kind.Kind() == reflect.String, kind.Kind() == reflect.Int, kind.Kind() == reflect.Bool, kind.Kind() == reflect.Float64:
 			default:
 				t.Errorf("%s%s needs a table of its own", path, f.Name)
 			}

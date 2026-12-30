@@ -71,9 +71,9 @@ export interface Comparable {
 }
 
 /** The columns of a definition that form its groups, or all if it lists rows. */
-export const groupColumns = ({ columns }: Definition): readonly number[] => [...columns.keys()].filter((index) => columns[index]?.aggregate === "");
+export const groupColumns = ({ columns, histogram }: Definition): readonly number[] => (histogram !== undefined ? [0, 1] : [...columns.keys()].filter((index) => columns[index]?.aggregate === ""));
 
-export const isSummarized = ({ columns, box }: Definition) => box !== undefined || columns.some(({ aggregate }) => aggregate !== "");
+export const isSummarized = ({ columns, box, histogram }: Definition) => box !== undefined || histogram !== undefined || columns.some(({ aggregate }) => aggregate !== "");
 
 /** Undefined for a period without an end. */
 const dayBefore = (date: string) => (isDate(date) ? new Date(Date.parse(date) - 86_400_000).toISOString().slice(0, 10) : undefined);

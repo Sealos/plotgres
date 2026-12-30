@@ -109,6 +109,14 @@ export interface Cohort {
 /** Asks how the numbers of a field spread, see internal/builder/box.go. */
 export type Box = Field;
 
+/** Asks how often the numbers of a field occur, see internal/builder/histogram.go. A zero leaves it to the server. */
+export interface Histogram extends Field {
+  /** About how many groups there are. */
+  groups: number;
+  /** How wide each one is. */
+  width: number;
+}
+
 export interface Definition {
   source: Source;
   joins: readonly Join[];
@@ -127,6 +135,7 @@ export interface Definition {
   cohort?: Cohort | undefined;
   /** There in place of calculations, sorts and a limit. The columns are then the one that forms the groups, or none. */
   box?: Box | undefined;
+  histogram?: Histogram | undefined;
 }
 
 /** As the API sends it: what is empty is left out. */
@@ -142,4 +151,5 @@ export interface SentDefinition {
   fill_periods?: boolean;
   cohort?: Cohort | undefined;
   box?: Partial<Box> | undefined;
+  histogram?: Partial<Histogram> | undefined;
 }

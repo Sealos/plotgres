@@ -371,6 +371,14 @@ const boxes = resultFromColumns(
     ["{118,121.5,140,163}", "{}", "{99,104,131}", "{4,190}"], ["4", "0", "3", "2"], ["1204", "980", "1533", "77"],
   ],
 );
+const bins = resultFromColumns(
+  [{ name: "bin_from", type: "numeric", title: "From total" }, { name: "bin_to", type: "numeric", title: "To total" }, { name: "value_count", type: "bigint", title: "Number of rows" }],
+  [
+    ["0", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100", "110", "130", "150", null],
+    ["10", "20", "30", "40", "50", "60", "70", "80", "90", "100", "110", "120", "140", "160", null],
+    ["112", "684", "1290", "1544", "1371", "980", "702", "431", "270", "139", "77", "31", "12", "4", "58"],
+  ],
+);
 const countryRows = resultFromColumns(
   [{ name: "country", type: "text" }, { name: "orders", type: "integer" }],
   [["DE", "France", "ITA", "Spain", "NL", "Austria", "Malta", "Norway", "Poland", "Atlantis"], ["420", "310", "280", "190", "160", "90", "12", "70", null, "5"]],
@@ -409,6 +417,7 @@ function chartExamples(): { title: string; result: ResultSet; spec: ChartSpec }[
     { title: "Gauge", result: score, spec: { type: "gauge", x: "", series: [{ column: "score", label: "Score of the week" }], yMin: 0, yMax: 100, ranges: scoreRanges, goals: [{ column: "target" }], format: { suffix: " %" } } },
     { title: "Gauge without ranges", result: score, spec: { type: "gauge", x: "", series: [{ column: "score" }] } },
     { title: "Box plot", result: boxes, spec: { type: "boxplot", x: "shop", series: [], format: { prefix: "€" } } },
+    { title: "Histogram", result: bins, spec: { type: "histogram", x: "", series: [], format: { prefix: "€" } } },
     { title: "Map of regions", result: countryRows, spec: { type: "regions", x: "country", series: [{ column: "orders" }] } },
     { title: "One row", result: daily(1), spec: { type: "line", x: "day", series: channels } },
     { title: "50,000 points, truncated", result: daily(50_000, true), spec: { type: "line", x: "day", series: channels } },

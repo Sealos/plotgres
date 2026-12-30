@@ -98,6 +98,17 @@ export function difference(a: string, b: string): string | undefined {
 }
 
 /** The order of PostgreSQL, where NaN is the largest number. */
+/** The first number, and as many times the way from it to the second one. Exact, and undefined if one is no number. */
+export function stepsFrom(start: string, next: string, count: number): string | undefined {
+  const [a, b] = [parse(start), parse(next)];
+  if (a === undefined || b === undefined) {
+    return undefined;
+  }
+  const scale = Math.max(a.scale, b.scale);
+  const [from, to] = [digitsAt(a, scale), digitsAt(b, scale)];
+  return withoutZeros(toText({ digits: from + (to - from) * BigInt(count), scale }));
+}
+
 export function compareNumbers(a: string, b: string): number {
   const [left, right] = [parse(a), parse(b)];
   if (left && right) {

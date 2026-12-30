@@ -57,6 +57,9 @@ export const cohortColumns = ["cohort", "people_in_cohort", "periods_later", "pe
 /** Those of a question about how numbers spread, after that of its groups, in the order of BoxColumns in internal/builder/box.go. */
 export const boxColumns = ["low", "q1", "median", "q3", "high", "outliers", "outlier_count", "value_count"] as const;
 
+/** Those of a question about how often numbers occur, in the order of BinColumns in internal/builder/histogram.go. */
+export const binColumns = ["bin_from", "bin_to", "value_count"] as const;
+
 /** Those that can be told apart by their colour. */
 const drawnSeries = 8;
 
@@ -77,6 +80,7 @@ export const kinds = {
   funnel: { ...chart, name: "Funnel", short: "Funnel", icon: "chart-funnel", drawnAs: "funnel", places: "Steps", groups: undefined, axes: false, inOrder: false, combines: "never", series: 1 },
   gauge: { ...chart, name: "Gauge", short: "Gauge", icon: "chart-gauge", drawnAs: "gauge", places: undefined, groups: undefined, axes: false, ranges: true, inOrder: false, combines: "never", series: 1, rows: 1 },
   boxplot: { ...chart, name: "Box plot", short: "Boxes", icon: "chart-box", drawnAs: "box plot", places: "Boxes", whole: true, groups: undefined, axes: false, inOrder: false, combines: "never", series: 0, reads: boxColumns },
+  histogram: { ...chart, name: "Histogram", short: "Histogram", icon: "chart-histogram", drawnAs: "histogram", places: undefined, groups: undefined, axes: false, inOrder: false, combines: "never", series: 0, reads: binColumns },
   regions: { ...chart, name: "Map of regions", short: "Regions", icon: "globe", drawnAs: "map", places: "Countries", groups: undefined, axes: false, inOrder: false, combines: "always", series: 1 },
 } as const satisfies Record<string, Kind>;
 
