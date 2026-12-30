@@ -47,7 +47,7 @@ func clientOf(version int) *http.Client {
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(version == 1)
 	protocols.SetHTTP2(version == 2)
-	return &http.Client{Transport: &http.Transport{Protocols: protocols, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}} //nolint:gosec // A test.
+	return &http.Client{Transport: &http.Transport{Protocols: protocols, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
 }
 
 // A panic outside of a request would end the application.
@@ -255,19 +255,19 @@ func TestAClientThatStallsKeepsNothing(t *testing.T) {
 // Nobody waits for the function of the application, so it can come late.
 func TestAMistakeInTheFunctionForErrors(t *testing.T) {
 	t.Parallel()
-	called := make(chan struct{})
-	told := make(chan error)
-	e, logs := embed(t, func(err error) {
+	called, goOn := make(chan struct{}), make(chan struct{})
+	e, logs := embed(t, func(error) {
 		close(called)
-		told <- err // The application closes the channel while this waits.
+		<-goOn
+		panic("a mistake of the application") // Such as sending on a channel that it has closed.
 	})
 	e.fail(errors.New("made up"))
 	<-called
 	if err := e.Close(); err != nil {
 		t.Error(err)
 	}
-	close(told)
-	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(logs.String(), "send on closed channel"); time.Sleep(10 * time.Millisecond) {
+	close(goOn)
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(logs.String(), "a mistake of the application"); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("the log is %s", logs)
 		}

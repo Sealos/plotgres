@@ -134,8 +134,8 @@ func (v *Visit) Cut() {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.isCut = true
-	v.setDeadline(&v.read, v.controller.SetReadDeadline, time.Now())
-	v.setDeadline(&v.write, v.controller.SetWriteDeadline, time.Now())
+	_ = v.setDeadline(&v.read, v.controller.SetReadDeadline, time.Now())
+	_ = v.setDeadline(&v.write, v.controller.SetWriteDeadline, time.Now())
 }
 
 // leave gives the writer back. Frameworks use it again for other requests.

@@ -39,7 +39,7 @@ func clientOf(web *httptest.Server, version int) *http.Client {
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(version == 1)
 	protocols.SetHTTP2(version == 2)
-	return &http.Client{Transport: &http.Transport{Protocols: protocols, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}} //nolint:gosec // A test.
+	return &http.Client{Transport: &http.Transport{Protocols: protocols, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
 }
 
 // Both protocols end requests in ways of their own, and middleware can hide the deadlines. The limits of Plotgres count all the
