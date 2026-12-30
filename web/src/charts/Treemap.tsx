@@ -20,12 +20,12 @@ export function Treemap({ chart }: { chart: TreeChart }) {
 
 const drawn = (chart: TreeChart, { width, height, measure }: Room) => (width === 0 ? [] : layoutTreemap(chart, width, height, measure));
 
-/** The blocks and areas that have no room for their name. */
+/** The blocks and areas that have no room for their whole name. */
 function withoutName(chart: TreeChart, room: Room): readonly TreePart[] {
   const areas = drawn(chart, room);
   return [
     ...chart.parts.filter((part, index) => part.children.length > 0 && !areas.some(({ isHeading, path }) => isHeading && path[0] === index)),
-    ...areas.filter(({ lines }) => lines.length === 0).map(({ part }) => part),
+    ...areas.filter(({ isNamed }) => !isNamed).map(({ part }) => part),
   ];
 }
 

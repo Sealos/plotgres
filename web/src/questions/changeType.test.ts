@@ -18,6 +18,14 @@ it("gives a chart back as it was after a Sankey diagram", () => {
   expect(again.group).toBeUndefined();
 });
 
+it.each([[["sunburst"]], [["sunburst", "sankey"]], [["sankey", "sunburst"]], [["sankey", "sunburst", "sankey"]], [["sunburst", "treemap"]]] as const)("gives a chart back as it was after %j", (types) => {
+  for (const chart of [bar, { ...bar, series: bar.series.slice(0, 1) }]) {
+    const tried = types.reduce<NamedChartSpec>((spec, type) => changeType(result, spec, type), chart);
+    const again = changeType(result, tried, "bar");
+    expect([again.x, again.group, again.series]).toEqual([chart.x, undefined, chart.series]);
+  }
+});
+
 it("keeps the ends that a person chose for the flows", () => {
   const flows = changeType(result, bar, "sankey");
   expect(changeType(result, { ...flows, group: "shop" }, "bar")).toMatchObject({ x: "city", group: "shop" });

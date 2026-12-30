@@ -58,8 +58,11 @@ function flowsFrom(result: ResultSet, { x, group }: NamedChartSpec): { x: string
   return { x: start, ...(end === undefined ? {} : { group: end }) };
 }
 
-/** The chart with the columns that it had before it showed flows, unless a person chose others since. */
-function withoutFlows(result: ResultSet, spec: NamedChartSpec, before: NamedChartSpec | undefined): NamedChartSpec {
+/** The chart without the columns that a sunburst or a Sankey diagram got only because it needs them, unless a person chose others since. */
+function withoutAdded(result: ResultSet, spec: NamedChartSpec, before: NamedChartSpec | undefined): NamedChartSpec {
+  if (before !== undefined && moreLevels(spec.type) > 0) {
+    return before.group === undefined && spec.group === secondRing(result, spec.x) ? withOptional(spec, "group", undefined) : spec;
+  }
   if (before === undefined || !kindOf(spec.type).flows || kindOf(before.type).flows) {
     return spec;
   }
@@ -70,7 +73,7 @@ function withoutFlows(result: ResultSet, spec: NamedChartSpec, before: NamedChar
 /** changeType between two kinds that are no map. */
 function changeChart(result: ResultSet, spec: NamedChartSpec, type: ChartType): NamedChartSpec {
   const { formerly, ...now } = spec;
-  const full = whole(result, type === spec.type ? now : withoutFlows(result, now, formerly?.chart), formerly?.chart);
+  const full = whole(result, type === spec.type ? now : withoutAdded(result, now, formerly?.chart), formerly?.chart);
   const start = suggestSeries(result);
   // A card has no axis, so what comes after it needs one.
   // Countries most likely have a column of that name.
@@ -81,9 +84,8 @@ function changeChart(result: ResultSet, spec: NamedChartSpec, type: ChartType): 
   const shown = hasOneSeries(now) && hasOneSeries({ ...full, type }) ? now.series : full.series;
   // What is on the right among bars has to be a line.
   const series = kindOf(type).lines ? shown.map((item) => (item.rightAxis === true ? { ...item, asLine: true } : item)) : shown;
-  // A sunburst needs a second ring. If it was chosen here and not by a person, it goes again with the sunburst.
-  const wasAdded = moreLevels(spec.type) > 0 && moreLevels(type) === 0 && formerly?.chart !== undefined && formerly.chart.group === undefined && spec.group === secondRing(result, spec.x);
-  const group = ends !== undefined ? ends.group : wasAdded ? undefined : full.group ?? (moreLevels(type) === 0 ? undefined : secondRing(result, x));
+  // A sunburst needs a second ring.
+  const group = ends !== undefined ? ends.group : full.group ?? (moreLevels(type) === 0 ? undefined : secondRing(result, x));
   const next = withoutHidden({ ...withOptional(full, "group", group), type, x, series, stacked: full.stacked === true && canStack(type) });
   // A box plot and a histogram read columns that few results have, and a Sankey diagram and a sunburst need one more. People try them all the same. Nothing of the chart before may be lost.
   if (type !== "boxplot" && type !== "histogram" && !kindOf(type).flows && moreLevels(type) === 0 && start !== undefined && start.x !== "" && fits(result, now) && !fits(result, next)) {
