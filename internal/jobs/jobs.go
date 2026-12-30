@@ -111,10 +111,20 @@ func (r *Run) Save(ctx context.Context, f func(pgx.Tx) error) error {
 
 // SaveLast is Save for a job that records its failures, so that it records only one that counts. If the run gets
 // another attempt after this failure, which can be nil, it does not call f, and retried is true.
+//
+// If the time of a call ends meanwhile, it begins again with some more, so f can be called twice. Otherwise what was found in
+// time would be lost because somebody held a lock.
 func (r *Run) SaveLast(ctx context.Context, failure *Failure, f func(pgx.Tx) error) (retried bool, err error) {
+	if retried, err = r.saveLast(ctx, failure, f); err != nil && errors.Is(context.Cause(ctx), ErrOutOfTime) {
+		return r.saveLast(r.late, failure, f)
+	}
+	return retried, err
+}
+
+func (r *Run) saveLast(ctx context.Context, failure *Failure, f func(pgx.Tx) error) (retried bool, err error) {
 	err = r.Save(ctx, func(tx pgx.Tx) error {
 		if failure != nil && !failure.Final {
-			if again, err := r.willRetry(ctx, tx); err != nil {
+			if again, err := r.willRetry(ctx, tx, failure); err != nil {
 				return err
 			} else if again {
 				return errRetried
@@ -130,26 +140,32 @@ func (r *Run) SaveLast(ctx context.Context, failure *Failure, f func(pgx.Tx) err
 
 // willRetry reports whether the run gets another attempt if this one fails now, with an error
 // that is not final.
-func (r *Run) willRetry(ctx context.Context, tx pgx.Tx) (bool, error) {
+func (r *Run) willRetry(ctx context.Context, tx pgx.Tx, failure error) (bool, error) {
 	var next, now time.Time
 	if err := tx.QueryRow(ctx, "SELECT next_run_at, now() FROM plotgres.schedules WHERE id = $1", r.ScheduleID).Scan(&next, &now); err != nil {
 		return false, fmt.Errorf("find the next attempt: %w", err)
 	}
-	_, retry := r.nextAttempt(next, now)
+	_, retry := r.nextAttempt(next, now, failure)
 	return retry, nil
 }
 
-// nextAttempt returns when another attempt would start, and whether there is one. If the next
+// nextAttempt returns when another attempt would start after a failure, and whether there is one. If the next
 // regular time comes first, it is the next attempt.
 //
 // Between two calls nothing is tried, so the next regular time can always come before the last attempt, and nobody would
 // hear of the failure. So in a call there is no other attempt if the run before failed too, or if calls are rare and the next
 // one probably comes too late.
-func (r *Run) nextAttempt(next, now time.Time) (time.Time, bool) {
-	if r.call != nil && (r.failedBefore || r.call.Gap >= rareCalls && !next.After(now.Add(r.call.Gap+rareCalls))) {
-		return time.Time{}, false
+func (r *Run) nextAttempt(next, now time.Time, failure error) (time.Time, bool) {
+	if r.call != nil {
+		gap := r.call.Gap
+		if r.failedBefore || gap >= rareCalls && !next.After(now.Add(gap+gap/10)) { // It can come a little later than expected.
+			return time.Time{}, false
+		}
 	}
-	again := now.Add(r.limits.delay << (r.Attempt - 1))
+	again := now
+	if !errors.Is(failure, ErrOutOfTime) { // After that, the next call can go on at once.
+		again = now.Add(r.limits.delay << (r.Attempt - 1))
+	}
 	return again, r.Attempt < r.limits.attempts && again.Before(next)
 }
 
@@ -164,8 +180,8 @@ var (
 	ErrOutOfTime = &Failure{Message: "It took longer than one call for due work can last. An administrator can set PLOTGRES_CRON_SECONDS higher."}
 )
 
-// rareCalls is the time between two calls from which on a failure is told rather than tried again, and how much later than
-// expected a call can come. In the background, all attempts together take a quarter of an hour.
+// rareCalls is the time between two calls from which on a failure is told rather than tried again, if the next call comes too
+// late. In the background, all attempts together take a quarter of an hour.
 const rareCalls = time.Hour
 
 // hold keeps others away from the run until the transaction ends. It returns errLost
@@ -726,15 +742,19 @@ func (s *Service) execute(server, late context.Context, run *Run) string {
 	renewing.Go(func() { s.renew(ctx, run, cancel) })
 	// Once more, because the instance may have slept since the claim.
 	err := s.extend(ctx, run, recordTimeout)
-	if err == nil {
+	began := err == nil && ctx.Err() == nil
+	if began {
 		err = call(ctx, run)
+	} else if err == nil {
+		err = context.Cause(ctx)
 	}
 	// A run that could not be renewed counts as failed. The job itself can be the reason.
 	cause := context.Cause(ctx)
 	interrupted := server.Err() != nil || errors.Is(cause, errStopping) || errors.Is(cause, errOwner)
 	cancel(nil)
 	renewing.Wait()
-	outOfTime := err != nil && run.isOutOfTime(server) && !errors.Is(cause, errOwner)
+	// The claim can end after the time of the call. That says nothing about the job.
+	outOfTime := began && err != nil && run.isOutOfTime(server) && !errors.Is(cause, errOwner)
 	if outOfTime && !errors.As(err, new(*Failure)) {
 		err = ErrOutOfTime
 	}
@@ -833,11 +853,8 @@ func (s *Service) finish(ctx context.Context, run *Run, failure error, interrupt
 		}
 		text, due := message(failure), next
 		status = "failed"
-		if again, retry := run.nextAttempt(next, now); retry && !final(failure) {
+		if again, retry := run.nextAttempt(next, now, failure); retry && !final(failure) {
 			status, due = "waiting", again
-			if errors.Is(failure, ErrOutOfTime) {
-				due = now // The next call can come at once.
-			}
 		} else if !next.After(now) {
 			// The job takes longer than its interval. It fails with pauses all the same.
 			due = now.Add(s.limits.delay)
