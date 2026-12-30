@@ -2,27 +2,32 @@
 
 <!--
 title: Alerts from PostgreSQL to Slack, email or Teams
-description: Send a message to Slack, email or Microsoft Teams when a PostgreSQL query finds something: how to set it up, queries worth an alert, and what to watch out for.
+description: Get a message in Slack, email or Microsoft Teams when a PostgreSQL query finds a problem. Includes the setup and example queries for orders and jobs.
 -->
 
-Orders that wait too long, a job that did not run, a number that drops: often one query can tell. PostgreSQL does not send messages by itself, so something has to run the query regularly and tell people. [Plotgres](../who-it-is-for.md) does that. It is a small analytics tool for PostgreSQL that you run yourself.
+You can get a message when a query shows that orders have stopped, a number has dropped or a job hasn't run. PostgreSQL can't send email or post to Slack by itself, so you need a tool that runs the query regularly and checks the result. [Plotgres](../who-it-is-for.md) is a small, self-hosted analytics tool for PostgreSQL that does this.
 
 ## Set up an alert
 
-1. Write the query as a question, and save it.
-2. Press the bell. Choose the condition: a number is above, below or outside a range, there are rows, there are none, or the query fails.
-3. **Try it** shows what the alert would find now, and sends nothing.
-4. Choose how often to check, and who gets the message: email addresses, channels of Slack or Microsoft Teams, or a [webhook](../webhooks.md). An administrator [sets these up](../configuration.md#email) once.
+Before Plotgres can send messages, an administrator has to set up [email](../configuration.md#email), [Slack](../configuration.md#slack), [Microsoft Teams](../configuration.md#microsoft-teams) or a [webhook](../configuration.md#webhooks).
 
-![The form for an alert in Plotgres. It alerts when the number of orders is below 1, checks every hour, and sends a message once until it is normal again.](../images/alert.webp)
+Every required parameter of the question needs a default value. You can't add alerts to questions on a connection that [tells the database who runs a query](row-level-security.md#with-plotgres).
 
-People are told once, and again when all is normal. If the query cannot be checked, the alert says so and never counts it as normal. The history has each check, and its value unless an administrator does not allow stored results for the connection. [Everything about alerts](../daily-use.md#alerts).
+1. Create a question with your query and save it.
+2. Press the bell on the question's page, then **New alert**.
+3. Enter a name and choose the condition. An alert can compare a number with a limit or a range, or check whether the question returns rows, returns no rows or fails.
+4. Press **Try it** to run the question now and see whether the condition is met. No message is sent.
+5. Choose how often to check and where to send messages: email addresses, Slack or Teams channels, or a [webhook](../webhooks.md). Then press **Save alert**.
 
-A question can have alerts if each parameter that it needs has a default, and if its connection does not [tell the database who runs a query](row-level-security.md#with-plotgres).
+![The form for a new alert in Plotgres. The alert checks every hour whether the number of orders is below 1, and sends one message until it is normal again.](../images/alert.webp)
+
+By default, recipients get one message when the condition is met and another when everything is back to normal. They also get a message if a check fails, because Plotgres then can't tell whether the condition is met. The history lists every check with its value. If an administrator doesn't allow stored results for the connection, the values are left out of the history and the messages. See [Alerts](../daily-use.md#alerts) for all the options.
 
 ## Queries worth an alert
 
-**Nothing new arrives.** The import or the shop may be broken. It alerts when the number is below 1:
+Before you add an alert, decide what someone should do when it arrives. If there is nothing to do, put the number on a dashboard instead.
+
+If no orders have arrived in the last hour, the shop or the import may be broken. Alert when `orders` is below 1:
 
 ```sql
 SELECT count(*) AS orders
@@ -30,7 +35,7 @@ FROM orders
 WHERE ordered_at > now() - interval '1 hour';
 ```
 
-**Less than usual.** Today until now, compared with the same time of the day a week ago. It alerts below 50 percent:
+To catch a drop, compare the orders since midnight with the same period a week ago. Alert when `percent` is below 50:
 
 ```sql
 SELECT round(100.0 * count(*) FILTER (WHERE ordered_at >= date_trunc('day', now()))
@@ -40,16 +45,12 @@ WHERE ordered_at >= date_trunc('day', now())
   OR (ordered_at >= date_trunc('day', now()) - interval '7 days' AND ordered_at < now() - interval '7 days');
 ```
 
-It gives null if there was nothing a week ago. Then nobody can tell. `coalesce(…, 100)` around it counts that as normal.
+If there were no orders in that period last week, the result is `NULL` and the check fails. If that is normal for you, wrap the whole `round(…)` in `coalesce(…, 100)`, so that the query returns 100 instead.
 
-**A job did not finish.** For jobs that write a row when they end, the hours since the last one. It alerts above 26:
+If your jobs write a row when they finish, you can check how many hours ago a job last finished. For a nightly job, alert when `hours` is above 26. The 2 extra hours allow for a run that takes longer than usual:
 
 ```sql
 SELECT round(extract(epoch FROM now() - max(finished_at)) / 3600, 1) AS hours
 FROM job_runs
 WHERE job = 'nightly-import';
 ```
-
-26 and not 24, so that a run that takes a little longer is no alert.
-
-**Before you add one**, ask what someone will do when it arrives. If the answer is "nothing", it belongs on a dashboard.

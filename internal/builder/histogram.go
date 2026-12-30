@@ -107,7 +107,8 @@ func exactly(of expression) string {
 }
 
 // steps is the SQL after the rows with their value. The remainder of a numeric is exact, and a quotient is rounded, so the start of
-// a group is worked out without one. NaN is above infinity.
+// a group is worked out without one. The power of ten is made from a text, because PostgreSQL 14 rounds a small one to zero. NaN is
+// above infinity.
 func (h Histogram) steps(line string) string {
 	step := fmt.Sprintf(`
 ), step AS (
@@ -124,7 +125,7 @@ func (h Histogram) steps(line string) string {
   FROM numbers
   WHERE value > '-Infinity' AND value < 'Infinity'
 ), powers AS (
-  SELECT size, is_whole, CASE WHEN size > 0 THEN 10::numeric ^ floor(log(size)) END AS power
+  SELECT size, is_whole, CASE WHEN size > 0 THEN ('1e' || floor(log(size)))::numeric END AS power
   FROM sizes
 ), step AS (
   SELECT coalesce(greatest(%s, CASE WHEN is_whole THEN 1 END), 1) AS width
