@@ -873,6 +873,15 @@ Plotgres supports PostgreSQL 14 to 19. Pull requests normally test only the newe
 - A problem with an older version can show up only after the merge. If CI fails on `master`, a workflow opens the issue "master is red", lists the failed jobs and assigns it to the repository owner. It closes the issue once `master` passes again.
 - To add a version, add it to `versions` in `scripts/checks/plan.mjs` and its two servers to `compose.test.yaml`. Then update `compose.dev.yaml`, `compose.e2e.yaml` and the scripts that start a PostgreSQL.
 
+### What changes outside
+
+The workflow **Look outside** checks two things once a week that no change of ours would show. It keeps an issue open for each, assigned to the repository owner, and closes it when nothing is left:
+
+- **Versions of PostgreSQL** that are new, or that end within 60 days, from the list on postgresql.org. To support a version after its end, add it to `kept` in `scripts/checks/outside.mjs`.
+- **Links** in the documents and on the website that lead nowhere any more. Sites that refuse programs do not count, and are only in the log.
+
+To run a check yourself: `node scripts/checks/outside.mjs postgresql` or `links`, which takes about 3 minutes.
+
 ### Change what runs
 
 The rules are in `scripts/checks`, and `make test-checks` tests them.
