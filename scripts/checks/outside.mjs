@@ -14,7 +14,7 @@ import { versions } from "./plan.mjs";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
 /** Versions that Plotgres supports on purpose although the PostgreSQL project does not any more. */
-const kept = [];
+const kept = [14];
 /** How long before its end a version is on the list, in days. */
 const notice = 60;
 
