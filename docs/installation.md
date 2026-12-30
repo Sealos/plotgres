@@ -235,7 +235,7 @@ Keep the output with your backup. It starts with `ghcr.io/sealos/plotgres@sha256
 
 Then [make a backup](#back-up) and check that it is complete.
 
-Read the [release notes](https://github.com/Sealos/plotgres/releases) before you update. If you're updating from 0.1.0, also read [what changes](security.md#update-from-version-010). If you pinned the image to a version number or `@sha256:` instead of `latest`, change it to the new version, or nothing is updated. With `docker run`, change it in both the `docker pull` and the `docker run` command.
+Read the [release notes](https://github.com/Sealos/plotgres/releases) before you update. If you pinned the image to a version number or `@sha256:` instead of `latest`, change it to the new version, or nothing is updated. With `docker run`, change it in both the `docker pull` and the `docker run` command.
 
 If several instances share one PostgreSQL, stop all of them before you start the new version, or scale down to one instance for the update. An older instance running alongside a new one can show wrong results, lose settings that people save, show things that should be hidden, or skip a newer check at sign-in. With a single instance, the commands below already stop it first.
 
@@ -365,7 +365,7 @@ Keep the encryption key for as long as you keep a backup.
 
 ## Without Docker
 
-Every [release](https://github.com/Sealos/plotgres/releases) since 0.3.0 also contains Plotgres as a single binary, for Linux on amd64 and arm64 and for Macs with Apple silicon. It's the same program as in the image and includes the web app. You need [your own PostgreSQL](#with-a-postgresql-you-already-have), so create the role and the database as described there first.
+Every [release](https://github.com/Sealos/plotgres/releases) also contains Plotgres as a single binary, for Linux on amd64 and arm64 and for Macs with Apple silicon. It's the same program as in the image and includes the web app. You need [your own PostgreSQL](#with-a-postgresql-you-already-have), so create the role and the database as described there first.
 
 The steps below are for Linux distributions with systemd, such as Debian, Ubuntu or Fedora, and need `curl`, `openssl` and `sudo`. For a Mac, see [macOS](#macos).
 

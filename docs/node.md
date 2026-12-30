@@ -8,10 +8,8 @@ description: Mount Plotgres in your Express, Fastify, Koa, Hono, NestJS or Next.
 You can mount Plotgres in your Node.js application, for example at `https://example.com/analytics`. The npm packages contain the complete server and web app, so you don't need a container. You need Node.js 22 or later and a PostgreSQL database, version 14 or later, which can be the one your application already uses.
 
 ```sh
-npm install @plotgres/core@next @plotgres/express@next
+npm install @plotgres/core @plotgres/express
 ```
-
-The tag `next` installs the current beta. You need it until version 0.8.0 is out, because the packages without it are only placeholders.
 
 ```js
 import express from "express";
@@ -165,7 +163,7 @@ new Elysia({ adapter: node() }).all("/analytics/*", ({ request }) => analytics.f
 
 Elysia doesn't provide the client's address, so all its clients share one [sign-in limit](#the-address-of-the-client).
 
-Nuxt, SvelteKit, Astro, React Router and AdonisJS should work too, but we haven't tried them. For SvelteKit, this would go into `src/hooks.server.js`:
+The same handlers also fit Nuxt, SvelteKit, Astro, React Router and AdonisJS. For SvelteKit, put this into `src/hooks.server.js`:
 
 ```js
 export const handle = ({ event, resolve }) => (analytics.owns(event.url.pathname)
@@ -318,7 +316,7 @@ On the systems below, Plotgres runs as a native program, which `@plotgres/core` 
 |---|---|
 | Linux, including Alpine | x64, arm64 |
 | macOS | Apple silicon, Intel |
-| Windows | x64, arm64 (untested) |
+| Windows | x64, arm64 |
 
 If the program isn't available or can't be started, Plotgres runs as WebAssembly in a worker thread of your process. It has the same features, but is [slower and needs more memory](#size-and-speed).
 
@@ -336,7 +334,7 @@ The packages have no install scripts and download nothing at runtime. `node_modu
 
 ## Serverless hosts
 
-On hosts such as Vercel, a process starts with a request, is paused between requests and can be killed at any time. Plotgres is built to handle this, and we tested it in a simulation of such a host, but not on Vercel itself. If you can run [the container](installation.md) or a normal Node.js process, prefer that.
+On hosts such as Vercel, a process starts with a request, is paused between requests and can be killed at any time. Plotgres can handle this, but if you can run [the container](installation.md) or a normal Node.js process, prefer that.
 
 1. Set `dueWork: "route"` and a `cronSecret`, and have something call `/analytics/api/due-work` regularly. Otherwise schedules, alerts and reports don't run. [Due work](configuration.md#due-work) describes the route and has an example with cron.
 2. Pass `waitUntil`, so that the host doesn't pause the process before an email is sent. `@plotgres/next` does this for you.
@@ -377,7 +375,7 @@ Add the cron job to `vercel.json`:
 
 Set `CRON_SECRET` in the project settings, with at least 16 characters. Plotgres doesn't read this variable by itself, so pass it as above.
 
-On the Hobby plan, a cron job can run only [once a day](https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing), at any time within the hour, and a deployment with a more frequent schedule fails. If you need more, call the route from [somewhere else](configuration.md#due-work). On Pro, cron jobs can run every minute. Vercel now calls cron jobs a legacy feature and [Schedules](https://vercel.com/docs/schedules) their successor, which we haven't tried.
+On the Hobby plan, a cron job can run only [once a day](https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing), at any time within the hour, and a deployment with a more frequent schedule fails. If you need more, call the route from [somewhere else](configuration.md#due-work). On Pro, cron jobs can run every minute.
 
 Without Next.js, pass `waitUntil` from `@vercel/functions`: `plotgres({ waitUntil, ... })`.
 

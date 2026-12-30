@@ -562,8 +562,6 @@ If you cannot use another role, turn on **Allow a user that can control the data
 
 Plotgres refuses `COPY` commands for every role, before they reach the database. That prevents accidents, but it does not stop someone who wants to run one: a `DO` block that contains `COPY ... TO PROGRAM` does reach the database, and only the privileges of the role prevent it.
 
-After [an update from version 0.1.0](#update-from-version-010), such roles can be allowed on every connection that you had before.
-
 <a id="the-password-on-its-way"></a>
 
 #### Protect the password in transit
@@ -909,38 +907,9 @@ The address of a dashboard contains the values of its filters. Plotgres does not
 - An import from [Metabase or Redash](import.md) is only for administrators. It follows the [allowed hosts](configuration.md#allowed-hosts) and no redirects, only reads from the other tool, and never stores the key. What it imports is private at first, and a new connection has no password and is only for administrators.
 - The container runs as an unprivileged user, has no shell, and works with a read-only file system.
 
-## Update from version 0.1.0
-
-**[Make a backup](installation.md#back-up) first.** The update changes the tables of Plotgres, and version 0.1.0 no longer starts with them. To go back, you have to [restore the backup](installation.md#restore-a-backup), and lose what people made after the update. No new setting is required.
-
-Some connections can stop working. Look for these before you update:
-
-| Connection | What happens | What to do |
-|---|---|---|
-| TLS mode `require` or `disable`, and the server or the connection pooler asks for the password in clear text, as with LDAP, PAM or `auth_type = plain` of PgBouncer | It fails | Use `verify-full`, or `verify-ca` with the certificate of your own authority. [Why](#protect-the-password-in-transit) |
-| On the server that has the data of Plotgres, or one that does not let the role see which server it is (`pg_control_system()`), with a role that may run `lo_export`, or that has `CREATEROLE` on PostgreSQL 14 or 15 | It is refused, and no setting allows it | [Create a role that can only read](#a-read-only-role-for-your-data) |
-
-More people can see or send data after the update, so decide about these too:
-
-- The Explore level now lets editors read data. Before, they saw only the names of tables and columns. Now they can [build questions without SQL](daily-use.md#visual-query-builder), and so read every table that the role of the connection can read. If that is too much for some of them, choose the View level instead, also where Explore is the default access level.
-- Results can be stored. Editors can put the questions that they can change on a [schedule](daily-use.md#schedules), and the results are then in Plotgres's database, encrypted. To forbid this, choose [**Do not store results**](#stored-results) in the connection after the update.
-- Everyone who can open a question can make an [alert](#what-alerts-send-out) on it, including viewers. Nothing is sent until you set up email, Slack, Microsoft Teams or a webhook.
-
-After the update:
-
-- Reload the tabs in which Plotgres is open, including on screens that always show a dashboard. Until then they run the old app, which still shows results. If someone saves a question in such a tab, the question loses all chart settings that are new in this version.
-- **Allow a user that can control the database server** is on for every connection that you had before, so that it keeps working, apart from those in the table. Everyone with the SQL level on it can then do [what its role can do on that server](#roles-that-control-the-server), such as running programs. Turn it off in each connection, and press **Test connection**. If Plotgres then refuses the role, create a better one. For new connections it is off.
-- A query or an export now stops when the person loses the access or [their session ends](#when-access-ends).
-- One person can run about half as many queries at once as the connection allows. Their other queries wait for up to 5 minutes, and appear in the history once they run. If someone needs more, for example for a script, raise the maximum number of connections.
-- The oldest queries in the history can be deleted earlier, because their SQL now has [a size limit](configuration.md#history-and-audit-log).
-- With an `https://` address, browsers use [only HTTPS](configuration.md#the-public-address) for that host name from then on.
-- In the [HTTP API](api.md), a card of a dashboard now takes the values of [filters](api.md#filters), and refuses `values`. Saving connections to more than 20 new hosts in a minute is refused too.
-
-If you replace several instances one by one, the old ones do not know these rules yet. A connection that is created on an old one has **Allow a user that can control the database server** turned off.
-
 ## Check what you install
 
-Every version after 0.1.0 is signed on GitHub by the workflow that built it. With the [GitHub CLI](https://cli.github.com), you can check that an image was built from the code of its version in this repository. Replace `1.2.3`, twice:
+Every version is signed on GitHub by the workflow that built it. With the [GitHub CLI](https://cli.github.com), you can check that an image was built from the code of its version in this repository. Replace `1.2.3`, twice:
 
 ```sh
 gh attestation verify oci://ghcr.io/sealos/plotgres:1.2.3 --repo Sealos/plotgres \
@@ -955,7 +924,7 @@ gh attestation verify plotgres-1.2.3.tgz --repo Sealos/plotgres \
   --signer-workflow Sealos/plotgres/.github/workflows/ci.yml --source-ref refs/tags/v1.2.3
 ```
 
-For [the program without Docker](installation.md#without-docker), from version 0.3.0 on:
+For [the program without Docker](installation.md#without-docker):
 
 ```sh
 gh attestation verify plotgres_linux_amd64.tar.gz --repo Sealos/plotgres \

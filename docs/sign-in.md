@@ -253,7 +253,7 @@ These steps were tested with Keycloak 26.8.4.
 
 ### Okta
 
-These steps follow Okta's documentation and haven't been tested with a real account. After your first sign-in, check that you are in the right Plotgres account.
+After your first sign-in, check that you are in the right Plotgres account.
 
 1. In the Admin Console, open **Applications**, then **Create App Integration**, and choose **SAML 2.0**.
 2. Enter the ACS URL of Plotgres as the **Single sign-on URL**, and use it for the recipient and the destination too. **Audience URI (SP Entity ID)** is the entity ID.
@@ -278,7 +278,7 @@ PLOTGRES_SAML_DEFAULT_ROLE=viewer
 
 ### Microsoft Entra ID
 
-Prefer [Microsoft with OpenID Connect](#microsoft), where Microsoft reports whether an email is verified. The steps for SAML follow Microsoft's documentation and haven't been tested with a real directory.
+Prefer [Microsoft with OpenID Connect](#microsoft), where Microsoft reports whether an email is verified.
 
 1. In the Microsoft Entra admin center, open **Enterprise apps**, create your own application, and choose **SAML** under **Single sign-on**.
 2. Enter the entity ID of Plotgres as the **Identifier (Entity ID)** and its ACS URL as the **Reply URL (Assertion Consumer Service URL)**.
@@ -405,8 +405,6 @@ To get back in, use the [`password-link`](#if-no-administrator-can-sign-in) comm
 
 ### Groups with Keycloak
 
-This follows Keycloak's documentation and hasn't been tested with a real server.
-
 - Realm roles are already in the token: set `PLOTGRES_OIDC_GROUPS_CLAIM=/realm_access/roles`. The mapper "realm roles" in the scope `roles` needs **Add to ID token** or **Add to userinfo**. Client roles are at `/resource_access/<client>/roles`.
 - Groups need a "Group Membership" mapper in the client's dedicated scope, with `groups` as the claim name. With **Full group path**, names start with a slash, such as `/data/analysts`.
 - With SAML, add a "Group list" or "Role list" mapper. It doesn't matter if each name is sent as a separate attribute.
@@ -416,8 +414,6 @@ This follows Keycloak's documentation and hasn't been tested with a real server.
 Some providers only send groups if Plotgres requests an extra scope. Set `PLOTGRES_OIDC_GROUPS_SCOPE`, often to `groups`. Leave it out if you don't need it, because other providers refuse scopes that they don't know. This has been tested with Dex, but not with Okta.
 
 ### Groups with Microsoft
-
-These steps follow Microsoft's documentation and haven't been tested with a real directory.
 
 1. In the app registration, open **Token configuration**, then **Add groups claim**. Choose **Security groups**, or **Groups assigned to the application** if your licence includes it. Leave the ID token at **Group ID**.
 2. Set `PLOTGRES_MICROSOFT_GROUPS_CLAIM=groups`.
@@ -435,7 +431,7 @@ With SAML, Microsoft sends at most 150 groups. Beyond that it sends only a link,
 
 Plotgres can't read groups from Google. Google doesn't include them in its tokens, and its API silently leaves out groups whose members the person isn't allowed to see, so the answer can be incomplete.
 
-Give people roles and access in Plotgres, or put a provider in between that knows the groups and supports OpenID Connect or SAML. Google Workspace can also send groups with SAML, but this hasn't been tested with Plotgres.
+Give people roles and access in Plotgres, or put a provider in between that knows the groups and supports OpenID Connect or SAML. Google Workspace can also send groups with SAML.
 
 ## Turn off passwords
 

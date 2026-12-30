@@ -1084,8 +1084,6 @@ If Plotgres can't determine the latest row, the check fails and says why:
 
 Plotgres detects a limit only at the end of the SQL. A limit inside a subquery, as in `FROM (SELECT … ORDER BY day LIMIT 100)`, is treated as part of what you ask for.
 
-Alerts created in version 0.2.0 or earlier still read the first row. If that was the oldest row at the last check, the list and the form say so. **Check the latest row** changes the alert, and **Keep the first row** dismisses the note.
-
 <a id="what-else-to-know"></a>
 
 ### Failed checks, messages and access
