@@ -117,6 +117,12 @@
   font-family: var(--font-sans);
 }
 
+/* A picture that ends in -light has one for the dark theme beside it, see src/markdown.ts. The other one is not loaded. */
+:root[data-theme="dark"] .sl-markdown-content img[src*="-light."],
+:root:not([data-theme="dark"]) .sl-markdown-content img[src*="-dark."] {
+  display: none;
+}
+
 /* Screenshots have almost the colour of the page. */
 .sl-markdown-content img {
   border: 1px solid var(--color-border);

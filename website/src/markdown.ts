@@ -118,6 +118,13 @@ export const documents: MdastPluginDefinition = {
       context.removeNode(node);
     }
   },
+  image(node, context) {
+    // GitHub shows the light picture. src/styles/docs.css shows that of the theme.
+    const dark = node.url.replace(/-light\.webp$/, "-dark.webp");
+    if (dark !== node.url && context.fileURL !== undefined && existsSync(new URL(dark, context.fileURL))) {
+      context.insertAfter(node, { type: "image", url: dark, alt: node.alt ?? "", title: node.title ?? null });
+    }
+  },
   link(node, context) {
     if (context.fileURL !== undefined) {
       const url = resolve(node.url, context.fileURL);

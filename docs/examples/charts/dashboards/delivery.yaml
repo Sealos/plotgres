@@ -1,0 +1,49 @@
+kind: dashboard
+id: delivery
+name: Delivery
+description: Which carrier is fast, which one keeps its promise, and where parcels take long
+folder: chart-examples
+filters:
+  - name: carrier
+    label: Carrier
+    type: text
+    choices:
+      from: column
+      connection_id: Shop
+      schema: public
+      table: deliveries
+      value_column: carrier
+      only: true
+cards:
+  - id: on-time
+    question: on-time
+    x: 0
+    y: 0
+    width: 4
+    height: 6
+    parameters:
+      carrier: carrier
+  - id: late-parcels
+    question: late-parcels
+    x: 4
+    y: 0
+    width: 8
+    height: 6
+    parameters:
+      carrier: carrier
+  - id: delivery-days-by-carrier
+    question: delivery-days-by-carrier
+    x: 0
+    y: 6
+    width: 6
+    height: 8
+    parameters:
+      carrier: carrier
+  - id: parcels-by-city
+    question: parcels-by-city
+    x: 6
+    y: 6
+    width: 6
+    height: 8
+    parameters:
+      carrier: carrier

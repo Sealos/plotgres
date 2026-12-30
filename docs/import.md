@@ -13,10 +13,7 @@ If you have not decided yet, compare Plotgres with [Metabase](guides/metabase-al
 
 You need to be an administrator in Plotgres and in the other product.
 
-| | Tested with | Other versions |
-|---|---|---|
-| Metabase, free or paid | 58 and 66 | Versions in between should work. Older ones can fail |
-| Redash | 10.1 and 26.9 | Versions in between should work |
+The import is made for Metabase 58 to 66, free or paid, and for Redash 10.1 to 26.9. Older versions of Metabase can fail.
 
 <a id="in-five-steps"></a>
 
@@ -82,7 +79,7 @@ If the other product has moved to a new address, choose the earlier installation
 
 ### What an update can break
 
-For each update, the report says what would be removed or stop working, and who else would see the new version. These are the same warnings as when you [restore an earlier version](daily-use.md#version-history).
+For each update, the report says what would be removed or stop working, and who else would see the new version.
 
 - Visitors of a [public link](sharing.md) or an [embedded dashboard](embedding.md) see the new version at once, including new cards. On an embedded dashboard, cards that a signed filter does not act on stay hidden.
 - A card that was removed and added again in the other product counts as a new card. A public link to the old card stops working for good.
@@ -91,7 +88,7 @@ For each update, the report says what would be removed or stop working, and who 
 
 Signed filters prevent customers from seeing each other's data. An update therefore keeps a signed filter only if it has the same type as before and is used in the same place in the SQL of each question. The filter stops working if someone connected it to a different column, changed the SQL of one of these questions, or recreated all of its cards. Any change to the SQL counts, except to comments, whitespace and parameter names. If the filter also acts on new cards, the report says how many. **Check that it filters those cards correctly**, because Plotgres cannot tell.
 
-To prepare the report, Plotgres makes the updates in a transaction and rolls it back. Anyone who saves one of the affected questions or dashboards in the meantime has to wait. If something relevant changes before you press **Import**, such as a new public link, nothing is imported and you have to look at the report again.
+If something relevant changes before you press **Import**, such as a new public link, nothing is imported and you have to look at the report again.
 
 ## From Metabase
 
@@ -184,7 +181,7 @@ These are converted differently or left out:
 
 The time zone and the first day of the week are settings of the connection in Plotgres. A new connection takes them from Metabase. Redash has neither, so set them yourself.
 
-Alerts, schedules and subscriptions are counted in the report but not imported, so that nobody gets a message twice. Create the [alerts](daily-use.md#alerts), [reports](daily-use.md#reports) and [schedules](daily-use.md#schedules) you still need in Plotgres, and turn off the old ones.
+Alerts, schedules and subscriptions are counted in the report but not imported. Create the [alerts](daily-use.md#alerts), [reports](daily-use.md#reports) and [schedules](daily-use.md#schedules) you still need in Plotgres, and turn off the old ones.
 
 Public links, embedded dashboards, query history and earlier versions are not imported. If you create new links or embeds in Plotgres, replace the old addresses.
 

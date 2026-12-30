@@ -61,6 +61,7 @@ describe("the words for events", () => {
     ["access", "view", null, "Access: was View"],
     ["default_access", "none", "future", "Default access: from None to future"],
     ["owner", "Ada", "view", "Owner: from Ada to view"],
+    ["hidden_rights", "", "changes_data, something_newer", "Hidden warnings about the database user: from none to Can change data, something_newer"],
     ["host", null, null, "Host"],
     ["max_connections", null, null, "Max connections"],
   ])("describe a change of %s", (field, old, current, words) => {

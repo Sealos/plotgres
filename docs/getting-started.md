@@ -5,7 +5,7 @@ title: Getting started: a PostgreSQL dashboard from SQL
 description: Connect a PostgreSQL database, write your first query, turn it into a chart, put it on a dashboard and invite a colleague, step by step.
 -->
 
-This guide takes you from a new installation to a dashboard that a colleague can open. You need a [running Plotgres](installation.md) and an administrator account.
+You need a [running Plotgres](installation.md) and an administrator account.
 
 ## A database to ask
 
@@ -37,8 +37,6 @@ If PostgreSQL runs on the same machine as Plotgres, `localhost` won't work, beca
 
 ## Connect it
 
-The start page has a checklist, **First steps**, that covers the same steps as this guide and ticks them off as you go. It disappears after the last one, or when you close it.
-
 Open **Connections**, then **New connection**. For the example with Compose, enter the values below. If you ran the file on another server, use its host, port and TLS mode, and the password you chose.
 
 | Field | Value |
@@ -51,29 +49,27 @@ Open **Connections**, then **New connection**. For the example with Compose, ent
 | Password | `change-me` |
 | TLS mode | Not encrypted (disable) |
 
-If you have a connection string such as `postgres://user:password@host:5432/database`, paste it into **Address** to fill in the other fields. Plotgres doesn't store the string itself, and the password ends up only in the password field.
+If you have a connection string such as `postgres://user:password@host:5432/database`, paste it into **Address** to fill in the other fields.
 
 For your own database, keep the TLS mode `verify-full` if you can. If the server's certificate comes from a private CA, such as your company's or your cloud provider's, paste the CA's certificate into **CA certificate**. Use `disable` only on a network that you trust, such as the private Docker network of the example.
 
-Leave **Default access level** at **None**, so that only administrators can use the connection until you give access to someone else. The other settings are in collapsed sections, and most connections don't need them: **SSH tunnel**, **CA certificate**, **Client certificate**, **More rules** and **Limits**.
+Leave **Default access level** at **None**, so that only administrators can use the connection until you give access to someone else. Most connections don't need the settings in the collapsed sections.
 
-Press **Test connection**. Plotgres signs in and checks what the role may do.
+Press **Test connection**.
 
 ![The form for a connection in Plotgres. The host, the database and the user are filled in, and a green box at the end says that the connection works.](images/connection.webp)
 
 - **The connection works**, without a warning below it: press **Save connection**.
 - **The connection does not work**: the message gives the reason and what usually helps. If the host is `localhost`, see [A database on the same machine](configuration.md#a-database-on-the-same-machine).
-- **This database user can do more than read**: you can still save the connection, but a read-only role is safer. The test finds the usual dangers, but not all of them. [This query](security.md#check-what-the-role-can-do) shows more.
+- **This database user can do more than read**: you can still save the connection, but a read-only role is safer. The test finds the usual dangers, but not all of them. After you save the connection, its **Database user** tab shows more, and Plotgres [keeps checking](security.md#check-what-the-role-can-do).
 
 Plotgres refuses a role that can control the database server or read Plotgres's own data. On the server that stores this data, it also refuses roles that can read the server's files. Use another role in these cases.
-
-After you save, a box above the list of connections says who can use the new one by default. From there, **Ask a question** opens the visual query builder, and **Give people access** opens the access settings.
 
 ## Ask a first question
 
 A question is a saved query, shown as a table or a chart. This guide uses SQL. If you'd rather not write any, **New question** opens the [visual query builder](daily-use.md#visual-query-builder).
 
-In the list of connections, press **Write SQL** next to `Shop`. The tables are on the left. Enter:
+In the list of connections, press **Write SQL** next to `Shop`. Enter:
 
 ```sql
 SELECT date_trunc('month', ordered_at)::date AS month, count(*) AS orders
@@ -118,13 +114,13 @@ If you copy links yourself, open Plotgres at the address that your colleagues wi
 2. Under **What they can use**, choose an access level for each connection. For `Shop`, choose **View**. If you leave it at the default, **None**, your colleague sees no data. Administrators don't need this, because they can use every connection.
 3. Press **Add user**. With email set up, Plotgres sends the link unless you untick **Send the link by email**. Otherwise it shows the link once. Copy it and send it privately, because anyone who has it can use it.
 
-The link works once, within 24 hours. If it gets lost, open the user and press **Create a new link**. Once your colleague has chosen a password, and set up two-factor authentication if the server requires it, they are signed in.
+The link works once, within 24 hours. If it gets lost, open the user and press **Create a new link**.
 
 Then press **Share** on the dashboard to get its address. Administrators also see who has no access to its data, and can grant it there. To change someone's access later, open the user, then **Access**:
 
 ![The access of a user in Plotgres. For each connection, the page shows the level that applies and lets an administrator choose another one.](images/access.webp)
 
-The last item in **First steps** is ticked off when someone else has opened a dashboard in a team folder and seen a result. Until then, it tells you what is missing. [Previewing the dashboard as another user](#see-what-somebody-sees) doesn't count. Plotgres stores only when this first happened, not who it was or which dashboard they opened, and only administrators can see it. If nobody else will use Plotgres, press **I work alone**.
+On the start page, the last item in **First steps** is ticked off when someone else has opened a dashboard in a team folder and seen a result. If nobody else will use Plotgres, press **I work alone**.
 
 Create a second administrator too. If the only one forgets their password and email isn't set up, the way back in is [a command on the server](sign-in.md#if-no-administrator-can-sign-in).
 
@@ -157,7 +153,7 @@ If several people need the same access, put them in a group:
 2. Press **Add people**, and choose who is in it.
 3. Under **Access to connections**, choose a connection and a level.
 
-People get the highest level that applies to them, whether it comes from one of their groups or is the one they have without a group. Setting a person to **None** therefore doesn't remove what a group gives them. To do that, take them out of the group. These groups don't change anyone's role, so viewers stay limited to View.
+People get the highest level that applies to them, whether it comes from one of their groups or is the one they have without a group. Setting a person to **None** therefore doesn't remove what a group gives them. To do that, take them out of the group.
 
 To give data only to one group, set the connection's default access level to **None**, and check that no other group or person has access to it.
 
@@ -176,7 +172,7 @@ To see where someone's access comes from, open the user, then **Access**. The pa
 If someone tells you that a dashboard is empty, you can look at it as that person. Only administrators can do this:
 
 1. Open **Users**, then the user, and press **See as this user**. Confirm with **Start looking**.
-2. Open the dashboard. You see it with their access and, if you use [row-level security](security.md#tell-the-database-who-runs-a-query), with their rows. The bar at the top names the user.
+2. Open the dashboard. You see it with their access and, if you use [row-level security](security.md#tell-the-database-who-runs-a-query), with their rows.
 3. Press **Exit preview** in the bar. The preview also ends after 15 minutes.
 
 The preview shows the library, dashboards and questions, and is read-only. The person's private items stay hidden, and the audit log records the preview. You can't preview as another administrator. [Security](security.md#see-plotgres-as-somebody-else) has the details.

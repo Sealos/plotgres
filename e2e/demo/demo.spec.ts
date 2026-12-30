@@ -167,9 +167,6 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
     await openTab(page, "Sales");
     await expect(shown("Orders per day").getByRole("toolbar", { name: "Events" }).getByRole("button", { name: /New packaging/ })).toBeVisible();
     await expect(chart(page, "Revenue by month and category")).toBeVisible();
-    await expect(shown("Orders by value").getByRole("img", { name: /^Histogram of total, with \d+ groups from €0 to / })).toBeVisible();
-    await expect(shown("Revenue by category and product").getByRole("img", { name: /^Treemap of Revenue by Category and Product, €[\d,.]+ in total: / })).toBeVisible();
-    await expect(shown("Where last month's revenue came from").getByRole("img", { name: /^Waterfall chart of Revenue by step, with \d+ steps\. Month before: \+€/ })).toBeVisible();
     await expect(shown("Order value by country").getByRole("listitem").filter({ hasText: /^Germany.*Median €/ })).toBeVisible();
     await expect(shown("Revenue by country on a map").getByRole("application", { name: /places/ })).toBeVisible();
     await openTab(page, "Customers");

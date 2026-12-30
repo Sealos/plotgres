@@ -5,7 +5,7 @@ title: The internal HTTP API of Plotgres
 description: Reference for every route behind the Plotgres web app. It can change with any version, so use the public API for your own programs.
 -->
 
-This page lists every route that the web app uses to talk to the server. The two are released together, so this API can change with any version. For your own programs, use [the public API](public-api.md), which stays stable.
+These are the routes that the web app uses. They can change with any version, so use [the public API](public-api.md) for your own programs.
 
 The routes on this page don't accept access tokens, except the two for [Git sync](#content-in-files). [Development](development.md#add-a-route) covers what all routes share: sessions, errors and content types. The [domain model](domain-model.md#permissions) has the rules behind the access levels.
 
@@ -50,7 +50,8 @@ The routes on this page don't accept access tokens, except the two for [Git sync
 | `POST /api/choices` | editor | `explore` for a column |
 | `POST /api/connections/identity-setup`, `POST /api/connections/ssh-host-key` | administrator | |
 | `POST /api/connections/test`, `POST /api/connections/{id}/test` | administrator | |
-| `GET /api/connections/{id}/rights` | administrator | |
+| `POST /api/connections/{id}/rights` | administrator | |
+| `PUT /api/connections/{id}/rights/hidden` | administrator | |
 | `GET /api/connections/{id}/grants`, `PUT` and `DELETE /api/connections/{id}/grants/{user_id}` | administrator | |
 | `POST /api/connections/{id}/run`, `POST /api/connections/{id}/export` | editor | `sql` |
 | `POST /api/connections/{id}/preview` | editor | `explore` |
@@ -130,7 +131,7 @@ The routes on this page don't accept access tokens, except the two for [Git sync
 | `POST /api/files/export`, `POST /api/files/apply` | an access token, sent by [the command for Git sync](#content-in-files) | that of the token's owner |
 | `GET /api/files/managed/{kind}/{id}` | editor. Administrators for a connection, a group or a user | the level to edit a question |
 
-The `Plotgres-User-Id` header can name the user a request is meant for. All tabs of a browser share one session, so if someone else has signed in since, the response is 409 `other_user` and nothing happens. The web app always sends the header, except when signing in and when asking who is signed in.
+The `Plotgres-User-Id` header can name the user a request is meant for. All tabs of a browser share one session, so if someone else has signed in since, the response is 409 `other_user` and nothing happens.
 
 A `PUT` replaces the whole resource. Questions and dashboards send back the `version` that was edited, and get 409 `version_conflict` if someone else has saved in the meantime.
 
@@ -141,7 +142,7 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 - `POST /api/users` takes `email`, `name` and `role`. It returns the user and a `password_link`: `{"token", "expires_at"}`. With `"send_email": true` the link goes to the user by email and is missing from the response. Scripts can send a `password` instead, and then there is no link. While password sign-in is turned off there is no link either, and the email says how to sign in.
 - `PATCH /api/users/{id}` changes any of `email`, `name`, `role` and `active`. A new role applies from the next request. Deactivating someone ends all their sessions, but keeps their grants and everything they made.
 - The last administrator who can sign in can't be deactivated or lose the role: 409 `last_administrator`. Someone who hasn't chosen a password yet (`has_password` is false) doesn't count.
-- `last_sign_in_at` is null if no sign-in is recorded. The user may still have signed in with an old version that didn't record it, because the update could only use sessions that were still open. Changing your own password counts as a sign-in, since it starts a new session.
+- `last_sign_in_at` is null if no sign-in is recorded. Changing your own password counts as a sign-in.
 - `GET /api/users/{id}/connections` lists every connection with its `default_access`, the user's `grant` (null if the default applies) and the resulting `access`. To change it, use the grant routes of the connection.
 - `PATCH /api/account` changes only the `name`. The email is used to sign in and by row-level security, so only administrators can change it.
 - `GET /api/account` and the response to a sign-in include the user's `theme`.
@@ -151,7 +152,7 @@ When a session ends or expires, a user is deactivated, or a role or access level
 
 ### Password links and invitations
 
-A password link opens `/choose-password#<token>`. The part after `#` never reaches a server or a proxy, and the token appears in no other response and in no log. Only its hash is stored.
+A password link opens `/choose-password#<token>`. The token appears in no other response.
 
 A link works once, within 24 hours. It stops working earlier if there is a newer link, an administrator sets a password, or the user is deactivated or gets another email or role. A new name doesn't affect it. Every token that doesn't work gets the same 403 `invalid_password_link`, and counts as a failed attempt of its IP address, like a failed sign-in.
 
@@ -202,7 +203,7 @@ A `theme` is either `{"ready": "fjord"}` for one of the [built-in themes](daily-
 2. `POST /api/sign-in/{provider}` takes `{"return_to"}`, a path in Plotgres, and returns the `url` of the provider. It sets a cookie that lasts 10 minutes. A `return_to` that leads outside Plotgres becomes `/`.
 3. The provider sends the browser to `/sign-in/{provider}/callback`. That page passes `code`, `state`, `iss` and `error` on to `POST /api/sign-in/{provider}/complete`, which sets the session and returns `return_to`. This works once, and only in the browser that started it.
 
-SAML has a different third step. The provider makes the browser post a form with `SAMLResponse` and `RelayState` to `POST /api/sign-in/saml/acs`. This is the only route that accepts a form from another site. It checks and changes nothing, and returns an HTML page that leads to `/sign-in/saml/callback`; its errors are HTML pages too. The callback page then sends `{"response", "state"}` to `POST /api/sign-in/saml/complete`. `GET /api/sign-in/saml/metadata` describes Plotgres to the provider and needs no session.
+SAML has a different third step. The provider makes the browser post a form with `SAMLResponse` and `RelayState` to `POST /api/sign-in/saml/acs`. This route checks and changes nothing, and returns an HTML page that leads to `/sign-in/saml/callback`; its errors are HTML pages too. The callback page then sends `{"response", "state"}` to `POST /api/sign-in/saml/complete`. `GET /api/sign-in/saml/metadata` describes Plotgres to the provider and needs no session.
 
 - `POST /api/account/identities/{provider}` takes the current `password` and starts the same flow. At the end, the provider is connected to the user who started it, as long as the session is still theirs. It is 401 `sign_in_required` if the session has ended, and 403 `other_person` if someone else is signed in.
 - `DELETE` disconnects a provider. If an administrator does it for a user, that user's sessions end too. The email doesn't reconnect the user afterwards. With either route, you can't disconnect your own last way to sign in: 409 `only_way_in`.
@@ -321,13 +322,13 @@ Only administrators see the settings. Everyone else gets `id`, `name`, `access` 
 
 `POST /api/connections/{id}/test` tests the stored settings with the changes in the body, which can be `{}`. The rule about sending the password again applies here too.
 
-A test also sets the time zone on the database server, whose list of time zones can differ from that of the metadata server. If it doesn't know the time zone, the response is 422 `data_server_time_zone`.
+If the database server doesn't know the time zone of the connection, the response is 422 `data_server_time_zone`.
 
 Each administrator can test 20 connections a minute: 429 `too_many_tests`. Saving a connection counts as well, unless the administrator has tested or saved the same host and port within the last minute.
 
 ### Rights of the role
 
-`GET /api/connections/{id}/rights` checks what the database role of the connection can do besides reading. It changes nothing.
+`POST /api/connections/{id}/rights` checks what the database role of the connection can do besides reading. It changes nothing in the database, and Plotgres stores a summary as `rights_check`.
 
 - `role` is the role of the connection.
 - `rights` has one entry for each kind of right:
@@ -341,6 +342,13 @@ Each administrator can test 20 connections a minute: 429 `too_many_tests`. Savin
 - `cut` is true if there are more than 2,000 privileges.
 - `refusal` says why Plotgres doesn't use the connection, or is null. `warnings` are the ones a test gives about Plotgres's own data.
 
+`GET /api/connections` and `GET /api/connections/{id}` return the summary of the [last check](security.md#check-what-the-role-can-do) to administrators, as `rights_check`:
+
+- `checked_at`: null until the database has responded once
+- `excess`: empty if the role can only read. Otherwise one entry for each `kind`, worst first: `controls_server`, `changes_data`, `creates_objects` or `other`. `hidden` is true if someone hid the warning. With `controls_server`, there are no other entries
+
+`PUT /api/connections/{id}/rights/hidden` takes the `kinds` to hide the warning for, and returns 204. Any other kind that was found shows the warning. An unknown kind returns 422 `invalid_kinds`.
+
 ### Signed user identity
 
 With `sign_user_identity: true`, the database can [check who runs a query](security.md#let-the-database-check-it).
@@ -353,7 +361,7 @@ With `sign_user_identity: true`, the database can [check who runs a query](secur
 
 `GET /api/connections/{id}/schema` returns the schemas, tables, columns and keys the role of the connection can read. The fields are in `internal/catalog/catalog.go`. The first request reads them from the database, and later ones use a copy in memory until `POST /api/connections/{id}/schema/refresh` reads them again. Both return the same body. Each instance has its own copy, so a refresh doesn't reach the others. Changed connection settings apply everywhere immediately.
 
-- `allowed`, of a column or a type, lists every value a `CHECK` of the table or the domain accepts. It is missing if there is no such constraint, if the list isn't certain, or if a very large schema has too many. Like the labels of an enum, these values are part of the schema and not data.
+- `allowed`, of a column or a type, lists every value a `CHECK` of the table or the domain accepts. It is missing if there is no such constraint, if the list isn't certain, or if a very large schema has too many.
 - A table has `some_columns` if the role can't read all of its columns.
 - A foreign table has `foreign`, with the `server` and the `schema` and `table` there. Administrators also get `foreign_servers`, with the `host`, `port` and `database` of each.
 
@@ -392,9 +400,9 @@ With row-level security, everyone gets the values from their own rows. A respons
 - `question`: at most 2,000 characters. `describe` requires it, except in a preview
 - `sql`: everything in the editor. `explain` and `correct` require it. It can take up at most half the size limit of a request: otherwise 422 `sql_too_long`. If everything together is too much, it is 422 `too_long`
 - `error`, for `correct`: the `sqlstate`, and the `position` in `sql` as a character from 1, or 0
-- `receiver`, for sending: the one from the preview. If it has changed since, the response is 409 `receiver_changed`, so nothing goes to a provider the user hasn't agreed to
+- `receiver`, for sending: the one from the preview. If it has changed since, the response is 409 `receiver_changed`
 
-Any other field is refused with 400, so that no data is sent by mistake.
+Any other field is refused with 400.
 
 A preview has the `receiver` with its `host` and `model`, and the `instructions` and the `message`, which are all the model gets. `tables_sent`, `tables_total` and `left_out` (at most 200 names) say which tables are described. `incomplete` is set if the database has more tables than Plotgres reads.
 
@@ -519,7 +527,7 @@ A definition with a `cohort` can use the types `cohort` and `table`. It can also
 
 The `format` of a text card is `plain` or `markdown`, which supports [part of Markdown](daily-use.md#texts-on-a-dashboard). The default for a new card is `markdown`.
 
-The `status` of a card is `ready`, `no_access`, `question_archived` or `question_deleted`. Unless it is `ready`, the card has only its identifier, kind and position, because even a title can reveal something.
+The `status` of a card is `ready`, `no_access`, `question_archived` or `question_deleted`. Unless it is `ready`, the card has only its identifier, kind and position.
 
 ### Tabs
 
@@ -578,20 +586,20 @@ A filter passes its value to parameters of the questions on the cards. `filters`
 When you save a dashboard:
 
 - A filter with an `id` changes the existing one, including its name. A filter without one, or whose `id` no longer exists, is new. Leave out `locked`. The names in `mappings` are the ones in the same request.
-- `known_filters` has the `id` of every filter the client had loaded. A filter is removed only if it is in `known_filters` and not in `filters`. Any other missing filter stays, because access can change while someone edits. So without `known_filters`, no filter is removed.
+- `known_filters` has the `id` of every filter the client had loaded. A filter is removed only if it is in `known_filters` and not in `filters`. Any other missing filter stays, so without `known_filters`, no filter is removed.
 - If `filters` is missing, the filters stay as they are, and so do the `mappings` of a card that leaves them out. The `mappings` of a card whose question is hidden or deleted are ignored.
 
 To run a card, send `{"version": 3, "filters": {"since": "2026-02-01"}}`:
 
-- `version` is that of the dashboard the client shows. If it is out of date, the response is 409 `version_conflict`, because the filters, defaults and mappings may have changed. Load the dashboard again. Without `version`, the card runs with the current state of the dashboard.
+- `version` is that of the dashboard the client shows. If it is out of date, the response is 409 `version_conflict`. Load the dashboard again. Without `version`, the card runs with the current state of the dashboard.
 - A filter you leave out uses its default. If it has none, the default of the parameter applies. You can't set the parameters directly.
 - The server checks the values: 422 `unknown_filter` for a filter the card doesn't have, `filter_required` if a required parameter gets no value, and `invalid_parameter_value`.
-- A question can change after a filter was mapped to it. If it no longer uses the parameter, or the parameter has another type, the card returns 422 `filter_outdated` as long as the filter has a value or the parameter needs one. Otherwise its rows would be unfiltered without anyone noticing.
+- A question can change after a filter was mapped to it. If it no longer uses the parameter, or the parameter has another type, the card returns 422 `filter_outdated` as long as the filter has a value or the parameter needs one.
 
 Some filters act on cards that a user can't see:
 
 - A filter that only acts on such cards, or on cards whose question was deleted, isn't in the response. It stays when they save, whatever they send, and mappings to it are ignored. It is removed with the last card it acts on.
-- An editor who gives another filter the same name gets 422 `filter_name_taken`. That way they can find out that a hidden filter has the name, but not its label, type, default or cards.
+- An editor who gives another filter the same name gets 422 `filter_name_taken`.
 - If the filter also acts on a card they can see, it is `locked`: changing it or its mappings is 403 `filter_locked`.
 
 ## Versions
@@ -633,7 +641,7 @@ An item can have 20 tags of up to 50 characters each, stored in lower case.
 
 ### Move and transfer
 
-`POST /api/library/move` moves up to 500 items into a folder, all or none. `folder_id` is required, so that nothing is shared by accident: `{"folder_id": "…", "items": [{"kind": "question", "id": "…"}, {"kind": "dashboard", "id": "…"}]}`.
+`POST /api/library/move` moves up to 500 items into a folder, all or none. `folder_id` is required: `{"folder_id": "…", "items": [{"kind": "question", "id": "…"}, {"kind": "dashboard", "id": "…"}]}`.
 
 - Only the owner and administrators can move something to `personal`, and they become its owner: 403 `not_owner` for anyone else. If an administrator takes a private dashboard, its private questions come along as in a transfer. A question on a dashboard that others can see is 409 `on_shared_dashboard`.
 - Moving a dashboard with private questions out of `personal` is 409 `private_question`, unless `with_questions` is true, which moves them too. Adding a private question to a shared dashboard gives the same code. A question that is private to another user is 409 `private_to_others`.
@@ -695,7 +703,7 @@ These lists and `GET /api/folders` have an `ETag`. If you send it as `If-None-Ma
 - A dashboard has `ask` if the user has no access to one of its cards: the names of up to three administrators.
 - `GET /api/people` lists the `people` who can receive alerts and reports by email, each with `name` and `email`, starting with the current user. It returns at most 1,000. Viewers only get themselves, and the list is empty if email isn't configured. People whose domain isn't in `PLOTGRES_SMTP_ALLOWED_DOMAINS` are left out.
 - `GET /api/first-steps` says how far a new installation has got with showing a dashboard to a colleague.
-  - `seen` says whether anyone other than its owner has ever got a result on a dashboard in a team folder. Plotgres stores only the time, without the person or the dashboard, see [ADR 60](adr/0060-when-the-first-steps-end.md).
+  - `seen` says whether anyone other than its owner has ever got a result on a dashboard in a team folder. See [ADR 60](adr/0060-when-the-first-steps-end.md).
   - `others` says whether anyone else has an active account.
   - Until `seen` is true, `dashboard` is one you could show, or null if no dashboard with a question is in a team folder. `has_access` says whether anyone else can see data on it.
 
@@ -931,7 +939,7 @@ SQL contains `{{name}}`. Placeholders inside strings, quoted identifiers, dollar
 
 - `type` is `text`, `integer`, `number`, `boolean` (`true` or `false`), `date` (`2026-01-31`), `timestamp` (`2026-01-31 09:30`, optionally with seconds and an offset), `uuid` or `period`. It validates the value. PostgreSQL infers the type it uses from the SQL, so an ambiguous place needs a cast, such as `{{n}}::int`. It does this for each place separately. If it then refuses the query because two expressions with the same parameter aren't equal, for example in `SELECT` and `GROUP BY`, Plotgres gives the parameter one type everywhere.
 - Values are sent as strings by name: `{"values": {"since": "2026-02-01"}}`. A missing parameter uses its default. `null` is NULL, which a required parameter refuses.
-- With `"multiple": true`, a parameter can have up to 1,000 values. Its default is then in `default_values`, a list of strings, and `default_value` is null. In `values`, send a list: `{"countries": ["IT", "DE"]}`. A single string counts as a list of one, and an empty list as no value. PostgreSQL gets one array, for `country = ANY({{countries}})`. `IN ({{countries}})`, `IN ('FR', {{countries}})` and comparisons such as `= {{countries}}` are refused with 422 `invalid_parameters`, because PostgreSQL would silently find nothing. A `boolean` or a `period` can't be `multiple`.
+- With `"multiple": true`, a parameter can have up to 1,000 values. Its default is then in `default_values`, a list of strings, and `default_value` is null. In `values`, send a list: `{"countries": ["IT", "DE"]}`. A single string counts as a list of one, and an empty list as no value. PostgreSQL gets one array, for `country = ANY({{countries}})`. `IN ({{countries}})`, `IN ('FR', {{countries}})` and comparisons such as `= {{countries}}` are refused with 422 `invalid_parameters`. A `boolean` or a `period` can't be `multiple`.
 - `choices` is a [list of values](#lists-of-values) to choose from, for every type except `boolean` and `period`.
 - `[[ AND country = {{country}} ]]` is an optional part, left out while one of its parameters is NULL. It has to contain a parameter, and optional parts can't be nested. `[[` right after `ARRAY`, or after `[` or a comma inside brackets, is an array, as in PostgreSQL. Anywhere else inside brackets it is an error.
 - Syntax errors are 422 `invalid_placeholder`. Error positions refer to the SQL as it was sent.
@@ -1031,7 +1039,7 @@ The `run` routes return `application/x-ndjson`, with one JSON value per line:
 ```
 
 1. For a saved question or a card, the first line says what runs: `{"connection_id":"5b1e…","question_version":3}`. The version can be newer than the one the client loaded. This line is sent before the query gets a slot, so it is there even if the query fails. Unsaved SQL doesn't have it. If the result was stored, the line also has `stored`, see [stored results](#stored-results).
-2. If the request has the header `Plotgres-Result-States: 1`, lines with `state` follow: `waiting_for_own`, `waiting_for_others` or `running`. One is sent at each change and every 15 seconds until the end, even between rows, so that reverse proxies don't close the connection as idle. A query can wait again after `running`, for example after the schema was read again.
+2. If the request has the header `Plotgres-Result-States: 1`, lines with `state` follow: `waiting_for_own`, `waiting_for_others` or `running`. One is sent at each change and every 15 seconds until the end, even between rows. A query can wait again after `running`, for example after the schema was read again.
 3. The next line describes the columns, with types as PostgreSQL names them. A query that fails before it has a row doesn't have this line.
    - Names can repeat.
    - For a built question, a column can also have a `title` for display, such as `Month of ordered at`, and the `period` its dates were truncated to.
@@ -1054,7 +1062,7 @@ The last line can also have these fields. All except `truncated` are missing if 
 `error` has a `code` and a `message`.
 
 - An error from PostgreSQL has the code `sql_error`, and `sqlstate` for users who can see the SQL.
-- Users who can edit the question also get `detail`, `hint` and `position`, if there are any. The position counts characters of the SQL as it was written, from 1, in Unicode code points and not UTF-16 units. Built questions have no `position`. Everyone else gets a general `message`, because PostgreSQL's messages quote the query.
+- Users who can edit the question also get `detail`, `hint` and `position`, if there are any. The position counts characters of the SQL as it was written, from 1, in Unicode code points and not UTF-16 units. Built questions have no `position`. Everyone else gets a general `message`.
 - Texts from PostgreSQL longer than 10,000 bytes are cut and end with `…`.
 - `view_not_filled` means that the query reads a materialized view that was never refreshed. Its `message` says so only to users with the level `sql`.
 - If a foreign table was read and the other database failed, the code begins with `foreign_server_`, such as `foreign_server_unreachable`. Only administrators get its address.
@@ -1085,7 +1093,7 @@ If a person runs a saved question, or a card with it, while the same version wit
 
 - All requests of the person who started the query, or took it over, get the same execution and the same header, and cancelling it affects all of them. A request that joins someone else's query has an execution id of its own. Cancelling that ends only this request, and it keeps the id if it has to run the query itself after all.
 - Every request gets the `state` lines, and the rows once the query has ended. Closing one connection doesn't stop the query for the others. If a session ends, only its own requests end. If the person who started the query loses access while others are still waiting for it, the query continues, and the request of the person who lost access gets `query_canceled` at the end.
-- The rows are kept until the query ends, so that a slow client doesn't hold up the others. A client has 30 seconds to read them.
+- The rows are kept until the query ends. A client has 30 seconds to read them.
 - If the rows need more than about 512 KB of memory, the second request runs the query again on its own, and waits for its own slot. The `execution_id` in its next lines can then differ from the one in the header. The same can happen if two requests of one person joined someone else's query and one of them takes it over.
 
 The first row is sent immediately, and later ones at most 50 milliseconds after they arrive. PostgreSQL itself holds back about 8 KB of rows until it has more or the query ends.
@@ -1099,9 +1107,9 @@ The `export` routes take the same bodies as `run`. `format` is `csv`, the defaul
 
 An export is limited by `PLOTGRES_EXPORT_MAX_ROWS` and `PLOTGRES_EXPORT_MAX_MEGABYTES` instead of the limits of the connection. One that reaches them ends with a row that starts with `INCOMPLETE:`.
 
-If the export fails before the first row, the response has an HTTP status. After that, the connection is cut, so that the download fails instead of looking complete. A workbook that was cut can't be opened. A CSV file also gets a last row that starts with `INCOMPLETE: the export failed`, for HTTP/1.0 clients such as some reverse proxies, which can't tell a cut connection from the end. The row has one field more than the header, so it can't be mistaken for part of the result. A client that had stopped reading when the export ended doesn't get it. The reason is in the history.
+If the export fails before the first row, the response has an HTTP status. After that, the connection is cut, so that the download fails instead of looking complete. A workbook that was cut can't be opened. A CSV file also gets a last row that starts with `INCOMPLETE: the export failed`, for HTTP/1.0 clients such as some reverse proxies, which can't tell a cut connection from the end. The row has one field more than the header, so it can't be mistaken for part of the result. The reason is in the history.
 
-In CSV files, text that a spreadsheet would run as a formula gets a `'` in front. This only protects spreadsheets that split fields at commas. Where semicolons are expected, the second half of `a;=1+1`, or a new line inside a text, can end up in its own cell and run as a formula. Fields with a semicolon or a tab are quoted, but that only helps in the first column, and their content isn't changed because lists and indented lines look the same. If you don't trust the data, import the file with the comma as the only separator instead of opening it.
+In CSV files, text that a spreadsheet would run as a formula gets a `'` in front. This only protects spreadsheets that split fields at commas. Where semicolons are expected, the second half of `a;=1+1`, or a new line inside a text, can end up in its own cell and run as a formula. If you don't trust the data, import the file with the comma as the only separator instead of opening it.
 
 ## Stored results
 
@@ -1134,7 +1142,7 @@ Fields of an entry:
 
 When a dashboard refreshes by itself, it runs its cards with `"refresh": true`. The history keeps these separately, without their SQL, and keeps fewer of them.
 
-`GET /api/executions/all` returns everyone's queries, for administrators. They see all the SQL, because their level is `sql` on every connection.
+`GET /api/executions/all` returns everyone's queries, for administrators. They see all the SQL.
 
 - It takes `user_id`, `connection_id` and `status`. `order=slowest` sorts by duration, and leaves out queries without one.
 - `status=running&order=oldest` returns all running queries at once, the oldest first. Their SQL is cut after 10,000 characters, and after 200 once the entries before have more than 1 MB of it together. `sql_cut` says so.
@@ -1189,7 +1197,7 @@ When a dashboard refreshes by itself, it runs its cards with `"refresh": true`. 
 ```
 
 - `kind` is `question_result`, `alert` or `report`. `subject` is what the schedule is about, and null for a kind that this version doesn't know.
-- `frequency` is `interval` with `interval_minutes` from 1 to 1440, `daily`, `weekly` with `weekdays` from 1 for Monday to 7 for Sunday, or `monthly` with `month_day`. All but the first have a `time` and a `time_zone`, a name from `pg_timezone_names`. `UTC+2` is refused, because PostgreSQL reads it as two hours behind UTC.
+- `frequency` is `interval` with `interval_minutes` from 1 to 1440, `daily`, `weekly` with `weekdays` from 1 for Monday to 7 for Sunday, or `monthly` with `month_day`. All but the first have a `time` and a `time_zone`, a name from `pg_timezone_names`. `UTC+2` is refused.
 - If the owner isn't `active`, the schedule doesn't run, and `next_run_at` can be in the past.
 - `last_run` is null before the first run, and after old runs are deleted. Its `error` is null while another attempt runs. `failures` counts the attempts that failed or were lost with their instance. `status` is one of:
   - `running`, `succeeded` or `failed`
@@ -1225,7 +1233,7 @@ Except for `archive`, a paused schedule stays paused until an administrator give
 }
 ```
 
-- `kind` of the condition is `above` with `upper`, `below` with `lower`, `outside` with both, or `rows`, `no_rows` or `failure` without any other field. The first three compare the `column` in one row: the one with the latest date or time up to now in the column `latest_by`, or without that field the first row. The numbers are strings, so that they stay exact.
+- `kind` of the condition is `above` with `upper`, `below` with `lower`, `outside` with both, or `rows`, `no_rows` or `failure` without any other field. The first three compare the `column` in one row: the one with the latest date or time up to now in the column `latest_by`, or without that field the first row. The numbers are strings.
 - `first_row_meant` can be true for an alert without `latest_by`. The web app then stops warning that the first row is the oldest.
 - `repeat` is `once`, `every_check` or `after_pause` with `pause_minutes` from 5 to 43200.
 - `schedule` has the form described in [all schedules](#all-schedules), with an interval of at least 5 minutes.

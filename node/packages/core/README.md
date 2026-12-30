@@ -27,6 +27,6 @@ Then open `http://localhost:3000/analytics`. Your application prints the token f
 
 There are packages for [Express](https://www.npmjs.com/package/@plotgres/express), [Fastify](https://www.npmjs.com/package/@plotgres/fastify), [Koa](https://www.npmjs.com/package/@plotgres/koa), [Hono](https://www.npmjs.com/package/@plotgres/hono), [NestJS](https://www.npmjs.com/package/@plotgres/nestjs) and [Next.js](https://www.npmjs.com/package/@plotgres/next). They need this one too.
 
-You need Node.js 22 or later and PostgreSQL 14 or later. Read [the guide](https://plotgres.com/node/) before you deploy. It covers all options, security, reverse proxies, serverless hosts and updates.
+You need Node.js 22 or later and PostgreSQL 14 or later. Read [the guide](https://plotgres.com/node/) before you deploy.
 
 Plotgres is source-available under the Apache License 2.0 with the Commons Clause.
