@@ -4,7 +4,7 @@ import { groupColumns, isSummarized } from "../deeper/steps";
 import { emptyBuilderDraft, redefine } from "../questions/draft";
 import { histogramChart } from "../questions/visualization";
 import type { Catalog } from "../sql/catalog";
-import { addFormula, changeSource, type Definition, emptyField, fromSent, removeFormula, resultNames, startHistogram, startWith, stopHistogram, type Tables, tablesOf } from "./definition";
+import { addFormula, changeSource, type Definition, emptyField, fromSent, guessBox, removeFormula, resultNames, startHistogram, startWith, stopHistogram, type Tables, tablesOf } from "./definition";
 import { stepsOf } from "./words";
 
 const column = (name: string, type: string, oid: number) => ({ name, type, type_oid: oid, nullable: false });
@@ -50,4 +50,11 @@ it("follows another table, and goes with the formula that it is of", () => {
   const name = definition.formulas[0]?.name ?? "";
   const ofFormula = startHistogram(definition, { ...emptyField, formula: name });
   expect(removeFormula(ofFormula, 0, tables(ofFormula)).histogram).toBeUndefined();
+});
+
+it("starts with a formula if no table has an amount", () => {
+  const { definition } = addFormula(list, tables(list));
+  const known = { ...tables(definition), category: () => "text" as const };
+  const guess = guessBox(definition, known, ({ formula }) => ({ aggregates: formula === "" ? [] : [{ aggregate: "sum" }] }));
+  expect(guess?.box).toEqual({ ...emptyField, formula: definition.formulas[0]?.name });
 });

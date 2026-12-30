@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/Sealos/plotgres/internal/catalog"
 )
 
 func rat(t *testing.T, text string) *big.Rat {
@@ -178,6 +180,25 @@ func TestHistogramsOfExtremeNumbers(t *testing.T) {
 	}
 	exec(t, conn, "TRUNCATE sales")
 	equal(t, "no rows", of("digits", 0), [][]string{})
+
+	// Between 100000000 and 100000008 there is no real. Filters could not say what is in this group, so there are none.
+	exec(t, conn, "ALTER TABLE sales ADD short real, ADD paid boolean; INSERT INTO sales (id, short, paid) VALUES (1, 1e8, true), (2, 0.7, true)")
+	of1 := Definition{Source: Source{Alias: "sales", Schema: "public", Table: "sales"}, Histogram: &Histogram{Field: field("sales", "short"), Width: 1}}
+	c, err := catalog.Load(t.Context(), conn.PgConn())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for from, want := range map[string]int{"100000000": 0, "0": 1} {
+		to := map[string]string{"100000000": "100000001", "0": "1"}[from]
+		part := Part{Groups: []PartGroup{{Column: 0, Values: []string{from}}, {Column: 1, Values: []string{to}}}}
+		if steps, err := Steps(c, of1, part); err != nil || len(steps) != want {
+			t.Errorf("from %s, there are %d steps, %v", from, len(steps), err)
+		}
+		if ids := idsBehind(t, conn, c, of1, part, nil); len(ids) != 1 {
+			t.Errorf("behind the group from %s are %v", from, ids)
+		}
+	}
+	exec(t, conn, "TRUNCATE sales")
 
 	d := Definition{Source: Source{Alias: "sales", Schema: "public", Table: "sales"}, Histogram: &Histogram{Field: field("sales", "same"), Width: 5}}
 	exec(t, conn, "INSERT INTO sales (id, same) SELECT n, n FROM generate_series(1, 9) n")

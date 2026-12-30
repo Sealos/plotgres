@@ -3,6 +3,7 @@ package builder
 import (
 	"fmt"
 	"math"
+	"math/big"
 	"strconv"
 	"strings"
 
@@ -193,11 +194,27 @@ func (h Histogram) behind(b *compiler, part Part, write func(value string) opera
 	return []any{value + " >= ", write(from), "::numeric AND " + value + " < ", write(to), "::numeric"}
 }
 
+// holds reports whether a type has a number as it is written. PostgreSQL compares a column with the nearest number that the type of
+// the column has, and among large ones that can be the start of the same group.
+func (t valueType) holds(value string) bool {
+	bits, isRounded := map[string]int{typeReal: 32, typeDouble: 64}[t.name]
+	if !isRounded {
+		return true
+	}
+	number, err := strconv.ParseFloat(value, bits)
+	if err != nil {
+		return false
+	}
+	nearest, _ := new(big.Rat).SetString(strconv.FormatFloat(number, 'f', -1, bits))
+	exact, ok := new(big.Rat).SetString(value)
+	return ok && nearest.Cmp(exact) == 0
+}
+
 // needOf writes a group as ordinary filters. It returns false if none say exactly the same.
 func (h Histogram) needOf(b *compiler, part Part) (need, bool) {
 	from, to, isEmpty, ok := h.ends(b, part)
 	e, isKnown := b.field("histogram", h.Field)
-	if !ok || !isKnown || isEmpty || e.t.check(from) != nil || e.t.check(to) != nil {
+	if !ok || !isKnown || isEmpty || e.t.check(from) != nil || e.t.check(to) != nil || !e.t.holds(from) || !e.t.holds(to) {
 		return need{}, false
 	}
 	return need{filters: []Filter{{Field: h.Field, Operator: GreaterOrEqual, Operands: []string{from}}, {Field: h.Field, Operator: Less, Operands: []string{to}}}}, true

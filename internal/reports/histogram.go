@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"math"
+	"math/big"
 	"slices"
 	"strconv"
 
@@ -54,26 +55,44 @@ func (p *plan) histogram(columns []query.Column) (h histogram, notes []string, o
 		return h, nil, false
 	}
 	slices.SortStableFunc(bins, func(a, b bin) int { return cmp.Compare(a.start, b.start) })
-	first := bins[0]
-	width := first.end - first.start
-	isNear := func(a, b float64) bool {
-		return math.Abs(a-b) <= max(width*1e-6, max(math.Abs(a), math.Abs(b))*1e-12)
+	first, last := bins[0], bins[len(bins)-1]
+	// between is how far it is from one end to another one. The texts are exact, and large numbers next to each other can be the same.
+	between := func(a, b *string) float64 {
+		one, _ := read(*a)
+		other, _ := read(*b)
+		if one == nil || other == nil {
+			return math.NaN()
+		}
+		size, _ := new(big.Rat).Sub(other, one).Float64()
+		return size
 	}
-	places := math.Round((bins[len(bins)-1].start-first.start)/width) + 1
-	if !(width > 0) || !(places <= mostBins) {
+	firstWidth := between(froms[first.row], tos[first.row])
+	isNear := func(a, b float64) bool { return math.Abs(a-b) <= firstWidth*1e-3 }
+	places := math.Round(between(froms[first.row], froms[last.row])/firstWidth) + 1
+	if !(firstWidth > 0) || !(places <= mostBins) {
 		return h, nil, false
 	}
+	width := between(froms[first.row], tos[last.row]) / places
 	style := styleOf(p.v)
-	written := func(number float64) string { return style.writeFloat(toPrecision(number, 12)) }
+	column := columns[slices.IndexFunc(columns, func(c query.Column) bool { return c.Name == builder.BinFrom })]
+	written := func(place int) string {
+		start, digits := read(*froms[first.row])
+		end, more := read(*tos[first.row])
+		if column.Type == "double precision" || column.Type == "real" { // It is rounded anyway.
+			return style.writeFloat(toPrecision(first.start+float64(place)*width, 12))
+		}
+		step := new(big.Rat).Sub(end, start)
+		return style.write(withoutZeros(step.Add(start, step.Mul(step, big.NewRat(int64(place), 1))).FloatString(max(digits, more))))
+	}
 	h.names, h.counts = make([]string, int(places)), make([]float64, int(places))
 	for i := range h.names {
-		start := first.start + float64(i)*width
-		h.names[i] = written(start) + " to " + written(start+width)
+		h.names[i] = written(i) + " to " + written(i+1)
 	}
 	isThere := map[int]bool{}
 	for _, one := range bins {
-		place := int(math.Round((one.start - first.start) / width))
-		if isThere[place] || !isNear(one.end-one.start, width) || !isNear(first.start+float64(place)*width, one.start) {
+		distance := between(froms[first.row], froms[one.row])
+		place := int(math.Round(distance / width))
+		if isThere[place] || !isNear(between(froms[one.row], tos[one.row]), firstWidth) || !isNear(float64(place)*width, distance) {
 			return h, nil, false
 		}
 		isThere[place] = true

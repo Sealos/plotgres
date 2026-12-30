@@ -299,14 +299,15 @@ type BoxOptions = (field: Field) => { aggregates: readonly { aggregate: string }
 
 const isNumberField = (field: Field, optionsFor: BoxOptions) => optionsFor(field)?.aggregates.some(({ aggregate }) => aggregate === "sum") === true;
 
-/** The number that most likely says something, and what it could be split by. Undefined if no table has an amount. */
+/** The number that most likely says something, and what it could be split by. A formula only if no table has an amount. */
 export function guessBox(definition: Definition, tables: Tables, optionsFor: BoxOptions): { box: Box; by: Column | undefined } | undefined {
   const isName = ({ alias, column }: Field) => {
     const table = tables.table(alias);
     return table?.primary_key?.includes(column) === true || table?.foreign_keys?.some(({ columns }) => columns.includes(column)) === true || /(^|_)id$/i.test(column);
   };
   const fields = usesOf(definition).flatMap(({ alias }) => (tables.table(alias)?.columns ?? []).map(({ name }) => ({ ...emptyField, alias, column: name })));
-  const box = fields.find((field) => tables.category(field) === "number" && !isName(field) && isNumberField(field, optionsFor));
+  const box = fields.find((field) => tables.category(field) === "number" && !isName(field) && isNumberField(field, optionsFor))
+    ?? definition.formulas.map(({ name }) => ({ ...emptyField, formula: name })).find((field) => isNumberField(field, optionsFor));
   if (box === undefined) {
     return undefined;
   }

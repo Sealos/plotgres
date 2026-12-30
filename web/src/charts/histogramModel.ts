@@ -1,5 +1,5 @@
 import { headingOf, isNumeric, type ResultSet, type Value } from "../results/resultSet";
-import { compareNumbers } from "./decimal";
+import { compareNumbers, difference, stepsFrom } from "./decimal";
 import { createFormat, type FormatSpec } from "./format";
 import { binColumns } from "./kinds";
 import type { PreparedChart, SeriesChart } from "./model";
@@ -57,30 +57,40 @@ export function prepareHistogram(result: ResultSet, { format: formats, labels }:
   if (first === undefined || last === undefined) {
     return incompatible("No row has a number, so there are no groups to draw.");
   }
-  const width = first.end - first.start;
-  // Rounding makes ends that are next to each other differ a little.
-  const isNear = (a: number, b: number) => Math.abs(a - b) <= Math.max(width * 1e-6, Math.max(Math.abs(a), Math.abs(b)) * 1e-12);
-  if (width <= 0 || bins.some(({ start, end }) => !isNear(end - start, width))) {
+  /** How far it is between two ends of the result. The texts are exact, and large numbers of JavaScript next to each other can be the same. */
+  const between = (a: Value, b: Value) => Number(difference(b ?? "", a ?? "") ?? Number.NaN);
+  const [firstStart, firstEnd] = [result.value(first.row, from), result.value(first.row, to)];
+  const firstWidth = between(firstStart, firstEnd);
+  // Ends that somebody worked out as double precision differ a little.
+  const isNear = (a: number, b: number) => Math.abs(a - b) <= firstWidth * 1e-3;
+  if (!(firstWidth > 0) || bins.some(({ row }) => !isNear(between(result.value(row, from), result.value(row, to)), firstWidth))) {
     return incompatible("The groups of a histogram need the same width. With different ones, the bars would say something else than the numbers.");
   }
   if (bins.some(({ count }) => count < 0)) {
     return incompatible("A histogram counts, and value_count has numbers below zero.");
   }
-  const places = Math.round((last.start - first.start) / width) + 1;
+  const places = Math.round(between(firstStart, result.value(last.row, from)) / firstWidth) + 1;
   if (places > mostBins) {
     return incompatible(`From the first to the last value there are ${places.toLocaleString("en")} groups, and at most ${String(mostBins)} can be drawn. Choose a larger width, or filter out the values that are far away.`);
   }
-  const at = new Map(bins.map((bin) => [Math.round((bin.start - first.start) / width), bin]));
-  if (at.size < bins.length || bins.some(({ start }) => !isNear(first.start + Math.round((start - first.start) / width) * width, start))) {
+  const width = between(firstStart, result.value(last.row, to)) / places;
+  const placed = bins.map((bin) => {
+    const distance = between(firstStart, result.value(bin.row, from));
+    const place = Math.round(distance / width);
+    return { bin, place, isRight: isNear(place * width, distance) };
+  });
+  const at = new Map(placed.map(({ bin, place }) => [place, bin]));
+  if (at.size < bins.length || placed.some(({ isRight }) => !isRight)) {
     return incompatible("Several rows are for the same numbers. A histogram needs one row for each group, without other columns that split them.");
   }
 
   const format = createFormat(formats);
   const amounts = createFormat();
+  const isRounded = ["double precision", "real"].includes(result.columns[from]?.type ?? "");
+  const endAt = (index: number) => (isRounded ? written(first.start + index * width) : (stepsFrom(firstStart ?? "", firstEnd ?? "", index) ?? ""));
   const rangeOf = (index: number) => {
     const bin = at.get(index);
-    const start = first.start + index * width;
-    const ends = bin === undefined ? [written(start), written(start + width)] : [result.value(bin.row, from), result.value(bin.row, to)];
+    const ends = bin === undefined ? [endAt(index), endAt(index + 1)] : [result.value(bin.row, from), result.value(bin.row, to)];
     return ends.map((end) => format.number(end ?? "")).join(" to ");
   };
   const indexes = Array.from({ length: places }, (_, index) => index);
