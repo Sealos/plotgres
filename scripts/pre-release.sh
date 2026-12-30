@@ -54,6 +54,10 @@ gh api "repos/$GH_REPO/contents/.github/workflows/pre-release.yml?ref=$commit" -
 	fail "$commit is older than the workflow Pre-release. Choose a newer commit, or wait until CI has succeeded for one."
 
 if [[ -z ${has_tag:-} ]]; then
+	# A higher version with less in it would hide from people what they had already.
+	if [[ -n $earlier && $(gh api "repos/$GH_REPO/compare/refs/tags/$earlier...$commit?per_page=1" --jq .status) == behind ]]; then
+		fail "$commit is older than $earlier. Choose a newer commit."
+	fi
 	# The workflow npm can publish a version of only the packages, which has no tag here. This package is the first one, so it is
 	# there even if the others are missing.
 	status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "${NPM_REGISTRY:-https://registry.npmjs.org}/@plotgres%2flinux-x64/${version#v}")

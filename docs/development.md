@@ -1158,7 +1158,7 @@ To choose a version yourself, open **Pre-release** in **Actions**, choose **Run 
 gh workflow run pre-release.yml -f version=v1.2.0-rc.1
 ```
 
-It takes the newest commit of `master` for which CI succeeded. To choose another one, add `-f commit=` with all 40 characters. It must already contain this workflow. The version ends in `-alpha.1`, `-beta.1` or `-rc.1`, and must be higher than all before.
+It takes the newest commit of `master` for which CI succeeded. To choose another one, add `-f commit=` with all 40 characters. It must already contain this workflow. The version ends in `-alpha.1`, `-beta.1` or `-rc.1`, and must be higher than all before. Its commit can't be older than that of the last one.
 
 In both cases, `scripts/pre-release.sh` creates the tag and a draft marked as a pre-release, with a list of the pull requests since the version before. It then starts CI for the tag, which publishes the same as [for a release](#what-happens-when-a-version-is-released): signed programs, images, the Helm chart and the npm packages. The version is inside the programs, so they are built again. CI tries only them and the installation of the packages, because `master` has tested the rest with the same sources. If GitHub doesn't confirm that, everything runs.
 

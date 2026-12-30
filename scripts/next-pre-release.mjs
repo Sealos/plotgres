@@ -82,6 +82,16 @@ async function decide(commit) {
   if (!tags.has(released) || commitOf(released) === commit) return none(`It is the release ${released}.`);
 
   const before = [...tags.keys()].filter((version) => isPreRelease(version) && compareVersions(version, released) > 0);
+  const highest = before.sort(compareVersions).at(-1);
+  // CI for a tag runs beside the next run of master, so a version can be on its way. If it fails, it does not count next time.
+  // Asked before the releases: otherwise one that is finished in between would be in neither answer.
+  const onItsWay = [released, highest].filter(
+    (version) =>
+      version !== undefined &&
+      ask(`actions/workflows/ci.yml/runs?branch=v${version}&per_page=5`).workflow_runs.some(
+        ({ status }) => status !== "completed",
+      ),
+  );
   const published = askAll("releases?per_page=100")
     .filter(({ draft }) => !draft)
     .map(({ tag_name }) => tag_name.slice(1))
@@ -89,7 +99,6 @@ async function decide(commit) {
     .sort(compareVersions);
   const own = before.find((version) => published.includes(version) && commitOf(version) === commit);
   if (own !== undefined) return none(`It is published as v${own}.`);
-  const highest = before.sort(compareVersions).at(-1);
   let isHighest = false;
   if (highest !== undefined) {
     const { status } = ask(`compare/${commitOf(highest)}...${commit}?per_page=1`);
@@ -103,15 +112,8 @@ async function decide(commit) {
     askAll(`compare/${commitOf(version)}...${commit}?per_page=100`)
       .flatMap(({ commits }) => commits)
       .some((one) => isForPeople(one.commit.message));
-  // CI for a tag runs beside the next run of master, so a version can be on its way. If it fails, it does not count next time.
-  const isOnItsWay = (version) =>
-    ask(`actions/workflows/ci.yml/runs?branch=v${version}&per_page=5`).workflow_runs.some(
-      ({ status }) => status !== "completed",
-    );
-  const others = [released, highest].filter(
-    (version) => version !== undefined && !published.includes(version) && !(isHighest && version === highest),
-  );
-  const last = [...published, ...others.filter(isOnItsWay)].sort(compareVersions).at(-1);
+  const others = onItsWay.filter((version) => !(isHighest && version === highest));
+  const last = [...published, ...others].sort(compareVersions).at(-1);
   if (!hasNews(last)) return none(`There is no fix or feature since v${last}.`);
   if (isHighest) return { version: `v${highest}`, reason: "It has this version already, which is not published yet." };
 

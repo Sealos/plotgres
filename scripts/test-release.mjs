@@ -154,9 +154,9 @@ const routes = [
   ],
   [
     "GET",
-    /^\/repos\/Sealos\/plotgres\/compare\/(\w+)\.\.\.(\w+)\?/,
+    /^\/repos\/Sealos\/plotgres\/compare\/(?:refs\/tags\/)?([\w.-]+?)\.\.\.(\w+)\?/,
     ([base, head]) => {
-      const [from, to] = [base, head].map((sha) => history.indexOf(at(sha)));
+      const [from, to] = [tags.get(base) ?? base, head].map((sha) => history.indexOf(at(sha)));
       return {
         status: from < 0 ? "diverged" : from === to ? "identical" : from < to ? "ahead" : "behind",
         commits: history.slice(from + 1, to + 1).map(({ message }) => ({ commit: { message } })),
@@ -519,8 +519,13 @@ try {
   const older = merge("0.10.2", "fix: eleven");
   const twelfth = merge("0.10.2", "feat: twelve");
   await publishNext("v0.11.0-beta.1", twelfth);
-  await publishNext("v0.11.0-rc.1", older);
-  await next("a commit gets no second one after one of an older commit", twelfth, "It is published as v0.11.0-beta.1");
+  green = [older];
+  await prepare(
+    "a chosen version of an older commit is refused",
+    ["v0.11.0-rc.1", older],
+    1,
+    "is older than v0.11.0-beta.1",
+  );
   tags.set("v2-old", older);
   tags.set("v02.0.0-beta.1", older);
   tags.set("v0.11.0-rc.2", "e".repeat(40)); // On no commit of master.
