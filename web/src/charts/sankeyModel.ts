@@ -65,7 +65,7 @@ const reasons = {
   zero: ["row with the value zero", "rows with the value zero"],
   nothing: ["row without a value", "rows without a value"],
   negative: ["row with a negative value", "rows with a negative value"],
-  endless: ["row with a value that is not a finite number", "rows with values that are not finite numbers"],
+  endless: ["row with a value that is not a usable number", "rows with values that are not usable numbers"],
   same: ["row that starts and ends at the same name", "rows that start and end at the same name"],
 } as const;
 type Reason = keyof typeof reasons;
