@@ -1,0 +1,48 @@
+kind: question
+id: stock-that-runs-out
+name: Stock that runs out
+description: Sold per day is the average of the last 30 days
+folder: chart-examples
+connection: Shop
+sql: |
+  WITH sales AS (
+    SELECT product_id, sum(quantity) / 30.0 AS per_day
+    FROM order_lines
+    JOIN orders ON orders.id = order_id
+    WHERE status <> 'cancelled' AND ordered_at >= now() - interval '30 days'
+    GROUP BY product_id
+  )
+  SELECT name AS product, floor(on_hand / per_day)::int - restock_days AS days_to_order,
+    on_hand, round(per_day, 1) AS sold_per_day, floor(on_hand / per_day) AS days_left, restock_days
+  FROM stock
+  JOIN products ON products.id = product_id
+  JOIN sales USING (product_id)
+  WHERE true
+    [[AND category = {{category}}]]
+  ORDER BY days_to_order
+parameters:
+  - name: category
+    label: Category
+    type: text
+visualization:
+  type: table
+  columns:
+    - column: product
+      label: Product
+    - column: days_to_order
+      label: Days left to order
+      colors:
+        - operator: less
+          value: "0"
+          color: red
+        - operator: less
+          value: "7"
+          color: orange
+    - column: on_hand
+      label: In stock
+    - column: sold_per_day
+      label: Sold per day
+    - column: days_left
+      label: Lasts for days
+    - column: restock_days
+      label: Supplier needs days

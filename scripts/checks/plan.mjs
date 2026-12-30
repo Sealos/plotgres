@@ -62,7 +62,10 @@ const rules = [
   [/^(web|website|e2e|node)\/(.*\/)?(package\.json|pnpm-[^/]+)$/, ["web"]],
   [/^(docs|benchmark)\/|^[^/]+\.md$/, ["website"]],
   [/^website\//, ["website", "demo"]],
-  [/^website\/(scripts\/|src\/(examples|site)\.ts$)|^docs\/((installation|getting-started|guides\/(postgresql-alerts|retention-cohorts))\.md$|examples\/)/, ["website", "pictures"]],
+  [/^website\/(scripts\/|src\/(chart-examples|examples|site)\.ts$)|^docs\/((installation|getting-started|guides\/(postgresql-alerts|retention-cohorts))\.md$|examples\/)/, ["website", "pictures"]],
+  // The website, its pictures and the demo show them, and tests in Go apply them to the shop of the demo.
+  [/^docs\/examples\/charts\//, ["website", "demo", "pictures", "go-unit", "api"]],
+  [/^web\/demo\/src\/shop\.sql$/, ["api"]],
   // Documents that tests read, see checks.test.mjs.
   [/^docs\/(embedding|kubernetes|security)\.md$/, ["go-unit"]],
   [/^docs\/(files|security)\.md$/, ["api"]],

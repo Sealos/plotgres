@@ -1,0 +1,37 @@
+kind: question
+id: new-and-returning-customers
+name: New and returning customers
+folder: chart-examples
+connection: Shop
+sql: |
+  WITH months AS (
+    SELECT DISTINCT customer_id, date_trunc('month', ordered_at)::date AS month
+    FROM orders
+    JOIN customers ON customers.id = customer_id
+    WHERE status <> 'cancelled'
+      [[AND country = {{country}}]]
+  ), numbered AS (
+    SELECT month, row_number() OVER (PARTITION BY customer_id ORDER BY month) AS nth
+    FROM months
+  )
+  SELECT month, count(*) FILTER (WHERE nth = 1) AS new, count(*) FILTER (WHERE nth > 1) AS returning
+  FROM numbered
+  WHERE month >= date_trunc('month', now()) - interval '12 months'
+  GROUP BY month
+  ORDER BY month
+parameters:
+  - name: country
+    label: Country
+    type: text
+visualization:
+  type: bar
+  x_column: month
+  stacked: true
+  show_legend: true
+  date_style: month
+  hide_events: true
+  series:
+    - column: new
+      label: New
+    - column: returning
+      label: Returning

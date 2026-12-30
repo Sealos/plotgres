@@ -1,0 +1,70 @@
+kind: question
+id: revenue-by-category
+name: Revenue by category
+folder: chart-examples
+connection: Shop
+definition:
+  source:
+    alias: order_lines
+    schema: public
+    table: order_lines
+  joins:
+    - type: inner
+      left_alias: order_lines
+      alias: orders
+      schema: public
+      table: orders
+      left_columns: [order_id]
+      right_columns: [id]
+    - type: inner
+      left_alias: order_lines
+      alias: products
+      schema: public
+      table: products
+      left_columns: [product_id]
+      right_columns: [id]
+  formulas:
+    - name: revenue
+      operands:
+        - alias: order_lines
+          column: quantity
+        - operator: times
+          alias: order_lines
+          column: unit_price
+  columns:
+    - alias: orders
+      column: ordered_at
+      time_bucket: month
+      label: Month
+    - alias: products
+      column: category
+      label: Category
+    - formula: revenue
+      aggregate: sum
+      label: Revenue
+  filters:
+    - alias: orders
+      column: status
+      operator: not_equals
+      operands: [cancelled]
+    - alias: products
+      column: category
+      operator: equals
+      parameter: category
+  sorts:
+    - column: 0
+    - column: 1
+parameters:
+  - name: category
+    label: Category
+    type: text
+visualization:
+  type: bar
+  x_column: Month
+  group_column: Category
+  stacked: true
+  show_legend: true
+  number_prefix: €
+  hide_events: true
+  series:
+    - column: Revenue

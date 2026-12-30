@@ -1,0 +1,33 @@
+kind: question
+id: revenue-against-last-year
+name: Revenue against last year
+description: The last 12 full months, each beside the same month one year before
+folder: chart-examples
+connection: Shop
+sql: |
+  SELECT months.month::date,
+    sum(total) FILTER (WHERE ordered_at >= months.month) AS this_year,
+    sum(total) FILTER (WHERE ordered_at < months.month) AS year_before
+  FROM generate_series(date_trunc('month', now()) - interval '12 months', date_trunc('month', now()) - interval '1 month', interval '1 month') AS months (month)
+  JOIN orders ON date_trunc('month', ordered_at) IN (months.month, months.month - interval '1 year')
+  JOIN customers ON customers.id = customer_id
+  WHERE status <> 'cancelled'
+    [[AND country = {{country}}]]
+  GROUP BY months.month
+  ORDER BY months.month
+parameters:
+  - name: country
+    label: Country
+    type: text
+visualization:
+  type: line
+  x_column: month
+  show_legend: true
+  number_prefix: €
+  date_style: month
+  hide_events: true
+  series:
+    - column: this_year
+      label: These 12 months
+    - column: year_before
+      label: One year before

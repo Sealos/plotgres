@@ -1,0 +1,25 @@
+kind: question
+id: revenue-against-target
+name: Revenue against the target
+folder: chart-examples
+connection: Shop
+sql: |
+  SELECT targets.month, sum(total) AS revenue, targets.revenue AS target
+  FROM targets
+  JOIN orders ON ordered_at >= targets.month AND ordered_at < targets.month + interval '1 month'
+  WHERE status <> 'cancelled'
+    AND targets.month >= date_trunc('month', now()) - interval '12 months'
+  GROUP BY targets.month
+  ORDER BY targets.month
+visualization:
+  type: bar
+  x_column: month
+  number_prefix: €
+  date_style: month
+  hide_events: true
+  series:
+    - column: revenue
+      label: Revenue
+  goals:
+    - label: Target
+      column: target

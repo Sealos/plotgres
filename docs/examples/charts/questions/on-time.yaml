@@ -1,0 +1,36 @@
+kind: question
+id: on-time
+name: Parcels on time
+description: Parcels that arrived in the last 30 days
+folder: chart-examples
+connection: Shop
+sql: |
+  SELECT round(100.0 * count(*) FILTER (WHERE arrived_at < promised_at) / nullif(count(*), 0), 1) AS on_time
+  FROM deliveries
+  WHERE arrived_at >= now() - interval '30 days'
+    [[AND carrier = {{carrier}}]]
+parameters:
+  - name: carrier
+    label: Carrier
+    type: text
+visualization:
+  type: gauge
+  y_min: 0
+  y_max: 100
+  number_suffix: " %"
+  ranges:
+    - from: 0
+      label: Too few
+      color: red
+    - from: 70
+      label: Fair
+      color: orange
+    - from: 90
+      label: Good
+      color: green
+  goals:
+    - label: Goal
+      value: 95
+  series:
+    - column: on_time
+      label: On time

@@ -335,6 +335,7 @@ Each kind, such as `bar` or `pivot`, is described once on the server and once in
 4. Add a migration that allows the kind in the constraints of `visualizations`. `kinds_integration_test.go` fails until then.
 5. Define which rows of the result each part stands for, as `partAt` and `part` do in `web/src/charts/model.ts`. Pass that to the `PartContext` when someone activates the part, with the mouse or the keyboard. See [drill-down](#drill-down).
 6. Write what is unique to this kind: an entry in `prepare` in `web/src/charts/model.ts`, which the compiler asks for, and the drawing code. That goes into `options.ts` for a canvas, or into a component next to `Pivot.tsx`.
+7. Add an [example](#the-examples-of-charts). `TestKindsAreThoseOfTheWebApp` asks for one.
 
 If a kind needs a property that no other kind has, add the property to both descriptions, and do not check for the kind's name elsewhere. `go test ./internal/publicapi -update` writes the new OpenAPI description.
 
@@ -931,6 +932,19 @@ The first command builds the demo and the website around it. The second tests it
 - At the end, `make demo` opens the demo in Chrome, or in the Chromium that `CHROME` names, and takes the pictures that visitors see while it loads. `website/scripts/demo-pictures.ts` waits for a figure and two charts of the first dashboard by name.
 - `renew.js` reloads the page if a visitor still has an old one whose files are gone. `e2e/demo/server.ts` can simulate that.
 - `web/demo/licences.ts` publishes the licences of everything in the demo as `licences.txt`, including the parts that it shares with [the program](#programs-without-docker). The build fails if a package has none, also for packages inside the JavaScript of PGlite. It cannot detect libraries inside PGlite's WebAssembly or copied into its source, so check the list `insidePGlite` when you update PGlite.
+
+### The examples of charts
+
+The page [Chart examples](chart-examples.md), its pictures and the folder **Chart examples** in the demo all come from the files in [`docs/examples/charts`](examples/charts). They have the format of [Git sync](files.md). To add an example:
+
+1. Write `questions/<id>.yaml` for the shop in `web/demo/src/shop.sql`. No other question of the demo may have the same name. If you need more data, add a table to the shop without `random()`, or everything after it changes.
+2. Put the question on a dashboard in `dashboards`.
+3. Add a section to `docs/chart-examples.md` with the picture `images/charts/<id>-light.webp` and a link to `https://plotgres.com/demo/?example=<id>`. For a question in SQL, also add an empty `sql` block. `make chart-examples` fills it, and updates it when the SQL changes.
+4. Run `make site-images` and commit the two new pictures.
+
+`make site-check` reports what is missing on the page. `TestChartExamples` applies the files and runs every question, and `e2e/demo/chart-examples.spec.ts` opens the dashboards in the demo. The demo creates the examples through the API, because `plotgres apply` would slow down its first start.
+
+If a picture in `docs` ends in `-light.webp` and there is one that ends in `-dark.webp`, the website shows the one that fits the reader's theme.
 
 <a id="its-pictures"></a>
 

@@ -87,6 +87,11 @@ test("a file that a test in Go reads makes the test run", () => {
   assert.ok(found > 10);
 });
 
+test("the examples of charts make everything run that shows or tries them", () => {
+  assert.deepEqual(run("docs/examples/charts/questions/revenue-by-product.yaml"), ["go-unit", "api", "website", "demo", "pictures"]);
+  assert.deepEqual(run("docs/chart-examples.md"), ["website"]);
+});
+
 test("a document that a test in TypeScript reads makes the test run", () => {
   const documents = /["'`/]docs\/([a-z-]+\.md)["'`]/g;
   const places = [[/^node\/.*\.test\.ts$/, "npm"], [/^e2e\/tests\/.*\.ts$/, "browser"], [/^web\/src\/.*\.test\.tsx?$/, "web"]];
