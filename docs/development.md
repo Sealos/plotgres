@@ -24,7 +24,7 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | Command | What it does |
 |---|---|
 | `make dev` | Runs everything you need for development |
-| `make format` | [Formats the code](#formatting) in a few seconds, and corrects what the linters can correct |
+| `make format` | [Formats](#formatting) TypeScript, JavaScript, CSS, JSON and YAML in less than a second |
 | `make check` | Runs the linters, type checks, Go tests, tests of the web app and the npm packages, and the web build, in parallel. Run it before pushing |
 | `make test-unit` | Runs the Go tests that need no database |
 | `make test-integration` | Runs all Go tests, including those that use PostgreSQL |
@@ -67,7 +67,7 @@ You can set these variables on the command line, for example `make dev PLOTGRES_
 
 ### Formatting
 
-Don't think about formatting: run `make format` before you commit, or leave it. CI never fails because of it, and the workflow **Format** formats `master` and merges the result by itself. oxfmt formats TypeScript, JavaScript, CSS, JSON and YAML, and golangci-lint formats Go. `.oxfmtrc.json` names what stays as it is, such as test data and generated files, and `.editorconfig` has the same rules for your editor.
+`make format` formats TypeScript, JavaScript, CSS, JSON and YAML in `web`, `node`, `e2e`, `website` and `scripts` with oxfmt. You can run it before you commit, but you don't have to: CI never fails because of it, and the workflow **Format**, which you start by hand, formats `master` and merges the result by itself. `.oxfmtrc.json` names what stays as it is, such as test data and generated files, and `.editorconfig` has the same rules for your editor. For Go, `make lint-go` checks the format.
 
 ## Layout
 

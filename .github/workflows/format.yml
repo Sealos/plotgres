@@ -11,12 +11,12 @@ concurrency:
   group: format
 
 jobs:
-  # It runs the tools of three folders, so it cannot write.
+  # It runs a package from npm, so it cannot write.
   format:
     name: Format the code
     if: github.repository == 'Sealos/plotgres' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
@@ -32,8 +32,8 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-          cache-dependency-path: "*/pnpm-lock.yaml"
-      - run: make format ALL=1
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: make format
       - id: changes
         run: |
           git diff --binary >"$RUNNER_TEMP/format.patch"

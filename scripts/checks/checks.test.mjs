@@ -49,7 +49,7 @@ test("code runs what it can break", () => {
 });
 
 test("the settings of the formatter break nothing", () => {
-  assert.deepEqual(run(".oxfmtrc.json", ".editorconfig", "scripts/format.sh"), []);
+  assert.deepEqual(run(".oxfmtrc.json", ".editorconfig"), []);
 });
 
 test("pull requests use the newest PostgreSQL, and master every one that is supported", () => {

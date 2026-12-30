@@ -64,7 +64,7 @@ const rules = [
   [/^website\//, ["website", "demo"]],
   [/^website\/(scripts\/|src\/(examples|site)\.ts$)|^docs\/((installation|getting-started|guides\/(postgresql-alerts|retention-cohorts))\.md$|examples\/)/, ["website", "pictures"]],
   // Only `make format`, editors and "git blame" read these.
-  [/^(\.oxfmtrc\.json|\.editorconfig|\.git-blame-ignore-revs|scripts\/format\.sh)$/, []],
+  [/^(\.oxfmtrc\.json|\.editorconfig|\.git-blame-ignore-revs)$/, []],
   // Documents that tests read, see checks.test.mjs.
   [/^docs\/(embedding|kubernetes|security)\.md$/, ["go-unit"]],
   [/^docs\/(files|security)\.md$/, ["api"]],
