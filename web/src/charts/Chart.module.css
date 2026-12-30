@@ -297,7 +297,8 @@
   width: 0.75rem;
   height: 0.75rem;
   border-radius: 2px;
-  background: repeating-linear-gradient(-45deg, currentcolor 0 3px, var(--color-surface) 3px 4.5px);
+  /* A picture that somebody saves has only the colour below. */
+  background-image: repeating-linear-gradient(-45deg, transparent 0 3px, var(--color-surface) 3px 4.5px);
 }
 
 .key[data-mark="line"],

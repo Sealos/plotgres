@@ -46,6 +46,25 @@ func TestAPictureOfAWaterfall(t *testing.T) {
 	}
 }
 
+func TestAWaterfallWritesItsZeros(t *testing.T) {
+	testrace.SkipDrawing(t)
+	v := drawn(questions.Waterfall, "step", "amount")
+	v.ShowTotals, v.ShowLegend = true, true
+	columns := []query.Column{{Name: "step", Type: "text"}, {Name: "amount", Type: "integer"}}
+	for name, rows := range map[string][][]string{"zero-total": {{"a", "5"}, {"b", "0"}, {"c", "-5"}}, "all-zero": {{"a", "0"}, {"b", "0"}}, "all-down": {{"a", "-4"}, {"b", "-5"}}} {
+		v.ShowTotals = name != "all-down"
+		p := pictureOf(t, chartTable(t, v, columns, textRows(rows...)))
+		if p == nil {
+			t.Fatalf("%s has no picture", name)
+		}
+		if directory := os.Getenv("PICTURES_DIR"); directory != "" {
+			if err := os.WriteFile(filepath.Join(directory, "waterfall-"+name+".png"), p.PNG, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 func TestAWaterfallWithManySteps(t *testing.T) {
 	testrace.SkipDrawing(t)
 	v := drawn(questions.Waterfall, "day", "amount")

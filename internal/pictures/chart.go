@@ -380,7 +380,7 @@ func (d *drawing) drawBars() {
 		s := d.Series[i]
 		begin, end := d.ends(i)
 		full := colorOf(s.Color)
-		if len(bars) > 1 {
+		if len(bars) > 1 || s.Striped {
 			full = s.fill()
 		}
 		for place, value := range s.Values {

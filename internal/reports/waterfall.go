@@ -23,6 +23,7 @@ type waterfallStep struct {
 	from, to      float64
 	change, after string // change is empty for the total
 	isTotal       bool
+	isZero        bool // Then it has no bar, but its number is written.
 }
 
 // waterfall is prepareWaterfall in web/src/charts/waterfallModel.ts. The steps stay in the order of the rows, because only the question
@@ -52,6 +53,8 @@ func (p *plan) waterfall(columns []query.Column, mayLackRows bool) (steps []wate
 			step.way = wayUp
 		case direction < 0:
 			step.way = wayDown
+		default:
+			step.isZero = true
 		}
 		steps = append(steps, step)
 	}
@@ -60,7 +63,7 @@ func (p *plan) waterfall(columns []query.Column, mayLackRows bool) (steps []wate
 	}
 	if p.v.ShowTotals && !mayLackRows {
 		total := waterfallStep{name: "Total", to: numberOf(&sum), after: style.write(sum), isTotal: true}
-		if total.to != 0 && !math.IsNaN(total.to) {
+		if total.isZero = total.to == 0; !total.isZero && !math.IsNaN(total.to) {
 			total.way = wayTotal
 		}
 		steps = append(steps, total)
@@ -109,6 +112,9 @@ func (t *table) drawWaterfall(ctx context.Context, mayLackRows bool) (drawn *pic
 			said[i] = inBrief(name) + " " + inBrief(step.change) + ", running total " + inBrief(step.after)
 		}
 	}
+	if !has[wayUp] && !has[wayDown] && !has[wayTotal] {
+		has[wayUp] = true // Every step is zero. The axis and the numbers still say so.
+	}
 	// The colours and names are those of the web app.
 	for _, way := range []struct {
 		id, name string
@@ -120,7 +126,7 @@ func (t *table) drawWaterfall(ctx context.Context, mayLackRows bool) (drawn *pic
 		series := pictures.Series{Name: way.name, Color: way.color, Form: pictures.Bar, Striped: way.id == wayDown}
 		for _, step := range steps {
 			from, to, label := math.NaN(), math.NaN(), ""
-			if step.way == way.id {
+			if step.way == way.id || step.isZero && len(chart.Series) == 0 { // The first series also writes the zeros.
 				if from, to, label = step.from, step.to, step.change; step.isTotal {
 					label = step.after
 				}
@@ -128,9 +134,6 @@ func (t *table) drawWaterfall(ctx context.Context, mayLackRows bool) (drawn *pic
 			series.From, series.Values, series.Labels = append(series.From, from), append(series.Values, to), append(series.Labels, label)
 		}
 		chart.Series = append(chart.Series, series)
-	}
-	if len(chart.Series) == 0 { // Every step is zero.
-		return nil, "", nil, nil
 	}
 	// If all steps go the same way, a legend would add nothing.
 	chart.HideLegend = !t.plan.v.ShowLegend || !has[wayUp] || !has[wayDown]
