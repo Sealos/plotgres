@@ -1,6 +1,7 @@
 package webhooks
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -223,13 +224,15 @@ func (s *Service) replace(w http.ResponseWriter, r *http.Request) (any, error) {
 			after = &config.Webhook{Name: before.name}
 		}
 		if in.Address != nil {
+			old := after.Address
 			if after.Address, err = checkAddress(before.channel, *in.Address); err != nil {
 				return err
 			}
 			changes = append(changes, audit.Change{Field: "webhook_address"})
-			// The old address asked for the pause.
-			if err := delivery.EndPauseOf(ctx, tx, before.destination()); err != nil {
-				return err
+			if !bytes.Equal(old.Reveal(), after.Address.Reveal()) {
+				if err := delivery.Redirect(ctx, tx, before.destination()); err != nil {
+					return err
+				}
 			}
 		}
 		if in.NewSigningSecret {

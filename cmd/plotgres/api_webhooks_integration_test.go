@@ -323,8 +323,9 @@ func TestADeletedWebhookLeavesNothingToItsSuccessor(t *testing.T) {
 	})
 	// Only a new address ends the pause.
 	a.admin.send("PUT", "/api/webhooks/"+id, object{"new_signing_secret": true}).want(http.StatusOK)
+	a.admin.send("PUT", "/api/webhooks/"+id, object{"address": hook("Stock")["address"]}).want(http.StatusOK)
 	if pauses() != 1 {
-		t.Error("a new secret ended the pause")
+		t.Error("a new secret or the same address ended the pause")
 	}
 	a.admin.send("PUT", "/api/webhooks/"+id, object{"address": "https://hooks.example.com:8443/hunter2-new"}).want(http.StatusOK)
 	if pauses() != 0 {

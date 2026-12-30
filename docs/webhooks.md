@@ -112,7 +112,7 @@ Respond within 15 seconds, and do any longer work afterwards. The status code de
 | 408, 425, 429, 500 and above, or no response | Retries after 1, 5 and 15 minutes, then after 1 hour, then every 3 hours |
 | Anything else, including redirects | Gives up on the message |
 
-With a 429 or 503, you can send a `Retry-After` header with a number of seconds, up to an hour. Plotgres then waits at least that long before the next attempt, or for the usual delay if that is longer. Other messages to the same address wait too, including new ones. If an administrator changes the address, they go out immediately.
+With a 429 or 503, you can send a `Retry-After` header with a number of seconds, up to an hour. Plotgres then waits at least that long before the next attempt, or for the usual delay if that is longer. Other messages to the same address wait too, including new ones. If an administrator changes the address, they no longer wait.
 
 Plotgres retries alerts and reports for up to a day, and sends tests only once. It drops a waiting message if there is a newer one for the same alert or report to the same address, if the alert or report has been paused, or if its owner has lost access to the data.
 
