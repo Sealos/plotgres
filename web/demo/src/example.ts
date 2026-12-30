@@ -333,23 +333,6 @@ WHERE ordered_at BETWEEN now() - interval '6 weeks' AND now() - interval '2 week
     place: [0, 7, 12, 6],
   },
   {
-    name: "What became of the orders",
-    description: "From the channel to the customer, and some of them back",
-    sql: `WITH chosen AS (
-  SELECT channel, status FROM orders JOIN customers ON customers.id = customer_id
-  WHERE {{country}}::text IS NULL OR country = {{country}}
-)
-SELECT channel AS source, CASE status WHEN 'new' THEN 'Not sent yet' WHEN 'cancelled' THEN 'Cancelled' ELSE 'Sent' END AS target, count(*) AS orders
-FROM chosen GROUP BY 1, 2
-UNION ALL
-SELECT 'Sent', CASE status WHEN 'shipped' THEN 'On the way' WHEN 'delivered' THEN 'Delivered' ELSE 'Returned' END, count(*)
-FROM chosen WHERE status IN ('shipped', 'delivered', 'returned') GROUP BY 1, 2`,
-    parameters: [country],
-    visualization: chart("sankey", "source", { orders: "Orders" }, { group_column: "target" }),
-    tab: "Delivery",
-    place: [0, 13, 12, 7],
-  },
-  {
     name: "Orders of a customer",
     description: "Not on a dashboard, because it needs a name",
     sql: `SELECT customers.name, country, ordered_at, channel, status, total
@@ -475,7 +458,7 @@ const home: Dashboard = {
     {
       tab: "Delivery",
       body: ({ combined }) => `Tickets about late and damaged parcels are in another database. The dashboard [Shop and support](/dashboards/${combined}) joins the two.`,
-      place: [0, 20, 12, 2],
+      place: [0, 13, 12, 2],
     },
   ],
   questions,

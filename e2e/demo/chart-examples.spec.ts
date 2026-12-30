@@ -31,6 +31,8 @@ function drawn(card: Locator, type = ""): Locator {
       return card.getByRole("application", { name: /places/ });
     case "histogram":
       return card.getByRole("img", { name: /^Histogram of total, with \d+ groups from €0 to / });
+    case "sankey":
+      return card.getByRole("img", { name: /^Sankey diagram of Customers, from bought to bought_next, with \d+ names/ });
     case "treemap":
       return card.getByRole("img", { name: /^Treemap of Revenue by Category and Product, €[\d,.]+ in total: / });
     case "waterfall":

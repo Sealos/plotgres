@@ -472,6 +472,42 @@ In the visual query builder:
 
 [Retention (cohorts)](daily-use.md#retention-cohorts) explains how to read the table, and a [guide](guides/retention-cohorts.md) has the SQL for it.
 
+### Sankey diagram
+
+A Sankey diagram shows how much goes from where to where. This one follows customers through their first three orders, by the category they spent the most on. More than a third never order a second time.
+
+![Sankey diagram in columns: the category of the first order, of the second and of the third. A wide band leads from each category to "No order", for customers who did not buy again.](images/charts/next-purchase-light.webp)
+
+[What customers buy next in the demo](https://plotgres.com/demo/?example=next-purchase)
+
+```sql
+WITH categories AS (
+  SELECT DISTINCT ON (order_id) order_id, category
+  FROM order_lines
+  JOIN products ON products.id = product_id
+  GROUP BY order_id, category
+  ORDER BY order_id, sum(quantity * unit_price) DESC, category
+), numbered AS (
+  SELECT category,
+    row_number() OVER (PARTITION BY customer_id ORDER BY ordered_at, orders.id) AS nth,
+    lead(category) OVER (PARTITION BY customer_id ORDER BY ordered_at, orders.id) AS next
+  FROM orders
+  JOIN categories ON order_id = orders.id
+  JOIN customers ON customers.id = customer_id
+  WHERE status <> 'cancelled'
+    [[AND country = {{country}}]]
+)
+SELECT nth || '. ' || category AS bought,
+  nth + 1 || '. ' || coalesce(next, 'No order') AS bought_next,
+  count(*) AS customers
+FROM numbered
+WHERE nth <= 2
+GROUP BY 1, 2
+ORDER BY 1, 2
+```
+
+Each row is a flow. Choose `bought` under **From** and `bought_next` under **To**. The numbers before the names keep the coffee of a first order apart from that of a second. Without them, both would be the same name, and the flows would lead back to it.
+
 ## Maps
 
 ### Map of places
@@ -565,7 +601,7 @@ For whoever orders new stock. The KPI card shows how many products need ordering
 
 [Customers and retention in the demo](https://plotgres.com/demo/?example=customers-and-retention)
 
-Shows how many customers come back, and who spent a lot but hasn't ordered recently. Filter by **Country** to compare retention between countries.
+Shows how many customers come back, what they buy next, and who spent a lot but hasn't ordered recently. Filter by **Country** to compare retention between countries.
 
 ### Delivery
 

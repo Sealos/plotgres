@@ -169,8 +169,6 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
     await expect(chart(page, "Revenue by month and category")).toBeVisible();
     await expect(shown("Order value by country").getByRole("listitem").filter({ hasText: /^Germany.*Median €/ })).toBeVisible();
     await expect(shown("Revenue by country on a map").getByRole("application", { name: /places/ })).toBeVisible();
-    await openTab(page, "Delivery");
-    await expect(shown("What became of the orders").getByRole("img", { name: /^Sankey diagram of Orders, from source to target, with \d+ names/ })).toBeVisible();
     await openTab(page, "Customers");
     await expect(chart(page, "New customers per month")).toBeVisible();
     await expect(shown("Customers on a map").getByRole("application", { name: /places/ })).toBeVisible();
