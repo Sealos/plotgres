@@ -238,6 +238,8 @@ The code also enforces these rules, which the schema does not show.
 - A treemap has the names of its areas in `x_column`, and `group_column` can split each of them.
 - The rings of a sunburst are its `x_column`, its `group_column` and then up to two `level_columns`, from the middle outwards.
 - For a histogram, the measured field is in `builder_histograms`, and the question has no columns. The result has fixed column names, so the visualization names none. See [ADR 67](adr/0067-five-more-kinds-of-charts.md).
+- The flows of a Sankey diagram start at its `x_column` and end at its `group_column`, and it needs both.
+- The steps of a waterfall are its `x_column`, and `show_totals` says whether the total is drawn after them. The total is calculated when the chart is drawn and is not part of the result.
 - `y_min` and `y_max` are also the lowest and highest values of a gauge, and the ends of a box plot's scale.
 - A map takes its places from `x_column`, or from `latitude_column` and `longitude_column`. `group_column` sets the colours. The series are the columns shown for a place, and can have any type.
 - A `jsonb` path yields text, so `json_type` records the type to cast it to before filtering or aggregating.

@@ -39,7 +39,7 @@ it("leads on from a new connection that works", async () => {
 });
 
 it.each<[AccessLevel, RegExp]>([
-  ["none", /only administrators can use it, and people to whom you give access\.$/],
+  ["none", /only administrators and people you give access to can use it\.$/],
   ["view", /everyone can see the results of shared questions on it\.$/],
   ["explore", /editors can also build their own\.$/],
   ["sql", /editors can also build their own and write SQL\.$/],

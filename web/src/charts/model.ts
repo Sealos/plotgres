@@ -15,8 +15,10 @@ import type { ChartPart } from "./part";
 import { missingPeriods, periodOf, periodToSummarize } from "./periods";
 import { type BoxPlot, prepareBoxes } from "./boxModel";
 import { prepareHistogram } from "./histogramModel";
+import { prepareSankey, type SankeyChart } from "./sankeyModel";
 import { prepareTree, type TreeChart } from "./treeModel";
 import { fitsCohorts, hasCohorts, prepareCohorts, whyNotCohorts } from "./cohorts";
+import { describeWaterfall, prepareWaterfall, type WaterfallStep } from "./waterfallModel";
 import { type Cells, crossTable, type Heading, inOrder, nameOf, sharedCells } from "./table";
 
 export type { ChartType } from "./kinds";
@@ -62,7 +64,7 @@ export interface ChartSpec {
   stacked?: boolean;
   /** What becomes of several rows for one place, if there are groups. See combineOf. */
   combine?: Combine;
-  /** Those of a pivot table, shown unless it is false. */
+  /** Those of a pivot table, or the bar at the end of a waterfall. Shown unless it is false. */
   totals?: boolean;
   /** Shown unless it is false. */
   legend?: boolean;
@@ -122,6 +124,8 @@ export interface Slice {
 
 export interface SeriesChart {
   type: "line" | "area" | "bar" | "scatter";
+  /** There if each bar begins where the one before ended. The numbers of the only series are then where the bars end. */
+  waterfall?: readonly WaterfallStep[];
   /** There if the bars are groups of equal width, which touch each other: where the first one starts and the last one ends, and how the border before a group is written. */
   joined?: { from: number; to: number; edge: (index: number) => string };
   stacked: boolean;
@@ -229,7 +233,7 @@ export type PreparedChart =
    * `unplaced` are the names that fit no country, besides those in the notes. Notes change how a number is read. Hints only
    * describe the drawing, so they are for whoever makes the chart.
    */
-  | { state: "ready"; unplaced?: readonly string[]; chart: Drawing | KpiCard | PivotTable | MapChart | FunnelChart | GaugeChart | BoxPlot | TreeChart; notes: readonly string[]; hints?: readonly string[]; advice?: Advice };
+  | { state: "ready"; unplaced?: readonly string[]; chart: Drawing | KpiCard | PivotTable | MapChart | FunnelChart | GaugeChart | BoxPlot | SankeyChart | TreeChart; notes: readonly string[]; hints?: readonly string[]; advice?: Advice };
 
 /** What is wrong with the choice of columns, and what probably makes it right. */
 export interface Advice {
@@ -409,8 +413,8 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   const levels = group === undefined ? [] : (spec.levels ?? []).slice(0, moreLevels(type));
   const compare = kind.compares ? spec.compare : undefined;
 
-  if (x === "") {
-    return incompatible(`Choose a column for the ${(kind.places ?? "").toLowerCase()}.`);
+  if (x === "" || (kind.flows && (group ?? "") === "")) {
+    return incompatible(kind.flows ? "Choose the columns that say where each row starts and where it ends." : `Choose a column for the ${(kind.places ?? "").toLowerCase()}.`);
   }
   if (moreLevels(type) > 0 && (group === undefined || group === "")) {
     return incompatible(`Choose a column for the ${(kind.groups ?? "").toLowerCase()} too. With a single ring, a pie shows the same.`);
@@ -446,6 +450,9 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
     return incompatible("Choose at least one column with numbers to draw.");
   }
   if (result.partial === true && (type === "pivot" || type === "regions" || type === "pie" || type === "funnel" || type === "treemap" || group !== undefined || result.rowCount === 0)) {
+    return { state: "waiting" };
+  }
+  if (result.partial === true && (type === "pivot" || type === "regions" || type === "pie" || type === "funnel" || type === "waterfall" || group !== undefined || result.rowCount === 0)) {
     return { state: "waiting" };
   }
   if (result.rowCount === 0 && result.truncated) {
@@ -490,6 +497,8 @@ const prepare: Record<Exclude<ChartType, "map" | "cohort" | "boxplot" | "histogr
   treemap: prepareTree,
   sunburst: prepareTree,
   gauge: prepareGauge,
+  sankey: prepareSankey,
+  waterfall: prepareWaterfall,
 };
 
 /** Whether several rows can end up in one place. */
@@ -1360,6 +1369,9 @@ export function describeChart(chart: Drawing, hidden: ReadonlySet<string>): stri
     const details = [...(overBars ? ["a line"] : []), ...(right ? ["on the right axis"] : [])];
     return details.length === 0 ? label : `${label} (${details.join(" ")})`;
   });
+  if (chart.waterfall !== undefined) {
+    return `${describeWaterfall(chart, chart.waterfall)}${chart.goingOn === undefined ? "" : ` ${goingOnNote(chart)}`}`;
+  }
   if (chart.joined !== undefined) {
     return `Histogram of ${chart.xLabel}, with ${plural(chart.x.length, "group", "groups")} from ${chart.xText(0)}, up to ${chart.xText(chart.x.length - 1)}.`;
   }

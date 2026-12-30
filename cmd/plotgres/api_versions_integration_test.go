@@ -1335,6 +1335,8 @@ func (a *api) everySetting(connection string) (questions, dashboards []string) {
 		"histogram": object{"alias": "items", "column": "details", "json_path": []string{"size", "width"}, "json_type": "number", "json_lenient": true, "groups": 12}},
 		"visualization", object{"type": "histogram", "series": []object{}})).want(http.StatusCreated).id()
 
+	changes := a.question(connection, "SELECT 'a' AS a, 1 AS b", "visualization", object{"type": "waterfall", "x_column": "a", "show_totals": true, "series": []object{{"column": "b", "label": "B"}}})
+
 	filters := []object{
 		filter("country", "text", "label", "Country", "default_value", "IT", "choices", parameters[0]["choices"]),
 		filter("city", "text", "multiple", true, "default_values", []string{"Rome"}, "choices", parameters[1]["choices"]),
@@ -1354,7 +1356,7 @@ func (a *api) everySetting(connection string) (questions, dashboards []string) {
 			with(cardFor(shades), "tab", "First", "y", 21, "click", object{"kind": "question", "question_id": written, "values": []object{{"column": "b", "parameter": "region"}, {"column": "a", "parameter": "country"}}}),
 			with(cardFor(located), "tab", "First", "y", 25, "click", object{"kind": "filter", "values": []object{{"column": "c", "filter": "city"}, {"column": "a", "filter": "days", "period": "month"}}}),
 		}}).want(http.StatusCreated).id()
-	for _, id := range []string{written, built, axes, shades, located, table, calculated, reader, listed, returning, gauge, spread, often, rings} {
+	for _, id := range []string{written, built, axes, shades, located, table, calculated, reader, listed, returning, gauge, spread, often, changes, rings} {
 		questions = append(questions, "/api/questions/"+id)
 	}
 	return questions, []string{"/api/dashboards/" + board}

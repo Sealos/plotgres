@@ -80,7 +80,7 @@ export function TunnelFields({ initial, fingerprint, readHostKey }: {
         {read?.host_key === hostKey && read.host_key !== initial.sshHostKey && (
           <>
             <p className={styles.compare}>
-              Whoever answered can be someone else. On the SSH server, run <code>for key in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $key; done</code> and look for the same fingerprint.
+              This could be the wrong server. On the SSH server, run <code>for key in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $key; done</code> and look for the same fingerprint.
             </p>
             <Checkbox key={read.host_key} name="sshHostKeyCompared" label="The fingerprint is the same on the server" />
             <input type="hidden" name="sshHostKeyRead" value={read.host_key} />

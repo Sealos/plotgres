@@ -65,7 +65,7 @@ export function CopyForm({ item, onClose }: { item: Chosen; onClose: () => void 
       validate={(values) => requireFields(values, { name: "Give the copy a name." })}
       onSubmit={(values) => { void submit(values); }}
     >
-      <p>The copy belongs to you. It has the cards, texts, tabs and filters that you can see. Public links and reports stay with the original, and other sites do not show the copy.</p>
+      <p>The copy belongs to you. It has the cards, texts, tabs and filters that you can see. Public links, reports and embeds stay with the original.</p>
       <FormFields saving={pending}>
         {/* A name that is as long as allowed has no room for more. */}
         <TextField name="name" label="Name" autoComplete="off" maxLength={200} defaultValue={`${item.name.slice(0, 190)} (copy)`} data-autofocus />
@@ -75,7 +75,7 @@ export function CopyForm({ item, onClose }: { item: Chosen; onClose: () => void 
           checked={withQuestions}
           onChange={({ target }) => { setWithQuestions(target.checked); }}
           label="Copy its questions too"
-          hint="Without it, both dashboards show the same questions, so a change of one is seen on both. Copies have no schedule and no alerts."
+          hint="Without it, both dashboards show the same questions, so changing one changes it on both. Copied questions have no schedule and no alerts."
         />
       </FormFields>
       <div>

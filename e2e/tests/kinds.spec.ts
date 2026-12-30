@@ -42,6 +42,28 @@ async function expectAll(page: Page) {
 test.describe("as an editor", () => {
   test.use({ role: "editor" });
 
+  test("follows changes to their total with a waterfall, and turns the total off", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "sql" });
+    const sql = "select * from (values ('Sales', 1200.10), ('Refunds', -1500.00), ('Unknown', null), ('Grant', 500.20)) as t (step, amount)";
+    const question = await library.question(connection, sql, { name: unique("Profit"), ...chart("bar", "step", "amount") });
+    await page.goto(`/questions/${question.id}`);
+    await page.getByRole("form", { name: "Chart settings" }).getByRole("radio", { name: "Waterfall chart" }).check({ force: true });
+    const drawing = page.getByRole("img", { name: "Waterfall chart of amount by step, with 4 steps. Sales: +1,200.10, running total 1,200.10. Refunds: -1,500.00, running total -299.90. Unknown: no value, running total -299.90. Grant: +500.20, running total 200.30. Total: 200.30." });
+    await expect(drawing).toBeVisible();
+    await expect(page.getByRole("list", { name: "Colours" }).getByRole("listitem")).toHaveText(["Up", "Down", "Total"]);
+    await expect(page.getByText("1 step without a value is not shown.")).toBeVisible();
+    const parts = page.getByRole("application", { name: /Parts of the chart/ });
+    await parts.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await expect(parts.getByRole("status")).toHaveText("Refunds: -1,500.00, running total -299.90");
+    await page.keyboard.press("End");
+    await expect(parts.getByRole("status")).toHaveText("Total: 200.30");
+    await screenshot(page, "waterfall");
+    await page.getByRole("checkbox", { name: "Total at the end" }).uncheck();
+    await expect(page.getByRole("img", { name: /Grant: \+500\.20, running total 200\.30\.$/ })).toBeVisible();
+  });
+
   test("asks how values spread, without SQL, and saves it", async ({ page, library }) => {
     const connection = await library.connection({ default_access: "sql" });
     await page.goto(`/questions/build?connection=${connection.id}`);
@@ -108,6 +130,40 @@ test.describe("as an editor", () => {
     await expect(page.getByRole("dialog", { name: /^The rows behind / }).getByText(new RegExp(`^${count} rows?`))).toBeVisible();
   });
 
+  test("draws flows as a Sankey diagram, and leads to the rows of one", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "sql" });
+    const question = await library.built(connection, { source: orders, joins: [customers], columns: [country, { alias: "orders", column: "status" }, { aggregate: "count" }] }, { name: unique("Flows"), visualization: { type: "bar", x_column: "country", group_column: "status", combine: "sum", series: [{ column: "count", label: "" }] } });
+    await page.goto(`/questions/${question.id}`);
+    await page.getByRole("radio", { name: "Sankey diagram" }).check({ force: true });
+    await expect(page.getByRole("combobox", { name: "From" })).toHaveValue("country");
+    await expect(page.getByRole("combobox", { name: "To", exact: true })).toHaveValue("status");
+    const drawn = page.getByRole("img", { name: /^Sankey diagram of .+, from .+ to .+, with \d+ names and \d+ flows/ });
+    await expect(drawn).toBeVisible();
+    await expectAccessible(page, async () => { await expect(drawn.or(page.getByRole("button", { name: "Show the chart" })).first()).toBeVisible(); });
+    // From and To trade places if one of them is chosen for the other.
+    await page.getByRole("combobox", { name: "From" }).selectOption("status");
+    await expect(page.getByRole("combobox", { name: "To", exact: true })).toHaveValue("country");
+    await page.getByRole("combobox", { name: "From" }).selectOption("country");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("Not saved")).toBeHidden();
+
+    const dashboard = await library.dashboard([{ question, title: "Flows", width: 12, height: 8 }], { name: unique("Flows") });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    const diagram = card(page, "Flows").getByRole("application", { name: /^Sankey diagram/ });
+    await diagram.press("Home");
+    await diagram.press("ArrowRight");
+    const said = card(page, "Flows").getByRole("status").filter({ hasText: / to .*: [\d,]+, .*% of / });
+    await expect(said).toBeAttached();
+    const [, count = ""] = /: ([\d,]+), /.exec((await said.textContent()) ?? "") ?? [];
+    await screenshot(page, "sankey-dashboard");
+    await diagram.press("Enter");
+    await page.getByRole("menuitem", { name: "Show the rows behind it" }).click();
+    await expect(page.getByRole("dialog", { name: /^The rows behind / }).getByText(new RegExp(`^${count} rows?`))).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await screenshot(page, "sankey-phone");
+  });
   test("divides a total into areas, and leads into them with the keyboard", async ({ page, library }) => {
     const connection = await library.connection({ default_access: "sql" });
     const sql = "select * from (values ('Bicycles', 'City bikes', 482), ('Bicycles', 'Racing bikes', 391), ('Clothing', 'Jackets', 213), ('Clothing', 'Gloves', 98), ('Clothing', 'Gloves', 2), ('Returns', 'Jackets', -40)) as t (category, product, sold)";

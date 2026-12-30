@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -193,8 +193,11 @@ describe("whoever is signed in", () => {
     open();
     await screen.findByText("Page of Ada");
     answers["GET /api/account"] = () => Response.json(bob);
-    fireEvent.focus(window);
-    await screen.findByText("Page of Bob");
+    // The page listens a moment after it shows a name, so on a slow computer the first event can be too early.
+    await waitFor(() => {
+      fireEvent.focus(window);
+      expect(screen.getByText("Page of Bob")).toBeDefined();
+    });
     expect(style).toHaveLength(0);
     // The same person chose another one in another browser.
     answers["GET /api/account"] = () => Response.json({ ...bob, theme: own });

@@ -126,6 +126,32 @@ func TestSunburstsOfRedash(t *testing.T) {
 	}
 }
 
+func TestWaterfalls(t *testing.T) {
+	const columns = `"graph.dimensions": ["step"], "graph.metrics": ["amount"]`
+	plain := metabaseChart(t, "waterfall", `{`+columns+`, "column_settings": {"[\"name\",\"amount\"]": {"prefix": "€"}}}`, "id", "step", "amount")
+	if v := plain.Visualization; lines(v) != "waterfall, amount" || *v.XColumn != "step" || !v.ShowTotals || v.NumberPrefix != "€" || len(plain.Notes) > 0 {
+		t.Errorf("the waterfall is %+v, %+v", v, plain.Notes)
+	}
+	if without := metabaseChart(t, "waterfall", `{`+columns+`, "waterfall.show_total": false}`, "step", "amount"); without.Visualization.ShowTotals {
+		t.Error("it has a total")
+	}
+	metabaseChart(t, "waterfall", `{`+columns+`, "waterfall.increase_color": "#84BB4C"}`, "step", "amount").says(t, "Its colours are left out")
+	metabaseChart(t, "waterfall", `{`+columns+`, "graph.show_goal": true}`, "step", "amount").says(t, "goal line is left out")
+	named := metabaseChart(t, "waterfall", `{`+columns+`, "series_settings": {"amount": {"title": "Profit"}}, "graph.y_axis.title_text": "Euro"}`, "step", "amount")
+	if named.says(t, "titles and the fixed range"); named.Visualization.Series[0].Label != "Profit" {
+		t.Errorf("the series is %+v", named.Visualization.Series)
+	}
+	for scale, isSaid := range map[string]bool{"timeseries": true, "ordinal": false} {
+		card := &mbCard{Display: "waterfall", Settings: raw(t, `{`+columns+`, "graph.x_axis.scale": "`+scale+`"}`), Columns: []mbColumn{{Name: "step", BaseType: "type/Date"}, {Name: "amount", BaseType: "type/Integer"}}}
+		if q := drawn(t, card.convertChart); (len(q.Notes) > 0) != isSaid {
+			t.Errorf("steps on an axis that is %s: %+v", scale, q.Notes)
+		}
+	}
+	if guessed := metabaseChart(t, "waterfall", `{}`, "step", "n"); guessed.Visualization.Type != questions.Waterfall && guessed.Visualization.Type != questions.Table {
+		t.Errorf("it is %+v", guessed.Visualization)
+	}
+}
+
 func TestGauges(t *testing.T) {
 	full := metabaseChart(t, "gauge", `{"gauge.segments": [{"min": 50, "max": 100, "color": "#84BB4C", "label": "Good"}, {"min": 0, "max": 50, "color": "#ED6E6E", "label": ""}],
 		"column_settings": {"[\"name\",\"score\"]": {"suffix": " %"}}}`, "score", "other")
@@ -293,4 +319,25 @@ func TestTablesInPlaceOfBoxesSayNothingOfThem(t *testing.T) {
 			t.Errorf("%s says %+v", name, q.Notes)
 		}
 	}
+}
+
+func TestSankeyDiagrams(t *testing.T) {
+	q := metabaseChart(t, "sankey", `{"sankey.source": "page", "sankey.target": "next", "sankey.value": "visits", "column_settings": {"[\"name\",\"visits\"]": {"suffix": " x"}}}`, "next", "page", "visits")
+	if v := q.Visualization; lines(v) != "sankey, visits" || *v.XColumn != "page" || *v.GroupColumn != "next" || v.NumberSuffix != " x" {
+		t.Errorf("the diagram is %+v", v)
+	}
+	// Without some of its settings, the columns are those that fit.
+	card := &mbCard{Display: "sankey", Settings: raw(t, `{"sankey.target": "a"}`), Columns: []mbColumn{{Name: "a", BaseType: "type/Text"}, {Name: "b", BaseType: "type/Text"}, {Name: "n", BaseType: "type/Integer"}}}
+	q = drawn(t, card.convertChart)
+	if v := q.Visualization; lines(v) != "sankey, n" || *v.XColumn != "b" || *v.GroupColumn != "a" {
+		t.Errorf("the diagram is %+v", v)
+	}
+	q.says(t, "the first ones that fit")
+	metabaseChart(t, "sankey", `{"sankey.target": "a"}`, "a", "a", "a").says(t, "not known which columns")
+	metabaseChart(t, "sankey", `{"sankey.source": "a"}`, "a").says(t, "not known which columns")
+	redash := redashChart(t, "SANKEY", `{}`)
+	if redash.Visualization.Type != questions.Table {
+		t.Errorf("the diagram of Redash is %+v", redash.Visualization)
+	}
+	redash.says(t, "a column for each step")
 }

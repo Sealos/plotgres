@@ -22,7 +22,7 @@ interface FolderFieldProps {
  * Where to put something. There is no field until the folders are loaded, because a form must not
  * save with another folder than the person sees: until then `places.isLoaded` disables its button.
  */
-export function FolderField({ places: { folders, isLoaded, error, reload }, defaultValue, value, onChange, without, hint = "Everybody sees what is in the folders of the team, but the data only with access to its connection." }: FolderFieldProps) {
+export function FolderField({ places: { folders, isLoaded, error, reload }, defaultValue, value, onChange, without, hint = "Everyone can see what is in team folders. To see the data, they also need access to its connection." }: FolderFieldProps) {
   const { user } = useSession();
   if (!isLoaded) {
     return error === undefined ? <LoadingState>Loading the folders</LoadingState> : (

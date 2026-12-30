@@ -293,7 +293,7 @@ it("keeps one of the series that are drawn on the left", () => {
 it("says when two axes do not share zero", () => {
   show();
   set("Axis of costs", "right");
-  expect(screen.getByText(/zero at the same height, unless fixed ends/)).toBeDefined();
+  expect(screen.getByText(/Zero is at the same height on both, unless the fixed ends/)).toBeDefined();
 });
 
 it("shows the value that was chosen last in every type with one value, and all of them after it", () => {
@@ -388,6 +388,18 @@ it("keeps a chart while somebody tries a box plot, which does not fit", () => {
   expect(saved()).toMatchObject({ type: "bar", x_column: "day", group_column: "channel", combine: "max", series: [{ column: "costs", label: "Spent", color: 5 }], goals: [{ value: 3 }] });
 });
 
+it("asks where flows start and end, and lets both trade places", () => {
+  const pages = result({ day: "date", target: "text", source: "text", visits: "integer" }, ["2026-01-01", "Shop", "Home", "5"], ["2026-01-01", "Paid", "Shop", "3"]);
+  const saved = show(pages);
+  choose("Sankey diagram");
+  expect(saved()).toMatchObject({ type: "sankey", x_column: "source", group_column: "target", combine: "none", series: [{ column: "visits" }] });
+  expect(optionsOf("To")).not.toContain("None");
+  set("From", "target");
+  expect(saved()).toMatchObject({ x_column: "target", group_column: "source" });
+  choose("Line chart");
+  expect(saved()).toMatchObject({ type: "line", x_column: "target", group_column: "source" });
+});
+
 it("remembers whether the settings stand beside the chart in a narrow window", () => {
   localStorage.clear();
   // The styles show one of the two buttons: this is the one where both fit.
@@ -425,7 +437,7 @@ it("suggests to summarize raw rows, and still draws them if somebody chooses a t
 it("offers the first step also for rows without any number", () => {
   show(result({ name: "text", city: "text" }, ["Ada", "Rome"]), undefined, { rows: "listed" });
   expect(screen.getByRole("heading", { name: "Summarize the rows first" })).toBeDefined();
-  expect(screen.queryByText(/choose a chart in its settings/)).toBeNull();
+  expect(screen.queryByText(/choose a chart in the settings/)).toBeNull();
 });
 
 it("says that the columns of a chart are gone also if nothing else is suggested, with a way out", () => {
@@ -442,7 +454,7 @@ it("does not tell people to summarize what they cannot change, or what is summar
   expect(screen.queryByRole("heading", { name: "Summarize the rows first" })).toBeNull();
   cleanup();
   show(result({ region: "text", user_id: "integer" }, ["North", "5"], ["South", "6"]), undefined, { rows: "summarized", onSummarize: vi.fn() });
-  expect(screen.getByRole("heading", { name: "Nothing clear to draw" })).toBeDefined();
+  expect(screen.getByRole("heading", { name: "No obvious chart" })).toBeDefined();
   expect(screen.queryByRole("button", { name: "Add a calculation" })).toBeNull();
   cleanup();
   show(result({ region: "text" }, ["North"], ["South"]), undefined, { rows: "summarized" });

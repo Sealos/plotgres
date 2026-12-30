@@ -32,6 +32,10 @@ func (v rdVisualization) convert(q *foundQuestion) {
 		q.convertStages()
 	case "MAP":
 		v.convertMap(q)
+	case "SANKEY":
+		// It takes its steps from whatever columns the query returns, in the order of their names, and an export does not say which these are.
+		q.asTable("Redash makes its Sankey diagram from a column for each step. Plotgres needs one row for each flow, with where it starts and where it ends. It is a table here.",
+			"Change the SQL as the guide shows under Sankey diagrams, and choose that chart.")
 	default:
 		q.asTable(fmt.Sprintf("Plotgres has no chart of the kind %q. It is a table here.", cut(v.Type, 40)), chooseChart)
 	}
@@ -287,7 +291,7 @@ func (v rdVisualization) convertMap(q *foundQuestion) {
 		c.GroupColumn = &group
 	}
 	q.Visualization = c
-	q.approximate("What people read when they click on a place is left out.", "Choose the columns under “Shown of a place” in the settings of the map.")
+	q.approximate("What people read when they click on a place is left out.", "Choose the columns under “Shown for a place” in the settings of the map.")
 }
 
 func (v rdVisualization) convertCounter(q *foundQuestion) {

@@ -27,7 +27,7 @@ export function AppearanceSection() {
   const choice = useThemeChoice();
   const section = useRef<HTMLElement>(null);
   return (
-    <PageSection ref={section} id="appearance" title="Appearance" description="Only for you, wherever you sign in. Charts, warnings and public links look the same for everybody.">
+    <PageSection ref={section} id="appearance" title="Appearance" description="Only you see this, in every browser you sign in with. Charts, warnings and public links look the same for everyone.">
       <Select
         name="mode"
         label="Light or dark"

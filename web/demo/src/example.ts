@@ -9,7 +9,7 @@ export const visitor = { email: "visitor@example.com", password: "also only in t
 
 /* The server checks what is sent, so these types only help to write it. docs/api.md has all of it. */
 interface Visualization {
-  type: "table" | "line" | "area" | "bar" | "pie" | "kpi" | "map" | "cohort" | "funnel" | "gauge" | "boxplot" | "histogram" | "treemap" | "sunburst" | "regions";
+  type: "table" | "line" | "area" | "bar" | "pie" | "kpi" | "map" | "cohort" | "funnel" | "gauge" | "boxplot" | "histogram" | "sankey" | "sunburst" | "treemap" | "waterfall" | "regions";
   x_column: string | null;
   group_column: string | null;
   level_columns?: readonly string[];
@@ -27,6 +27,8 @@ interface Visualization {
   stacked: boolean;
   show_legend: boolean;
   show_labels: boolean;
+  show_totals?: boolean;
+  decimals?: number;
   series: { column: string; label: string; color: number | null }[];
 }
 
@@ -247,6 +249,31 @@ ORDER BY day`,
     parameters: [country],
     visualization: chart("treemap", "Category", { Revenue: "" }, { group_column: "Product", number_prefix: "€" }),
     tab: "Sales",
+    place: [0, 25, 12, 7],
+  },
+  {
+    name: "Where last month's revenue came from",
+    description: "Starts with the month before and adds the change in each country. The total is last month.",
+    sql: `WITH months AS (
+  SELECT country,
+    coalesce(sum(total) FILTER (WHERE ordered_at < date_trunc('month', now()) - interval '1 month'), 0) AS before,
+    coalesce(sum(total) FILTER (WHERE ordered_at >= date_trunc('month', now()) - interval '1 month'), 0) AS after
+  FROM orders
+  JOIN customers ON customers.id = customer_id
+  WHERE status <> 'cancelled'
+    AND ordered_at >= date_trunc('month', now()) - interval '2 months'
+    AND ordered_at < date_trunc('month', now())
+    AND ({{country}}::text IS NULL OR country = {{country}})
+  GROUP BY country
+)
+SELECT step, change FROM (
+  SELECT 0 AS place, 'Month before' AS step, sum(before) AS change FROM months
+  UNION ALL SELECT 1, country, after - before FROM months
+) AS steps
+ORDER BY place, change DESC`,
+    parameters: [country],
+    visualization: chart("waterfall", "step", { change: "Revenue" }, { show_legend: true, show_totals: true, decimals: 0, number_prefix: "€" }),
+    tab: "Sales",
     place: [0, 19, 12, 6],
   },
   {
@@ -271,7 +298,7 @@ ORDER BY day`,
     parameters: [country],
     visualization: chart("sunburst", "Channel", { "Items sold": "" }, { group_column: "Country", level_columns: ["Category"] }),
     tab: "Sales",
-    place: [0, 25, 12, 7],
+    place: [0, 32, 12, 7],
   },
   {
     name: "Revenue by country on a map",
@@ -395,6 +422,23 @@ WHERE ordered_at BETWEEN now() - interval '6 weeks' AND now() - interval '2 week
     visualization: table,
     tab: "Delivery",
     place: [0, 7, 12, 6],
+  },
+  {
+    name: "What became of the orders",
+    description: "From the channel to the customer, and some of them back",
+    sql: `WITH chosen AS (
+  SELECT channel, status FROM orders JOIN customers ON customers.id = customer_id
+  WHERE {{country}}::text IS NULL OR country = {{country}}
+)
+SELECT channel AS source, CASE status WHEN 'new' THEN 'Not sent yet' WHEN 'cancelled' THEN 'Cancelled' ELSE 'Sent' END AS target, count(*) AS orders
+FROM chosen GROUP BY 1, 2
+UNION ALL
+SELECT 'Sent', CASE status WHEN 'shipped' THEN 'On the way' WHEN 'delivered' THEN 'Delivered' ELSE 'Returned' END, count(*)
+FROM chosen WHERE status IN ('shipped', 'delivered', 'returned') GROUP BY 1, 2`,
+    parameters: [country],
+    visualization: chart("sankey", "source", { orders: "Orders" }, { group_column: "target" }),
+    tab: "Delivery",
+    place: [0, 13, 12, 7],
   },
   {
     name: "Orders of a customer",
@@ -528,7 +572,7 @@ const home: Dashboard = {
     {
       tab: "Delivery",
       body: ({ combined }) => `Tickets about late and damaged parcels are in another database. The dashboard [Shop and support](/dashboards/${combined}) joins the two.`,
-      place: [0, 13, 12, 2],
+      place: [0, 20, 12, 2],
     },
   ],
   questions,

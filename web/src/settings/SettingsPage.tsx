@@ -41,7 +41,7 @@ function Settings() {
   const email = useResource<EmailAnswer>(emailPath);
   return (
     <>
-      <PageHeader title="Settings" description="How people sign in, where messages go, and what programs and other sites may do. Settings without a button are environment variables: change them on the server, then restart Plotgres." />
+      <PageHeader title="Settings" description="How people sign in, where messages go, and what programs and other sites may do. Settings without a button are environment variables. Change them on the server, then restart Plotgres. With Docker, recreate the container: restarting it is not enough." />
       <SectionList>
         <SignInSettings />
         {!inDemo && <GroupSettings />}
@@ -51,8 +51,8 @@ function Settings() {
               <PageSection id="email" title="Email" description="For links to choose a password, and to tell people that they have an account.">
                 {settings === null ? (
                   <p>
-                    Email is not set up, so nobody gets a message from Plotgres, and you tell people yourself how to sign in. To set it up, whoever runs Plotgres gives it a mail server (<code>PLOTGRES_SMTP_HOST</code>),
-                    the address that messages come from (<code>PLOTGRES_SMTP_FROM</code>) and its own public address for the links in them (<code>PLOTGRES_PUBLIC_URL</code>).
+                    Email is not set up, so Plotgres sends no emails, and you have to tell people yourself how to sign in. To set it up, whoever runs Plotgres sets the mail server (<code>PLOTGRES_SMTP_HOST</code>),
+                    the address that messages come from (<code>PLOTGRES_SMTP_FROM</code>) and the public address of Plotgres for the links in them (<code>PLOTGRES_PUBLIC_URL</code>).
                   </p>
                 ) : (
                   <Email settings={settings} />
@@ -144,7 +144,7 @@ function Messages() {
         more="Show older ones"
       >
         {(deliveries) => deliveries.length === 0 ? (
-          <EmptyState title="No messages">Messages of the last 30 days appear here, also those that could not be sent.</EmptyState>
+          <EmptyState title="No messages">Messages from the last 30 days appear here, including those that could not be sent.</EmptyState>
         ) : (
           <ListTable
             label="Messages"

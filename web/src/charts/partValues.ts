@@ -56,7 +56,7 @@ export function groupsOf(part: ChartPart, groups: readonly number[]): readonly P
     }
   }
   if ([...sets.values()].some(({ size }) => size > mostGroups)) {
-    return { problem: `This stands for more than ${mostGroups.toLocaleString("en")} values, which is too many to go on with.` };
+    return { problem: `This stands for more than ${mostGroups.toLocaleString("en")} values, which is too many to continue with.` };
   }
   return [...sets].map(([column, values]) => {
     const texts = [...values].filter((value) => value !== null);

@@ -14,7 +14,7 @@ We make Plotgres and are not affiliated with Redash. This comparison covers Reda
 - you also have data outside PostgreSQL. Redash supports [more than 35 data sources](https://github.com/getredash/redash/blob/v26.9.0/README.md#supported-data-sources). It can also query [the results of other queries](https://github.com/getredash/redash/blob/v26.9.0/redash/query_runner/query_results.py), and run [Python](https://github.com/getredash/redash/blob/v26.9.0/redash/query_runner/python.py) if an administrator [turns it on](https://github.com/getredash/redash/blob/v26.9.0/redash/settings/__init__.py). Plotgres works only with PostgreSQL, although one query can use [several databases](../combine-databases.md).
 - you send alerts to PagerDuty, Discord, Mattermost or another [Redash destination](https://github.com/getredash/redash/tree/v26.9.0/redash/destinations) that Plotgres doesn't have. Plotgres supports email, Slack, Microsoft Teams and webhooks.
 - you need [sign-in with LDAP](https://github.com/getredash/redash/blob/v26.9.0/redash/authentication/ldap_auth.py), which Plotgres doesn't have.
-- you rely on Sankey charts or word clouds. Plotgres has neither.
+- you rely on word clouds, which Plotgres doesn't have.
 - you want an open-source licence. Redash uses the [BSD licence](https://github.com/getredash/redash/blob/v26.9.0/LICENSE). Plotgres is source-available: you can use it for free, but not sell it.
 
 If you stay, pin a version of the Docker image. The `latest` tag of `redash/redash` [was last updated in 2019](https://hub.docker.com/r/redash/redash/tags).

@@ -168,7 +168,7 @@ test.describe("as an administrator", () => {
     await dialog.getByRole("link", { name: "Open the dashboard" }).click();
     await expect(page.getByRole("region", { name: question.name })).toBeVisible();
     await page.getByRole("button", { name: "Share", exact: true }).click();
-    const blind = page.getByRole("list", { name: "Who does not see all cards" });
+    const blind = page.getByRole("list", { name: "Who cannot see all cards" });
     await expect(blind).toContainText(`no access to ${connection.name}, so they do not see the data of ${question.name}`);
     await screenshot(page, "clear-share-audience");
     await onPhone(page, "clear-share-audience-phone");

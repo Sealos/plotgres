@@ -7,7 +7,7 @@ import { Badge, Button, EmptyState, ErrorBoundary, IconButton, LoadingState } fr
 import { isDotted, isMixed, withGoals } from "./axes";
 import { areLying, Bars } from "./Bars";
 import styles from "./Chart.module.css";
-import { loadBoxes, loadCanvas, loadFunnel, loadGauge, loadMap, loadSunburst, loadTreemap } from "./code";
+import { loadBoxes, loadCanvas, loadFunnel, loadGauge, loadMap, loadSankey, loadSunburst, loadTreemap } from "./code";
 import type { ColorSlot } from "./colors";
 import { canShowEvents, type ChartEvent, EventsContext, missingEvents } from "./events";
 import { kindOf } from "./kinds";
@@ -22,6 +22,7 @@ import { Pivot } from "./Pivot";
 import { ShownContext, type ShownMemory } from "./shown";
 import { Unplaced } from "./Unplaced";
 import { useCountries } from "./useCountries";
+import { areStriped, waterfallLegend } from "./waterfallModel";
 import { type Size, sizeOf, watchSize } from "./watchSize";
 
 const ChartCanvas = lazy(loadCanvas);
@@ -29,6 +30,7 @@ const MapCanvas = lazy(loadMap);
 const Boxes = lazy(async () => ({ default: (await loadBoxes()).Boxes }));
 const Funnel = lazy(async () => ({ default: (await loadFunnel()).Funnel }));
 const Gauge = lazy(async () => ({ default: (await loadGauge()).Gauge }));
+const Sankey = lazy(async () => ({ default: (await loadSankey()).Sankey }));
 const Treemap = lazy(async () => ({ default: (await loadTreemap()).Treemap }));
 const Sunburst = lazy(async () => ({ default: (await loadSunburst()).Sunburst }));
 const ChartPicture = lazy(() => import("../print/ChartPicture"));
@@ -179,6 +181,8 @@ export function Chart({ result, spec, label, columns, onGroup, isEdited = false 
     content = <Funnel chart={prepared.chart} />;
   } else if (prepared.chart.type === "gauge") {
     content = <Gauge chart={prepared.chart} />;
+  } else if (prepared.chart.type === "sankey") {
+    content = <Sankey chart={prepared.chart} />;
   } else if (prepared.chart.type === "treemap") {
     content = <Treemap chart={prepared.chart} />;
   } else if (prepared.chart.type === "sunburst") {
@@ -191,6 +195,8 @@ export function Chart({ result, spec, label, columns, onGroup, isEdited = false 
     content = <ChartCanvas chart={drawing} hidden={hidden} averaged={averaged} events={showsEvents ? (pageEvents?.events ?? noEvents) : noEvents} />;
   }
 
+  /** What its colours stand for. It cannot be switched off: without a step, the running total would be wrong. */
+  const ways = drawing === undefined || drawing.type === "pie" || !drawing.legend || drawing.waterfall === undefined ? [] : waterfallLegend(drawing.waterfall);
   const visible = entries.filter(({ key }) => !hidden.has(key)).length;
   /** A pivot table and cohorts are tables. */
   const canPicture = givesFiles && !asTable && prepared.state === "ready" && prepared.chart.type !== "pivot";
@@ -251,6 +257,16 @@ export function Chart({ result, spec, label, columns, onGroup, isEdited = false 
               </button>
             </li>
           )))}
+        </ul>
+      )}
+      {ways.length > 0 && (
+        <ul className={styles.legend} aria-label="Colours">
+          {ways.map(({ way, name, color }) => (
+            <li key={way} className={styles.meaning}>
+              <span className={styles.key} data-mark={way === "down" && (width === 0 || areStriped(drawing?.type === "pie" ? [] : (drawing?.waterfall ?? []), width)) ? "striped" : "bar"} style={{ color: `var(--chart-${String(color)})` }} />
+              {name}
+            </li>
+          ))}
         </ul>
       )}
       <div className={styles.body} data-figure={(chart?.type === "kpi" || chart?.type === "gauge") && !asTable && paper === undefined ? "" : undefined}>

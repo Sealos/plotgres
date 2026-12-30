@@ -68,7 +68,7 @@ describe("one value from a list", () => {
   it("is only one of the list if nothing else is allowed", async () => {
     const { names, type, press, onChange } = await open({ source: sourceOf(countries, { only: true }) });
     type("Spain");
-    await screen.findByText("Nothing in the list has this.");
+    await screen.findByText("Nothing in the list matches.");
     expect(names()).toEqual([]);
     press("Enter");
     expect(onChange).not.toHaveBeenCalled();
@@ -78,7 +78,7 @@ describe("one value from a list", () => {
     const { button, onChange } = await open({ source: sourceOf(countries), value: "IT" });
     await waitFor(() => { expect(button.textContent).toBe("Italy"); });
     expect(button.getAttribute("aria-label")).toBe("Country: Italy");
-    fireEvent.click(screen.getByRole("button", { name: "Take the value away" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear the value" }));
     expect(onChange).toHaveBeenCalledWith("");
   });
 

@@ -18,6 +18,8 @@ describe("the suggested chart", () => {
     ["bars over names", [["region", "text"], ["revenue", "numeric"], ["costs", "numeric"]], { type: "bar", x: "region", series: [{ column: "revenue" }, { column: "costs" }] }],
     ["amounts rather than identifiers", [["name", "text"], ["customer_id", "integer"], ["total", "numeric"]], { type: "bar", x: "name", series: [{ column: "total" }] }],
     ["numbers over numbers", [["year", "integer"], ["orders", "bigint"]], { type: "bar", x: "year", series: [{ column: "orders" }] }],
+    ["flows from a source to a target", [["target", "text"], ["source_page", "text"], ["visits", "bigint"]], { type: "sankey", x: "source_page", group: "target", series: [{ column: "visits" }] }],
+    ["no flows between two dates", [["from", "date"], ["to", "date"], ["visits", "bigint"]], { type: "line", x: "from", series: [{ column: "visits" }] }],
     ["nothing without numbers", [["a", "text"], ["b", "text"]], undefined],
     ["nothing for columns that cannot be named", [["n", "integer"], ["n", "integer"]], undefined],
   ] as [string, [string, string][], unknown][])("has %s", (_, names, expected) => {

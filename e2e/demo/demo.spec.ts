@@ -169,9 +169,12 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
     await expect(chart(page, "Revenue by month and category")).toBeVisible();
     await expect(shown("Orders by value").getByRole("img", { name: /^Histogram of total, with \d+ groups from €0 to / })).toBeVisible();
     await expect(shown("Revenue by category and product").getByRole("img", { name: /^Treemap of Revenue by Category and Product, €[\d,.]+ in total: / })).toBeVisible();
+    await expect(shown("Where last month's revenue came from").getByRole("img", { name: /^Waterfall chart of Revenue by step, with \d+ steps\. Month before: \+€/ })).toBeVisible();
     await expect(shown("Where orders come from").getByRole("img", { name: /^Sunburst of Items sold by Channel, Country and Category, [\d,]+ in total: / })).toBeVisible();
     await expect(shown("Order value by country").getByRole("listitem").filter({ hasText: /^Germany.*Median €/ })).toBeVisible();
     await expect(shown("Revenue by country on a map").getByRole("application", { name: /places/ })).toBeVisible();
+    await openTab(page, "Delivery");
+    await expect(shown("What became of the orders").getByRole("img", { name: /^Sankey diagram of Orders, from source to target, with \d+ names/ })).toBeVisible();
     await openTab(page, "Customers");
     await expect(chart(page, "New customers per month")).toBeVisible();
     await expect(shown("Customers on a map").getByRole("application", { name: /places/ })).toBeVisible();
@@ -194,7 +197,7 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
 
   await test.step("write SQL", async () => {
     await goTo(page, "Connections");
-    await expect(page.getByText("it cannot connect to other databases")).toBeVisible();
+    await expect(page.getByText("it can only use these databases")).toBeVisible();
     await page.getByRole("link", { name: "Write SQL on Shop" }).click();
     // The data ends today.
     await writeAndRun(page, "select current_user as who, max(ordered_at) > now() - interval '1 day' as fresh from orders");
@@ -380,8 +383,8 @@ test("an alert reads the latest month by the clock of the shop, and everybody se
   await page.getByRole("button", { name: "Share" }).click();
   await expect(page.getByText(/^This demo runs only in your browser, so there is no address that others could open/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Copy address" })).toHaveCount(0);
-  await expect(page.getByRole("list", { name: "Who does not see all cards" })).toHaveCount(0);
-  await expect(page.getByText(/^Who sees all cards is not known/)).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Who cannot see all cards" })).toHaveCount(0);
+  await expect(page.getByText(/^Plotgres could not find out who can see all cards/)).toHaveCount(0);
 });
 
 test("only one tab has the demo at a time", async ({ page, context }) => {
@@ -907,7 +910,7 @@ test("each person sees their own rows", async ({ page }) => {
   const seeAs = async (name: string, own: string) => {
     await page.getByRole("button", { name: "Account: Visitor" }).click();
     await page.getByRole("menuitem", { name: `See as ${name}` }).click();
-    const bar = page.getByRole("region", { name: "Seeing as somebody else" });
+    const bar = page.getByRole("region", { name: "Viewing as someone else" });
     await expect(bar).toContainText(`You see Plotgres as ${name}, viewer.`);
     await page.getByRole("link", { name: "My visits" }).first().click();
     await expect(visits.getByText(own)).toBeVisible();
@@ -1012,7 +1015,7 @@ for (const input of ["mouse", "finger", "keyboard"] as const) {
       await expect(visits.getByText("Casa del Té")).toBeVisible();
       await press(page.getByRole("button", { name: input === "finger" ? "More" : "Account: Visitor", exact: true }));
       await choose(page.getByRole("menu").filter({ hasText: "See as" }), "See as Lena Brandt");
-      await expect(page.getByRole("region", { name: "Seeing as somebody else" })).toBeVisible();
+      await expect(page.getByRole("region", { name: "Viewing as someone else" })).toBeVisible();
       await press(page.getByRole("main").getByRole("link", { name: "My visits" }).first());
       await expect(visits.getByText("Rösterei am Hafen")).toBeVisible();
     });

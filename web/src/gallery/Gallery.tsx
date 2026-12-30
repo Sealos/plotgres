@@ -353,6 +353,12 @@ const conversions = resultFromColumns(
   ],
 );
 const revenue = [{ column: "revenue" }];
+const stepsOf = (rows: readonly (readonly [string, string | null])[], type = "text", truncated = false) =>
+  resultFromColumns([{ name: "step", type }, { name: "amount", type: "numeric" }], [rows.map(([step]) => step), rows.map(([, amount]) => amount)], truncated);
+const profit = stepsOf([["Sales", "48200.50"], ["Shipping income", "3100"], ["Refunds", "-4150.25"], ["Cost of goods", "-21400"], ["Marketing", "-6800"], ["Salaries", "-12500"], ["Grants", "2500"]]);
+const crossing = stepsOf([["January", "1200"], ["February", "-2500"], ["March", null], ["April", "700"], ["May", "0"], ["June", "-900"], ["July", "2900"], ["August", "NaN"], ["September", "-400"]]);
+const manyChanges = stepsOf(Array.from({ length: 120 }, (_, day) => [new Date(Date.UTC(2026, 0, 1 + day)).toISOString().slice(0, 10), String(Math.round(Math.sin(day / 6) * 90 + Math.cos(day * 5) * 60))]), "date");
+
 const totals = resultFromColumns(
   ["revenue", "last_year", "large"].map((name) => ({ name, type: "numeric" })),
   [["1284310.55"], ["1190200.10"], ["123456789012345678901234567890.12"]],
@@ -379,6 +385,20 @@ const bins = resultFromColumns(
     ["112", "684", "1290", "1544", "1371", "980", "702", "431", "270", "139", "77", "31", "12", "4", "58"],
   ],
 );
+const flowsOf = (rows: readonly (readonly [string | null, string | null, string | null])[]) =>
+  resultFromColumns([{ name: "source", type: "text", title: "Page" }, { name: "target", type: "text", title: "Next page" }, { name: "visits", type: "integer", title: "Visits" }], [0, 1, 2].map((column) => rows.map((row) => row[column] ?? null)));
+const visits = flowsOf([
+  ["Search engine", "Home", "4200"], ["Search engine", "Product", "3100"], ["Newsletter", "Product", "1900"], ["Newsletter", "Home", "400"], ["Direct", "Home", "1500"],
+  ["Home", "Product", "2900"], ["Home", "Left", "3200"], ["Product", "Basket", "3600"], ["Product", "Left", "4300"], ["Basket", "Paid", "2450"], ["Basket", "Left", "1150"],
+]);
+/** Many names of different sizes, always the same ones. */
+const manyFlows = flowsOf(Array.from({ length: 160 }, (_, index) => [`Warehouse ${String(1 + ((index * 7) % 23))}`, `Shop ${String(1 + ((index * 13) % 71))}`, String(5 + ((index * 7919) % 900))] as const));
+const oddFlows = flowsOf([
+  ["Cart", "Payment by a very long method that nobody can read in one line", "1200"], ["Payment by a very long method that nobody can read in one line", "Cart", "300"], [null, "Cart", "900"], ["Cart", "", "350"],
+  ["Payment by a very long method that nobody can read in one line", "Done", "800"], ["Done", "Cart", "120"], ["Cart", "Cart", "50"], ["Done", "Refund", "0"], ["Done", "Refund", "-5"], ["Done", "Refund", null], ["Done", "<b>Refund</b>", "1"],
+]);
+const noFlows = flowsOf([["Cart", "Cart", "5"], ["Cart", "Done", "0"]]);
+const longChain = flowsOf(Array.from({ length: 12 }, (_, index) => [`Step ${String(index + 1)}`, `Step ${String(index + 2)}`, String(1300 - index * 100)] as const));
 const areaColumns = [{ name: "category", type: "text" }, { name: "product", type: "text" }, { name: "revenue", type: "numeric" }];
 const inColumns = (columns: readonly ResultColumn[], rows: readonly (readonly Value[])[]) => resultFromColumns(columns, columns.map((_, column) => rows.map((row) => row[column] ?? null)));
 const areas = inColumns(areaColumns, [
@@ -392,7 +412,7 @@ const awkwardAreas = inColumns(areaColumns, [
   ["Everything that somebody ordered by telephone and paid for later", "One with a long name that never fits into a small area", "9000000"], ["Everything that somebody ordered by telephone and paid for later", null, "3000000"],
   [null, "Hats", "2500000"], ["", "", "1200000"], ["Donaudampfschifffahrtsgesellschaft", "Kapitänsmützen", "800000"], ["Returns", "Hats", "-4000"], ["Samples", "Hats", "0"], ["Unknown", "Hats", null], ["Tiny", "Hats", "1"], ["Tinier", "Hats", "0.5"],
 ]);
-const visits = inColumns(
+const sessions = inColumns(
   [...["continent", "country", "channel", "device"].map((name) => ({ name, type: "text" })), { name: "visits", type: "integer" }],
   ([["Europe", "Germany", 900], ["Europe", "France", 610], ["Europe", "Italy", 420], ["Europe", "Malta", 9], ["America", "Canada", 380], ["America", "Brazil", 300], ["Asia", "Japan", 260], ["Asia", "India", 240], ["Africa", "Kenya", 40]] as const)
     .flatMap(([continent, country, size]) => ["Search", "Direct", "Mail"].flatMap((channel, at) => ["Phone", "Computer"].map((device, second) => [continent, country, channel, device, String(Math.ceil(size / (at + 1) / (second + 1)))]))),
@@ -403,6 +423,8 @@ const countryRows = resultFromColumns(
   [["DE", "France", "ITA", "Spain", "NL", "Austria", "Malta", "Norway", "Poland", "Atlantis"], ["420", "310", "280", "190", "160", "90", "12", "70", null, "5"]],
 );
 const scoreRanges = [{ from: 0, label: "Too low", color: "red" }, { from: 50, label: "Fair", color: "orange" }, { from: 80, label: "Good", color: "green" }] as const;
+
+const flowSpec: ChartSpec = { type: "sankey", x: "source", group: "target", series: [{ column: "visits" }] };
 
 function chartExamples(): { title: string; result: ResultSet; spec: ChartSpec }[] {
   const year = daily(180);
@@ -437,14 +459,24 @@ function chartExamples(): { title: string; result: ResultSet; spec: ChartSpec }[
     { title: "Gauge without ranges", result: score, spec: { type: "gauge", x: "", series: [{ column: "score" }] } },
     { title: "Box plot", result: boxes, spec: { type: "boxplot", x: "shop", series: [], format: { prefix: "€" } } },
     { title: "Histogram", result: bins, spec: { type: "histogram", x: "", series: [], format: { prefix: "€" } } },
+    { title: "Sankey diagram", result: visits, spec: flowSpec },
+    { title: "Sankey diagram with many names", result: manyFlows, spec: flowSpec },
+    { title: "Sankey diagram with circles and long names", result: oddFlows, spec: flowSpec },
+    { title: "Sankey diagram with twelve steps", result: longChain, spec: flowSpec },
+    { title: "Sankey diagram of nothing", result: noFlows, spec: flowSpec },
     { title: "Treemap", result: areas, spec: { type: "treemap", x: "category", group: "product", series: [{ column: "revenue" }], format: { prefix: "€", numbers: "compact" } } },
     { title: "Treemap with one level", result: cities, spec: { type: "treemap", x: "city", series: [{ column: "orders" }] } },
     { title: "Treemap with awkward values", result: awkwardAreas, spec: { type: "treemap", x: "category", group: "product", series: [{ column: "revenue" }] } },
     { title: "Treemap of nothing", result: noAreas, spec: { type: "treemap", x: "category", series: [{ column: "revenue" }] } },
     { title: "Sunburst", result: areas, spec: { type: "sunburst", x: "category", group: "product", series: [{ column: "revenue" }], format: { prefix: "€", numbers: "compact" } } },
-    { title: "Sunburst with four rings", result: visits, spec: { type: "sunburst", x: "continent", group: "country", levels: ["channel", "device"], series: [{ column: "visits" }] } },
+    { title: "Sunburst with four rings", result: sessions, spec: { type: "sunburst", x: "continent", group: "country", levels: ["channel", "device"], series: [{ column: "visits" }] } },
     { title: "Sunburst with awkward values", result: awkwardAreas, spec: { type: "sunburst", x: "category", group: "product", series: [{ column: "revenue" }] } },
     { title: "Sunburst of nothing", result: noAreas, spec: { type: "sunburst", x: "category", group: "product", series: [{ column: "revenue" }] } },
+    { title: "Waterfall", result: profit, spec: { type: "waterfall", x: "step", series: [{ column: "amount" }], format: { prefix: "€", decimals: 0 } } },
+    { title: "Waterfall that crosses zero", result: crossing, spec: { type: "waterfall", x: "step", series: [{ column: "amount" }] } },
+    { title: "Waterfall with 120 steps", result: manyChanges, spec: { type: "waterfall", x: "step", series: [{ column: "amount" }] } },
+    { title: "Waterfall, truncated", result: stepsOf([["a", "5"], ["b", "8"], ["c", "-3"]], "text", true), spec: { type: "waterfall", x: "step", series: [{ column: "amount" }] } },
+    { title: "Waterfall without values", result: stepsOf([["a", null], ["b", null]]), spec: { type: "waterfall", x: "step", series: [{ column: "amount" }] } },
     { title: "Map of regions", result: countryRows, spec: { type: "regions", x: "country", series: [{ column: "orders" }] } },
     { title: "One row", result: daily(1), spec: { type: "line", x: "day", series: channels } },
     { title: "50,000 points, truncated", result: daily(50_000, true), spec: { type: "line", x: "day", series: channels } },

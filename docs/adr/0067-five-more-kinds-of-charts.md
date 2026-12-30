@@ -24,6 +24,16 @@ There is no histogram for dates. Months differ in length, and a bar chart by per
 
 ECharts draws it as a bar chart without gaps, with the group borders on a separate axis. Tooltips, keyboard, paper and exported pictures work as they do for bars.
 
+### Waterfall charts
+
+The result has one row per step with its change, and the steps are drawn in the order of the rows. Plotgres adds up the total itself. That is simpler to write in SQL than a total row, and there is no need for a setting that says which rows are totals. The bar at the end uses the existing `show_totals` setting, which is on by default for this kind.
+
+Running totals are added up as decimals, both in the browser and in Go, so what you read is exact. Only the position of a bar is a floating-point number. When rows may be missing because of a limit, we leave the total out, because a sum over part of the rows looks just like the real one.
+
+ECharts has no waterfall series, but it can stack a bar on top of a transparent one. ECharts stacks positive and negative values separately, so a bar that crosses zero is drawn in two parts. We considered drawing our own SVG instead. With ECharts we get the axes, thinned-out names, tooltips, paper and exported pictures for free, and the parts of the stack stay an internal detail: the chart model has a single series, and tooltips, keyboard and screen reader texts only use that.
+
+Up, down and total are blue, gold and violet, which people with a colour vision deficiency can tell apart. We avoided green and red because an increase in costs is not good news. Decreases are also striped, and the numbers above the bars have a sign.
+
 ### Treemaps
 
 A treemap has the names of its areas in `x_column`, their sizes in one series, and an optional second level in `group_column`. All of that existed already, so there is no new setting.
@@ -57,6 +67,22 @@ Rings are drawn as SVG. A name stands on its arc only if all of it fits, level i
 
 The pictures in emails have patterns on the first ring and in the list beside it, as pies do, so nobody has to compare colours. Names on a pattern are hard to read, so there the first ring has its names only in the list.
 
+### Sankey diagrams
+
+A row is a flow: `x_column` has the name where it starts, `group_column` the one where it ends, and the only series its value. This is what a `GROUP BY` over two columns returns, and Metabase uses the same three columns. A kind has a new property, `flows`, for charts that cannot do without a group.
+
+We draw it ourselves as SVG, with HTML for the names. ECharts has a Sankey series, but it refuses data with circles, and its layout is not available in Go, where the pictures for emails are made. The layout is therefore written twice, in `flowLayout.ts` and `flows.go`, and kept simple enough for that: layers by the longest path, eight sweeps that sort each layer by the average position of its neighbours, and six that move the nodes up or down. The number of rounds is fixed, so no input can keep it busy, and the same rows always give the same picture. `pictureCases.json` compares the positions of both.
+
+Real data has circles, such as visitors who return to the start page. A depth-first search finds the flows that close one, without recursion because a chain can be long. Those flows do not count for the layers and run back below the diagram as dashed lines. The line itself has one width for all of them. Where it touches a name, a small block shows the real size. The search visits large flows first, so it is usually the smaller one of two opposite flows that goes back.
+
+At most 60 names and 200 flows are drawn. A small name with flows in only one direction can join "Other" without changing any other number. A small name in the middle cannot, because "Other" would then seem to connect names that have nothing to do with each other. Its flows are left out, and the note gives their number and sum. If there are so many of those that the largest flows alone would show more of the total, the largest flows are drawn instead.
+
+Negative values have no width. Subtracting them from the opposite flow would be a guess, so they are only counted in the note, as are zero, missing values and rows that lead from a name to itself.
+
+A flow can be pressed to see its rows. A name can be pressed only if all its flows go in one direction and no other row of the result mentions it. Otherwise its rows would need "from A or to A", which the filters behind the menu cannot express.
+
+Below about 110 pixels for each step, the names no longer fit, and the diagram becomes a list of flows with bars. That is also what an email shows for more than five names in a row.
+
 ## Alternatives
 
 - Counting in the browser and showing a warning when rows are missing. People look at the chart, not the warning.
@@ -65,8 +91,11 @@ The pictures in emails have patterns on the first ring and in the list beside it
 - An open-ended last group such as "100 and more". Its bar would not show how wide it really is. A filter does the job.
 - A treemap that shows negative values with their absolute size, as Metabase does if all of them are negative. A loss would look like a gain.
 - Leaving the outer rings empty where a path has `NULL`, as Redash does. In other charts `NULL` is a value with a name, and a gap would not say how much is behind it.
+- Asking people to remove circles from their data, as other tools do. The error only says that there is one, and finding it takes a recursive query.
 
 ## Consequences
 
+- A waterfall cannot show subtotals between its steps.
 - One far-off value makes all groups wide. The chart suggests a filter or a smaller width when that happens.
 - Charts imported from Metabase that group numbers stay bar charts, because their SQL returns only the lower border of each group.
+- Sankey diagrams from Redash are imported as tables. It takes the steps from whatever columns the query returns, and the export does not name them.

@@ -1,10 +1,12 @@
 package importing
 
 import (
+	"cmp"
 	"encoding/json"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/Sealos/plotgres/internal/builder"
 	"github.com/Sealos/plotgres/internal/parameters"
@@ -17,6 +19,14 @@ func (s settings) first(key string, others []string) string {
 		return name
 	}
 	return others[0]
+}
+
+// firstOf is the same for a setting with a list of columns.
+func (s settings) firstOf(key string, others []string) string {
+	if names := append(s.texts(key), others...); len(names) > 0 {
+		return names[0]
+	}
+	return ""
 }
 
 func (c *mbCard) convertFunnel(q *foundQuestion) {
@@ -96,6 +106,42 @@ func (c *mbCard) convertTreemap(q *foundQuestion) {
 			q.approximate("Some of its areas were hidden or renamed in Metabase. Here all of them are shown, with their own names.", "Filter or rename them in the SQL.")
 			break
 		}
+	}
+}
+
+// isSorted reports whether a column has dates, times or numbers.
+func isSorted(baseType string) bool {
+	return slices.ContainsFunc([]string{"Date", "Time", "Integer", "Decimal", "Float", "Number"}, func(part string) bool { return strings.Contains(baseType, part) })
+}
+
+func (c *mbCard) convertWaterfall(q *foundQuestion) {
+	s := c.Settings
+	dimensions, metrics := c.guess()
+	step, value := s.firstOf("graph.dimensions", dimensions), s.firstOf("graph.metrics", metrics)
+	if step == "" || value == "" {
+		q.asTable("It is not known which columns the waterfall chart shows. It is a table here.", chooseChart)
+		return
+	}
+	v := chart(questions.Waterfall)
+	v.XColumn, v.Series = &step, []questions.Series{{Column: value, Label: cut(oneLine(s.under("series_settings").under(value).text("title")), 200)}}
+	v.ShowTotals = true // Metabase stores it only if somebody changed it.
+	s.into("waterfall.show_total", &v.ShowTotals)
+	q.Visualization = v
+	c.convertNumbers(q, value)
+	if s.has("waterfall.increase_color") || s.has("waterfall.decrease_color") || s.has("waterfall.total_color") {
+		q.approximate("Its colours are left out. Plotgres has its own for up, down and the total.", "")
+	}
+	if s.flag("graph.show_goal") {
+		q.approximate("Its goal line is left out, because a waterfall chart has none in Plotgres.", "")
+	}
+	automatic := true
+	s.into("graph.y_axis.auto_range", &automatic)
+	if !automatic || s.text("graph.x_axis.title_text") != "" || s.text("graph.y_axis.title_text") != "" {
+		q.approximate("The titles and the fixed range of its axes are left out.", "")
+	}
+	// Metabase sorts dates and numbers before it adds them up, whatever the order of the rows is.
+	if s.text("graph.x_axis.scale") != "ordinal" && slices.ContainsFunc(c.Columns, func(column mbColumn) bool { return column.Name == step && isSorted(column.BaseType) }) {
+		q.approximate("Metabase sorts its steps by date or number. Plotgres shows them in the order of the rows.", "If the order is wrong, sort the steps in the question.")
 	}
 }
 
@@ -256,6 +302,40 @@ func (q *foundQuestion) regions(place, value string) {
 	v := chart(questions.Regions)
 	v.XColumn, v.Series, v.Combine = &place, []questions.Series{{Column: value}}, "sum"
 	q.Visualization = v
+}
+
+func (c *mbCard) convertSankey(q *foundQuestion) {
+	s := c.Settings
+	from, to, value := s.text("sankey.source"), s.text("sankey.target"), s.text("sankey.value")
+	isKnown := from != "" && to != "" && value != ""
+	if dimensions, metrics := c.guess(); !isKnown && len(dimensions) >= 2 && len(metrics) > 0 {
+		other := func(end string) string { // It stays empty if there is none.
+			for _, name := range dimensions {
+				if name != end {
+					return name
+				}
+			}
+			return ""
+		}
+		if from == "" {
+			from = other(to)
+		}
+		if to == "" {
+			to = other(from)
+		}
+		value = cmp.Or(value, metrics[0])
+	}
+	if from == "" || to == "" || value == "" {
+		q.asTable("It is not known which columns the Sankey diagram shows. It is a table here.", chooseChart)
+		return
+	}
+	v := chart(questions.Sankey)
+	v.XColumn, v.GroupColumn, v.Series = &from, &to, []questions.Series{{Column: value}}
+	q.Visualization = v
+	c.convertNumbers(q, value)
+	if !isKnown {
+		q.approximate("Its export does not name all columns of its Sankey diagram, so Plotgres took the first ones that fit.", "Check in the settings of the chart where the flows start and end.")
+	}
 }
 
 func (c *mbCard) convertBoxes(q *foundQuestion) {

@@ -27,7 +27,7 @@ export function FromFiles({ kind, place: { source, repository, path } }: { kind:
     <p role="note" className={styles.note}>
       <strong>This {names[kind]} comes from files.</strong>{" "}
       Change <code>{path}</code> of {repository === "" ? <>the source {source}</> : <a href={repository} target="_blank" rel="noreferrer">{source}</a>}.
-      What you save here is replaced when somebody applies the files again.
+      Your changes here are replaced the next time someone applies the files.
     </p>
   );
 }

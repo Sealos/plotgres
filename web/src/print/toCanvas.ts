@@ -38,9 +38,32 @@ function drawText(context: CanvasRenderingContext2D, node: Text, style: CSSStyle
   if ("letterSpacing" in context) {
     context.letterSpacing = style.letterSpacing === "normal" ? "0px" : style.letterSpacing;
   }
+  const room = style.textOverflow === "ellipsis" && node.parentElement !== null && node.parentElement.scrollWidth > node.parentElement.clientWidth ? node.parentElement.clientWidth : Infinity;
+  // A name that lies over shapes has a border in the colour of the ground, which is a shadow on the page.
+  const [border] = /^[a-z]+\([^)]*\)/.exec(style.textShadow) ?? [];
   for (const { text, left, top } of linesOf(node)) {
-    context.fillText(text.replace(/\s/g, " "), left, top + context.measureText(text).fontBoundingBoxAscent);
+    const line = cutText(context, text.replace(/\s/g, " "), room);
+    const base = top + context.measureText(text).fontBoundingBoxAscent;
+    if (border !== undefined) {
+      context.strokeStyle = border;
+      context.lineWidth = 3;
+      context.lineJoin = "round";
+      context.strokeText(line, left, base);
+    }
+    context.fillText(line, left, base);
   }
+}
+
+/** The text with an ellipsis where the page cuts it. */
+function cutText(context: CanvasRenderingContext2D, text: string, room: number): string {
+  if (room === Infinity) {
+    return text;
+  }
+  const letters = Array.from(text);
+  while (letters.length > 0 && context.measureText(`${letters.join("")}…`).width > room) {
+    letters.pop();
+  }
+  return `${letters.join("").trimEnd()}…`;
 }
 
 function drawBox(context: CanvasRenderingContext2D, { left, top, width, height }: DOMRect, style: CSSStyleDeclaration) {
@@ -84,7 +107,7 @@ function drawLabel(context: CanvasRenderingContext2D, text: SVGTextElement, styl
   context.fillText(text.textContent, Number(text.getAttribute("x")), Number(text.getAttribute("y")));
 }
 
-/** The shapes of PaperMap and of the rings of a sunburst. */
+/** The shapes of PaperMap, of a Sankey diagram and of the rings of a sunburst. */
 async function drawShapes(context: CanvasRenderingContext2D, svg: SVGSVGElement) {
   const { left, top, width } = svg.getBoundingClientRect();
   const view = svg.viewBox.baseVal;
@@ -126,6 +149,7 @@ async function drawShapes(context: CanvasRenderingContext2D, svg: SVGSVGElement)
         context.globalAlpha = Number(style.strokeOpacity);
         context.strokeStyle = style.stroke;
         context.lineWidth = parseFloat(style.strokeWidth);
+        context.setLineDash(style.strokeDasharray === "none" ? [] : style.strokeDasharray.split(",").map(parseFloat));
         context.stroke(path);
       }
     }

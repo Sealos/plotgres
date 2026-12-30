@@ -28,6 +28,8 @@ export interface Kind {
    * ChartSpec. It is 0 if its groups are something else.
    */
   levels: number;
+  /** Whether its values go from an `x` to a group, so that it needs both. */
+  flows: boolean;
   /** Whether it shows another number to compare with. */
   compares: boolean;
   /** Whether the values are along a vertical axis, which can have goals. */
@@ -45,7 +47,7 @@ export interface Kind {
   ranges: boolean;
   /** Whether its places have an order, so that dates among them make a time series of it. */
   inOrder: boolean;
-  /** When several rows can end up in one place: always, only with groups, or never because each row has a mark of its own. */
+  /** When several rows can end up in one place: always, only with groups, or never because each row has a mark of its own, or because the kind can only add them up. */
   combines: "always" | "grouped" | "never";
   totals: boolean;
   /** The columns that it always draws, by their names. */
@@ -68,7 +70,7 @@ export const binColumns = ["bin_from", "bin_to", "value_count"] as const;
 /** Those that can be told apart by their colour. */
 const drawnSeries = 8;
 
-const chart = { drawnAs: "chart", places: "Horizontal axis", whole: false, located: false, groups: "Group by", levels: 0, compares: false, axes: true, fromZero: false, stacks: false, lines: false, secondAxis: false, shades: false, ranges: false, inOrder: true, combines: "grouped", totals: false, series: drawnSeries, rows: 0 } as const;
+const chart = { drawnAs: "chart", places: "Horizontal axis", whole: false, located: false, groups: "Group by", levels: 0, flows: false, compares: false, axes: true, fromZero: false, stacks: false, lines: false, secondAxis: false, shades: false, ranges: false, inOrder: true, combines: "grouped", totals: false, series: drawnSeries, rows: 0 } as const;
 
 /** In the order in which people choose them. */
 export const kinds = {
@@ -88,6 +90,8 @@ export const kinds = {
   gauge: { ...chart, name: "Gauge", short: "Gauge", icon: "chart-gauge", drawnAs: "gauge", places: undefined, groups: undefined, axes: false, ranges: true, inOrder: false, combines: "never", series: 1, rows: 1 },
   boxplot: { ...chart, name: "Box plot", short: "Boxes", icon: "chart-box", drawnAs: "box plot", places: "Boxes", whole: true, groups: undefined, axes: false, inOrder: false, combines: "never", series: 0, reads: boxColumns },
   histogram: { ...chart, name: "Histogram", short: "Histogram", icon: "chart-histogram", drawnAs: "histogram", places: undefined, groups: undefined, axes: false, inOrder: false, combines: "never", series: 0, reads: binColumns },
+  sankey: { ...chart, name: "Sankey diagram", short: "Sankey", icon: "chart-sankey", drawnAs: "Sankey diagram", places: "From", groups: "To", flows: true, axes: false, inOrder: false, combines: "never", series: 1 },
+  waterfall: { ...chart, name: "Waterfall chart", short: "Waterfall", icon: "chart-waterfall", places: "Steps", groups: undefined, axes: false, fromZero: true, combines: "never", totals: true, series: 1 },
   regions: { ...chart, name: "Map of regions", short: "Regions", icon: "globe", drawnAs: "map", places: "Countries", groups: undefined, axes: false, inOrder: false, combines: "always", series: 1 },
 } as const satisfies Record<string, Kind>;
 

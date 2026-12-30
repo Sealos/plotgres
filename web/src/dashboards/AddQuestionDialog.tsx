@@ -79,7 +79,7 @@ function Questions({ onAdd, onClose, folderId }: Omit<AddQuestionDialogProps, "o
           <div className={styles.picker}>
             <SearchField label="Search questions" value={search} onChange={setSearch} autoFocus />
             {notAdded}
-            {found.length === 0 && <p>{missing !== undefined ? `The questions could not be loaded. ${missing.message}` : loading ? "Loading the questions" : "No question has these words."}</p>}
+            {found.length === 0 && <p>{missing !== undefined ? `The questions could not be loaded. ${missing.message}` : loading ? "Loading the questions" : "No question matches."}</p>}
             <ul className={styles.list} aria-label="Questions">
               {found.map((question) => (
                 <li key={question.id}>

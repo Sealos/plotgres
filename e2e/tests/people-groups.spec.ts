@@ -9,7 +9,7 @@ const connectionsOf = async (page: { request: { get: (path: string) => Promise<{
 test.describe("as an administrator", () => {
   test.use({ role: "administrator" });
 
-  test("a group that is made here gives access, and taking somebody out ends it", async ({ page, library, browser }) => {
+  test("a group that you create here gives access, and taking somebody out ends it", async ({ page, library, browser }) => {
     test.slow(); // Two people and eight pages, each with its accessibility.
     const connection = await library.connection({ default_access: "none" });
     const editor = await library.user("editor");
@@ -23,9 +23,9 @@ test.describe("as an administrator", () => {
     await page.goto("/users");
     await page.getByRole("tab", { name: "Groups" }).click();
     await page.getByRole("button", { name: "Add a group" }).click();
-    await page.getByRole("menuitem", { name: "Make a group here" }).click();
-    await page.getByRole("dialog", { name: "Make a group" }).getByLabel("Name").fill(name);
-    await page.getByRole("button", { name: "Make group" }).click();
+    await page.getByRole("menuitem", { name: "Create a group here" }).click();
+    await page.getByRole("dialog", { name: "Create a group" }).getByLabel("Name").fill(name);
+    await page.getByRole("button", { name: "Create group" }).click();
     await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
 
     await page.getByRole("button", { name: "Add people" }).click();
@@ -76,7 +76,7 @@ test.describe("as an administrator", () => {
     await expectAccessible(page, async () => { await expect(page.getByRole("table", { name: "Groups", exact: true })).toBeVisible(); });
     await page.getByRole("table", { name: "Groups", exact: true }).getByRole("link", { name, exact: true }).click();
     await page.getByRole("button", { name: "Delete" }).click();
-    await expect(page.getByRole("alertdialog")).toContainText("1 person loses at once what only this group gives");
+    await expect(page.getByRole("alertdialog")).toContainText("1 person immediately loses the access that only this group gives");
     await page.getByRole("button", { name: "Delete group" }).click();
     await expect(page).toHaveURL(/\/users\/groups$/);
     await page.goto("/activity/audit");

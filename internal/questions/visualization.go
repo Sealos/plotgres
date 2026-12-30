@@ -242,6 +242,8 @@ func (v *Visualization) checkColumns() error {
 		}
 	case kind.Rings() && (v.XColumn == nil || v.GroupColumn == nil || len(v.Series) == 0):
 		return invalidVisualization("A sunburst needs a column for each of its first two rings, and one with the sizes.")
+	case kind.Flows && (v.XColumn == nil || v.GroupColumn == nil || len(v.Series) == 0):
+		return invalidVisualization("A Sankey diagram needs a column that says where its flows start, one that says where they end, and one with their values.")
 	case v.Type == Treemap && (v.XColumn == nil || len(v.Series) == 0):
 		return invalidVisualization("A treemap needs a column that names its areas, and one with their sizes.")
 	case v.XColumn == nil || len(v.Series) == 0:
@@ -251,7 +253,7 @@ func (v *Visualization) checkColumns() error {
 		return invalidVisualization("Only a map has a latitude, a longitude and a size.")
 	}
 	if v.GroupColumn != nil && !kind.Groups && v.Type != Pie { // A pie ignores them.
-		return invalidVisualization("Only lines, areas, bars, dots, treemaps, sunbursts, pivot tables and maps have groups.")
+		return invalidVisualization("Only lines, areas, bars, dots, treemaps, sunbursts, pivot tables, maps and Sankey diagrams have groups.")
 	}
 	if v.LevelColumns == nil {
 		v.LevelColumns = []string{}

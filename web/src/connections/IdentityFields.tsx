@@ -61,7 +61,7 @@ export function IdentityFields({ initial, onPrepare }: { initial: ConnectionValu
           onChange={(event) => { setSigns(event.target.checked); }}
           hint={
             <>
-              Then nobody can act as someone else in the SQL that they write. Policies use <code>plotgres_identity.email()</code> in place of <code>plotgres.user</code>. SQL that somebody else wrote still runs as the person who opens it, and could show their rows to its author.
+              Then nobody can act as someone else in the SQL that they write. Policies use <code>plotgres_identity.email()</code> in place of <code>plotgres.user</code>. SQL that someone else wrote still runs as the person who opens it, and could show their rows to its author.
             </>
           }
         />

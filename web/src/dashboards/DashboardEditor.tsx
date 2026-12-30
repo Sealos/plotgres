@@ -465,7 +465,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
         title={details.name}
         {...(details.description === "" ? {} : { description: details.description })}
         compact
-        {...(isPublic ? { status: <Badge tone="warning">Public: everybody with the link sees what you save</Badge> }
+        {...(isPublic ? { status: <Badge tone="warning">Public: everyone with the link sees what you save</Badge> }
           : isEmbedded && { status: <Badge tone="warning">In another site: its visitors see what you save</Badge> })}
         actions={
           <>
@@ -618,7 +618,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
         title="Someone else saved a newer version"
         onClose={close}
       >
-        <p>The dashboard changed after you started to edit it. Your changes are still here. If you replace theirs, the filters that they added stay.</p>
+        <p>The dashboard changed after you started editing. Your changes are still here. If you replace theirs, the filters they added stay.</p>
         <div className={styles.choices}>
           <Button data-autofocus onClick={close}>Keep editing</Button>
           <Button pending={choosing} onClick={() => { void resolveConflict("theirs"); }}>Discard mine and load theirs</Button>

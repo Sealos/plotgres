@@ -28,6 +28,8 @@ const (
 	Regions ChartType = "regions"
 
 	Histogram ChartType = "histogram"
+	Sankey    ChartType = "sankey"
+	Waterfall ChartType = "waterfall"
 	Treemap   ChartType = "treemap"
 	Sunburst  ChartType = "sunburst"
 )
@@ -49,6 +51,8 @@ type ChartKind struct {
 	// Levels is how many columns can divide its values, each inside the parts of the one before: the x_column, the group_column and
 	// then the level_columns. It is 0 if its groups are something else.
 	Levels int `json:"levels"`
+	// Flows is whether its values go from its x_column to its group_column, so that it needs both.
+	Flows bool `json:"flows"`
 	// Compares is whether it shows the number of a compare_column.
 	Compares bool `json:"compares"`
 	// Axes is whether the values are along a vertical axis, which can have goals.
@@ -115,6 +119,8 @@ var chartKinds = []ChartKind{
 	{Type: Gauge, Ranges: true, Series: 1, Rows: 1, Report: ReportFigure, Picture: true, Small: true},
 	{Type: Boxplot, Places: true, Whole: true, Reads: builder.BoxColumns(), Report: ReportRows, Picture: true},
 	{Type: Histogram, Reads: builder.BinColumns(), Report: ReportRows, Picture: true},
+	{Type: Sankey, Places: true, Groups: true, Flows: true, Series: 1, Report: ReportRows, Picture: true},
+	{Type: Waterfall, Places: true, InOrder: true, Series: 1, Report: ReportRows, Picture: true},
 	{Type: Regions, Places: true, Series: 1, Report: ReportBars, Picture: true},
 }
 

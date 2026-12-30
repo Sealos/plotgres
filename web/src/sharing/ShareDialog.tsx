@@ -44,7 +44,7 @@ export function ShareDialog({ open, dashboard, sharing, onMove, onClose }: Share
       open={open}
       wide
       title={`Share ${dashboard.name}`}
-      {...(!isShown ? {} : { loses: "The public link is not shown again. You can make a new one." })}
+      {...(!isShown ? {} : { loses: "The public link is not shown again. You can create a new one." })}
       onClose={() => {
         setCreated(undefined);
         onClose();
@@ -59,7 +59,7 @@ export function ShareDialog({ open, dashboard, sharing, onMove, onClose }: Share
             value={window.location.href}
             hint={isPrivate
               ? `Only ${dashboard.owner.id === user.id ? "you" : dashboard.owner.name} and administrators can open it, because this dashboard is in a personal folder.`
-              : `Everybody with an account can open it${dashboard.filters.length === 0 ? "" : ", with the filter values that you see now"}. Each person sees only the data that they have access to.`}
+              : `Everyone with an account can open it${dashboard.filters.length === 0 ? "" : ", with the filter values that you see now"}. Each person sees only the data that they have access to.`}
             copy="Copy address"
             copied="The address was copied."
           />
@@ -75,7 +75,7 @@ export function ShareDialog({ open, dashboard, sharing, onMove, onClose }: Share
       )}
       {sharing !== undefined && !inDemo && (
         <section className={styles.section} aria-labelledby="share-public">
-          <h3 id="share-public">Everybody with a public link</h3>
+          <h3 id="share-public">Anyone with a public link</h3>
           <ResourceView resource={sharing} loading="Loading the public links" failed="The public links could not be loaded">
             {(data) => <PublicLinks dashboard={dashboard} sharing={data} created={created} onCreated={setCreated} onChanged={sharing.reload} />}
           </ResourceView>
@@ -96,7 +96,7 @@ function NothingToShare() {
   return (
     <p>
       This demo runs only in your browser, so there is no address that others could open. In an installation, you copy the address here for
-      people with an account, or make a public link for everybody else. <a href={guide("installation/")}>Install Plotgres</a>
+      people with an account, or create a public link for everyone else. <a href={guide("installation/")}>Install Plotgres</a>
     </p>
   );
 }
@@ -128,7 +128,7 @@ function PublicLinks({ dashboard, sharing, created, onCreated, onChanged }: Publ
             : "An administrator can allow them in the settings."}
         </p>
       )}
-      {sharing.private && <p>This dashboard is in a personal folder, so nobody can open it with a public link. Move it to a folder of the team first.</p>}
+      {sharing.private && <p>This dashboard is in a personal folder, so nobody can open it with a public link. Move it to a team folder first.</p>}
       {enabled && !sharing.private && (created === undefined
         ? <NewLink dashboard={dashboard} sharing={sharing} onCreated={(link) => { onCreated(link); onChanged(); }} />
         : (
@@ -238,12 +238,12 @@ function NewLink({ dashboard, sharing, onCreated }: { dashboard: Dashboard; shar
       }}
     >
       <p>
-        Everybody who has the link sees the texts and the data of these cards, also what changes later. They need no account, and can
-        change the filters. The link runs with your access and stops when you lose it, and while the dashboard is private or in the archive.
+        Anyone who has the link can see the texts and the data of these cards, including later changes. They need no account, and can
+        change the filters. The link runs with your access: if you lose access to a connection, its cards disappear, and the link stops when no card with data is left. It also stops while the dashboard is private or in the archive.
       </p>
       <p>
-        <strong>All columns of a table that are not hidden can be read</strong>, and a hidden one too if a visible link needs its value. Leave out of
-        the question what must never be public. Of a chart, a key figure or a pivot table, only the columns that it draws can be read.
+        <strong>All columns of a table that are not hidden can be read</strong>, and a hidden one too if a visible link needs its value. If something must
+        never be public, leave it out of the question. For charts, KPI cards and pivot tables, visitors get only the columns that are drawn.
       </p>
       <FormFields saving={pending}>
         <div className={styles.choices}>
@@ -280,11 +280,11 @@ function NewLink({ dashboard, sharing, onCreated }: { dashboard: Dashboard; shar
       >
         {`The link uses these tables. People see of them what the cards${showsLists ? " and the lists" : ""} show:`}
       </ShownTables>
-      <div><Button type="submit" variant="primary" icon="link" pending={pending || isWaiting}>Make public link</Button></div>
+      <div><Button type="submit" variant="primary" icon="link" pending={pending || isWaiting}>Create public link</Button></div>
       <ConfirmDialog
         open={asked !== undefined}
-        title="Make the link without knowing its tables?"
-        confirmLabel="Make it anyway"
+        title="Create the link without knowing its tables?"
+        confirmLabel="Create it anyway"
         onCancel={() => { setAsked(undefined); }}
         onConfirm={() => {
           setAsked(undefined);
@@ -293,7 +293,7 @@ function NewLink({ dashboard, sharing, onCreated }: { dashboard: Dashboard; shar
           }
         }}
       >
-        Plotgres could not find out which tables people without an account will see something of. You can also wait, or try again.
+        Plotgres could not find out which tables the link exposes to people without an account. You can also wait and try again.
       </ConfirmDialog>
     </Form>
   );
@@ -315,7 +315,7 @@ function NewestLink({ created: { token }, title, canEmbed, onDone }: { created: 
         name="link"
         label="Public link"
         value={linkAddress(fromElsewhere(), token)}
-        hint="Copy it now. It is not shown again, but you can make a new one."
+        hint="Copy it now. It is not shown again, but you can create a new one."
         copy="Copy link"
         copied="The link was copied."
         primary
@@ -333,7 +333,7 @@ function NewestLink({ created: { token }, title, canEmbed, onDone }: { created: 
             name="code"
             label="Code for another site"
             value={embedCode(fromElsewhere(), token, title, theme)}
-            hint="It works only in pages of the sites that an administrator listed in the settings."
+            hint="It works only on sites that an administrator has listed in the settings."
             copy="Copy code"
             copied="The code was copied."
             rows={6}
@@ -344,7 +344,7 @@ function NewestLink({ created: { token }, title, canEmbed, onDone }: { created: 
           To embed it in another site, {user.role === "administrator" ? <>first list that site in the <Link to="/settings#public-links">settings</Link>.</> : "an administrator first has to list that site in the settings."}
         </p>
       )}
-      <div><Button onClick={onDone}>Make another link</Button></div>
+      <div><Button onClick={onDone}>Create another link</Button></div>
     </>
   );
 }
