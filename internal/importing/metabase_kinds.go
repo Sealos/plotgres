@@ -1,6 +1,7 @@
 package importing
 
 import (
+	"cmp"
 	"encoding/json"
 	"regexp"
 	"slices"
@@ -197,6 +198,32 @@ func (q *foundQuestion) regions(place, value string) {
 	v := chart(questions.Regions)
 	v.XColumn, v.Series, v.Combine = &place, []questions.Series{{Column: value}}, "sum"
 	q.Visualization = v
+}
+
+func (c *mbCard) convertSankey(q *foundQuestion) {
+	s := c.Settings
+	from, to, value := s.text("sankey.source"), s.text("sankey.target"), s.text("sankey.value")
+	isKnown := from != "" && to != "" && value != ""
+	if dimensions, metrics := c.guess(); !isKnown && len(dimensions) >= 2 && len(metrics) > 0 {
+		if from == "" {
+			from = dimensions[slices.IndexFunc(dimensions, func(name string) bool { return name != to })]
+		}
+		if to == "" {
+			to = dimensions[slices.IndexFunc(dimensions, func(name string) bool { return name != from })]
+		}
+		value = cmp.Or(value, metrics[0])
+	}
+	if from == "" || to == "" || value == "" {
+		q.asTable("It is not known which columns the Sankey diagram shows. It is a table here.", chooseChart)
+		return
+	}
+	v := chart(questions.Sankey)
+	v.XColumn, v.GroupColumn, v.Series = &from, &to, []questions.Series{{Column: value}}
+	q.Visualization = v
+	c.convertNumbers(q, value)
+	if !isKnown {
+		q.approximate("Its export does not name all columns of its Sankey diagram, so Plotgres took the first ones that fit.", "Check in the settings of the chart where the flows start and end.")
+	}
 }
 
 func (c *mbCard) convertBoxes(q *foundQuestion) {

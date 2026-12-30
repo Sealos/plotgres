@@ -101,6 +101,8 @@ func (c *mbCard) draw(q *foundQuestion) {
 		c.convertGauge(q)
 	case "boxplot":
 		c.convertBoxes(q)
+	case "sankey":
+		c.convertSankey(q)
 	case "progress":
 		c.convertProgress(q)
 	case "pivot":

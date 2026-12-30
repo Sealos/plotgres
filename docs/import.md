@@ -97,6 +97,7 @@ Nobody can prove that a query gives the same everywhere. So compare the numbers 
 | Rules for the colours of cells | The same rules, with the nearest of five colours |
 | Shading in a pivot table | **Shade by value** |
 | Funnels, gauges and maps of countries | [Funnels](daily-use.md#funnels), [gauges](daily-use.md#gauges) with the same ranges, and [maps of regions](daily-use.md#maps-of-regions) |
+| Sankey diagrams | [Sankey diagrams](daily-use.md#sankey-diagrams) with the same columns. Colours and the alignment of the names are left out |
 | Progress bars | A gauge from zero to the goal |
 | Box plots | [Box plots](daily-use.md#box-plots). The browser works out the quartiles there, and PostgreSQL does here: the import puts the SQL for it around that of the question. The average is left out |
 | Dashboards | Tabs, cards at their places, headings and texts, and filters with what they act on, also on questions made without SQL |
@@ -104,7 +105,7 @@ Nobody can prove that a query gives the same everywhere. So compare the numbers 
 
 **What Plotgres does not have**, and what becomes of it:
 
-- *Sankey and waterfall charts*: a table, or bars.
+- *Waterfall charts*: bars.
 - *Groups of numbers, such as a histogram*: a bar chart with the groups that Metabase made. For a [histogram](daily-use.md#histograms), make the question again in the query builder.
 - *Maps of states or of regions that somebody added*: a table. Plotgres has only [countries](daily-use.md#maps-of-regions).
 - *A map whose export does not say which regions it shows*: a map of countries if its column has countries, by its meaning in Metabase or its name, and a table otherwise. The report says so.
@@ -147,7 +148,8 @@ Nobody can prove that a query gives the same everywhere. So compare the numbers 
 
 - *A parameter that is a part of the SQL*, such as `ORDER BY {{ column }}` or the name of a table: the query is skipped. Write a question for each case, or `CASE {{column}} WHEN 'total' THEN total END`.
 - *Conditions in the SQL*, such as `{{#name}} … {{/name}}`: the query is skipped. `[[ … ]]` does this here.
-- *Cohorts, Sankey and sunburst charts, word clouds, heat maps*: a table.
+- *Cohorts, sunburst charts, word clouds, heat maps*: a table.
+- *Sankey diagrams*: a table, because Redash reads them from other columns than Plotgres does. The guide has [the SQL that turns one into the other](daily-use.md#sankey-diagrams-from-redash).
 - *A box plot whose query also gives the values of a list*: a table, so that the list stays. If the query has another chart, the list comes from that one, and the box plot stays too.
 - *Maps of the states of the USA or of Japan*: a table. Plotgres has only [countries](daily-use.md#maps-of-regions).
 - *Pictures and HTML in cells, and links that show another text than the value of their column*: the value.

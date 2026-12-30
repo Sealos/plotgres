@@ -198,3 +198,23 @@ func TestTablesInPlaceOfBoxesSayNothingOfThem(t *testing.T) {
 		}
 	}
 }
+
+func TestSankeyDiagrams(t *testing.T) {
+	q := metabaseChart(t, "sankey", `{"sankey.source": "page", "sankey.target": "next", "sankey.value": "visits", "column_settings": {"[\"name\",\"visits\"]": {"suffix": " x"}}}`, "next", "page", "visits")
+	if v := q.Visualization; lines(v) != "sankey, visits" || *v.XColumn != "page" || *v.GroupColumn != "next" || v.NumberSuffix != " x" {
+		t.Errorf("the diagram is %+v", v)
+	}
+	// Without some of its settings, the columns are those that fit.
+	card := &mbCard{Display: "sankey", Settings: raw(t, `{"sankey.target": "a"}`), Columns: []mbColumn{{Name: "a", BaseType: "type/Text"}, {Name: "b", BaseType: "type/Text"}, {Name: "n", BaseType: "type/Integer"}}}
+	q = drawn(t, card.convertChart)
+	if v := q.Visualization; lines(v) != "sankey, n" || *v.XColumn != "b" || *v.GroupColumn != "a" {
+		t.Errorf("the diagram is %+v", v)
+	}
+	q.says(t, "the first ones that fit")
+	metabaseChart(t, "sankey", `{"sankey.source": "a"}`, "a").says(t, "not known which columns")
+	redash := redashChart(t, "SANKEY", `{}`)
+	if redash.Visualization.Type != questions.Table {
+		t.Errorf("the diagram of Redash is %+v", redash.Visualization)
+	}
+	redash.says(t, "a column for each step")
+}
