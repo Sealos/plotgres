@@ -1,4 +1,4 @@
-# 65. Histograms and four more kinds of charts
+# 67. Histograms and four more kinds of charts
 
 Status: accepted
 

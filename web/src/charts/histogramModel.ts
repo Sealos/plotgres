@@ -1,5 +1,5 @@
 import { headingOf, isNumeric, type ResultSet, type Value } from "../results/resultSet";
-import { compareNumbers, difference, stepsFrom } from "./decimal";
+import { compareNumbers, difference, rounded, stepsFrom } from "./decimal";
 import { createFormat, type FormatSpec } from "./format";
 import { binColumns } from "./kinds";
 import type { PreparedChart, SeriesChart } from "./model";
@@ -24,12 +24,6 @@ const toFinite = (text: Value | undefined) => (text === null || text === undefin
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
 const incompatible = (reason: string): PreparedChart => ({ state: "incompatible", reason });
 
-/** 3 times 0.1 is a little more than 0.3. */
-const written = (number: number) => {
-  const short = Number(number.toPrecision(12));
-  return short.toLocaleString("en", { useGrouping: false, maximumFractionDigits: 20 });
-};
-
 /**
  * Draws groups of equal width that PostgreSQL counted over every row, so a limit of rows never changes them. Nothing is counted
  * here: only the groups without a value, which the result leaves out, get their place.
@@ -51,7 +45,8 @@ export function prepareHistogram(result: ResultSet, { format: formats, labels }:
   const bins = rows.flatMap(({ row, start, end, count }) => (start === undefined || end === undefined || count === undefined ? [] : [{ row, start, end, count }]));
   const others = rows.filter(({ start, end }) => start === undefined || end === undefined);
   const uncounted = rows.length - bins.length - others.length;
-  bins.sort((a, b) => a.start - b.start);
+  // By their texts, because large numbers of JavaScript next to each other can be the same.
+  bins.sort((a, b) => compareNumbers(result.value(a.row, from) ?? "", result.value(b.row, from) ?? ""));
   const [first] = bins;
   const last = bins.at(-1);
   if (first === undefined || last === undefined) {
@@ -80,14 +75,22 @@ export function prepareHistogram(result: ResultSet, { format: formats, labels }:
     return { bin, place, isRight: isNear(place * width, distance) };
   });
   const at = new Map(placed.map(({ bin, place }) => [place, bin]));
-  if (at.size < bins.length || placed.some(({ isRight }) => !isRight)) {
+  if (at.size < bins.length || placed.some(({ place, isRight }) => !isRight || place < 0 || place >= places)) {
     return incompatible("Several rows are for the same numbers. A histogram needs one row for each group, without other columns that split them.");
   }
 
   const format = createFormat(formats);
   const amounts = createFormat();
   const isRounded = ["double precision", "real"].includes(result.columns[from]?.type ?? "");
-  const endAt = (index: number) => (isRounded ? written(first.start + index * width) : (stepsFrom(firstStart ?? "", firstEnd ?? "", index) ?? ""));
+  // 0.1 + 0.2 is 0.30000000000000004 as a double precision. A thousandth of a group is enough.
+  const decimals = Math.max(3 - Math.floor(Math.log10(width)), 0);
+  const endAt = (index: number) => {
+    const text = stepsFrom(firstStart ?? "", firstEnd ?? "", index) ?? "";
+    return isRounded ? (stepsFrom(rounded(text, decimals), rounded(text, decimals), 0) ?? "") : text;
+  };
+  const largestEnd = Math.max(Math.abs(first.start), Math.abs(last.end));
+  /** Whether JavaScript can tell the borders apart. */
+  const isExact = largestEnd * 2 ** -50 < width * 0.01;
   const rangeOf = (index: number) => {
     const bin = at.get(index);
     const ends = bin === undefined ? [endAt(index), endAt(index + 1)] : [result.value(bin.row, from), result.value(bin.row, to)];
@@ -108,7 +111,14 @@ export function prepareHistogram(result: ResultSet, { format: formats, labels }:
   const largest = bins.reduce((most, { count }) => Math.max(most, count), 0);
   const chart: SeriesChart = {
     type: "bar",
-    joined: { from: first.start, to: first.start + places * width },
+    joined: {
+      from: first.start,
+      to: first.start + places * width,
+      edge: (index) => {
+        const text = endAt(index);
+        return isExact ? format.tick(Number(text), width, largestEnd) : format.number(text);
+      },
+    },
     stacked: false,
     goingOn: undefined,
     periodText: rangeOf,
@@ -138,7 +148,6 @@ export function prepareHistogram(result: ResultSet, { format: formats, labels }:
     titles: { x: what, y: "", right: "" },
     limits: { min: undefined, max: undefined },
     format: amounts,
-    edges: format,
   };
   return {
     state: "ready",
