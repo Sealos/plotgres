@@ -99,7 +99,9 @@ export function HistogramSection({ histogram }: { histogram: Histogram }) {
 
 /** A number that is only taken when it is one that can be used. */
 function NumberOf({ name, label, value, hint, accepts, onChange, problem }: { name: string; label: string; value: number; hint: string; accepts: (number: number) => boolean; onChange: (number: number) => void; problem: string }) {
-  const [text, setText] = useState(String(value));
+  /** What somebody typed, as long as it stands for the present value. Another one can come from an earlier version. */
+  const [typed, setTyped] = useState({ text: String(value), value });
+  const text = typed.value === value ? typed.text : String(value);
   const isRight = text.trim() !== "" && accepts(Number(text));
   return (
     <TextField
@@ -112,8 +114,9 @@ function NumberOf({ name, label, value, hint, accepts, onChange, problem }: { na
       error={isRight ? undefined : problem}
       onChange={(event) => {
         const next = event.target.value;
-        setText(next);
-        if (next.trim() !== "" && accepts(Number(next))) {
+        const isNext = next.trim() !== "" && accepts(Number(next));
+        setTyped({ text: next, value: isNext ? Number(next) : value });
+        if (isNext) {
           onChange(Number(next));
         }
       }}

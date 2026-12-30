@@ -29,7 +29,7 @@ it("draws the groups in order with a place for those without a number, which hav
   const chart = drawn([["30", "40", "2"], ["10", "20", "5"], [null, null, "1"]]);
   expect(chart.x).toEqual(["10 to 20", "20 to 30", "30 to 40"]);
   expect(chart.series[0]?.numbers).toEqual([5, 0, 2]);
-  expect(chart.joined).toEqual({ from: 10, to: 40 });
+  expect(chart.joined).toMatchObject({ from: 10, to: 40 });
   expect(chart.partAt(0, 0)).toMatchObject({ rows: [1], places: [0, 1], label: "10 to 20" });
   expect(chart.partAt(1, 0)).toBeUndefined();
   expect(chart.notes).toEqual(["1 row without a value is not shown."]);
@@ -74,9 +74,24 @@ it("is suggested for its columns, and saved without naming them", () => {
   expect(toChartSpec(saved)).toMatchObject({ type: "histogram", x: "", series: [] });
 });
 
-it("writes ends of groups below them, and never a number between two ends", () => {
-  expect(edgeTicks(0, 200, 8, 5)).toEqual([0, 50, 100, 150, 200]);
-  expect(edgeTicks(-25, 50, 3, 5)).toEqual([-25, 0, 25, 50]);
-  expect(edgeTicks(0.1, 0.9, 8, 4)).toEqual([0.2, 0.4, 0.6, 0.8]);
+it("writes borders of groups at round numbers, also where adding to a number leaves it as it was", () => {
+  expect(edgeTicks(0, 200, 8, 5)).toEqual([0, 2, 4, 6, 8]);
+  expect(edgeTicks(-25, 50, 3, 5)).toEqual([0, 1, 2, 3]);
+  expect(edgeTicks(0.1, 0.9, 8, 4)).toEqual([1, 3, 5, 7]);
   expect(edgeTicks(0, 500, 500, 3).length).toBeLessThanOrEqual(4);
+  const large = drawn([["900000000000000000", "900000000000000005", "2"], ["900000000000000095", "900000000000000100", "1"]]);
+  expect(large.x).toHaveLength(20);
+  expect(large.joined && edgeTicks(large.joined.from, large.joined.to, 20, 5)).toEqual([0, 5, 10, 15, 20]);
+  expect(large.joined?.edge(1)).toBe("900,000,000,000,000,005");
+});
+
+it("refuses groups of which one is far wider than the others", () => {
+  expect(reasonOf([["0", "10", "1"], ["10", "20", "1"], ["20", "0.03", "1"]])).toContain("same width");
+});
+
+it("writes different borders for groups that are far smaller than their numbers", () => {
+  const edges = (rows: readonly Row[]) => [0, 1].map((index) => drawn(rows).joined?.edge(index));
+  expect(edges([["1000000000000000", "1000000000000000.01", "1"]])).toEqual(["1,000,000,000,000,000", "1,000,000,000,000,000.01"]);
+  expect(new Set(edges([["1000000000000", "1000000000001", "1"]])).size).toBe(2);
+  expect(edgeTicks(2 ** 53 - 10, 2 ** 53 + 10, 20, 5).length).toBeLessThanOrEqual(5);
 });

@@ -170,6 +170,9 @@ func TestHistogramsOfExtremeNumbers(t *testing.T) {
 		return mustRun(t, conn, mustCompile(t, c, Definition{Source: Source{Alias: "sales", Schema: "public", Table: "sales"}, Histogram: &Histogram{Field: field("sales", column), Width: width}}).SQL())
 	}
 	equal(t, "a number just below an end", of("digits", 3), [][]string{{"0", "3", "1"}, {"3", "6", "1"}, {"9", "12", "1"}})
+	exec(t, conn, "UPDATE sales SET nothing = id")
+	equal(t, "whole numbers of a type with decimals", of("nothing", 0), [][]string{{"1", "2", "1"}, {"2", "3", "1"}, {"3", "4", "1"}})
+	exec(t, conn, "UPDATE sales SET nothing = NULL")
 	equal(t, "the same number", of("same", 0), [][]string{{"7", "8", "3"}})
 	equal(t, "nothing", of("nothing", 0), [][]string{{"NULL", "NULL", "3"}})
 	if rows := of("tiny", 0); len(rows) != 2 || rows[0][1] != "0.00000000000000000005" || rows[0][2] != "2" {

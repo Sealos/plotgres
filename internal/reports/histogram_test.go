@@ -38,3 +38,19 @@ func TestAPictureOfAHistogram(t *testing.T) {
 		t.Error("the picture shows a hidden column")
 	}
 }
+
+func TestBordersOfAHistogramStayDifferent(t *testing.T) {
+	t.Parallel()
+	columns := []query.Column{{Name: "bin_from", Type: "numeric"}, {Name: "bin_to", Type: "numeric"}, {Name: "value_count", Type: "bigint"}}
+	none := 0
+	for _, bins := range [][]string{{"1000000000000000", "1000000000000000.01"}, {"900000000000000000", "900000000000000005"}, {"0.25", "0.5"}, {"0.0000000000000000000000001", "0.0000000000000000000000002"}} {
+		v := questions.Visualization{Type: questions.Histogram, Decimals: &none}
+		if bins[0] == "1000000000000000" {
+			v.Decimals = nil
+		}
+		h, _, ok := chartTable(t, v, columns, textRows([]string{bins[0], bins[1], "1"})).plan.histogram(columns)
+		if !ok || h.edge(0) == h.edge(1) || len(h.edgeTicks()) != 2 {
+			t.Errorf("%q: %v", bins, ok)
+		}
+	}
+}
