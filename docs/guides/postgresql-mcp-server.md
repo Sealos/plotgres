@@ -44,7 +44,7 @@ GRANT SELECT (id, country, created_at) ON customers TO assistant;
 
 If you grant tables one by one, as here, new tables stay hidden until you decide otherwise. Don't use a superuser, the owner of the tables or `pg_read_all_data`.
 
-Plotgres checks the role when you test the connection, and then about once a day. If it can do more than read, administrators see a warning on the connection. The **Database user** tab shows which rights the role has, where they come from and the SQL to revoke them. PostgreSQL also gives every role a few rights by default, such as creating temporary tables, and you can [revoke those too](../security.md#what-everybody-may-do).
+Plotgres checks the role when you test the connection, and then about once a day. If it can do more than read, administrators see a warning on the connection. The **Database user** tab shows which rights the role has, where they come from and the SQL to revoke them. PostgreSQL also gives every role a few rights by default, such as creating temporary tables, and you can [revoke those too](../security.md#privileges-that-every-role-has).
 
 ## Risks of read-only access
 
