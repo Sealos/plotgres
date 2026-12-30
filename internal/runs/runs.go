@@ -26,6 +26,7 @@ import (
 	"github.com/Sealos/plotgres/internal/catalog"
 	"github.com/Sealos/plotgres/internal/connections"
 	"github.com/Sealos/plotgres/internal/dashboards"
+	"github.com/Sealos/plotgres/internal/guard"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
@@ -102,8 +103,8 @@ func (s *Service) Routes() []server.Route {
 // Watch keeps the history true while the server runs, until ctx ends.
 func (s *Service) Watch(ctx context.Context) {
 	var wg sync.WaitGroup
-	wg.Go(func() { s.history.watch(ctx) })
-	wg.Go(func() { s.history.watchCancellations(ctx, s.queries.Cancel) })
+	wg.Go(guard.Of(ctx).Wrap(func() { s.history.watch(ctx) }))
+	wg.Go(guard.Of(ctx).Wrap(func() { s.history.watchCancellations(ctx, s.queries.Cancel) }))
 	wg.Wait()
 }
 
@@ -736,7 +737,7 @@ func (s *Service) stream(w http.ResponseWriter, r *http.Request, j job) {
 			return
 		}
 	}
-	b := newBatches(w)
+	b := newBatches(w).within(r.Context())
 	defer b.end() // Also after a panic, nothing may be sent once this returns.
 	if s.deliverStored(w, r, &j, func() output { return &ndjson{w: w, r: r, batches: b, job: j} }) {
 		return
@@ -745,7 +746,7 @@ func (s *Service) stream(w http.ResponseWriter, r *http.Request, j job) {
 }
 
 func (s *Service) exportCSV(w http.ResponseWriter, r *http.Request, j job) {
-	b := newBatches(w)
+	b := newBatches(w).within(r.Context())
 	defer b.end()
 	j.export, j.exact = true, true
 	if s.deliverStored(w, r, &j, func() output { return &csv{w: w, r: r, name: j.name, batches: b} }) {

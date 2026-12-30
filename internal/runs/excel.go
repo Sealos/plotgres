@@ -45,7 +45,7 @@ func (s *Service) exportExcel(w http.ResponseWriter, r *http.Request, j job) {
 		server.WriteFailure(w, r, s.logger, err)
 		return
 	}
-	b := newBatches(w)
+	b := newBatches(w).within(r.Context())
 	defer b.end()
 	j.export, j.exact = true, true
 	start := func() output { return &excel{w: w, r: r, batches: b, job: j, timeZone: timeZone} }

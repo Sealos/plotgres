@@ -29,6 +29,7 @@ import (
 	"github.com/Sealos/plotgres/internal/files"
 	"github.com/Sealos/plotgres/internal/foreign"
 	"github.com/Sealos/plotgres/internal/groups"
+	"github.com/Sealos/plotgres/internal/guard"
 	"github.com/Sealos/plotgres/internal/jobs"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/lists"
@@ -169,12 +170,14 @@ func eventRows(s *runs.Service) func(*http.Request, string, int) (events.Rows, e
 	}
 }
 
-func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (*modules, error) {
+// newModules makes the areas. What they do outside of a request has g, which can be nil.
+func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger, g *guard.Guard) (*modules, error) {
 	keys, err := secret.NewKeyring(cfg.EncryptionKey, cfg.PreviousEncryptionKeys...)
 	if err != nil {
 		return nil, err
 	}
 	dialer := pgdial.NewDialer(cfg.AllowedHosts, cfg.AllowedNetworks)
+	dialer.UseGuard(g)
 	at := metadata.Pool().Config().ConnConfig
 	place := query.Metadata{Host: at.Host, Port: strconv.Itoa(int(at.Port)), Database: at.Database, Schema: cfg.DatabaseSchema}
 	var idle time.Duration // The default.
@@ -188,6 +191,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		Dialer:         dialer,
 		MetadataSystem: metadata.SystemIdentifier,
 		Metadata:       place,
+		Guard:          g,
 	})
 	if err != nil {
 		return nil, err
@@ -196,9 +200,11 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	providers := openid.Providers(cfg.SignIn.Providers)
 	provider, err := newSAMLProvider(cfg, logger, db, dialer)
 	if err != nil {
+		queries.Close()
 		return nil, err
 	}
 	if err := provider.Check(context.Background()); err != nil {
+		queries.Close()
 		return nil, fmt.Errorf("invalid configuration:\n%w", err)
 	}
 	m := &modules{samlProvider: provider, calendars: &calendar.Source{}}
@@ -281,7 +287,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	m.add(feature{routes: public.Routes()})
 	m.add(feature{routes: mcp.New(logger, m.tokens.ForMCP, m.tokens.ResourceMetadata, public, connected, asked, boards, folders, schemas, m.runs).Routes()})
 	m.add(feature{routes: importRoutes(db, logger, recheck, dialer, connected, asked, boards)})
-	m.add(feature{routes: files.New(db, logger, recheck, files.Secrets{Getenv: config.Getenv, Directory: cfg.SecretsDirectory}, m.authentication, connected, asked, boards, folders).Routes()})
+	m.add(feature{routes: files.New(db, logger, recheck, files.Secrets{Getenv: cfg.Getenv, Directory: cfg.SecretsDirectory}, m.authentication, connected, asked, boards, folders).Routes()})
 	m.sqlHelp = sqlhelp.New(db, logger, recheck, keys, dialer, schemas, cfg.SQLHelp, cfg.SQLHelpLimits, cfg.HistoryDays)
 	connected.UseSQLHelp(m.sqlHelp.IsOn)
 	m.add(feature{routes: m.sqlHelp.Routes(), records: []retention.Rule{sqlhelp.Retention(cfg.HistoryDays)}})
@@ -333,22 +339,22 @@ func (m *modules) background(ctx, drained context.Context) {
 	var wg sync.WaitGroup
 	for _, f := range m.features {
 		for _, work := range f.own {
-			wg.Go(func() { work(ctx) })
+			wg.Go(guard.Of(ctx).Wrap(func() { work(ctx) }))
 		}
 		switch m.dueWork.Mode {
 		case config.DueByRoute:
 		case config.DueNever:
 			// Otherwise the history and the sessions would grow for ever.
 			for _, work := range f.now {
-				wg.Go(func() { work(ctx) })
+				wg.Go(guard.Of(ctx).Wrap(func() { work(ctx) }))
 			}
 		case config.DueInBackground, "": // Tests leave it out.
 			for _, work := range f.background {
-				wg.Go(func() { work(ctx) })
+				wg.Go(guard.Of(ctx).Wrap(func() { work(ctx) }))
 			}
 		}
 		for _, work := range f.untilDrained {
-			wg.Go(func() { work(drained) })
+			wg.Go(guard.Of(ctx).Wrap(func() { work(drained) }))
 		}
 	}
 	wg.Wait()

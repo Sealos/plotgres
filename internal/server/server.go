@@ -23,8 +23,8 @@ const (
 	writeTimeout  = 30 * time.Second
 	idleTimeout   = 2 * time.Minute
 	maxHeaderSize = 32 << 10
-	// gracePeriod is below the 10 seconds Docker waits before killing.
-	gracePeriod = 8 * time.Second
+	// GracePeriod is how long requests can go on when the server stops. It is below the 10 seconds Docker waits before killing.
+	GracePeriod = 8 * time.Second
 )
 
 // Options are what the server needs from the rest of the program.
@@ -70,6 +70,7 @@ type Server struct {
 	logger      *slog.Logger
 	gracePeriod time.Duration
 	connections int
+	path        string
 }
 
 // New builds the server. It fails if any route is incomplete, in particular if
@@ -86,8 +87,9 @@ func newServer(options Options, readTimeout, writeTimeout time.Duration) (*Serve
 	}
 	return &Server{
 		logger:      options.Logger,
-		gracePeriod: gracePeriod,
+		gracePeriod: GracePeriod,
 		connections: maxConnections,
+		path:        options.PublicAddress.Path(),
 		http: &http.Server{
 			Handler:           handler,
 			ReadHeaderTimeout: headerTimeout,

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"sync/atomic"
@@ -47,7 +48,11 @@ func (w *responseWriter) FlushError() error {
 		w.status = http.StatusOK
 	}
 	w.extendDeadline()
-	return http.NewResponseController(w.ResponseWriter).Flush()
+	err := http.NewResponseController(w.ResponseWriter).Flush()
+	if errors.Is(err, http.ErrNotSupported) {
+		return nil // Middleware of an application holds the answer back, and passes it on at the end.
+	}
+	return err
 }
 
 func (w *responseWriter) extendDeadline() {

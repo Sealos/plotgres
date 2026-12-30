@@ -92,6 +92,8 @@ type Config struct {
 	Sharing Sharing
 	// API is about access tokens and the MCP server.
 	API API
+	// Getenv is what Load read the settings with. Files with connections can name variables too, see internal/files.
+	Getenv func(string) string `json:"-"`
 	// SecretsDirectory has the files that files with connections can name, or is empty. See internal/files.
 	SecretsDirectory string
 	// SQLHelp is nil if the environment does not set it.
@@ -134,6 +136,7 @@ func Load(getenv func(string) string) (Config, error) {
 		cfg  Config
 		errs [34]error
 	)
+	cfg.Getenv = getenv
 	cfg.DatabaseURL, errs[0] = databaseURL(getenv)
 	cfg.EncryptionKey, errs[1] = encryptionKey(getenv)
 	cfg.ListenAddress, errs[2] = ListenAddress(getenv)

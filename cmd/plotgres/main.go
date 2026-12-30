@@ -13,6 +13,7 @@ import (
 	"github.com/Sealos/plotgres/internal/app"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/filecommands"
+	"github.com/Sealos/plotgres/web"
 )
 
 // version is set when a release is built, see Dockerfile.
@@ -43,7 +44,7 @@ func main() {
 func run(ctx context.Context, args []string, getenv func(string) string, output, logs io.Writer) error {
 	switch {
 	case len(args) == 0:
-		return serve(ctx, getenv, logs, app.Surroundings{Open: listen, WhenAnswered: whenAnswered})
+		return serve(ctx, getenv, logs, app.Surroundings{WebApp: web.Files(), Open: listen, WhenAnswered: whenAnswered})
 	case len(args) == 1 && args[0] == inNode:
 		return serveInNode(ctx)
 	case len(args) == 1 && args[0] == "version":

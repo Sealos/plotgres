@@ -22,6 +22,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
+	"github.com/Sealos/plotgres/internal/guard"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
@@ -137,12 +138,12 @@ func (h *history) trim(ctx context.Context) {
 	if h.visits.Add(1)%h.trimEvery != 0 || !h.trimming.CompareAndSwap(false, true) {
 		return
 	}
-	h.inFlight.Go(func() { // The execution of the caller is still in flight.
+	h.inFlight.Go(guard.Of(ctx).Wrap(func() { // The execution of the caller is still in flight.
 		defer h.trimming.Store(false)
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
 		defer cancel()
 		h.visitors.Once(ctx)
-	})
+	}))
 }
 
 // watchReader calls end if the access ends, until stop is called.
@@ -326,11 +327,11 @@ func (h *history) inBackground(ctx context.Context, f func(context.Context)) {
 	if h.closed {
 		return
 	}
-	h.inFlight.Go(func() {
+	h.inFlight.Go(guard.Of(ctx).Wrap(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
 		defer cancel()
 		f(ctx)
-	})
+	}))
 }
 
 func (h *history) refuseNew() {

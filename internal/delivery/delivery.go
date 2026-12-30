@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/afterwards"
+	"github.com/Sealos/plotgres/internal/guard"
 	"github.com/Sealos/plotgres/internal/retention"
 	"github.com/Sealos/plotgres/internal/store"
 )
@@ -335,11 +336,11 @@ func (o *Outbox) SendDue(begin, ctx context.Context, noMore <-chan struct{}, lim
 			found atomic.Bool
 		)
 		for _, channel := range o.channels {
-			wg.Go(func() {
+			wg.Go(guard.Of(ctx).Wrap(func() {
 				if o.empty(begin, ctx, late, channel, noMore, how, &sent) {
 					found.Store(true)
 				}
-			})
+			}))
 		}
 		wg.Wait()
 		// A message that fails for good makes one for another channel, which may have looked before. So there is another round
@@ -421,7 +422,7 @@ func (o *Outbox) run(ctx context.Context, how serving) {
 	defer cancel()
 	var wg sync.WaitGroup
 	for name, channel := range o.channels {
-		wg.Go(func() { o.serve(ctx, late, channel, o.wake[name], how) })
+		wg.Go(guard.Of(ctx).Wrap(func() { o.serve(ctx, late, channel, o.wake[name], how) }))
 	}
 	wg.Wait()
 }

@@ -62,7 +62,7 @@ var errNobodyToName = server.Invalid("person_required", "This connection tells t
 func (s *Service) AnswerJSON(w http.ResponseWriter, r *http.Request, a Ask) {
 	s.answerProgram(w, r, a, func(w http.ResponseWriter, r *http.Request, j job) {
 		j.exact = true
-		b := newBatches(w)
+		b := newBatches(w).within(r.Context())
 		defer b.end()
 		if s.deliverStored(w, r, &j, func() output { return &document{w: w, r: r, batches: b, job: j} }) {
 			return

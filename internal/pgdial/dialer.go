@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/Sealos/plotgres/internal/guard"
 	"github.com/Sealos/plotgres/internal/sockets"
 )
 
@@ -51,6 +52,9 @@ func NewDialer(names []string, networks []netip.Prefix) *Dialer {
 	}
 	return d
 }
+
+// UseGuard is for a program that has Plotgres inside. Call it before the first connection.
+func (d *Dialer) UseGuard(g *guard.Guard) { d.tunnels.guard = g }
 
 // NewPublicDialer reaches only what is on the internet, whatever a name leads to. It is for hosts that nobody who
 // runs the server has named.

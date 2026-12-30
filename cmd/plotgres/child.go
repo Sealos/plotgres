@@ -14,6 +14,7 @@ import (
 	"github.com/Sealos/plotgres/internal/app"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/nodepipe"
+	"github.com/Sealos/plotgres/web"
 )
 
 // inNode is the command with which the npm packages start this program. It is not in the usage, because it is of no use to
@@ -36,6 +37,7 @@ func serveInNode(ctx context.Context) error {
 		return err
 	}
 	err = serve(host.Listen(context.WithoutCancel(ctx)), config.Getenv, os.Stderr, app.Surroundings{
+		WebApp:       web.Files(),
 		Open:         func(context.Context, string) (net.Listener, error) { return host.Listener(), nil },
 		WhenAnswered: host.WhenAnswered,
 	})
