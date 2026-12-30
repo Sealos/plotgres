@@ -9,9 +9,10 @@ export const visitor = { email: "visitor@example.com", password: "also only in t
 
 /* The server checks what is sent, so these types only help to write it. docs/api.md has all of it. */
 interface Visualization {
-  type: "table" | "line" | "area" | "bar" | "pie" | "kpi" | "map" | "cohort" | "funnel" | "gauge" | "boxplot" | "histogram" | "treemap" | "regions";
+  type: "table" | "line" | "area" | "bar" | "pie" | "kpi" | "map" | "cohort" | "funnel" | "gauge" | "boxplot" | "histogram" | "treemap" | "sunburst" | "regions";
   x_column: string | null;
   group_column: string | null;
+  level_columns?: readonly string[];
   latitude_column?: string;
   longitude_column?: string;
   size_column?: string;
@@ -247,6 +248,30 @@ ORDER BY day`,
     visualization: chart("treemap", "Category", { Revenue: "" }, { group_column: "Product", number_prefix: "€" }),
     tab: "Sales",
     place: [0, 19, 12, 6],
+  },
+  {
+    name: "Where orders come from",
+    description: "Channel, country and category, from the middle outwards",
+    definition: {
+      source: { alias: "order_lines", schema: "public", table: "order_lines" },
+      joins: [
+        { type: "inner", left_alias: "order_lines", alias: "orders", schema: "public", table: "orders", left_columns: ["order_id"], right_columns: ["id"] },
+        { type: "inner", left_alias: "order_lines", alias: "products", schema: "public", table: "products", left_columns: ["product_id"], right_columns: ["id"] },
+        joinCustomers,
+      ],
+      columns: [
+        { alias: "orders", column: "channel", label: "Channel" },
+        { alias: "customers", column: "country", label: "Country" },
+        { alias: "products", column: "category", label: "Category" },
+        { alias: "order_lines", column: "quantity", aggregate: "sum", label: "Items sold" },
+      ],
+      filters: [notCancelled, ofCountry],
+      sorts: [{ column: 3, descending: true }],
+    },
+    parameters: [country],
+    visualization: chart("sunburst", "Channel", { "Items sold": "" }, { group_column: "Country", level_columns: ["Category"] }),
+    tab: "Sales",
+    place: [0, 25, 12, 7],
   },
   {
     name: "Revenue by country on a map",

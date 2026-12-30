@@ -38,7 +38,7 @@ Some limitations to know about before you install it:
 - Formulas in the visual query builder work with numbers, not dates.
 - A question can use the result of another one as its table only if both were built in the visual query builder.
 - [Maps of regions](daily-use.md#maps-of-regions) only cover countries. For states, provinces or cities, use a [map](daily-use.md#maps) with points or areas from your database.
-- There are no Sankey, waterfall or sunburst charts.
+- There are no Sankey or waterfall charts.
 - You can't sign in with LDAP.
 
 ## How mature it is
@@ -92,7 +92,7 @@ The tables compare the self-hosted versions, and link to each product's document
 
 *Not documented* means that we found nothing about it in the documentation or the code.
 
-The others do some things better. Metabase is well proven after years of use by many people. It has translations, sign-in with LDAP, a much more capable query builder and more chart types, such as [Sankey, waterfall and sunburst charts](https://github.com/metabase/metabase/blob/v0.66.3/docs/questions/visualizations/visualizing-results.md). In Superset, you can set access per table, and define rules for rows in the app instead of writing policies in your database. Redash reads many more data sources, and also has sign-in with LDAP.
+The others do some things better. Metabase is well proven after years of use by many people. It has translations, sign-in with LDAP, a much more capable query builder and more chart types, such as [Sankey and waterfall charts](https://github.com/metabase/metabase/blob/v0.66.3/docs/questions/visualizations/visualizing-results.md). In Superset, you can set access per table, and define rules for rows in the app instead of writing policies in your database. Redash reads many more data sources, and also has sign-in with LDAP.
 
 ### Grafana and Lightdash
 

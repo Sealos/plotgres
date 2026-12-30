@@ -134,10 +134,12 @@ func TestProgramsBuildGaugesFunnelsAndBoxes(t *testing.T) {
 	gauge := object{"type": "gauge", "series": []object{{"column": "score"}}, "y_min": 0, "y_max": 100,
 		"ranges": []object{{"from": 0, "color": "red", "label": "Low"}, {"from": 50, "color": "green"}}, "goals": []object{{"value": 80}}}
 	for name, made := range map[string]object{
-		"gauge":     with(draft, "name", "Score", "sql", "SELECT 72 AS score", "visualization", gauge),
-		"funnel":    with(draft, "name", "Steps", "sql", "SELECT 'Visit' AS step, 9 AS n", "visualization", object{"type": "funnel", "x_column": "step", "series": []object{{"column": "n"}}}),
-		"box":       with(draft, "name", "Prices", "definition", pricesByMaker, "visualization", object{"type": "boxplot", "x_column": "maker_id"}),
-		"treemap":   with(draft, "name", "Areas", "sql", "SELECT 'North' AS region, 'Hats' AS product, 9 AS n", "visualization", object{"type": "treemap", "x_column": "region", "group_column": "product", "series": []object{{"column": "n"}}}),
+		"gauge":   with(draft, "name", "Score", "sql", "SELECT 72 AS score", "visualization", gauge),
+		"funnel":  with(draft, "name", "Steps", "sql", "SELECT 'Visit' AS step, 9 AS n", "visualization", object{"type": "funnel", "x_column": "step", "series": []object{{"column": "n"}}}),
+		"box":     with(draft, "name", "Prices", "definition", pricesByMaker, "visualization", object{"type": "boxplot", "x_column": "maker_id"}),
+		"treemap": with(draft, "name", "Areas", "sql", "SELECT 'North' AS region, 'Hats' AS product, 9 AS n", "visualization", object{"type": "treemap", "x_column": "region", "group_column": "product", "series": []object{{"column": "n"}}}),
+		"sunburst": with(draft, "name", "Rings", "sql", "SELECT 'North' AS region, 'Hats' AS product, 'Web' AS channel, 9 AS n", "visualization",
+			object{"type": "sunburst", "x_column": "region", "group_column": "product", "level_columns": []string{"channel"}, "series": []object{{"column": "n"}}}),
 		"histogram": with(draft, "name", "Often", "definition", object{"source": items, "histogram": with(column("items", "price"), "groups", 8)}, "visualization", object{"type": "histogram"}),
 	} {
 		id := token.does("create_question", made)["id"]
@@ -147,10 +149,17 @@ func TestProgramsBuildGaugesFunnelsAndBoxes(t *testing.T) {
 		if fmt.Sprint(now["visualization"], now["definition"]) != fmt.Sprint(read["visualization"], read["definition"]) {
 			t.Errorf("%s: read %v, then %v", name, read, now)
 		}
-		if words := fmt.Sprint(read); name == "gauge" && !strings.Contains(words, "map[color:red from:0 label:Low]") || name == "box" && !strings.Contains(words, "box:map[") {
+		if words := fmt.Sprint(read); name == "gauge" && !strings.Contains(words, "map[color:red from:0 label:Low]") || name == "box" && !strings.Contains(words, "box:map[") || name == "sunburst" && !strings.Contains(words, "level_columns:[channel]") {
 			t.Errorf("%s: %s", name, words)
 		}
 	}
 	token.refused("create_question", with(draft, "name", "Areas", "sql", "SELECT 9 AS n", "visualization", object{"type": "treemap", "series": []object{{"column": "n"}}}), "A treemap needs")
+	for wrong, visualization := range map[string]object{
+		"A sunburst needs":  {"type": "sunburst", "x_column": "a", "series": []object{{"column": "n"}}},
+		"Only a sunburst":   {"type": "treemap", "x_column": "a", "group_column": "b", "level_columns": []string{"c"}, "series": []object{{"column": "n"}}},
+		"at most two: with": {"type": "sunburst", "x_column": "a", "group_column": "b", "level_columns": []string{"c", "d", "e"}, "series": []object{{"column": "n"}}},
+	} {
+		token.refused("create_question", with(draft, "name", "Rings", "sql", "SELECT 9 AS n", "visualization", visualization), wrong)
+	}
 	token.refused("create_question", with(draft, "name", "Score", "sql", "SELECT 72 AS score", "visualization", with(gauge, "type", "kpi")), "Only a")
 }
