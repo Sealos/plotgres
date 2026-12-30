@@ -46,6 +46,6 @@ if [[ ${#missing[@]} -gt 0 ]]; then
 	scripts/build-programs.sh "$version" "$work/new" "${missing[@]}"
 	mv "$work"/new/*.tar.gz "$work/programs/"
 fi
-docker buildx build --target packages --provenance=false --build-arg "VERSION=$version" \
+docker buildx build --target packages --provenance=false --build-arg "VERSION=$version" --build-arg "COMMIT=${wanted#* }" \
 	--build-context "programs=$work/programs" --output "type=local,dest=$folder" .
 du -sh "$folder"/*/

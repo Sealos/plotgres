@@ -277,7 +277,7 @@ benchmark: test-benchmark ## Measure what Plotgres needs, beside its last releas
 
 .PHONY: test-checks
 test-checks: ## Test which checks run for a change, and how tests are shared out among machines
-	node --test --test-reporter=dot scripts/checks/checks.test.mjs
+	node --test --test-reporter=dot scripts/checks/*.test.mjs
 
 .PHONY: test-benchmark
 test-benchmark: ## Test how the benchmark judges and publishes numbers

@@ -16,6 +16,8 @@ if (version === undefined || server === undefined || programs === undefined || f
 /** npm wants a version of three numbers, also for a build that is no release. */
 const published = version === "development" ? "0.0.0-development" : version;
 const root = fileURLToPath(new URL("../", import.meta.url));
+/** npm shows it, and packages of different commits are never the same, which scripts/publish-packages.mjs needs. */
+const gitHead = process.env.COMMIT === "" ? undefined : process.env.COMMIT;
 
 interface Manifest {
   [field: string]: unknown;
@@ -65,7 +67,7 @@ for (const { archive, os, title, cpu, name } of systems) {
     description: `The program of Plotgres for ${os} on ${cpu}. @plotgres/core installs and starts it`,
     license, homepage, repository, os: [os], cpu: [cpu],
     // Yarn keeps packages in archives otherwise, from which nothing can be started.
-    preferUnplugged: true, engines, publishConfig,
+    preferUnplugged: true, engines, publishConfig, gitHead,
   });
   console.log(`plotgres ${version}: the program for ${name} has ${(statSync(`${to}/${program}`).size / 1e6).toFixed(1)} MB`);
 }
@@ -82,6 +84,7 @@ for (const name of names) {
   const manifest = read(name);
   delete manifest.devDependencies; // They only matter here.
   manifest.version = published;
+  manifest.gitHead = gitHead;
   if (manifest.peerDependencies) {
     manifest.peerDependencies["@plotgres/core"] = published;
   }
