@@ -70,6 +70,7 @@ COPY LICENSE ../LICENSE
 COPY --from=node-server /server /server
 COPY --from=programs / /programs/
 ARG VERSION=development
+ARG COMMIT=""
 RUN pnpm build && node scripts/pack.ts "${VERSION#v}" /server /programs /packages
 
 FROM scratch AS packages

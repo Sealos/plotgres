@@ -398,7 +398,7 @@ jobs:
         run: |
           scripts/test-program.sh "$RUNNER_TEMP/programs/plotgres_$ARCHIVE.tar.gz" "$VERSION" 14 18
 
-  # The npm packages: see docs/node.md. Nothing publishes them yet. They have the programs of the job "programs".
+  # The npm packages: see docs/node.md. They have the programs of the job "programs".
   npm:
     name: npm packages / build
     if: contains(fromJSON(needs.plan.outputs.jobs), 'npm')
@@ -872,6 +872,22 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/publish-image-sizes.sh "$GITHUB_REF_NAME"
+
+  # The packages that this run has tested. It is another workflow, because npm trusts one file, and that one can also publish
+  # a version before a release.
+  publish-npm:
+    name: Publish / npm packages
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # To start it.
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: gh workflow run npm.yml --ref "$GITHUB_REF_NAME" --field "version=$GITHUB_REF_NAME" --field "run=$GITHUB_RUN_ID"
 
   # Runs after the images, so that a published chart can always be installed.
   publish-chart:

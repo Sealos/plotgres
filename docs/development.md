@@ -1010,6 +1010,22 @@ When you change the server, keep in mind:
 
 CI also tests the packages on Windows Server with the PostgreSQL of that machine. They haven't been tried on a Windows desktop. The workflow `npm-on-mac.yml` tests them on an Intel Mac once a week, or when you start it by hand.
 
+### Publish on npm
+
+The workflow `npm.yml` publishes the packages. At the end of a release, CI starts it with the packages that it has tested. To publish a version before a release, start it on `master`:
+
+```sh
+gh workflow run npm.yml -f version=v1.2.0-beta.1
+```
+
+It builds and tests the packages first. People get such a version with `npm install @plotgres/express@next`, and a normal install never picks it up. If something fails halfway, choose **Re-run failed jobs** in that run. It publishes the rest of the same build and leaves alone what is already there. A new run on a newer commit refuses to complete a version that another build began.
+
+There is no npm token. Each package trusts this workflow in this repository, in the environment `npm`, which only `master` and version tags can use. A new package has to be published by hand once, before it can trust the workflow:
+
+```sh
+npm trust github @plotgres/NAME --file npm.yml --repo Sealos/plotgres --env npm --allow-publish
+```
+
 ## Releases
 
 Pull requests are squashed, and their title becomes the commit on `master`. It starts with a type, which CI checks:
