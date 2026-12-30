@@ -320,9 +320,13 @@ site: $(SITE_DEPS) ## Build the public website into website/dist
 	@if [ -d web/demo/dist ]; then cp -R web/demo/dist website/dist/demo; else echo "Without the demo: run make demo first to include it."; fi
 
 .PHONY: site-images
-site-images: ## Take the pictures of the website and the guides from SITE_IMAGE, or from an image of this code
+site-images: $(SITE_DEPS) ## Take the pictures of the website and the guides from SITE_IMAGE, or from an image of this code
 	$(if $(SITE_IMAGE),,docker build --quiet --tag $(DOCKER_PREFIX)-site-images .)
 	scripts/website-images.sh $(or $(SITE_IMAGE),$(DOCKER_PREFIX)-site-images)
+
+.PHONY: chart-examples
+chart-examples: $(SITE_DEPS) ## Copy the SQL of docs/examples/charts into docs/chart-examples.md
+	$(SITE) node scripts/chart-examples.ts
 
 .PHONY: site-check
 site-check: site ## Build the public website and check its links, requests and examples

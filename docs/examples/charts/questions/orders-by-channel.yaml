@@ -1,0 +1,28 @@
+kind: question
+id: orders-by-channel
+name: Orders per week by channel
+folder: chart-examples
+connection: Shop
+sql: |
+  SELECT date_trunc('week', ordered_at)::date AS week, channel, count(*) AS orders
+  FROM orders
+  JOIN customers ON customers.id = customer_id
+  WHERE ordered_at >= date_trunc('week', now()) - interval '26 weeks'
+    AND ordered_at < date_trunc('week', now())
+    [[AND country = {{country}}]]
+  GROUP BY week, channel
+  ORDER BY week, channel
+parameters:
+  - name: country
+    label: Country
+    type: text
+visualization:
+  type: area
+  x_column: week
+  group_column: channel
+  stacked: true
+  show_legend: true
+  hide_events: true
+  series:
+    - column: orders
+      label: Orders

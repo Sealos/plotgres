@@ -1,0 +1,27 @@
+kind: question
+id: orders-per-day
+name: Daily orders
+description: The last 90 full days, with the average of the 7 days up to each
+folder: chart-examples
+connection: Shop
+sql: |
+  WITH days AS (
+    SELECT day::date, count(orders.id) AS orders,
+      avg(count(orders.id)) OVER (ORDER BY day ROWS 6 PRECEDING) AS average
+    FROM generate_series(current_date - interval '96 days', current_date - interval '1 day', interval '1 day') AS day
+    LEFT JOIN orders ON ordered_at >= day AND ordered_at < day + interval '1 day'
+    GROUP BY day
+  )
+  SELECT day, orders, round(average, 1) AS average
+  FROM days
+  WHERE day >= current_date - 90
+  ORDER BY day
+visualization:
+  type: line
+  x_column: day
+  show_legend: true
+  series:
+    - column: orders
+      label: Orders
+    - column: average
+      label: Average of 7 days

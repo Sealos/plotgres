@@ -87,6 +87,21 @@ test("a file that a test in Go reads makes the test run", () => {
   assert.ok(found > 10);
 });
 
+test("the examples of charts make everything run that shows or tries them", () => {
+  assert.deepEqual(run("docs/examples/charts/questions/revenue-by-product.yaml"), ["go-unit", "api", "website", "demo", "pictures"]);
+  assert.deepEqual(run("docs/chart-examples.md"), ["website"]);
+});
+
+// CI takes new pictures before it checks the website, so nothing there notices that the repository lacks one.
+test("each example of a chart has its pictures in the repository", () => {
+  for (const file of tracked) {
+    const [, id] = /^docs\/examples\/charts\/(?:questions|dashboards)\/(.+)\.yaml$/.exec(file) ?? [];
+    for (const theme of id ? ["light", "dark"] : []) {
+      assert.ok(tracked.includes(`docs/images/charts/${id}-${theme}.webp`), `${file} has no picture for the ${theme} theme. Run: make site-images`);
+    }
+  }
+});
+
 test("a document that a test in TypeScript reads makes the test run", () => {
   const documents = /["'`/]docs\/([a-z-]+\.md)["'`]/g;
   const places = [[/^node\/.*\.test\.ts$/, "npm"], [/^e2e\/tests\/.*\.ts$/, "browser"], [/^web\/src\/.*\.test\.tsx?$/, "web"]];

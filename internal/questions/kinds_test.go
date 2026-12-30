@@ -3,8 +3,10 @@ package questions
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -20,7 +22,7 @@ func TestKindsAreThoseOfTheWebApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	described := ChartKinds()
-	drawn, pictured := typesIn(t, "drawnCases.json"), typesIn(t, "pictureCases.json")
+	drawn, pictured, shown := typesIn(t, "drawnCases.json"), typesIn(t, "pictureCases.json"), typesOfExamples(t)
 	forms := []ReportForm{ReportRows, ReportFigure, ReportTrend, ReportBars, ReportShares}
 	for i, k := range described {
 		if !slices.Contains(forms, k.Report) {
@@ -30,12 +32,13 @@ func TestKindsAreThoseOfTheWebApp(t *testing.T) {
 			name         string
 			has, belongs bool
 		}{
-			{"kinds.json", slices.ContainsFunc(shared, func(other ChartKind) bool { return other.Type == k.Type }), true},
-			{"drawnCases.json", drawn[k.Type], k.Type != Table},
-			{"pictureCases.json", pictured[k.Type], k.Picture},
+			{"web/src/charts/kinds.json", slices.ContainsFunc(shared, func(other ChartKind) bool { return other.Type == k.Type }), true},
+			{"web/src/charts/drawnCases.json", drawn[k.Type], k.Type != Table},
+			{"web/src/charts/pictureCases.json", pictured[k.Type], k.Picture},
+			{"docs/examples/charts/questions", shown[k.Type], true}, // docs/development.md says how to add one.
 		} {
 			if list.has != list.belongs {
-				t.Errorf("web/src/charts/%s has the kind %s: %t, want %t", list.name, k.Type, list.has, list.belongs)
+				t.Errorf("%s has the kind %s: %t, want %t", list.name, k.Type, list.has, list.belongs)
 			}
 		}
 		// Only the server needs these.
@@ -44,6 +47,26 @@ func TestKindsAreThoseOfTheWebApp(t *testing.T) {
 	if !reflect.DeepEqual(described, shared) {
 		t.Errorf("the server has %v, and kinds.json %v", described, shared)
 	}
+}
+
+// typesOfExamples returns the kinds that people find in the documents and in the demo.
+func typesOfExamples(t *testing.T) map[ChartType]bool {
+	t.Helper()
+	files, err := filepath.Glob("../../docs/examples/charts/questions/*.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	types := map[ChartType]bool{}
+	for _, name := range files {
+		content, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, visualization, _ := strings.Cut(string(content), "\nvisualization:\n  type: ")
+		kind, _, _ := strings.Cut(visualization, "\n")
+		types[ChartType(kind)] = true
+	}
+	return types
 }
 
 // typesIn returns the kinds that have an example in which something is drawn.
