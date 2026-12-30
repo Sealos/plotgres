@@ -1,0 +1,46 @@
+kind: question
+id: customer-retention
+name: Customers who order again
+description: By the month of the first order, how many percent ordered again in each later month
+folder: chart-examples
+connection: Shop
+definition:
+  source:
+    alias: orders
+    schema: public
+    table: orders
+  joins:
+    - type: inner
+      left_alias: orders
+      alias: customers
+      schema: public
+      table: customers
+      left_columns: [customer_id]
+      right_columns: [id]
+  columns: []
+  filters:
+    - alias: orders
+      column: status
+      operator: not_equals
+      operands: [cancelled]
+    - alias: customers
+      column: country
+      operator: equals
+      parameter: country
+  cohort:
+    who:
+      alias: orders
+      column: customer_id
+    time:
+      alias: orders
+      column: ordered_at
+    period: month
+    periods: 6
+parameters:
+  - name: country
+    label: Country
+    type: text
+visualization:
+  type: cohort
+  series:
+    - column: percent

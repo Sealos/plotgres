@@ -1,0 +1,28 @@
+kind: question
+id: products-to-order
+name: Products to order now
+description: The stock ends before the supplier can deliver
+folder: chart-examples
+connection: Shop
+sql: |
+  SELECT count(*) AS products
+  FROM stock
+  JOIN products ON products.id = product_id
+  JOIN (
+    SELECT product_id, sum(quantity) / 30.0 AS per_day
+    FROM order_lines
+    JOIN orders ON orders.id = order_id
+    WHERE status <> 'cancelled' AND ordered_at >= now() - interval '30 days'
+    GROUP BY product_id
+  ) AS sales USING (product_id)
+  WHERE on_hand / per_day < restock_days
+    [[AND category = {{category}}]]
+parameters:
+  - name: category
+    label: Category
+    type: text
+visualization:
+  type: kpi
+  series:
+    - column: products
+      label: Products

@@ -1,0 +1,29 @@
+kind: question
+id: visit-to-payment
+name: From visit to payment
+description: The web shop in the last 30 full days
+folder: chart-examples
+connection: Shop
+sql: |
+  SELECT step, sum(count) AS visits
+  FROM web_visits
+  CROSS JOIN LATERAL (VALUES
+    (1, 'Visited the shop', visits),
+    (2, 'Filled a basket', baskets),
+    (3, 'Went to the checkout', checkouts),
+    (4, 'Paid', payments)
+  ) AS steps (place, step, count)
+  WHERE day >= current_date - 30 AND day < current_date
+    [[AND device = {{device}}]]
+  GROUP BY place, step
+  ORDER BY place
+parameters:
+  - name: device
+    label: Device
+    type: text
+visualization:
+  type: funnel
+  x_column: step
+  series:
+    - column: visits
+      label: Visits
