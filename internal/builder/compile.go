@@ -116,6 +116,7 @@ type compiler struct {
 	several    map[string]bool  // the parameters that can have several values
 	formulas   map[string]*term // nil for one that is wrong
 	isListing  bool             // whether it lists every column of the tables, see lister
+	elements   string           // the last line of FROM, if the values of a list come from there, see element
 }
 
 // expression is a field as SQL.
@@ -203,6 +204,9 @@ func compile(c *catalog.Catalog, d Definition, margin string) (*Query, error) {
 	}
 	// Names can have line breaks, so this is not indented afterwards.
 	line := "\n" + query.margin
+	if b.elements != "" {
+		from = append(from, b.elements)
+	}
 	query.head = query.margin + "SELECT" + line + "  " + strings.Join(list.selected, ","+line+"  ") + line + "FROM "
 	if source == nil {
 		query.head += strings.Join(from, line)

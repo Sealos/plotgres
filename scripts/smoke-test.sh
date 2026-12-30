@@ -67,7 +67,7 @@ docker network create "$prefix" >/dev/null
 docker run --detach --name "$database" --network "$prefix" \
   --env POSTGRES_USER=plotgres --env POSTGRES_PASSWORD=plotgres \
   --health-cmd 'pg_isready -h 127.0.0.1 -U plotgres' --health-interval 1s --health-retries 60 \
-  postgres:18-alpine >/dev/null
+  postgres:19-alpine >/dev/null
 wait_healthy "$database"
 
 if docker run --rm "$image" >"$work/output" 2>&1; then status=0; else status=$?; fi

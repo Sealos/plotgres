@@ -390,7 +390,7 @@ Plotgres runs each query in a read-only transaction and rolls it back, but that 
 
 ### Backslashes in strings
 
-You can skip this unless your database has `standard_conforming_strings` turned off, usually because of an old application. The setting decides whether a backslash in `'…'` is an ordinary character, and has been on by default since PostgreSQL 9.1.
+You can skip this unless your database has `standard_conforming_strings` turned off, usually because of an old application. The setting decides whether a backslash in `'…'` is an ordinary character, and has been on by default since PostgreSQL 9.1. From PostgreSQL 19 on, it can't be turned off.
 
 Plotgres turns it on for each of its queries, whatever the server or the role says. It has to know where strings end, so that a value that someone chose cannot break out of one.
 
