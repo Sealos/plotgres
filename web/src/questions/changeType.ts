@@ -4,7 +4,7 @@ import { hasOneSeries } from "../charts/model";
 import { isNumeric, type ResultSet } from "../results/resultSet";
 import type { NamedChartSpec } from "./chartSpec";
 import { withOptional } from "./optional";
-import { canStack, cohortChart, cohortsAs, hasColumnsOf, isWhole, namedColumns, suggestMap, suggestSeries, withoutHidden } from "./visualization";
+import { canStack, cohortChart, cohortsAs, endsOfFlows, hasColumnsOf, isWhole, namedColumns, suggestMap, suggestSeries, withoutHidden } from "./visualization";
 
 /** What a chart and a map have in common, so that it stays as it is now. */
 const look = ({ format = {}, legend = true }: NamedChartSpec) => ({ format, legend });
@@ -43,25 +43,47 @@ function whole(result: ResultSet, spec: NamedChartSpec, before: NamedChartSpec |
 
 const isCountryName = (name: string) => /(^|[_ ])(country|countries|land|nation|iso2|iso3|iso_a[23]|country_code)($|[_ ])/i.test(name);
 
+/** Where flows start and end: what the names of the columns say, or else what was chosen and the next column with names. */
+function flowsFrom(result: ResultSet, { x, group }: NamedChartSpec): { x: string; group?: string } {
+  const [from, to] = endsOfFlows(result) ?? [];
+  if (from !== undefined && to !== undefined && (group === undefined || group === x)) {
+    return { x: from, group: to };
+  }
+  const names = namedColumns(result.columns).filter((column) => !isNumeric(column.type)).map(({ name }) => name);
+  const start = x === "" ? (names[0] ?? "") : x;
+  const end = group ?? names.find((name) => name !== start);
+  return { x: start, ...(end === undefined ? {} : { group: end }) };
+}
+
+/** The chart with the columns that it had before it showed flows, unless a person chose others since. */
+function withoutFlows(result: ResultSet, spec: NamedChartSpec, before: NamedChartSpec | undefined): NamedChartSpec {
+  if (before === undefined || !kindOf(spec.type).flows || kindOf(before.type).flows) {
+    return spec;
+  }
+  const ends = flowsFrom(result, before);
+  return ends.x === spec.x && ends.group === spec.group ? withOptional({ ...spec, x: before.x }, "group", before.group) : spec;
+}
+
 /** changeType between two kinds that are no map. */
 function changeChart(result: ResultSet, spec: NamedChartSpec, type: ChartType): NamedChartSpec {
   const { formerly, ...now } = spec;
-  const full = whole(result, now, formerly?.chart);
+  const full = whole(result, type === spec.type ? now : withoutFlows(result, now, formerly?.chart), formerly?.chart);
   const start = suggestSeries(result);
   // A card has no axis, so what comes after it needs one.
   // Countries most likely have a column of that name.
   const country = type === "regions" && !isCountryName(full.x) ? namedColumns(result.columns).find((column) => !isNumeric(column.type) && isCountryName(column.name))?.name : undefined;
-  const x = country ?? (kindOf(type).places !== undefined && full.x === "" ? (start?.x ?? "") : full.x);
+  const ends = kindOf(type).flows ? flowsFrom(result, full) : undefined;
+  const x = country ?? ends?.x ?? (kindOf(type).places !== undefined && full.x === "" ? (start?.x ?? "") : full.x);
   // Where both show one value, it stays the one that was chosen last.
   const shown = hasOneSeries(now) && hasOneSeries({ ...full, type }) ? now.series : full.series;
   // What is on the right among bars has to be a line.
   const series = kindOf(type).lines ? shown.map((item) => (item.rightAxis === true ? { ...item, asLine: true } : item)) : shown;
-  const next = withoutHidden({ ...full, type, x, series, stacked: full.stacked === true && canStack(type) });
-  // A box plot and a histogram read columns that few results have, and people try it all the same. Nothing of the chart before may be lost.
-  if (type !== "boxplot" && type !== "histogram" && start !== undefined && start.x !== "" && fits(result, now) && !fits(result, next)) {
+  const next = withoutHidden({ ...full, ...ends, type, x, series, stacked: full.stacked === true && canStack(type) });
+  // A box plot, a histogram and a Sankey diagram need columns that few results have, and people try it all the same. Nothing of the chart before may be lost.
+  if (type !== "boxplot" && type !== "histogram" && !kindOf(type).flows && start !== undefined && start.x !== "" && fits(result, now) && !fits(result, next)) {
     return { ...start, ...look(now), type }; // What comes to light belongs to columns that are gone.
   }
-  const isLess = next.stacked !== (full.stacked === true) ||
+  const isLess = (kindOf(type).flows && (next.x !== full.x || next.group !== full.group)) || next.stacked !== (full.stacked === true) ||
     full.series.some(({ asLine, rightAxis }, index) => next.series[index] === undefined || next.series[index].asLine !== asLine || next.series[index].rightAxis !== rightAxis);
   return isLess ? { ...next, formerly: { chart: full } } : next;
 }

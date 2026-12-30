@@ -109,6 +109,7 @@ If something relevant changes before you press **Import**, such as a new public 
 | Funnels, gauges and maps of countries | [Funnels](daily-use.md#funnels), [gauges](daily-use.md#gauges) with the same ranges, and [maps of regions](daily-use.md#maps-of-regions) |
 | Treemaps | [Treemaps](daily-use.md#treemaps) with the same columns. Areas that were renamed or hidden in Metabase appear again under their original names |
 | Progress bars | A gauge from zero to the goal |
+| Sankey diagrams | [Sankey diagrams](daily-use.md#sankey-diagrams) with the same columns. Colours and the alignment of the names are left out |
 | Waterfall charts | [Waterfall charts](daily-use.md#waterfall-charts), with or without the total as in Metabase. Colours are left out. Metabase sorts steps that are dates or numbers, while Plotgres keeps the order of the rows |
 | Box plots | [Box plots](daily-use.md#box-plots). PostgreSQL calculates the quartiles, in SQL that the import wraps around the question. The mean is left out |
 | Dashboards | Tabs, cards in the same positions, headings, texts, and filters with their connections to cards, including questions built without SQL |
@@ -118,7 +119,6 @@ These are converted differently or left out:
 
 | In Metabase | What the import does |
 |---|---|
-| Sankey charts | A table |
 | Charts that group numbers, such as a histogram | A bar chart with the groups that Metabase made. For a [histogram](daily-use.md#histograms), build the question again in the query builder |
 | Maps of states or custom regions | A table. Plotgres only has [maps of countries](daily-use.md#maps-of-regions) |
 | Region maps whose export does not name the regions | A map of countries if the column's semantic type in Metabase or its name shows that it holds countries, otherwise a table. The report tells you which |
@@ -164,7 +164,8 @@ These are converted differently or left out:
 |---|---|
 | A parameter that is part of the SQL itself, such as `ORDER BY {{ column }}` or a table name | The query is skipped. Write a question for each case, or use `CASE {{column}} WHEN 'total' THEN total END` |
 | Conditions in the SQL, such as `{{#name}} … {{/name}}` | The query is skipped. Use `[[ … ]]` in Plotgres |
-| Cohorts, Sankey and sunburst charts, word clouds, heat maps | A table |
+| Cohorts, sunburst charts, word clouds, heat maps | A table |
+| Sankey diagrams | A table, because Redash reads the steps from other columns. The guide has [SQL to convert the query](daily-use.md#sankey-diagrams-from-redash) |
 | A box plot whose query also provides the values of a list | A table, so that the list keeps working. If the query has another chart, the list uses the question made from that chart, and the box plot is kept |
 | Maps of US states or of Japan | A table. Plotgres only has [maps of countries](daily-use.md#maps-of-regions) |
 | Images and HTML in cells, and links whose text differs from the value of the column | The value |

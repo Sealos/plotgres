@@ -642,6 +642,7 @@ You choose the type, the axis and the values beside the chart.
 | Histogram | [How often values occur](#histograms), in groups of equal width |
 | Waterfall | [How changes add up](#waterfall-charts), step by step, to a total |
 | Box plot | [How numbers spread](#box-plots): the middle half, the median and outliers |
+| Sankey diagram | [How much goes from where to where](#sankey-diagrams), such as visitors from page to page |
 | Pivot table | The values of one column as rows, and those of another as columns. **Shade by value** colours the cells like a heat map |
 | Cohorts | [Retention](#retention-cohorts): who comes back. Only for a result that has its columns |
 
@@ -768,6 +769,33 @@ Rows with the same names are added up. Only values above zero have an area, so r
 Point at an area to see its value and its share of the total and of its block. Areas that are too small for their name are left blank. On a phone, use the table button to see every name and value.
 
 A treemap shows up to 30 areas, or 8 blocks with 20 parts each. Beyond that, and for anything below 0.2% of the total, it adds up the smallest ones as "Other", which you can click like any other area. The seven largest are always shown. With a single level, only those seven have a colour of their own, and the rest are grey.
+
+### Sankey diagrams
+
+A Sankey diagram shows how much flows from one name to another, for example how visitors move through a site or which budget pays for what. The question returns one row for each flow. Under **From** you choose the column with the name where it starts, under **To** the one where it ends, and under **Value** how large it is. If a name appears in both columns, the diagram has several steps:
+
+```sql
+SELECT channel AS source, category AS target, sum(total) AS revenue FROM sales GROUP BY 1, 2
+UNION ALL
+SELECT category, product, sum(total) FROM sales GROUP BY 1, 2
+```
+
+The height of a name is what comes in or what goes out, whichever is more. Point at a flow to see its value and its share of the name where it starts. With the keyboard, up and down go through the names, and left and right follow their flows. On a phone, in a small card, or when there are too many steps for the width, you get a list of the flows with the largest first.
+
+Several rows for the same flow are added up. Rows that cannot be drawn, because their value is missing, zero or negative or because they start and end at the same name, are counted in a note below the diagram. Flows that lead back to an earlier name are drawn as dashed lines around the bottom.
+
+A diagram has room for 60 names and 200 flows. Beyond that, small names at the start or the end are grouped as "Other". Small names in the middle and the smallest flows are left out, and a note says how many there are and what they add up to.
+
+<a id="sankey-diagrams-from-redash"></a>Redash builds the diagram from a query with one column for each step, `stage1`, `stage2` and so on, and a `value`. For a Sankey diagram here, turn each pair of neighbouring steps into rows. The numbers in front keep a page that people visit in two different steps apart:
+
+```sql
+WITH paths AS (
+  SELECT stage1, stage2, stage3, value FROM visits
+)
+SELECT '1. ' || stage1 AS source, '2. ' || coalesce(stage2, 'Exit') AS target, sum(value) AS value FROM paths GROUP BY 1, 2
+UNION ALL
+SELECT '2. ' || stage2, '3. ' || coalesce(stage3, 'Exit'), sum(value) FROM paths WHERE stage2 IS NOT NULL GROUP BY 1, 2
+```
 
 ### Histograms
 
@@ -1042,6 +1070,7 @@ For questions in SQL, Plotgres doesn't guess which rows are behind a value. Crea
 | KPI card, gauge and large numbers | The number |
 | Funnel, box plot, histogram, waterfall | A step, a box or a bar. The total of a waterfall does nothing |
 | Treemap | An area, or the heading of a block for everything in it |
+| Sankey diagram | A flow. A name too, if all its flows go in the same direction |
 | Table | A cell. If you chose one of the actions above, one press is enough. A link in a cell comes first |
 | Map, map of regions | The button in the details of a place |
 
@@ -1154,7 +1183,7 @@ Recipients see everything in the report, even if they have no access to Plotgres
 |---|---|
 | A KPI card, or a single row with up to 6 numbers | The numbers, large, with the change if the card compares two, and [which row](#one-number-from-several-rows) a KPI is from |
 | A gauge | The number, large, and a picture of the gauge |
-| A line, area, bar or pie chart, a treemap, a funnel, a box plot, a histogram, a waterfall or a map of regions | A picture of the chart, and a table. A pie begins with its largest slice |
+| A line, area, bar or pie chart, a treemap, a funnel, a box plot, a histogram, a waterfall, a Sankey diagram or a map of regions | A picture of the chart, and a table. A pie begins with its largest slice |
 | Everything else | A table |
 | A text | The text |
 

@@ -15,6 +15,7 @@ import type { ChartPart } from "./part";
 import { missingPeriods, periodOf, periodToSummarize } from "./periods";
 import { type BoxPlot, prepareBoxes } from "./boxModel";
 import { prepareHistogram } from "./histogramModel";
+import { prepareSankey, type SankeyChart } from "./sankeyModel";
 import { prepareTree, type TreeChart } from "./treeModel";
 import { fitsCohorts, hasCohorts, prepareCohorts, whyNotCohorts } from "./cohorts";
 import { describeWaterfall, prepareWaterfall, type WaterfallStep } from "./waterfallModel";
@@ -230,7 +231,7 @@ export type PreparedChart =
    * `unplaced` are the names that fit no country, besides those in the notes. Notes change how a number is read. Hints only
    * describe the drawing, so they are for whoever makes the chart.
    */
-  | { state: "ready"; unplaced?: readonly string[]; chart: Drawing | KpiCard | PivotTable | MapChart | FunnelChart | GaugeChart | BoxPlot | TreeChart; notes: readonly string[]; hints?: readonly string[]; advice?: Advice };
+  | { state: "ready"; unplaced?: readonly string[]; chart: Drawing | KpiCard | PivotTable | MapChart | FunnelChart | GaugeChart | BoxPlot | SankeyChart | TreeChart; notes: readonly string[]; hints?: readonly string[]; advice?: Advice };
 
 /** What is wrong with the choice of columns, and what probably makes it right. */
 export interface Advice {
@@ -407,8 +408,8 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   const group = kind.groups === undefined ? undefined : spec.group;
   const compare = kind.compares ? spec.compare : undefined;
 
-  if (x === "") {
-    return incompatible(`Choose a column for the ${(kind.places ?? "").toLowerCase()}.`);
+  if (x === "" || (kind.flows && (group ?? "") === "")) {
+    return incompatible(kind.flows ? "Choose the columns that say where each row starts and where it ends." : `Choose a column for the ${(kind.places ?? "").toLowerCase()}.`);
   }
   // A column that is not shown may be missing.
   const shown = spec.series.slice(0, hasOneSeries(spec) ? 1 : kind.series);
@@ -486,6 +487,7 @@ const prepare: Record<Exclude<ChartType, "map" | "cohort" | "boxplot" | "histogr
   funnel: prepareFunnel,
   treemap: prepareTree,
   gauge: prepareGauge,
+  sankey: prepareSankey,
   waterfall: prepareWaterfall,
 };
 

@@ -29,6 +29,10 @@ func (v rdVisualization) convert(q *foundQuestion) {
 		v.convertFunnel(q)
 	case "MAP":
 		v.convertMap(q)
+	case "SANKEY":
+		// It takes its steps from whatever columns the query returns, in the order of their names, and an export does not say which these are.
+		q.asTable("Redash makes its Sankey diagram from a column for each step. Plotgres needs one row for each flow, with where it starts and where it ends. It is a table here.",
+			"Change the SQL as the guide shows under Sankey diagrams, and choose that chart.")
 	default:
 		q.asTable(fmt.Sprintf("Plotgres has no chart of the kind %q. It is a table here.", cut(v.Type, 40)), chooseChart)
 	}

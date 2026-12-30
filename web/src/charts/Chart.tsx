@@ -7,7 +7,7 @@ import { Badge, Button, EmptyState, ErrorBoundary, IconButton, LoadingState } fr
 import { isDotted, isMixed, withGoals } from "./axes";
 import { areLying, Bars } from "./Bars";
 import styles from "./Chart.module.css";
-import { loadBoxes, loadCanvas, loadFunnel, loadGauge, loadMap, loadTreemap } from "./code";
+import { loadBoxes, loadCanvas, loadFunnel, loadGauge, loadMap, loadSankey, loadTreemap } from "./code";
 import type { ColorSlot } from "./colors";
 import { canShowEvents, type ChartEvent, EventsContext, missingEvents } from "./events";
 import { kindOf } from "./kinds";
@@ -30,6 +30,7 @@ const MapCanvas = lazy(loadMap);
 const Boxes = lazy(async () => ({ default: (await loadBoxes()).Boxes }));
 const Funnel = lazy(async () => ({ default: (await loadFunnel()).Funnel }));
 const Gauge = lazy(async () => ({ default: (await loadGauge()).Gauge }));
+const Sankey = lazy(async () => ({ default: (await loadSankey()).Sankey }));
 const Treemap = lazy(async () => ({ default: (await loadTreemap()).Treemap }));
 const ChartPicture = lazy(() => import("../print/ChartPicture"));
 const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
@@ -179,6 +180,8 @@ export function Chart({ result, spec, label, columns, onGroup, isEdited = false 
     content = <Funnel chart={prepared.chart} />;
   } else if (prepared.chart.type === "gauge") {
     content = <Gauge chart={prepared.chart} />;
+  } else if (prepared.chart.type === "sankey") {
+    content = <Sankey chart={prepared.chart} />;
   } else if (prepared.chart.type === "treemap") {
     content = <Treemap chart={prepared.chart} />;
   } else if (prepared.chart.type === "boxplot") {

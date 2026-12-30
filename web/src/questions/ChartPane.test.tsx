@@ -388,6 +388,18 @@ it("keeps a chart while somebody tries a box plot, which does not fit", () => {
   expect(saved()).toMatchObject({ type: "bar", x_column: "day", group_column: "channel", combine: "max", series: [{ column: "costs", label: "Spent", color: 5 }], goals: [{ value: 3 }] });
 });
 
+it("asks where flows start and end, and lets both trade places", () => {
+  const pages = result({ day: "date", target: "text", source: "text", visits: "integer" }, ["2026-01-01", "Shop", "Home", "5"], ["2026-01-01", "Paid", "Shop", "3"]);
+  const saved = show(pages);
+  choose("Sankey diagram");
+  expect(saved()).toMatchObject({ type: "sankey", x_column: "source", group_column: "target", combine: "none", series: [{ column: "visits" }] });
+  expect(optionsOf("To")).not.toContain("None");
+  set("From", "target");
+  expect(saved()).toMatchObject({ x_column: "target", group_column: "source" });
+  choose("Line chart");
+  expect(saved()).toMatchObject({ type: "line", x_column: "target", group_column: "source" });
+});
+
 it("remembers whether the settings stand beside the chart in a narrow window", () => {
   localStorage.clear();
   // The styles show one of the two buttons: this is the one where both fit.

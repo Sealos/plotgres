@@ -130,6 +130,40 @@ test.describe("as an editor", () => {
     await expect(page.getByRole("dialog", { name: /^The rows behind / }).getByText(new RegExp(`^${count} rows?`))).toBeVisible();
   });
 
+  test("draws flows as a Sankey diagram, and leads to the rows of one", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "sql" });
+    const question = await library.built(connection, { source: orders, joins: [customers], columns: [country, { alias: "orders", column: "status" }, { aggregate: "count" }] }, { name: unique("Flows"), visualization: { type: "bar", x_column: "country", group_column: "status", combine: "sum", series: [{ column: "count", label: "" }] } });
+    await page.goto(`/questions/${question.id}`);
+    await page.getByRole("radio", { name: "Sankey diagram" }).check({ force: true });
+    await expect(page.getByRole("combobox", { name: "From" })).toHaveValue("country");
+    await expect(page.getByRole("combobox", { name: "To", exact: true })).toHaveValue("status");
+    const drawn = page.getByRole("img", { name: /^Sankey diagram of .+, from .+ to .+, with \d+ names and \d+ flows/ });
+    await expect(drawn).toBeVisible();
+    await expectAccessible(page, async () => { await expect(drawn.or(page.getByRole("button", { name: "Show the chart" })).first()).toBeVisible(); });
+    // From and To trade places if one of them is chosen for the other.
+    await page.getByRole("combobox", { name: "From" }).selectOption("status");
+    await expect(page.getByRole("combobox", { name: "To", exact: true })).toHaveValue("country");
+    await page.getByRole("combobox", { name: "From" }).selectOption("country");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("Not saved")).toBeHidden();
+
+    const dashboard = await library.dashboard([{ question, title: "Flows", width: 12, height: 8 }], { name: unique("Flows") });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    const diagram = card(page, "Flows").getByRole("application", { name: /^Sankey diagram/ });
+    await diagram.press("Home");
+    await diagram.press("ArrowRight");
+    const said = card(page, "Flows").getByRole("status").filter({ hasText: / to .*: [\d,]+, .*% of / });
+    await expect(said).toBeAttached();
+    const [, count = ""] = /: ([\d,]+), /.exec((await said.textContent()) ?? "") ?? [];
+    await screenshot(page, "sankey-dashboard");
+    await diagram.press("Enter");
+    await page.getByRole("menuitem", { name: "Show the rows behind it" }).click();
+    await expect(page.getByRole("dialog", { name: /^The rows behind / }).getByText(new RegExp(`^${count} rows?`))).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await screenshot(page, "sankey-phone");
+  });
   test("divides a total into areas, and leads into them with the keyboard", async ({ page, library }) => {
     const connection = await library.connection({ default_access: "sql" });
     const sql = "select * from (values ('Bicycles', 'City bikes', 482), ('Bicycles', 'Racing bikes', 391), ('Clothing', 'Jackets', 213), ('Clothing', 'Gloves', 98), ('Clothing', 'Gloves', 2), ('Returns', 'Jackets', -40)) as t (category, product, sold)";

@@ -5,6 +5,7 @@ export const loadCanvas = () => import("./ChartCanvas");
 export const loadMap = () => import("./MapCanvas");
 export const loadBoxes = () => import("./Boxes");
 export const loadFunnel = () => import("./Funnel");
+export const loadSankey = () => import("./Sankey");
 export const loadGauge = () => import("./Gauge");
 export const loadTreemap = () => import("./Treemap");
 
@@ -25,6 +26,7 @@ const partOf: Partial<Record<VisualizationType, () => Promise<unknown>>> = {
   histogram: loadCanvas,
   waterfall: loadCanvas,
   gauge: loadGauge,
+  sankey: loadSankey,
   treemap: loadTreemap,
 };
 

@@ -4,6 +4,7 @@ import type { Visualization } from "../api/types";
 import { tableVisualization, toChartSpec } from "../questions/visualization";
 import { type ResultColumn, resultFromColumns, type Value } from "../results/resultSet";
 import { allCountries } from "./countries";
+import { placeFlows } from "./flowLayout";
 import { prepareChart, type PreparedChart } from "./model";
 import type { TreePart } from "./treeModel";
 import saved from "./pictureCases.json";
@@ -48,6 +49,17 @@ function seen(prepared: PreparedChart): unknown {
     }
     case "boxplot":
       return { notes, ticks: chart.ticks, boxes: chart.boxes.map(({ label, low, q1, median, q3, high, outliers, outlierCount, valueCount }) => ({ label, marks: [low, q1, median, q3, high], outliers, outlierCount, valueCount })) };
+    case "sankey": {
+      // Also where everything is, for a drawing that is 300 high.
+      const layout = placeFlows(chart.nodes.length, chart.flows, new Set(chart.flows.flatMap(({ isBack }, index) => (isBack ? [index] : []))), 300, 4);
+      const rounded = (number = 0) => Math.round(number * 1e6) / 1e6 + 0;
+      return {
+        notes, sankey: {
+          nodes: chart.nodes.map(({ label, text, color }, index) => [label, text, color === "other" ? 0 : color, layout.nodes[index]?.layer, rounded(layout.nodes[index]?.top), rounded(layout.nodes[index]?.height)]),
+          flows: chart.flows.map(({ from, to, text, share = "", isBack }, index) => [from, to, text, share, isBack, rounded(layout.flows[index]?.fromTop), rounded(layout.flows[index]?.toTop)]),
+        },
+      };
+    }
     case "map":
       return {
         notes, unplaced, words: chart.words, shades: chart.series.map(({ label, color }) => [stepOf(color), label]),
