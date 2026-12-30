@@ -37,9 +37,10 @@ const isTakenAway = ({ status }: ApiError) => status === 403 || status === 404;
 
 /**
  * Loads what is at an address of the API. Without an address it waits. It loads again when
- * the role of the user changes. After a change to a lower one, it forgets what it had.
+ * the role of the user changes. After a change to a lower one, it forgets what it had. With POST, looking
+ * is also remembered by the server.
  */
-export function useResource<T>(path: string | undefined): Resource<T> {
+export function useResource<T>(path: string | undefined, method: "GET" | "POST" = "GET"): Resource<T> {
   const { api, renewals, user: { role } } = useSession();
   const [reloads, setReloads] = useState(0);
   const [answer, setAnswer] = useState<Answer<T>>();
@@ -83,7 +84,7 @@ export function useResource<T>(path: string | undefined): Resource<T> {
       return;
     }
     const signal = loads.begin();
-    api.request<T>(path, { signal, known: isShown(last.current, path, role) ? last.current.data : undefined }).then(
+    api.request<T>(path, { method, signal, known: isShown(last.current, path, role) ? last.current.data : undefined }).then(
       (data) => {
         if (!signal.aborted) {
           setAnswer({ path, attempt, role, data });
@@ -96,7 +97,7 @@ export function useResource<T>(path: string | undefined): Resource<T> {
       },
     );
     return loads.stop;
-  }, [api, loads, path, attempt, role, fail]);
+  }, [api, loads, path, method, attempt, role, fail]);
 
   const current = isShown(answer, path, role) ? answer : undefined;
   return {

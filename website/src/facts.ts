@@ -6,5 +6,4 @@ export const facts = [
   ["Works with programs", "Scripts can use an API with access tokens, and AI applications can run queries and build dashboards through an MCP server. Both are off until an administrator turns them on."],
   ["Access to your data", "Plotgres runs every query in a read-only transaction. Connect it with a read-only database user as well, because that is what actually prevents changes."],
   ["Row-level security", "Plotgres can tell your database who runs a query, so that your own policies decide which rows come back. People who can write SQL can get around this, unless you also let the database verify the user."],
-  ["Maturity", "The first release was in December 2026. Use a read-only database user, and back up the database of Plotgres."],
 ] as const;

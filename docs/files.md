@@ -10,7 +10,7 @@ You can keep questions, dashboards, folders, events, connections, groups and peo
 - `plotgres export` writes what is in Plotgres to a directory.
 - `plotgres apply` updates Plotgres to match the files. It shows you the changes first.
 
-Plotgres doesn't watch the repository, so you run these commands yourself or in a pipeline. They are part of the `plotgres` program, which is also the server, but you can run them on any computer. They connect to your server with an [access token](public-api.md).
+Plotgres doesn't watch the repository, so you run these commands yourself or in a pipeline. You can run them on any computer. They connect to your server with an [access token](public-api.md).
 
 You don't have to keep everything in files. Items without a file are left alone, and if you remove a file, its item stays in Plotgres by default.
 
@@ -18,7 +18,7 @@ You don't have to keep everything in files. Items without a file are left alone,
 
 1. As an administrator, open **Settings**, go to **API and MCP server** and turn on **Allow access tokens**.
 2. Create a token in your account, under **Access tokens**. [What the token may do](#what-the-token-may-do) lists the scopes you need.
-3. Run the export. With the Docker image, there is nothing to install:
+3. Run the export with the Docker image:
 
 ```sh
 export PLOTGRES_URL=https://plotgres.example.com # Or with a path: https://example.com/analytics
@@ -30,7 +30,7 @@ docker run --rm --user "$(id -u)" --env PLOTGRES_URL --env PLOTGRES_TOKEN \
 
 If you run Plotgres [without Docker](installation.md#without-docker), the command is `plotgres export plotgres`.
 
-Commit the directory. Later exports keep the names and places of your files, and only write those whose content has changed. Files that don't belong to Plotgres are never overwritten.
+Commit the directory. Later exports keep the names and places of your files, and only write those whose content has changed.
 
 Options for the export:
 
@@ -236,7 +236,7 @@ Before you use it:
 - Replace `latest` with the version that your server runs.
 - Note when the tokens expire. An administrator sets [the maximum lifetime](public-api.md#allow-it).
 
-`--yes` skips the confirmation, because nobody can answer it in a pipeline. The log shows what was changed. If anything is wrong, the command exits with an error and applies nothing.
+`--yes` skips the confirmation. If anything is wrong, the command exits with an error and applies nothing.
 
 ## What the token may do
 
@@ -261,7 +261,7 @@ The easiest way to learn the fields is to create something in Plotgres and expor
 - `id` identifies an item and must never change. It lets you rename the item, or move it to another file or folder. An `id` can have letters, digits, hyphens, dots and underscores. Exported items use their identifier from Plotgres. People have no `id`, because their email identifies them.
 - Files refer to each other by `id`. A card names its question this way, and a question names its folder and connection. You can also refer to a connection by its name, so the same files work on a test server and in production, each with its own connection.
 - Cards need an `id` that is unique on their dashboard. Public links to a single card depend on it. A filter can have an `id` too, which lets you rename the filter.
-- You can leave out fields that have their default value. Unknown fields are an error, so typing errors don't go unnoticed.
+- You can leave out fields that have their default value. Unknown fields are an error.
 - `repository` in `plotgres.yaml` is the address that Plotgres links to from items that come from files. If you change it, Plotgres keeps the old address until you apply the files with a token that can write everything the source manages.
 
 These are never in files:
@@ -296,7 +296,7 @@ Public links, embedded dashboards, reports and alerts stay with their dashboard 
 
 Files never delete or deactivate anyone, and people without a file keep their account. Files can't create or change administrators either, so do that in Plotgres. A new person whose file has the role administrator becomes an editor.
 
-A new person from a file can't sign in with a password until an administrator sends them an invitation or a password link under **Users**. They can't request a password on the sign-in page. Otherwise, anyone with the token could let people in. With a [sign-in provider](sign-in.md), new people can sign in at once.
+A new person from a file can't sign in with a password until an administrator sends them an invitation or a password link under **Users**. They can't request a password on the sign-in page. With a [sign-in provider](sign-in.md), new people can sign in at once.
 
 `members`, `groups` and `people` are complete lists. **Anyone missing from a list loses the access that it gives**, and the report names them. If you leave out the whole field, nothing changes, so you can keep a connection in a file and still manage its access in Plotgres.
 

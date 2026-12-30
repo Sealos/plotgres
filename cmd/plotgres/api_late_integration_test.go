@@ -334,8 +334,10 @@ var lateRequests = map[string]lateRequest{
 	"PUT /api/connections/{id}": {make: func(l *lateScene, _ *person) request {
 		return request{"/api/connections/" + l.api.connection(), with(l.settings, "name", "Changed")}
 	}},
-	"DELETE /api/connections/{id}":    {make: func(l *lateScene, _ *person) request { return request{"/api/connections/" + l.api.connection(), nil} }},
-	"POST /api/connections/{id}/test": {make: ask("/api/connections/{connection}/test", object{})},
+	"DELETE /api/connections/{id}":            {make: func(l *lateScene, _ *person) request { return request{"/api/connections/" + l.api.connection(), nil} }},
+	"POST /api/connections/{id}/rights":       {make: ask("/api/connections/{connection}/rights", nil)},
+	"PUT /api/connections/{id}/rights/hidden": {make: ask("/api/connections/{connection}/rights/hidden", object{"kinds": []string{"other"}})},
+	"POST /api/connections/{id}/test":         {make: ask("/api/connections/{connection}/test", object{})},
 	"PUT /api/connections/{id}/grants/{user_id}": {make: func(l *lateScene, _ *person) request {
 		return request{"/api/connections/" + l.connection + "/grants/" + l.person("Bo", server.RoleViewer).id, object{"access": "view"}}
 	}},

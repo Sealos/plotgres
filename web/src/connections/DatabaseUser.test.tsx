@@ -5,6 +5,7 @@ import { SessionContext } from "../session/session";
 import { testSession } from "../test/api";
 import { serve } from "../test/server";
 import { ToastProvider } from "../ui";
+import { testConnection } from "../test/connection";
 import { DatabaseUser } from "./DatabaseUser";
 import type { Right, RightsAnswer } from "./rights";
 
@@ -17,8 +18,8 @@ const right = (changes: Partial<Right>): Right => ({
 
 function show(changes: Partial<RightsAnswer>) {
   const answer: RightsAnswer = { role: "reader", rights: [], cut: false, refusal: null, warnings: [], ...changes };
-  const server = serve({ "GET /api/connections/c1/rights": () => Response.json(answer) });
-  render(<SessionContext value={testSession()}><ToastProvider><DatabaseUser connectionId="c1" /></ToastProvider></SessionContext>);
+  const server = serve({ "POST /api/connections/c1/rights": () => Response.json(answer) });
+  render(<SessionContext value={testSession()}><ToastProvider><DatabaseUser connection={testConnection()} onLooked={() => undefined} /></ToastProvider></SessionContext>);
   return server;
 }
 
@@ -50,7 +51,7 @@ it("says that a user can only read, and looks again", async () => {
   expect(await screen.findByText("Nothing. This user can only read.")).toBeDefined();
   expect(screen.queryByRole("region", { name: "What every role may do" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Look again" }));
-  await waitFor(() => { expect(sent("GET /api/connections/c1/rights")).toHaveLength(2); });
+  await waitFor(() => { expect(sent("POST /api/connections/c1/rights")).toHaveLength(2); });
 });
 
 it("says why a connection is refused", async () => {

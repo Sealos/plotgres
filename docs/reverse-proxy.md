@@ -76,7 +76,7 @@ Any reverse proxy works if it meets these requirements:
 - It appends the client's address to `X-Forwarded-For`, or replaces the header with it.
 - Its read timeout is at least 5 minutes longer than the longest time limit of your connections.
 
-The timeout has to be that long because some responses send nothing until the first row. In the app, Plotgres sends a sign of life every 15 seconds while a query runs. Scripts only get it if they [ask for it](api.md#result-stream), and exports never do. A question from the visual query builder also gets none while Plotgres looks up the tables and columns of the database. On top of that, a query can wait up to 5 minutes for other queries of the same person before it starts.
+The timeout has to be that long because exports, and scripts that don't [ask for a sign of life](api.md#result-stream), get nothing until the first row. On top of that, a query can wait up to 5 minutes for other queries of the same person before it starts.
 
 If the proxy runs in a container, connect it as in the Caddy example: a network with IPv6, a fixed address for the proxy, and no published port for Plotgres.
 
@@ -128,7 +128,7 @@ In both cases, keep the port published on `127.0.0.1` only, or people can bypass
 
 ## Below a path
 
-Plotgres can share a host with other applications, for example at `https://example.com/analytics`. Set `PLOTGRES_PUBLIC_URL` to the whole address, including the path. Plotgres needs no other setting for this.
+Plotgres can share a host with other applications, for example at `https://example.com/analytics`. Set `PLOTGRES_PUBLIC_URL` to the whole address, including the path.
 
 **Use a separate host name if you can.** Any other application on the same host can act as the people who are signed in to Plotgres, as [Security](security.md#other-applications-on-the-same-host) explains.
 
@@ -177,7 +177,7 @@ If the page stays blank, or the browser console shows 404 errors for files in `/
 
 For [public links](sharing.md), the proxy must forward the `Plotgres-Link` header. It must not add `X-Frame-Options` to `/embed` or replace its `Content-Security-Policy`. For [signed embedding](embedding.md), the same applies to the `Plotgres-Embed` header and `/embed/signed`.
 
-Don't log these two headers, because they contain the secret of the link or the token. The request URL never contains either.
+Don't log these two headers, because they contain the secret of the link or the token.
 
 If you restrict which networks can reach Plotgres, visitors still need these addresses:
 
@@ -197,7 +197,7 @@ location /api/incoming-events/ {
 }
 ```
 
-Plotgres still logs each of these requests with its time, status and client address. If Plotgres doesn't respond, nginx can still write the URL to its error log. To avoid that too, have the programs send the secret in the `Authorization` header.
+If Plotgres doesn't respond, nginx can still write the URL to its error log. To avoid that too, have the programs send the secret in the `Authorization` header.
 
 ## Applications in the cloud
 

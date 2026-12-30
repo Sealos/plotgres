@@ -109,7 +109,7 @@ Write the way an experienced engineer explains something to a colleague. Say wha
 - Address the reader as "you", and use imperatives for steps. Contractions are fine.
 - Vary the length of sentences, and join short ones that belong together.
 - Use terms that developers know, such as CPU, JWT, endpoint and materialized view, without explaining them.
-- Leave out why we built something the way we did, its history and how we tested it.
+- Each sentence has to help the reader to do, decide or avoid something. If it doesn't, delete it. Leave out notes about ourselves: why we built something the way we did, and what is tested, planned, missing yet, or was different in an old version.
 - Keep warnings about data loss, security holes and surprising behaviour, each in one clear sentence.
 - Include a date only if the reader needs it, for example to know how old a comparison is.
 - Use lists for steps, options and enumerations, and paragraphs for the rest. Don't use a table where two sentences are enough.

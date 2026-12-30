@@ -5,7 +5,7 @@ title: Embed PostgreSQL dashboards for customers in a web app
 description: Show customers a dashboard with only their own rows inside your web app. Compares three approaches, with a complete Python example and how to test it.
 -->
 
-Show your customers their own invoices, orders or usage inside your application, where they are already signed in. This page compares three approaches, then walks through signed embedding with an example in Python.
+Show your customers their own invoices, orders or usage inside your application, where they are already signed in.
 
 ## Choose an approach
 
@@ -13,7 +13,7 @@ Show your customers their own invoices, orders or usage inside your application,
 - Put a public link in an iframe if everyone may see all the numbers. A filter doesn't keep customers apart, because anyone with the link can change it to see another customer's data.
 - Use signed embedding if each customer should see only their own data, and you want to change dashboards without a release. Your server signs a short-lived token that says which customer it is for.
 
-A filter in the URL of the iframe, such as `?customer=42`, protects nothing, because anyone can change it to 43. A signed token stops working if someone changes it:
+A signed token stops working if someone changes it:
 
 1. Your server reads the customer ID from the session, 42 for example, and signs a token for that customer and one dashboard. The token is valid for 5 minutes.
 2. Your page loads the dashboard in an iframe, with the token after a `#` in the URL. Browsers don't send that part to the server, so the token doesn't end up in access logs.

@@ -72,7 +72,7 @@ When you list a domain, you trust the provider with it. Whoever administers the 
 
 `PLOTGRES_GOOGLE_ALLOWED_DOMAINS` is the domain of your Google Workspace. Plotgres compares it with the organization that Google reports for the account, because anyone can create a private Google account with an address in your domain. To create an account or connect someone to an existing one, the domain of the email has to be in the list too.
 
-Google reports one domain per account, and doesn't document which one it is for people in a secondary domain. If your Workspace has several domains, list them all and test with a person from each.
+Google reports one domain per account. If your Workspace has several domains, list them all and test with a person from each.
 
 Without this setting, any Google account can be used, including private ones, but only after its owner has connected it in their Plotgres account.
 
@@ -197,8 +197,6 @@ The provider's metadata tells Plotgres where people sign in and which certificat
 
 For the attributes, use the exact names that the provider sends, not the friendly names. If one is missing, the log lists the names that arrived.
 
-None of these settings is secret, and Plotgres needs no key for SAML.
-
 Sign-in always has to start at Plotgres. If you want a tile or link at the provider, point it to `https://plotgres.example.com/sign-in/saml`.
 
 ### Who someone is
@@ -219,15 +217,13 @@ SAML has no standard way to say that an email is verified. By setting `PLOTGRES_
 
 ### When the certificate changes
 
-With a metadata URL, you don't have to do anything. Plotgres reads the metadata every hour, and again when a signature doesn't match. It accepts every certificate listed there, so the change goes unnoticed if the provider lists the new certificate next to the old one. If the metadata can't be read, Plotgres keeps using the last version for up to 24 hours. After that, nobody can sign in with this provider until it can be read again.
+With a metadata URL, Plotgres reads the metadata every hour, and again when a signature doesn't match. It accepts every certificate listed there. If the metadata can't be read, Plotgres keeps using the last version for up to 24 hours. After that, nobody can sign in with this provider until it can be read again.
 
 With a metadata file, replace the file. It can contain both certificates, and Plotgres picks it up in the same way, without a restart.
 
 Expired certificates are refused. Metadata can also have an expiry date of its own. After that, nobody can sign in with this provider until Plotgres gets new metadata, and you'll see a message in **Settings** and in the log. Passwords and other providers still work. If you use a file, replace it before it expires.
 
 ### Keycloak
-
-These steps were tested with Keycloak 26.8.4.
 
 1. Open your realm, then **Clients**, then **Create client**. Choose the type **SAML**. As the **Client ID**, enter the entity ID of Plotgres, `https://plotgres.example.com/api/sign-in/saml/metadata`.
 2. Enter `https://plotgres.example.com/api/sign-in/saml/acs` as the only **Valid redirect URI** and as the **Master SAML Processing URL**. Save.
@@ -253,7 +249,7 @@ These steps were tested with Keycloak 26.8.4.
 
 ### Okta
 
-These steps follow Okta's documentation and haven't been tested with a real account. After your first sign-in, check that you are in the right Plotgres account.
+After your first sign-in, check that you are in the right Plotgres account.
 
 1. In the Admin Console, open **Applications**, then **Create App Integration**, and choose **SAML 2.0**.
 2. Enter the ACS URL of Plotgres as the **Single sign-on URL**, and use it for the recipient and the destination too. **Audience URI (SP Entity ID)** is the entity ID.
@@ -278,7 +274,7 @@ PLOTGRES_SAML_DEFAULT_ROLE=viewer
 
 ### Microsoft Entra ID
 
-Prefer [Microsoft with OpenID Connect](#microsoft), where Microsoft reports whether an email is verified. The steps for SAML follow Microsoft's documentation and haven't been tested with a real directory.
+Prefer [Microsoft with OpenID Connect](#microsoft), where Microsoft reports whether an email is verified.
 
 1. In the Microsoft Entra admin center, open **Enterprise apps**, create your own application, and choose **SAML** under **Single sign-on**.
 2. Enter the entity ID of Plotgres as the **Identifier (Entity ID)** and its ACS URL as the **Reply URL (Assertion Consumer Service URL)**.
@@ -336,9 +332,9 @@ Access from a group is separate from the access that you give someone directly. 
 
 For a connection, the highest access level counts, whether it comes from a group, an exception for this person, or the default. A group never takes access away.
 
-A role from a group replaces the one that an administrator set, even if it is lower. With several groups, the highest role counts. While a group decides the role, nobody can change it in the app, and the user's page says so. Once the provider reports that the person is no longer in any such group, the role that an administrator set applies again.
+A role from a group replaces the one that an administrator set, even if it is lower. With several groups, the highest role counts. While a group decides the role, nobody can change it in the app. Once the provider reports that the person is no longer in any such group, the role that an administrator set applies again.
 
-A lower role from a group stays if the person signs in another way or disconnects the provider, or if you turn off reading groups. Otherwise, people could get a higher role by avoiding the provider. The lower role ends when the person signs in with the same provider account again, when you give them another role, or when you remove the group. If Plotgres no longer reads groups there, or the provider is gone, signing in won't end it, so use one of the other two ways.
+A lower role from a group stays if the person signs in another way or disconnects the provider, or if you turn off reading groups. The lower role ends when the person signs in with the same provider account again, when you give them another role, or when you remove the group. If Plotgres no longer reads groups there, or the provider is gone, signing in won't end it, so use one of the other two ways.
 
 New people get an account if one of their groups gives a role, even without a `DEFAULT_ROLE`. The provider still has to verify their email, and the domain has to be in `ALLOWED_DOMAINS` (optional for Microsoft).
 
@@ -358,7 +354,7 @@ Plotgres updates what groups give at each sign-in:
 | with a password, or through another provider | ends. They get it back when they sign in through the first one again |
 | not at all | stays, see below |
 
-This applies to the person, on all their devices. If Ada signs in with a password on her phone, she also loses her group access on her laptop, where she signed in through the provider. Any running queries that depend on the group are cancelled. Her alerts, reports, public links, embedded dashboards and access tokens that need it stop working until she signs in through the provider again. Her account page says why. People who get access from groups should therefore always sign in through the provider. If Plotgres reads groups from two providers, only those of the last sign-in count.
+This applies to the person, on all their devices. If Ada signs in with a password on her phone, she also loses her group access on her laptop, where she signed in through the provider. Any running queries that depend on the group are cancelled. Her alerts, reports, public links, embedded dashboards and access tokens that need it stop working until she signs in through the provider again. People who get access from groups should therefore always sign in through the provider. If Plotgres reads groups from two providers, only those of the last sign-in count.
 
 #### How long access lasts without a new sign-in
 
@@ -374,13 +370,13 @@ To take everything away from one person immediately, deactivate them. **End all 
 
 If you change what a group gives, it applies immediately to everyone who was in the group at their last sign-in. A group that you add takes effect the next time each person signs in.
 
-If you turn off reading groups for a provider, everything that came from them ends at the next start of Plotgres, except for lower roles, which stay [as described above](#what-groups-give). The person's page says so. If you only remove a group from a variable, or remove `ADMINISTRATORS_FROM_GROUPS`, that role ends at the next start.
+If you turn off reading groups for a provider, everything that came from them ends at the next start of Plotgres, except for lower roles, which stay [as described above](#what-groups-give). If you only remove a group from a variable, or remove `ADMINISTRATORS_FROM_GROUPS`, that role ends at the next start.
 
 If you run several instances, give them all the same settings. Otherwise each one ends the group access that it isn't configured to read.
 
 ### If groups cannot be read
 
-If the claim is missing, Plotgres assumes that the person is in no group, because most providers leave it out in that case. If you remove the claim at the provider by mistake, people lose what the groups gave at their next sign-in, and get it back once the claim is there again.
+If the claim is missing, Plotgres assumes that the person is in no group. If you remove the claim at the provider by mistake, people lose what the groups gave at their next sign-in, and get it back once the claim is there again.
 
 If the provider sends something other than a list of names, says only that there are too many groups, or doesn't respond, the person can still sign in and keeps what they had. You can find the reason in the log, under **Settings** and on the user's page.
 
@@ -405,19 +401,15 @@ To get back in, use the [`password-link`](#if-no-administrator-can-sign-in) comm
 
 ### Groups with Keycloak
 
-This follows Keycloak's documentation and hasn't been tested with a real server.
-
 - Realm roles are already in the token: set `PLOTGRES_OIDC_GROUPS_CLAIM=/realm_access/roles`. The mapper "realm roles" in the scope `roles` needs **Add to ID token** or **Add to userinfo**. Client roles are at `/resource_access/<client>/roles`.
 - Groups need a "Group Membership" mapper in the client's dedicated scope, with `groups` as the claim name. With **Full group path**, names start with a slash, such as `/data/analysts`.
 - With SAML, add a "Group list" or "Role list" mapper. It doesn't matter if each name is sent as a separate attribute.
 
 ### Groups with Okta, Dex and others
 
-Some providers only send groups if Plotgres requests an extra scope. Set `PLOTGRES_OIDC_GROUPS_SCOPE`, often to `groups`. Leave it out if you don't need it, because other providers refuse scopes that they don't know. This has been tested with Dex, but not with Okta.
+Some providers only send groups if Plotgres requests an extra scope. Set `PLOTGRES_OIDC_GROUPS_SCOPE`, often to `groups`. Leave it out if you don't need it, because other providers refuse scopes that they don't know.
 
 ### Groups with Microsoft
-
-These steps follow Microsoft's documentation and haven't been tested with a real directory.
 
 1. In the app registration, open **Token configuration**, then **Add groups claim**. Choose **Security groups**, or **Groups assigned to the application** if your licence includes it. Leave the ID token at **Group ID**.
 2. Set `PLOTGRES_MICROSOFT_GROUPS_CLAIM=groups`.
@@ -425,7 +417,7 @@ These steps follow Microsoft's documentation and haven't been tested with a real
 
 Microsoft sends object IDs instead of names, so enter those in Plotgres, in lower case. You can find the ID in the overview of each group.
 
-If someone is in more than 200 groups, Microsoft leaves the groups out of the token. Plotgres then asks Microsoft Graph which of the groups in your list the person is in, including through nested groups. It uses that person's sign-in and asks about no other groups or people, so **User.Read** is enough. The server has to be able to reach `graph.microsoft.com` on port 443. If Microsoft doesn't answer, [the person keeps what they had](#if-groups-cannot-be-read).
+If someone is in more than 200 groups, Microsoft leaves the groups out of the token. Plotgres then asks Microsoft Graph which of the groups in your list the person is in, including through nested groups. The server has to be able to reach `graph.microsoft.com` on port 443. If Microsoft doesn't answer, [the person keeps what they had](#if-groups-cannot-be-read).
 
 App roles don't have this limit. Define them under **App roles** in the registration, and assign people or groups to them in the enterprise application. Then set `PLOTGRES_MICROSOFT_GROUPS_CLAIM=roles`, and enter the **Value** of each role instead of an ID.
 
@@ -433,9 +425,9 @@ With SAML, Microsoft sends at most 150 groups. Beyond that it sends only a link,
 
 ### Groups at Google
 
-Plotgres can't read groups from Google. Google doesn't include them in its tokens, and its API silently leaves out groups whose members the person isn't allowed to see, so the answer can be incomplete.
+Plotgres can't read groups from Google. Google doesn't include them in its tokens.
 
-Give people roles and access in Plotgres, or put a provider in between that knows the groups and supports OpenID Connect or SAML. Google Workspace can also send groups with SAML, but this hasn't been tested with Plotgres.
+Give people roles and access in Plotgres, or put a provider in between that knows the groups and supports OpenID Connect or SAML. Google Workspace can also send groups with SAML.
 
 ## Turn off passwords
 
@@ -467,7 +459,7 @@ This can happen if the provider is down or its secret has expired. Anyone who ca
 
 The command only works for active administrators. It prints a link that works once, within 24 hours. The old password stops working immediately, and the administrator is signed out everywhere.
 
-It also removes their [second factor](security.md#two-factor-authentication-2fa) and disconnects their providers, in case someone else connected them. The command lists the providers, so that they can be connected again afterwards. The audit log records all of this.
+It also removes their [second factor](security.md#two-factor-authentication-2fa) and disconnects their providers. The command lists the providers, so that they can be connected again afterwards.
 
 <a id="sessions-go-on-when-settings-change"></a>
 
@@ -516,5 +508,3 @@ Plotgres connects to the provider directly on port 443. It doesn't use an HTTP p
 - Any other provider: the host of the issuer, or of `PLOTGRES_SAML_METADATA_URL`
 
 You don't have to add them to `PLOTGRES_ALLOWED_HOSTS`. If you use that setting and your OpenID Connect provider also uses hosts other than its issuer's, add those to the list.
-
-The design decisions are in [ADR 13](adr/0013-sign-in-providers.md) for providers, [ADR 20](adr/0020-saml.md) for SAML and [ADR 24](adr/0024-groups-of-providers.md) for groups.

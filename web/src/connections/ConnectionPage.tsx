@@ -1,7 +1,9 @@
+import { useCallback } from "react";
 import { useNavigate, useParams } from "react-router";
 
 import { type ConnectionSummary, hasDetails } from "../api/types";
 import { useResource } from "../api/useResource";
+import { useConnections } from "../app/connections";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { FilesNote } from "../files/FromFiles";
@@ -18,6 +20,7 @@ import { ConnectionEditor } from "./ConnectionEditor";
 import styles from "./ConnectionPage.module.css";
 import { DatabaseUser } from "./DatabaseUser";
 import { ForeignDatabases } from "./ForeignDatabases";
+import { RightsNote } from "./RightsNote";
 import { useSchema } from "./useSchema";
 
 const sections = ["settings", "access", "schema", "user", "databases"] as const;
@@ -43,6 +46,12 @@ export function NewConnectionPage() {
 export function ConnectionPage() {
   const { id = "", section = "" } = useParams();
   const connection = useResource<ConnectionSummary>(`/api/connections/${encodeURIComponent(id)}`);
+  const { reload } = connection;
+  const { reload: reloadList } = useConnections();
+  const onRightsChecked = useCallback(() => {
+    reload();
+    reloadList();
+  }, [reload, reloadList]);
   usePageTitle(connection.data?.name ?? "Connection");
   if (section !== "" && !sections.some((known) => known === section)) {
     return <NotFoundPage />;
@@ -54,15 +63,16 @@ export function ConnectionPage() {
       failed="The connection could not be loaded"
       back={back}
     >
-      {(data) => <Connection key={data.id} connection={data} section={section === "" ? "settings" : (section as Section)} />}
+      {(data) => <Connection key={data.id} connection={data} section={section === "" ? "settings" : (section as Section)} onRightsChecked={onRightsChecked} />}
     </ResourceView>
   );
 }
 
-function Connection({ connection, section }: { connection: ConnectionSummary; section: Section }) {
+function Connection({ connection, section, onRightsChecked }: { connection: ConnectionSummary; section: Section; onRightsChecked: () => void }) {
   const { user } = useSession();
   const navigate = useNavigate();
   const { id, name, access } = connection;
+  const details = user.role === "administrator" && hasDetails(connection) ? connection : undefined;
   return (
     <>
       <PageHeader
@@ -77,17 +87,18 @@ function Connection({ connection, section }: { connection: ConnectionSummary; se
         }
       />
       {user.role === "administrator" && <FilesNote kind="connection" id={id} />}
-      {user.role === "administrator" && hasDetails(connection) ? (
+      {details !== undefined && section !== "user" && <RightsNote connection={details} onHidden={onRightsChecked} />}
+      {details !== undefined ? (
         <Tabs
           label="Connection"
           selected={section}
           onSelect={(next) => { void navigate(next === "settings" ? `/connections/${id}` : `/connections/${id}/${next}`); }}
           tabs={[
-            { id: "settings", label: "Settings", content: <ConnectionEditor connection={connection} /> },
-            { id: "access", label: "Access", content: <AccessEditor connection={connection} /> },
+            { id: "settings", label: "Settings", content: <ConnectionEditor connection={details} /> },
+            { id: "access", label: "Access", content: <AccessEditor connection={details} /> },
             { id: "schema", label: "Schema", content: <Schema connectionId={id} /> },
-            { id: "user", label: "Database user", content: <DatabaseUser connectionId={id} /> },
-            { id: "databases", label: "Other databases", content: <ForeignDatabases connection={connection} /> },
+            { id: "user", label: "Database user", content: <DatabaseUser connection={details} onLooked={onRightsChecked} /> },
+            { id: "databases", label: "Other databases", content: <ForeignDatabases connection={details} /> },
           ]}
         />
       ) : access === "view" ? (
