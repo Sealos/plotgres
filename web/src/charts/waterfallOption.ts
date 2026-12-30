@@ -11,8 +11,8 @@ const bandOf = (steps: readonly WaterfallStep[], width: number) => (width - 70) 
 /** Stripes need some room, or they turn into noise. */
 const narrowestStriped = 9;
 
-/** Nothing is written for NULL, NaN and Infinity, which change nothing. */
-const labelOf = ({ change = "", after, isTotal }: WaterfallStep) => (isTotal ? after : /\d/.test(change) ? change : "");
+/** Nothing is written for a step without a value. */
+const labelOf = ({ change = "", after, isTotal }: WaterfallStep) => (isTotal ? after : change);
 
 /** The numbers above the bars, or an empty text where one is wider than its step. */
 const labelsFor = (steps: readonly WaterfallStep[], width: number) => {
@@ -76,5 +76,5 @@ export function drawWaterfall({ series: [series] }: SeriesChart, steps: readonly
 
 export function waterfallTooltip({ way, change, after, isTotal }: WaterfallStep, colors: ChartColors): TooltipRow[] {
   const color = way === undefined ? "transparent" : colors.series[waterfallColors[way]];
-  return isTotal ? [{ color, label: "Total", value: after }] : [{ color, label: "Change", value: change ?? null }, { color: "transparent", label: "Running total", value: after }];
+  return isTotal ? [{ color, label: "Total", value: after }] : [{ color, label: "Change", value: change ?? "No value" }, { color: "transparent", label: "Running total", value: after }];
 }

@@ -16,7 +16,7 @@ export interface WaterfallStep {
   /** Where the bar begins and ends. Null if that is too large for the axis. */
   from: number | null;
   to: number | null;
-  /** The change with its sign: "+1,200". It can be NaN or Infinity, and is undefined for the total and for NULL. */
+  /** The change with its sign: "+1,200". Undefined for the total, and for a step without a number: NULL, NaN or Infinity. */
   change: string | undefined;
   /** The sum of all steps up to this one. */
   after: string;
@@ -61,7 +61,7 @@ export function prepareWaterfall(result: ResultSet, { spec, x, series: [{ column
     const from = placeOf(sum);
     if (text === null || decimalsOf(text) === undefined) {
       missing += 1;
-      return { way: undefined, from, to: from, change: text ?? undefined, after: format.number(sum), isTotal: false };
+      return { way: undefined, from, to: from, change: undefined, after: format.number(sum), isTotal: false };
     }
     sum = combineValues([sum, text], "sum") ?? sum;
     const to = placeOf(sum);

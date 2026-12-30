@@ -54,7 +54,7 @@ it("says the change and the running total, and nothing of how it is stacked", ()
   const { formatter } = tooltip as { formatter: (params: unknown) => HTMLElement };
   const said = (dataIndex: number) => formatter([{ dataIndex }]).textContent;
   expect(said(1)).toBe("step: RefundsChange-150Running total-50");
-  expect(said(2)).toBe("step: UnknownChangeNULLRunning total-50");
+  expect(said(2)).toBe("step: UnknownChangeNo valueRunning total-50");
   expect(said(4)).toBe("stepTotal20");
   expect(describePlace(chart, { index: 1, series: 0 })).toBe("Refunds: -150, running total -50");
   expect(describePlace(chart, { index: 4, series: 0 })).toBe("Total: 20");

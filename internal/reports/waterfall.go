@@ -21,7 +21,7 @@ const (
 type waterfallStep struct {
 	name, way     string
 	from, to      float64
-	change, after string // change is empty for the total
+	change, after string // change is empty for the total and for a step without a number
 	isTotal       bool
 	isZero        bool // Then it has no bar, but its number is written.
 }
@@ -36,7 +36,7 @@ func (p *plan) waterfall(columns []query.Column, mayLackRows bool) (steps []wate
 		step := waterfallStep{name: names[i], from: numberOf(&sum)}
 		if number, _ := read(valueOr(value, "")); number == nil {
 			missing++
-			step.to, step.change, step.after = step.from, valueOr(value, ""), style.write(sum)
+			step.to, step.after = step.from, style.write(sum)
 			steps = append(steps, step)
 			continue
 		}
