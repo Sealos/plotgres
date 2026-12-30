@@ -27,7 +27,7 @@ if [[ -z $found ]]; then
 fi
 text="$found
 
-[This run]($run) found it. A workflow looks once a week, and closes this issue when nothing is left."
+[This run]($run) found it. A workflow looks once a week, and closes this issue when nothing is left. It replaces this text, so write notes as comments."
 if [[ -z $number ]]; then
 	gh issue create --title "$title" --assignee "$GITHUB_REPOSITORY_OWNER" --body "$text"
 elif [[ $(jq --raw-output .body <<<"$issue" | tr -d '\r') != "$found"$'\n\n[This run]('* ]]; then

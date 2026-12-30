@@ -30,6 +30,7 @@ export function lookAtVersions(known, ours, today, keptOnes = kept) {
   for (const { major, eolDate } of majors) {
     if (!ours.includes(major) || keptOnes.includes(major)) continue;
     const days = Math.ceil((Date.parse(eolDate) - today) / 86_400_000);
+    if (Number.isNaN(days)) throw new Error(`The list does not say when PostgreSQL ${major} ends.`);
     if (days <= notice) {
       text.push(`- **PostgreSQL ${major}** ${days <= 0 ? "ended" : "ends"} on ${eolDate}, and gets no fixes after that. End its support in Plotgres, or add it to \`kept\` in \`scripts/checks/outside.mjs\`.`);
     }
@@ -71,21 +72,28 @@ async function ask(url) {
 
 const pause = (seconds) => new Promise((resolve) => { setTimeout(resolve, seconds * 1000); });
 
-/** Asks for each address, one after the other for each host. A bad answer has to come three times. */
+/** Asks for each address, one after the other for each host. A link is only broken if it is three times in a row. */
 async function lookAtLinks(places) {
   const hosts = Map.groupBy(places.keys(), (url) => new URL(url).host);
   const text = [];
   let unclear = 0;
+  let unreachable = 0;
   await Promise.all([...hosts.values()].map(async (urls) => {
-    for (const url of urls) {
+    for (const [i, url] of urls.entries()) {
       let answer;
+      let problem;
       for (const wait of [0, 5, 20]) {
         await pause(wait);
         answer = await ask(url);
-        // A site that refuses programs does so again.
-        if (answer.status < 404 || answer.status === 405) break;
+        problem = judgeAnswer(answer);
+        if (problem === undefined) break;
       }
-      const problem = judgeAnswer(answer);
+      if (answer.status === undefined) unreachable++;
+      if (answer.status === 429) { // Its other links would get the same answer.
+        unclear += urls.length - i;
+        console.error(`unclear: ${new URL(url).host} wants no more questions, ${urls.length - i} links are left`);
+        return;
+      }
       if (problem !== undefined) {
         text.push(`- ${url} ${problem}: ${places.get(url).map((file) => `\`${file}\``).join(", ")}`);
       } else if (!(answer.status < 400)) {
@@ -97,7 +105,7 @@ async function lookAtLinks(places) {
   }));
   console.error(`${places.size} links, ${text.length} broken, ${unclear} unclear`);
   // Without a network, every link looks broken.
-  if (text.length + unclear > places.size / 2) throw new Error("Most links gave no good answer, so the problem is here.");
+  if (unreachable > places.size / 2) throw new Error("Most websites cannot be reached, so the problem is here.");
   return text.sort();
 }
 

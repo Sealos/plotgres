@@ -18,6 +18,7 @@ test("says which versions of PostgreSQL are new or at their end", () => {
   assert.match(at("2029-11-09", [17, 18]).join(), /\*\*PostgreSQL 17\*\* ended on 2029-11-08/);
   assert.deepEqual(at("2029-11-09", [17, 18], [17]), []);
   assert.throws(() => lookAtVersions([{ version: 18 }], [18], 0), /another form/);
+  assert.throws(() => lookAtVersions([{ major: "18" }], [18], 0), /when PostgreSQL 18 ends/);
 });
 
 test("finds the links of a text, and neither examples nor code", () => {
