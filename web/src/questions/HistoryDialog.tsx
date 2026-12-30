@@ -87,7 +87,7 @@ function Found({ onChoose, explanation, path, searching }: Pick<HistoryDialogPro
           {entries.length === 0 && (
             <div role="status">
               {searching
-                ? <EmptyState title="Nothing found">{complete ? "None of your queries fits this. Old ones are deleted after a while." : "None of your newest queries fits this. An older one may."}</EmptyState>
+                ? <EmptyState title="Nothing found">{complete ? "None of your queries matches. Old ones are deleted after a while." : "None of your newest queries matches. An older one might."}</EmptyState>
                 : complete && <EmptyState title="No queries yet">What you run appears here.</EmptyState>}
             </div>
           )}

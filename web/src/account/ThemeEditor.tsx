@@ -18,7 +18,7 @@ export interface Draft {
 }
 
 const colors = [
-  { name: "accent", label: "Accent", hint: "Buttons, and where you are." },
+  { name: "accent", label: "Accent", hint: "Buttons and the current page." },
   { name: "ground", label: "Background tint", hint: "Sets the hue and strength of the tint. The background stays light or dark." },
   { name: "rail", label: "Left bar", hint: "A light colour gets darker." },
 ] as const;

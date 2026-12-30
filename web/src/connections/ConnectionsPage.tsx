@@ -94,7 +94,7 @@ export function ConnectionsPage() {
     <>
       <PageHeader
         title="Connections"
-        {...(inDemo && { description: "The demo runs in your browser, so it cannot connect to other databases than these." })}
+        {...(inDemo && { description: "The demo runs in your browser, so it can only use these databases." })}
         actions={administrator && <LinkButton to="/connections/new" variant="primary" icon="plus">New connection</LinkButton>}
       />
       <ResourceView resource={connections} loading="Loading the connections" failed="The connections could not be loaded">
@@ -133,7 +133,7 @@ export function ConnectionsPage() {
         onDeleted={connections.reload}
       >
         <p>
-          Plotgres forgets its settings, its password, who may use it and the lists that people pasted for it. The database
+          This deletes its settings, its password, its access rules and the lookup tables that people added to it. The database
           itself does not change. A connection that still has questions cannot be deleted.
         </p>
       </DeleteDialog>

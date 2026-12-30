@@ -60,7 +60,7 @@ export function MissingValues({ declarations, sql, values = {}, result, onRequir
         {onRequire !== undefined && (
           <>
             <code>{conditionFor(first)}</code>
-            <p>Or let nobody run the question without it: <Button variant="quiet" onClick={() => { onRequire(first.name); }}>{`Make “${labelOf(first)}” required`}</Button></p>
+            <p>Or require it to run the question: <Button variant="quiet" onClick={() => { onRequire(first.name); }}>{`Make “${labelOf(first)}” required`}</Button></p>
           </>
         )}
       </div>

@@ -89,7 +89,7 @@ function QuestionForm<D extends Draft>({ draft, isNew, folderId, shownAs, chart,
           hint={
             chart === undefined
               ? "Run a query with numbers to be able to choose a chart."
-              : "On dashboards, and first when somebody opens it."
+              : "On dashboards, and when someone opens the question."
           }
         />
       </FormFields>

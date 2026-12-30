@@ -27,10 +27,10 @@ export function SecondFactorSection({ factor, onChanged }: { factor: NonNullable
     setCodesStep(undefined);
   };
   return (
-    <PageSection ref={region} id="second-factor" title="Two-factor authentication (2FA)" description="A code from an app on your phone, asked for after your password. Whoever learns your password still cannot sign in.">
+    <PageSection ref={region} id="second-factor" title="Two-factor authentication (2FA)" description="A code from an app on your phone, asked for after your password. Someone who learns your password still cannot sign in.">
       {since === null ? (
         <>
-          <p>Not set up.{required ? " This server asks for one the next time you sign in with your password." : ""}</p>
+          <p>Not set up.{required ? " This server requires one the next time you sign in with your password." : ""}</p>
           <div><Button icon="key" onClick={() => { setAsking("setup"); }}>Set up an app</Button></div>
         </>
       ) : (

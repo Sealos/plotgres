@@ -119,7 +119,7 @@ export function ReportForm({ dashboard, report, settings, channels, values: onSc
       </FormFields>
       <TimingWords timing={timing} />
       <FormFields saving={pending}>
-        <RecipientFields recipients={recipients} hasEmail={settings.channels.includes("email")} hint="One on each line, at most 10."
+        <RecipientFields recipients={recipients} hasEmail={settings.channels.includes("email")} hint="One per line, at most 10."
           nowhere={`${user.role === "administrator" ? "Set up" : "An administrator has to set up"} email, Slack, Teams or a webhook before a report can be sent.`} />
         <Checkbox name="includeFiles" label="Add a CSV file for each result" checked={includeFiles} onChange={(event) => { setIncludeFiles(event.target.checked); }}
           hint="Only to emails. A file has at most 2 MB, and all together 4 MB." />

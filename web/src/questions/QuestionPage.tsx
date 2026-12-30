@@ -91,7 +91,7 @@ function NewQuestion({ kind, onCreated }: { kind: QuestionKind; onCreated: (ques
           <>
             <h1 className="visually-hidden">New question</h1>
             <EmptyState
-              title={kind === "sql" ? "There is no database you can query" : "There is no database you can explore"}
+              title={kind === "sql" ? "No database you can query" : "No database you can explore"}
               action={
                 user.role === "administrator" ? (
                   <LinkButton to="/connections/new" variant="primary">Connect a database</LinkButton>

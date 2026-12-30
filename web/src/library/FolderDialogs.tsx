@@ -145,7 +145,7 @@ function DeleteFolder({ folder, open, onClose, onLeave }: Omit<FolderDialogsProp
         </label>
       </fieldset>
       {contents === "archive" && <ArchiveNote questions={2} dashboards={2} />}
-      <p>The folder can have questions that you may not see or change. They move to {nameOfFolder(folders, parent)} in any case, and so do <Link to="/events">events</Link>.{parent === topFolder && " The events then stand on every chart."} Programs that send events into this folder are refused afterwards.</p>
+      <p>The folder may contain questions that you cannot see or change. They move to {nameOfFolder(folders, parent)} in any case, and so do <Link to="/events">events</Link>.{parent === topFolder && " The events then appear on every chart."} Programs can no longer send events to this folder.</p>
     </ConfirmDialog>
   );
 }

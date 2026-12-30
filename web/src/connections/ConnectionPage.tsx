@@ -103,7 +103,7 @@ function Connection({ connection, section, onRightsChecked }: { connection: Conn
         />
       ) : access === "view" ? (
         <EmptyState title="You can use the questions of this connection">
-          Seeing its tables needs more access. An administrator can give it to you.
+          To see its tables, you need more access. An administrator can give it to you.
         </EmptyState>
       ) : (
         <Schema connectionId={id} />

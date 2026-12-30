@@ -124,7 +124,7 @@ test("a new connection leads on to a question and to access", async ({ page, lib
   await expect(page.getByLabel("Open connections")).toBeFocused();
   await page.getByLabel("Open connections").fill("10");
   await page.getByRole("button", { name: "Test connection" }).click();
-  await expect(page.getByText("You changed something since this test.")).toBeHidden();
+  await expect(page.getByText("You have changed something since this test.")).toBeHidden();
   await expect(page.getByText("The connection works")).toBeVisible();
   await save.click();
 

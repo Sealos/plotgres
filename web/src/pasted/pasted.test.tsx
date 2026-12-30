@@ -185,7 +185,7 @@ describe("a list that is there", () => {
       "GET /api/lists/l1/usage": () => Response.json({ questions: [], dashboards: [] }),
     });
     await act("Delete");
-    expect(await screen.findByText("Afterwards, only administrators and people with the access SQL can make a lookup table of the team with this name.")).toBeDefined();
+    expect(await screen.findByText("After that, only administrators and people with SQL access can create a team lookup table with this name.")).toBeDefined();
   });
 
   it("names what uses it before it is deleted", async () => {
@@ -198,7 +198,7 @@ describe("a list that is there", () => {
     await act("Delete");
     expect(await screen.findByText("Orders of VIPs")).toBeDefined();
     expect(screen.getByText("Contracts, with the events on charts, which are its rows")).toBeDefined();
-    expect(screen.queryByText(/make a lookup table of the team with this name/)).toBeNull();
+    expect(screen.queryByText(/create a team lookup table with this name/)).toBeNull();
     press("Delete lookup table");
     await waitFor(() => { expect(server.sent("DELETE /api/lists/l1")).toHaveLength(1); });
     await act("Share with the team");

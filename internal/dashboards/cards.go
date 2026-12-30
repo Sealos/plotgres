@@ -325,7 +325,7 @@ func checkPrivate(ctx context.Context, tx pgx.Tx, q questions.Question, dashboar
 	}
 	if !same {
 		return &server.APIError{Status: http.StatusConflict, Code: "private_question",
-			Message: fmt.Sprintf("%s is in a personal folder, and others can see this dashboard. Move the question to a folder of the team first.", q.Name)}
+			Message: fmt.Sprintf("%s is in a personal folder, and others can see this dashboard. Move the question to a team folder first.", q.Name)}
 	}
 	return nil
 }

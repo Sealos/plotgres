@@ -20,7 +20,7 @@ interface NameDialogProps {
 /** Makes a group, or gives it another name. */
 export function NameDialog({ open, ...props }: NameDialogProps) {
   return (
-    <Dialog open={open} title={props.group === undefined ? "Make a group" : `Rename “${props.group.name}”`} onClose={props.onClose}>
+    <Dialog open={open} title={props.group === undefined ? "Create a group" : `Rename “${props.group.name}”`} onClose={props.onClose}>
       <NameForm {...props} />
     </Dialog>
   );
@@ -41,7 +41,7 @@ function NameForm({ group, onClose, onRenamed, onMade }: Omit<NameDialogProps, "
     try {
       if (group === undefined) {
         const { id } = await api.request<PeopleGroup>(peopleGroupsPath, { method: "POST", body: { name } });
-        toast("success", `The group “${name}” was made. Add people, and choose what it gives.`);
+        toast("success", `The group “${name}” was created. Add people, and choose what it gives access to.`);
         if (signal.aborted) { // The dialog was closed, and the person does something else now.
           onMade?.();
           return;
@@ -71,7 +71,7 @@ function NameForm({ group, onClose, onRenamed, onMade }: Omit<NameDialogProps, "
         <TextField name="name" label="Name" autoComplete="off" maxLength={100} defaultValue={group?.name} data-autofocus />
       </FormFields>
       <div>
-        <Button type="submit" variant="primary" pending={pending}>{group === undefined ? "Make group" : "Rename"}</Button>{" "}
+        <Button type="submit" variant="primary" pending={pending}>{group === undefined ? "Create group" : "Rename"}</Button>{" "}
         <Button variant="quiet" onClick={onClose}>Cancel</Button>
       </div>
     </Form>

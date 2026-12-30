@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Rights are what the role of a connection may do besides reading, each with the SQL that takes it away. Plotgres never
+// Rights are what the role of a connection may do besides reading, each with the SQL to revoke it. Plotgres never
 // runs that SQL. refusal and warnings in access.go decide whether a connection can be used: this explains it to whoever
 // administers the database, and also finds what is only unusual.
 

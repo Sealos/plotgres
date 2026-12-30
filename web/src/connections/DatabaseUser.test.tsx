@@ -38,10 +38,10 @@ it("says where each right comes from, with the SQL for exactly that", async () =
   expect(second?.textContent).toContain("and 24 more");
   expect(second?.textContent).toContain("It comes from the group staff, which reader belongs to. Taking it from reader alone changes nothing.");
   expect(within(own).getByLabelText<HTMLTextAreaElement>("Either take the user out of the group").value).toBe('REVOKE "staff" FROM "reader";');
-  expect(within(own).getByLabelText<HTMLTextAreaElement>("Or take the right away from everybody in the group").value).toBe('REVOKE UPDATE ON TABLE public.orders FROM "staff";');
+  expect(within(own).getByLabelText<HTMLTextAreaElement>("Or revoke it for everyone in the group").value).toBe('REVOKE UPDATE ON TABLE public.orders FROM "staff";');
   const all = screen.getByRole("region", { name: "What every role may do" });
   expect(all.textContent).toContain("Every role has it, through PUBLIC.");
-  fireEvent.click(within(all).getByText(/^SQL that takes it away/));
+  fireEvent.click(within(all).getByText(/^SQL to revoke it/));
   expect(within(all).getByLabelText<HTMLTextAreaElement>("SQL").value).toBe("REVOKE CREATE ON SCHEMA public FROM PUBLIC;");
   expect(all.textContent).toContain("shop_owner or a superuser has to run it.");
 });

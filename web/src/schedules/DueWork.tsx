@@ -9,7 +9,7 @@ export function DueWorkHint() {
   return due_work !== undefined && (
     <p>
       {due_work === "off"
-        ? "This Plotgres runs nothing on a schedule, so you cannot save this. Whoever runs the server decides that."
+        ? "Schedules are turned off on this Plotgres, so you cannot save this. The person who runs the server can turn them on."
         : "In this Plotgres, schedules run only when something outside starts them. So this can run later than planned, and less often."}
     </p>
   );

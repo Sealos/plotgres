@@ -13,7 +13,7 @@ import { type Right, type RightsAnswer, sourceOf, titleOf, whoRuns } from "./rig
 import { useHideRights } from "./useHideRights";
 
 /**
- * What the user of a connection may do in the database besides reading, and the SQL that takes it away. The server remembers
+ * What the user of a connection may do in the database besides reading, and the SQL to revoke it. The server remembers
  * what it finds, so `onLooked` has to load the connection again.
  */
 export function DatabaseUser({ connection: { id, rights_check: check }, onLooked }: { connection: ConnectionDetails; onLooked: () => void }) {
@@ -55,12 +55,12 @@ export function DatabaseUser({ connection: { id, rights_check: check }, onLooked
             {everybody.length > 0 && (
               <PageSection
                 title="What every role may do"
-                description="PostgreSQL gives some rights to everybody. They cannot be taken from one user, only from all of them. Other programs may need them, so ask before you run this."
+                description="PostgreSQL grants some rights to every role. You can only revoke them for all roles, not for one. Other programs may need them, so ask before you run this."
               >
                 <Rights rights={everybody} role={role} />
               </PageSection>
             )}
-            {cut && <p>There are more. Take these away first, and look again.</p>}
+            {cut && <p>There are more. Revoke these first, then check again.</p>}
           </div>
         );
       }}
@@ -92,9 +92,9 @@ function Rights({ rights, role }: { rights: readonly Right[]; role: string }) {
             {objects.length > 0 && <p className={styles.objects}><code>{objects.join(", ")}</code>{count > objects.length && ` and ${String(count - objects.length)} more`}</p>}
             <p>{sourceOf(right, role)}</p>
             <details>
-              <summary>SQL that takes it away<span className="visually-hidden">: {title}</span></summary>
+              <summary>SQL to revoke it<span className="visually-hidden">: {title}</span></summary>
               <div><CopyField name={`sql-${String(index)}`} label={ofGroup === null ? "SQL" : "Either take the user out of the group"} value={sql} hint={whoRuns(right)} rows={linesFor(sql)} wrap copy="Copy SQL" copied="The SQL was copied." />
-                {ofGroup !== null && <CopyField name={`group-sql-${String(index)}`} label="Or take the right away from everybody in the group" value={ofGroup} hint={whoRuns(right, true)} rows={linesFor(ofGroup)} wrap copy="Copy SQL for the group" copied="The SQL was copied." />}
+                {ofGroup !== null && <CopyField name={`group-sql-${String(index)}`} label="Or revoke it for everyone in the group" value={ofGroup} hint={whoRuns(right, true)} rows={linesFor(ofGroup)} wrap copy="Copy SQL for the group" copied="The SQL was copied." />}
               </div>
             </details>
           </li>

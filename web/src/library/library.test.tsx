@@ -167,7 +167,7 @@ describe("folders", () => {
     fireEvent.change(await dialog.findByLabelText("Folder"), { target: { value: id(3) } });
     expect(await dialog.findByText(/^Plotgres could not find out which events visitors see there/)).toBeDefined();
     fireEvent.click(dialog.getByRole("button", { name: "Move" }));
-    expect(await screen.findByText(/^It is in Stock now\. Plotgres could not find out which events visitors see there\. .* may stop to see some of them for good\.$/)).toBeDefined();
+    expect(await screen.findByText(/^It is in Stock now\. Plotgres could not find out which events visitors see there\. .* may permanently lose some of them\.$/)).toBeDefined();
     press("More for this folder");
     press("Move folder", "menuitem");
     const folder = within(await screen.findByRole("dialog"));
@@ -243,7 +243,7 @@ it("does not keep the choice to archive for the next folder", async () => {
   const dialog = await ask();
   expect(dialog.getByRole<HTMLInputElement>("radio", { name: /^Move everything/ }).checked).toBe(true);
   // The folder above is the one at the top.
-  expect(dialog.getByText(/The events then stand on every chart\./)).toBeDefined();
+  expect(dialog.getByText(/The events then appear on every chart\./)).toBeDefined();
 });
 
 describe("several items", () => {
@@ -323,12 +323,12 @@ describe("the personal folder", () => {
     await dialog.findByLabelText("New owner");
     expect(requests).toEqual([]);
     fireEvent.change(dialog.getByLabelText("New owner"), { target: { value: "u2" } });
-    expect(await dialog.findByText("It could not be found out what goes along. It broke.")).toBeDefined();
+    expect(await dialog.findByText("Plotgres could not find out what else moves to the new owner. It broke.")).toBeDefined();
     expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Change the owner" }).disabled).toBe(true);
     refuse = {};
     press("Try again");
-    expect(await dialog.findByText("This private question goes along: Costs.")).toBeDefined();
-    expect(dialog.getByText("These stay with the people who made them, and end when they cannot see it any more: reports (Weekly), 2 public links.")).toBeDefined();
+    expect(await dialog.findByText("This private question moves too: Costs.")).toBeDefined();
+    expect(dialog.getByText("These stay with the people who created them, and stop when those people cannot see it any more: reports (Weekly), 2 public links.")).toBeDefined();
     expect(dialog.getByText(/^The new owner gets copies of these private questions, .* needs them: Margins, Wages\.$/)).toBeDefined();
     expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Change the owner" }).disabled).toBe(false);
   });
@@ -342,7 +342,7 @@ describe("the personal folder", () => {
     const field = await screen.findByLabelText<HTMLSelectElement>("Folder");
     expect(field.value).toBe("");
     fireEvent.change(field, { target: { value: "personal" } });
-    expect(await screen.findByText("This private question goes along: Costs.")).toBeDefined();
+    expect(await screen.findByText("This private question moves too: Costs.")).toBeDefined();
     press("Move");
     await waitFor(() => { expect(requests[1]?.body).toEqual({ items: [{ kind: "dashboard", id: id(9) }], folder_id: "personal" }); });
   });

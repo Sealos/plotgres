@@ -122,7 +122,7 @@ export function ListField({ name, label, type, value, multiple, source, fallback
                 multiple={multiple}
                 source={source}
                 labels={labels}
-                clear={value === "" ? undefined : fallback === null ? "Take the value away" : "Use the default"}
+                clear={value === "" ? undefined : fallback === null ? "Clear the value" : "Use the default"}
                 onChange={(next, done) => {
                   draft.current = next === undefined ? "" : fromSentValue(next, multiple);
                   if (done) {
@@ -372,7 +372,7 @@ function Panel({ label, type, chosen: chosenBefore, multiple, source, labels, cl
 
   const prompt = source === undefined ? "Type a value" : source.only ? "Search" : "Search or type a value";
   const note = problem ?? wrong ?? (loading ? "Loading" : found?.more === true && choices.length > 0 ? `The first ${String(choices.length)} values. Search to find others.`
-    : source !== undefined && choices.length === 0 ? (typed === "" ? "The list is empty." : found?.more === true ? "The list is too long to search all of it." : "Nothing in the list has this.")
+    : source !== undefined && choices.length === 0 ? (typed === "" ? "The list is empty." : found?.more === true ? "The list is too long to search all of it." : "Nothing in the list matches.")
     : source === undefined && multiple && options.length === 0 ? "Enter adds a value. You can paste several, one on each line." : "");
   return (
     <>

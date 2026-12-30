@@ -195,7 +195,7 @@ it("shows visitors nothing unless somebody chooses it, and names what they will 
   expect(choice.checked).toBe(false);
   expect(screen.queryByRole("list", { name: "Events that visitors see" })).toBeNull();
   const make = async () => {
-    const button = screen.getByRole("button", { name: "Make public link" });
+    const button = screen.getByRole("button", { name: "Create public link" });
     await waitFor(() => { expect(button.getAttribute("aria-disabled")).not.toBe("true"); });
     await act(async () => { fireEvent.click(button); await Promise.resolve(); });
   };
@@ -321,7 +321,7 @@ it("does not add what was written since somebody chose the events of a link", as
   fireEvent.click(await screen.findByRole("button", { name: "Share" }));
   fireEvent.click(await screen.findByLabelText("Visitors may see events"));
   const make = async (times: number) => {
-    const button = screen.getByRole("button", { name: "Make public link" });
+    const button = screen.getByRole("button", { name: "Create public link" });
     await waitFor(() => { expect(button.getAttribute("aria-disabled")).not.toBe("true"); });
     fireEvent.click(button);
     await waitFor(() => { expect(sent("POST /api/dashboards/d1/share-links")).toHaveLength(times); });
@@ -359,17 +359,17 @@ it("makes an address for a program, and shows its secret once", async () => {
     "DELETE /api/event-addresses/x1?events=delete": () => new Response(null, { status: 204 }),
   });
   const row = async (name: string) => within((await screen.findByRole("rowheader", { name: new RegExp(name) })).closest("tr") ?? document.body);
-  expect((await row("Old script")).getByText("Bo is deactivated. It works again if somebody activates them.")).toBeDefined();
+  expect((await row("Old script")).getByText("Bo is deactivated. It works again if someone activates them.")).toBeDefined();
   expect((await row("Deployments")).queryByText("Stopped")).toBeNull();
 
   press("New address");
   const folder = await screen.findByLabelText<HTMLSelectElement>("Folder");
   expect([...folder.options].map(({ value }) => value)).toEqual(["", top]);
   fill("Name", "Deployments");
-  press("Make address");
+  press("Create address");
   expect(await screen.findByText("Choose a folder.")).toBeDefined();
   fill("Folder", top);
-  press("Make address");
+  press("Create address");
   expect((await screen.findByLabelText<HTMLInputElement>("Secret")).value).toBe(secret);
   expect(sent("POST /api/event-addresses")).toEqual([{ name: "Deployments", folder_id: top }]);
   expect(screen.getByLabelText<HTMLTextAreaElement>(/^Example/).value).not.toContain(secret);
@@ -382,7 +382,7 @@ it("makes an address for a program, and shows its secret once", async () => {
   press("More for Old script");
   press("More for Deployments");
   press("New secret", "menuitem");
-  press("Make new secret");
+  press("Create new secret");
   expect((await screen.findByLabelText<HTMLInputElement>("Secret")).value).toBe(`${secret}2`);
   press("Done");
   press("More for Deployments");

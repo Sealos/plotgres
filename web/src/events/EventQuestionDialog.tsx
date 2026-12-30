@@ -110,7 +110,7 @@ function EventQuestionForm({ question, columns, times, saved, onClose, onSaved }
 
   return (
     <Form pending={pending} errors={errors} onSubmit={(values) => { void save(values); }}>
-      <p>Each row is an event. The question runs with the access of whoever looks at a chart, so only people who may see it see its events. At most 500 rows are used, the first ones.</p>
+      <p>Each row is an event. The question runs with the access of the person who looks at a chart, so only people who can see the question see its events. Plotgres uses the first 500 rows.</p>
       <FormFields saving={pending}>
         <Select name="time" label="When" defaultValue={known(saved?.time_column, times) ?? times[0]?.name} options={optionsOf(times)} />
         <Select

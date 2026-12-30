@@ -118,7 +118,7 @@ If you copy links yourself, open Plotgres at the address that your colleagues wi
 2. Under **What they can use**, choose an access level for each connection. For `Shop`, choose **View**. If you leave it at the default, **None**, your colleague sees no data. Administrators don't need this, because they can use every connection.
 3. Press **Add user**. With email set up, Plotgres sends the link unless you untick **Send the link by email**. Otherwise it shows the link once. Copy it and send it privately, because anyone who has it can use it.
 
-The link works once, within 24 hours. If it gets lost, open the user and press **Make a new link**. Once your colleague has chosen a password, and set up two-factor authentication if the server requires it, they are signed in.
+The link works once, within 24 hours. If it gets lost, open the user and press **Create a new link**. Once your colleague has chosen a password, and set up two-factor authentication if the server requires it, they are signed in.
 
 Then press **Share** on the dashboard to get its address. Administrators also see who has no access to its data, and can grant it there. To change someone's access later, open the user, then **Access**:
 

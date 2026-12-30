@@ -107,8 +107,8 @@ export function ShownTables({ resource: { data, error, loading, reload }, childr
     <div className={styles.tables}>
       {/* It stays in the page, so that screen readers hear each change. */}
       <p role="status">
-        {error !== undefined ? `Plotgres does not know now which tables that are. ${describeError(error)}`
-          : data === undefined ? "Looking for the tables that it uses"
+        {error !== undefined ? `Plotgres cannot tell which tables these are at the moment. ${describeError(error)}`
+          : data === undefined ? "Finding the tables that it uses"
             : parts.length === 0 ? "It shows nothing of a table now."
               : <>{children}<span className="visually-hidden">{` ${countTables(count)}${countPasted > 0 ? ` and ${countOf(countPasted, "lookup table")}` : ""}${isDoubtful ? ", and there can be more" : ""}.`}</span></>}
       </p>

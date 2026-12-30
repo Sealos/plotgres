@@ -69,7 +69,7 @@ function Content({ group, settings, onChanged }: { group: Details; settings: Gro
         )}
         <p>
           Any other sign-in, such as with a password, ends what the group gave, except for a lower role. For people who should have access whatever the provider says,{" "}
-          <Link to={groupList.to}>make a group here</Link>.
+          <Link to={groupList.to}>create a group here</Link>.
         </p>
       </PageSection>
       <PageSection title="What it gives" description="A change applies at once to the people above, and to others when they sign in.">

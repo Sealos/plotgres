@@ -431,7 +431,7 @@ SELECT has_column_privilege('plotgres_reader', 'customers', 'email', 'SELECT');
 
 ### Check what the role can do
 
-For a saved connection, open the connection and then **Database user**. It lists what the role may do besides reading, where each right comes from, and the SQL that takes it away. This also works for a connection that Plotgres refuses.
+For a saved connection, open the connection and then **Database user**. It lists what the role may do besides reading, where each right comes from, and the SQL to revoke it. This also works for a connection that Plotgres refuses.
 
 What helps depends on where the right comes from:
 

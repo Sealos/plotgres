@@ -14,7 +14,7 @@ export const lostIn = (folders: readonly Folder[], events: SeenEvents, folderId:
 /** The events that visitors see on what somebody moves, or that Plotgres could not find out. */
 export type SeenEvents = readonly VisitorEvent[] | "unknown";
 
-const unknown = "Plotgres could not find out which events visitors see there. Visitors of public links and other sites may stop to see some of them for good.";
+const unknown = "Plotgres could not find out which events visitors see there. Visitors of public links and other sites may permanently lose some of them.";
 
 /** Names what visitors stop to see, or is an empty text if that is nothing. */
 export const describeLost = (events: SeenEvents) =>
@@ -43,5 +43,5 @@ export function LostWithFolder({ folder, folders, to }: { folder: Folder; folder
 }
 
 export const LostEvents = ({ events }: { events: SeenEvents }) => describeLost(events) === "" ? null : (
-  <p><strong>{describeLost(events)}</strong> Moving it back does not show them again. Choose them anew then, under Share.</p>
+  <p><strong>{describeLost(events)}</strong> Moving it back does not restore them. You have to select them again under Share.</p>
 );

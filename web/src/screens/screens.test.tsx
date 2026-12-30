@@ -98,7 +98,7 @@ describe("connection form", () => {
   it.each([
     ["Port", "70000", "Enter a whole number from 1 to 65,535."],
     ["Host", "db:5432", "Enter only the host, without a port, user or postgres:// in front."],
-    ["Host", "postgres://db/shop", "This looks like a whole address, which can have a password. Paste it here to fill in all fields."],
+    ["Host", "postgres://db/shop", "This looks like a connection URL, which can contain a password. Paste it here to fill in all fields."],
   ])("explains a wrong %s", (label, value, message) => {
     const { onSave } = setUp();
     type(label, value);
@@ -416,6 +416,6 @@ describe("connection form", () => {
     expect(screen.getByText(/admin is a superuser/)).toBeDefined();
     expect(screen.getByText(/copier can replicate/)).toBeDefined();
     type("Host", "other.internal");
-    expect(screen.getByText("You changed something since this test.")).toBeDefined();
+    expect(screen.getByText("You have changed something since this test.")).toBeDefined();
   });
 });

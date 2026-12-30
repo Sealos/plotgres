@@ -36,7 +36,7 @@ You can also set these with [env variables](configuration.md#all-settings): `PLO
 | Change questions and dashboards | `library:write` | Create and change dashboards with their cards and filters, create folders, and change the names, tags and charts of questions. Together with `sql:run`, also create questions and change what they query |
 | Read tables and columns | `schema:read` | Read the names, types and comments of the tables and columns of a connection |
 | Run SQL | `sql:run` | Run any read-only SQL, and queries from the visual query builder |
-| Schedule questions and make alerts | `schedule:write` | Schedule questions, and create alerts that notify only you. Both keep running after the token stops working |
+| Schedule questions and create alerts | `schedule:write` | Schedule questions, and create alerts that notify only you. Both keep running after the token stops working |
 | Apply files with questions and dashboards | `files:write` | Only for [the command](files.md) `plotgres apply`. It can also change what people outside Plotgres see |
 | Export and apply files with connections, groups and people | `admin:read` and `admin:write` | Only for [these commands](files.md). Only administrators can choose them |
 
@@ -222,7 +222,7 @@ Plotgres sends nothing until a query returns its first row. If your reverse prox
 
 ### Limits
 
-- Each token can send a burst of 120 requests, then 5 per second, with at most 10 in progress. Beyond that, you get the status 429, and the `Retry-After` header says how many seconds to wait. Listing and cancelling queries has a separate allowance of the same size, so a busy program can still stop its queries.
+- Each token can send a burst of 120 requests, then 5 per second, with at most 10 in progress. Beyond that, you get the status 429, and the `Retry-After` header says how many seconds to wait. Listing and cancelling queries has a separate allowance of the same size, so a busy program can still stop its queries. If you run several instances of Plotgres, each one counts separately, so a token can do correspondingly more.
 - Queries that you run with tokens and in the browser count towards the same limit, so a script of yours can make you wait, but not your colleagues.
 - Each person can have 50 tokens, and a server can have 200 service tokens.
 

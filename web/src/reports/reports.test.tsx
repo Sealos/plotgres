@@ -217,7 +217,7 @@ describe("the list of reports", () => {
     const history = await screen.findByRole("table", { name: "Runs" });
     expect(history.textContent).toContain("A card that you cannot see: The owner has no access.");
     expect(history.textContent).toContain("bo@example.com: sent");
-    expect(history.textContent).toContain("Nobody got it");
+    expect(history.textContent).toContain("Sent to nobody");
     expect(history.textContent).toContain("MissedThe next time came before it could start.");
     press("Close");
     fireEvent.click(within(await row()).getByRole("button", { name: "Actions for Weekly sales" }));
