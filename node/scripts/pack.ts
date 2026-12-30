@@ -104,7 +104,7 @@ cpSync(`${server}/wasm_exec.js`, `${core}/server/wasm_exec.js`);
 const program = readFileSync(`${server}/plotgres.wasm`);
 const packed = brotliCompressSync(program, {
   params: {
-    // The best takes a minute. QUALITY=4 is enough for trying something.
+    // The best takes a minute or two. QUALITY=4 is enough for trying something, and for pull requests.
     [constants.BROTLI_PARAM_QUALITY]: Number(process.env.QUALITY ?? constants.BROTLI_MAX_QUALITY),
     [constants.BROTLI_PARAM_LGWIN]: constants.BROTLI_MAX_WINDOW_BITS,
     [constants.BROTLI_PARAM_SIZE_HINT]: program.length,

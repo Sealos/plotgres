@@ -431,6 +431,8 @@ jobs:
       - run: make packages VERSION="$VERSION" PROGRAMS="$RUNNER_TEMP/built/programs $RUNNER_TEMP/built/more-programs"
         env:
           VERSION: *version
+          # The best compression takes two minutes. Nobody gets the packages of a pull request, and unpacked they are the same.
+          QUALITY: ${{ github.event_name == 'pull_request' && '4' || '11' }}
       # These files are what people get. The folders would lose the right of the program to be executed on the way.
       - run: |
           mkdir "$RUNNER_TEMP/packed"
