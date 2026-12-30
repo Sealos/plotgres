@@ -332,8 +332,8 @@ func TestUndoingForeignDatabase(t *testing.T) {
 	}
 }
 
-// A read-only transaction here does not make the one on the other server read-only, up to
-// PostgreSQL 18. The user that Plotgres writes for the other server does.
+// A read-only transaction here makes the one on the other server read-only only from PostgreSQL 19 on.
+// The user that Plotgres writes for the other server does it with every version.
 func TestForeignDatabaseStaysAsItIs(t *testing.T) {
 	t.Parallel()
 	s := newForeignScene(t)
@@ -355,8 +355,9 @@ func TestForeignDatabaseStaysAsItIs(t *testing.T) {
 		}
 	}
 	s.there("ALTER ROLE " + s.setup["remote_role"].(string) + " RESET default_transaction_read_only")
-	if f := read(); f != nil || !used() {
-		t.Errorf("without the setting: %v, changed: %t; if PostgreSQL carries read-only mode over now, change the documentation", f, used())
+	crosses := scan[int](t, s.data, "SELECT current_setting('server_version_num')::int") >= 190000
+	if f := read(); (f != nil) != crosses || used() == crosses {
+		t.Errorf("without the setting: %v, changed: %t", f, used())
 	}
 }
 
