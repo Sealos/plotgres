@@ -933,7 +933,10 @@ jobs:
         run: |
           version=${GITHUB_REF_NAME#v}
           cp LICENSE charts/plotgres/
-          helm package charts/plotgres --destination "$RUNNER_TEMP"
+          # Only release-please changes the versions in the file, and it knows no pre-release.
+          before=()
+          if [[ $version == *-* ]]; then before=(--version "$version" --app-version "$version"); fi
+          helm package charts/plotgres "${before[@]}" --destination "$RUNNER_TEMP"
           # Fails if release-please did not set both versions to the one of the tag.
           app=$(helm show chart "$RUNNER_TEMP/plotgres-$version.tgz" | sed -n 's/^appVersion: //p' | tr -d "\"'")
           if [[ $app != "$version" ]]; then
@@ -981,7 +984,8 @@ jobs:
   # release is complete here, and whatever happens to the benchmark changes nothing.
   start-benchmark:
     name: Publish / start benchmark
-    if: startsWith(github.ref, 'refs/tags/v')
+    # The website shows the numbers of releases.
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
     needs: publish-release
     runs-on: ubuntu-24.04
     timeout-minutes: 5

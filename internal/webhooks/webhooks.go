@@ -29,6 +29,9 @@ const requestTimeout = 15 * time.Second
 // errUnreadable can be corrected while a message waits.
 var errUnreadable = &delivery.Error{Reason: "The address was encrypted with another key. It has to be entered again in the settings."}
 
+// removedReason is what the owner of a message reads if the address was deleted before it was sent.
+const removedReason = "An administrator removed this address."
+
 // Service stores, shows, changes and tests the addresses, and sends to them.
 type Service struct {
 	db      *pgxpool.Pool
@@ -86,7 +89,7 @@ func (c *channel) Send(ctx context.Context, recipient string, message delivery.M
 	case err != nil:
 		return err
 	case to == nil:
-		return &delivery.Error{Reason: "An administrator removed this address.", Permanent: true}
+		return &delivery.Error{Reason: removedReason, Permanent: true}
 	case !c.public.IsKnown():
 		return &delivery.Error{Reason: errNoPublicURL.Message}
 	}

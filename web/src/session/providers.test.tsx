@@ -3,6 +3,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { routes } from "../routes";
+import { sendUntil } from "../test/events";
 import { type Handler, serve, signInRequired } from "../test/server";
 import { goTo } from "./goTo";
 
@@ -140,8 +141,7 @@ it("opens a provider in another tab when a session ended, to keep what is on the
   open("/account", { "GET /api/account": () => (signedIn ? Response.json(ada) : signInRequired()) });
   await screen.findByRole("heading", { name: "Your account" });
   signedIn = false;
-  fireEvent.focus(window);
-  await screen.findByRole("dialog", { name: "Your session has ended" });
+  await sendUntil(() => new Event("focus"), () => screen.getByRole("dialog", { name: "Your session has ended" }));
   expect((await screen.findByRole("link", { name: "Sign in with Google" })).getAttribute("target")).toBe("_blank");
 });
 
