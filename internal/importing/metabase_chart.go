@@ -52,8 +52,10 @@ func (c *mbCard) draw(q *foundQuestion) {
 	switch c.Display {
 	case "table", "":
 		c.convertTable(q)
-	case "line", "area", "bar", "row", "scatter", "combo", "waterfall":
+	case "line", "area", "bar", "row", "scatter", "combo":
 		c.convertAxes(q)
+	case "waterfall":
+		c.convertWaterfall(q)
 	case "pie":
 		slices, value := s.texts("pie.dimension"), s.text("pie.metric")
 		if len(slices) == 0 || value == "" {
@@ -163,7 +165,7 @@ func (c *mbCard) convertAxes(q *foundQuestion) {
 		q.asTable("It is not known which columns the chart shows. It is a table here.", chooseChart)
 		return
 	}
-	kinds := map[string]questions.ChartType{"line": questions.Line, "area": questions.Area, "bar": questions.Bar, "row": questions.Bar, "scatter": questions.Scatter, "combo": questions.Bar, "waterfall": questions.Bar, "smartscalar": questions.Line}
+	kinds := map[string]questions.ChartType{"line": questions.Line, "area": questions.Area, "bar": questions.Bar, "row": questions.Bar, "scatter": questions.Scatter, "combo": questions.Bar, "smartscalar": questions.Line}
 	v := chart(kinds[c.Display])
 	v.XColumn = &dimensions[0]
 	if len(dimensions) > 1 {
@@ -211,8 +213,6 @@ func (c *mbCard) convertAxes(q *foundQuestion) {
 		}
 	case "row":
 		q.approximate("Its bars are horizontal. In Plotgres, they are so only if their names are long.", "")
-	case "waterfall":
-		q.approximate("It is a waterfall chart in Metabase, and one with bars here.", "")
 	}
 	if v.Type == questions.Bar || v.Type == questions.Area {
 		stack := s.text("stackable.stack_type")
@@ -264,7 +264,7 @@ func (c *mbCard) convertAxes(q *foundQuestion) {
 }
 
 // neverSplit is for the charts that have one axis for numbers in Metabase, whatever their settings say.
-func neverSplit(display string) bool { return display == "row" || display == "waterfall" }
+func neverSplit(display string) bool { return display == "row" }
 
 // noteOwnAxes says where Metabase decides about the axes when it draws: only then does it know the numbers. It looks for the
 // best way to divide all series, and moves those for which nobody chose an axis. The first series is always on the left then.

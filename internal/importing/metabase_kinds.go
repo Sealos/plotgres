@@ -19,6 +19,14 @@ func (s settings) first(key string, others []string) string {
 	return others[0]
 }
 
+// firstOf is the same for a setting with a list of columns.
+func (s settings) firstOf(key string, others []string) string {
+	if names := append(s.texts(key), others...); len(names) > 0 {
+		return names[0]
+	}
+	return ""
+}
+
 func (c *mbCard) convertFunnel(q *foundQuestion) {
 	s := c.Settings
 	dimensions, metrics := c.guess()
@@ -37,6 +45,28 @@ func (c *mbCard) convertFunnel(q *foundQuestion) {
 	// Metabase follows the order that somebody chose only as long as it is about the same column.
 	if s.has("funnel.rows") && s.text("funnel.order_dimension") == step {
 		q.approximate("Someone chose the order of its steps, or left some out. Plotgres shows all of them in the order of the rows.", "Sort and filter the steps in the SQL.")
+	}
+}
+
+func (c *mbCard) convertWaterfall(q *foundQuestion) {
+	s := c.Settings
+	dimensions, metrics := c.guess()
+	step, value := s.firstOf("graph.dimensions", dimensions), s.firstOf("graph.metrics", metrics)
+	if step == "" || value == "" {
+		q.asTable("It is not known which columns the waterfall chart shows. It is a table here.", chooseChart)
+		return
+	}
+	v := chart(questions.Waterfall)
+	v.XColumn, v.Series = &step, []questions.Series{{Column: value}}
+	v.ShowTotals = true // Metabase stores it only if somebody changed it.
+	s.into("waterfall.show_total", &v.ShowTotals)
+	q.Visualization = v
+	c.convertNumbers(q, value)
+	if s.has("waterfall.increase_color") || s.has("waterfall.decrease_color") || s.has("waterfall.total_color") {
+		q.approximate("Its colours are left out. Plotgres has its own for up, down and the total.", "")
+	}
+	if s.flag("graph.show_goal") {
+		q.approximate("Its goal line is left out, because a waterfall chart has none in Plotgres.", "")
 	}
 }
 
