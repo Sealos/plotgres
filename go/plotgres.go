@@ -78,7 +78,8 @@ func (p *Plotgres) ServeHTTP(w http.ResponseWriter, r *http.Request) { p.embedde
 func (p *Plotgres) Ready(ctx context.Context) error { return p.embedded.Ready(ctx) }
 
 // Close stops Plotgres. Requests that are running have 8 seconds to finish, then their queries are cancelled. New ones get the
-// status 503. Close returns after 20 seconds in any case, with an error if something still runs then. It can be called again.
+// status 503. Close returns after 20 seconds in any case. By then, the connections to the database are closed. The error says that
+// something had to be left behind, such as a request that still waits for its client. It can be called again.
 //
 // Call it after [http.Server.Shutdown], which waits for the requests of the whole application.
 func (p *Plotgres) Close() error { return p.embedded.Close() }

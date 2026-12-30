@@ -22,7 +22,7 @@ Applications in Node.js can have Plotgres below a path. Those in Go could not, a
 - **A panic ends only Plotgres.** In a request, the server has always caught it. Elsewhere, it would end the application. So every goroutine runs through `internal/guard`, which stops this instance and tells the application. Without a `Guard`, as in the program, a panic ends the process as before, and a container starts again. A test counts the goroutines without one, and the list there says which are so small that they need none.
 - **`New` returns before the start is over**, like `plotgres()` in Node.js: an application does not wait for the tables of Plotgres, and works without them. Requests wait for up to 10 seconds. After a failure, they get 503, and it does not start again by itself.
 - **The context of `New` does not stop anything later.** Many people give a function such as this one a context with a time limit, and cancel it on return.
-- `Close` does what the program does after SIGTERM, with the same 8 seconds. It gives up after 20, because a goroutine cannot be ended from outside.
+- `Close` does what the program does after SIGTERM, with the same 8 seconds. It returns after 20 in any case, because a goroutine cannot be ended from outside.
 
 ### The server of the application
 
@@ -30,13 +30,14 @@ Applications in Node.js can have Plotgres below a path. Those in Go could not, a
 |---|---|
 | Time for a body, 30 seconds | The same, for each request |
 | Time for each write, 30 seconds, and none for the whole answer | The same. It replaces the limits of the application, which would cut queries |
-| Cancelling requests at the end | The same, with a context for each request, and no more waiting for its client |
+| Cancelling requests at the end | The same, with a context for each request |
 | Time for the header, for connections without a request, size of the header | Only the application can set them, see [the guide](../go.md#limits-of-your-server) |
 | At most 2,000 connections, of which the one that was idle longest goes first | As above |
 
-- **Plotgres works on a request in a goroutine of its own, and that of the application only passes on what is written** (`internal/server/visit.go`). Middleware often has a writer that hides the deadlines of the connection. Then no deadline ends a read or a write, and with one goroutine `Close` would wait for a client that stalls, with the connections to the database open. Now the time limits are kept twice: by Plotgres itself, which always ends in time, and on the connection where it can be reached, which only that frees. What is left without deadlines is the goroutine of the application, until the client goes away.
+- **Middleware can hide the connection**, if its writer has no `Unwrap`. Then the time limits of Plotgres count for nothing, and the log says so once. Such a request is served all the same. To keep the limits all the same would take a second goroutine for each request and a copy of every write: a lot of code in the busiest place, for a mistake of the middleware.
+- **`Close` depends on no request.** After 8 seconds it cuts them off, and 2 seconds later it goes on without those that still hang on their client. If the pool of the database then waits for a query, its connections are cut. So what hangs holds nothing but itself, and `Close` returns an error.
 - Between two writes there is no deadline. HTTP/2 ends an answer at its deadline even if nobody writes, and a query can pause for longer than 30 seconds. The program speaks only HTTP/1.1, where a deadline counts only during a write, so this never happened there.
-- If the application's function for errors panics, the log says so. It is called from a goroutine of Plotgres, where the application could not catch it.
+- `Close` waits for the application's function for errors, which is not called later. If that function panics, the log says so, because the application could not catch it.
 - A framework can catch the panic with which a handler tells `net/http` to cut an answer off, and end the answer as if it were whole. So the connection cannot be written to any more before that panic goes on. Otherwise a part of an export would look like all of it.
 - A path that `http.StripPrefix` took off comes back, but only if it is exactly that of `PLOTGRES_PUBLIC_URL`, by the address as it was sent.
 - Middleware can put an address without a port into `RemoteAddr`. It counts. The program never sees one.

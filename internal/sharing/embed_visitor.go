@@ -152,7 +152,9 @@ func (s *Service) noteUse(ctx context.Context, keyID string) {
 		return
 	}
 	// The visitor can leave, and other instances note it too.
-	_, err := s.db.Exec(context.WithoutCancel(ctx), "UPDATE plotgres.embed_keys SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')", keyID)
+	noting, cancel := context.WithTimeout(context.WithoutCancel(ctx), embedTimeout)
+	defer cancel()
+	_, err := s.db.Exec(noting, "UPDATE plotgres.embed_keys SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')", keyID)
 	if err != nil {
 		s.logger.LogAttrs(ctx, slog.LevelError, "the use of an embed key was not noted", append(server.RequestAttrs(ctx), slog.Any("error", err))...)
 	}

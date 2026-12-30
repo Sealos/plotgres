@@ -73,7 +73,7 @@ func WithSettings(values map[string]string) Option {
 func WithLogger(logger *slog.Logger) Option { return func(s *settings) { s.logger = logger } }
 
 // WithOnError sets a function that is called if Plotgres cannot start or stops unexpectedly. It is called at most once, in a
-// goroutine of its own, and not after [Plotgres.Close]. Close does not wait for it, so it can still run then.
+// goroutine of its own, and not after [Plotgres.Close], which waits for it. To close Plotgres because of the error, do it elsewhere.
 func WithOnError(f func(error)) Option { return func(s *settings) { s.onError = f } }
 
 func with(name, value string) Option { return func(s *settings) { s.given[name] = value } }

@@ -29,7 +29,6 @@ var unguarded = map[string]int{
 	"internal/runs/runs.go":         2,
 	"internal/runs/stored.go":       1,
 	"internal/server/server.go":     1, // Only Serve.
-	"internal/server/visit.go":      3, // They recover by themselves.
 }
 
 var (

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -127,7 +128,7 @@ func (p person) connect(databaseURL string) (id string) {
 	}
 	p.t.Cleanup(func() { _, _ = admin.Exec(context.Background(), "DROP ROLE "+reader) })
 	return p.must("POST", "/api/connections", object{"name": "Shop", "host": parsed.Hostname(), "port": port, "database": parsed.Path[1:], "username": reader,
-		"password": "reader", "tls_mode": "disable", "ca_certificate": "", "max_connections": 5, "statement_timeout_seconds": 60, "row_limit": 1000, "byte_limit_megabytes": 10,
+		"password": "reader", "tls_mode": "disable", "ca_certificate": "", "max_connections": 5, "statement_timeout_seconds": 60, "row_limit": 100_000, "byte_limit_megabytes": 200,
 		"time_zone": "UTC", "default_access": "sql", "expose_user_identity": false})["id"].(string)
 }
 
@@ -318,5 +319,63 @@ func TestDueWorkByARoute(t *testing.T) {
 	}
 	if status, _ := get(t, address+"/api/due-work"); status != http.StatusUnauthorized {
 		t.Errorf("without the secret: %d", status)
+	}
+}
+
+// hiding is the writer of simple middleware, without a method Unwrap.
+type hiding struct{ http.ResponseWriter }
+
+func (w hiding) Flush() { w.ResponseWriter.(http.Flusher).Flush() }
+
+// Nothing can end the request then, and the query waits for the client too. Close leaves both behind, without their connections.
+func TestClosingWhileAClientHoldsAResult(t *testing.T) {
+	t.Parallel()
+	own := testdb.New(t)
+	p, address, log := start(t, "/analytics", own, func(mux *http.ServeMux, p *plotgres.Plotgres) {
+		mux.HandleFunc("/analytics/", func(w http.ResponseWriter, r *http.Request) { p.ServeHTTP(hiding{w}, r) })
+	})
+	ready(t, p)
+	ada := signIn(t, address, log)
+	data := testdb.New(t)
+	connection := ada.connect(data)
+	watch := testdb.Connect(t, data, testdb.Schema())
+	watchOwn := testdb.Connect(t, own, testdb.Schema())
+
+	ada.client.Transport = &http.Transport{DisableCompression: true} // So that it is large on its way.
+	response, err := ada.send("POST", "/api/connections/"+connection+"/run", object{"sql": "SELECT repeat(md5(n::text), 30) FROM generate_series(1, 100000) n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		var waits bool
+		if err := watch.QueryRow(t.Context(), "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'ClientWrite')").Scan(&waits); err != nil {
+			t.Fatal(err)
+		}
+		if waits {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the result does not wait for its client")
+		}
+	}
+	began := time.Now()
+	if err := p.Close(); err == nil || time.Since(began) > 20*time.Second {
+		t.Errorf("Close: %v after %s", err, time.Since(began))
+	}
+	leftBehind.Store(p, true)
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var ofPlotgres, ofConnection int
+		const sessions = "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND backend_type = 'client backend' AND "
+		if err := errors.Join(watchOwn.QueryRow(t.Context(), sessions+"pid <> pg_backend_pid()").Scan(&ofPlotgres),
+			watch.QueryRow(t.Context(), sessions+"usename LIKE 'go_reader_%'").Scan(&ofConnection)); err != nil {
+			t.Fatal(err)
+		}
+		if ofPlotgres+ofConnection == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d sessions of Plotgres are left, and %d of the connection", ofPlotgres, ofConnection)
+		}
 	}
 }
