@@ -643,6 +643,8 @@ You choose the type, the axis and the values beside the chart.
 | Pivot table | The values of one column as rows, and those of another as columns. **Shade by value** colours the cells like a heat map |
 | Cohorts | [Retention](#retention-cohorts): who comes back. Only for a result that has its columns |
 
+[Chart examples](chart-examples.md) has at least one example of each, with a picture and the query.
+
 The table button above a chart shows the rows behind it, with the [settings of the table](#tables). A column that is hidden there stays hidden, even if the chart uses it.
 
 - Bars are horizontal if they compare one number between categories, which leaves room for every name and exact value. They are vertical for dates, for several series, and if you set a goal or the ends or titles of the axes.
