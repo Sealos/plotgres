@@ -108,6 +108,7 @@ test("a project that extends the configuration of another is checked with it", (
   }
   for (const folder of ["web", "e2e", "node"]) {
     const [, rules] = /from "\.\.?\/(.*oxlint\.rules\.js)"/.exec(read(`${folder}/oxlint.config.ts`)) ?? [];
+    assert.ok(rules, folder);
     assert.ok(run(folder === "web" ? `web/${rules}` : rules).includes(needed[folder]), `the linter of ${folder} uses ${rules}`);
   }
 });

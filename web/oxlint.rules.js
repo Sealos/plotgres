@@ -8,7 +8,8 @@ export const rules = {
   "eslint/no-array-constructor": on,
   "eslint/no-empty-function": on,
   "eslint/no-unused-expressions": on,
-  "eslint/no-unused-vars": on,
+  // Without options, names with _ would pass.
+  "eslint/no-unused-vars": withOptions({ reportVarsOnlyUsedAsTypes: true }),
   "eslint/no-useless-constructor": on,
   "eslint/no-var": on,
   "eslint/prefer-const": on,

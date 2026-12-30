@@ -10,7 +10,7 @@ export default defineConfig({
   ignorePatterns: ["test-results", "import"],
   rules: {
     ...rules,
-    "eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
+    "eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", reportVarsOnlyUsedAsTypes: true }],
     "eslint/no-restricted-properties": [
       "error",
       { property: "waitForTimeout", message: "Wait for what the user would see, with expect." },

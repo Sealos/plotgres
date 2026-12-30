@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -34,7 +34,7 @@ if (unknown.length > 0) {
   throw new Error(`Put ${unknown.join(", ")} into a layer in web/layers.js.`);
 }
 
-const src = fileURLToPath(new URL("src/", import.meta.url));
+const src = realpathSync(fileURLToPath(new URL("src/", import.meta.url)));
 
 /** The path within src, with /, or undefined for a file elsewhere. @param {string} path */
 function within(path) {
@@ -74,9 +74,11 @@ export default {
     imports: {
       /** @param {{ filename: string, report: (problem: { node: object, message: string }) => void }} context */
       create(context) {
+        // An editor can name it through a link. In tests of the rule, there is no such file.
+        const file = existsSync(context.filename) ? realpathSync(context.filename) : context.filename;
         /** @param {Import} node */
         const check = (node) => {
-          const message = problemOf(context.filename, (node.source ?? node.argument?.literal ?? node.argument)?.value);
+          const message = problemOf(file, (node.source ?? node.argument?.literal ?? node.argument)?.value);
           if (message !== undefined) {
             context.report({ node, message });
           }

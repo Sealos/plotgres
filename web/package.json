@@ -14,7 +14,7 @@
     "build:demo": "node demo/prepare.ts && vite build --config demo/vite.config.ts",
     "typecheck": "tsc --build",
     "lint": "oxlint",
-    "test": "vitest run"
+    "test": "node --test --test-reporter=dot layers.test.js && vitest run"
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.4",
