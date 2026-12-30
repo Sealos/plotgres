@@ -14,7 +14,9 @@ test("the first administrator sets Plotgres up", async ({ page, browser, browser
   test.skip(!(await title.isVisible()), "This environment was set up before, by make e2e-up");
   await expect(page).toHaveTitle("Set up - Plotgres");
   await screenshot(page, "setup");
-  await expectAccessible(page, async () => { await expect(title).toBeVisible(); });
+  await expectAccessible(page, async () => {
+    await expect(title).toBeVisible();
+  });
 
   const { name, email, password } = accounts.administrator;
   await page.getByLabel("Setup token").fill("a wrong token");
@@ -51,9 +53,13 @@ test("the first administrator sets Plotgres up", async ({ page, browser, browser
   await test.step("a teammate has no access to the data", async () => {
     await colleague.page.goto("/questions");
     await signInOnPage(colleague.page, accounts.viewer.email, accounts.viewer.password);
-    await expect(colleague.page.getByText("You do not have access to any connection yet. Ask an administrator for it.")).toBeVisible();
+    await expect(
+      colleague.page.getByText("You do not have access to any connection yet. Ask an administrator for it."),
+    ).toBeVisible();
     await colleague.page.goto(`/dashboards/${dashboard.id}`);
-    await expect(colleague.page.getByText(`You do not have access to the data of this card. ${name} can give it to you.`)).toBeVisible();
+    await expect(
+      colleague.page.getByText(`You do not have access to the data of this card. ${name} can give it to you.`),
+    ).toBeVisible();
 
     await page.goto("/");
     await steps.getByRole("link", { name: "Give access" }).click();

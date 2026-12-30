@@ -6,7 +6,8 @@ import { ownTimeZone } from "./words";
 /** The choices of the form. An hour is an interval for the server. */
 export type Choice = Frequency | "hourly";
 
-const choiceOf = ({ frequency, interval_minutes }: ScheduleTimes): Choice => (interval_minutes === 60 ? "hourly" : frequency);
+const choiceOf = ({ frequency, interval_minutes }: ScheduleTimes): Choice =>
+  interval_minutes === 60 ? "hourly" : frequency;
 
 type Fields = Required<Omit<ScheduleTimes, "frequency">>;
 
@@ -27,7 +28,12 @@ function toTimes(choice: Choice, { interval_minutes, time, weekdays, month_day, 
 }
 
 /** The fields to which the refusals of the server belong. */
-export const timingRefusals = { invalid_time: "time", invalid_time_zone: "timeZone", invalid_weekdays: "weekdays", invalid_month_day: "monthDay" };
+export const timingRefusals = {
+  invalid_time: "time",
+  invalid_time_zone: "timeZone",
+  invalid_weekdays: "weekdays",
+  invalid_month_day: "monthDay",
+};
 
 export type Timing = ReturnType<typeof useTiming>;
 
@@ -36,7 +42,8 @@ export function useTiming(saved: ScheduleTimes | null, initial: Choice = "daily"
   const [choice, setChoice] = useState<Choice>(saved === null ? initial : choiceOf(saved));
   const [fields, setFields] = useState<Fields>({
     // An hour has a choice of its own.
-    interval_minutes: saved?.interval_minutes === undefined || saved.interval_minutes === 60 ? 15 : saved.interval_minutes,
+    interval_minutes:
+      saved?.interval_minutes === undefined || saved.interval_minutes === 60 ? 15 : saved.interval_minutes,
     time: saved?.time ?? "07:00",
     weekdays: saved?.weekdays ?? [1, 2, 3, 4, 5],
     month_day: saved?.month_day ?? 1,
@@ -53,7 +60,9 @@ export function useTiming(saved: ScheduleTimes | null, initial: Choice = "daily"
     choice,
     setChoice,
     fields,
-    set: (changes: Partial<Fields>) => { setFields((before) => ({ ...before, ...changes })); },
+    set: (changes: Partial<Fields>) => {
+      setFields((before) => ({ ...before, ...changes }));
+    },
     times,
     isTimed,
     problems,

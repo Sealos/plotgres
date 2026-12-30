@@ -41,18 +41,31 @@ function Settings() {
   const email = useResource<EmailAnswer>(emailPath);
   return (
     <>
-      <PageHeader title="Settings" description="How people sign in, where messages go, and what programs and other sites may do. Settings without a button are environment variables. Change them on the server, then restart Plotgres. With Docker, recreate the container: restarting it is not enough." />
+      <PageHeader
+        title="Settings"
+        description="How people sign in, where messages go, and what programs and other sites may do. Settings without a button are environment variables. Change them on the server, then restart Plotgres. With Docker, recreate the container: restarting it is not enough."
+      />
       <SectionList>
         <SignInSettings />
         {!inDemo && <GroupSettings />}
-        <ResourceView resource={email} loading="Loading the settings for email" failed="The settings for email could not be loaded">
+        <ResourceView
+          resource={email}
+          loading="Loading the settings for email"
+          failed="The settings for email could not be loaded"
+        >
           {({ settings }) => (
             <div className={styles.group}>
-              <PageSection id="email" title="Email" description="For links to choose a password, and to tell people that they have an account.">
+              <PageSection
+                id="email"
+                title="Email"
+                description="For links to choose a password, and to tell people that they have an account."
+              >
                 {settings === null ? (
                   <p>
-                    Email is not set up, so Plotgres sends no emails, and you have to tell people yourself how to sign in. To set it up, whoever runs Plotgres sets the mail server (<code>PLOTGRES_SMTP_HOST</code>),
-                    the address that messages come from (<code>PLOTGRES_SMTP_FROM</code>) and the public address of Plotgres for the links in them (<code>PLOTGRES_PUBLIC_URL</code>).
+                    Email is not set up, so Plotgres sends no emails, and you have to tell people yourself how to sign
+                    in. To set it up, whoever runs Plotgres sets the mail server (<code>PLOTGRES_SMTP_HOST</code>), the
+                    address that messages come from (<code>PLOTGRES_SMTP_FROM</code>) and the public address of Plotgres
+                    for the links in them (<code>PLOTGRES_PUBLIC_URL</code>).
                   </p>
                 ) : (
                   <Email settings={settings} />
@@ -79,14 +92,22 @@ const tlsNames: Record<EmailSettings["tls"], string> = {
   disable: "None: everyone on the way can read the messages",
 };
 
-function Email({ settings: { host, port, tls, username, from, allowed_domains: domains } }: { settings: EmailSettings }) {
+function Email({
+  settings: { host, port, tls, username, from, allowed_domains: domains },
+}: {
+  settings: EmailSettings;
+}) {
   const facts: [string, string, string][] = [
     ["Server", `${host}, port ${String(port)}`, "PLOTGRES_SMTP_HOST"],
     ["Encryption", tlsNames[tls], "PLOTGRES_SMTP_TLS"],
     ["User", username === "" ? "None" : username, "PLOTGRES_SMTP_USERNAME"],
     ["Password", username === "" ? "None" : "Set, not shown", "PLOTGRES_SMTP_PASSWORD"],
     ["From", from, "PLOTGRES_SMTP_FROM"],
-    ["Recipients", domains.length === 0 ? "Every domain" : `Only at ${domains.join(", ")}`, "PLOTGRES_SMTP_ALLOWED_DOMAINS"],
+    [
+      "Recipients",
+      domains.length === 0 ? "Every domain" : `Only at ${domains.join(", ")}`,
+      "PLOTGRES_SMTP_ALLOWED_DOMAINS",
+    ],
   ];
   return (
     <>
@@ -96,7 +117,9 @@ function Email({ settings: { host, port, tls, username, from, allowed_domains: d
           {facts.map(([name, value, variable]) => (
             <div key={name}>
               <dt>{name}</dt>
-              <dd>{value} <code className={styles.variable}>{variable}</code></dd>
+              <dd>
+                {value} <code className={styles.variable}>{variable}</code>
+              </dd>
             </div>
           ))}
         </dl>
@@ -125,8 +148,18 @@ function TestMessage() {
   }
 
   return (
-    <Form pending={pending} errors={errors} onSubmit={() => { void send(); }}>
-      <div><Button type="submit" pending={pending}>Send a test to {user.email}</Button></div>
+    <Form
+      pending={pending}
+      errors={errors}
+      onSubmit={() => {
+        void send();
+      }}
+    >
+      <div>
+        <Button type="submit" pending={pending}>
+          Send a test to {user.email}
+        </Button>
+      </div>
     </Form>
   );
 }
@@ -135,7 +168,9 @@ function Messages() {
   useSection("messages", "Messages");
   return (
     <>
-      <h2 id="messages" tabIndex={-1} className={styles.heading}>Messages</h2>
+      <h2 id="messages" tabIndex={-1} className={styles.heading}>
+        Messages
+      </h2>
       <PagedView<DeliveryPage, Delivery>
         path="/api/deliveries"
         itemsOf={({ deliveries }) => deliveries}
@@ -143,36 +178,42 @@ function Messages() {
         failed="The messages could not be loaded"
         more="Show older ones"
       >
-        {(deliveries) => deliveries.length === 0 ? (
-          <EmptyState title="No messages">Messages from the last 30 days appear here, including those that could not be sent.</EmptyState>
-        ) : (
-          <ListTable
-            label="Messages"
-            edge
-            items={deliveries}
-            keyOf={({ id }) => id}
-            columns={[
-              {
-                header: "Message",
-                cell: (delivery) => (
-                  <RowName
-                    icon="mail"
-                    detail={
-                      <>
-                        {delivery.channel !== "email" || delivery.kind === "alert" ? "For" : "To"} <Link to={`/users/${delivery.user.id}`}>{delivery.user.name}</Link>, {describeRecipient(delivery)}
-                        {delivery.error !== null && <span className={styles.detail}>{delivery.error}</span>}
-                      </>
-                    }
-                  >
-                    {describeKind(delivery)}
-                  </RowName>
-                ),
-              },
-              { header: "Status", cell: (delivery) => <Status delivery={delivery} /> },
-              { header: "Asked for", cell: ({ created_at }) => <TimeAgo time={created_at} />, wideOnly: true },
-            ]}
-          />
-        )}
+        {(deliveries) =>
+          deliveries.length === 0 ? (
+            <EmptyState title="No messages">
+              Messages from the last 30 days appear here, including those that could not be sent.
+            </EmptyState>
+          ) : (
+            <ListTable
+              label="Messages"
+              edge
+              items={deliveries}
+              keyOf={({ id }) => id}
+              columns={[
+                {
+                  header: "Message",
+                  cell: (delivery) => (
+                    <RowName
+                      icon="mail"
+                      detail={
+                        <>
+                          {delivery.channel !== "email" || delivery.kind === "alert" ? "For" : "To"}{" "}
+                          <Link to={`/users/${delivery.user.id}`}>{delivery.user.name}</Link>,{" "}
+                          {describeRecipient(delivery)}
+                          {delivery.error !== null && <span className={styles.detail}>{delivery.error}</span>}
+                        </>
+                      }
+                    >
+                      {describeKind(delivery)}
+                    </RowName>
+                  ),
+                },
+                { header: "Status", cell: (delivery) => <Status delivery={delivery} /> },
+                { header: "Asked for", cell: ({ created_at }) => <TimeAgo time={created_at} />, wideOnly: true },
+              ]}
+            />
+          )
+        }
       </PagedView>
     </>
   );
@@ -183,7 +224,9 @@ function Status({ delivery: { status, attempts, next_attempt_at: next } }: { del
     <>
       {status === "failed" ? <Badge tone="warning">{statusNames[status]}</Badge> : statusNames[status]}
       {status === "waiting" && attempts > 0 && next !== null && (
-        <span className={styles.detail}>{attempts === 1 ? "1 attempt" : `${String(attempts)} attempts`}, next <TimeAgo time={next} /></span>
+        <span className={styles.detail}>
+          {attempts === 1 ? "1 attempt" : `${String(attempts)} attempts`}, next <TimeAgo time={next} />
+        </span>
       )}
     </>
   );

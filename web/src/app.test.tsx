@@ -9,8 +9,7 @@ function renderAt(path: string) {
 }
 
 const ready = () => Promise.resolve(Response.json({ status: "ready" }));
-const failure = (code: string) => () =>
-  Promise.resolve(Response.json({ error: { code } }, { status: 503 }));
+const failure = (code: string) => () => Promise.resolve(Response.json({ error: { code } }, { status: 503 }));
 const json = (body: string, type: string) => () =>
   Promise.resolve(new Response(body, { headers: { "Content-Type": type } }));
 const databaseDown = failure("database_unavailable");
@@ -50,30 +49,36 @@ describe("status page", () => {
 
 describe("the session", () => {
   const ada = { id: "1", name: "Ada", email: "ada@example.com", role: "viewer" };
-  const refused = () => Response.json({ error: { code: "sign_in_required", message: "Sign in to continue." } }, { status: 401 });
+  const refused = () =>
+    Response.json({ error: { code: "sign_in_required", message: "Sign in to continue." } }, { status: 401 });
 
   /** Answers like the server. `state` can change while the page is open. */
   function serve(state: { signedIn: boolean; needsSetup?: boolean }) {
-    vi.stubGlobal("fetch", vi.fn((path: string, { method = "GET" }: RequestInit = {}) => {
-      const answer = () => {
-        switch (`${method} ${path}`) {
-          case "GET /api/setup":
-            return Response.json({ needed: state.needsSetup === true });
-          case "POST /api/session":
-          case "POST /api/setup":
-            state.signedIn = true;
-            return Response.json(ada);
-          case "DELETE /api/session":
-            state.signedIn = false;
-            return new Response(null, { status: 204 });
-        }
-        if (!state.signedIn) {
-          return refused();
-        }
-        return Response.json({ "/api/account": ada, "/api/connections": { connections: [] } }[path] ?? { dashboards: [], questions: [] });
-      };
-      return Promise.resolve(answer());
-    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((path: string, { method = "GET" }: RequestInit = {}) => {
+        const answer = () => {
+          switch (`${method} ${path}`) {
+            case "GET /api/setup":
+              return Response.json({ needed: state.needsSetup === true });
+            case "POST /api/session":
+            case "POST /api/setup":
+              state.signedIn = true;
+              return Response.json(ada);
+            case "DELETE /api/session":
+              state.signedIn = false;
+              return new Response(null, { status: 204 });
+          }
+          if (!state.signedIn) {
+            return refused();
+          }
+          return Response.json(
+            { "/api/account": ada, "/api/connections": { connections: [] } }[path] ?? { dashboards: [], questions: [] },
+          );
+        };
+        return Promise.resolve(answer());
+      }),
+    );
   }
   const signIn = async () => {
     fireEvent.input(await screen.findByLabelText("Email"), { target: { value: "ada@example.com" } });
@@ -94,7 +99,9 @@ describe("the session", () => {
     await signIn();
     expect(await screen.findByRole("heading", { name: "Questions" })).toBeDefined();
     // Effects can run a moment after what they belong to appears.
-    await waitFor(() => { expect(document.title).toBe("Questions - Plotgres"); });
+    await waitFor(() => {
+      expect(document.title).toBe("Questions - Plotgres");
+    });
 
     fireEvent.click(screen.getByRole("button", { name: /^Account/ }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
@@ -125,8 +132,14 @@ describe("the session", () => {
     renderAt("/questions");
     await screen.findByRole("heading", { name: "Questions" });
     const before = fetch;
-    vi.stubGlobal("fetch", vi.fn((path: string, options?: RequestInit) =>
-      path === "/api/account" ? Promise.resolve(Response.json({ ...ada, id: "2", name: "Bo" })) : before(path, options)));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((path: string, options?: RequestInit) =>
+        path === "/api/account"
+          ? Promise.resolve(Response.json({ ...ada, id: "2", name: "Bo" }))
+          : before(path, options),
+      ),
+    );
     await waitFor(() => {
       // Again each time, because the page may not listen yet.
       fireEvent.focus(window);
@@ -142,7 +155,10 @@ describe("the session", () => {
   });
 
   it("explains that the server does not answer", async () => {
-    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))),
+    );
     renderAt("/");
     expect(await screen.findByText(/Plotgres does not answer/)).toBeDefined();
     serve({ signedIn: false });

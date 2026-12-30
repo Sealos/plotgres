@@ -10,20 +10,37 @@ import { MapMemoryContext, rememberMaps } from "./mapMemory";
 import type { MapChart, MapPlace } from "./mapModel";
 import { PartContext } from "./part";
 
-const chart: MapChart = { type: "map", places: [], series: [], describe: () => [], partOf: () => ({ result: resultFromColumns([], []), rows: [], places: [] }) };
+const chart: MapChart = {
+  type: "map",
+  places: [],
+  series: [],
+  describe: () => [],
+  partOf: () => ({ result: resultFromColumns([], []), rows: [], places: [] }),
+};
 const show = () => <MapCanvas chart={chart} hidden={new Set()} label="Stores" />;
 
 it("puts something between the makers of the pictures", async () => {
   const makers = readMakers("© A https://a.example, © B https://b.example, C");
-  render(<MapBackgroundContext value={() => Promise.resolve({ url: "/tiles/{z}/{x}/{y}.png", makers })}>{show()}</MapBackgroundContext>);
+  render(
+    <MapBackgroundContext value={() => Promise.resolve({ url: "/tiles/{z}/{x}/{y}.png", makers })}>
+      {show()}
+    </MapBackgroundContext>,
+  );
   const last = await screen.findByRole("link", { name: "© B" });
   expect(last.closest("p")?.textContent).toBe("Leaflet, © A, © B, C");
 });
 
 it("asks for the pictures with the session, and names Natural Earth if there are none", async () => {
   const { sent } = serve({ "GET /api/map": () => Response.json({ tiles_url: "", attribution: "" }) });
-  render(<>{show()}{show()}</>);
-  await waitFor(() => { expect(screen.getAllByRole("link", { name: "Natural Earth" })).toHaveLength(2); });
+  render(
+    <>
+      {show()}
+      {show()}
+    </>,
+  );
+  await waitFor(() => {
+    expect(screen.getAllByRole("link", { name: "Natural Earth" })).toHaveLength(2);
+  });
   expect(sent("GET /api/map")).toHaveLength(1);
   // The server refuses whoever is not signed in.
   expect(vi.mocked(fetch).mock.calls[0]?.[1]?.credentials).not.toBe("omit");
@@ -36,16 +53,26 @@ it("asks again after a failure", async () => {
   expect(ask).toHaveBeenCalledTimes(2);
 });
 
-const placeAt = (latitude: number, longitude: number): MapPlace => ({ shapes: { points: [[latitude, longitude]], lines: [], areas: [] }, group: { key: "", label: "", color: 1 } }) as unknown as MapPlace;
+const placeAt = (latitude: number, longitude: number): MapPlace =>
+  ({
+    shapes: { points: [[latitude, longitude]], lines: [], areas: [] },
+    group: { key: "", label: "", color: 1 },
+  }) as unknown as MapPlace;
 
 it("shows what somebody moved it to when it is drawn again, and all places otherwise", async () => {
   // jsdom has no canvas, and here only the view matters.
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(new Proxy({}, { get: () => () => undefined }) as never);
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+    new Proxy({}, { get: () => () => undefined }) as never,
+  );
   const memoryOf = rememberMaps();
   const cities: MapChart = { ...chart, places: [placeAt(52, 4), placeAt(41, 12)] };
   /** What stays of a map in which somebody presses a button. */
   const kept = async (button?: string) => {
-    const { unmount } = render(<MapMemoryContext value={memoryOf("one")}><MapCanvas chart={cities} hidden={new Set()} label="Stores" /></MapMemoryContext>);
+    const { unmount } = render(
+      <MapMemoryContext value={memoryOf("one")}>
+        <MapCanvas chart={cities} hidden={new Set()} label="Stores" />
+      </MapMemoryContext>,
+    );
     if (button !== undefined) {
       fireEvent.click(screen.getByRole("button", { name: button }));
     }
@@ -68,9 +95,14 @@ describe("a map that goes away while it still moves", () => {
   // Leaflet leaves some work to timers and frames, which its remove() does not end. Vitest fails for an error in one of them.
   const cities: MapChart = { ...chart, places: [placeAt(52, 4), placeAt(41, 12)] };
   const frame = () => new Promise(requestAnimationFrame);
-  const later = () => new Promise((resolve) => { setTimeout(resolve, 400); });
+  const later = () =>
+    new Promise((resolve) => {
+      setTimeout(resolve, 400);
+    });
   beforeEach(() => {
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(new Proxy({}, { get: () => () => undefined }) as never);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+      new Proxy({}, { get: () => () => undefined }) as never,
+    );
   });
 
   it("ends the animation of a zoom", async () => {
@@ -119,16 +151,22 @@ it("does not look like the full screen where it shows all places", () => {
 });
 
 it("goes on from the details of a place, and not from pressing the map", async () => {
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(new Proxy({}, { get: () => () => undefined }) as never);
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+    new Proxy({}, { get: () => () => undefined }) as never,
+  );
   const result = resultFromColumns([{ name: "city", type: "text" }], [["Rome", "Oslo"]]);
   const cities: MapChart = {
-    ...chart, places: [placeAt(41, 12), placeAt(60, 11)].map((place, row) => ({ ...place, row })),
-    describe: ({ row }) => [{ label: "City", value: result.value(row, 0) ?? "" }], partOf: ({ row }) => ({ result, rows: [row], places: [] }),
+    ...chart,
+    places: [placeAt(41, 12), placeAt(60, 11)].map((place, row) => ({ ...place, row })),
+    describe: ({ row }) => [{ label: "City", value: result.value(row, 0) ?? "" }],
+    partOf: ({ row }) => ({ result, rows: [row], places: [] }),
   };
   const choose = vi.fn();
   render(
     <MapBackgroundContext value={() => Promise.resolve(null)}>
-      <PartContext value={{ choose, action: "Drill down", isChosen: true }}><MapCanvas chart={cities} hidden={new Set()} label="Cities" /></PartContext>
+      <PartContext value={{ choose, action: "Drill down", isChosen: true }}>
+        <MapCanvas chart={cities} hidden={new Set()} label="Cities" />
+      </PartContext>
     </MapBackgroundContext>,
   );
   expect(screen.queryByRole("button", { name: "Drill down" })).toBeNull();

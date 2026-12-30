@@ -15,14 +15,25 @@ export function SqlText({ text }: { text: string }) {
     let end = 0;
     for (const { kind, from, to } of text.length > longestColored ? [] : tokenize(text)) {
       const word = text.slice(from, to);
-      found.push({ kind: undefined, text: text.slice(end, from) }, { kind: kind === "word" && vocabulary.has(word.toLowerCase()) ? "keyword" : kind, text: word });
+      found.push(
+        { kind: undefined, text: text.slice(end, from) },
+        { kind: kind === "word" && vocabulary.has(word.toLowerCase()) ? "keyword" : kind, text: word },
+      );
       end = to;
     }
     return [...found, { kind: undefined, text: text.slice(end) }];
   }, [text]);
   return (
     <span className={styles.sql}>
-      {parts.map((part, index) => (part.kind === undefined ? part.text : <span key={index} data-kind={part.kind}>{part.text}</span>))}
+      {parts.map((part, index) =>
+        part.kind === undefined ? (
+          part.text
+        ) : (
+          <span key={index} data-kind={part.kind}>
+            {part.text}
+          </span>
+        ),
+      )}
     </span>
   );
 }

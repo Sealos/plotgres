@@ -21,7 +21,14 @@ export interface Shown {
   /** The pictures below a map, or null for its outlines. */
   tiles?: Tiles | null;
   /** The rows and how they are drawn. Only the page of a question asks for them here: a dashboard has them itself. */
-  content?: { result: ResultSet; spec: ChartSpec | undefined; columns: readonly TableColumn[]; events?: ChartEvents | undefined } | undefined;
+  content?:
+    | {
+        result: ResultSet;
+        spec: ChartSpec | undefined;
+        columns: readonly TableColumn[];
+        events?: ChartEvents | undefined;
+      }
+    | undefined;
 }
 
 /** Lets paper and pictures show a card as it is on the screen. */
@@ -38,7 +45,13 @@ export function rememberShown(maps = rememberMaps()): (key: string) => ShownMemo
   const known = new Map<string, ShownMemory>();
   return (key) => {
     let shown: Shown = {};
-    const memory = known.get(key) ?? { read: () => shown, keep: (part) => { shown = { ...shown, ...part }; }, map: maps(key) };
+    const memory = known.get(key) ?? {
+      read: () => shown,
+      keep: (part) => {
+        shown = { ...shown, ...part };
+      },
+      map: maps(key),
+    };
     known.set(key, memory);
     return memory;
   };

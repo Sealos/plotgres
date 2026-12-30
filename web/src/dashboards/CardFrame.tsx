@@ -58,17 +58,36 @@ interface CardFrameProps {
 }
 
 /** A card with its content. What goes wrong stays inside. */
-export function CardFrame({ card, run: last, heading, showsAge = false, height = Infinity, ask, unfiltered, actions }: CardFrameProps) {
+export function CardFrame({
+  card,
+  run: last,
+  heading,
+  showsAge = false,
+  height = Infinity,
+  ask,
+  unfiltered,
+  actions,
+}: CardFrameProps) {
   const run = card.question && runFor(last, card.question);
   const title = titleOf(card);
   const isLow = height <= lowest;
   const description = card.status === "ready" ? card.question?.description : undefined;
   return (
-    <section className={styles.card} data-kind={card.kind} data-low={isLow || undefined} aria-label={nameOf(card)} aria-busy={last?.refreshing === true}>
+    <section
+      className={styles.card}
+      data-kind={card.kind}
+      data-low={isLow || undefined}
+      aria-label={nameOf(card)}
+      aria-busy={last?.refreshing === true}
+    >
       {(title !== "" || actions !== undefined) && (
         <header className={styles.header}>
           <h2 title={title}>{heading ?? title}</h2>
-          {isLow && unfiltered !== undefined && <span title={unfiltered} className={cx(styles.age, styles.beside)}>{unfiltered}</span>}
+          {isLow && unfiltered !== undefined && (
+            <span title={unfiltered} className={cx(styles.age, styles.beside)}>
+              {unfiltered}
+            </span>
+          )}
           {showsAge && run?.execution.state === "succeeded" && (
             <span className={styles.age}>{run.stored === undefined ? "Live" : <StoredAge stored={run.stored} />}</span>
           )}
@@ -82,32 +101,58 @@ export function CardFrame({ card, run: last, heading, showsAge = false, height =
           <Content card={card} run={run} ask={ask} />
         </ErrorBoundary>
       </div>
-      {!isLow && unfiltered !== undefined && <p title={unfiltered} className={styles.unfiltered}>{unfiltered}</p>}
-      {run?.refreshing === true && run.execution.state !== "running" && <div className={styles.refreshing} aria-hidden="true" />}
+      {!isLow && unfiltered !== undefined && (
+        <p title={unfiltered} className={styles.unfiltered}>
+          {unfiltered}
+        </p>
+      )}
+      {run?.refreshing === true && run.execution.state !== "running" && (
+        <div className={styles.refreshing} aria-hidden="true" />
+      )}
     </section>
   );
 }
 
 /** Pages of Plotgres open here, and everything else in a new tab of the browser. */
 const PageLink: TextLink = ({ address, children }) =>
-  (address.startsWith("/") ? <Link to={address}>{children}</Link> : <a href={address} target="_blank" rel="noopener noreferrer">{children}</a>);
+  address.startsWith("/") ? (
+    <Link to={address}>{children}</Link>
+  ) : (
+    <a href={address} target="_blank" rel="noopener noreferrer">
+      {children}
+    </a>
+  );
 
 function Content({ card, run, ask = [] }: Pick<CardFrameProps, "card" | "run" | "ask">) {
   if (card.status === "no_access") {
-    return <p className={styles.note}>{`You do not have access to the data of this card. ${ask.length === 0 ? "An administrator" : ask.join(" or ")} can give it to you.`}</p>;
+    return (
+      <p
+        className={styles.note}
+      >{`You do not have access to the data of this card. ${ask.length === 0 ? "An administrator" : ask.join(" or ")} can give it to you.`}</p>
+    );
   }
   if (card.status === "question_deleted") {
     return <p className={styles.note}>The question of this card was deleted. An editor can remove the card.</p>;
   }
   if (card.status === "question_archived") {
-    return <p className={styles.note}>The question of this card is in the archive. An editor can restore it in the library, or remove the card.</p>;
+    return (
+      <p className={styles.note}>
+        The question of this card is in the archive. An editor can restore it in the library, or remove the card.
+      </p>
+    );
   }
   if (card.kind === "text") {
-    return card.format === "markdown"
-      ? <div className={styles.formatted}><FormattedText text={card.body ?? ""} link={PageLink} titled={titleOf(card) !== ""} /></div>
-      : <p className={styles.text}>{card.body}</p>;
+    return card.format === "markdown" ? (
+      <div className={styles.formatted}>
+        <FormattedText text={card.body ?? ""} link={PageLink} titled={titleOf(card) !== ""} />
+      </div>
+    ) : (
+      <p className={styles.text}>{card.body}</p>
+    );
   }
-  return card.question === undefined ? null : <QuestionContent question={card.question} title={nameOf(card)} run={run} />;
+  return card.question === undefined ? null : (
+    <QuestionContent question={card.question} title={nameOf(card)} run={run} />
+  );
 }
 
 function QuestionContent({ question, title, run }: { question: Question; title: string; run: CardRun | undefined }) {
@@ -119,7 +164,9 @@ function QuestionContent({ question, title, run }: { question: Question; title: 
     <Answer
       execution={run.execution}
       shape={spec === undefined ? "rows" : "bars"}
-      draw={(result) => <CardResult result={result} spec={spec} columns={question.visualization.columns} title={title} />}
+      draw={(result) => (
+        <CardResult result={result} spec={spec} columns={question.visualization.columns} title={title} />
+      )}
     />
   );
 }

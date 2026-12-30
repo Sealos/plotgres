@@ -23,13 +23,24 @@ export function combine(runs) {
       }
     }
   }
-  return Object.fromEntries(Object.entries(all).map(([group, times]) => [group, Object.fromEntries(
-    Object.entries(times).map(([name, values]) => [name, values.sort((a, b) => a - b)[Math.floor(values.length / 2)]]))]));
+  return Object.fromEntries(
+    Object.entries(all).map(([group, times]) => [
+      group,
+      Object.fromEntries(
+        Object.entries(times).map(([name, values]) => [
+          name,
+          values.sort((a, b) => a - b)[Math.floor(values.length / 2)],
+        ]),
+      ),
+    ]),
+  );
 }
 
 /** How much longer than the average the longest part takes, if old times make the parts and new ones are true. */
 export function unevenness(old, now, count) {
-  const parts = share(Object.keys(now), old, count).map(({ names }) => names.reduce((sum, name) => sum + Math.max(now[name], least), 0));
+  const parts = share(Object.keys(now), old, count).map(({ names }) =>
+    names.reduce((sum, name) => sum + Math.max(now[name], least), 0),
+  );
   return Math.max(...parts) / (parts.reduce((sum, part) => sum + part, 0) / count);
 }
 
@@ -44,8 +55,13 @@ export function outdated(old, now, counts) {
 
 /** The text of times.json. What is short does not need to be there, because everything unknown counts as short. */
 export function format(times) {
-  const tidy = (group) => Object.fromEntries(Object.entries(group).filter(([, seconds]) => seconds >= least).sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([name, seconds]) => [name, Math.round(seconds * 10) / 10]));
+  const tidy = (group) =>
+    Object.fromEntries(
+      Object.entries(group)
+        .filter(([, seconds]) => seconds >= least)
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+        .map(([name, seconds]) => [name, Math.round(seconds * 10) / 10]),
+    );
   return `${JSON.stringify({ api: tidy(times.api), packages: tidy(times.packages), browser: tidy(times.browser) }, null, 2)}\n`;
 }
 
@@ -57,14 +73,18 @@ export const counts = {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [folder] = process.argv.slice(2);
-  const files = readdirSync(folder, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith("times.json"));
+  const files = readdirSync(folder, { recursive: true, encoding: "utf8" }).filter((name) =>
+    name.endsWith("times.json"),
+  );
   const now = combine(files.map((name) => JSON.parse(readFileSync(join(folder, name), "utf8"))));
   const missing = Object.keys(counts).filter((group) => !now[group]);
   if (missing.length > 0) throw new Error(`No run has times for ${missing.join(", ")}.`);
   const old = readTimes();
   const changed = outdated(old, now, counts);
   for (const group of Object.keys(counts)) {
-    console.log(`${group}: the longest of ${counts[group]} parts takes ${Math.round((unevenness(old[group], now[group], counts[group]) - 1) * 100)}% more than the average`);
+    console.log(
+      `${group}: the longest of ${counts[group]} parts takes ${Math.round((unevenness(old[group], now[group], counts[group]) - 1) * 100)}% more than the average`,
+    );
   }
   if (changed.length > 0) {
     writeFileSync(new URL("times.json", import.meta.url), format(now));

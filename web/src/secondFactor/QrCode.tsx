@@ -8,19 +8,32 @@ export function QrCode({ text, label }: { text: string; label: string }) {
   useEffect(() => {
     let isCurrent = true;
     // Few people need it, so it is not in what everyone loads. Without it, the text beside it does the same.
-    import("uqr").then(({ encode }) => {
-      if (isCurrent) {
-        setRows(encode(text, { ecc: "M", border: 4 }).data);
-      }
-    }, () => undefined);
-    return () => { isCurrent = false; };
+    import("uqr").then(
+      ({ encode }) => {
+        if (isCurrent) {
+          setRows(encode(text, { ecc: "M", border: 4 }).data);
+        }
+      },
+      () => undefined,
+    );
+    return () => {
+      isCurrent = false;
+    };
   }, [text]);
   if (rows === undefined) {
     return <div className={styles.qr} />;
   }
-  const path = rows.map((row, y) => row.map((isDark, x) => (isDark ? `M${String(x)} ${String(y)}h1v1h-1z` : "")).join("")).join("");
+  const path = rows
+    .map((row, y) => row.map((isDark, x) => (isDark ? `M${String(x)} ${String(y)}h1v1h-1z` : "")).join(""))
+    .join("");
   return (
-    <svg className={styles.qr} viewBox={`0 0 ${String(rows.length)} ${String(rows.length)}`} role="img" aria-label={label} shapeRendering="crispEdges">
+    <svg
+      className={styles.qr}
+      viewBox={`0 0 ${String(rows.length)} ${String(rows.length)}`}
+      role="img"
+      aria-label={label}
+      shapeRendering="crispEdges"
+    >
       <path d={path} />
     </svg>
   );

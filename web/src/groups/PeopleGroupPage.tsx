@@ -47,7 +47,9 @@ function Group({ id }: { id: string }) {
 
 function Content({ group, onChanged }: { group: Details; onChanged: () => void }) {
   const [open, setOpen] = useState<"rename" | "delete">();
-  const close = () => { setOpen(undefined); };
+  const close = () => {
+    setOpen(undefined);
+  };
   return (
     <>
       <PageHeader
@@ -55,8 +57,21 @@ function Content({ group, onChanged }: { group: Details; onChanged: () => void }
         description={`A group created here, with ${countPeople(group.members)}`}
         actions={
           <>
-            <Button onClick={() => { setOpen("rename"); }}>Rename</Button>
-            <Button variant="danger" onClick={() => { setOpen("delete"); }}>Delete</Button>
+            <Button
+              onClick={() => {
+                setOpen("rename");
+              }}
+            >
+              Rename
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                setOpen("delete");
+              }}
+            >
+              Delete
+            </Button>
           </>
         }
       />
@@ -73,7 +88,10 @@ function People({ group, onChanged }: { group: Details; onChanged: () => void })
   const [adding, setAdding] = useState(false);
   const { pending, region, send } = useRowChange(onChanged);
   return (
-    <PageSection title="People" description="When you remove people, they immediately lose the access that only this group gives them, and what they run with it, such as schedules and public links, stops.">
+    <PageSection
+      title="People"
+      description="When you remove people, they immediately lose the access that only this group gives them, and what they run with it, such as schedules and public links, stops."
+    >
       <div ref={region} tabIndex={-1} className={styles.list}>
         {group.people.length === 0 ? (
           <EmptyState title="Nobody yet">Add the people who need the same access.</EmptyState>
@@ -89,7 +107,12 @@ function People({ group, onChanged }: { group: Details; onChanged: () => void })
                   pending={pending}
                   aria-label={`Take out ${name}`}
                   onClick={() => {
-                    void send(`${peopleGroupsPath}/${group.id}/members/${id}`, { method: "DELETE" }, `${name} is not in “${group.name}” any more.`, `${name} is still in the group.`);
+                    void send(
+                      `${peopleGroupsPath}/${group.id}/members/${id}`,
+                      { method: "DELETE" },
+                      `${name} is not in “${group.name}” any more.`,
+                      `${name} is still in the group.`,
+                    );
                   }}
                 >
                   Take out
@@ -98,13 +121,24 @@ function People({ group, onChanged }: { group: Details; onChanged: () => void })
             }}
           />
         )}
-        <div><Button icon="plus" onClick={() => { setAdding(true); }}>Add people</Button></div>
+        <div>
+          <Button
+            icon="plus"
+            onClick={() => {
+              setAdding(true);
+            }}
+          >
+            Add people
+          </Button>
+        </div>
       </div>
       <AddPeopleDialog
         open={adding}
         group={group}
         people={group.people}
-        onClose={() => { setAdding(false); }}
+        onClose={() => {
+          setAdding(false);
+        }}
         onAdded={() => {
           setAdding(false);
           onChanged();
@@ -119,10 +153,15 @@ function Access({ group, onChanged }: { group: Details; onChanged: () => void })
   const { pending, region, changeOfGroup } = useGrantChange(onChanged);
   const [chosen, setChosen] = useState("");
   const [level, setLevel] = useState<AccessLevel>("view");
-  const others = (connections.data?.connections ?? []).filter(({ id }) => !group.access.some(({ connection_id: given }) => given === id));
+  const others = (connections.data?.connections ?? []).filter(
+    ({ id }) => !group.access.some(({ connection_id: given }) => given === id),
+  );
   const selected = others.find(({ id }) => id === chosen);
   return (
-    <PageSection title="Access to connections" description="Everyone in the group gets at least this much. A group never takes access away.">
+    <PageSection
+      title="Access to connections"
+      description="Everyone in the group gets at least this much. A group never takes access away."
+    >
       <div ref={region} tabIndex={-1} className={styles.list}>
         {group.access.length === 0 ? (
           <EmptyState title="Nothing yet">This group gives no access. Choose a connection.</EmptyState>
@@ -132,7 +171,10 @@ function Access({ group, onChanged }: { group: Details; onChanged: () => void })
             items={group.access}
             keyOf={({ connection_id: id }) => id}
             columns={[
-              { header: "Connection", cell: ({ connection_id: id, name }) => <Link to={`/connections/${id}/access`}>{name}</Link> },
+              {
+                header: "Connection",
+                cell: ({ connection_id: id, name }) => <Link to={`/connections/${id}/access`}>{name}</Link>,
+              },
               {
                 header: "Access",
                 cell: ({ connection_id: id, name, access }) => (
@@ -141,7 +183,14 @@ function Access({ group, onChanged }: { group: Details; onChanged: () => void })
                     value={access}
                     options={givenLevels}
                     pending={pending}
-                    onChange={(next) => changeOfGroup(id, group.id, next, `“${group.name}” now gives the access ${accessNames[next]} to ${name}.`)}
+                    onChange={(next) =>
+                      changeOfGroup(
+                        id,
+                        group.id,
+                        next,
+                        `“${group.name}” now gives the access ${accessNames[next]} to ${name}.`,
+                      )
+                    }
                   />
                 ),
               },
@@ -153,7 +202,9 @@ function Access({ group, onChanged }: { group: Details; onChanged: () => void })
                     variant="quiet"
                     pending={pending}
                     aria-label={`Remove the access to ${name}`}
-                    onClick={() => { void changeOfGroup(id, group.id, undefined, `“${group.name}” gives nothing on ${name} any more.`); }}
+                    onClick={() => {
+                      void changeOfGroup(id, group.id, undefined, `“${group.name}” gives nothing on ${name} any more.`);
+                    }}
                   >
                     Remove
                   </Button>
@@ -163,7 +214,9 @@ function Access({ group, onChanged }: { group: Details; onChanged: () => void })
           />
         )}
         <RoleNote people={group.people} />
-        {connections.error !== undefined && <p role="alert">The connections could not be loaded. {connections.error.message}</p>}
+        {connections.error !== undefined && (
+          <p role="alert">The connections could not be loaded. {connections.error.message}</p>
+        )}
         {others.length > 0 && (
           <form
             className={styles.give}
@@ -171,7 +224,12 @@ function Access({ group, onChanged }: { group: Details; onChanged: () => void })
             onSubmit={(event) => {
               event.preventDefault();
               if (selected !== undefined && !pending) {
-                void changeOfGroup(selected.id, group.id, level, `“${group.name}” now gives the access ${accessNames[level]} to ${selected.name}.`);
+                void changeOfGroup(
+                  selected.id,
+                  group.id,
+                  level,
+                  `“${group.name}” now gives the access ${accessNames[level]} to ${selected.name}.`,
+                );
               }
             }}
           >
@@ -179,11 +237,26 @@ function Access({ group, onChanged }: { group: Details; onChanged: () => void })
               name="connection"
               label="Connection"
               value={selected?.id ?? ""}
-              onChange={({ target }) => { setChosen(target.value); }}
-              options={[{ value: "", label: "Choose a connection" }, ...others.map(({ id, name }) => ({ value: id, label: name }))]}
+              onChange={({ target }) => {
+                setChosen(target.value);
+              }}
+              options={[
+                { value: "", label: "Choose a connection" },
+                ...others.map(({ id, name }) => ({ value: id, label: name })),
+              ]}
             />
-            <Select name="access" label="Access" value={level} onChange={({ target }) => { setLevel(target.value as AccessLevel); }} options={givenLevels} />
-            <Button type="submit" pending={pending} aria-disabled={selected === undefined}>Give access</Button>
+            <Select
+              name="access"
+              label="Access"
+              value={level}
+              onChange={({ target }) => {
+                setLevel(target.value as AccessLevel);
+              }}
+              options={givenLevels}
+            />
+            <Button type="submit" pending={pending} aria-disabled={selected === undefined}>
+              Give access
+            </Button>
           </form>
         )}
       </div>
@@ -198,7 +271,10 @@ function DeleteDialog({ open, group, onClose }: { open: boolean; group: Details;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   // Administrators have everything without the group, and who is deactivated has nothing.
-  const affected = group.access.length === 0 ? 0 : group.people.filter(({ role, active }) => active && role !== "administrator").length;
+  const affected =
+    group.access.length === 0
+      ? 0
+      : group.people.filter(({ role, active }) => active && role !== "administrator").length;
 
   async function remove() {
     setPending(true);
@@ -224,13 +300,15 @@ function DeleteDialog({ open, group, onClose }: { open: boolean; group: Details;
         setError(undefined);
         onClose();
       }}
-      onConfirm={() => { void remove(); }}
+      onConfirm={() => {
+        void remove();
+      }}
     >
       <p>
         {affected === 0
           ? "Nobody loses access."
-          : `${countPeople(affected)} ${affected === 1 ? "immediately loses" : "immediately lose"} the access that only this group gives, and what they run with it, such as schedules and public links, stops.`}
-        {" "}Their accounts stay, and so does the access that you gave them by hand. This cannot be undone.
+          : `${countPeople(affected)} ${affected === 1 ? "immediately loses" : "immediately lose"} the access that only this group gives, and what they run with it, such as schedules and public links, stops.`}{" "}
+        Their accounts stay, and so does the access that you gave them by hand. This cannot be undone.
       </p>
     </ConfirmDialog>
   );

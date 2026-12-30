@@ -95,7 +95,19 @@ function nest(tokens: readonly Token[]): readonly Node[] {
 
 const setOperations = new Set(["union", "intersect", "except"]);
 const afterFrom = new Set([
-  "where", "group", "having", "order", "limit", "offset", "fetch", "for", "window", "set", "returning", "values", "select",
+  "where",
+  "group",
+  "having",
+  "order",
+  "limit",
+  "offset",
+  "fetch",
+  "for",
+  "window",
+  "set",
+  "returning",
+  "values",
+  "select",
 ]);
 /** Not reserved, but cannot be an alias where they appear after a table. */
 const notAliases = new Set(["set", "values"]);
@@ -181,9 +193,7 @@ class Reader {
         start += 2;
       }
     }
-    let end = first.findIndex(
-      (node, index) => index >= start && isFrom(first, index, keywordOf(node)),
-    );
+    let end = first.findIndex((node, index) => index >= start && isFrom(first, index, keywordOf(node)));
     end = end < 0 ? first.length : end;
     const insert = insertParts(first);
     const sources = insert === undefined ? this.sources(first, named) : this.sources(insert.target, named);
@@ -210,7 +220,11 @@ class Reader {
       if (isFrom(nodes, at, keyword) || (keyword === "using" && !isGroup(nodes[at + 1]))) {
         expected = true;
         listing = true;
-      } else if (keyword === "join" || keyword === "into" || (keyword === "update" && !["for", "do"].includes(keywordOf(nodes[at - 1]) ?? ""))) {
+      } else if (
+        keyword === "join" ||
+        keyword === "into" ||
+        (keyword === "update" && !["for", "do"].includes(keywordOf(nodes[at - 1]) ?? ""))
+      ) {
         expected = true;
       } else if (keyword !== undefined && afterFrom.has(keyword)) {
         listing = false;
@@ -222,7 +236,11 @@ class Reader {
     return sources;
   }
 
-  #source(nodes: readonly Node[], start: number, named: readonly NamedQuery[]): { found: readonly Source[]; next: number } {
+  #source(
+    nodes: readonly Node[],
+    start: number,
+    named: readonly NamedQuery[],
+  ): { found: readonly Source[]; next: number } {
     let at = start;
     while (keywordOf(nodes[at]) === "only" || keywordOf(nodes[at]) === "lateral") {
       at++;
@@ -274,7 +292,12 @@ class Reader {
   }
 
   /** What is in FROM with the alias behind it. */
-  #named(source: Source, nodes: readonly Node[], at: number, start: number): { found: readonly Source[]; next: number } {
+  #named(
+    source: Source,
+    nodes: readonly Node[],
+    at: number,
+    start: number,
+  ): { found: readonly Source[]; next: number } {
     if (keywordOf(nodes[at]) === "with" && keywordOf(nodes[at + 1]) === "ordinality") {
       at += 2;
     }
@@ -283,7 +306,8 @@ class Reader {
       at++;
     }
     const word = keywordOf(nodes[at]);
-    const alias = word !== undefined && (isReserved(word) || (!as && notAliases.has(word))) ? undefined : nameAt(nodes[at]);
+    const alias =
+      word !== undefined && (isReserved(word) || (!as && notAliases.has(word))) ? undefined : nameAt(nodes[at]);
     if (alias !== undefined) {
       at++;
       // In "insert into t as a (…)" they are the columns to fill, not new names.
@@ -311,7 +335,10 @@ class Reader {
 
 /** Not the FROM of "is distinct from". */
 function isFrom(nodes: readonly Node[], at: number, keyword: string | undefined): boolean {
-  return keyword === "from" && !(keywordOf(nodes[at - 1]) === "distinct" && ["is", "not"].includes(keywordOf(nodes[at - 2]) ?? ""));
+  return (
+    keyword === "from" &&
+    !(keywordOf(nodes[at - 1]) === "distinct" && ["is", "not"].includes(keywordOf(nodes[at - 2]) ?? ""))
+  );
 }
 
 function segments(nodes: readonly Node[]): readonly (readonly Node[])[] {
@@ -367,8 +394,13 @@ function insertParts(nodes: readonly Node[]): InsertParts | undefined {
     const at = nodes.findIndex((node, index) => matches(keywordOf(node), index));
     return at < 0 ? nodes.length : at;
   };
-  const rest = find((keyword, at) => keyword === "returning" || (keyword === "on" && keywordOf(nodes[at + 1]) === "conflict"));
-  const query = Math.min(find((keyword) => keyword === "select" || keyword === "with"), rest);
+  const rest = find(
+    (keyword, at) => keyword === "returning" || (keyword === "on" && keywordOf(nodes[at + 1]) === "conflict"),
+  );
+  const query = Math.min(
+    find((keyword) => keyword === "select" || keyword === "with"),
+    rest,
+  );
   return { target: nodes.slice(0, query), query: nodes.slice(query, rest), rest: nodes.slice(rest) };
 }
 
@@ -376,9 +408,19 @@ function insertParts(nodes: readonly Node[]): InsertParts | undefined {
 function endsExpression(node: Node | undefined): boolean {
   const keyword = keywordOf(node);
   if (keyword !== undefined) {
-    return keyword === "end" || keyword === "null" || keyword === "true" || keyword === "false" || !(isReserved(keyword) || keyword === "over");
+    return (
+      keyword === "end" ||
+      keyword === "null" ||
+      keyword === "true" ||
+      keyword === "false" ||
+      !(isReserved(keyword) || keyword === "over")
+    );
   }
-  return isGroup(node) || isMark(node, "]") || (node !== undefined && node.kind !== "operator" && node.kind !== "punctuation");
+  return (
+    isGroup(node) ||
+    isMark(node, "]") ||
+    (node !== undefined && node.kind !== "operator" && node.kind !== "punctuation")
+  );
 }
 
 /** Without OVER, FILTER and WITHIN GROUP behind a function. */
@@ -391,7 +433,8 @@ function withoutSuffixes(item: readonly Node[]): readonly Node[] {
 }
 
 const isPath = (nodes: readonly Node[]) =>
-  nodes.length % 2 === 1 && nodes.every((node, index) => (index % 2 === 0 ? nameAt(node) !== undefined : isMark(node, ".")));
+  nodes.length % 2 === 1 &&
+  nodes.every((node, index) => (index % 2 === 0 ? nameAt(node) !== undefined : isMark(node, ".")));
 
 /** The columns that one item of a SELECT list returns, or none if its name is unknown. */
 function outputOf(item: readonly Node[], sources: readonly Source[]): readonly SourceColumn[] {
@@ -423,13 +466,16 @@ function outputOf(item: readonly Node[], sources: readonly Source[]): readonly S
   if (keywordOf(item[0]) === "case" && keywordOf(last) === "end") {
     return [{ name: "case" }];
   }
-  return isPath(item) && name !== undefined && !(isWord && item.length === 1) ? [columnAt(item, sources) ?? { name }] : [];
+  return isPath(item) && name !== undefined && !(isWord && item.length === 1)
+    ? [columnAt(item, sources) ?? { name }]
+    : [];
 }
 
 function columnAt(path: readonly Node[], sources: readonly Source[]): SourceColumn | undefined {
   const name = nameAt(path.at(-1));
   const isQualified = path.length === 3 && isMark(path[1], ".");
-  const candidates = path.length === 1 ? sources : isQualified ? sources.filter((source) => source.name === nameAt(path[0])) : [];
+  const candidates =
+    path.length === 1 ? sources : isQualified ? sources.filter((source) => source.name === nameAt(path[0])) : [];
   for (const source of candidates) {
     const index = source.columns.findIndex((candidate) => candidate.name === name);
     if (index >= 0) {
@@ -519,24 +565,44 @@ export function scopeAt(tokens: readonly Token[], at: number, catalog: CatalogIn
       const separate = isQuery(group.nodes) && inFrom && keywordOf(before.at(-1)) !== "lateral";
       return visit(
         group.nodes,
-        { sources: separate ? [] : visibleSources(sources, before, joins ? at : group.open.from, joinsFrom), outer, named },
+        {
+          sources: separate ? [] : visibleSources(sources, before, joins ? at : group.open.from, joinsFrom),
+          outer,
+          named,
+        },
         before,
         joins ? group.open.from : 0,
       );
     }
     let before = withoutBrackets(flat(part.filter((node) => startOf(node) < at)));
-    if (beforeParenthesis !== undefined && beforeParenthesis.length > 0 && !isQuery(nodes) && !expectsTable(beforeParenthesis)) {
+    if (
+      beforeParenthesis !== undefined &&
+      beforeParenthesis.length > 0 &&
+      !isQuery(nodes) &&
+      !expectsTable(beforeParenthesis)
+    ) {
       // As in "extract(year from …)", where FROM belongs to the function.
       before = before.filter((token) => keywordOf(token) !== "from");
     }
-    return { sources: visibleSources(sources, before, at, joinsFrom), outer, named, before, ...(beforeParenthesis !== undefined && { beforeParenthesis }) };
+    return {
+      sources: visibleSources(sources, before, at, joinsFrom),
+      outer,
+      named,
+      before,
+      ...(beforeParenthesis !== undefined && { beforeParenthesis }),
+    };
   }
 
   return visit(nest(tokens), { sources: [], outer: [], named: [] }, undefined);
 }
 
 /** Tables see only those before them, and the condition of a join only those that it joins. */
-function visibleSources(sources: readonly Source[], before: readonly Token[], at: number, joinsFrom: number): readonly Source[] {
+function visibleSources(
+  sources: readonly Source[],
+  before: readonly Token[],
+  at: number,
+  joinsFrom: number,
+): readonly Source[] {
   if (isJoinCondition(before)) {
     const start = before.findLast(
       (token, index) => token.text === "," || isFrom(before, index, keywordOf(token)) || isDeleteUsing(before, index),
@@ -572,7 +638,24 @@ const clauseAt = (before: readonly Token[]) =>
     return word === "from" ? isFrom(before, at, word) : word !== undefined && clauses.has(word);
   });
 const clauses = new Set([
-  "select", "join", "on", "using", "where", "group", "having", "order", "limit", "offset", "fetch", "into", "update", "set", "values", "returning", "window", "with",
+  "select",
+  "join",
+  "on",
+  "using",
+  "where",
+  "group",
+  "having",
+  "order",
+  "limit",
+  "offset",
+  "fetch",
+  "into",
+  "update",
+  "set",
+  "values",
+  "returning",
+  "window",
+  "with",
 ]);
 
 /** Whether the next name is that of a table. */

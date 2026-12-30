@@ -13,14 +13,31 @@ const estimated = [
       "Plan Rows": 20,
       "Sort Key": ["o.total DESC", "o.id"],
       Plans: [
-        { "Node Type": "Seq Scan", "Relation Name": "orders", Schema: "sales", Alias: "o", "Total Cost": 9, "Plan Rows": 20, Filter: "(total > 5)" },
+        {
+          "Node Type": "Seq Scan",
+          "Relation Name": "orders",
+          Schema: "sales",
+          Alias: "o",
+          "Total Cost": 9,
+          "Plan Rows": 20,
+          Filter: "(total > 5)",
+        },
       ],
     },
   },
 ];
 
-const step = (type: string, more: Record<string, unknown> = {}) => ({ "Node Type": type, "Plan Rows": 10, "Total Cost": 1, ...more });
-const run = (rows: number, time: number, loops = 1) => ({ "Actual Rows": rows, "Actual Total Time": time, "Actual Loops": loops });
+const step = (type: string, more: Record<string, unknown> = {}) => ({
+  "Node Type": type,
+  "Plan Rows": 10,
+  "Total Cost": 1,
+  ...more,
+});
+const run = (rows: number, time: number, loops = 1) => ({
+  "Actual Rows": rows,
+  "Actual Total Time": time,
+  "Actual Loops": loops,
+});
 const steps = (plan: unknown, ...rest: [((schema: string, table: string) => number | undefined)?]) =>
   readPlan([{ Plan: plan }], ...rest)?.steps ?? [];
 
@@ -36,37 +53,73 @@ describe("readPlan", () => {
 
   it("names joins and aggregates as the text format does", () => {
     const titles = steps(
-      step("Aggregate", { Strategy: "Hashed", Plans: [step("Hash Join", { "Join Type": "Left", Plans: [step("Nested Loop", { "Join Type": "Inner" })] })] }),
+      step("Aggregate", {
+        Strategy: "Hashed",
+        Plans: [step("Hash Join", { "Join Type": "Left", Plans: [step("Nested Loop", { "Join Type": "Inner" })] })],
+      }),
     ).map(({ title }) => title);
     expect(titles).toEqual(["Hashed Aggregate", "Hash Left Join", "Nested Loop"]);
   });
 
   it("separates the own time of a step, counting every run", () => {
-    const [outer, inner] = steps(step("Nested Loop", { ...run(10, 50), Plans: [step("Index Scan", run(1, 0.2, 100))] }));
+    const [outer, inner] = steps(
+      step("Nested Loop", { ...run(10, 50), Plans: [step("Index Scan", run(1, 0.2, 100))] }),
+    );
     expect(outer?.actual).toMatchObject({ time: 50, ownTime: 30 });
     expect(inner?.actual).toMatchObject({ time: 20, ownTime: 20, loops: 100 });
   });
 
   it("warns if a whole table comes from another database", () => {
     const scan = (sql: string, more: Record<string, unknown> = {}) =>
-      steps(step("Foreign Scan", { "Relation Name": "stock", Schema: "wh", "Plan Rows": 50_000, "Remote SQL": sql, ...more }))[0];
+      steps(
+        step("Foreign Scan", {
+          "Relation Name": "stock",
+          Schema: "wh",
+          "Plan Rows": 50_000,
+          "Remote SQL": sql,
+          ...more,
+        }),
+      )[0];
     const all = scan('SELECT item, " WHERE " FROM public.stock');
     expect(all?.title).toBe("Foreign Scan on wh.stock");
     expect(all?.details).toEqual(['Remote SQL: SELECT item, " WHERE " FROM public.stock']);
-    expect(all?.warnings).toMatchObject([{ kind: "foreign-scan", message: expect.stringContaining("Reads all of stock from another database, about 50,000 rows.") as string }]);
-    expect(scan("SELECT item FROM public.stock", { Filter: "(f(item) > 5)" })?.warnings[0]?.message).toContain("applied here afterwards");
+    expect(all?.warnings).toMatchObject([
+      {
+        kind: "foreign-scan",
+        message: expect.stringContaining("Reads all of stock from another database, about 50,000 rows.") as string,
+      },
+    ]);
+    expect(scan("SELECT item FROM public.stock", { Filter: "(f(item) > 5)" })?.warnings[0]?.message).toContain(
+      "applied here afterwards",
+    );
     expect(scan("SELECT item FROM public.stock WHERE ((item = 5))")?.warnings).toEqual([]);
     expect(scan("SELECT item FROM public.stock LIMIT 5::bigint")?.warnings).toEqual([]);
     expect(scan("SELECT item FROM public.stock", { "Plan Rows": 100 })?.warnings).toEqual([]);
-    const joined = scan("SELECT r1.a FROM (public.a r1 INNER JOIN public.b r2 ON (TRUE))", { "Relation Name": undefined, Relations: "(wh.a) INNER JOIN (wh.b)" });
+    const joined = scan("SELECT r1.a FROM (public.a r1 INNER JOIN public.b r2 ON (TRUE))", {
+      "Relation Name": undefined,
+      Relations: "(wh.a) INNER JOIN (wh.b)",
+    });
     expect(joined).toMatchObject({ title: "Foreign Scan of (wh.a) INNER JOIN (wh.b)", warnings: [] });
     // Below LIMIT only a part is read.
-    expect(steps(step("Limit", { Plans: [step("Foreign Scan", { "Relation Name": "stock", "Plan Rows": 50_000, "Remote SQL": "SELECT a FROM b" })] }))[1]?.warnings).toEqual([]);
+    expect(
+      steps(
+        step("Limit", {
+          Plans: [
+            step("Foreign Scan", { "Relation Name": "stock", "Plan Rows": 50_000, "Remote SQL": "SELECT a FROM b" }),
+          ],
+        }),
+      )[1]?.warnings,
+    ).toEqual([]);
   });
 
   it("does not add up the time of parallel processes", () => {
     const [gather, scan] = steps(
-      step("Gather", { ...run(30, 100), "Workers Launched": 2, "Workers Planned": 2, Plans: [step("Seq Scan", run(10, 90, 3))] }),
+      step("Gather", {
+        ...run(30, 100),
+        "Workers Launched": 2,
+        "Workers Planned": 2,
+        Plans: [step("Seq Scan", run(10, 90, 3))],
+      }),
     );
     expect(scan?.actual?.time).toBeCloseTo(90);
     expect(gather?.actual?.ownTime).toBeCloseTo(10);
@@ -137,7 +190,11 @@ describe("readPlan", () => {
   ])("says that times are approximate if %s", (_, left, right) => {
     const plan = step("Hash Join", {
       ...run(10, 200),
-      Plans: [init("InitPlan 1 (returns $0)", 80), step("Seq Scan", { ...run(5, 90), ...left }), step("Seq Scan", { ...run(5, 90), ...right })],
+      Plans: [
+        init("InitPlan 1 (returns $0)", 80),
+        step("Seq Scan", { ...run(5, 90), ...left }),
+        step("Seq Scan", { ...run(5, 90), ...right }),
+      ],
     });
     const read = readPlan([{ Plan: plan }]);
     expect(read?.approximate).toBe(true);
@@ -145,7 +202,10 @@ describe("readPlan", () => {
   });
 
   it("is sure of the times if a subquery never ran, or only one of the steps that need it did", () => {
-    const never = step("Seq Scan", { ...run(10, 5), Plans: [init("InitPlan 1 (returns $0)", 0, { "Actual Loops": 0 })] });
+    const never = step("Seq Scan", {
+      ...run(10, 5),
+      Plans: [init("InitPlan 1 (returns $0)", 0, { "Actual Loops": 0 })],
+    });
     expect(readPlan([{ Plan: never }])?.approximate).toBe(false);
     const one = step("Append", {
       ...run(10, 100),
@@ -161,7 +221,10 @@ describe("readPlan", () => {
 
   it("says that times are approximate if several steps read a query in WITH", () => {
     const reader = step("CTE Scan", { ...run(10, 60), "CTE Name": "x" });
-    const plan = step("Hash Join", { ...run(1, 130), Plans: [step("Seq Scan", { ...run(10, 50), "Subplan Name": "CTE x" }), reader, reader] });
+    const plan = step("Hash Join", {
+      ...run(1, 130),
+      Plans: [step("Seq Scan", { ...run(10, 50), "Subplan Name": "CTE x" }), reader, reader],
+    });
     expect(readPlan([{ Plan: plan }])?.approximate).toBe(true);
   });
 
@@ -190,16 +253,77 @@ describe("readPlan", () => {
   });
 
   it.each([
-    ["the inner side of a semi join", (scan: object) => step("Nested Loop", { ...run(9, 9), "Join Type": "Semi", Plans: [step("Index Scan", run(9, 1)), scan] })],
-    ["the inner side of an anti join", (scan: object) => step("Nested Loop", { ...run(9, 9), "Join Type": "Anti", Plans: [step("Index Scan", run(9, 1)), step("Materialize", { ...run(9, 1), Plans: [scan] })] })],
-    ["the inner side of a join with at most one match", (scan: object) => step("Nested Loop", { ...run(9, 9), "Inner Unique": true, Plans: [step("Index Scan", run(9, 1)), scan] })],
-    ["a semi join that merges", (scan: object) => step("Merge Join", { ...run(9, 9), "Join Type": "Semi", Plans: [step("Index Scan", run(9, 1)), scan] })],
-    ["EXISTS", (scan: object) => step("Index Scan", { ...run(9, 9), Filter: "((id < 0) OR EXISTS(SubPlan 1))", Plans: [{ ...scan, "Subplan Name": "SubPlan 1" }] })],
-    ["ANY", (scan: object) => step("Index Scan", { ...run(9, 9), Filter: "(ANY (s.id = (SubPlan 1).col1))", Plans: [{ ...scan, "Subplan Name": "SubPlan 1" }] })],
-    ["ALL", (scan: object) => step("Index Scan", { ...run(9, 9), Filter: "(ALL (s.id > (SubPlan 1).col1))", Plans: [{ ...scan, "Subplan Name": "SubPlan 1" }] })],
+    [
+      "the inner side of a semi join",
+      (scan: object) =>
+        step("Nested Loop", { ...run(9, 9), "Join Type": "Semi", Plans: [step("Index Scan", run(9, 1)), scan] }),
+    ],
+    [
+      "the inner side of an anti join",
+      (scan: object) =>
+        step("Nested Loop", {
+          ...run(9, 9),
+          "Join Type": "Anti",
+          Plans: [step("Index Scan", run(9, 1)), step("Materialize", { ...run(9, 1), Plans: [scan] })],
+        }),
+    ],
+    [
+      "the inner side of a join with at most one match",
+      (scan: object) =>
+        step("Nested Loop", { ...run(9, 9), "Inner Unique": true, Plans: [step("Index Scan", run(9, 1)), scan] }),
+    ],
+    [
+      "a semi join that merges",
+      (scan: object) =>
+        step("Merge Join", { ...run(9, 9), "Join Type": "Semi", Plans: [step("Index Scan", run(9, 1)), scan] }),
+    ],
+    [
+      "EXISTS",
+      (scan: object) =>
+        step("Index Scan", {
+          ...run(9, 9),
+          Filter: "((id < 0) OR EXISTS(SubPlan 1))",
+          Plans: [{ ...scan, "Subplan Name": "SubPlan 1" }],
+        }),
+    ],
+    [
+      "ANY",
+      (scan: object) =>
+        step("Index Scan", {
+          ...run(9, 9),
+          Filter: "(ANY (s.id = (SubPlan 1).col1))",
+          Plans: [{ ...scan, "Subplan Name": "SubPlan 1" }],
+        }),
+    ],
+    [
+      "ALL",
+      (scan: object) =>
+        step("Index Scan", {
+          ...run(9, 9),
+          Filter: "(ALL (s.id > (SubPlan 1).col1))",
+          Plans: [{ ...scan, "Subplan Name": "SubPlan 1" }],
+        }),
+    ],
     // Before PostgreSQL 17, and if it runs once, only its missing output shows what it is.
-    ["EXISTS without its name", (scan: object) => step("Index Scan", { ...run(9, 9), Output: ["id"], Filter: "(SubPlan 1)", Plans: [{ ...scan, "Subplan Name": "SubPlan 1" }] })],
-    ["EXISTS that runs once", (scan: object) => step("Result", { ...run(9, 9), Output: ["$0"], Plans: [{ ...scan, "Subplan Name": "InitPlan 1 (returns $0)" }] })],
+    [
+      "EXISTS without its name",
+      (scan: object) =>
+        step("Index Scan", {
+          ...run(9, 9),
+          Output: ["id"],
+          Filter: "(SubPlan 1)",
+          Plans: [{ ...scan, "Subplan Name": "SubPlan 1" }],
+        }),
+    ],
+    [
+      "EXISTS that runs once",
+      (scan: object) =>
+        step("Result", {
+          ...run(9, 9),
+          Output: ["$0"],
+          Plans: [{ ...scan, "Subplan Name": "InitPlan 1 (returns $0)" }],
+        }),
+    ],
   ])("expects %s to stop early", (_, around) => {
     const scan = step("Seq Scan", { "Relation Name": "events", Schema: "public", "Plan Rows": 2_000_000 });
     const warnings = (plan: unknown) => steps(plan, () => 2_000_000).flatMap((each) => each.warnings);
@@ -214,8 +338,8 @@ describe("readPlan", () => {
     const plain = step("Seq Scan", { "Relation Name": "events", Schema: "public", Output: ["name"] });
     const scan = { ...plain, "Subplan Name": "SubPlan 1" };
     const messages = (subquery: object, output = "(SubPlan 1)") =>
-      steps(step("Index Scan", { ...run(20, 9), Output: [output], Plans: [subquery] }), () => 2_000_000).flatMap(({ warnings }) =>
-        warnings.map(({ message }) => message),
+      steps(step("Index Scan", { ...run(20, 9), Output: [output], Plans: [subquery] }), () => 2_000_000).flatMap(
+        ({ warnings }) => warnings.map(({ message }) => message),
       );
 
     it("has a warning that is also true if it stops early", () => {
@@ -247,20 +371,31 @@ describe("readPlan", () => {
 
   it("expects the outer side of a semi join, a join that hashes and a hashed subquery to read everything", () => {
     const scan = step("Seq Scan", { "Relation Name": "events", Schema: "public" });
-    const kinds = (plan: unknown) => steps(plan, () => 2_000_000).flatMap((each) => each.warnings.map(({ kind }) => kind));
-    expect(kinds(step("Nested Loop", { "Join Type": "Semi", Plans: [scan, step("Index Scan")] }))).toEqual(["sequential-scan"]);
-    expect(kinds(step("Hash Join", { "Join Type": "Semi", Plans: [scan, step("Hash", { Plans: [scan] })] }))).toEqual(["sequential-scan", "sequential-scan"]);
+    const kinds = (plan: unknown) =>
+      steps(plan, () => 2_000_000).flatMap((each) => each.warnings.map(({ kind }) => kind));
+    expect(kinds(step("Nested Loop", { "Join Type": "Semi", Plans: [scan, step("Index Scan")] }))).toEqual([
+      "sequential-scan",
+    ]);
+    expect(kinds(step("Hash Join", { "Join Type": "Semi", Plans: [scan, step("Hash", { Plans: [scan] })] }))).toEqual([
+      "sequential-scan",
+      "sequential-scan",
+    ]);
     const hashed = { ...scan, "Parent Relationship": "SubPlan", "Subplan Name": "SubPlan 1" };
-    expect(kinds(step("Index Scan", { Filter: "(NOT (hashed SubPlan 1))", Plans: [hashed] }))).toEqual(["sequential-scan"]);
+    expect(kinds(step("Index Scan", { Filter: "(NOT (hashed SubPlan 1))", Plans: [hashed] }))).toEqual([
+      "sequential-scan",
+    ]);
   });
 
   it("judges a query in WITH by the steps that read it, not by the step that it is listed below", () => {
     const query = step("Seq Scan", { "Relation Name": "events", Schema: "public", "Subplan Name": "CTE x" });
     const read = step("CTE Scan", { "CTE Name": "x" });
-    const messages = (plan: unknown) => steps(plan, () => 2_000_000).flatMap(({ warnings }) => warnings.map(({ message }) => message));
+    const messages = (plan: unknown) =>
+      steps(plan, () => 2_000_000).flatMap(({ warnings }) => warnings.map(({ message }) => message));
     const all = [expect.stringMatching(/^Reads all of events/)];
     expect(messages(step("Limit", { Plans: [query, step("Sort", { Plans: [read] })] }))).toEqual(all);
-    expect(messages(step("Merge Join", { Plans: [query, step("Sort", { Plans: [read] }), step("Index Scan")] }))).toEqual(all);
+    expect(
+      messages(step("Merge Join", { Plans: [query, step("Sort", { Plans: [read] }), step("Index Scan")] })),
+    ).toEqual(all);
     expect(messages(step("Limit", { Plans: [query, read] }))).toEqual([]);
     expect(messages(step("Aggregate", { Plans: [query, step("Limit", { Plans: [read] })] }))).toEqual([]);
     // One query in WITH reads the other.
@@ -291,7 +426,9 @@ describe("readPlan", () => {
   it("warns about reading all of a large table", () => {
     const scan = step("Seq Scan", { "Relation Name": "events", Schema: "public", Filter: "(kind = 1)" });
     expect(steps(scan)[0]?.warnings).toEqual([]);
-    expect(steps(scan, () => 2_000_000)[0]?.warnings[0]?.message).toMatch(/Reads all of events, about 2,000,000 rows.*index/);
+    expect(steps(scan, () => 2_000_000)[0]?.warnings[0]?.message).toMatch(
+      /Reads all of events, about 2,000,000 rows.*index/,
+    );
     const measured = step("Seq Scan", { "Relation Name": "events", ...run(10, 5), "Rows Removed by Filter": 300_000 });
     expect(steps(measured)[0]?.warnings[0]?.message).toContain("about 300,000 rows");
   });
@@ -299,7 +436,12 @@ describe("readPlan", () => {
   it("does not warn about a scan that a limit stops, or add up equal scans of parallel processes", () => {
     const scan = step("Seq Scan", { "Relation Name": "events", Schema: "public" });
     expect(steps(step("Limit", { Plans: [scan] }), () => 2_000_000)[1]?.warnings).toEqual([]);
-    const each = step("Seq Scan", { "Relation Name": "small", ...run(50_000, 1, 3), "Plan Rows": 50_000, "Parallel Aware": false });
+    const each = step("Seq Scan", {
+      "Relation Name": "small",
+      ...run(50_000, 1, 3),
+      "Plan Rows": 50_000,
+      "Parallel Aware": false,
+    });
     expect(steps(step("Gather", { ...run(1, 1), "Workers Launched": 2, Plans: [each] }))[1]?.warnings).toEqual([]);
   });
 
@@ -312,14 +454,20 @@ describe("PlanView", () => {
   it("says that the query did not run, and has no columns for measurements", () => {
     const { container } = render(<PlanView plan={estimated} />);
     expect(container.textContent).toContain("The query did not run");
-    expect(screen.getAllByRole("columnheader").map(({ textContent }) => textContent)).toEqual(["Step", "Estimated rows", "Cost"]);
+    expect(screen.getAllByRole("columnheader").map(({ textContent }) => textContent)).toEqual([
+      "Step",
+      "Estimated rows",
+      "Cost",
+    ]);
   });
 
   it("says that ANALYZE ran the query, and compares the rows", () => {
     const { container } = render(
       <PlanView plan={[{ Plan: step("Index Scan", run(5000, 12.345)), "Execution Time": 13, "Planning Time": 0.5 }]} />,
     );
-    expect(container.textContent).toContain("Measured with ANALYZE, which ran the query. It took 13 ms, and 0.5 ms to plan.");
+    expect(container.textContent).toContain(
+      "Measured with ANALYZE, which ran the query. It took 13 ms, and 0.5 ms to plan.",
+    );
     const cells = within(screen.getByRole("row", { name: /Index Scan/ })).getAllByRole("cell");
     expect(cells.map(({ textContent }) => textContent)).toEqual(["12 ms", "12 ms", "5,000", "10", "1"]);
   });

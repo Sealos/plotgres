@@ -22,7 +22,11 @@ test("someone new signs in with SAML, and gets to the page that they wanted", as
   await signInAtProvider(page, "samira");
   await expect(page.getByRole("heading", { name: "Questions", exact: true, level: 1 })).toBeVisible();
   await expect(page).toHaveURL(`${url}/questions?search=orders`);
-  expect(await (await page.request.get("/api/account")).json()).toMatchObject({ email: "samira@example.org", name: "samira", role: "viewer" });
+  expect(await (await page.request.get("/api/account")).json()).toMatchObject({
+    email: "samira@example.org",
+    name: "samira",
+    role: "viewer",
+  });
   // Nothing of the answer stays in the browser.
   expect(await page.evaluate(() => sessionStorage.getItem("plotgres.saml"))).toBeNull();
 
@@ -51,7 +55,9 @@ test("an answer that this browser did not ask for signs nobody in", async ({ pag
   const provider = new URL(page.url());
   const plotgres = provider.searchParams.get("acsUrl");
   const audience = provider.searchParams.get("audience");
-  await page.goto(`${provider.origin}/saml/login?${new URLSearchParams({ acsUrl: plotgres ?? "", audience: audience ?? "" }).toString()}`);
+  await page.goto(
+    `${provider.origin}/saml/login?${new URLSearchParams({ acsUrl: plotgres ?? "", audience: audience ?? "" }).toString()}`,
+  );
   await signInAtProvider(page, "samira");
   await expect(page.getByText("This sign-in did not start in this browser")).toBeVisible();
   await screenshot(page, "saml-not-started");
@@ -91,7 +97,10 @@ test("a person connects a provider with SAML to their account", async ({ page, l
   await expect(connected).toBeHidden();
 });
 
-for (const [name, viewport] of [["", { width: 1280, height: 800 }], ["phone-", { width: 375, height: 740 }]] as const) {
+for (const [name, viewport] of [
+  ["", { width: 1280, height: 800 }],
+  ["phone-", { width: 375, height: 740 }],
+] as const) {
   test.describe(`as an administrator, ${String(viewport.width)} wide`, () => {
     test.use({ role: "administrator", viewport });
 
@@ -100,8 +109,13 @@ for (const [name, viewport] of [["", { width: 1280, height: 800 }], ["phone-", {
       const heading = page.getByRole("heading", { name: "Sign-in with Example SAML" });
       await expect(heading).toBeVisible();
       await expect(page.getByText("/api/sign-in/saml/acs")).toBeVisible();
-      await page.getByRole("region", { name: "Sign-in with Example SAML" }).getByText("Values from environment variables").click();
-      await expect(page.getByRole("table", { name: "Settings of Example SAML" })).toContainText("PLOTGRES_SAML_ID_ATTRIBUTE");
+      await page
+        .getByRole("region", { name: "Sign-in with Example SAML" })
+        .getByText("Values from environment variables")
+        .click();
+      await expect(page.getByRole("table", { name: "Settings of Example SAML" })).toContainText(
+        "PLOTGRES_SAML_ID_ATTRIBUTE",
+      );
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await heading.scrollIntoViewIfNeeded();
       await screenshot(page, `${name}saml-settings`);

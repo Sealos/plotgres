@@ -2,7 +2,15 @@ import { Button, Icon, IconButton, Select } from "../ui";
 import styles from "./BuilderPanel.module.css";
 import { noticesAt, optionsOf } from "./choices";
 import { useBuilding } from "./context";
-import { type Cohort, type CohortColumn, type CohortPeriod, type Field, guessCohort, startCohort, stopCohort } from "./definition";
+import {
+  type Cohort,
+  type CohortColumn,
+  type CohortPeriod,
+  type Field,
+  guessCohort,
+  startCohort,
+  stopCohort,
+} from "./definition";
 import { fieldKey, fieldOf, tableColumns } from "./fields";
 
 const lengths = [3, 6, 12, 18, 24, 36, 52, 60];
@@ -25,7 +33,9 @@ export function StartCohort() {
             setOpen(undefined);
             onChange(startCohort(definition, cohort));
             // Its button is gone, and the first choice comes in its place.
-            window.setTimeout(() => { document.getElementById(sectionId("cohort"))?.querySelector("select")?.focus(); });
+            window.setTimeout(() => {
+              document.getElementById(sectionId("cohort"))?.querySelector("select")?.focus();
+            });
           }}
         >
           Show cohorts
@@ -40,14 +50,19 @@ export function CohortSection({ cohort }: { cohort: Cohort }) {
   const { definition, onChange, tables, choices, problems, sectionId, focusSection } = useBuilding();
   const id = sectionId("cohort");
   const { period, periods } = cohort;
-  const change = (changes: Partial<Cohort>) => { onChange({ ...definition, cohort: { ...cohort, ...changes } }); };
+  const change = (changes: Partial<Cohort>) => {
+    onChange({ ...definition, cohort: { ...cohort, ...changes } });
+  };
   const hasJoins = definition.joins.length > 0;
   const optionsFor = (chosen: CohortColumn, accepts: (field: Field) => boolean) => {
     const found = tableColumns(definition, tables, accepts).flatMap(({ label, options }) =>
-      options.map((option) => ({ value: option.key, label: hasJoins ? `${label}.${option.label}` : option.label })));
+      options.map((option) => ({ value: option.key, label: hasJoins ? `${label}.${option.label}` : option.label })),
+    );
     const value = fieldKey(chosen);
     // One that is gone stays visible, so that it can be replaced.
-    return found.some((option) => option.value === value) ? found : [{ value, label: `${chosen.column} (missing)` }, ...found];
+    return found.some((option) => option.value === value)
+      ? found
+      : [{ value, label: `${chosen.column} (missing)` }, ...found];
   };
   const chooseColumn = (key: string): CohortColumn => {
     const { alias, column } = fieldOf(key);
@@ -75,37 +90,57 @@ export function CohortSection({ cohort }: { cohort: Cohort }) {
           hint="Tells people apart, such as the customer."
           value={fieldKey(cohort.who)}
           options={optionsFor(cohort.who, (field) => has(field)?.sortable === true)}
-          onChange={(event) => { change({ who: chooseColumn(event.target.value) }); }}
+          onChange={(event) => {
+            change({ who: chooseColumn(event.target.value) });
+          }}
         />
         <Select
           name="cohort-time"
           label="When they came"
           value={fieldKey(cohort.time)}
           options={optionsFor(cohort.time, (field) => has(field)?.time_buckets?.includes("month") === true)}
-          onChange={(event) => { change({ time: chooseColumn(event.target.value) }); }}
+          onChange={(event) => {
+            change({ time: chooseColumn(event.target.value) });
+          }}
         />
         <div className={styles.pair}>
           <Select
             name="cohort-period"
             label="Each"
             value={period}
-            options={[{ value: "month", label: "month" }, { value: "week", label: "week" }]}
-            onChange={(event) => { change({ period: event.target.value as CohortPeriod }); }}
+            options={[
+              { value: "month", label: "month" },
+              { value: "week", label: "week" },
+            ]}
+            onChange={(event) => {
+              change({ period: event.target.value as CohortPeriod });
+            }}
           />
           <Select
             name="cohort-periods"
             label="How many"
             value={String(periods)}
-            options={[...new Set([...lengths, periods])].sort((a, b) => a - b).map((count) => ({ value: String(count), label: String(count) }))}
-            onChange={(event) => { change({ periods: Number(event.target.value) }); }}
+            options={[...new Set([...lengths, periods])]
+              .sort((a, b) => a - b)
+              .map((count) => ({ value: String(count), label: String(count) }))}
+            onChange={(event) => {
+              change({ periods: Number(event.target.value) });
+            }}
           />
         </div>
-        {said.map((message) => <p key={message} className={styles.problem}><Icon name="error" size={14} />{message}</p>)}
+        {said.map((message) => (
+          <p key={message} className={styles.problem}>
+            <Icon name="error" size={14} />
+            {message}
+          </p>
+        ))}
         <p className={styles.note}>
-          Shows the newest {periods} {period}s in which people came for the first time, and the first {periods} {period}s of each.
+          Shows the newest {periods} {period}s in which people came for the first time, and the first {periods} {period}
+          s of each.
         </p>
         <p className={styles.note}>
-          A filter on {cohort.time.column} only chooses which of these {period}s are shown. Every other filter also counts for the first time: it is the first one that matches.
+          A filter on {cohort.time.column} only chooses which of these {period}s are shown. Every other filter also
+          counts for the first time: it is the first one that matches.
         </p>
       </div>
     </section>

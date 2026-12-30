@@ -25,8 +25,11 @@ export function watchSize(element: Element, onSize: () => void): () => void {
   };
 }
 
-export interface Size { width: number; height: number }
+export interface Size {
+  width: number;
+  height: number;
+}
 
 /** The size of an element. It is the same object if nothing changed, so that nothing is drawn again. */
 export const sizeOf = ({ clientWidth: width, clientHeight: height }: Element, before: Size | undefined): Size =>
-  (before?.width === width && before.height === height ? before : { width, height });
+  before?.width === width && before.height === height ? before : { width, height };

@@ -14,8 +14,11 @@ export interface Asked {
 }
 
 /** Corrects what was asked with what the server says that it ran. */
-export const ranFrom = (asked: Asked, { connection_id, question_version }: Source): Asked =>
-  ({ ...asked, connectionId: connection_id, query: question_version });
+export const ranFrom = (asked: Asked, { connection_id, question_version }: Source): Asked => ({
+  ...asked,
+  connectionId: connection_id,
+  query: question_version,
+});
 
 /** The last run and what it is about. */
 export interface Answer {
@@ -53,13 +56,19 @@ export function outdatedBy(about: Asked, now: Asking): Outdated | undefined {
 }
 
 /** The answer as a question can show it: old rows are marked, and those of another connection are gone. */
-export function answerFor({ execution, about }: Answer, now: Asking): { execution: Execution; outdated: Outdated | undefined } {
+export function answerFor(
+  { execution, about }: Answer,
+  now: Asking,
+): { execution: Execution; outdated: Outdated | undefined } {
   const outdated = about && outdatedBy(about, now);
   if (outdated !== "connection" || !("result" in execution)) {
     return { execution, outdated };
   }
   return {
-    execution: execution.state === "running" ? { state: "running", startedAt: execution.startedAt, waiting: execution.waiting } : { state: "idle" },
+    execution:
+      execution.state === "running"
+        ? { state: "running", startedAt: execution.startedAt, waiting: execution.waiting }
+        : { state: "idle" },
     outdated,
   };
 }

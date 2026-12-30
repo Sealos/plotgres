@@ -21,18 +21,34 @@ export function LookButton({ user: { id, name } }: { user: UserAccount }) {
   };
   return (
     <>
-      <Button icon="user" onClick={() => { setError(undefined); setAsking(true); }}>See as this user</Button>
+      <Button
+        icon="user"
+        onClick={() => {
+          setError(undefined);
+          setAsking(true);
+        }}
+      >
+        See as this user
+      </Button>
       <ConfirmDialog
         open={asking}
         title={`See Plotgres as ${name}?`}
         confirmLabel="Start looking"
         pending={pending}
         error={error}
-        onCancel={() => { setAsking(false); }}
+        onCancel={() => {
+          setAsking(false);
+        }}
         onConfirm={begin}
       >
-        <p>You see the library, dashboards and questions as {name} does, with the rows that row-level security shows to them. What is private to them is not shown.</p>
-        <p>You can only look, in all tabs of this browser. It ends after 15 minutes, or when you stop it. The audit log says that you did this.</p>
+        <p>
+          You see the library, dashboards and questions as {name} does, with the rows that row-level security shows to
+          them. What is private to them is not shown.
+        </p>
+        <p>
+          You can only look, in all tabs of this browser. It ends after 15 minutes, or when you stop it. The audit log
+          says that you did this.
+        </p>
       </ConfirmDialog>
     </>
   );

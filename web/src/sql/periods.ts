@@ -18,8 +18,8 @@ export type Period =
   | { kind: "range"; from: string; to: string };
 
 const words: Record<string, string> = {
-  "today": "Today",
-  "yesterday": "Yesterday",
+  today: "Today",
+  yesterday: "Yesterday",
   "this-week": "This week",
   "last-week": "Last week",
   "this-month": "This month",
@@ -47,11 +47,21 @@ export function readPeriod(value: string): Period | undefined {
   }
   const recent = /^last-([1-9]\d{0,3})-(day|week|month|quarter|year)s(-including-current)?$/.exec(value);
   if (recent !== null) {
-    return { kind: "recent", count: Number(recent[1]), unit: recent[2] as PeriodUnit, current: recent[3] !== undefined };
+    return {
+      kind: "recent",
+      count: Number(recent[1]),
+      unit: recent[2] as PeriodUnit,
+      current: recent[3] !== undefined,
+    };
   }
   const [from = "", to = "", ...rest] = value.split("..");
-  const isRange = value.includes("..") && rest.length === 0 && (from !== "" || to !== "") &&
-    (from === "" || isDate(from)) && (to === "" || isDate(to)) && (from === "" || to === "" || from <= to);
+  const isRange =
+    value.includes("..") &&
+    rest.length === 0 &&
+    (from !== "" || to !== "") &&
+    (from === "" || isDate(from)) &&
+    (to === "" || isDate(to)) &&
+    (from === "" || to === "" || from <= to);
   return isRange ? { kind: "range", from, to } : undefined;
 }
 
@@ -71,7 +81,13 @@ const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", y
 const describeDay = (text: string) => day.format(new Date(`${text}T00:00:00Z`)).replace("Sept", "Sep");
 
 const describeRange = (from: string, to: string) =>
-  from === "" ? `Until ${describeDay(to)}` : to === "" ? `Since ${describeDay(from)}` : from === to ? describeDay(from) : `${describeDay(from)} to ${describeDay(to)}`;
+  from === ""
+    ? `Until ${describeDay(to)}`
+    : to === ""
+      ? `Since ${describeDay(from)}`
+      : from === to
+        ? describeDay(from)
+        : `${describeDay(from)} to ${describeDay(to)}`;
 
 /** A period in words, or the text itself if it is none. */
 export function describePeriod(value: string): string {
@@ -108,6 +124,16 @@ export function describeDays(value: string, days: PeriodDays | undefined): strin
 
 /** What most people look for, in the order in which it is offered. */
 export const usualPeriods: readonly string[] = [
-  "today", "yesterday", "last-7-days", "last-30-days",
-  "this-week", "last-week", "this-month", "last-month", "this-quarter", "last-quarter", "this-year", "last-year",
+  "today",
+  "yesterday",
+  "last-7-days",
+  "last-30-days",
+  "this-week",
+  "last-week",
+  "this-month",
+  "last-month",
+  "this-quarter",
+  "last-quarter",
+  "this-year",
+  "last-year",
 ];

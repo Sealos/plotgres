@@ -40,7 +40,9 @@ test("a database checks who runs a query", async ({ page, library, browser, brow
 
     await owner.client.query(sql);
     await page.getByRole("button", { name: "Test connection" }).click();
-    await expect(page.getByText(/The policy own_rows of public\.orders in this database reads plotgres\.user/)).toBeVisible();
+    await expect(
+      page.getByText(/The policy own_rows of public\.orders in this database reads plotgres\.user/),
+    ).toBeVisible();
     await screenshot(page, "row-security-old-policy");
     await owner.client.query("ALTER POLICY own_rows ON orders USING (owner = (SELECT plotgres_identity.email()))");
     await page.getByRole("button", { name: "Test connection" }).click();
@@ -67,11 +69,17 @@ test("a database checks who runs a query", async ({ page, library, browser, brow
 
     const context = await browser.newContext({ storageState: signedOut });
     await signIn(context.request, person);
-    const run = async (query: string) => (await context.request.post(`/api/connections/${connection.id}/run`, { data: { sql: query } })).text();
+    const run = async (query: string) =>
+      (await context.request.post(`/api/connections/${connection.id}/run`, { data: { sql: query } })).text();
     expect(await run("SELECT item FROM orders")).toContain("A lamp");
     // The first changes nothing any more, and the second is no signature, so the statement fails.
-    for (const [setting, expected] of [["plotgres.user", "A lamp"], ["plotgres.signed_user", "connection_refused"]] as const) {
-      const answer = await run(`SELECT query_to_xml(CASE WHEN set_config('${setting}', 'somebody@example.com', true) IS NOT NULL THEN 'SELECT item FROM orders' END, true, false, '')::text`);
+    for (const [setting, expected] of [
+      ["plotgres.user", "A lamp"],
+      ["plotgres.signed_user", "connection_refused"],
+    ] as const) {
+      const answer = await run(
+        `SELECT query_to_xml(CASE WHEN set_config('${setting}', 'somebody@example.com', true) IS NOT NULL THEN 'SELECT item FROM orders' END, true, false, '')::text`,
+      );
       expect(answer).toContain(expected);
       expect(answer).not.toContain("A chair");
     }

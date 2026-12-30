@@ -61,23 +61,34 @@ export class Program extends EventEmitter<Events> implements Thread {
     if ((this.#child.stdout as unknown) === undefined) {
       throw new Error("there are too many open files");
     }
-    const timer = setTimeout(() => { this.#refuse(`it did nothing for ${String(mostToStart / 1000)} seconds`); }, mostToStart);
+    const timer = setTimeout(() => {
+      this.#refuse(`it did nothing for ${String(mostToStart / 1000)} seconds`);
+    }, mostToStart);
     const words: string[] = [];
-    this.#child.stderr.on("data", byLine((line) => {
-      if (this.#started) {
-        this.emit("message", { type: "log", line });
-      } else if (words.length < 5) {
-        words.push(line);
-      }
-    }));
-    this.#child.stdout.on("data", (bytes: Buffer) => { this.#read(bytes); });
+    this.#child.stderr.on(
+      "data",
+      byLine((line) => {
+        if (this.#started) {
+          this.emit("message", { type: "log", line });
+        } else if (words.length < 5) {
+          words.push(line);
+        }
+      }),
+    );
+    this.#child.stdout.on("data", (bytes: Buffer) => {
+      this.#read(bytes);
+    });
     this.once("started", () => {
       clearTimeout(timer);
       // Not before, so that no other program ever gets them.
       this.#write("s", 0, Buffer.from(JSON.stringify({ settings, certificates })));
     });
-    this.once("refused", () => { clearTimeout(timer); });
-    void this.#closed.promise.then(() => { clearTimeout(timer); });
+    this.once("refused", () => {
+      clearTimeout(timer);
+    });
+    void this.#closed.promise.then(() => {
+      clearTimeout(timer);
+    });
     this.#child.stdin.on("error", () => undefined); // It ended, which "close" says too.
     this.#child.on("close", (code, signal) => {
       this.#closed.resolve(undefined);
@@ -99,7 +110,9 @@ export class Program extends EventEmitter<Events> implements Thread {
     });
   }
 
-  get pid(): number | undefined { return this.#child.pid; }
+  get pid(): number | undefined {
+    return this.#child.pid;
+  }
 
   postMessage(message: ToWorker) {
     if (this.#gone) {
@@ -108,8 +121,11 @@ export class Program extends EventEmitter<Events> implements Thread {
     switch (message.type) {
       case "request": {
         const { id, method, url, headers, body } = message;
-        const about = Buffer.from(JSON.stringify({ method, url, headers, length: body === true ? -1 : body === false ? 0 : body.length }));
-        if (about.length > mostContent) { // The server would say the same of much less.
+        const about = Buffer.from(
+          JSON.stringify({ method, url, headers, length: body === true ? -1 : body === false ? 0 : body.length }),
+        );
+        if (about.length > mostContent) {
+          // The server would say the same of much less.
           setImmediate(() => {
             this.emit("message", { type: "head", id, status: 431, headers: [] });
             this.emit("message", { type: "end", id, error: null });
@@ -192,7 +208,10 @@ export class Program extends EventEmitter<Events> implements Thread {
     const header = Buffer.allocUnsafe(headerSize);
     header.write(kind, 0, "latin1");
     header.writeUIntBE(number, 1, numberSize);
-    header.writeUInt32BE(content.reduce((sum, { length }) => sum + length, 0), 1 + numberSize);
+    header.writeUInt32BE(
+      content.reduce((sum, { length }) => sum + length, 0),
+      1 + numberSize,
+    );
     stdin.cork();
     for (const part of [header, ...content]) {
       stdin.write(part);

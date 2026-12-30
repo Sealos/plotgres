@@ -54,7 +54,13 @@ const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("butto
 describe("SqlWorkspace", () => {
   it("runs with the values of the parameters, or their defaults", async () => {
     const onRun = vi.fn();
-    const status: ParameterDeclaration = { name: "status", label: "", type: "text", defaultValue: "paid", required: false };
+    const status: ParameterDeclaration = {
+      name: "status",
+      label: "",
+      type: "text",
+      defaultValue: "paid",
+      required: false,
+    };
     await open({ sql: "select {{status}}, {{minimum}}", declarations: [status], onRun });
     fireEvent.change(screen.getByLabelText("minimum (optional)"), { target: { value: "5" } });
     click("Run");
@@ -109,7 +115,12 @@ describe("SqlWorkspace", () => {
   it("shows an error with its hint, and leads to its place", async () => {
     const execution: Execution = {
       state: "failed",
-      error: { message: 'column "totl" does not exist', hint: 'Perhaps you meant "total".', position: 8, sqlState: "42703" },
+      error: {
+        message: 'column "totl" does not exist',
+        hint: 'Perhaps you meant "total".',
+        position: 8,
+        sqlState: "42703",
+      },
     };
     const { container } = await open({ sql: "select totl from orders", execution });
     expect(screen.getByText('Hint: Perhaps you meant "total".')).toBeDefined();
@@ -145,7 +156,9 @@ describe("SqlWorkspace", () => {
     rerender(<Example {...props} execution={execution} />);
     expect(marks()).toBe(1);
     click("Go to the error");
-    act(() => { fireEvent.keyDown(textbox(), { key: "Delete", keyCode: 46 }); });
+    act(() => {
+      fireEvent.keyDown(textbox(), { key: "Delete", keyCode: 46 });
+    });
     expect(marks()).toBe(0);
     click("Explain");
     fireEvent.click(screen.getByRole("menuitem", { name: /without running it/ }));
@@ -214,7 +227,10 @@ describe("SqlWorkspace", () => {
   });
 
   it("does not suggest a parameter whose name is still being written", async () => {
-    const { container } = await open({ sql: "", declarations: [{ name: "status", label: "", type: "text", defaultValue: null, required: false }] });
+    const { container } = await open({
+      sql: "",
+      declarations: [{ name: "status", label: "", type: "text", defaultValue: null, required: false }],
+    });
     const type = async (sql: string) => {
       fireEvent.keyDown(textbox(), { key: "a", keyCode: 65, ctrlKey: true });
       act(() => {
@@ -297,7 +313,11 @@ it("suggests the SQL that works if WHERE has only an optional part, and runs it 
   click("Correct it");
   expect(screen.queryByRole("note")).toBeNull();
   click("Run");
-  expect(onRun).toHaveBeenCalledWith({ sql: "SELECT * from orders where true [[ AND status = {{state}} ]]", from: 0, values: { state: null } });
+  expect(onRun).toHaveBeenCalledWith({
+    sql: "SELECT * from orders where true [[ AND status = {{state}} ]]",
+    from: 0,
+    values: { state: null },
+  });
 });
 
 it("corrects the SQL as it is now, and not as it was when the advice appeared", async () => {
@@ -305,7 +325,9 @@ it("corrects the SQL as it is now, and not as it was when the advice appeared", 
   await open({ sql: "SELECT * from orders where state == 'paid'", onRun });
   const editor = screen.getByRole("textbox", { name: "SQL of Orders" });
   fireEvent.keyDown(editor, { key: "End", keyCode: 35, ctrlKey: true });
-  act(() => { fireEvent.paste(editor, { clipboardData: { getData: () => " limit 5" } }); });
+  act(() => {
+    fireEvent.paste(editor, { clipboardData: { getData: () => " limit 5" } });
+  });
   // At once, while the advice is still that about the text before.
   click("Correct it");
   click("Run");

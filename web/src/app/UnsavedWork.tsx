@@ -22,10 +22,14 @@ export function UnsavedWork({ title, explanation, text, textLabel, action, onDis
       <h2>{title}</h2>
       <p>{explanation}</p>
       {/* Reachable with the keyboard, because it can be longer than its place. */}
-      <pre tabIndex={0} role="group" aria-label={textLabel}>{text}</pre>
+      <pre tabIndex={0} role="group" aria-label={textLabel}>
+        {text}
+      </pre>
       <div className={styles.actions}>
         {action}
-        <Button variant="quiet" onClick={onDiscard}>Discard it</Button>
+        <Button variant="quiet" onClick={onDiscard}>
+          Discard it
+        </Button>
       </div>
     </section>
   );

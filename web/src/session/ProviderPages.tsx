@@ -19,7 +19,9 @@ function useOnce(run: () => Promise<void>): ApiError | undefined {
   useEffect(() => {
     if (!started.current) {
       started.current = true;
-      run().catch((failure: unknown) => { setError(toApiError(failure)); });
+      run().catch((failure: unknown) => {
+        setError(toApiError(failure));
+      });
     }
   }, [run]);
   return error;
@@ -35,14 +37,25 @@ export function ProviderStartPage() {
   const [search] = useSearchParams();
   const { methods, retry } = useSignInMethods();
   if (methods === undefined) {
-    return <main><LoadingState>Loading the provider</LoadingState></main>;
+    return (
+      <main>
+        <LoadingState>Loading the provider</LoadingState>
+      </main>
+    );
   }
   const found = methods.providers.filter(({ id }) => id === provider);
   return (
-    <EntryLayout title="Sign in" description={found.length === 0 && retry === undefined ? "This provider is not set up here." : undefined}>
+    <EntryLayout
+      title="Sign in"
+      description={found.length === 0 && retry === undefined ? "This provider is not set up here." : undefined}
+    >
       <ProviderLinks providers={found} returnTo={search.get("return_to") ?? "/"} alternative={false} />
       <ProvidersFailed retry={retry} />
-      <p style={{ marginTop: "var(--space-4)" }}><LinkButton to="/" variant="quiet">Open Plotgres</LinkButton></p>
+      <p style={{ marginTop: "var(--space-4)" }}>
+        <LinkButton to="/" variant="quiet">
+          Open Plotgres
+        </LinkButton>
+      </p>
     </EntryLayout>
   );
 }
@@ -53,22 +66,35 @@ export function ProviderCallbackPage() {
   const { provider = "" } = useParams();
   const [search] = useSearchParams();
   const navigate = useNavigate();
-  const [answer] = useState<Record<string, string>>(() => provider === "saml" ? samlAnswer() : Object.fromEntries(["code", "state", "iss", "error"].map((name) => [name, search.get(name) ?? ""])));
-  const error = useOnce(useCallback(async () => {
-    // The code must not stay in the history of the browser, nor the answer in its storage.
-    window.history.replaceState(window.history.state, "", window.location.pathname);
-    forgetSamlAnswer();
-    const { return_to: returnTo } = await anyone.request<{ return_to: string }>(`/api/sign-in/${encodeURIComponent(provider)}/complete`, {
-      method: "POST",
-      body: answer,
-    });
-    await navigate(returnTo, { replace: true });
-  }, [answer, navigate, provider]));
+  const [answer] = useState<Record<string, string>>(() =>
+    provider === "saml"
+      ? samlAnswer()
+      : Object.fromEntries(["code", "state", "iss", "error"].map((name) => [name, search.get(name) ?? ""])),
+  );
+  const error = useOnce(
+    useCallback(async () => {
+      // The code must not stay in the history of the browser, nor the answer in its storage.
+      window.history.replaceState(window.history.state, "", window.location.pathname);
+      forgetSamlAnswer();
+      const { return_to: returnTo } = await anyone.request<{ return_to: string }>(
+        `/api/sign-in/${encodeURIComponent(provider)}/complete`,
+        {
+          method: "POST",
+          body: answer,
+        },
+      );
+      await navigate(returnTo, { replace: true });
+    }, [answer, navigate, provider]),
+  );
   return error === undefined ? (
-    <main><LoadingState visible>Signing you in</LoadingState></main>
+    <main>
+      <LoadingState visible>Signing you in</LoadingState>
+    </main>
   ) : (
     <Failure error={error}>
-      <LinkButton to={startedAt() ?? `/sign-in/${encodeURIComponent(provider)}`} variant="primary" reloadDocument>Try again</LinkButton>{" "}
+      <LinkButton to={startedAt() ?? `/sign-in/${encodeURIComponent(provider)}`} variant="primary" reloadDocument>
+        Try again
+      </LinkButton>{" "}
       <LinkButton to="/">Open Plotgres</LinkButton>
     </Failure>
   );

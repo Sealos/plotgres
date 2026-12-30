@@ -66,9 +66,16 @@ const shownOf = ({ cards, lists = [] }: ShownConnection, { card, withLists }: Sh
 
 /** Whether some database could not be asked about what the link shows. Then the answer says nothing. */
 export const isUnanswered = ({ connections }: ShownTablesAnswer, shown: Shown) =>
-  connections.some((each) => Object.values(shownOf(each, shown)).flat().some(({ doubt }) => doubt === "unavailable"));
+  connections.some((each) =>
+    Object.values(shownOf(each, shown))
+      .flat()
+      .some(({ doubt }) => doubt === "unavailable"),
+  );
 
-function toPart(shown: ShownConnection, { cardName, ...which }: Shown & Pick<ShownTablesProps, "cardName">): Part | undefined {
+function toPart(
+  shown: ShownConnection,
+  { cardName, ...which }: Shown & Pick<ShownTablesProps, "cardName">,
+): Part | undefined {
   const { connection, tables, pasted = [] } = shown;
   const { cards, lists } = shownOf(shown, which);
   const reading = [
@@ -79,7 +86,11 @@ function toPart(shown: ShownConnection, { cardName, ...which }: Shown & Pick<Sho
     return undefined;
   }
   const used = [...new Set(reading.flatMap((each) => each.tables))].flatMap((index) => tables[index] ?? []);
-  const names = used.flatMap(({ schema, name }) => (name === undefined ? [] : [schema === undefined || schema === "public" ? name : `${schema}.${name}`])).sort((a, b) => a.localeCompare(b));
+  const names = used
+    .flatMap(({ schema, name }) =>
+      name === undefined ? [] : [schema === undefined || schema === "public" ? name : `${schema}.${name}`],
+    )
+    .sort((a, b) => a.localeCompare(b));
   const read = [...new Set(reading.flatMap((each) => each.pasted ?? []))].flatMap((index) => pasted[index] ?? []);
   const namesOfPasted = read.flatMap(({ name }) => name ?? []).sort((a, b) => a.localeCompare(b));
   return {
@@ -88,7 +99,13 @@ function toPart(shown: ShownConnection, { cardName, ...which }: Shown & Pick<Sho
     hidden: used.length - names.length,
     pasted: namesOfPasted,
     hiddenPasted: read.length - namesOfPasted.length,
-    doubts: [...new Set(reading.filter(({ doubt }) => doubt !== "").map(({ title, doubt, functions }) => `There can be more: ${title} ${explainDoubt(doubt, functions)}.`))],
+    doubts: [
+      ...new Set(
+        reading
+          .filter(({ doubt }) => doubt !== "")
+          .map(({ title, doubt, functions }) => `There can be more: ${title} ${explainDoubt(doubt, functions)}.`),
+      ),
+    ],
   };
 }
 
@@ -107,17 +124,33 @@ export function ShownTables({ resource: { data, error, loading, reload }, childr
     <div className={styles.tables}>
       {/* It stays in the page, so that screen readers hear each change. */}
       <p role="status">
-        {error !== undefined ? `Plotgres cannot tell which tables these are at the moment. ${describeError(error)}`
-          : data === undefined ? "Finding the tables that it uses"
-            : parts.length === 0 ? "It shows nothing of a table now."
-              : <>{children}<span className="visually-hidden">{` ${countTables(count)}${countPasted > 0 ? ` and ${countOf(countPasted, "lookup table")}` : ""}${isDoubtful ? ", and there can be more" : ""}.`}</span></>}
+        {error !== undefined ? (
+          `Plotgres cannot tell which tables these are at the moment. ${describeError(error)}`
+        ) : data === undefined ? (
+          "Finding the tables that it uses"
+        ) : parts.length === 0 ? (
+          "It shows nothing of a table now."
+        ) : (
+          <>
+            {children}
+            <span className="visually-hidden">{` ${countTables(count)}${countPasted > 0 ? ` and ${countOf(countPasted, "lookup table")}` : ""}${isDoubtful ? ", and there can be more" : ""}.`}</span>
+          </>
+        )}
       </p>
       {isKnown && parts.length > 0 && (
         <ul aria-label="Tables by connection">
-          {parts.map((part) => <Connection key={part.connection.id} {...part} />)}
+          {parts.map((part) => (
+            <Connection key={part.connection.id} {...part} />
+          ))}
         </ul>
       )}
-      {(error !== undefined || data !== undefined && isUnanswered(data, props)) && <div><Button pending={loading} onClick={reload}>Try again</Button></div>}
+      {(error !== undefined || (data !== undefined && isUnanswered(data, props))) && (
+        <div>
+          <Button pending={loading} onClick={reload}>
+            Try again
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -132,23 +165,38 @@ function Connection({ connection, names, hidden, pasted, hiddenPasted, doubts }:
       <strong>{connection.name}</strong>
       {names.length > 0 && (
         <ul aria-label={`Tables of ${connection.name}`} className={styles.tableNames}>
-          {names.slice(0, isWhole ? undefined : mostShown).map((name) => <li key={name}><code>{name}</code></li>)}
+          {names.slice(0, isWhole ? undefined : mostShown).map((name) => (
+            <li key={name}>
+              <code>{name}</code>
+            </li>
+          ))}
         </ul>
       )}
-      {names.length > mostShown && !isWhole && <Button variant="quiet" onClick={() => { setIsWhole(true); }}>{`Show all ${names.length.toLocaleString("en")}`}</Button>}
-      {hidden > 0 && (
-        <p>{`${names.length > 0 ? "And " : ""}${countTables(hidden)} ${unnamed(hidden)}`}</p>
+      {names.length > mostShown && !isWhole && (
+        <Button
+          variant="quiet"
+          onClick={() => {
+            setIsWhole(true);
+          }}
+        >{`Show all ${names.length.toLocaleString("en")}`}</Button>
       )}
+      {hidden > 0 && <p>{`${names.length > 0 ? "And " : ""}${countTables(hidden)} ${unnamed(hidden)}`}</p>}
       {names.length + hidden + pasted.length + hiddenPasted === 0 && doubts.length === 0 && <p>No tables.</p>}
       {pasted.length > 0 && (
         <>
           <p>{`${valuesOf} ${pasted.length === 1 ? "this lookup table" : "these lookup tables"}:`}</p>
           <ul aria-label={`Lookup tables of ${connection.name}`} className={styles.tableNames}>
-            {pasted.map((name) => <li key={name}><code>{name}</code></li>)}
+            {pasted.map((name) => (
+              <li key={name}>
+                <code>{name}</code>
+              </li>
+            ))}
           </ul>
         </>
       )}
-      {hiddenPasted > 0 && <p>{`${pasted.length > 0 ? "And values of" : valuesOf} ${countOf(hiddenPasted, "lookup table")} ${unnamed(hiddenPasted)}`}</p>}
+      {hiddenPasted > 0 && (
+        <p>{`${pasted.length > 0 ? "And values of" : valuesOf} ${countOf(hiddenPasted, "lookup table")} ${unnamed(hiddenPasted)}`}</p>
+      )}
       {doubts.map((doubt) => (
         <p key={doubt} className={styles.doubt}>
           <Icon name="warning" size={14} />

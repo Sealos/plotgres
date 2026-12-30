@@ -7,12 +7,14 @@ export type Distances = ReadonlyMap<string, number>;
  * could get it. Every page with cards has their keys as `data-card`.
  */
 export function distancesFromScreen(): Distances {
-  return new Map([...document.querySelectorAll("[data-card]")].map((place) => {
-    const { top, bottom } = place.getBoundingClientRect();
-    const isOnScreen = bottom > 0 && top < window.innerHeight;
-    // One that only touches the edge is not on it.
-    return [place.getAttribute("data-card") ?? "", isOnScreen ? 0 : Math.max(top - window.innerHeight, -bottom, 1)];
-  }));
+  return new Map(
+    [...document.querySelectorAll("[data-card]")].map((place) => {
+      const { top, bottom } = place.getBoundingClientRect();
+      const isOnScreen = bottom > 0 && top < window.innerHeight;
+      // One that only touches the edge is not on it.
+      return [place.getAttribute("data-card") ?? "", isOnScreen ? 0 : Math.max(top - window.innerHeight, -bottom, 1)];
+    }),
+  );
 }
 
 /**

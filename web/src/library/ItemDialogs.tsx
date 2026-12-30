@@ -35,10 +35,18 @@ export function ItemDialogs({ action, items, open, onChanged, onClose }: ItemDia
   const [first] = items;
   return (
     <>
-      <Dialog open={open && action === "copy"} title={`Copy ${nameOf(items)}`} onClose={onClose}>{first !== undefined && <CopyForm item={first} onClose={onClose} />}</Dialog>
-      <Dialog open={open && action === "move"} title={`Move ${nameOf(items)}`} onClose={onClose}><MoveForm items={items} onChanged={onChanged} onClose={onClose} /></Dialog>
-      <Dialog open={open && action === "transfer"} title={`Give ${nameOf(items)} to someone else`} onClose={onClose}><TransferForm items={items} onChanged={onChanged} onClose={onClose} /></Dialog>
-      <Dialog open={open && action === "details"} title={nameOf(items)} onClose={onClose}>{first !== undefined && <Details item={first} onClose={onClose} />}</Dialog>
+      <Dialog open={open && action === "copy"} title={`Copy ${nameOf(items)}`} onClose={onClose}>
+        {first !== undefined && <CopyForm item={first} onClose={onClose} />}
+      </Dialog>
+      <Dialog open={open && action === "move"} title={`Move ${nameOf(items)}`} onClose={onClose}>
+        <MoveForm items={items} onChanged={onChanged} onClose={onClose} />
+      </Dialog>
+      <Dialog open={open && action === "transfer"} title={`Give ${nameOf(items)} to someone else`} onClose={onClose}>
+        <TransferForm items={items} onChanged={onChanged} onClose={onClose} />
+      </Dialog>
+      <Dialog open={open && action === "details"} title={nameOf(items)} onClose={onClose}>
+        {first !== undefined && <Details item={first} onClose={onClose} />}
+      </Dialog>
       <ArchiveItems items={items} open={open && action === "delete"} onChanged={onChanged} onClose={onClose} />
       <DeleteDialog
         kind={kindOf(items)}
@@ -64,8 +72,16 @@ function describeLoss(items: readonly Chosen[]): string {
   const questions = items.filter(({ kind }) => kind === "question").length;
   return [
     "This cannot be undone.",
-    ...(questions === 1 ? ["Cards of the question stay on their dashboards, and say that it is gone. Its schedule and all alerts on it are deleted too."] : []),
-    ...(questions > 1 ? ["Cards of the questions stay on their dashboards, and say that they are gone. Their schedules and all alerts on them are deleted too."] : []),
+    ...(questions === 1
+      ? [
+          "Cards of the question stay on their dashboards, and say that it is gone. Its schedule and all alerts on it are deleted too.",
+        ]
+      : []),
+    ...(questions > 1
+      ? [
+          "Cards of the questions stay on their dashboards, and say that they are gone. Their schedules and all alerts on them are deleted too.",
+        ]
+      : []),
     ...(items.length - questions === 1 ? ["The reports and the public links of the dashboard are deleted too."] : []),
     ...(items.length - questions > 1 ? ["The reports and the public links of the dashboards are deleted too."] : []),
   ].join(" ");
@@ -73,7 +89,9 @@ function describeLoss(items: readonly Chosen[]): string {
 
 /** The folder in which all items are, or undefined. The personal folder of somebody else is none of this person. */
 function placeOf(items: readonly Chosen[], userId: string): string | undefined {
-  const [place, ...others] = new Set(items.map(({ folder_id, owner }) => (folder_id === personalFolder && owner.id !== userId ? undefined : folder_id)));
+  const [place, ...others] = new Set(
+    items.map(({ folder_id, owner }) => (folder_id === personalFolder && owner.id !== userId ? undefined : folder_id)),
+  );
   return others.length === 0 ? place : undefined;
 }
 
@@ -93,8 +111,14 @@ function MoveForm({ items, onChanged, onClose }: Omit<ItemDialogsProps, "action"
   const [shown, setShown] = useState<SeenEvents>([]);
   useEffect(() => {
     let isGone = false;
-    void eventsOnDashboards(api, items).then((events) => { if (!isGone) { setShown(events); } });
-    return () => { isGone = true; };
+    void eventsOnDashboards(api, items).then((events) => {
+      if (!isGone) {
+        setShown(events);
+      }
+    });
+    return () => {
+      isGone = true;
+    };
   }, [api, items]);
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
@@ -109,23 +133,57 @@ function MoveForm({ items, onChanged, onClose }: Omit<ItemDialogsProps, "action"
       onClose();
     } catch (error) {
       setHasPrivate((before) => before || toApiError(error).code === "private_question");
-      setErrors(toFormErrors(error, { unknown_folder: "folder", on_shared_dashboard: "folder", private_to_others: "folder", not_owner: "folder" }));
+      setErrors(
+        toFormErrors(error, {
+          unknown_folder: "folder",
+          on_shared_dashboard: "folder",
+          private_to_others: "folder",
+          not_owner: "folder",
+        }),
+      );
       setPending(false);
     }
   }
   return (
-    <Form pending={pending} errors={errors} onSubmit={(values) => { void submit(values); }}>
+    <Form
+      pending={pending}
+      errors={errors}
+      onSubmit={(values) => {
+        void submit(values);
+      }}
+    >
       <FolderField places={places} value={folder} onChange={setChosen} />
-      {folder === personalFolder && items.some(({ kind }) => kind === "dashboard") && <p>In your personal folder, only your own reports of a dashboard are still sent. Its public links stop at once, and work again when you share it.</p>}
-      {folder !== "" && folder !== personalFolder && items.some(({ kind, folder_id: from }) => kind === "dashboard" && (from ?? personalFolder) === personalFolder) && (
-        <p>If someone made a public link to it or a report of it before it was private, that works again too. Share in the dashboard says whether it is public.</p>
+      {folder === personalFolder && items.some(({ kind }) => kind === "dashboard") && (
+        <p>
+          In your personal folder, only your own reports of a dashboard are still sent. Its public links stop at once,
+          and work again when you share it.
+        </p>
       )}
+      {folder !== "" &&
+        folder !== personalFolder &&
+        items.some(
+          ({ kind, folder_id: from }) => kind === "dashboard" && (from ?? personalFolder) === personalFolder,
+        ) && (
+          <p>
+            If someone made a public link to it or a report of it before it was private, that works again too. Share in
+            the dashboard says whether it is public.
+          </p>
+        )}
       {folder !== "" && folder !== start && <LostEvents events={lostIn(places.folders, shown, folder)} />}
       <GoesAlong {...along} />
       {hasPrivate && <Checkbox name="questions" label="Move its private questions too" />}
       <div>
-        <Button type="submit" variant="primary" pending={pending} disabled={!places.isLoaded || folder === "" || folder === start || along.preview === undefined}>Move</Button>{" "}
-        <Button variant="quiet" onClick={onClose}>Cancel</Button>
+        <Button
+          type="submit"
+          variant="primary"
+          pending={pending}
+          disabled={!places.isLoaded || folder === "" || folder === start || along.preview === undefined}
+        >
+          Move
+        </Button>{" "}
+        <Button variant="quiet" onClick={onClose}>
+          Cancel
+        </Button>
       </div>
     </Form>
   );
@@ -156,15 +214,20 @@ function useTransferPreview(items: readonly Chosen[], ownerId: string | undefine
       return;
     }
     const request = new AbortController();
-    api.request<TransferPreview>("/api/library/transfer/preview", { method: "POST", body: { items: items.map(referTo) }, signal: request.signal }).then(
-      setPreview,
-      (failure: unknown) => {
+    api
+      .request<TransferPreview>("/api/library/transfer/preview", {
+        method: "POST",
+        body: { items: items.map(referTo) },
+        signal: request.signal,
+      })
+      .then(setPreview, (failure: unknown) => {
         if (!request.signal.aborted) {
           setError(describeError(failure));
         }
-      },
-    );
-    return () => { request.abort(); };
+      });
+    return () => {
+      request.abort();
+    };
   }, [api, items, isNeeded, attempt]);
   return {
     preview: isNeeded ? preview : nothing,
@@ -180,7 +243,12 @@ const namesOf = (questions: readonly Named[]) => questions.map(({ name }) => nam
 
 function GoesAlong({ preview, error, retry }: ReturnType<typeof useTransferPreview>) {
   if (error !== undefined) {
-    return <div role="alert"><p>Plotgres could not find out what else moves to the new owner. {error}</p><Button onClick={retry}>Try again</Button></div>;
+    return (
+      <div role="alert">
+        <p>Plotgres could not find out what else moves to the new owner. {error}</p>
+        <Button onClick={retry}>Try again</Button>
+      </div>
+    );
   }
   if (preview === undefined) {
     return <LoadingState>Checking what else moves to the new owner</LoadingState>;
@@ -194,14 +262,25 @@ function GoesAlong({ preview, error, retry }: ReturnType<typeof useTransferPrevi
   ];
   return (
     <>
-      {moved.length > 0 && <p>{moved.length === 1 ? "This private question moves" : "These private questions move"} too: {namesOf(moved)}.</p>}
-      {copied.length > 0 && (
+      {moved.length > 0 && (
         <p>
-          The new owner gets {copied.length === 1 ? "a copy of this private question" : "copies of these private questions"}, because another private dashboard, a schedule or an alert of the current owner
-          needs {copied.length === 1 ? "it" : "them"}: {namesOf(copied)}.
+          {moved.length === 1 ? "This private question moves" : "These private questions move"} too: {namesOf(moved)}.
         </p>
       )}
-      {staying.length > 0 && <p>These stay with the people who created them, and stop when those people cannot see it any more: {staying.join(", ")}.</p>}
+      {copied.length > 0 && (
+        <p>
+          The new owner gets{" "}
+          {copied.length === 1 ? "a copy of this private question" : "copies of these private questions"}, because
+          another private dashboard, a schedule or an alert of the current owner needs{" "}
+          {copied.length === 1 ? "it" : "them"}: {namesOf(copied)}.
+        </p>
+      )}
+      {staying.length > 0 && (
+        <p>
+          These stay with the people who created them, and stop when those people cannot see it any more:{" "}
+          {staying.join(", ")}.
+        </p>
+      )}
     </>
   );
 }
@@ -218,8 +297,14 @@ function TransferForm({ items, onChanged, onClose }: Omit<ItemDialogsProps, "act
   async function submit(people: readonly Named[]) {
     setPending(true);
     try {
-      await api.request("/api/library/transfer", { method: "POST", body: { items: items.map(referTo), owner_id: owner, with_questions: true } });
-      toast("success", `${nameOf(items)} ${items.length === 1 ? "belongs" : "belong"} to ${people.find(({ id }) => id === owner)?.name ?? "someone else"} now.`);
+      await api.request("/api/library/transfer", {
+        method: "POST",
+        body: { items: items.map(referTo), owner_id: owner, with_questions: true },
+      });
+      toast(
+        "success",
+        `${nameOf(items)} ${items.length === 1 ? "belongs" : "belong"} to ${people.find(({ id }) => id === owner)?.name ?? "someone else"} now.`,
+      );
       reload();
       onChanged?.();
       onClose();
@@ -231,19 +316,31 @@ function TransferForm({ items, onChanged, onClose }: Omit<ItemDialogsProps, "act
   return (
     <ResourceView resource={owners} loading="Loading the people" failed="The people could not be loaded">
       {({ owners: people }) => (
-        <Form pending={pending} errors={errors} onSubmit={() => { void submit(people); }}>
+        <Form
+          pending={pending}
+          errors={errors}
+          onSubmit={() => {
+            void submit(people);
+          }}
+        >
           <Select
             name="owner"
             label="New owner"
             value={owner}
-            onChange={({ target }) => { setOwner(target.value); }}
+            onChange={({ target }) => {
+              setOwner(target.value);
+            }}
             options={people.map(({ id, name }) => ({ value: id, label: id === user.id ? `${name} (you)` : name }))}
             hint="What is private goes to the personal folder of the new owner. Everything else stays where it is."
           />
           <GoesAlong {...along} />
           <div>
-            <Button type="submit" variant="primary" pending={pending} disabled={along.preview === undefined}>Change the owner</Button>{" "}
-            <Button variant="quiet" onClick={onClose}>Cancel</Button>
+            <Button type="submit" variant="primary" pending={pending} disabled={along.preview === undefined}>
+              Change the owner
+            </Button>{" "}
+            <Button variant="quiet" onClick={onClose}>
+              Cancel
+            </Button>
           </div>
         </Form>
       )}
@@ -262,7 +359,11 @@ function ArchiveItems({ items, open, onChanged, onClose }: Omit<ItemDialogsProps
   return (
     <DeleteDialog
       kind={kindOf(items)}
-      item={open ? { path: isOne ? `/api/${first.kind}s/${first.id}` : "/api/library/archive", name: nameOf(items) } : undefined}
+      item={
+        open
+          ? { path: isOne ? `/api/${first.kind}s/${first.id}` : "/api/library/archive", name: nameOf(items) }
+          : undefined
+      }
       body={isOne ? undefined : { items: items.map(referTo) }}
       done={isOne ? "is in the archive now." : "are in the archive now."}
       onClose={onClose}
@@ -274,7 +375,9 @@ function ArchiveItems({ items, open, onChanged, onClose }: Omit<ItemDialogsProps
         reload();
         onChanged?.();
       }}
-      onUndo={() => { undo(items, onChanged); }}
+      onUndo={() => {
+        undo(items, onChanged);
+      }}
     >
       <ArchiveNote questions={questions.length} dashboards={items.length - questions.length} />
       {open && <Dependents items={items} />}

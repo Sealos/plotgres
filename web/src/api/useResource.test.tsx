@@ -15,17 +15,27 @@ it("finishes when a change is answered after signing in again", async () => {
   const { routes } = serve({ "GET /thing": () => Response.json("first") });
   let renewals = 0;
   const { result, rerender } = renderHook(() => useResource<string>("/thing"), {
-    wrapper: ({ children }: { children: ReactNode }) => <SessionContext value={{ ...session, renewals }}>{children}</SessionContext>,
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <SessionContext value={{ ...session, renewals }}>{children}</SessionContext>
+    ),
   });
-  await waitFor(() => { expect(result.current.data).toBe("first"); });
+  await waitFor(() => {
+    expect(result.current.data).toBe("first");
+  });
   const { replace, fail } = result.current;
   routes["GET /thing"] = () => Response.json("second");
   renewals = 1;
   rerender();
-  await waitFor(() => { expect(result.current.data).toBe("second"); });
-  act(() => { replace("changed"); });
+  await waitFor(() => {
+    expect(result.current.data).toBe("second");
+  });
+  act(() => {
+    replace("changed");
+  });
   expect(result.current).toMatchObject({ data: "changed", loading: false });
-  act(() => { fail(new ApiError("no", "It did not work.")); });
+  act(() => {
+    fail(new ApiError("no", "It did not work."));
+  });
   // It is about the time before.
   expect(result.current).toMatchObject({ data: "changed", loading: false, error: undefined });
 });
@@ -33,11 +43,20 @@ it("finishes when a change is answered after signing in again", async () => {
 it("does not go back to what was loaded before a change", async () => {
   const { routes } = serve({ "GET /thing": () => Response.json("first") });
   const { result } = renderHook(() => useResource<string>("/thing"), { wrapper });
-  await waitFor(() => { expect(result.current.data).toBe("first"); });
+  await waitFor(() => {
+    expect(result.current.data).toBe("first");
+  });
   let answer: (response: Response) => void = () => undefined;
-  routes["GET /thing"] = () => new Promise((resolve) => { answer = resolve; });
-  act(() => { result.current.reload(); });
-  act(() => { result.current.replace("changed"); });
+  routes["GET /thing"] = () =>
+    new Promise((resolve) => {
+      answer = resolve;
+    });
+  act(() => {
+    result.current.reload();
+  });
+  act(() => {
+    result.current.replace("changed");
+  });
   expect(result.current.loading).toBe(false);
   await act(async () => {
     answer(Response.json("first"));
@@ -49,14 +68,25 @@ it("does not go back to what was loaded before a change", async () => {
 it("does not bring back what was taken away while it was loaded again", async () => {
   const { routes } = serve({ "GET /thing": () => Response.json("first") });
   const { result } = renderHook(() => useResource<string>("/thing"), { wrapper });
-  await waitFor(() => { expect(result.current.data).toBe("first"); });
+  await waitFor(() => {
+    expect(result.current.data).toBe("first");
+  });
   let answer: (response: Response) => void = () => undefined;
-  routes["GET /thing"] = () => new Promise((resolve) => { answer = resolve; });
-  act(() => { result.current.reload(); });
-  act(() => { result.current.fail(new ApiError("forbidden", "No.", { status: 403 })); });
+  routes["GET /thing"] = () =>
+    new Promise((resolve) => {
+      answer = resolve;
+    });
+  act(() => {
+    result.current.reload();
+  });
+  act(() => {
+    result.current.fail(new ApiError("forbidden", "No.", { status: 403 }));
+  });
   await act(async () => {
     answer(Response.json("first"));
-    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
   });
   expect(result.current).toMatchObject({ data: undefined, loading: false, error: { code: "forbidden" } });
 });
@@ -64,17 +94,28 @@ it("does not bring back what was taken away while it was loaded again", async ()
 it("asks anew if something was taken away after another attempt began", async () => {
   const { routes } = serve({ "GET /thing": () => Response.json("first") });
   const { result } = renderHook(() => useResource<string>("/thing"), { wrapper });
-  await waitFor(() => { expect(result.current.data).toBe("first"); });
+  await waitFor(() => {
+    expect(result.current.data).toBe("first");
+  });
   const { fail } = result.current;
   let answer: (response: Response) => void = () => undefined;
-  routes["GET /thing"] = () => new Promise((resolve) => { answer = resolve; });
-  act(() => { result.current.reload(); });
+  routes["GET /thing"] = () =>
+    new Promise((resolve) => {
+      answer = resolve;
+    });
+  act(() => {
+    result.current.reload();
+  });
   routes["GET /thing"] = () => Response.json({ error: { code: "forbidden", message: "No." } }, { status: 403 });
-  act(() => { fail(new ApiError("forbidden", "No.", { status: 403 })); });
+  act(() => {
+    fail(new ApiError("forbidden", "No.", { status: 403 }));
+  });
   expect(result.current.data).toBeUndefined();
   await act(async () => {
     answer(Response.json("first"));
-    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
   });
   expect(result.current).toMatchObject({ data: undefined, loading: false, error: { code: "forbidden" } });
 });

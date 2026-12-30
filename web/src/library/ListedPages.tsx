@@ -48,47 +48,83 @@ function ListedPage({ title, note, empty, items, buttons, canOpen, columns, dial
   usePageTitle(title);
   const [search, setSearch] = useListSearch();
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
-  const found = (items.data?.items ?? []).filter(({ name, owner, connection }) => matches(search, name, owner.name, connection?.name ?? ""));
+  const found = (items.data?.items ?? []).filter(({ name, owner, connection }) =>
+    matches(search, name, owner.name, connection?.name ?? ""),
+  );
   const selected = found.filter(({ id }) => chosen.has(id));
   return (
     <>
-      <PageHeader title={title}><SearchField label={`Search ${title.toLowerCase()}`} value={search} onChange={setSearch} /></PageHeader>
+      <PageHeader title={title}>
+        <SearchField label={`Search ${title.toLowerCase()}`} value={search} onChange={setSearch} />
+      </PageHeader>
       <p className={styles.note}>{note}</p>
       <div className={styles.chosen}>
         <span role="status">{selected.length > 0 && `${countOf(selected.length)} selected`}</span>
         {selected.length > 0 && buttons(selected)}
-        {selected.length < found.length && <Button variant="quiet" onClick={() => { setChosen(new Set(found.map(({ id }) => id))); }}>Select all</Button>}
-        {selected.length > 0 && <Button variant="quiet" onClick={() => { setChosen(new Set()); }}>Clear selection</Button>}
+        {selected.length < found.length && (
+          <Button
+            variant="quiet"
+            onClick={() => {
+              setChosen(new Set(found.map(({ id }) => id)));
+            }}
+          >
+            Select all
+          </Button>
+        )}
+        {selected.length > 0 && (
+          <Button
+            variant="quiet"
+            onClick={() => {
+              setChosen(new Set());
+            }}
+          >
+            Clear selection
+          </Button>
+        )}
       </div>
       <ResourceView resource={items} loading="Loading the list" failed="The list could not be loaded">
-        {() => found.length === 0 ? (
-          <EmptyState title={search === "" ? "Nothing here" : "Nothing found"}>{search === "" ? empty : "Nothing here fits the search."}</EmptyState>
-        ) : (
-          <ListTable
-            label={title}
-            items={found}
-            keyOf={({ id }) => id}
-            edge
-            columns={[
-              {
-                header: "Name",
-                cell: ({ id, kind, name }) => (
-                  <span className={styles.item}>
-                    <input
-                      type="checkbox"
-                      aria-label={`Choose ${name}`}
-                      checked={chosen.has(id)}
-                      onChange={() => { setChosen(new Set(chosen.has(id) ? [...chosen].filter((other) => other !== id) : [...chosen, id])); }}
-                    />
-                    <RowName icon={kind === "dashboard" ? "dashboards" : "questions"}>{canOpen ? <Link to={`/${kind}s/${id}`}>{name}</Link> : name}</RowName>
-                  </span>
-                ),
-              },
-              { header: "Kind", cell: ({ connection }) => (connection === null ? "Dashboard" : `Question on ${connection.name}`), wideOnly: true },
-              ...columns,
-            ]}
-          />
-        )}
+        {() =>
+          found.length === 0 ? (
+            <EmptyState title={search === "" ? "Nothing here" : "Nothing found"}>
+              {search === "" ? empty : "Nothing here fits the search."}
+            </EmptyState>
+          ) : (
+            <ListTable
+              label={title}
+              items={found}
+              keyOf={({ id }) => id}
+              edge
+              columns={[
+                {
+                  header: "Name",
+                  cell: ({ id, kind, name }) => (
+                    <span className={styles.item}>
+                      <input
+                        type="checkbox"
+                        aria-label={`Choose ${name}`}
+                        checked={chosen.has(id)}
+                        onChange={() => {
+                          setChosen(
+                            new Set(chosen.has(id) ? [...chosen].filter((other) => other !== id) : [...chosen, id]),
+                          );
+                        }}
+                      />
+                      <RowName icon={kind === "dashboard" ? "dashboards" : "questions"}>
+                        {canOpen ? <Link to={`/${kind}s/${id}`}>{name}</Link> : name}
+                      </RowName>
+                    </span>
+                  ),
+                },
+                {
+                  header: "Kind",
+                  cell: ({ connection }) => (connection === null ? "Dashboard" : `Question on ${connection.name}`),
+                  wideOnly: true,
+                },
+                ...columns,
+              ]}
+            />
+          )
+        }
       </ResourceView>
       {dialogs}
     </>
@@ -99,8 +135,22 @@ const owner: ListColumn<ListedItem> = { header: "Owner", cell: (item) => item.ow
 
 const transfer = (act: Act, selected: readonly ListedItem[]) => (
   <>
-    <Button icon="user" onClick={() => { act("transfer", selected); }}>Change the owner</Button>
-    <Button icon="folder" onClick={() => { act("move", selected); }}>Move to a folder</Button>
+    <Button
+      icon="user"
+      onClick={() => {
+        act("transfer", selected);
+      }}
+    >
+      Change the owner
+    </Button>
+    <Button
+      icon="folder"
+      onClick={() => {
+        act("move", selected);
+      }}
+    >
+      Move to a folder
+    </Button>
   </>
 );
 
@@ -116,7 +166,10 @@ export function OthersPage() {
       items={items}
       canOpen
       buttons={(selected) => transfer(act, selected)}
-      columns={[owner, { header: "Last change", cell: ({ updated_at }) => <TimeAgo time={updated_at} />, wideOnly: true }]}
+      columns={[
+        owner,
+        { header: "Last change", cell: ({ updated_at }) => <TimeAgo time={updated_at} />, wideOnly: true },
+      ]}
       dialogs={dialogs}
     />
   );
@@ -156,32 +209,87 @@ export function ArchivePage() {
       canOpen={false}
       buttons={(selected) => (
         <>
-          <Button icon="refresh" onClick={() => { void restore(selected); }}>Restore</Button>
+          <Button
+            icon="refresh"
+            onClick={() => {
+              void restore(selected);
+            }}
+          >
+            Restore
+          </Button>
           {selected.every((item) => item.owner.id === user.id || user.role === "administrator") && (
-            <Button onClick={() => { act("delete-for-good", selected); }}>Delete permanently</Button>
+            <Button
+              onClick={() => {
+                act("delete-for-good", selected);
+              }}
+            >
+              Delete permanently
+            </Button>
           )}
         </>
       )}
       columns={[
         owner,
-        { header: "Deleted", cell: ({ archived_at, archived_by }) => archived_at !== undefined && <><TimeAgo time={archived_at} />{` by ${archived_by?.name ?? ""}`}</>, wideOnly: true },
+        {
+          header: "Deleted",
+          cell: ({ archived_at, archived_by }) =>
+            archived_at !== undefined && (
+              <>
+                <TimeAgo time={archived_at} />
+                {` by ${archived_by?.name ?? ""}`}
+              </>
+            ),
+          wideOnly: true,
+        },
         {
           header: "Actions",
           headerHidden: true,
-          cell: (item) => <Button icon="refresh" aria-label={`Restore ${item.name}`} onClick={() => { void restore([item]); }}>Restore</Button>,
+          cell: (item) => (
+            <Button
+              icon="refresh"
+              aria-label={`Restore ${item.name}`}
+              onClick={() => {
+                void restore([item]);
+              }}
+            >
+              Restore
+            </Button>
+          ),
         },
       ]}
       dialogs={
         <>
           {dialogs}
-          {asked !== undefined && <RestoreDialog name={nameOf(asked.items)} isOne={asked.items.length === 1} reason={asked.reason} onRestore={(choice) => sendRestore(asked.items, choice)} onClose={() => { setAsked(undefined); }} />}
+          {asked !== undefined && (
+            <RestoreDialog
+              name={nameOf(asked.items)}
+              isOne={asked.items.length === 1}
+              reason={asked.reason}
+              onRestore={(choice) => sendRestore(asked.items, choice)}
+              onClose={() => {
+                setAsked(undefined);
+              }}
+            />
+          )}
         </>
       }
     />
   );
 }
 
-function RestoreDialog({ name, isOne, reason, onRestore, onClose }: { name: string; isOne: boolean; reason: string; onRestore: (choice: PrivateChoice) => Promise<void>; onClose: () => void }) {
+function RestoreDialog({
+  name,
+  isOne,
+  reason,
+  onRestore,
+  onClose,
+}: {
+  name: string;
+  isOne: boolean;
+  reason: string;
+  onRestore: (choice: PrivateChoice) => Promise<void>;
+  onClose: () => void;
+}) {
   const [choice, setChoice] = useState<PrivateChoice>("remove");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
@@ -196,17 +304,47 @@ function RestoreDialog({ name, isOne, reason, onRestore, onClose }: { name: stri
     }
   }
   return (
-    <ConfirmDialog open title={`Restore ${name}?`} confirmLabel="Restore" pending={pending} error={error} onCancel={onClose} onConfirm={() => { void restore(); }}>
+    <ConfirmDialog
+      open
+      title={`Restore ${name}?`}
+      confirmLabel="Restore"
+      pending={pending}
+      error={error}
+      onCancel={onClose}
+      onConfirm={() => {
+        void restore();
+      }}
+    >
       <p>{reason}</p>
       <fieldset className={choiceStyles.choice}>
         <legend>What happens to what is private?</legend>
         <label>
-          <input type="radio" name="private" checked={choice === "remove"} onChange={() => { setChoice("remove"); }} />
-          <span>{isOne ? "Keep it private, and take it off the shared dashboard" : "Keep them private, and take them off the shared dashboards"}</span>
+          <input
+            type="radio"
+            name="private"
+            checked={choice === "remove"}
+            onChange={() => {
+              setChoice("remove");
+            }}
+          />
+          <span>
+            {isOne
+              ? "Keep it private, and take it off the shared dashboard"
+              : "Keep them private, and take them off the shared dashboards"}
+          </span>
         </label>
         <label>
-          <input type="radio" name="private" checked={choice === "share"} onChange={() => { setChoice("share"); }} />
-          <span>{isOne ? "Share it, in the folder of the dashboard" : "Share them, each in the folder of its dashboard"}</span>
+          <input
+            type="radio"
+            name="private"
+            checked={choice === "share"}
+            onChange={() => {
+              setChoice("share");
+            }}
+          />
+          <span>
+            {isOne ? "Share it, in the folder of the dashboard" : "Share them, each in the folder of its dashboard"}
+          </span>
         </label>
       </fieldset>
       {choice === "share" && <p>If the dashboard has a public link, everyone who has it sees the results too.</p>}

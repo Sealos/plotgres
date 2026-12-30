@@ -14,7 +14,9 @@ const withoutBody = [204, 304];
 export function redirectFetch(server: Worker) {
   const browserFetch = window.fetch.bind(window);
   const waiting = new Map<number, Waiting>();
-  const send = (message: ToServer) => { server.postMessage(message); };
+  const send = (message: ToServer) => {
+    server.postMessage(message);
+  };
   let last = 0;
 
   server.addEventListener("message", ({ data }: MessageEvent<FromServer>) => {
@@ -27,14 +29,21 @@ export function redirectFetch(server: Worker) {
     }
     if (data.type === "head") {
       const body = new ReadableStream<Uint8Array<ArrayBuffer>>({
-        start: (controller) => { request.body = controller; },
+        start: (controller) => {
+          request.body = controller;
+        },
         cancel: () => {
           waiting.delete(data.id);
           send({ type: "cancel", id: data.id });
         },
       });
       const { status, headers } = data;
-      request.onHead(new Response(withoutBody.includes(status) ? null : body, { status, headers: headers.map(([name, value]): [string, string] => [name, value]) }));
+      request.onHead(
+        new Response(withoutBody.includes(status) ? null : body, {
+          status,
+          headers: headers.map(([name, value]): [string, string] => [name, value]),
+        }),
+      );
     } else if (data.type === "data") {
       request.body?.enqueue(data.bytes);
     } else {
@@ -75,7 +84,14 @@ export function redirectFetch(server: Worker) {
           send({ type: "cancel", id });
         }
       });
-      send({ type: "request", id, method: request.method, path: pathname + search, headers: [...request.headers], body });
+      send({
+        type: "request",
+        id,
+        method: request.method,
+        path: pathname + search,
+        headers: [...request.headers],
+        body,
+      });
     });
   };
 }

@@ -9,12 +9,39 @@ import { setSingleKeys } from "./shortcuts";
 
 const person = { id: "u1", name: "Ada", email: "ada@example.com", role: "administrator" };
 const author = { id: "u1", name: "Ada" };
-const dashboard = (id: string, name: string): DashboardSummary => ({ id, name, description: "", created_by: author, folder_id: "00000000-0000-4000-8000-000000000001", owner: { id: "u1", name: "Ada" }, tags: [], updated_at: "2026-01-31T12:00:00Z", refresh_seconds: null, version: 1 });
+const dashboard = (id: string, name: string): DashboardSummary => ({
+  id,
+  name,
+  description: "",
+  created_by: author,
+  folder_id: "00000000-0000-4000-8000-000000000001",
+  owner: { id: "u1", name: "Ada" },
+  tags: [],
+  updated_at: "2026-01-31T12:00:00Z",
+  refresh_seconds: null,
+  version: 1,
+});
 const question = (id: string, name: string, changes: Partial<QuestionSummary> = {}): QuestionSummary => ({
-  id, name, description: "", connection: { id: "c1", name: "Shop" }, access: "sql", kind: "sql", visualization_type: "table", created_by: author, folder_id: "00000000-0000-4000-8000-000000000001", owner: { id: "u1", name: "Ada" }, tags: [], updated_at: "2026-01-31T12:00:00Z", ...changes,
+  id,
+  name,
+  description: "",
+  connection: { id: "c1", name: "Shop" },
+  access: "sql",
+  kind: "sql",
+  visualization_type: "table",
+  created_by: author,
+  folder_id: "00000000-0000-4000-8000-000000000001",
+  owner: { id: "u1", name: "Ada" },
+  tags: [],
+  updated_at: "2026-01-31T12:00:00Z",
+  ...changes,
 });
 const dashboards = [dashboard("d1", "Sales"), dashboard("d2", "Stock"), dashboard("d3", "Team")];
-const questions = [question("q1", "Orders"), question("q2", "Revenue", { visualization_type: "bar", description: "Without tax" }), question("q3", "Visits")];
+const questions = [
+  question("q1", "Orders"),
+  question("q2", "Revenue", { visualization_type: "bar", description: "Without tax" }),
+  question("q3", "Visits"),
+];
 
 let answers: Record<string, unknown>;
 beforeEach(() => {
@@ -32,9 +59,16 @@ beforeEach(() => {
     "/api/questions/q1": testQuestion({ id: "q1", name: "Orders", sql: "select count(*) from orders -- all" }),
     "/api/questions/q2": testQuestion({ id: "q2", name: "Revenue", sql: "select 2" }),
   };
-  vi.stubGlobal("fetch", vi.fn((path: string) => Promise.resolve(
-    path in answers ? Response.json(answers[path]) : Response.json({ error: { code: "not_found", message: "Nothing here." } }, { status: 404 }),
-  )));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) =>
+      Promise.resolve(
+        path in answers
+          ? Response.json(answers[path])
+          : Response.json({ error: { code: "not_found", message: "Nothing here." } }, { status: 404 }),
+      ),
+    ),
+  );
 });
 afterEach(() => {
   cleanup();
@@ -47,8 +81,13 @@ function open(path: string) {
   const go = (to: string) => act(() => router.navigate(to));
   return { router, go, path: () => router.state.location.pathname };
 }
-const key = (name: string, changes: object = {}) => { fireEvent.keyDown(document.body, { key: name, ...changes }); };
-const tabs = () => within(screen.getByRole("navigation", { name: "Open" })).getAllByRole("link").map(({ textContent }) => textContent);
+const key = (name: string, changes: object = {}) => {
+  fireEvent.keyDown(document.body, { key: name, ...changes });
+};
+const tabs = () =>
+  within(screen.getByRole("navigation", { name: "Open" }))
+    .getAllByRole("link")
+    .map(({ textContent }) => textContent);
 const title = (name: string) => screen.findByRole("heading", { level: 1, name });
 
 describe("the line of tabs", () => {
@@ -61,11 +100,17 @@ describe("the line of tabs", () => {
     expect(tabs()).toEqual(["Sales", "Stock", "Team"]);
     await go("/dashboards/d2");
     fireEvent.click(screen.getByRole("button", { name: "Close Stock" }));
-    await waitFor(() => { expect(path()).toBe("/dashboards/d3"); });
+    await waitFor(() => {
+      expect(path()).toBe("/dashboards/d3");
+    });
     key("w");
-    await waitFor(() => { expect(path()).toBe("/dashboards/d1"); });
+    await waitFor(() => {
+      expect(path()).toBe("/dashboards/d1");
+    });
     key("w");
-    await waitFor(() => { expect(path()).toBe("/dashboards"); });
+    await waitFor(() => {
+      expect(path()).toBe("/dashboards");
+    });
     expect(tabs()).toEqual(["Dashboards"]);
   });
 
@@ -77,7 +122,9 @@ describe("the line of tabs", () => {
     cleanup();
     answers["/api/dashboards"] = { dashboards: dashboards.slice(1) };
     open("/users");
-    await waitFor(() => { expect(tabs()).toEqual(["Stock", "Users"]); });
+    await waitFor(() => {
+      expect(tabs()).toEqual(["Stock", "Users"]);
+    });
   });
 
   it("keeps the tab of a page that somebody decides not to leave", async () => {
@@ -86,7 +133,11 @@ describe("the line of tabs", () => {
     fireEvent.input(screen.getByLabelText("Name"), { target: { value: "Changed" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     fireEvent.click(screen.getByRole("button", { name: /^Close Changed/ }));
-    fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Leave without saving?" })).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog", { name: "Leave without saving?" })).getByRole("button", {
+        name: "Cancel",
+      }),
+    );
     expect(tabs()).toEqual(["Changed"]);
     expect(path()).toBe("/dashboards/d1/edit");
   });
@@ -99,9 +150,13 @@ describe("the line of tabs", () => {
     const dialog = () => screen.findByRole("alertdialog", { name: "Leave without saving?" });
     fireEvent.click(screen.getByRole("button", { name: /^Close Changed/ }));
     fireEvent.click(within(await dialog()).getByRole("button", { name: "Cancel" }));
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Dashboards" })).getByRole("link", { name: "Stock" }));
+    fireEvent.click(
+      within(screen.getByRole("navigation", { name: "Dashboards" })).getByRole("link", { name: "Stock" }),
+    );
     fireEvent.click(within(await dialog()).getByRole("button", { name: "Discard changes" }));
-    await waitFor(() => { expect(path()).toBe("/dashboards/d2"); });
+    await waitFor(() => {
+      expect(path()).toBe("/dashboards/d2");
+    });
     expect(tabs()).toEqual(["Sales", "Stock"]);
   });
 
@@ -111,7 +166,9 @@ describe("the line of tabs", () => {
     await go("/dashboards/d2");
     await title("Stock");
     key("w");
-    await waitFor(() => { expect(path()).toBe("/dashboards/d1"); });
+    await waitFor(() => {
+      expect(path()).toBe("/dashboards/d1");
+    });
     expect(tabs()).toEqual(["Sales"]);
     await go("/dashboards/d2");
     await title("Stock");
@@ -126,8 +183,12 @@ describe("the line of tabs", () => {
     await go("/dashboards/d2");
     await title("Stock");
     key("1");
-    await waitFor(() => { expect(router.state.location.search).toBe("?country=IT"); });
-    const kept = [sessionStorage, localStorage].flatMap((storage) => Array.from({ length: storage.length }, (_, index) => storage.getItem(storage.key(index) ?? "")));
+    await waitFor(() => {
+      expect(router.state.location.search).toBe("?country=IT");
+    });
+    const kept = [sessionStorage, localStorage].flatMap((storage) =>
+      Array.from({ length: storage.length }, (_, index) => storage.getItem(storage.key(index) ?? "")),
+    );
     expect(kept.join(" ")).toContain("/dashboards/d1");
     expect(kept.join(" ")).not.toContain("IT");
   });
@@ -152,7 +213,9 @@ describe("the line of tabs", () => {
     await title("Stock");
     fireEvent.click(await screen.findByRole("button", { name: "All open tabs" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Sales" }));
-    await waitFor(() => { expect(path()).toBe("/dashboards/d1"); });
+    await waitFor(() => {
+      expect(path()).toBe("/dashboards/d1");
+    });
     fireEvent.click(screen.getByRole("button", { name: "All open tabs" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Close the others" }));
     expect(tabs()).toEqual(["Sales"]);
@@ -168,18 +231,28 @@ describe("the keyboard", () => {
     await go("/dashboards/d2");
     await title("Stock");
     key("1");
-    await waitFor(() => { expect(path()).toBe("/dashboards/d1"); });
+    await waitFor(() => {
+      expect(path()).toBe("/dashboards/d1");
+    });
     key("[");
-    await waitFor(() => { expect(path()).toBe("/dashboards/d2"); });
+    await waitFor(() => {
+      expect(path()).toBe("/dashboards/d2");
+    });
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Search dashboards" }), { key: "1" });
     expect(path()).toBe("/dashboards/d2");
     key("g");
     key("u");
-    await waitFor(() => { expect(path()).toBe("/users"); });
+    await waitFor(() => {
+      expect(path()).toBe("/users");
+    });
     key("g");
     key("s");
-    await waitFor(() => { expect(path()).toBe("/settings"); });
-    await waitFor(() => { expect(tabs().at(-1)).toBe("Settings"); });
+    await waitFor(() => {
+      expect(path()).toBe("/settings");
+    });
+    await waitFor(() => {
+      expect(tabs().at(-1)).toBe("Settings");
+    });
   });
 
   it("takes the brackets of keyboards that write them with AltGr", async () => {
@@ -189,9 +262,13 @@ describe("the keyboard", () => {
     await title("Stock");
     // As Windows reports it.
     key("[", { ctrlKey: true, altKey: true });
-    await waitFor(() => { expect(path()).toBe("/dashboards/d1"); });
+    await waitFor(() => {
+      expect(path()).toBe("/dashboards/d1");
+    });
     key("]", { ctrlKey: true, altKey: true });
-    await waitFor(() => { expect(path()).toBe("/dashboards/d2"); });
+    await waitFor(() => {
+      expect(path()).toBe("/dashboards/d2");
+    });
     key("[", { ctrlKey: true });
     expect(path()).toBe("/dashboards/d2");
   });
@@ -250,7 +327,10 @@ describe("the keyboard", () => {
 });
 
 describe("a list that cannot be loaded", () => {
-  it.each([["/dashboards/d1", "/api/dashboards", "Dashboards", "Stock"], ["/questions/q1", "/api/questions", "Questions", "Visits"]])("says so beside %s, and can be asked for again", async (at, api, list, other) => {
+  it.each([
+    ["/dashboards/d1", "/api/dashboards", "Dashboards", "Stock"],
+    ["/questions/q1", "/api/questions", "Questions", "Visits"],
+  ])("says so beside %s, and can be asked for again", async (at, api, list, other) => {
     const whole = answers[api];
     answers = Object.fromEntries(Object.entries(answers).filter(([path]) => path !== api));
     open(at);
@@ -270,13 +350,16 @@ describe("a list that cannot be loaded", () => {
     await title("Sales");
     await go("/dashboards/d2");
     await title("Stock");
-    await waitFor(() => { expect(tabs()).toEqual(["Dashboard", "Stock"]); });
+    await waitFor(() => {
+      expect(tabs()).toEqual(["Dashboard", "Stock"]);
+    });
     expect(screen.getByRole("button", { name: "Close Dashboard" })).toBeDefined();
   });
 });
 
 describe("the search for everything", () => {
-  const options = () => screen.getAllByRole("option").map((option) => option.firstElementChild?.nextElementSibling?.textContent);
+  const options = () =>
+    screen.getAllByRole("option").map((option) => option.firstElementChild?.nextElementSibling?.textContent);
 
   it("starts with what was opened last, except for what is open now", async () => {
     const { go, path } = open("/dashboards/d3");
@@ -289,7 +372,9 @@ describe("the search for everything", () => {
     const field = await screen.findByRole("combobox", { name: "Go to" });
     expect(options().slice(0, 3)).toEqual(["Stock", "Team", "Sales"]);
     fireEvent.keyDown(field, { key: "Enter" });
-    await waitFor(() => { expect(path()).toBe("/dashboards/d2"); });
+    await waitFor(() => {
+      expect(path()).toBe("/dashboards/d2");
+    });
   });
 
   it("finds dashboards, questions, pages and what can be created", async () => {
@@ -297,7 +382,9 @@ describe("the search for everything", () => {
     await title("Sales");
     key("k", { ctrlKey: true });
     const field = await screen.findByRole("combobox", { name: "Go to" });
-    const search = (value: string) => { fireEvent.input(field, { target: { value } }); };
+    const search = (value: string) => {
+      fireEvent.input(field, { target: { value } });
+    };
     search("reven");
     expect(options()).toEqual(["Revenue"]);
     // "Visits" has it too, but does not begin with it.
@@ -315,7 +402,9 @@ describe("the search for everything", () => {
     expect(screen.getByText("Nothing matches.")).toBeDefined();
     search("activity");
     fireEvent.keyDown(field, { key: "Enter" });
-    await waitFor(() => { expect(path()).toBe("/activity"); });
+    await waitFor(() => {
+      expect(path()).toBe("/activity");
+    });
   });
 });
 
@@ -327,11 +416,20 @@ describe("the list of questions", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
     const before = fetch;
     // The new list needs longer than everything else.
-    vi.stubGlobal("fetch", vi.fn((address: string, options?: RequestInit) =>
-      options?.method === "DELETE" ? Promise.resolve(new Response(null, { status: 204 }))
-      : address === "/api/questions" ? new Promise<Response>(() => undefined) : before(address, options)));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((address: string, options?: RequestInit) =>
+        options?.method === "DELETE"
+          ? Promise.resolve(new Response(null, { status: 204 }))
+          : address === "/api/questions"
+            ? new Promise<Response>(() => undefined)
+            : before(address, options),
+      ),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Delete question" }));
-    await waitFor(() => { expect(path()).toBe("/questions"); });
+    await waitFor(() => {
+      expect(path()).toBe("/questions");
+    });
     const table = await screen.findByRole("table", { name: "Questions" });
     expect(within(table).queryByRole("link", { name: "Orders" })).toBeNull();
   });
@@ -341,20 +439,32 @@ describe("the list of questions", () => {
     open("/questions");
     const table = await screen.findByRole("table", { name: "Questions" });
     // The kind of chart is only an icon where there is no column for it, so screen readers have it with the name.
-    expect(within(table).getAllByRole("rowheader").map(({ textContent }) => textContent)).toEqual(["Opened last", "Visits, Table", "Others", "Orders, Table", "Revenue, Bar chartWithout tax"]);
+    expect(
+      within(table)
+        .getAllByRole("rowheader")
+        .map(({ textContent }) => textContent),
+    ).toEqual(["Opened last", "Visits, Table", "Others", "Orders, Table", "Revenue, Bar chartWithout tax"]);
   });
 
   it("asks an administrator for a database first, if there is none", async () => {
     answers["/api/connections"] = { connections: [] };
     answers["/api/questions"] = { questions: [] };
     open("/questions");
-    expect((await screen.findByRole("link", { name: "Connect a database" })).getAttribute("href")).toBe("/connections/new");
+    expect((await screen.findByRole("link", { name: "Connect a database" })).getAttribute("href")).toBe(
+      "/connections/new",
+    );
   });
 
   it("names every filter in use, and each can be removed", async () => {
     const { router } = open("/questions?type=bar&connection=c1&author=u1");
     const inUse = await screen.findByRole("list", { name: "Filters in use" });
-    await waitFor(() => { expect(within(inUse).getAllByRole("link").map(({ textContent }) => textContent)).toEqual(["Bar chart", "Shop", "Ada"]); });
+    await waitFor(() => {
+      expect(
+        within(inUse)
+          .getAllByRole("link")
+          .map(({ textContent }) => textContent),
+      ).toEqual(["Bar chart", "Shop", "Ada"]);
+    });
     fireEvent.click(within(inUse).getByRole("link", { name: "Remove the filter Shop" }));
     expect(router.state.location.search).toBe("?type=bar&author=u1");
   });
@@ -362,7 +472,10 @@ describe("the list of questions", () => {
   it("is narrowed by a kind of chart, and by a search", async () => {
     open("/questions?type=table");
     const table = await screen.findByRole("table", { name: "Questions" });
-    const names = () => within(table).getAllByRole("link").map(({ textContent }) => textContent);
+    const names = () =>
+      within(table)
+        .getAllByRole("link")
+        .map(({ textContent }) => textContent);
     expect(names()).toEqual(["Orders", "Visits"]);
     fireEvent.input(screen.getByRole("searchbox", { name: "Search questions" }), { target: { value: "vis" } });
     expect(names()).toEqual(["Visits"]);
@@ -375,6 +488,8 @@ it("has the title and the buttons of the page in its main part, where the link a
   const main = within(screen.getByRole("main"));
   expect(main.getByRole("heading", { level: 1, name: "Sales" })).toBeDefined();
   expect(main.getByRole("link", { name: "Edit" })).toBeDefined();
-  const target = document.querySelector(screen.getByRole("link", { name: "Skip to content" }).getAttribute("href") ?? "");
+  const target = document.querySelector(
+    screen.getByRole("link", { name: "Skip to content" }).getAttribute("href") ?? "",
+  );
   expect(target?.contains(main.getByRole("heading", { level: 1 }))).toBe(true);
 });

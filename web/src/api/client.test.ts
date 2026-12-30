@@ -27,21 +27,32 @@ describe("requests", () => {
 
   it("keeps what it knows if nothing changed since", async () => {
     const state = 'W/"one"';
-    const { api, fetch } = setUp((_, { headers }) => Promise.resolve(new Headers(headers).get("If-None-Match") === state
-      ? new Response(null, { status: 304 })
-      : Response.json({ id: "1" }, { headers: { ETag: state } })));
+    const { api, fetch } = setUp((_, { headers }) =>
+      Promise.resolve(
+        new Headers(headers).get("If-None-Match") === state
+          ? new Response(null, { status: 304 })
+          : Response.json({ id: "1" }, { headers: { ETag: state } }),
+      ),
+    );
     const known = await api.request("/api/things");
     expect(await api.request("/api/things", { known })).toBe(known);
     // What did not come from the server has no state that it could compare.
     expect(await api.request("/api/things", { known: { id: "2" } })).toEqual({ id: "1" });
-    expect(fetch.mock.calls.map(([, { headers }]) => new Headers(headers).get("If-None-Match"))).toEqual([null, state, null]);
+    expect(fetch.mock.calls.map(([, { headers }]) => new Headers(headers).get("If-None-Match"))).toEqual([
+      null,
+      state,
+      null,
+    ]);
   });
 
   it("asks for the lines about the state of a query, but only with a stream", async () => {
     const { api, fetch } = setUp(() => Promise.resolve(Response.json({ row_count: 0 })));
     await api.stream("/api/rows").next();
     await api.request("/api/things");
-    expect(fetch.mock.calls.map(([, { headers }]) => new Headers(headers).get("Plotgres-Result-States"))).toEqual(["1", null]);
+    expect(fetch.mock.calls.map(([, { headers }]) => new Headers(headers).get("Plotgres-Result-States"))).toEqual([
+      "1",
+      null,
+    ]);
   });
 
   it("says that it is JSON even without a body, which the server requires", async () => {
@@ -56,7 +67,10 @@ describe("requests", () => {
     const api = createApiClient({ userId: "u1", onSignedOut, onOtherUser });
     await expect(api.request("/api/things", { method: "POST" })).rejects.toMatchObject({ code: "other_user" });
     await expect(api.download("/api/file")).rejects.toMatchObject({ code: "other_user" });
-    expect(fetch.mock.calls.map(([, { headers }]) => new Headers(headers).get("Plotgres-User-Id"))).toEqual(["u1", "u1"]);
+    expect(fetch.mock.calls.map(([, { headers }]) => new Headers(headers).get("Plotgres-User-Id"))).toEqual([
+      "u1",
+      "u1",
+    ]);
     expect(onOtherUser).toHaveBeenCalledTimes(2);
     expect(onSignedOut).not.toHaveBeenCalled();
   });
@@ -99,8 +113,12 @@ describe("an ended session", () => {
   });
 
   it("is reported if it ends after a stream began", async () => {
-    const last = (code: string) => () => Promise.resolve(new Response(`{"state":"waiting_for_own"}\n{"row_count":0,"error":{"code":"${code}"}}\n`));
-    for (const [code, times] of [["sign_in_required", 1], ["too_many_queries", 0]] as const) {
+    const last = (code: string) => () =>
+      Promise.resolve(new Response(`{"state":"waiting_for_own"}\n{"row_count":0,"error":{"code":"${code}"}}\n`));
+    for (const [code, times] of [
+      ["sign_in_required", 1],
+      ["too_many_queries", 0],
+    ] as const) {
       const { api, onSignedOut } = setUp(last(code));
       const lines: unknown[] = [];
       for await (const batch of api.stream("/api/rows")) {
@@ -142,7 +160,9 @@ describe("a cancellation with a reason of the caller", () => {
     const { api } = setUp(answerThenHang(status));
     const controller = new AbortController();
     const request = api.request("/api/users", { signal: controller.signal });
-    setTimeout(() => { controller.abort(reason); });
+    setTimeout(() => {
+      controller.abort(reason);
+    });
     await expect(request).rejects.toBe(reason);
     expect(isAborted(reason, controller.signal)).toBe(true);
   });
@@ -151,7 +171,9 @@ describe("a cancellation with a reason of the caller", () => {
     const { api } = setUp(answerThenHang(200));
     const controller = new AbortController();
     const next = api.stream("/api/rows", { signal: controller.signal }).next();
-    setTimeout(() => { controller.abort(reason); });
+    setTimeout(() => {
+      controller.abort(reason);
+    });
     await expect(next).rejects.toBe(reason);
   });
 });
@@ -160,14 +182,22 @@ describe("a request that was sent ahead", () => {
   /** Answers when it is told to, and gives up with its signal, as fetch does. */
   function slowly() {
     let answer: (response: Response) => void = () => undefined;
-    const set = setUp((_, { signal }) => new Promise((resolve, reject) => {
-      answer = resolve;
-      signal?.addEventListener("abort", () => {
-        // oxlint-disable-next-line typescript/prefer-promise-reject-errors
-        reject(signal.reason);
-      });
-    }));
-    return { ...set, answer: (response: Response) => { answer(response); } };
+    const set = setUp(
+      (_, { signal }) =>
+        new Promise((resolve, reject) => {
+          answer = resolve;
+          signal?.addEventListener("abort", () => {
+            // oxlint-disable-next-line typescript/prefer-promise-reject-errors
+            reject(signal.reason);
+          });
+        }),
+    );
+    return {
+      ...set,
+      answer: (response: Response) => {
+        answer(response);
+      },
+    };
   }
 
   it("answers the first client that asks, and no other", async () => {

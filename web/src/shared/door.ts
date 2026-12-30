@@ -7,7 +7,10 @@ export interface Door {
   renew?: (signal: AbortSignal) => Promise<boolean>;
 }
 
-export const publicDoor = (token: string): Door => ({ base: "/api/public", headers: () => ({ "Plotgres-Link": token }) });
+export const publicDoor = (token: string): Door => ({
+  base: "/api/public",
+  headers: () => ({ "Plotgres-Link": token }),
+});
 
 /** What the page around this one gets when a new token is needed. docs/embedding.md describes both messages. */
 export interface TokenNeededMessage {
@@ -33,7 +36,9 @@ export function readToken(token: string): Content | undefined {
     const encoded = (token.split(".")[1] ?? "").replaceAll("-", "+").replaceAll("_", "/");
     const text = new TextDecoder().decode(Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0)));
     const { embed, filters, iat, exp } = JSON.parse(text) as Record<string, unknown>;
-    return typeof iat === "number" && typeof exp === "number" ? { subject: JSON.stringify([embed, filters]), life: (exp - iat) * 1000 } : undefined;
+    return typeof iat === "number" && typeof exp === "number"
+      ? { subject: JSON.stringify([embed, filters]), life: (exp - iat) * 1000 }
+      : undefined;
   } catch {
     return undefined;
   }
@@ -98,9 +103,16 @@ export class SignedDoor implements Door {
       return Promise.resolve(false);
     }
     return new Promise<boolean>((resolve, reject) => {
-      signal.addEventListener("abort", () => { reject(signal.reason as Error); }, { once: true });
+      signal.addEventListener(
+        "abort",
+        () => {
+          reject(signal.reason as Error);
+        },
+        { once: true },
+      );
       this.waiting.push(resolve);
-      if (this.waiting.length === 1) { // The others wait for the same answer.
+      if (this.waiting.length === 1) {
+        // The others wait for the same answer.
         this.ask();
         setTimeout(() => {
           if (this.waiting.includes(resolve)) {

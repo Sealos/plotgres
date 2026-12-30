@@ -33,7 +33,10 @@ export function withPlaces<Item extends Placed>(
  * while someone drags. `rank` decides between items that start in the same row.
  * compact in internal/dashboards/arrange.go does the same for programs.
  */
-export function arrange<Item extends Placed>(items: readonly Item[], rank: (item: Item) => number = () => 0): readonly Item[] {
+export function arrange<Item extends Placed>(
+  items: readonly Item[],
+  rank: (item: Item) => number = () => 0,
+): readonly Item[] {
   const inOrder = [...items].sort((a, b) => a.place.y - b.place.y || rank(a) - rank(b) || a.place.x - b.place.x);
   const done = new Map<string, Place>();
   for (const { key, place } of inOrder) {
@@ -52,7 +55,11 @@ export function arrange<Item extends Placed>(items: readonly Item[], rank: (item
  * Moves an item one step with the keyboard: a column to the side, or past the nearest
  * item above or below, because items cannot float. Returns the same array at an edge.
  */
-export function moveStep<Item extends Placed>(items: readonly Item[], key: string, direction: Direction): readonly Item[] {
+export function moveStep<Item extends Placed>(
+  items: readonly Item[],
+  key: string,
+  direction: Direction,
+): readonly Item[] {
   const item = items.find((other) => other.key === key);
   if (item === undefined) {
     return items;
@@ -87,7 +94,9 @@ export function freePlace(places: readonly Place[], width: number, height: numbe
   for (let y = Math.max(0, end - height); y < end; y++) {
     for (let x = 0; x + width <= gridColumns; x += gridColumns / 2) {
       const place = { x, y, width, height };
-      const free = places.every((other) => sideBySide(place, other) || y >= other.y + other.height || y + height <= other.y);
+      const free = places.every(
+        (other) => sideBySide(place, other) || y >= other.y + other.height || y + height <= other.y,
+      );
       if (free) {
         return place;
       }

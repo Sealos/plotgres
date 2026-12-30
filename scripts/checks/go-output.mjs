@@ -47,7 +47,8 @@ export class GoOutput {
       // What a part of a test says belongs to the whole, which can still fail.
       const parent = test.includes("/") ? `${name} ${test.slice(0, test.lastIndexOf("/"))}` : undefined;
       if (action === "fail" && parent === undefined) this.print((this.held.get(key) ?? []).join(""));
-      if (action === "fail" && parent !== undefined) this.held.set(parent, [...(this.held.get(parent) ?? []), ...(this.held.get(key) ?? [])]);
+      if (action === "fail" && parent !== undefined)
+        this.held.set(parent, [...(this.held.get(parent) ?? []), ...(this.held.get(key) ?? [])]);
       this.held.delete(key);
     }
   }
@@ -70,7 +71,8 @@ export class GoOutput {
 
   #count(now) {
     if (this.last !== undefined && now > this.last) {
-      for (const unit of this.running) this.seconds[unit] = (this.seconds[unit] ?? 0) + (now - this.last) / 1000 / this.running.size;
+      for (const unit of this.running)
+        this.seconds[unit] = (this.seconds[unit] ?? 0) + (now - this.last) / 1000 / this.running.size;
     }
     this.last = Math.max(now, this.last ?? now);
   }

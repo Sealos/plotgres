@@ -34,7 +34,9 @@ export function visibleRows(
   const found = schemas.flatMap((schema) => {
     const wanted = only === undefined ? schema.tables : schema.tables.filter(({ name }) => only(schema.name, name));
     if (search === "") {
-      return only !== undefined && wanted.length === 0 ? [] : [{ schema, tables: wanted.map((table) => ({ table, columns: table.columns, open: false })) }];
+      return only !== undefined && wanted.length === 0
+        ? []
+        : [{ schema, tables: wanted.map((table) => ({ table, columns: table.columns, open: false })) }];
     }
     const tables = wanted.flatMap((table) => {
       if (matches(table.name) || matches(`${schema.name}.${table.name}`)) {

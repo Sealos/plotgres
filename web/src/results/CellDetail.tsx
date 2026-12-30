@@ -24,7 +24,7 @@ interface CellDetailProps {
 export function CellDetail({ result, row, column, address, action, onAction, onClose }: CellDetailProps) {
   const [copied, setCopied] = useState<"copied" | "failed">();
   const { name, type, title, period } = result.columns[column] ?? { name: "", type: "" };
-  const heading = (title ?? name);
+  const heading = title ?? name;
   const value = result.value(row, column);
   const text = value === null ? "" : displayText(value, type);
   return (
@@ -63,8 +63,18 @@ export function CellDetail({ result, row, column, address, action, onAction, onC
       }
     >
       <ErrorBoundary title="This value cannot be shown">
-        <CellValue row={row} value={value} type={type} name={title === undefined ? undefined : name} written={value === null ? undefined : dateWriter(period)?.(value)} />
-        {address !== undefined && <p className={styles.address}>Leads to <CellLink address={address}>{address}</CellLink></p>}
+        <CellValue
+          row={row}
+          value={value}
+          type={type}
+          name={title === undefined ? undefined : name}
+          written={value === null ? undefined : dateWriter(period)?.(value)}
+        />
+        {address !== undefined && (
+          <p className={styles.address}>
+            Leads to <CellLink address={address}>{address}</CellLink>
+          </p>
+        )}
       </ErrorBoundary>
     </Dialog>
   );
@@ -91,14 +101,18 @@ function CellValue({ row, value, type, name, written }: CellValueProps) {
   return (
     <>
       <p className={styles.facts}>
-        Row {(row + 1).toLocaleString("en")}, {name !== undefined && <><code>{name}</code>, </>}<code>{type}</code>
+        Row {(row + 1).toLocaleString("en")},{" "}
+        {name !== undefined && (
+          <>
+            <code>{name}</code>,{" "}
+          </>
+        )}
+        <code>{type}</code>
         {value !== null && `, ${length.toLocaleString("en")} characters`}
       </p>
       {written !== undefined && <p>{written} begins with this moment, which is what is copied and exported:</p>}
       {value === null ? (
-        <p>
-          This value is NULL: the database has no value here. That is different from an empty text.
-        </p>
+        <p>This value is NULL: the database has no value here. That is different from an empty text.</p>
       ) : value === "" ? (
         <p>This is an empty text. It is a value with no characters, not NULL.</p>
       ) : (

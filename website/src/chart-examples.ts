@@ -19,7 +19,9 @@ export interface ChartExample {
 const directory = `${docsRoot}examples/charts/`;
 
 /** All files, as `plotgres apply` reads them. */
-export const chartFiles = globSync("**/*.yaml", { cwd: directory }).sort().map((path) => ({ path: path.replaceAll("\\", "/"), content: readFileSync(directory + path, "utf8") }));
+export const chartFiles = globSync("**/*.yaml", { cwd: directory })
+  .sort()
+  .map((path) => ({ path: path.replaceAll("\\", "/"), content: readFileSync(directory + path, "utf8") }));
 
 const all = chartFiles.map(({ content }) => parse(content) as ChartExample);
 export const questions = all.filter(({ kind }) => kind === "question");
@@ -56,7 +58,12 @@ export function checkPage(): { page: string; text: string; problems: string[] } 
       problems.push(`docs/chart-examples.md: has no SQL below the picture of ${id}`);
       continue;
     }
-    text = [parts[0], picture, own.replace(block, () => `\`\`\`sql\n${sql.trimEnd()}\n\`\`\``), end === -1 ? "" : parts[1]!.slice(end)].join("");
+    text = [
+      parts[0],
+      picture,
+      own.replace(block, () => `\`\`\`sql\n${sql.trimEnd()}\n\`\`\``),
+      end === -1 ? "" : parts[1]!.slice(end),
+    ].join("");
   }
   return { page: pagePath, text, problems };
 }

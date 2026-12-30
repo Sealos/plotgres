@@ -45,7 +45,11 @@ export interface ListSearch {
 }
 
 /** Asks the server for the list of a parameter. `values` has those that the list depends on. */
-export type LoadList = (name: string, search: ListSearch & { values: Readonly<Record<string, SentValue>> }, signal: AbortSignal) => Promise<FoundChoices>;
+export type LoadList = (
+  name: string,
+  search: ListSearch & { values: Readonly<Record<string, SentValue>> },
+  signal: AbortSignal,
+) => Promise<FoundChoices>;
 
 /** Where a field gets the values from which people choose. */
 export interface ChoiceSource {
@@ -63,7 +67,8 @@ function findIn(all: readonly Choice[], { search, selected }: ListSearch): Found
   const named = all.map(({ value, label }) => ({ value, label: label === "" ? value : label }));
   const wanted = search.toLowerCase();
   return {
-    choices: named.filter(({ value, label }) => value.toLowerCase().includes(wanted) || label.toLowerCase().includes(wanted))
+    choices: named
+      .filter(({ value, label }) => value.toLowerCase().includes(wanted) || label.toLowerCase().includes(wanted))
       .sort((a, b) => (search === "" ? 0 : distance(a, search) - distance(b, search))),
     selected: named.filter(({ value }) => selected.includes(value)),
     more: false,
@@ -93,10 +98,12 @@ export function sourceFor(
     return undefined;
   }
   // One that is empty has its default, which the server knows.
-  const others = Object.fromEntries(dependsOn.flatMap(({ on }) => {
-    const text = Object.hasOwn(values, on) ? (values[on] ?? "") : "";
-    return text === "" ? [] : [[on, toSentValue(text, all.find((other) => other.name === on)?.multiple)]];
-  }));
+  const others = Object.fromEntries(
+    dependsOn.flatMap(({ on }) => {
+      const text = Object.hasOwn(values, on) ? (values[on] ?? "") : "";
+      return text === "" ? [] : [[on, toSentValue(text, all.find((other) => other.name === on)?.multiple)]];
+    }),
+  );
   return {
     key: JSON.stringify([choices, others]),
     hasLabels: choices.has_labels === true || from === "question" || (choices.label_column ?? "") !== "",
@@ -106,7 +113,10 @@ export function sourceFor(
 }
 
 /** The parameters whose lists depend on these, directly or through others. Each one comes after those that it depends on. */
-export function dependentsInOrder(names: readonly string[], all: readonly ParameterDeclaration[]): readonly ParameterDeclaration[] {
+export function dependentsInOrder(
+  names: readonly string[],
+  all: readonly ParameterDeclaration[],
+): readonly ParameterDeclaration[] {
   const found: ParameterDeclaration[] = [];
   const seen = new Set<ParameterDeclaration>();
   const visit = (name: string) => {

@@ -3,7 +3,15 @@ import { IdbFs, PGlite, type PGliteOptions } from "@electric-sql/pglite";
 import { file_fdw } from "@electric-sql/pglite/contrib/file_fdw";
 
 import { type ErrorFields, explain, join, mount } from "./bridge";
-import { type DatabaseSetup, type FromDatabase, type PostgresFiles, reasonOf, type SecondDatabase, type ToDatabase, type WorkerScope } from "./messages";
+import {
+  type DatabaseSetup,
+  type FromDatabase,
+  type PostgresFiles,
+  reasonOf,
+  type SecondDatabase,
+  type ToDatabase,
+  type WorkerScope,
+} from "./messages";
 
 const scope = self as unknown as WorkerScope<ToDatabase, FromDatabase>;
 
@@ -44,7 +52,15 @@ const engine = (files: PostgresFiles) => ({
   fsBundle: files.postgresFiles,
   // Less than usual, because everything is in memory anyway: the buffers, and the log of
   // changes, whose files are 16 MB each otherwise.
-  startParams: [...PGlite.defaultStartParams, "-c", "shared_buffers=16MB", "-c", "min_wal_size=2MB", "-c", "max_wal_size=8MB"],
+  startParams: [
+    ...PGlite.defaultStartParams,
+    "-c",
+    "shared_buffers=16MB",
+    "-c",
+    "min_wal_size=2MB",
+    "-c",
+    "max_wal_size=8MB",
+  ],
   initDbStartParams: ["--wal-segsize=1"],
 });
 
@@ -106,7 +122,11 @@ async function open(files: PostgresFiles, { empty, store: name, sql, second }: D
 }
 
 /** If a phone has no memory for the second database, only the questions about it fail. */
-async function addSecond(files: PostgresFiles, empty: Blob | undefined, { sql, combine, filesHere, filesThere, analyze }: SecondDatabase) {
+async function addSecond(
+  files: PostgresFiles,
+  empty: Blob | undefined,
+  { sql, combine, filesHere, filesThere, analyze }: SecondDatabase,
+) {
   try {
     const other = await create({ ...engine(files), ...(empty === undefined ? {} : { loadDataDir: empty }) });
     noticeCrashes(other);
@@ -123,7 +143,9 @@ async function addSecond(files: PostgresFiles, empty: Blob | undefined, { sql, c
     crash = undefined; // If the first one broke too, what follows notices it.
   }
   for (const [path, query] of Object.entries(filesHere)) {
-    mount(database, path, secondDatabase, query, (fields) => { refusals.push(fields); });
+    mount(database, path, secondDatabase, query, (fields) => {
+      refusals.push(fields);
+    });
   }
   await database.exec(combine);
   if (secondDatabase !== undefined) {
@@ -146,23 +168,27 @@ async function store(files: PatientFiles) {
   while (database.isInTransaction()) {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
-  storing = storing.then(async () => {
-    const current = await position();
-    if (current !== stored) {
-      await files.store();
-      stored = current;
-    }
-  }).catch((error: unknown) => {
-    console.warn("The changes could not be stored.", error);
-    scope.postMessage({ type: "notStored" });
-  });
+  storing = storing
+    .then(async () => {
+      const current = await position();
+      if (current !== stored) {
+        await files.store();
+        stored = current;
+      }
+    })
+    .catch((error: unknown) => {
+      console.warn("The changes could not be stored.", error);
+      scope.postMessage({ type: "notStored" });
+    });
   await storing;
 }
 
 /** Stores soon what no request waits for, such as the history of queries. */
 function storeLater(files: PatientFiles) {
   clearTimeout(timer);
-  timer = setTimeout(() => { void store(files); }, storeAfter);
+  timer = setTimeout(() => {
+    void store(files);
+  }, storeAfter);
 }
 
 scope.onmessage = ({ data }) => {
@@ -187,8 +213,10 @@ scope.onmessage = ({ data }) => {
     await storing;
     refusals.length = 0;
     const sinceRefusal: Uint8Array[] = [];
-    const send = (bytes: Uint8Array<ArrayBuffer>) => { scope.postMessage({ type: "data", bytes }, [bytes.buffer]); };
-    await (data.second ? secondDatabase ?? database : database).execProtocolRawStream(data.message, {
+    const send = (bytes: Uint8Array<ArrayBuffer>) => {
+      scope.postMessage({ type: "data", bytes }, [bytes.buffer]);
+    };
+    await (data.second ? (secondDatabase ?? database) : database).execProtocolRawStream(data.message, {
       syncToFs: false,
       onRawData: (view) => {
         if (crash !== undefined) {
@@ -215,5 +243,7 @@ scope.onmessage = ({ data }) => {
       storeLater(kept);
     }
   };
-  work().catch((error: unknown) => { scope.postMessage({ type: "failed", reason: reasonOf(error) }); });
+  work().catch((error: unknown) => {
+    scope.postMessage({ type: "failed", reason: reasonOf(error) });
+  });
 };

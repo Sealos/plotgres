@@ -22,7 +22,11 @@ interface Host {
   databases: { address: string; exclusive: boolean; version: string; login: string; turn: number }[];
   /** Refuses a database that is not there. */
   connect: (index: number) => Promise<void>;
-  execute: (index: number, message: Uint8Array<ArrayBuffer>, onData: (bytes: Uint8Array<ArrayBuffer>) => void) => Promise<void>;
+  execute: (
+    index: number,
+    message: Uint8Array<ArrayBuffer>,
+    onData: (bytes: Uint8Array<ArrayBuffer>) => void,
+  ) => Promise<void>;
   restart: (index: number) => void;
   request?: (
     method: string,
@@ -37,7 +41,11 @@ interface Host {
 
 /** What wasm_exec.js of the Go distribution adds to the global object. */
 interface GoGlobals {
-  Go: new () => { env: Record<string, string>; importObject: WebAssembly.Imports; run: (instance: WebAssembly.Instance) => Promise<void> };
+  Go: new () => {
+    env: Record<string, string>;
+    importObject: WebAssembly.Imports;
+    run: (instance: WebAssembly.Instance) => Promise<void>;
+  };
   fs: { writeSync: (file: number, bytes: Uint8Array) => number };
   plotgresDemo: Host;
 }
@@ -54,7 +62,13 @@ interface Answer {
   onEnd: (error: string | null) => void;
 }
 
-function send(method: string, path: string, headers: Headers, body: Uint8Array<ArrayBuffer> | null, { onHead, onData, onEnd }: Answer) {
+function send(
+  method: string,
+  path: string,
+  headers: Headers,
+  body: Uint8Array<ArrayBuffer> | null,
+  { onHead, onData, onEnd }: Answer,
+) {
   if (host.request === undefined) {
     throw new Error("The server does not run.");
   }
@@ -70,7 +84,10 @@ function send(method: string, path: string, headers: Headers, body: Uint8Array<A
           cookie = pair.endsWith("=") ? undefined : pair;
         }
       }
-      onHead(status, received.filter(([name]) => name !== "Set-Cookie"));
+      onHead(
+        status,
+        received.filter(([name]) => name !== "Set-Cookie"),
+      );
     },
     onData,
     onEnd,
@@ -78,7 +95,8 @@ function send(method: string, path: string, headers: Headers, body: Uint8Array<A
 }
 
 /** Not a query: its history, and its result if it has a schedule, can be stored a little later. */
-const changesSomething = (method: string, path: string) => method !== "GET" && !/\/(?:run|export|compile|choices|json-keys)$/.test(path);
+const changesSomething = (method: string, path: string) =>
+  method !== "GET" && !/\/(?:run|export|compile|choices|json-keys)$/.test(path);
 
 /** A request of the demo itself. */
 const call: Call = (method, path, body) =>
@@ -87,14 +105,20 @@ const call: Call = (method, path, body) =>
     const parts: Uint8Array<ArrayBuffer>[] = [];
     const bytes = body === undefined ? null : new TextEncoder().encode(JSON.stringify(body));
     send(method, path, [["Content-Type", "application/json"]], bytes, {
-      onHead: (code) => { status = code; },
-      onData: (part) => { parts.push(part); },
+      onHead: (code) => {
+        status = code;
+      },
+      onData: (part) => {
+        parts.push(part);
+      },
       onEnd: (error) => {
         if (error !== null) {
           reject(new Error(error));
           return;
         }
-        new Blob(parts).text().then((text) => { resolve({ status, body: text.startsWith("{") ? (JSON.parse(text) as object) : {} }); }, reject);
+        new Blob(parts).text().then((text) => {
+          resolve({ status, body: text.startsWith("{") ? (JSON.parse(text) as object) : {} });
+        }, reject);
       },
     });
   });
@@ -122,17 +146,25 @@ function readLog(onSetupToken: (token: string) => void) {
 }
 
 async function start(persistent: boolean, timeZone: string, example: string | undefined) {
-  const files = loadFiles((loaded, total) => { scope.postMessage({ type: "loading", loaded, total }); });
+  const files = loadFiles((loaded, total) => {
+    scope.postMessage({ type: "loading", loaded, total });
+  });
   files.server.catch(() => undefined); // Waited for below.
   const postgres = await files.postgres;
   const empty = await createEmpty(postgres);
   const { known, outdated } = persistent ? await findStores() : { known: false, outdated: false };
   metadata = new Database(postgres, { store: persistent ? storeName : undefined, empty: known ? undefined : empty });
-  metadata.onNotStored = () => { scope.postMessage({ type: "notStored" }); };
+  metadata.onNotStored = () => {
+    scope.postMessage({ type: "notStored" });
+  };
   const shopAndSupport = new Database(postgres, { sql: shopFor(timeZone) + people, empty, second: support });
   // Nobody waits for this, because the app can open before.
-  shopAndSupport.ready.catch((error: unknown) => { scope.postMessage({ type: "failed", reason: reasonOf(error) }); });
-  shopAndSupport.onNotRestarted = () => { scope.postMessage({ type: "notRestarted" }); };
+  shopAndSupport.ready.catch((error: unknown) => {
+    scope.postMessage({ type: "failed", reason: reasonOf(error) });
+  });
+  shopAndSupport.onNotRestarted = () => {
+    scope.postMessage({ type: "notRestarted" });
+  };
   const databases = [metadata, shopAndSupport, shopAndSupport];
   const [module, , ...versions] = await Promise.all([
     files.server.then((compiled) => {
@@ -181,7 +213,9 @@ async function start(persistent: boolean, timeZone: string, example: string | un
   const globals = globalThis as unknown as GoGlobals;
   globals.plotgresDemo = host;
   let setupToken: string | undefined;
-  globals.fs.writeSync = readLog((token) => { setupToken = token; });
+  globals.fs.writeSync = readLog((token) => {
+    setupToken = token;
+  });
 
   const go = new globals.Go();
   go.env = {
@@ -194,17 +228,21 @@ async function start(persistent: boolean, timeZone: string, example: string | un
   const stopped = go.run(await WebAssembly.instantiate(module, go.importObject)).then(() => {
     throw new Error("The server stopped. The console has its log.");
   });
-  stopped.catch((error: unknown) => { scope.postMessage({ type: "failed", reason: reasonOf(error) }); });
+  stopped.catch((error: unknown) => {
+    scope.postMessage({ type: "failed", reason: reasonOf(error) });
+  });
   while ((await call("GET", "/readyz")).status !== 200) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   await signIn(call, setupToken, timeZone);
   await metadata.stored();
-  const home = (example === undefined ? undefined : await findChartExample(call, example)) ?? await findHome(call);
+  const home = (example === undefined ? undefined : await findChartExample(call, example)) ?? (await findHome(call));
   scope.postMessage({ type: "ready", home, updated: outdated });
   if (persistent) {
     // Last, so that somebody who leaves before still learns about it at the next visit.
-    deleteOldStores().catch((error: unknown) => { console.warn("Data of an older demo could not be deleted.", error); });
+    deleteOldStores().catch((error: unknown) => {
+      console.warn("Data of an older demo could not be deleted.", error);
+    });
   }
 }
 
@@ -220,31 +258,42 @@ scope.onmessage = ({ data }) => {
       const { id, method, path, headers, body } = data;
       const answered = looks.answer(method, path, body);
       if (answered !== undefined) {
-        answered.then(({ status, body: answer }) => {
-          scope.postMessage({ type: "head", id, status, headers: [["Content-Type", "application/json"]] });
-          if (status !== 204) {
-            const bytes = new TextEncoder().encode(JSON.stringify(answer));
-            scope.postMessage({ type: "data", id, bytes }, [bytes.buffer]);
-          }
-          scope.postMessage({ type: "end", id, error: null });
-        }, (error: unknown) => { scope.postMessage({ type: "end", id, error: reasonOf(error) }); });
+        answered.then(
+          ({ status, body: answer }) => {
+            scope.postMessage({ type: "head", id, status, headers: [["Content-Type", "application/json"]] });
+            if (status !== 204) {
+              const bytes = new TextEncoder().encode(JSON.stringify(answer));
+              scope.postMessage({ type: "data", id, bytes }, [bytes.buffer]);
+            }
+            scope.postMessage({ type: "end", id, error: null });
+          },
+          (error: unknown) => {
+            scope.postMessage({ type: "end", id, error: reasonOf(error) });
+          },
+        );
         break;
       }
       running.set(
         id,
         send(method, path, headers, body, {
           onHead: (status, received) => {
-            const head = () => { scope.postMessage({ type: "head", id, status, headers: received }); };
+            const head = () => {
+              scope.postMessage({ type: "head", id, status, headers: received });
+            };
             if (status === 204 && changesSomething(method, path)) {
               void metadata.stored().then(head); // The app does not wait for the end of such an answer.
             } else {
               head();
             }
           },
-          onData: (bytes) => { scope.postMessage({ type: "data", id, bytes }, [bytes.buffer]); },
+          onData: (bytes) => {
+            scope.postMessage({ type: "data", id, bytes }, [bytes.buffer]);
+          },
           onEnd: (error) => {
             running.delete(id);
-            const end = () => { scope.postMessage({ type: "end", id, error }); };
+            const end = () => {
+              scope.postMessage({ type: "end", id, error });
+            };
             if (changesSomething(method, path)) {
               void metadata.stored().then(end); // So that reloading the page at once loses nothing.
             } else {

@@ -30,19 +30,29 @@ const typeNames: Record<JsonType, string> = {
 };
 
 /** What a value that does not fit is not. */
-const fittingNames: Record<Exclude<JsonType, "text">, string> = { number: "a number", boolean: "true or false", date: "a date", timestamp: "a time" };
+const fittingNames: Record<Exclude<JsonType, "text">, string> = {
+  number: "a number",
+  boolean: "true or false",
+  date: "a date",
+  timestamp: "a time",
+};
 
 /** How it is read when it is chosen. Nobody knows about a name that was typed. */
 const typeOf = (key: Key | undefined): JsonType => key?.read_as ?? "text";
 
-const unfitOf = (key: Key | undefined, type: JsonType | "") => (type === "" || type === "text" ? 0 : (key?.unfit?.[type] ?? 0));
+const unfitOf = (key: Key | undefined, type: JsonType | "") =>
+  type === "" || type === "text" ? 0 : (key?.unfit?.[type] ?? 0);
 
 /** How it will be read, and in how many of the rows it is. */
 function detailOf(key: Key, rows: number | undefined): string {
   const type = typeOf(key);
   const unfit = unfitOf(key, type);
   const what = [
-    type === "text" && isObject(key) ? "has values inside" : type === "text" && isList(key) ? "list, read as text" : typeNames[type].toLowerCase(),
+    type === "text" && isObject(key)
+      ? "has values inside"
+      : type === "text" && isList(key)
+        ? "list, read as text"
+        : typeNames[type].toLowerCase(),
     ...(unfit > 0 ? [`${unfit.toLocaleString("en")} of ${(key.values ?? 0).toLocaleString("en")} do not fit`] : []),
   ].join(", ");
   if (key.rows === undefined || rows === undefined || rows === 0) {
@@ -57,7 +67,15 @@ const isObject = ({ types }: Pick<Key, "types">) => types.includes("object");
 const isList = ({ types }: Pick<Key, "types">) => types.includes("array");
 
 /** Chooses a value inside a JSON column, key by key, from what some of the rows have. */
-export function JsonPath({ field, onChange, isNumber = false }: { field: Field; onChange: (changes: Pick<Field, "json_path" | "json_type" | "json_lenient">) => void; /** Only a number is wanted, so there is no choice. */ isNumber?: boolean }) {
+export function JsonPath({
+  field,
+  onChange,
+  isNumber = false,
+}: {
+  field: Field;
+  onChange: (changes: Pick<Field, "json_path" | "json_type" | "json_lenient">) => void;
+  /** Only a number is wanted, so there is no choice. */ isNumber?: boolean;
+}) {
   const { api } = useSession();
   const { connectionId, definition } = useBuilding();
   const id = useId();
@@ -75,24 +93,28 @@ export function JsonPath({ field, onChange, isNumber = false }: { field: Field; 
     }
     const controller = new AbortController();
     const { signal } = controller;
-    api.request<{ keys: readonly Key[]; rows?: number }>(`/api/connections/${connectionId}/builder/json-keys`, {
-      method: "POST",
-      body: JSON.parse(about) as unknown,
-      signal,
-    }).then(
-      ({ keys, rows }) => {
-        if (!signal.aborted) {
-          setFound({ about, keys, rows });
-        }
-      },
-      (error: unknown) => {
-        // They only help: a key can be typed without them.
-        if (!isAborted(error, signal)) {
-          setFound({ about, keys: [] });
-        }
-      },
-    );
-    return () => { controller.abort(); };
+    api
+      .request<{ keys: readonly Key[]; rows?: number }>(`/api/connections/${connectionId}/builder/json-keys`, {
+        method: "POST",
+        body: JSON.parse(about) as unknown,
+        signal,
+      })
+      .then(
+        ({ keys, rows }) => {
+          if (!signal.aborted) {
+            setFound({ about, keys, rows });
+          }
+        },
+        (error: unknown) => {
+          // They only help: a key can be typed without them.
+          if (!isAborted(error, signal)) {
+            setFound({ about, keys: [] });
+          }
+        },
+      );
+    return () => {
+      controller.abort();
+    };
   }, [api, connectionId, about, isOfQuestion]);
   const isKnown = isOfQuestion || found?.about === about;
   const keys = found?.about === about ? found.keys : [];
@@ -117,7 +139,12 @@ export function JsonPath({ field, onChange, isNumber = false }: { field: Field; 
 
   // Only some rows were looked at, so there can be keys that are not known. Nothing is inside of a number or a text.
   const canGoOn = keys.length > 0 || last === undefined || isNull(last) || isObject(last) || isList(last);
-  const nextLabel = keys.length > 0 ? "Or type its name" : last !== undefined && isList(last) ? "Position in the list, from 0" : "Value inside";
+  const nextLabel =
+    keys.length > 0
+      ? "Or type its name"
+      : last !== undefined && isList(last)
+        ? "Position in the list, from 0"
+        : "Value inside";
 
   return (
     <div className={styles.path}>
@@ -138,14 +165,22 @@ export function JsonPath({ field, onChange, isNumber = false }: { field: Field; 
       {keys.length > 0 && (
         <Picker
           label="Search the values inside"
-          groups={[{
-            label: path.length === 0 ? field.column : keyName(path.at(-1) ?? ""),
-            options: keys.map((key) => ({ key: key.key, label: keyName(key.key), detail: detailOf(key, found?.rows) })),
-          }]}
+          groups={[
+            {
+              label: path.length === 0 ? field.column : keyName(path.at(-1) ?? ""),
+              options: keys.map((key) => ({
+                key: key.key,
+                label: keyName(key.key),
+                detail: detailOf(key, found?.rows),
+              })),
+            },
+          ]}
           empty=""
           onChoose={add}
           trigger={(props) => (
-            <Button {...props} data-autofocus>{path.length === 0 ? "Choose a value inside" : "Choose a value further inside"}</Button>
+            <Button {...props} data-autofocus>
+              {path.length === 0 ? "Choose a value inside" : "Choose a value further inside"}
+            </Button>
           )}
         />
       )}
@@ -158,7 +193,9 @@ export function JsonPath({ field, onChange, isNumber = false }: { field: Field; 
             spellCheck={false}
             placeholder="Name of the value"
             value={typed}
-            onChange={(event) => { setTyped(event.target.value); }}
+            onChange={(event) => {
+              setTyped(event.target.value);
+            }}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) {
                 event.preventDefault();
@@ -175,19 +212,29 @@ export function JsonPath({ field, onChange, isNumber = false }: { field: Field; 
           label="Read it as"
           value={type}
           options={Object.entries(typeNames).map(([value, label]) => ({ value, label }))}
-          onChange={(event) => { readAs(path, event.target.value as JsonType); }}
+          onChange={(event) => {
+            readAs(path, event.target.value as JsonType);
+          }}
         />
       )}
       {type !== "" && type !== "text" && !isNumber && (
         <Checkbox
           name="json-lenient"
           label={`Leave a value empty if it is not ${fittingNames[type]}`}
-          hint={[
-            ...(unfit > 0 ? [`${unfit.toLocaleString("en")} of ${(last?.values ?? 0).toLocaleString("en")} values that were looked at ${unfit === 1 ? "is" : "are"} not.`] : []),
-            ...(isLenient ? [] : ["Such a value now stops the query with an error."]),
-          ].join(" ") || undefined}
+          hint={
+            [
+              ...(unfit > 0
+                ? [
+                    `${unfit.toLocaleString("en")} of ${(last?.values ?? 0).toLocaleString("en")} values that were looked at ${unfit === 1 ? "is" : "are"} not.`,
+                  ]
+                : []),
+              ...(isLenient ? [] : ["Such a value now stops the query with an error."]),
+            ].join(" ") || undefined
+          }
           checked={isLenient}
-          onChange={(event) => { onChange({ json_path: path, json_type: type, json_lenient: event.target.checked }); }}
+          onChange={(event) => {
+            onChange({ json_path: path, json_type: type, json_lenient: event.target.checked });
+          }}
         />
       )}
       {keys.length > 0 && path.length === 0 && found?.rows !== undefined && (

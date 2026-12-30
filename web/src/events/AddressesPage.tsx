@@ -13,7 +13,25 @@ import { TimeAgo } from "../app/TimeAgo";
 import { useSession } from "../session/session";
 import { CopyField } from "../app/CopyField";
 import { PageHeader } from "../shell/AppShell";
-import { Badge, Button, Checkbox, ConfirmDialog, Dialog, EmptyState, Form, type FormErrors, FormFields, IconButton, ListTable, Menu, MenuItem, requireFields, textOf, TextField, useToast } from "../ui";
+import {
+  Badge,
+  Button,
+  Checkbox,
+  ConfirmDialog,
+  Dialog,
+  EmptyState,
+  Form,
+  type FormErrors,
+  FormFields,
+  IconButton,
+  ListTable,
+  Menu,
+  MenuItem,
+  requireFields,
+  textOf,
+  TextField,
+  useToast,
+} from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import styles from "./events.module.css";
 
@@ -40,12 +58,13 @@ interface MadeAddress {
 }
 
 /** Why an address takes nothing. */
-const reasonOf = ({ state, owner }: EventAddress) => ({
-  works: undefined,
-  folder_deleted: "Its folder was deleted. Create a new address for another one.",
-  person_inactive: `${owner.name} is deactivated. It works again if someone activates them.`,
-  role_too_low: `${owner.name} may not write events any more.`,
-})[state];
+const reasonOf = ({ state, owner }: EventAddress) =>
+  ({
+    works: undefined,
+    folder_deleted: "Its folder was deleted. Create a new address for another one.",
+    person_inactive: `${owner.name} is deactivated. It works again if someone activates them.`,
+    role_too_low: `${owner.name} may not write events any more.`,
+  })[state];
 
 /** The addresses to which programs send events: one's own, and for administrators those of everybody. */
 export function AddressesPage() {
@@ -56,8 +75,20 @@ export function AddressesPage() {
   const [adding, setAdding] = useState(false);
   const [made, setMade] = useState<MadeAddress>();
   const [asked, setAsked] = useState<{ what: "replace" | "revoke"; address: EventAddress }>();
-  const create = <Button variant="primary" icon="plus" onClick={() => { setAdding(true); }}>New address</Button>;
-  const close = () => { setAsked(undefined); };
+  const create = (
+    <Button
+      variant="primary"
+      icon="plus"
+      onClick={() => {
+        setAdding(true);
+      }}
+    >
+      New address
+    </Button>
+  );
+  const close = () => {
+    setAsked(undefined);
+  };
   const show = (next: MadeAddress) => {
     setMade(next);
     setAdding(false);
@@ -66,53 +97,129 @@ export function AddressesPage() {
   };
   return (
     <>
-      <PageHeader title="Events from programs" actions={<><LinkButton to="/events">All events</LinkButton>{(list.data?.addresses.length ?? 0) > 0 && create}</>} />
+      <PageHeader
+        title="Events from programs"
+        actions={
+          <>
+            <LinkButton to="/events">All events</LinkButton>
+            {(list.data?.addresses.length ?? 0) > 0 && create}
+          </>
+        }
+      />
       <ResourceView resource={list} loading="Loading the addresses" failed="The addresses could not be loaded">
-        {({ addresses }) => addresses.length === 0 ? (
-          <EmptyState title="No addresses yet" action={create}>
-            A deployment script or another program can send events here, such as Release 2.4. Create an address for a folder, and give its secret to the program.
-          </EmptyState>
-        ) : (
-          <ListTable
-            label="Addresses for events"
-            items={addresses}
-            keyOf={({ id }) => id}
-            columns={[
-              {
-                header: "Address",
-                cell: (address) => (
-                  <>
-                    {address.name}{address.state !== "works" && <> <Badge tone="warning">Stopped</Badge></>}
-                    {reasonOf(address) !== undefined && <span className={styles.detail}>{reasonOf(address)}</span>}
-                    {user.role === "administrator" && address.owner.id !== user.id && <span className={styles.detail}>Of {address.owner.name}</span>}
-                  </>
-                ),
-              },
-              { header: "Folder", wideOnly: true, cell: ({ folder_id: folder }) => (folder === null ? "" : nameOfFolder(folders, folder)) },
-              { header: "Events", wideOnly: true, cell: ({ events }) => events.toLocaleString("en") },
-              { header: "Last used", cell: ({ last_used_at: time }) => (time === null ? "Never" : <TimeAgo time={time} />) },
-              {
-                header: "Actions",
-                headerHidden: true,
-                cell: (address) => (
-                  <Menu label={address.name} trigger={(props) => <IconButton {...props} icon="more" label={`More for ${address.name}`} />}>
-                    {address.may_replace && <MenuItem onSelect={() => { setAsked({ what: "replace", address }); }}>New secret</MenuItem>}
-                    <MenuItem danger onSelect={() => { setAsked({ what: "revoke", address }); }}>Revoke</MenuItem>
-                  </Menu>
-                ),
-              },
-            ]}
+        {({ addresses }) =>
+          addresses.length === 0 ? (
+            <EmptyState title="No addresses yet" action={create}>
+              A deployment script or another program can send events here, such as Release 2.4. Create an address for a
+              folder, and give its secret to the program.
+            </EmptyState>
+          ) : (
+            <ListTable
+              label="Addresses for events"
+              items={addresses}
+              keyOf={({ id }) => id}
+              columns={[
+                {
+                  header: "Address",
+                  cell: (address) => (
+                    <>
+                      {address.name}
+                      {address.state !== "works" && (
+                        <>
+                          {" "}
+                          <Badge tone="warning">Stopped</Badge>
+                        </>
+                      )}
+                      {reasonOf(address) !== undefined && <span className={styles.detail}>{reasonOf(address)}</span>}
+                      {user.role === "administrator" && address.owner.id !== user.id && (
+                        <span className={styles.detail}>Of {address.owner.name}</span>
+                      )}
+                    </>
+                  ),
+                },
+                {
+                  header: "Folder",
+                  wideOnly: true,
+                  cell: ({ folder_id: folder }) => (folder === null ? "" : nameOfFolder(folders, folder)),
+                },
+                { header: "Events", wideOnly: true, cell: ({ events }) => events.toLocaleString("en") },
+                {
+                  header: "Last used",
+                  cell: ({ last_used_at: time }) => (time === null ? "Never" : <TimeAgo time={time} />),
+                },
+                {
+                  header: "Actions",
+                  headerHidden: true,
+                  cell: (address) => (
+                    <Menu
+                      label={address.name}
+                      trigger={(props) => <IconButton {...props} icon="more" label={`More for ${address.name}`} />}
+                    >
+                      {address.may_replace && (
+                        <MenuItem
+                          onSelect={() => {
+                            setAsked({ what: "replace", address });
+                          }}
+                        >
+                          New secret
+                        </MenuItem>
+                      )}
+                      <MenuItem
+                        danger
+                        onSelect={() => {
+                          setAsked({ what: "revoke", address });
+                        }}
+                      >
+                        Revoke
+                      </MenuItem>
+                    </Menu>
+                  ),
+                },
+              ]}
+            />
+          )
+        }
+      </ResourceView>
+      <Dialog
+        open={adding}
+        title="New address for events"
+        onClose={() => {
+          setAdding(false);
+        }}
+      >
+        <NewAddress
+          onMade={show}
+          onCancel={() => {
+            setAdding(false);
+          }}
+        />
+      </Dialog>
+      <Dialog
+        open={made !== undefined}
+        title={`The secret of ${made?.address.name ?? ""}`}
+        loses="The secret is not shown again. If you did not copy it, you need a new one."
+        onClose={() => {
+          setMade(undefined);
+        }}
+      >
+        {made !== undefined && (
+          <NewestSecret
+            made={made}
+            onDone={() => {
+              setMade(undefined);
+            }}
           />
         )}
-      </ResourceView>
-      <Dialog open={adding} title="New address for events" onClose={() => { setAdding(false); }}>
-        <NewAddress onMade={show} onCancel={() => { setAdding(false); }} />
-      </Dialog>
-      <Dialog open={made !== undefined} title={`The secret of ${made?.address.name ?? ""}`} loses="The secret is not shown again. If you did not copy it, you need a new one." onClose={() => { setMade(undefined); }}>
-        {made !== undefined && <NewestSecret made={made} onDone={() => { setMade(undefined); }} />}
       </Dialog>
       <ReplaceDialog address={asked?.what === "replace" ? asked.address : undefined} onClose={close} onMade={show} />
-      <RevokeDialog address={asked?.what === "revoke" ? asked.address : undefined} onClose={close} onDone={() => { close(); list.reload(); }} />
+      <RevokeDialog
+        address={asked?.what === "revoke" ? asked.address : undefined}
+        onClose={close}
+        onDone={() => {
+          close();
+          list.reload();
+        }}
+      />
     </>
   );
 }
@@ -128,7 +235,12 @@ function NewAddress({ onMade, onCancel }: { onMade: (made: MadeAddress) => void;
   async function create(values: FormData) {
     setPending(true);
     try {
-      onMade(await api.request<MadeAddress>(addressesPath, { method: "POST", body: { name: textOf(values, "name").trim(), folder_id: folder } }));
+      onMade(
+        await api.request<MadeAddress>(addressesPath, {
+          method: "POST",
+          body: { name: textOf(values, "name").trim(), folder_id: folder },
+        }),
+      );
     } catch (error) {
       setErrors(toFormErrors(error, { invalid_name: "name", unknown_folder: "folder", personal_folder: "folder" }));
       setPending(false);
@@ -136,15 +248,42 @@ function NewAddress({ onMade, onCancel }: { onMade: (made: MadeAddress) => void;
   }
 
   return (
-    <Form pending={pending} errors={errors} validate={(values) => requireFields(values, { name: "Enter a name.", folder: "Choose a folder." })} onSubmit={(values) => { void create(values); }}>
-      <p>A program with its secret can add events to this folder and change its own, and nothing else. It stops when you may not write events any more.</p>
+    <Form
+      pending={pending}
+      errors={errors}
+      validate={(values) => requireFields(values, { name: "Enter a name.", folder: "Choose a folder." })}
+      onSubmit={(values) => {
+        void create(values);
+      }}
+    >
+      <p>
+        A program with its secret can add events to this folder and change its own, and nothing else. It stops when you
+        may not write events any more.
+      </p>
       <FormFields saving={pending}>
-        <TextField name="name" label="Name" hint="What sends the events, such as Deployments. Everyone sees this name next to them." maxLength={100} autoComplete="off" data-autofocus />
-        <FolderField places={all} value={folder} onChange={setFolder} without={personalFolder} hint="Everyone sees the events. Charts show them if their question or dashboard is in the same folder, or in one inside." />
+        <TextField
+          name="name"
+          label="Name"
+          hint="What sends the events, such as Deployments. Everyone sees this name next to them."
+          maxLength={100}
+          autoComplete="off"
+          data-autofocus
+        />
+        <FolderField
+          places={all}
+          value={folder}
+          onChange={setFolder}
+          without={personalFolder}
+          hint="Everyone sees the events. Charts show them if their question or dashboard is in the same folder, or in one inside."
+        />
       </FormFields>
       <div>
-        <Button type="submit" variant="primary" pending={pending} disabled={!all.isLoaded}>Create address</Button>{" "}
-        <Button variant="quiet" onClick={onCancel}>Cancel</Button>
+        <Button type="submit" variant="primary" pending={pending} disabled={!all.isLoaded}>
+          Create address
+        </Button>{" "}
+        <Button variant="quiet" onClick={onCancel}>
+          Cancel
+        </Button>
       </div>
     </Form>
   );
@@ -158,12 +297,34 @@ function NewestSecret({ made: { secret }, onDone }: { made: MadeAddress; onDone:
   ${address}`;
   return (
     <>
-      <CopyField name="secret" label="Secret" value={secret} copy="Copy secret" copied="The secret was copied." primary
-        hint="Copy it now. It is not shown again. Anyone who has it can send events, so treat it like a password." />
-      <CopyField name="example" label="Example, with the secret in PLOTGRES_EVENTS" value={example} copy="Copy example" copied="The example was copied." rows={3} />
-      <CopyField name="address" label="Address with the secret in it" value={`${address}/${secret}`} copy="Copy address" copied="The address was copied."
-        hint="Only for programs that cannot send a header. Addresses end up in the logs of proxies." />
-      <div><Button onClick={onDone}>Done</Button></div>
+      <CopyField
+        name="secret"
+        label="Secret"
+        value={secret}
+        copy="Copy secret"
+        copied="The secret was copied."
+        primary
+        hint="Copy it now. It is not shown again. Anyone who has it can send events, so treat it like a password."
+      />
+      <CopyField
+        name="example"
+        label="Example, with the secret in PLOTGRES_EVENTS"
+        value={example}
+        copy="Copy example"
+        copied="The example was copied."
+        rows={3}
+      />
+      <CopyField
+        name="address"
+        label="Address with the secret in it"
+        value={`${address}/${secret}`}
+        copy="Copy address"
+        copied="The address was copied."
+        hint="Only for programs that cannot send a header. Addresses end up in the logs of proxies."
+      />
+      <div>
+        <Button onClick={onDone}>Done</Button>
+      </div>
     </>
   );
 }
@@ -180,7 +341,10 @@ function useAsking(onClose: () => void) {
   return {
     pending,
     error,
-    close: () => { setError(undefined); onClose(); },
+    close: () => {
+      setError(undefined);
+      onClose();
+    },
     run: async (action: () => Promise<void>) => {
       setPending(true);
       setError(undefined);
@@ -205,7 +369,16 @@ function ReplaceDialog({ address, onClose, onMade }: AskProps & { onMade: (made:
       pending={pending}
       error={error}
       onCancel={close}
-      onConfirm={() => { void run(async () => { onMade(await api.request<MadeAddress>(`${addressesPath}/${address?.id ?? ""}/secret`, { method: "POST", body: {} })); }); }}
+      onConfirm={() => {
+        void run(async () => {
+          onMade(
+            await api.request<MadeAddress>(`${addressesPath}/${address?.id ?? ""}/secret`, {
+              method: "POST",
+              body: {},
+            }),
+          );
+        });
+      }}
     >
       The secret that the program has now stops at once.
     </ConfirmDialog>
@@ -217,7 +390,9 @@ function RevokeDialog({ address, onClose, onDone }: AskProps & { onDone: () => v
   const toast = useToast();
   const [deletes, setDeletes] = useState(false);
   const { pending, error, close, run } = useAsking(onClose);
-  const reset = () => { setDeletes(false); };
+  const reset = () => {
+    setDeletes(false);
+  };
   return (
     <ConfirmDialog
       open={address !== undefined}
@@ -226,10 +401,15 @@ function RevokeDialog({ address, onClose, onDone }: AskProps & { onDone: () => v
       confirmLabel="Revoke"
       pending={pending}
       error={error}
-      onCancel={() => { reset(); close(); }}
+      onCancel={() => {
+        reset();
+        close();
+      }}
       onConfirm={() => {
         void run(async () => {
-          await api.request(`${addressesPath}/${address?.id ?? ""}?events=${deletes ? "delete" : "keep"}`, { method: "DELETE" });
+          await api.request(`${addressesPath}/${address?.id ?? ""}?events=${deletes ? "delete" : "keep"}`, {
+            method: "DELETE",
+          });
           toast("success", `The address ${address?.name ?? ""} does not work any more.`);
           reset();
           onDone();
@@ -238,9 +418,19 @@ function RevokeDialog({ address, onClose, onDone }: AskProps & { onDone: () => v
     >
       <p>Programs cannot send events with its secret any more. This cannot be undone.</p>
       {(address?.events ?? 0) > 0 && (
-        <Checkbox name="delete" checked={deletes} onChange={({ target }) => { setDeletes(target.checked); }}
-          label={address?.events === 1 ? "Delete the event that it sent too" : `Delete the ${(address?.events ?? 0).toLocaleString("en")} events that it sent too`}
-          hint="Including those that someone corrected or moved. Otherwise they stay." />
+        <Checkbox
+          name="delete"
+          checked={deletes}
+          onChange={({ target }) => {
+            setDeletes(target.checked);
+          }}
+          label={
+            address?.events === 1
+              ? "Delete the event that it sent too"
+              : `Delete the ${(address?.events ?? 0).toLocaleString("en")} events that it sent too`
+          }
+          hint="Including those that someone corrected or moved. Otherwise they stay."
+        />
       )}
     </ConfirmDialog>
   );

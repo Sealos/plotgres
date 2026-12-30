@@ -57,7 +57,9 @@ export function createSockets(): Sockets & { count: () => number } {
           ended = true;
           sockets.ended?.(id);
         })
-        .on("error", (error) => { failure = error; })
+        .on("error", (error) => {
+          failure = error;
+        })
         .on("close", () => {
           open.delete(id);
           if (failure !== undefined || !ended) {
@@ -71,9 +73,15 @@ export function createSockets(): Sockets & { count: () => number } {
       }
     },
     write: (id, bytes) => open.get(id)?.write(bytes) ?? true, // If it is gone, `failed` says so.
-    pause: (id) => { open.get(id)?.pause(); },
-    resume: (id) => { open.get(id)?.resume(); },
-    end: (id) => { open.get(id)?.end(); },
+    pause: (id) => {
+      open.get(id)?.pause();
+    },
+    resume: (id) => {
+      open.get(id)?.resume();
+    },
+    end: (id) => {
+      open.get(id)?.end();
+    },
     close(id) {
       const socket = open.get(id);
       if (socket === undefined) {
@@ -84,14 +92,24 @@ export function createSockets(): Sockets & { count: () => number } {
         socket.destroy();
         return;
       }
-      const timer = setTimeout(() => { socket.destroy(); }, lingerMilliseconds);
-      socket.once("close", () => { clearTimeout(timer); });
-      socket.end(() => { socket.destroy(); });
+      const timer = setTimeout(() => {
+        socket.destroy();
+      }, lingerMilliseconds);
+      socket.once("close", () => {
+        clearTimeout(timer);
+      });
+      socket.end(() => {
+        socket.destroy();
+      });
     },
     lookup(id, name) {
       lookup(name, { all: true }, (error, addresses) => {
         // Node says null, and not undefined, if there is no error.
-        sockets.found?.(id, error === null ? null : (error.code ?? "EAI_FAIL"), error === null ? addresses.map(({ address }) => address) : []);
+        sockets.found?.(
+          id,
+          error === null ? null : (error.code ?? "EAI_FAIL"),
+          error === null ? addresses.map(({ address }) => address) : [],
+        );
       });
     },
   };

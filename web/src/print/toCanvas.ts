@@ -38,7 +38,12 @@ function drawText(context: CanvasRenderingContext2D, node: Text, style: CSSStyle
   if ("letterSpacing" in context) {
     context.letterSpacing = style.letterSpacing === "normal" ? "0px" : style.letterSpacing;
   }
-  const room = style.textOverflow === "ellipsis" && node.parentElement !== null && node.parentElement.scrollWidth > node.parentElement.clientWidth ? node.parentElement.clientWidth : Infinity;
+  const room =
+    style.textOverflow === "ellipsis" &&
+    node.parentElement !== null &&
+    node.parentElement.scrollWidth > node.parentElement.clientWidth
+      ? node.parentElement.clientWidth
+      : Infinity;
   // A name that lies over shapes has a border in the colour of the ground, which is a shadow on the page.
   const [border] = /^[a-z]+\([^)]*\)/.exec(style.textShadow) ?? [];
   for (const { text, left, top } of linesOf(node)) {
@@ -62,7 +67,8 @@ function cutText(context: CanvasRenderingContext2D, text: string, room: number):
   const letters = Array.from(text);
   const start = (count: number) => `${letters.slice(0, count).join("")}…`;
   let [low, high] = [0, letters.length];
-  while (low < high) { // How many letters fit. A value can have millions, so not one after the other.
+  while (low < high) {
+    // How many letters fit. A value can have millions, so not one after the other.
     const middle = Math.ceil((low + high) / 2);
     if (context.measureText(start(middle)).width <= room) {
       low = middle;
@@ -90,8 +96,18 @@ function drawBox(context: CanvasRenderingContext2D, { left, top, width, height }
       continue;
     }
     const half = size / 2;
-    const [fromX, toX] = side === "left" ? [left + half, left + half] : side === "right" ? [left + width - half, left + width - half] : [left, left + width];
-    const [fromY, toY] = side === "top" ? [top + half, top + half] : side === "bottom" ? [top + height - half, top + height - half] : [top, top + height];
+    const [fromX, toX] =
+      side === "left"
+        ? [left + half, left + half]
+        : side === "right"
+          ? [left + width - half, left + width - half]
+          : [left, left + width];
+    const [fromY, toY] =
+      side === "top"
+        ? [top + half, top + half]
+        : side === "bottom"
+          ? [top + height - half, top + height - half]
+          : [top, top + height];
     context.strokeStyle = color;
     context.lineWidth = size;
     context.setLineDash(form === "dotted" ? [size, size] : form === "dashed" ? [3 * size, 3 * size] : []);

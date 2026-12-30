@@ -10,7 +10,12 @@ import { describeRecipient } from "./deliveries";
 
 afterEach(cleanup);
 
-const connected: SlackSettings = { source: "app", method: "bot_token", default_channel: "#alerts", channels: ["#alerts", "#sales"] };
+const connected: SlackSettings = {
+  source: "app",
+  method: "bot_token",
+  default_channel: "#alerts",
+  channels: ["#alerts", "#sales"],
+};
 
 function open(settings: SlackSettings | null, routesOfServer: Record<string, Handler> = {}) {
   const server = serve({
@@ -26,11 +31,17 @@ function open(settings: SlackSettings | null, routesOfServer: Record<string, Han
 }
 
 const refusal = (code: string, message: string) => () => Response.json({ error: { code, message } }, { status: 422 });
-const press = (name: string) => { fireEvent.click(screen.getByRole("button", { name })); };
-const type = (label: string, value: string) => { fireEvent.input(screen.getByLabelText(label), { target: { value } }); };
+const press = (name: string) => {
+  fireEvent.click(screen.getByRole("button", { name }));
+};
+const type = (label: string, value: string) => {
+  fireEvent.input(screen.getByLabelText(label), { target: { value } });
+};
 
 it("connects with a webhook, or with a token and channels", async () => {
-  const server = open(null, { "PUT /api/slack": refusal("invalid_secret", "The address must be one of an incoming webhook.") });
+  const server = open(null, {
+    "PUT /api/slack": refusal("invalid_secret", "The address must be one of an incoming webhook."),
+  });
   expect(await screen.findByText("Slack is not connected.")).toBeDefined();
   expect(screen.queryByRole("button", { name: "Send a test to Slack" })).toBeNull();
   type("Webhook address", "https://example.com");
@@ -70,11 +81,15 @@ it("keeps the stored token, sends a test and disconnects", async () => {
   type("Other channels that may be used (optional)", "");
   press("Save");
   expect(await screen.findByText("#alerts", { selector: "dd" })).toBeDefined();
-  expect(server.sent("PUT /api/slack")).toEqual([{ method: "bot_token", secret: null, default_channel: "#alerts", channels: [] }]);
+  expect(server.sent("PUT /api/slack")).toEqual([
+    { method: "bot_token", secret: null, default_channel: "#alerts", channels: [] },
+  ]);
   // Only the token is new, so the settings are the same. It must not stay in the field.
   type("Bot token", "xoxb-another");
   press("Save");
-  await waitFor(() => { expect(screen.getByLabelText<HTMLInputElement>("Bot token").value).toBe(""); });
+  await waitFor(() => {
+    expect(screen.getByLabelText<HTMLInputElement>("Bot token").value).toBe("");
+  });
   expect(server.sent("PUT /api/slack")).toHaveLength(2);
   press("Disconnect");
   fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Disconnect" }));
@@ -91,8 +106,13 @@ it("does not offer to change what the server sets", async () => {
 
 it("names channels in the list of messages and in the audit log", () => {
   const to = (channel: string, recipient: string) => describeRecipient({ channel, recipient });
-  expect([to("email", "bo@example.com"), to("slack", "#alerts"), to("slack", "webhook")])
-    .toEqual(["bo@example.com", "#alerts in Slack", "the channel of the webhook in Slack"]);
-  expect(describeChange({ field: "slack_channels", old: "#a", new: "#a, #b" })).toBe("Channels that may be used: from #a to #a, #b");
+  expect([to("email", "bo@example.com"), to("slack", "#alerts"), to("slack", "webhook")]).toEqual([
+    "bo@example.com",
+    "#alerts in Slack",
+    "the channel of the webhook in Slack",
+  ]);
+  expect(describeChange({ field: "slack_channels", old: "#a", new: "#a, #b" })).toBe(
+    "Channels that may be used: from #a to #a, #b",
+  );
   expect(describeChange({ field: "slack_method", old: null, new: "webhook" })).toBe("Connected with: a webhook");
 });

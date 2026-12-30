@@ -12,7 +12,20 @@ import { describeAge, withinSentence } from "../schedules/words";
 import { Button, cx, Dialog, Icon, Select, Tabs } from "../ui";
 import { runningText } from "../workspace/execution";
 import { Answer } from "../workspace/Answer";
-import { amountFormat, type Changed, type ChangedLine, direction, type Extent, extentOf, isCutByFilter, nameOf, percentOf, readChanged, signed, whereIsIt } from "./changes";
+import {
+  amountFormat,
+  type Changed,
+  type ChangedLine,
+  direction,
+  type Extent,
+  extentOf,
+  isCutByFilter,
+  nameOf,
+  percentOf,
+  readChanged,
+  signed,
+  whereIsIt,
+} from "./changes";
 import { RowsBehind } from "./RowsBehind";
 import { type AskedQuestion, type Comparable, type NextStep, originOf, splitOverTime, valuesThen } from "./steps";
 import { useChanges } from "./useChanges";
@@ -47,7 +60,13 @@ const mostPeriods = 200;
 const totalsAlone = -1;
 
 /** The periods that can be compared: those of the chart, the newest first, with the one right before. */
-function otherPeriods({ result }: ChartPart, column: number, pressed: string, before: string, isHour: boolean): { all: readonly string[]; first: string } {
+function otherPeriods(
+  { result }: ChartPart,
+  column: number,
+  pressed: string,
+  before: string,
+  isHour: boolean,
+): { all: readonly string[]; first: string } {
   const there = new Set<string>();
   for (let row = 0; row < result.rowCount; row++) {
     const start = result.value(row, column);
@@ -58,7 +77,8 @@ function otherPeriods({ result }: ChartPart, column: number, pressed: string, be
   // An hour can be written with another distance from UTC after the clocks changed.
   const at = (start: string) => parseTime(start)?.instant ?? 0;
   // Without rows in it, it is not in the chart. The chart also writes the time of a midnight.
-  const first = [...there].find((start) => (isHour ? at(start) === at(before) : start.slice(0, 10) === before)) ?? before;
+  const first =
+    [...there].find((start) => (isHour ? at(start) === at(before) : start.slice(0, 10) === before)) ?? before;
   there.add(first);
   const all = [...there].sort((a, b) => at(b) - at(a));
   const near = Math.max(0, all.indexOf(first) - mostPeriods / 2);
@@ -78,31 +98,63 @@ function totalText({ now, before, change, ...rest }: Changed, [nowName, beforeNa
 function aboutGroup(part: ChartPart, { column, values = [], empty = false }: PartGroup): string {
   const all = [...values, ...(empty ? [null] : [])];
   const [only = null] = all;
-  return all.length === 1 ? valueText(part, column, only)
+  return all.length === 1
+    ? valueText(part, column, only)
     : `${all.length.toLocaleString("en")} ${column === part.places[1] ? "smaller groups" : `values of ${headingOf(part.result.columns[column] ?? { name: "" })}`}`;
 }
 
 /** What makes the comparison less than it seems. */
-function Notes({ asked, compare, extent: { open, hasNotBegun, firstDays, withToday, longer }, isCut, write }: { asked: AskedQuestion; compare: Comparable; extent: Extent; isCut: boolean; write: (start: string) => string }) {
+function Notes({
+  asked,
+  compare,
+  extent: { open, hasNotBegun, firstDays, withToday, longer },
+  isCut,
+  write,
+}: {
+  asked: AskedQuestion;
+  compare: Comparable;
+  extent: Extent;
+  isCut: boolean;
+  write: (start: string) => string;
+}) {
   const notes: string[] = [];
   if (open !== undefined) {
-    notes.push(`${write(open)} ${hasNotBegun === true ? "has not begun" : "is not over"} yet. ${firstDays > 0
-      ? `This compares the ${firstDays === 1 ? "first day" : `first ${String(firstDays)} days`} of both${withToday === true ? ", and today is not over either" : ""}.`
-      : "Its numbers can still change."}`);
+    notes.push(
+      `${write(open)} ${hasNotBegun === true ? "has not begun" : "is not over"} yet. ${
+        firstDays > 0
+          ? `This compares the ${firstDays === 1 ? "first day" : `first ${String(firstDays)} days`} of both${withToday === true ? ", and today is not over either" : ""}.`
+          : "Its numbers can still change."
+      }`,
+    );
   }
   if (longer !== undefined) {
-    notes.push(`${write(longer.start)} has ${String(longer.days)} ${longer.days === 1 ? "day" : "days"} more than ${write(longer.than)}.`);
+    notes.push(
+      `${write(longer.start)} has ${String(longer.days)} ${longer.days === 1 ? "day" : "days"} more than ${write(longer.than)}.`,
+    );
   }
   if (isCutByFilter(asked, compare)) {
-    notes.push("The question has a filter on these dates. It counts for both periods, so one of them can be there only in part.");
+    notes.push(
+      "The question has a filter on these dates. It counts for both periods, so one of them can be there only in part.",
+    );
   }
   if (isCut) {
     notes.push("The chart was cut at a limit. This compares everything, so the numbers can differ.");
   }
   if (asked.storedAt !== undefined) {
-    notes.push(`The chart is ${withinSentence(describeAge(asked.storedAt))}. This compares the rows of now, so the numbers can differ.`);
+    notes.push(
+      `The chart is ${withinSentence(describeAge(asked.storedAt))}. This compares the rows of now, so the numbers can differ.`,
+    );
   }
-  return notes.length === 0 ? null : <div className={styles.notes}>{notes.map((note) => <p key={note}><Icon name="warning" size={14} />{note}</p>)}</div>;
+  return notes.length === 0 ? null : (
+    <div className={styles.notes}>
+      {notes.map((note) => (
+        <p key={note}>
+          <Icon name="warning" size={14} />
+          {note}
+        </p>
+      ))}
+    </div>
+  );
 }
 
 interface PanelProps {
@@ -144,15 +196,36 @@ function Parts({ changed, title, names, format, onRows }: PanelProps) {
                 }
                 const text = format.number(value);
                 // Nobody can ask for the rows of the others at once: which ones they are changes with each answer.
-                return line.isRest ? text : <button type="button" aria-label={`${text}: show the rows of ${name}, ${period}`} onClick={() => { onRows(line, side); }}>{text}</button>;
+                return line.isRest ? (
+                  text
+                ) : (
+                  <button
+                    type="button"
+                    aria-label={`${text}: show the rows of ${name}, ${period}`}
+                    onClick={() => {
+                      onRows(line, side);
+                    }}
+                  >
+                    {text}
+                  </button>
+                );
               };
               return (
                 <tr key={index}>
-                  <th scope="row" className={cx((line.isRest || line.value === null || line.value === "") && styles.nothing)}>{name}</th>
+                  <th
+                    scope="row"
+                    className={cx((line.isRest || line.value === null || line.value === "") && styles.nothing)}
+                  >
+                    {name}
+                  </th>
                   <td>{amount("before")}</td>
                   <td>{amount("now")}</td>
-                  <td><Difference change={line.change} format={format} /></td>
-                  <td aria-hidden="true" className={styles.track}><Bar change={line.change} longest={longest} /></td>
+                  <td>
+                    <Difference change={line.change} format={format} />
+                  </td>
+                  <td aria-hidden="true" className={styles.track}>
+                    <Bar change={line.change} longest={longest} />
+                  </td>
                 </tr>
               );
             })}
@@ -162,26 +235,39 @@ function Parts({ changed, title, names, format, onRows }: PanelProps) {
               <th scope="row">Total</th>
               <td>{format.number(changed.before)}</td>
               <td>{format.number(changed.now)}</td>
-              <td><Difference change={changed.change} format={format} /></td>
+              <td>
+                <Difference change={changed.change} format={format} />
+              </td>
               <td aria-hidden="true" className={styles.track} />
             </tr>
           </tfoot>
         </table>
       )}
-      {lines.length > 0 && <p className={styles.note}>The parts add up to the whole change. Press a number to see its rows.</p>}
+      {lines.length > 0 && (
+        <p className={styles.note}>The parts add up to the whole change. Press a number to see its rows.</p>
+      )}
     </>
   );
 }
 
 /** The sign and the word say the same, for whoever overlooks one of them. */
 function Difference({ change, format }: { change: string; format: Format }) {
-  return <>{signed(change, format)} <span className={styles.word}>{direction(change)}</span></>;
+  return (
+    <>
+      {signed(change, format)} <span className={styles.word}>{direction(change)}</span>
+    </>
+  );
 }
 
 /** To the left for less and to the right for more, always in the same colour: less is not always worse. */
 function Bar({ change, longest }: { change: string; longest: number }) {
   const width = longest === 0 ? 0 : (Math.abs(Number(change)) / longest) * 50;
-  return <span className={styles.bar} style={{ width: `${String(width)}%`, [direction(change) === "down" ? "right" : "left"]: "50%" }} />;
+  return (
+    <span
+      className={styles.bar}
+      style={{ width: `${String(width)}%`, [direction(change) === "down" ? "right" : "left"]: "50%" }}
+    />
+  );
 }
 
 /** Which parts of a count or a sum changed between two periods, by a few columns. */
@@ -201,23 +287,34 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
 
   const write = (start: string) => writePeriod(start, period);
   const names: Names = [write(pressed), write(from)];
-  const extentWith = (start: string): Extent => (period === undefined ? { firstDays: 0 } : extentOf([pressed, start], period, today));
+  const extentWith = (start: string): Extent =>
+    period === undefined ? { firstDays: 0 } : extentOf([pressed, start], period, today);
   /** A group that the part fixes at one value. By it, a comparison is one line: both totals, for the least work. */
   const fixed = others.map(({ column }) => asked.definition.columns[column]).find((column) => column !== undefined);
   const measure = part.result.columns[compare.measure] ?? { name: "" };
   const format = amountFormat(asked.chart?.format);
   const extent = extentWith(from);
 
-  const requestWith = (start: string) => (column: number): RunRequest => {
-    const { firstDays } = extentWith(start);
-    return {
-      path: `/api/connections/${asked.connectionId}/builder/run`,
-      body: {
-        definition: asked.definition, parameters: withoutLists(asked.parameters), values: valuesThen(asked), ...originOf(asked.startsFrom),
-        compare: { part: { groups, ...(firstDays > 0 ? { first_days: firstDays } : {}) }, with: start, measure: compare.measure, by: column === totalsAlone && fixed !== undefined ? plainField(fixed) : columns[column]?.field },
-      },
+  const requestWith =
+    (start: string) =>
+    (column: number): RunRequest => {
+      const { firstDays } = extentWith(start);
+      return {
+        path: `/api/connections/${asked.connectionId}/builder/run`,
+        body: {
+          definition: asked.definition,
+          parameters: withoutLists(asked.parameters),
+          values: valuesThen(asked),
+          ...originOf(asked.startsFrom),
+          compare: {
+            part: { groups, ...(firstDays > 0 ? { first_days: firstDays } : {}) },
+            with: start,
+            measure: compare.measure,
+            by: column === totalsAlone && fixed !== undefined ? plainField(fixed) : columns[column]?.field,
+          },
+        },
+      };
     };
-  };
   // Without a column that surely has few values, the totals still have to be there. Without a fixed group, they need some column.
   const first = [...columns.keys()].slice(0, tried === 0 && fixed === undefined ? 1 : tried);
   const begun = first.length === 0 ? [totalsAlone] : first;
@@ -236,7 +333,8 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
   const isDone = current === undefined && outcomes.size > 0;
   const byScore = [...first].sort((a, b) => (found.get(b)?.score ?? -1) - (found.get(a)?.score ?? -1));
   const shown = picked === undefined ? (isDone ? byScore : first) : order;
-  const selected = picked ?? (isDone ? byScore[0] : [...outcomes.keys()].find((column) => column !== totalsAlone)) ?? shown[0];
+  const selected =
+    picked ?? (isDone ? byScore[0] : [...outcomes.keys()].find((column) => column !== totalsAlone)) ?? shown[0];
 
   const parts = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -261,7 +359,7 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
     begin(picked === undefined ? begun : [picked, ...shown.filter((column) => column !== picked)], requestWith(start));
   };
 
-  const titleOf = (column: number | undefined) => (column === undefined ? "" : columns[column]?.title ?? "");
+  const titleOf = (column: number | undefined) => (column === undefined ? "" : (columns[column]?.title ?? ""));
   const selectedChange = selected === undefined ? undefined : found.get(selected);
   /** They are the same by every column, so they are there as soon as one answer is. */
   const totals = selectedChange ?? [...found.values()].find((changed) => changed !== undefined);
@@ -278,27 +376,61 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
   };
   const showRows = (column: number, line: ChangedLine, start: string) => {
     hold(column);
-    setRows({ column, value: line.value, start, label: `${nameOf(line, titleOf(column), found.get(column)?.type ?? "")}, ${write(start)}` });
+    setRows({
+      column,
+      value: line.value,
+      start,
+      label: `${nameOf(line, titleOf(column), found.get(column)?.type ?? "")}, ${write(start)}`,
+    });
   };
   const contentOf = (column: number) => {
     const changed = found.get(column);
     if (changed !== undefined) {
-      return <Parts changed={changed} title={titleOf(column)} names={names} format={format} onRows={(line, side) => { showRows(column, line, side === "now" ? pressed : from); }} />;
+      return (
+        <Parts
+          changed={changed}
+          title={titleOf(column)}
+          names={names}
+          format={format}
+          onRows={(line, side) => {
+            showRows(column, line, side === "now" ? pressed : from);
+          }}
+        />
+      );
     }
     const outcome = outcomes.get(column);
-    const again = (label: string) => <Button onClick={() => { add(column, requestWith(from)); }}>{label}</Button>;
+    const again = (label: string) => (
+      <Button
+        onClick={() => {
+          add(column, requestWith(from));
+        }}
+      >
+        {label}
+      </Button>
+    );
     if (column === totalsAlone && outcome === undefined) {
       return null;
     }
     if (column !== current && (outcome === undefined || outcome.state === "cancelled")) {
-      return isDone ? again(column === totalsAlone ? "Compare the totals" : `Compare by ${titleOf(column)}`) : <p className={styles.note}>This comes next.</p>;
+      return isDone ? (
+        again(column === totalsAlone ? "Compare the totals" : `Compare by ${titleOf(column)}`)
+      ) : (
+        <p className={styles.note}>This comes next.</p>
+      );
     }
     return (
       <Answer
         execution={(column === current ? running : outcome) ?? { state: "idle" }}
         idle={null}
         errorAction={again("Try again")}
-        draw={() => (column === current ? null : <p className={styles.note}>These numbers cannot be added up: one of them is not a finite number, or the connection returns too few rows.</p>)}
+        draw={() =>
+          column === current ? null : (
+            <p className={styles.note}>
+              These numbers cannot be added up: one of them is not a finite number, or the connection returns too few
+              rows.
+            </p>
+          )
+        }
       />
     );
   };
@@ -312,40 +444,89 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
         onClose={onClose}
         actions={
           <>
-            {overTime !== undefined && by !== undefined && <Button onClick={() => { onSplit(splitOverTime(overTime, by.field, by.title)); }}>Show all periods by {by.title}</Button>}
-            <Button variant="primary" onClick={onClose}>Close</Button>
+            {overTime !== undefined && by !== undefined && (
+              <Button
+                onClick={() => {
+                  onSplit(splitOverTime(overTime, by.field, by.title));
+                }}
+              >
+                Show all periods by {by.title}
+              </Button>
+            )}
+            <Button variant="primary" onClick={onClose}>
+              Close
+            </Button>
           </>
         }
       >
         <div className={styles.fields}>
-          <Select name="with" label="Compare with" value={from} onChange={({ target }) => { compareWith(target.value); }} options={periods.all.map((start) => ({ value: start, label: start === periods.first ? `${write(start)}, right before` : write(start) }))} />
+          <Select
+            name="with"
+            label="Compare with"
+            value={from}
+            onChange={({ target }) => {
+              compareWith(target.value);
+            }}
+            options={periods.all.map((start) => ({
+              value: start,
+              label: start === periods.first ? `${write(start)}, right before` : write(start),
+            }))}
+          />
           <Select
             name="by"
             label="Compare by"
             value={selected === undefined ? "" : String(selected)}
-            onChange={({ target }) => { if (target.value !== "") { pick(Number(target.value)); } }}
-            options={[...(selected === undefined ? [{ value: "", label: "Choose a column" }] : []), ...[...columns.keys()].map((column) => ({ value: String(column), label: titleOf(column) }))]}
+            onChange={({ target }) => {
+              if (target.value !== "") {
+                pick(Number(target.value));
+              }
+            }}
+            options={[
+              ...(selected === undefined ? [{ value: "", label: "Choose a column" }] : []),
+              ...[...columns.keys()].map((column) => ({ value: String(column), label: titleOf(column) })),
+            ]}
           />
         </div>
         {totals !== undefined && (
           <div className={styles.headline}>
-            <p className={styles.measure}>{headingOf(measure)}{about === "" ? "" : `, ${about}`}</p>
+            <p className={styles.measure}>
+              {headingOf(measure)}
+              {about === "" ? "" : `, ${about}`}
+            </p>
             <p className={styles.total}>{totalText(totals, names, format)}</p>
           </div>
         )}
-        <Notes asked={asked} compare={compare} extent={extent} isCut={part.result.truncated || part.result.limited === true} write={write} />
+        <Notes
+          asked={asked}
+          compare={compare}
+          extent={extent}
+          isCut={part.result.truncated || part.result.limited === true}
+          write={write}
+        />
         {/* Whoever is in here keeps the order of the columns, also when the last answer comes. */}
-        <div ref={parts} onFocus={() => { hold(selected); }} onPointerDown={() => { hold(selected); }}>
+        <div
+          ref={parts}
+          onFocus={() => {
+            hold(selected);
+          }}
+          onPointerDown={() => {
+            hold(selected);
+          }}
+        >
           {selected === undefined ? (
             <>
               {totals === undefined && contentOf(totalsAlone)}
-              <p className={styles.note}>To see where the change is, choose a column under “Compare by”, such as {titleOf(0)}.</p>
+              <p className={styles.note}>
+                To see where the change is, choose a column under “Compare by”, such as {titleOf(0)}.
+              </p>
             </>
           ) : (
             <Tabs
               label="Columns"
               selected={String(selected)}
-              onSelect={(id) => { pick(Number(id)); }}
+              onSelect={(id) => {
+                pick(Number(id));
+              }}
               tabs={shown.map((column) => ({
                 id: String(column),
                 label: `By ${titleOf(column)}`,
@@ -356,22 +537,51 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
         </div>
         {current !== undefined && (
           <div className={styles.progress}>
-            <span>{running?.waiting === undefined ? current === totalsAlone ? "Comparing the totals" : `Comparing by ${titleOf(current)}` : runningText(running)}</span>
-            <Button onClick={stop}><Icon name="stop" size={14} />Stop</Button>
+            <span>
+              {running?.waiting === undefined
+                ? current === totalsAlone
+                  ? "Comparing the totals"
+                  : `Comparing by ${titleOf(current)}`
+                : runningText(running)}
+            </span>
+            <Button onClick={stop}>
+              <Icon name="stop" size={14} />
+              Stop
+            </Button>
           </div>
         )}
-        <p className="visually-hidden" role="status">{isDone && selectedChange !== undefined ? `Compared by ${titleOf(selected)}. ${whereIsIt(selectedChange, titleOf(selected), format)}` : ""}</p>
+        <p className="visually-hidden" role="status">
+          {isDone && selectedChange !== undefined
+            ? `Compared by ${titleOf(selected)}. ${whereIsIt(selectedChange, titleOf(selected), format)}`
+            : ""}
+        </p>
       </Dialog>
       {rows !== undefined && (
         <PartContext value={undefined}>
           <RowsBehind
             key={rows.label}
             label={rows.label}
-            asked={{ ...asked, storedAt: undefined, definition: { ...asked.definition, columns: [...asked.definition.columns, newColumn(columns[rows.column]?.field ?? {})] } }}
+            asked={{
+              ...asked,
+              storedAt: undefined,
+              definition: {
+                ...asked.definition,
+                columns: [...asked.definition.columns, newColumn(columns[rows.column]?.field ?? {})],
+              },
+            }}
             values={valuesThen(asked)}
-            groups={[...others, { column: at, values: [rows.start] }, { column: asked.definition.columns.length, ...(rows.value === null ? { empty: true } : { values: [rows.value] }) }]}
+            groups={[
+              ...others,
+              { column: at, values: [rows.start] },
+              {
+                column: asked.definition.columns.length,
+                ...(rows.value === null ? { empty: true } : { values: [rows.value] }),
+              },
+            ]}
             firstDays={extent.firstDays}
-            onClose={() => { setRows(undefined); }}
+            onClose={() => {
+              setRows(undefined);
+            }}
           />
         </PartContext>
       )}

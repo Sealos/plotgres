@@ -1,6 +1,15 @@
 import { type ReactNode, useId, useRef, useState } from "react";
 
-import { describePeriod, isDate, type Period, type PeriodUnit, periodUnits, readPeriod, usualPeriods, writePeriod } from "../sql/periods";
+import {
+  describePeriod,
+  isDate,
+  type Period,
+  type PeriodUnit,
+  periodUnits,
+  readPeriod,
+  usualPeriods,
+  writePeriod,
+} from "../sql/periods";
 import { Button, Checkbox, cx, Icon, Select, TextField } from "../ui";
 import { Field } from "../ui/fields";
 import styles from "./PeriodField.module.css";
@@ -21,7 +30,17 @@ interface PeriodFieldProps {
 }
 
 /** A period: one of the usual ones, any number of the last days or months, or from one day to another. */
-export function PeriodField({ name, label, value, fallback = null, optional = false, error, hint, empty = "No value", onChange }: PeriodFieldProps) {
+export function PeriodField({
+  name,
+  label,
+  value,
+  fallback = null,
+  optional = false,
+  error,
+  hint,
+  empty = "No value",
+  onChange,
+}: PeriodFieldProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const popover = useRef<HTMLDivElement>(null);
@@ -54,13 +73,21 @@ export function PeriodField({ name, label, value, fallback = null, optional = fa
             aria-label={label}
             className={styles.popover}
             style={{ positionAnchor: `--period-${id}` }}
-            onToggle={(event) => { setOpen(event.newState === "open"); }}
+            onToggle={(event) => {
+              setOpen(event.newState === "open");
+            }}
           >
             {/* It starts anew each time. */}
             {open && (
               <Choices
                 value={value === "" ? (fallback ?? "") : value}
-                clear={value === "" ? undefined : fallback === null ? "Clear the value" : `Default: ${describePeriod(fallback)}`}
+                clear={
+                  value === ""
+                    ? undefined
+                    : fallback === null
+                      ? "Clear the value"
+                      : `Default: ${describePeriod(fallback)}`
+                }
                 onChoose={(next) => {
                   popover.current?.togglePopover(false);
                   onChange(next);
@@ -76,7 +103,15 @@ export function PeriodField({ name, label, value, fallback = null, optional = fa
 
 const unitOptions = periodUnits.map((unit) => ({ value: unit, label: `${unit}s` }));
 
-function Choices({ value, clear, onChoose }: { value: string; clear: string | undefined; onChoose: (value: string) => void }) {
+function Choices({
+  value,
+  clear,
+  onChoose,
+}: {
+  value: string;
+  clear: string | undefined;
+  onChoose: (value: string) => void;
+}) {
   const chosen = readPeriod(value);
   const [recent, setRecent] = useState<Extract<Period, { kind: "recent" }>>(
     chosen?.kind === "recent" ? chosen : { kind: "recent", count: 14, unit: "day", current: false },
@@ -121,13 +156,20 @@ function Choices({ value, clear, onChoose }: { value: string; clear: string | un
             type="button"
             autoFocus={usualPeriods.includes(value) ? period === value : index === 0}
             aria-pressed={period === value}
-            onClick={() => { onChoose(period); }}
+            onClick={() => {
+              onChoose(period);
+            }}
           >
             {describePeriod(period)}
           </button>
         ))}
       </div>
-      <div className={styles.own} role="group" aria-label="The last days, weeks or months" onKeyDown={onEnter(useRecent)}>
+      <div
+        className={styles.own}
+        role="group"
+        aria-label="The last days, weeks or months"
+        onKeyDown={onEnter(useRecent)}
+      >
         <div className={styles.line}>
           <TextField
             name="period-count"
@@ -137,14 +179,19 @@ function Choices({ value, clear, onChoose }: { value: string; clear: string | un
             className={styles.count}
             value={count}
             error={problems.count}
-            onChange={(event) => { setCount(event.target.value); setProblems({}); }}
+            onChange={(event) => {
+              setCount(event.target.value);
+              setProblems({});
+            }}
           />
           <Select
             name="period-unit"
             label="Unit"
             options={unitOptions}
             value={recent.unit}
-            onChange={(event) => { setRecent({ ...recent, unit: event.target.value as PeriodUnit }); }}
+            onChange={(event) => {
+              setRecent({ ...recent, unit: event.target.value as PeriodUnit });
+            }}
           />
           <Button onClick={useRecent}>Use</Button>
         </div>
@@ -152,7 +199,9 @@ function Choices({ value, clear, onChoose }: { value: string; clear: string | un
           name="period-current"
           label={recent.unit === "day" ? "Include today" : `Include this ${recent.unit}`}
           checked={recent.current}
-          onChange={(event) => { setRecent({ ...recent, current: event.target.checked }); }}
+          onChange={(event) => {
+            setRecent({ ...recent, current: event.target.checked });
+          }}
         />
       </div>
       <div className={styles.own} role="group" aria-label="From one day to another" onKeyDown={onEnter(useRange)}>
@@ -163,21 +212,34 @@ function Choices({ value, clear, onChoose }: { value: string; clear: string | un
             label="From"
             value={range.from}
             error={problems.range}
-            onChange={(event) => { setRange({ ...range, from: event.target.value }); setProblems({}); }}
+            onChange={(event) => {
+              setRange({ ...range, from: event.target.value });
+              setProblems({});
+            }}
           />
           <TextField
             name="period-to"
             type="date"
             label="To, with that day"
             value={range.to}
-            onChange={(event) => { setRange({ ...range, to: event.target.value }); setProblems({}); }}
+            onChange={(event) => {
+              setRange({ ...range, to: event.target.value });
+              setProblems({});
+            }}
           />
           <Button onClick={useRange}>Use</Button>
         </div>
       </div>
       {clear !== undefined && (
         <div className={styles.own}>
-          <Button variant="quiet" onClick={() => { onChoose(""); }}>{clear}</Button>
+          <Button
+            variant="quiet"
+            onClick={() => {
+              onChoose("");
+            }}
+          >
+            {clear}
+          </Button>
         </div>
       )}
     </>

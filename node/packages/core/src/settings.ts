@@ -129,5 +129,7 @@ export const ownSettings: Record<string, { option?: Named; instead: string }> = 
   PLOTGRES_DUE_WORK: { option: "dueWork", instead: "Use the option dueWork." },
   PLOTGRES_CRON_SECRET: { option: "cronSecret", instead: "Use the option cronSecret." },
   PLOTGRES_CRON_SECONDS: { option: "cronSeconds", instead: "Use the option cronSeconds." },
-  PLOTGRES_LISTEN_ADDRESS: { instead: "Your application listens, and Plotgres only answers the requests that it passes on." },
+  PLOTGRES_LISTEN_ADDRESS: {
+    instead: "Your application listens, and Plotgres only answers the requests that it passes on.",
+  },
 };

@@ -27,9 +27,13 @@ export function createEmpty(files: PostgresFiles): Promise<Blob> {
         reject(new Error(data.type === "failed" ? data.reason : data.type));
       }
     };
-    worker.onerror = (event) => { reject(new Error(event.message || notLoaded)); };
+    worker.onerror = (event) => {
+      reject(new Error(event.message || notLoaded));
+    };
     worker.postMessage({ type: "create", files } satisfies ToDatabase);
-  }).finally(() => { worker.terminate(); });
+  }).finally(() => {
+    worker.terminate();
+  });
 }
 
 /** A PostgreSQL server in a worker. It does one thing at a time, and whoever uses it waits for each. */
@@ -61,10 +65,18 @@ export class Database {
   }
 
   /** Sends messages of the PostgreSQL protocol, and gives the answer to onData while it arrives. */
-  async execute(message: Uint8Array<ArrayBuffer>, onData: (bytes: Uint8Array<ArrayBuffer>) => void, second = false): Promise<void> {
+  async execute(
+    message: Uint8Array<ArrayBuffer>,
+    onData: (bytes: Uint8Array<ArrayBuffer>) => void,
+    second = false,
+  ): Promise<void> {
     await new Promise<void>((resolve, reject) => {
-      this.#stopWaiting = () => { reject(new Error(stopped)); };
-      this.ready.then(() => { resolve(); }, reject);
+      this.#stopWaiting = () => {
+        reject(new Error(stopped));
+      };
+      this.ready.then(() => {
+        resolve();
+      }, reject);
     });
     if (second && this.isAlone) {
       throw new Error(missing);
@@ -90,7 +102,9 @@ export class Database {
     this.#worker?.terminate();
     this.#settle?.({ type: "failed", reason: stopped });
     ({ version: this.version, ready: this.ready } = this.#open());
-    this.ready.catch(() => { this.onNotRestarted?.(); });
+    this.ready.catch(() => {
+      this.onNotRestarted?.();
+    });
   }
 
   #open() {
@@ -107,13 +121,21 @@ export class Database {
         this.#settle?.(data);
       }
     };
-    worker.onerror = (event) => { this.#settle?.({ type: "failed", reason: event.message || notLoaded }); };
+    worker.onerror = (event) => {
+      this.#settle?.({ type: "failed", reason: event.message || notLoaded });
+    };
     this.#opening = true;
-    const version = this.#send({ type: "open", files: this.#files, ...this.#setup })
-      .then((answer) => (answer.type === "open" ? answer.version : ""));
-    const ready = version.then(() => this.#next()).then((answer) => {
-      this.isAlone = answer.type === "complete" && answer.isAlone;
-    }).finally(() => { this.#opening = false; });
+    const version = this.#send({ type: "open", files: this.#files, ...this.#setup }).then((answer) =>
+      answer.type === "open" ? answer.version : "",
+    );
+    const ready = version
+      .then(() => this.#next())
+      .then((answer) => {
+        this.isAlone = answer.type === "complete" && answer.isAlone;
+      })
+      .finally(() => {
+        this.#opening = false;
+      });
     // Whoever needs one of them learns about it.
     version.catch(() => undefined);
     ready.catch(() => undefined);

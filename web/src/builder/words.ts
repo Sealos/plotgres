@@ -57,7 +57,7 @@ export const operatorName = (operator: Operator, category: TypeCategory) =>
 
 /** The condition of a filter in words, which its value follows. */
 export const conditionName = ({ operator, list }: Pick<Filter, "operator" | "list">, category: TypeCategory) =>
-  (list === "" ? operatorName(operator, category) : operator === "in" ? "is in the list" : "is not in the list");
+  list === "" ? operatorName(operator, category) : operator === "in" ? "is in the list" : "is not in the list";
 
 export const bucketNames: Record<TimeBucket, string> = {
   hour: "hour",
@@ -94,12 +94,17 @@ export const fillHelp = (bucket: TimeBucket) =>
   `Fills the gap between two ${bucketNames[bucket]}s with data, if they are at most 1,000 ${bucketNames[bucket]}s apart and the result stays within a million rows. Counts and sums show 0. The result says if some are still missing.`;
 
 /** What a comparison does with the order and with missing periods, in a sentence or two. */
-export function windowHelp({ aggregate, window_function: window }: Column, { columns, fill_periods: filled }: Pick<Definition, "columns" | "fill_periods">): string | undefined {
+export function windowHelp(
+  { aggregate, window_function: window }: Column,
+  { columns, fill_periods: filled }: Pick<Definition, "columns" | "fill_periods">,
+): string | undefined {
   const buckets = columns.flatMap(({ time_bucket: bucket }) => (bucket === "" ? [] : [bucket]));
   // With two groups of dates, there is no period before, and no total of one.
   const bucket = buckets.length === 1 ? buckets[0] : undefined;
   if (bucket === undefined && window !== "" && window !== "rank" && window !== "percent_of_total") {
-    return buckets.length === 0 ? "This needs a date in For each, such as by month." : "This needs only one date in For each.";
+    return buckets.length === 0
+      ? "This needs a date in For each, such as by month."
+      : "This needs only one date in For each.";
   }
   const period = bucket === undefined ? "period" : bucketNames[bucket];
   const isGrouped = columns.some(({ aggregate, time_bucket }) => aggregate === "" && time_bucket === "");
@@ -118,7 +123,9 @@ export function windowHelp({ aggregate, window_function: window }: Column, { col
     case "percent_of_total":
       return "The share of everything in the result, including rows that a limit leaves out.";
     case "percent_of_period":
-      return isGrouped ? `The share of the total of its ${period}.` : `This needs another group besides the ${period}, because each ${period} would be 100 percent.`;
+      return isGrouped
+        ? `The share of the total of its ${period}.`
+        : `This needs another group besides the ${period}, because each ${period} would be 100 percent.`;
     case "rank":
       return `1 is the largest${bucket !== undefined && isGrouped ? ` in each ${period}` : ""}. Equal values share a rank.`;
   }
@@ -161,7 +168,8 @@ export const arithmeticSymbols: Record<Arithmetic, string> = { plus: "+", minus:
 export function formulaWords({ operands }: Formula, definition: Pick<Definition, "joins">): string {
   const isSum = (operator: Arithmetic | "") => operator === "plus" || operator === "minus";
   return operands.reduce((before, operand, index) => {
-    const value = operand.column === "" && operand.formula === "" ? operand.number || "…" : fieldName(operand, definition);
+    const value =
+      operand.column === "" && operand.formula === "" ? operand.number || "…" : fieldName(operand, definition);
     if (operand.operator === "") {
       return value;
     }
@@ -178,12 +186,20 @@ export function columnName(column: Column, definition: Pick<Definition, "joins">
     }
     return column.time_bucket === "" ? field : `${field} by ${bucketNames[column.time_bucket]}`;
   }
-  const calculation = column.column === "" && column.formula === "" ? "Number of rows" : `${aggregateName(column.aggregate, category)} of ${field}`;
-  return column.window_function === "" ? calculation : `${calculation}, ${windowNames[column.window_function].toLowerCase()}`;
+  const calculation =
+    column.column === "" && column.formula === ""
+      ? "Number of rows"
+      : `${aggregateName(column.aggregate, category)} of ${field}`;
+  return column.window_function === ""
+    ? calculation
+    : `${calculation}, ${windowNames[column.window_function].toLowerCase()}`;
 }
 
 /** The parameter is named by its label. */
-export function filterValue({ operator, operands, parameter, list, list_column: column }: Filter, labelOf: (parameter: string) => string): string {
+export function filterValue(
+  { operator, operands, parameter, list, list_column: column }: Filter,
+  labelOf: (parameter: string) => string,
+): string {
   if (list !== "") {
     return column === "" ? list : `${list} (${column})`;
   }
@@ -201,11 +217,17 @@ export function filterValue({ operator, operands, parameter, list, list_column: 
     return words.charAt(0).toLowerCase() + words.slice(1);
   }
   const shown = operands.slice(0, 4).map((value) => keyName(value.replace(/^(\d{4}-\d\d-\d\d)T/, "$1 ")));
-  return operands.length === 0 ? "…" : shown.join(", ") + (operands.length > shown.length ? ` and ${String(operands.length - shown.length)} more` : "");
+  return operands.length === 0
+    ? "…"
+    : shown.join(", ") + (operands.length > shown.length ? ` and ${String(operands.length - shown.length)} more` : "");
 }
 
-export const filterName = (filter: Filter, definition: Pick<Definition, "joins">, category: TypeCategory, labelOf = (name: string) => name) =>
-  `${fieldName(filter, definition)} ${conditionName(filter, category)} ${filterValue(filter, labelOf)}`.trim();
+export const filterName = (
+  filter: Filter,
+  definition: Pick<Definition, "joins">,
+  category: TypeCategory,
+  labelOf = (name: string) => name,
+) => `${fieldName(filter, definition)} ${conditionName(filter, category)} ${filterValue(filter, labelOf)}`.trim();
 
 /** The item of the panel that a part belongs to, such as filters[2] for filters[2].operands[0]. The row limit is one too. */
 export const itemOf = (part: string) => /^(joins|formulas|columns|filters|sorts)\[\d+\]|^row_limit$/.exec(part)?.[0];
@@ -217,8 +239,14 @@ export function partName(part: string, definition: Definition): string {
   }
   const [, list, position] = /^(joins|formulas|columns|filters|sorts)\[(\d+)\]/.exec(part) ?? [];
   const index = Number(position);
-  const [filter, column, join, sort] = [definition.filters[index], definition.columns[index], definition.joins[index], definition.sorts[index]];
-  const named = (each: Column | undefined) => (each === undefined ? undefined : `“${columnName(each, definition, "other")}”`);
+  const [filter, column, join, sort] = [
+    definition.filters[index],
+    definition.columns[index],
+    definition.joins[index],
+    definition.sorts[index],
+  ];
+  const named = (each: Column | undefined) =>
+    each === undefined ? undefined : `“${columnName(each, definition, "other")}”`;
   switch (list) {
     case "filters":
       return filter === undefined ? "a filter" : `the filter on ${fieldName(filter, definition)}`;
@@ -227,7 +255,11 @@ export function partName(part: string, definition: Definition): string {
     case "columns":
       return named(column) ?? "a column";
     case "joins":
-      return join === undefined ? "a table" : (join.list === undefined ? `the table ${join.table}` : `the list ${join.list}`);
+      return join === undefined
+        ? "a table"
+        : join.list === undefined
+          ? `the table ${join.table}`
+          : `the list ${join.list}`;
     case "sorts":
       return `the sort by ${named(sort && definition.columns[sort.column]) ?? "a column"}`;
     default:
@@ -248,18 +280,35 @@ export const matchWords = (
   `${multiplies ? "can be several" : "at most one"} for each row of ${left_alias}, by ${(isOnLeft ? left_columns : right_columns).join(" and ")}`;
 
 /** A join of a foreign table, which has no keys: only names and types speak for it. */
-export const guessWords = ({ left_alias, left_columns, right_columns }: Pick<Join, "left_alias" | "left_columns" | "right_columns">, multiplies: boolean) =>
+export const guessWords = (
+  { left_alias, left_columns, right_columns }: Pick<Join, "left_alias" | "left_columns" | "right_columns">,
+  multiplies: boolean,
+) =>
   `${multiplies ? "can be several" : "at most one"} for each row of ${left_alias}, by the names ${left_alias}.${left_columns.join(" and ")} and ${right_columns.join(" and ")}. Check that they mean the same`;
 
 /** Such as "customer_id, by the month of ordered_at, 12 months". */
 export const cohortWords = ({ who, time, period, periods }: Cohort, definition: Pick<Definition, "joins">) => {
-  const named = (column: CohortColumn) => (definition.joins.length > 0 ? `${column.alias}.${column.column}` : column.column);
+  const named = (column: CohortColumn) =>
+    definition.joins.length > 0 ? `${column.alias}.${column.column}` : column.column;
   return `${named(who)}, by the ${period} of ${named(time)}, ${String(periods)} ${period}s`;
 };
 
 /** What a definition does, step by step, for places that do not show the builder. */
 export function stepsOf(definition: Definition): readonly { step: string; does: string }[] {
-  const { source, joins, formulas, columns, filters, match_any: matchAny, sorts, row_limit, fill_periods, cohort, box, histogram } = definition;
+  const {
+    source,
+    joins,
+    formulas,
+    columns,
+    filters,
+    match_any: matchAny,
+    sorts,
+    row_limit,
+    fill_periods,
+    cohort,
+    box,
+    histogram,
+  } = definition;
   const nameOf = (column: Column) => columnName(column, definition, "other");
   const named = (all: readonly Column[]) => all.map(nameOf).join(", ");
   const isSum = isSummary(definition);
@@ -269,17 +318,38 @@ export function stepsOf(definition: Definition): readonly { step: string; does: 
     return by === undefined ? [] : [`${nameOf(by)}${descending ? ", descending" : ""}`];
   });
   const units = filterUnits(filters).map((unit) => {
-    const words = unit.flatMap((index) => filters[index] ?? []).map((filter) => filterName(filter, definition, "other")).join(matchAny ? " and " : " or ");
+    const words = unit
+      .flatMap((index) => filters[index] ?? [])
+      .map((filter) => filterName(filter, definition, "other"))
+      .join(matchAny ? " and " : " or ");
     return matchAny && unit.length > 1 ? `(${words})` : words;
   });
   return [
-    { step: "Table", does: [source.question_id === "" ? source.table : `the question ${source.alias}`, ...joins.map(({ table, list }) => (list === undefined ? table : `the list ${list}`))].join(", ") },
+    {
+      step: "Table",
+      does: [
+        source.question_id === "" ? source.table : `the question ${source.alias}`,
+        ...joins.map(({ table, list }) => (list === undefined ? table : `the list ${list}`)),
+      ].join(", "),
+    },
     ...formulas.map((formula) => ({ step: "Formula", does: `${formula.name} = ${formulaWords(formula, definition)}` })),
-    ...(cohort !== undefined ? [{ step: "Retention (cohorts)", does: cohortWords(cohort, definition) }]
-      : histogram !== undefined ? [{ step: "Distribution (histogram)", does: histogramWords(histogram, definition) }]
-      : box !== undefined ? [{ step: "Distribution (box plot)", does: fieldName(box, definition) }]
-      : isSum ? [{ step: "Summarize", does: named(columns.filter(({ aggregate }) => aggregate !== "")) }] : [{ step: "Columns", does: named(columns) }]),
-    ...(isSum && groups.length > 0 ? [{ step: "For each", does: `${named(groups)}${fill_periods && hasPeriods(definition) ? ", also periods without rows" : ""}` }] : []),
+    ...(cohort !== undefined
+      ? [{ step: "Retention (cohorts)", does: cohortWords(cohort, definition) }]
+      : histogram !== undefined
+        ? [{ step: "Distribution (histogram)", does: histogramWords(histogram, definition) }]
+        : box !== undefined
+          ? [{ step: "Distribution (box plot)", does: fieldName(box, definition) }]
+          : isSum
+            ? [{ step: "Summarize", does: named(columns.filter(({ aggregate }) => aggregate !== "")) }]
+            : [{ step: "Columns", does: named(columns) }]),
+    ...(isSum && groups.length > 0
+      ? [
+          {
+            step: "For each",
+            does: `${named(groups)}${fill_periods && hasPeriods(definition) ? ", also periods without rows" : ""}`,
+          },
+        ]
+      : []),
     ...(matchAny && units.length > 0 ? [units.join(" or ")] : units).map((does) => ({ step: "Filter", does })),
     ...(sorted.length > 0 ? [{ step: "Sort", does: sorted.join("; ") }] : []),
     ...(row_limit > 0 ? [{ step: "Limit", does: `${row_limit.toLocaleString("en")} rows` }] : []),
@@ -291,4 +361,7 @@ export const histogramWords = ({ groups, width, ...field }: Histogram, definitio
   `${fieldName(field, definition)}${width > 0 ? `, groups of ${String(width)}` : groups > 0 ? `, about ${String(groups)} groups` : ""}`;
 
 /** A definition in one text. */
-export const describeDefinition = (definition: Definition) => stepsOf(definition).map(({ step, does }) => `${step}: ${does}`).join("\n");
+export const describeDefinition = (definition: Definition) =>
+  stepsOf(definition)
+    .map(({ step, does }) => `${step}: ${does}`)
+    .join("\n");

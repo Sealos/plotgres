@@ -33,7 +33,9 @@ const until = (work) => {
 };
 const log = (entry) => {
   program = entry.pid ?? program;
-  console.error(entry.setup_token === undefined ? JSON.stringify(entry) : `Create one with this token: ${entry.setup_token}`);
+  console.error(
+    entry.setup_token === undefined ? JSON.stringify(entry) : `Create one with this token: ${entry.setup_token}`,
+  );
 };
 const analytics = plotgres({ waitUntil: until, log });
 
@@ -41,21 +43,36 @@ createServer((request, response) => {
   begin();
   response.on("close", end);
   const controller = new AbortController();
-  response.on("close", () => { controller.abort(); });
+  response.on("close", () => {
+    controller.abort();
+  });
   const headers = new Headers(Object.entries(request.headers).map(([name, value]) => [name, String(value)]));
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
-  analytics.fetch(new Request(`http://${request.headers.host}${request.url}`, {
-    method: request.method, headers, signal: controller.signal, ...(hasBody ? { body: Readable.toWeb(request), duplex: "half" } : {}),
-  }), { clientAddress: request.socket.remoteAddress }).then((answer) => {
-    if (answer.status === 200 && !isKnown) {
-      isKnown = true;
-      response.on("close", end);
-    }
-    response.writeHead(answer.status, [...answer.headers].flat());
-    if (answer.body === null) {
-      response.end();
-    } else {
-      Readable.fromWeb(answer.body).on("error", () => response.destroy()).pipe(response);
-    }
-  }, () => response.destroy());
+  analytics
+    .fetch(
+      new Request(`http://${request.headers.host}${request.url}`, {
+        method: request.method,
+        headers,
+        signal: controller.signal,
+        ...(hasBody ? { body: Readable.toWeb(request), duplex: "half" } : {}),
+      }),
+      { clientAddress: request.socket.remoteAddress },
+    )
+    .then(
+      (answer) => {
+        if (answer.status === 200 && !isKnown) {
+          isKnown = true;
+          response.on("close", end);
+        }
+        response.writeHead(answer.status, [...answer.headers].flat());
+        if (answer.body === null) {
+          response.end();
+        } else {
+          Readable.fromWeb(answer.body)
+            .on("error", () => response.destroy())
+            .pipe(response);
+        }
+      },
+      () => response.destroy(),
+    );
 }).listen(Number(process.env.PORT), "127.0.0.1");

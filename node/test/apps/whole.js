@@ -6,7 +6,10 @@ import { plotgres } from "@plotgres/core";
 const analytics = plotgres({ onError: (error) => process.send({ error: error.message }) });
 const server = createServer(analytics);
 server.listen(Number(process.env.PORT), "127.0.0.1");
-analytics.ready().then(() => process.send({ ready: true }), () => undefined);
+analytics.ready().then(
+  () => process.send({ ready: true }),
+  () => undefined,
+);
 process.on("message", async ({ close }) => {
   if (close) {
     const start = performance.now();

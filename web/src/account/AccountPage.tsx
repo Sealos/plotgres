@@ -19,7 +19,18 @@ import { AppearanceSection } from "./AppearanceSection";
 import { identityName } from "./identityName";
 import { ProviderSection } from "./ProviderSection";
 import { SecondFactorSection } from "./SecondFactorSection";
-import { Badge, Button, Form, type FormErrors, ListTable, PasswordField, requireFields, textOf, TextField, useToast } from "../ui";
+import {
+  Badge,
+  Button,
+  Form,
+  type FormErrors,
+  ListTable,
+  PasswordField,
+  requireFields,
+  textOf,
+  TextField,
+  useToast,
+} from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 
 /** What everyone can change about themselves. */
@@ -39,13 +50,32 @@ export function AccountPage() {
         </PageSection>
         <AppearanceSection />
         {signIn.data?.password !== false && signIn.data?.has_password !== false && (
-          <PageSection title="Password" description="Changing it signs you out in every other browser, and ends your access tokens.">
-            <PasswordForm connected={signIn.data?.identities ?? []} onChanged={() => { sessions.reload(); setProofs((count) => count + 1); }} />
+          <PageSection
+            title="Password"
+            description="Changing it signs you out in every other browser, and ends your access tokens."
+          >
+            <PasswordForm
+              connected={signIn.data?.identities ?? []}
+              onChanged={() => {
+                sessions.reload();
+                setProofs((count) => count + 1);
+              }}
+            />
           </PageSection>
         )}
-        {!inDemo && signIn.data?.password === true && signIn.data.has_password && signIn.data.second_factor !== undefined && (
-          <SecondFactorSection factor={signIn.data.second_factor} onChanged={() => { signIn.reload(); sessions.reload(); setProofs((count) => count + 1); }} />
-        )}
+        {!inDemo &&
+          signIn.data?.password === true &&
+          signIn.data.has_password &&
+          signIn.data.second_factor !== undefined && (
+            <SecondFactorSection
+              factor={signIn.data.second_factor}
+              onChanged={() => {
+                signIn.reload();
+                sessions.reload();
+                setProofs((count) => count + 1);
+              }}
+            />
+          )}
         {signIn.data !== undefined && <ProviderSection signIn={signIn.data} onChanged={signIn.reload} />}
         <TokenSection key={proofs} />
         <Sessions sessions={sessions} />
@@ -56,11 +86,17 @@ export function AccountPage() {
 
 /** Why someone has less than before: their last sign-in was with a password. */
 function GroupsEnded({ identities }: { identities: readonly Identity[] }) {
-  const names = identities.filter((identity) => identity.groups_ended_by_password).map((identity) => identityName(identity, identities)).join(" or ");
-  return names !== "" && (
-    <p className={styles.notice}>
-      <strong>You no longer have the access that your groups at {names} gave you,</strong> because you signed in with your password. To get back what they still give, sign out and sign in through {names}.
-    </p>
+  const names = identities
+    .filter((identity) => identity.groups_ended_by_password)
+    .map((identity) => identityName(identity, identities))
+    .join(" or ");
+  return (
+    names !== "" && (
+      <p className={styles.notice}>
+        <strong>You no longer have the access that your groups at {names} gave you,</strong> because you signed in with
+        your password. To get back what they still give, sign out and sign in through {names}.
+      </p>
+    )
   );
 }
 
@@ -91,17 +127,25 @@ function NameForm() {
       pending={pending}
       errors={errors}
       validate={(values) => requireFields(values, { name: "Enter your name." })}
-      onSubmit={() => { void save(); }}
+      onSubmit={() => {
+        void save();
+      }}
     >
       <TextField
         name="name"
         label="Your name"
         autoComplete="name"
         value={values.name}
-        onChange={({ target }) => { setValues({ name: target.value }); }}
+        onChange={({ target }) => {
+          setValues({ name: target.value });
+        }}
         hint="An administrator can change your email and your role."
       />
-      <div><Button type="submit" pending={pending}>Save name</Button></div>
+      <div>
+        <Button type="submit" pending={pending}>
+          Save name
+        </Button>
+      </div>
     </Form>
   );
 }
@@ -142,7 +186,9 @@ function PasswordForm({ connected, onChanged }: { connected: readonly Identity[]
         const problem = passwordProblem(textOf(values, "new"));
         return problem === undefined ? problems : { ...problems, new: problem };
       }}
-      onSubmit={() => { void change(); }}
+      onSubmit={() => {
+        void change();
+      }}
     >
       {/* Tells password managers which account it is. */}
       <input type="text" autoComplete="username" value={user.email} readOnly hidden />
@@ -151,21 +197,30 @@ function PasswordForm({ connected, onChanged }: { connected: readonly Identity[]
         label="Current password"
         autoComplete="current-password"
         value={values.current}
-        onChange={({ target }) => { setValues((typed) => ({ ...typed, current: target.value })); }}
+        onChange={({ target }) => {
+          setValues((typed) => ({ ...typed, current: target.value }));
+        }}
       />
       <PasswordField
         name="new"
         label="New password"
         autoComplete="new-password"
         value={values.next}
-        onChange={({ target }) => { setValues((typed) => ({ ...typed, next: target.value })); }}
+        onChange={({ target }) => {
+          setValues((typed) => ({ ...typed, next: target.value }));
+        }}
         hint={`At least ${String(minPasswordLength)} characters.`}
       />
-      <div><Button type="submit" pending={pending}>Change password</Button></div>
+      <div>
+        <Button type="submit" pending={pending}>
+          Change password
+        </Button>
+      </div>
       {/* Whoever knew the old password can have connected one of their own. */}
       {changed && connected.length > 0 && (
         <p role="status">
-          Your account can still be opened through {connected.map((identity) => identityName(identity, connected)).join(", ")}.{" "}
+          Your account can still be opened through{" "}
+          {connected.map((identity) => identityName(identity, connected)).join(", ")}.{" "}
           <a href="#providers">Disconnect what you do not know</a>.
         </p>
       )}
@@ -211,7 +266,9 @@ function Sessions({ sessions }: { sessions: ReturnType<typeof useResource<{ sess
                 {
                   header: "Signed in",
                   cell: ({ created_at, current }) => (
-                    <>{exactTime(created_at)} {current && <Badge tone="accent">This browser</Badge>}</>
+                    <>
+                      {exactTime(created_at)} {current && <Badge tone="accent">This browser</Badge>}
+                    </>
                   ),
                 },
                 { header: "Last used", cell: ({ last_seen_at }) => <TimeAgo time={last_seen_at} /> },
@@ -223,7 +280,9 @@ function Sessions({ sessions }: { sessions: ReturnType<typeof useResource<{ sess
                         variant="quiet"
                         pending={pending}
                         aria-label={`End the session from ${exactTime(created_at)}`}
-                        onClick={() => { void end(`/api/account/sessions/${id}`, "The session has ended."); }}
+                        onClick={() => {
+                          void end(`/api/account/sessions/${id}`, "The session has ended.");
+                        }}
                       >
                         End
                       </Button>
@@ -235,7 +294,9 @@ function Sessions({ sessions }: { sessions: ReturnType<typeof useResource<{ sess
               <div>
                 <Button
                   pending={pending}
-                  onClick={() => { void end("/api/account/sessions", "Every other session has ended."); }}
+                  onClick={() => {
+                    void end("/api/account/sessions", "Every other session has ended.");
+                  }}
                 >
                   End all other sessions
                 </Button>

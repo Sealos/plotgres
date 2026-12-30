@@ -16,7 +16,8 @@ export interface WebContext {
 function refuse(request: Request, { status, code, message }: Refusal): Response {
   const isPage = request.headers.get("sec-fetch-dest") === "document";
   return new Response(isPage ? `${message}\n` : JSON.stringify({ error: { code, message } }), {
-    status, headers: { "Content-Type": isPage ? "text/plain; charset=utf-8" : "application/json", "Cache-Control": "no-store" },
+    status,
+    headers: { "Content-Type": isPage ? "text/plain; charset=utf-8" : "application/json", "Cache-Control": "no-store" },
   });
 }
 
@@ -31,7 +32,9 @@ const mostTimeToSkip = 5000;
  * same connection. Whoever sends without an end is cut off. Without effect if everything was read.
  */
 async function skip(reader: ReadableStreamDefaultReader<Uint8Array>) {
-  const timer = setTimeout(() => { reader.cancel().catch(() => undefined); }, mostTimeToSkip);
+  const timer = setTimeout(() => {
+    reader.cancel().catch(() => undefined);
+  }, mostTimeToSkip);
   try {
     for (let skipped = 0; ;) {
       const { done, value } = await reader.read();
@@ -52,10 +55,13 @@ async function skip(reader: ReadableStreamDefaultReader<Uint8Array>) {
 export function answerWeb(server: Server, base: string, request: Request, context: WebContext): Promise<Response> {
   const address = new URL(request.url);
   if (!isOwn(address.pathname, base)) {
-    return Promise.resolve(refuse(request, {
-      status: 404, code: "wrong_path",
-      message: `This request is for ${address.pathname}, but the publicUrl of Plotgres has the path ${base}. Pass requests on with their whole address, and only those below this path.`,
-    }));
+    return Promise.resolve(
+      refuse(request, {
+        status: 404,
+        code: "wrong_path",
+        message: `This request is for ${address.pathname}, but the publicUrl of Plotgres has the path ${base}. Pass requests on with their whole address, and only those below this path.`,
+      }),
+    );
   }
   const refusal = whyNot(server) ?? (request.bodyUsed ? bodyWasRead : undefined);
   if (refusal !== undefined) {
@@ -66,19 +72,27 @@ export function answerWeb(server: Server, base: string, request: Request, contex
   }
 
   const reader = (request.body as ReadableStream<Uint8Array> | null)?.getReader();
-  const body: Body = reader && (() => {
-    reader.read().then(({ done, value }) => {
-      if (done) {
-        one.give(null);
-      } else if (value.length > 0) {
-        one.give(new Uint8Array(value));
-      } else {
-        (body as () => void)();
-      }
-    }, (error: unknown) => { giveUp(error as Error); });
-  });
-  const headers = headersFor(request.headers, context.clientAddress)
-    .filter(([name]) => !context.uncompressed || name.toLowerCase() !== "accept-encoding");
+  const body: Body =
+    reader &&
+    (() => {
+      reader.read().then(
+        ({ done, value }) => {
+          if (done) {
+            one.give(null);
+          } else if (value.length > 0) {
+            one.give(new Uint8Array(value));
+          } else {
+            (body as () => void)();
+          }
+        },
+        (error: unknown) => {
+          giveUp(error as Error);
+        },
+      );
+    });
+  const headers = headersFor(request.headers, context.clientAddress).filter(
+    ([name]) => !context.uncompressed || name.toLowerCase() !== "accept-encoding",
+  );
   if (!request.headers.has("host")) {
     headers.push(["Host", address.host]);
   }
@@ -92,46 +106,66 @@ export function answerWeb(server: Server, base: string, request: Request, contex
     reject(reason); // Without effect if the answer began.
     stream?.error(reason);
   };
-  const abort = () => { giveUp(request.signal.reason as Error); };
+  const abort = () => {
+    giveUp(request.signal.reason as Error);
+  };
   const done = (isAnswered = false) => {
     request.signal.removeEventListener("abort", abort);
     if (reader !== undefined) {
       void (isAnswered ? skip(reader) : reader.cancel()).catch(() => undefined);
     }
   };
-  const one = exchange(server, { method: request.method, url: address.pathname + address.search, base, headers, body }, {
-    head(status, answered) {
-      const received = new Headers();
-      for (const [name, value] of answered) {
-        if (!/^(?:connection|keep-alive|transfer-encoding)$/i.test(name)) {
-          received.append(name, value);
+  const one = exchange(
+    server,
+    { method: request.method, url: address.pathname + address.search, base, headers, body },
+    {
+      head(status, answered) {
+        const received = new Headers();
+        for (const [name, value] of answered) {
+          if (!/^(?:connection|keep-alive|transfer-encoding)$/i.test(name)) {
+            received.append(name, value);
+          }
         }
-      }
-      const empty = request.method === "HEAD" || status === 204 || status === 205 || status === 304;
-      resolve(new Response(empty ? null : new ReadableStream<Uint8Array>({
-        start(controller) { stream = controller; },
-        pull() { one.goOn(); },
-        cancel() {
-          stream = undefined;
-          one.cancel();
-          done();
-        },
-      }, { highWaterMark: mostWaiting, size: (part) => part.length }), { status, headers: received }));
+        const empty = request.method === "HEAD" || status === 204 || status === 205 || status === 304;
+        resolve(
+          new Response(
+            empty
+              ? null
+              : new ReadableStream<Uint8Array>(
+                  {
+                    start(controller) {
+                      stream = controller;
+                    },
+                    pull() {
+                      one.goOn();
+                    },
+                    cancel() {
+                      stream = undefined;
+                      one.cancel();
+                      done();
+                    },
+                  },
+                  { highWaterMark: mostWaiting, size: (part) => part.length },
+                ),
+            { status, headers: received },
+          ),
+        );
+      },
+      data(bytes) {
+        stream?.enqueue(bytes);
+        return stream === undefined || (stream.desiredSize ?? 0) > 0;
+      },
+      end(failed) {
+        done(true);
+        if (failed === undefined) {
+          stream?.close();
+        } else {
+          resolve(refuse(request, failed)); // Without effect if the answer began.
+          stream?.error(new Error(failed.message));
+        }
+      },
     },
-    data(bytes) {
-      stream?.enqueue(bytes);
-      return stream === undefined || (stream.desiredSize ?? 0) > 0;
-    },
-    end(failed) {
-      done(true);
-      if (failed === undefined) {
-        stream?.close();
-      } else {
-        resolve(refuse(request, failed)); // Without effect if the answer began.
-        stream?.error(new Error(failed.message));
-      }
-    },
-  });
+  );
   request.signal.addEventListener("abort", abort, { once: true });
   return promise;
 }

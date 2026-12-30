@@ -20,7 +20,17 @@ interface CopyFieldProps {
 }
 
 /** A text to take elsewhere, with a button that copies it. */
-export function CopyField({ name, label, value, hint, copy, copied, rows, wrap = false, primary = false }: CopyFieldProps) {
+export function CopyField({
+  name,
+  label,
+  value,
+  hint,
+  copy,
+  copied,
+  rows,
+  wrap = false,
+  primary = false,
+}: CopyFieldProps) {
   const toast = useToast();
   const line = useRef<HTMLInputElement>(null);
   const lines = useRef<HTMLTextAreaElement>(null);
@@ -33,14 +43,39 @@ export function CopyField({ name, label, value, hint, copy, copied, rows, wrap =
       toast("error", "The browser refused to copy. The text is selected, so copy it with the keyboard.");
     }
   };
-  const common = { name, label, value, code: true, readOnly: true, spellCheck: false, ...(hint === undefined ? {} : { hint }) };
+  const common = {
+    name,
+    label,
+    value,
+    code: true,
+    readOnly: true,
+    spellCheck: false,
+    ...(hint === undefined ? {} : { hint }),
+  };
   return (
     <>
-      {rows === undefined
-        ? <TextField ref={line} {...common} onFocus={(event) => { event.target.select(); }} />
-        : <TextArea ref={lines} {...common} rows={rows} wrap={wrap ? "soft" : "off"} />}
+      {rows === undefined ? (
+        <TextField
+          ref={line}
+          {...common}
+          onFocus={(event) => {
+            event.target.select();
+          }}
+        />
+      ) : (
+        <TextArea ref={lines} {...common} rows={rows} wrap={wrap ? "soft" : "off"} />
+      )}
       <div>
-        <Button icon="copy" variant={primary ? "primary" : "secondary"} data-autofocus={primary || undefined} onClick={() => { void run(); }}>{copy}</Button>
+        <Button
+          icon="copy"
+          variant={primary ? "primary" : "secondary"}
+          data-autofocus={primary || undefined}
+          onClick={() => {
+            void run();
+          }}
+        >
+          {copy}
+        </Button>
       </div>
     </>
   );

@@ -41,7 +41,9 @@ export async function unpack(
     pull: async (controller) => {
       const { done, value } = await reader.read();
       if (done && arrived !== (isPacked ? packed : whole)) {
-        controller.error(new Error(`A file has ${String(arrived)} bytes in place of ${String(isPacked ? packed : whole)}.`));
+        controller.error(
+          new Error(`A file has ${String(arrived)} bytes in place of ${String(isPacked ? packed : whole)}.`),
+        );
       } else if (done) {
         controller.close();
       } else {

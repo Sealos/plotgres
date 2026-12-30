@@ -41,61 +41,74 @@ const isTakenAway = ({ status }: ApiError) => status === 403 || status === 404;
  * is also remembered by the server.
  */
 export function useResource<T>(path: string | undefined, method: "GET" | "POST" = "GET"): Resource<T> {
-  const { api, renewals, user: { role } } = useSession();
+  const {
+    api,
+    renewals,
+    user: { role },
+  } = useSession();
   const [reloads, setReloads] = useState(0);
   const [answer, setAnswer] = useState<Answer<T>>();
   const attempt = `${role} ${String(renewals)} ${String(reloads)}`;
   const loads = useLatest();
   /** What the screen waits for now. An answer to a change can be older. */
   const wanted = useRef({ path, attempt, role });
-  useEffect(() => { wanted.current = { path, attempt, role }; }, [path, attempt, role]);
+  useEffect(() => {
+    wanted.current = { path, attempt, role };
+  }, [path, attempt, role]);
   /** Whether nobody else has to ask now: the address and the role are still the same. */
   const isWanted = useCallback(() => wanted.current.path === path && wanted.current.role === role, [path, role]);
 
-  const fail = useCallback((error: ApiError) => {
-    if (path === undefined || !isWanted()) {
-      return;
-    }
-    if (wanted.current.attempt === attempt) {
-      if (isTakenAway(error)) {
-        // A request that still runs was allowed before, and would bring it back.
-        loads.stop();
+  const fail = useCallback(
+    (error: ApiError) => {
+      if (path === undefined || !isWanted()) {
+        return;
       }
-      setAnswer((before) => ({
-        path,
-        attempt,
-        role,
-        error,
-        data: isShown(before, path, role) && !isTakenAway(error) ? before.data : undefined,
-      }));
-    } else if (isTakenAway(error)) {
-      // Another attempt began since, and can have been allowed before. Only a new one tells how it is.
-      setAnswer(undefined);
-      setReloads((count) => count + 1);
-    }
-  }, [loads, path, attempt, role, isWanted]);
+      if (wanted.current.attempt === attempt) {
+        if (isTakenAway(error)) {
+          // A request that still runs was allowed before, and would bring it back.
+          loads.stop();
+        }
+        setAnswer((before) => ({
+          path,
+          attempt,
+          role,
+          error,
+          data: isShown(before, path, role) && !isTakenAway(error) ? before.data : undefined,
+        }));
+      } else if (isTakenAway(error)) {
+        // Another attempt began since, and can have been allowed before. Only a new one tells how it is.
+        setAnswer(undefined);
+        setReloads((count) => count + 1);
+      }
+    },
+    [loads, path, attempt, role, isWanted],
+  );
 
   /** The last answer, so that the server need not send it again. */
   const last = useRef(answer);
-  useEffect(() => { last.current = answer; }, [answer]);
+  useEffect(() => {
+    last.current = answer;
+  }, [answer]);
 
   useEffect(() => {
     if (path === undefined) {
       return;
     }
     const signal = loads.begin();
-    api.request<T>(path, { method, signal, known: isShown(last.current, path, role) ? last.current.data : undefined }).then(
-      (data) => {
-        if (!signal.aborted) {
-          setAnswer({ path, attempt, role, data });
-        }
-      },
-      (error: unknown) => {
-        if (!isAborted(error, signal)) {
-          fail(toApiError(error));
-        }
-      },
-    );
+    api
+      .request<T>(path, { method, signal, known: isShown(last.current, path, role) ? last.current.data : undefined })
+      .then(
+        (data) => {
+          if (!signal.aborted) {
+            setAnswer({ path, attempt, role, data });
+          }
+        },
+        (error: unknown) => {
+          if (!isAborted(error, signal)) {
+            fail(toApiError(error));
+          }
+        },
+      );
     return loads.stop;
   }, [api, loads, path, method, attempt, role, fail]);
 
@@ -104,17 +117,22 @@ export function useResource<T>(path: string | undefined, method: "GET" | "POST" 
     data: current?.data,
     error: current?.attempt === attempt ? current.error : undefined,
     loading: path !== undefined && current?.attempt !== attempt,
-    reload: useCallback(() => { setReloads((count) => count + 1); }, []),
-    replace: useCallback((data: T) => {
-      if (path !== undefined && !isWanted()) {
-        // Another role may see less of it, so it has to ask for itself.
-        setReloads((count) => count + 1);
-      } else if (path !== undefined) {
-        // A request that still runs was sent before the change, and can have the old state.
-        loads.stop();
-        setAnswer({ path, attempt: wanted.current.attempt, role, data });
-      }
-    }, [loads, path, role, isWanted]),
+    reload: useCallback(() => {
+      setReloads((count) => count + 1);
+    }, []),
+    replace: useCallback(
+      (data: T) => {
+        if (path !== undefined && !isWanted()) {
+          // Another role may see less of it, so it has to ask for itself.
+          setReloads((count) => count + 1);
+        } else if (path !== undefined) {
+          // A request that still runs was sent before the change, and can have the old state.
+          loads.stop();
+          setAnswer({ path, attempt: wanted.current.attempt, role, data });
+        }
+      },
+      [loads, path, role, isWanted],
+    ),
     fail,
   };
 }

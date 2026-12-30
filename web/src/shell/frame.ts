@@ -28,7 +28,9 @@ export function useFrame(title?: string): Frame | undefined {
       return undefined;
     }
     setTitle(title);
-    return () => { setTitle(undefined); };
+    return () => {
+      setTitle(undefined);
+    };
   }, [title, setTitle]);
   return frame;
 }

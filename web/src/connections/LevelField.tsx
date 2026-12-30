@@ -35,7 +35,11 @@ export function LevelField<Value extends string>({ label, value, options, pendin
           setChosen(event.target.value as Value);
         }}
       >
-        {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
       </select>
       {chosen !== value && (
         <Button

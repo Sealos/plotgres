@@ -21,18 +21,34 @@ it.each([
 });
 
 const { supports } = CSS;
-beforeEach(() => { vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ ...button(100, 50), x: 100, y: 50, width: 40, height: 30, toJSON: () => "" }); });
+beforeEach(() => {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({
+    ...button(100, 50),
+    x: 100,
+    y: 50,
+    width: 40,
+    height: 30,
+    toJSON: () => "",
+  });
+});
 afterEach(() => {
   CSS.supports = supports;
   vi.restoreAllMocks();
 });
-const cornerOf = (element: HTMLElement) => [element.style.getPropertyValue("--popover-x"), element.style.getPropertyValue("--popover-y")];
+const cornerOf = (element: HTMLElement) => [
+  element.style.getPropertyValue("--popover-x"),
+  element.style.getPropertyValue("--popover-y"),
+];
 
 function openBoth() {
   render(
     <>
-      <Menu label="Actions" trigger={(props) => <Button {...props}>Actions</Button>}><MenuItem onSelect={vi.fn()}>Copy</MenuItem></Menu>
-      <Tooltip text="Why" onPress>{() => <span>What</span>}</Tooltip>
+      <Menu label="Actions" trigger={(props) => <Button {...props}>Actions</Button>}>
+        <MenuItem onSelect={vi.fn()}>Copy</MenuItem>
+      </Menu>
+      <Tooltip text="Why" onPress>
+        {() => <span>What</span>}
+      </Tooltip>
     </>,
   );
   fireEvent.click(screen.getByRole("button", { name: "Actions" }));
@@ -52,8 +68,17 @@ it("places a tooltip too, and follows its button while something scrolls", async
   CSS.supports = () => false;
   openBoth();
   fireEvent.click(screen.getByText("What"));
-  await vi.waitFor(() => { expect(cornerOf(screen.getByRole("tooltip"))).toEqual(["120px", "84px"]); });
-  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ ...button(100, 20), x: 100, y: 20, width: 40, height: 30, toJSON: () => "" });
+  await vi.waitFor(() => {
+    expect(cornerOf(screen.getByRole("tooltip"))).toEqual(["120px", "84px"]);
+  });
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({
+    ...button(100, 20),
+    x: 100,
+    y: 20,
+    width: 40,
+    height: 30,
+    toJSON: () => "",
+  });
   fireEvent.scroll(document);
   expect(cornerOf(screen.getByRole("tooltip"))).toEqual(["120px", "54px"]);
 });

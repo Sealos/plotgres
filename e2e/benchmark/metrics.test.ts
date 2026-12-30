@@ -5,7 +5,8 @@ import { test } from "node:test";
 import { judge, median, quantile } from "./metrics.ts";
 import { report, type Results } from "./report.ts";
 
-const pairs = (before: number[], after: number[]) => before.map((value, index) => ({ before: value, after: after[index] ?? NaN }));
+const pairs = (before: number[], after: number[]) =>
+  before.map((value, index) => ({ before: value, after: after[index] ?? NaN }));
 const idle = [22, 23, 22, 24, 22, 23, 22];
 
 void test("a median and a quantile", () => {
@@ -20,15 +21,69 @@ void test("noise is no difference", () => {
 });
 
 void test("a clear difference counts, and only a steady metric fails", () => {
-  assert.equal(judge("idleMemory", pairs(idle, idle.map((value) => value * 1.2))).verdict, "worse");
-  assert.equal(judge("idleMemory", pairs(idle, idle.map((value) => value * 1.5))).verdict, "fails");
-  assert.equal(judge("card", pairs(idle, idle.map((value) => value * 3))).verdict, "worse");
-  assert.equal(judge("idleMemory", pairs(idle, idle.map((value) => value * 0.5))).verdict, "better");
+  assert.equal(
+    judge(
+      "idleMemory",
+      pairs(
+        idle,
+        idle.map((value) => value * 1.2),
+      ),
+    ).verdict,
+    "worse",
+  );
+  assert.equal(
+    judge(
+      "idleMemory",
+      pairs(
+        idle,
+        idle.map((value) => value * 1.5),
+      ),
+    ).verdict,
+    "fails",
+  );
+  assert.equal(
+    judge(
+      "card",
+      pairs(
+        idle,
+        idle.map((value) => value * 3),
+      ),
+    ).verdict,
+    "worse",
+  );
+  assert.equal(
+    judge(
+      "idleMemory",
+      pairs(
+        idle,
+        idle.map((value) => value * 0.5),
+      ),
+    ).verdict,
+    "better",
+  );
 });
 
 void test("more is better for the throughput", () => {
-  assert.equal(judge("throughput", pairs(idle, idle.map((value) => value * 2))).verdict, "better");
-  assert.equal(judge("throughput", pairs(idle, idle.map((value) => value / 2))).verdict, "worse");
+  assert.equal(
+    judge(
+      "throughput",
+      pairs(
+        idle,
+        idle.map((value) => value * 2),
+      ),
+    ).verdict,
+    "better",
+  );
+  assert.equal(
+    judge(
+      "throughput",
+      pairs(
+        idle,
+        idle.map((value) => value / 2),
+      ),
+    ).verdict,
+    "worse",
+  );
 });
 
 void test("one round may disagree, two may not", () => {
@@ -37,7 +92,10 @@ void test("one round may disagree, two may not", () => {
 });
 
 void test("a small number needs more than a large percentage", () => {
-  assert.equal(judge("idleProcessor", pairs([0.02, 0.02, 0.02, 0.02, 0.02], [0.06, 0.06, 0.06, 0.06, 0.06])).verdict, "same");
+  assert.equal(
+    judge("idleProcessor", pairs([0.02, 0.02, 0.02, 0.02, 0.02], [0.06, 0.06, 0.06, 0.06, 0.06])).verdict,
+    "same",
+  );
 });
 
 void test("few rounds say nothing, except about sizes", () => {
@@ -46,9 +104,21 @@ void test("few rounds say nothing, except about sizes", () => {
 });
 
 const results = (after: number, rounds = 7): Results => ({
-  set: "versions", machine: "team", description: "", host: "", started: "", commit: "", ref: "", checksum: "", isTrial: false,
+  set: "versions",
+  machine: "team",
+  description: "",
+  host: "",
+  started: "",
+  commit: "",
+  ref: "",
+  checksum: "",
+  isTrial: false,
   products: [22, after].map((idleMemory, index) => ({
-    name: ["before", "plotgres"][index] ?? "", image: "", containers: [], rounds: Array.from({ length: rounds }, () => ({ idleMemory, failures: 0 })), problems: [],
+    name: ["before", "plotgres"][index] ?? "",
+    image: "",
+    containers: [],
+    rounds: Array.from({ length: rounds }, () => ({ idleMemory, failures: 0 })),
+    problems: [],
   })),
 });
 

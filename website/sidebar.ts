@@ -21,7 +21,28 @@ const guides = {
 };
 
 export const pages = {
-  use: ["who-it-is-for", "installation", "getting-started", "daily-use", "chart-examples", "import", "combine-databases", "sharing", "embedding", "files", "public-api", "webhooks", "kubernetes", "terraform", "node", "configuration", "sign-in", "reverse-proxy", "security", "benchmarks"],
+  use: [
+    "who-it-is-for",
+    "installation",
+    "getting-started",
+    "daily-use",
+    "chart-examples",
+    "import",
+    "combine-databases",
+    "sharing",
+    "embedding",
+    "files",
+    "public-api",
+    "webhooks",
+    "kubernetes",
+    "terraform",
+    "node",
+    "configuration",
+    "sign-in",
+    "reverse-proxy",
+    "security",
+    "benchmarks",
+  ],
   guides: Object.keys(guides),
   /** For people who work on Plotgres itself. They are not in the sitemap, which names what others look for. */
   contribute: ["development", "writing", "domain-model", "api"],

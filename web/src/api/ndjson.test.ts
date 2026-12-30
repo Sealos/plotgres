@@ -39,7 +39,10 @@ it.each([1, 2, 3, 7, 1000])("reads the same values from chunks of %i bytes", asy
 });
 
 it("yields one batch per chunk that completes lines", async () => {
-  expect(await collect(bodyOf([encode("1\n2\n3"), encode("0"), encode("\n4\n")]))).toEqual([[1, 2], [30, 4]]);
+  expect(await collect(bodyOf([encode("1\n2\n3"), encode("0"), encode("\n4\n")]))).toEqual([
+    [1, 2],
+    [30, 4],
+  ]);
 });
 
 it("accepts blank lines, CRLF and a last line without a break", async () => {

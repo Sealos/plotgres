@@ -28,12 +28,29 @@ interface RowsBehindProps {
 }
 
 /** The rows of the tables of which a part of a chart is made. */
-export function RowsBehind({ label, asked: { connectionId, definition, parameters, storedAt, startsFrom }, values, groups, firstDays = 0, onClose }: RowsBehindProps) {
-  const { answer: { execution }, start } = useRun();
+export function RowsBehind({
+  label,
+  asked: { connectionId, definition, parameters, storedAt, startsFrom },
+  values,
+  groups,
+  firstDays = 0,
+  onClose,
+}: RowsBehindProps) {
+  const {
+    answer: { execution },
+    start,
+  } = useRun();
   const { exporting, start: startExport } = useExport();
   const requestFor = (action: "run" | "export", format?: FileFormat) => ({
     path: `/api/connections/${connectionId}/builder/${action}`,
-    body: { definition, parameters: withoutLists(parameters), values, behind: { groups, ...(firstDays > 0 ? { first_days: firstDays } : {}) }, ...originOf(startsFrom), ...(format === undefined ? {} : { format }) },
+    body: {
+      definition,
+      parameters: withoutLists(parameters),
+      values,
+      behind: { groups, ...(firstDays > 0 ? { first_days: firstDays } : {}) },
+      ...originOf(startsFrom),
+      ...(format === undefined ? {} : { format }),
+    },
   });
   useEffect(() => {
     void start(requestFor("run"), { connectionId, query: label, values: {} });
@@ -51,18 +68,47 @@ export function RowsBehind({ label, asked: { connectionId, definition, parameter
       onClose={onClose}
       actions={
         <>
-          <Button pending={exporting} onClick={() => { void startExport(requestFor("export")); }}>Export as CSV</Button>
-          <Button pending={exporting} onClick={() => { void startExport(requestFor("export", "xlsx")); }}>Export as Excel</Button>
-          <Button variant="primary" onClick={onClose}>Close</Button>
+          <Button
+            pending={exporting}
+            onClick={() => {
+              void startExport(requestFor("export"));
+            }}
+          >
+            Export as CSV
+          </Button>
+          <Button
+            pending={exporting}
+            onClick={() => {
+              void startExport(requestFor("export", "xlsx"));
+            }}
+          >
+            Export as Excel
+          </Button>
+          <Button variant="primary" onClick={onClose}>
+            Close
+          </Button>
         </>
       }
     >
-      {storedAt !== undefined && <p className={styles.hint}>The number is {withinSentence(describeAge(storedAt))}. These rows are those of now, so there can be more or fewer.</p>}
-      {isCut && <p className={styles.hint}>These are the first {mostRows.toLocaleString("en")} rows. A file has all of them, up to the limit for exports.</p>}
+      {storedAt !== undefined && (
+        <p className={styles.hint}>
+          The number is {withinSentence(describeAge(storedAt))}. These rows are those of now, so there can be more or
+          fewer.
+        </p>
+      )}
+      {isCut && (
+        <p className={styles.hint}>
+          These are the first {mostRows.toLocaleString("en")} rows. A file has all of them, up to the limit for exports.
+        </p>
+      )}
       <div className={styles.rows}>
         {/* A cell in here leads no further. */}
         <PartContext value={undefined}>
-          <Answer execution={execution} shape="rows" draw={(rows) => <ResultsTable result={rows} label={label === "" ? "Rows" : `Rows behind ${label}`} />} />
+          <Answer
+            execution={execution}
+            shape="rows"
+            draw={(rows) => <ResultsTable result={rows} label={label === "" ? "Rows" : `Rows behind ${label}`} />}
+          />
         </PartContext>
       </div>
     </Dialog>

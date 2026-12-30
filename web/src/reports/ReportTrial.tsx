@@ -31,7 +31,11 @@ export function ReportTrial({ dashboardId, report, isReady, mayTest }: ReportTri
     setPending(what);
     setAnswer("");
     try {
-      const made = await api.request<ReportPreview>(`/api/dashboards/${dashboardId}/reports/${what}`, { method: "POST", body: report, signal });
+      const made = await api.request<ReportPreview>(`/api/dashboards/${dashboardId}/reports/${what}`, {
+        method: "POST",
+        body: report,
+        signal,
+      });
       if (what === "preview") {
         setPreview(made);
       } else {
@@ -41,17 +45,48 @@ export function ReportTrial({ dashboardId, report, isReady, mayTest }: ReportTri
       if (isAborted(error, signal)) {
         return;
       }
-      setAnswer(what === "preview" ? `There is no preview. ${describeError(error)}` : `The test was not sent. ${describeError(error)}`);
+      setAnswer(
+        what === "preview"
+          ? `There is no preview. ${describeError(error)}`
+          : `The test was not sent. ${describeError(error)}`,
+      );
     }
     setPending(undefined);
   }
 
   return (
     <div className={owned.try}>
-      <Button icon="eye" pending={pending === "preview"} disabled={!isReady || pending === "test"} onClick={() => { void attempt("preview"); }}>Preview</Button>
-      {mayTest && <Button icon="mail" pending={pending === "test"} disabled={!isReady || pending === "preview"} onClick={() => { void attempt("test"); }}>Send a test to me</Button>}
+      <Button
+        icon="eye"
+        pending={pending === "preview"}
+        disabled={!isReady || pending === "test"}
+        onClick={() => {
+          void attempt("preview");
+        }}
+      >
+        Preview
+      </Button>
+      {mayTest && (
+        <Button
+          icon="mail"
+          pending={pending === "test"}
+          disabled={!isReady || pending === "preview"}
+          onClick={() => {
+            void attempt("test");
+          }}
+        >
+          Send a test to me
+        </Button>
+      )}
       <span role="status">{pending === undefined ? answer : "Running the cards. This can take a while."}</span>
-      <Dialog open={preview !== undefined} wide title="Preview" onClose={() => { setPreview(undefined); }}>
+      <Dialog
+        open={preview !== undefined}
+        wide
+        title="Preview"
+        onClose={() => {
+          setPreview(undefined);
+        }}
+      >
         {preview !== undefined && <Preview preview={preview} />}
       </Dialog>
     </div>
@@ -61,16 +96,25 @@ export function ReportTrial({ dashboardId, report, isReady, mayTest }: ReportTri
 function Preview({ preview: { title, html, files, omitted } }: { preview: ReportPreview }) {
   return (
     <div className={styles.preview}>
-      <p>Subject: <strong>{title}</strong>. This is the email. Slack and Teams get the figures, the first rows of tables, and a link. A webhook gets the same as data. No files or pictures go there.</p>
+      <p>
+        Subject: <strong>{title}</strong>. This is the email. Slack and Teams get the figures, the first rows of tables,
+        and a link. A webhook gets the same as data. No files or pictures go there.
+      </p>
       {omitted.length > 0 && (
         <div role="group" aria-label="Missing cards">
           <p>These cards are missing. Recipients see a shorter reason.</p>
-          <ul>{omitted.map((omission, index) => <li key={index}>{describeOmission(omission)}</li>)}</ul>
+          <ul>
+            {omitted.map((omission, index) => (
+              <li key={index}>{describeOmission(omission)}</li>
+            ))}
+          </ul>
         </div>
       )}
       {/* The server escaped every value. Without any permission, nothing in it could run either. */}
       <iframe className={styles.email} title="Email" sandbox="" srcDoc={html} />
-      {files.length > 0 && <p>{`Files: ${files.map(({ name, bytes }) => `${name} (${describeSize(bytes)})`).join(", ")}`}</p>}
+      {files.length > 0 && (
+        <p>{`Files: ${files.map(({ name, bytes }) => `${name} (${describeSize(bytes)})`).join(", ")}`}</p>
+      )}
     </div>
   );
 }

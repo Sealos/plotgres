@@ -26,13 +26,24 @@ function optionOf(zone: string): PickerOption {
   }
   const part = (style: "longGeneric" | "shortOffset") => {
     try {
-      return new Intl.DateTimeFormat("en", { timeZone: zone, timeZoneName: style }).formatToParts().find(({ type }) => type === "timeZoneName")?.value ?? "";
+      return (
+        new Intl.DateTimeFormat("en", { timeZone: zone, timeZoneName: style })
+          .formatToParts()
+          .find(({ type }) => type === "timeZoneName")?.value ?? ""
+      );
     } catch {
       return ""; // PostgreSQL knows some that a browser does not.
     }
   };
-  const description = [zone === "UTC" ? "" : part("longGeneric"), newerNames[zone] ?? ""].filter((text) => text !== "").join(", ");
-  const option = { key: zone, label: labelOf(zone), detail: part("shortOffset").replace("GMT", "UTC"), ...(description !== "" && { description }) };
+  const description = [zone === "UTC" ? "" : part("longGeneric"), newerNames[zone] ?? ""]
+    .filter((text) => text !== "")
+    .join(", ");
+  const option = {
+    key: zone,
+    label: labelOf(zone),
+    detail: part("shortOffset").replace("GMT", "UTC"),
+    ...(description !== "" && { description }),
+  };
   described.set(zone, option);
   return option;
 }
@@ -42,12 +53,25 @@ const labelOf = (zone: string) => zone.replaceAll("_", " ");
 /** The own one and UTC first, then all that the browser knows, and the chosen one in any case. */
 function groupsFor(chosen: string): readonly PickerGroup[] {
   const first = [...new Set([ownTimeZone(), "UTC"])];
-  const others = [...new Set([...Intl.supportedValuesOf("timeZone"), ...(chosen === "" ? [] : [chosen])])].filter((zone) => !first.includes(zone)).sort();
-  return [{ label: "Often used", options: first.map(optionOf) }, { label: "All", options: others.map(optionOf) }];
+  const others = [...new Set([...Intl.supportedValuesOf("timeZone"), ...(chosen === "" ? [] : [chosen])])]
+    .filter((zone) => !first.includes(zone))
+    .sort();
+  return [
+    { label: "Often used", options: first.map(optionOf) },
+    { label: "All", options: others.map(optionOf) },
+  ];
 }
 
 /** A time zone, found by its city, its region, its usual name or its distance from UTC. */
-export function TimeZoneField({ value, hint, onChange }: { value: string; hint?: ReactNode; onChange: (zone: string) => void }) {
+export function TimeZoneField({
+  value,
+  hint,
+  onChange,
+}: {
+  value: string;
+  hint?: ReactNode;
+  onChange: (zone: string) => void;
+}) {
   const field = useRef<HTMLInputElement>(null);
   const groups = useMemo(() => groupsFor(value), [value]);
   return (
@@ -56,7 +80,12 @@ export function TimeZoneField({ value, hint, onChange }: { value: string; hint?:
         <>
           <input ref={field} type="hidden" name={name} value={value} />
           {/* What is searched is no change of the form. */}
-          <span style={{ display: "contents" }} onInput={(event) => { event.stopPropagation(); }}>
+          <span
+            style={{ display: "contents" }}
+            onInput={(event) => {
+              event.stopPropagation();
+            }}
+          >
             <Picker
               label="Search time zones"
               groups={groups}

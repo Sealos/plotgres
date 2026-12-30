@@ -62,7 +62,10 @@ const rules = [
   [/^(web|website|e2e|node)\/(.*\/)?(package\.json|pnpm-[^/]+)$/, ["web"]],
   [/^(docs|benchmark)\/|^[^/]+\.md$/, ["website"]],
   [/^website\//, ["website", "demo"]],
-  [/^website\/(scripts\/|src\/(chart-examples|examples|site)\.ts$)|^docs\/((installation|getting-started|guides\/(postgresql-alerts|retention-cohorts))\.md$|examples\/)/, ["website", "pictures"]],
+  [
+    /^website\/(scripts\/|src\/(chart-examples|examples|site)\.ts$)|^docs\/((installation|getting-started|guides\/(postgresql-alerts|retention-cohorts))\.md$|examples\/)/,
+    ["website", "pictures"],
+  ],
   // The website, its pictures and the demo show them, and tests in Go apply them to the shop of the demo.
   [/^docs\/examples\/charts\//, ["website", "demo", "pictures", "go-unit", "api"]],
   [/^web\/demo\/src\/shop\.sql$/, ["api"]],
@@ -87,14 +90,22 @@ export function checksFor(files) {
   let reason = `What ${files.length === 1 ? "the changed file" : `the ${files.length} changed files`} can break runs.`;
   if (unknown.length > 0 || files.length === 0) {
     newest.forEach((name) => wanted.add(name)); // The older versions still only if a file asks for them.
-    reason = files.length === 0 ? "No file changed, so everything runs with the newest PostgreSQL." : `Nothing says what \`${unknown[0]}\` can break, so everything runs with the newest PostgreSQL.`;
+    reason =
+      files.length === 0
+        ? "No file changed, so everything runs with the newest PostgreSQL."
+        : `Nothing says what \`${unknown[0]}\` can break, so everything runs with the newest PostgreSQL.`;
   }
   return { run: everything.filter((name) => wanted.has(name)), reason };
 }
 
 /** The parts of one kind of tests, as entries of a matrix. */
 function parts(count, label, values) {
-  return Array.from({ length: count }, (_, i) => ({ name: `${label}${count > 1 ? ` (${i + 1}/${count})` : ""}`, ...values, part: i + 1, parts: count }));
+  return Array.from({ length: count }, (_, i) => ({
+    name: `${label}${count > 1 ? ` (${i + 1}/${count})` : ""}`,
+    ...values,
+    part: i + 1,
+    parts: count,
+  }));
 }
 
 /** The versions of PostgreSQL that Plotgres supports. compose.test.yaml has a server of each. */
@@ -108,23 +119,56 @@ const [oldestVersion, newestVersion] = [versions[0], versions.at(-1)];
  */
 const goKinds = [
   { needs: undefined, special: "", postgres: newestVersion, race: true, other: false, api: 4, packages: 2 },
-  { needs: undefined, special: " / other schema", postgres: newestVersion, race: false, other: true, api: 2, packages: 1 },
-  ...versions.slice(0, -1).map((postgres) => (
-    { needs: postgres === oldestVersion ? "oldest" : "between", special: ` / PostgreSQL ${postgres}`, postgres, race: false, other: false, api: 2, packages: 1 })),
-  { needs: "between", special: ` / PostgreSQL ${oldestVersion}, other schema`, postgres: oldestVersion, race: false, other: true, api: 2, packages: 1 },
+  {
+    needs: undefined,
+    special: " / other schema",
+    postgres: newestVersion,
+    race: false,
+    other: true,
+    api: 2,
+    packages: 1,
+  },
+  ...versions.slice(0, -1).map((postgres) => ({
+    needs: postgres === oldestVersion ? "oldest" : "between",
+    special: ` / PostgreSQL ${postgres}`,
+    postgres,
+    race: false,
+    other: false,
+    api: 2,
+    packages: 1,
+  })),
+  {
+    needs: "between",
+    special: ` / PostgreSQL ${oldestVersion}, other schema`,
+    postgres: oldestVersion,
+    race: false,
+    other: true,
+    api: 2,
+    packages: 1,
+  },
 ];
 
 /** The other server of the tests with foreign tables: the newest for the oldest, and so on. Without older versions, it is the same. */
 export function elsewhere(postgres, run, all = versions) {
-  if (!run.includes("between")) return run.includes("oldest") && postgres === newestVersion ? oldestVersion : newestVersion;
+  if (!run.includes("between"))
+    return run.includes("oldest") && postgres === newestVersion ? oldestVersion : newestVersion;
   const opposite = all.at(-1 - all.indexOf(postgres));
   return opposite === postgres ? all.at(-1) : opposite; // With an odd number of versions, the one in the middle has no other.
 }
 
 export function goMatrix(run) {
-  return [["api", "API tests"], ["packages", "Package tests"]].filter(([group]) => run.includes(group)).flatMap(([group, label]) =>
-    goKinds.filter(({ needs }) => needs === undefined || run.includes(needs)).flatMap(({ special, postgres, race, other, ...counts }) =>
-      parts(counts[group], label + special, { group, postgres, elsewhere: elsewhere(postgres, run), race, other })));
+  return [
+    ["api", "API tests"],
+    ["packages", "Package tests"],
+  ]
+    .filter(([group]) => run.includes(group))
+    .flatMap(([group, label]) =>
+      goKinds
+        .filter(({ needs }) => needs === undefined || run.includes(needs))
+        .flatMap(({ special, postgres, race, other, ...counts }) =>
+          parts(counts[group], label + special, { group, postgres, elsewhere: elsewhere(postgres, run), race, other }),
+        ),
+    );
 }
 
 /** With which versions the compiled programs are tried. */
@@ -143,16 +187,31 @@ export function plan({ event, ref = "", files }) {
   } else if (ref === "refs/heads/master" || ref.startsWith("refs/tags/")) {
     // Also the push to master of one document: the run of the commit before may have been stopped for this one.
     const website = ["website", "demo", "pictures"];
-    decided = { run: everything.filter((name) => !website.includes(name)), reason: "Everything runs on master and for a version. The workflow Website checks the website there, and publishes it." };
+    decided = {
+      run: everything.filter((name) => !website.includes(name)),
+      reason:
+        "Everything runs on master and for a version. The workflow Website checks the website there, and publishes it.",
+    };
   }
   const { run, reason } = decided;
-  return { run, reason, jobs: [...new Set(run.flatMap((name) => checks[name]))], go: goMatrix(run), browser: browserMatrix, postgres: programVersions(run).join(" ") };
+  return {
+    run,
+    reason,
+    jobs: [...new Set(run.flatMap((name) => checks[name]))],
+    go: goMatrix(run),
+    browser: browserMatrix,
+    postgres: programVersions(run).join(" "),
+  };
 }
 
 export function summary({ run, reason, go, browser }) {
   const named = (rows) => rows.map(({ name }) => name).join(", ");
   const lines = everything.map((name) => {
-    const detail = !run.includes(name) ? "" : name === "browser" ? named(browser) : named(go.filter(({ group }) => group === name));
+    const detail = !run.includes(name)
+      ? ""
+      : name === "browser"
+        ? named(browser)
+        : named(go.filter(({ group }) => group === name));
     return `| ${name} | ${run.includes(name) ? "runs" : "skipped"} | ${detail} |`;
   });
   return `${reason}\n\n| Check | | Parts |\n|---|---|---|\n${lines.join("\n")}\n`;
@@ -160,7 +219,9 @@ export function summary({ run, reason, go, browser }) {
 
 function changedFiles() {
   // GitHub checks out the pull request merged into its base, the first parent. A file that moves counts in both places.
-  return execFileSync("git", ["diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD"], { encoding: "utf8" }).split("\0").filter(Boolean);
+  return execFileSync("git", ["diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD"], { encoding: "utf8" })
+    .split("\0")
+    .filter(Boolean);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -169,8 +230,20 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const text = summary(decided);
   console.log(text);
   if (process.env.GITHUB_OUTPUT) {
-    const outputs = { jobs: decided.jobs, go: decided.go, browser: decided.browser, postgres: decided.postgres, demo: decided.run.includes("demo"), pictures: decided.run.includes("pictures") };
-    appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(outputs).map(([name, value]) => `${name}=${typeof value === "string" ? value : JSON.stringify(value)}\n`).join(""));
+    const outputs = {
+      jobs: decided.jobs,
+      go: decided.go,
+      browser: decided.browser,
+      postgres: decided.postgres,
+      demo: decided.run.includes("demo"),
+      pictures: decided.run.includes("pictures"),
+    };
+    appendFileSync(
+      process.env.GITHUB_OUTPUT,
+      Object.entries(outputs)
+        .map(([name, value]) => `${name}=${typeof value === "string" ? value : JSON.stringify(value)}\n`)
+        .join(""),
+    );
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, text);
   }
 }

@@ -5,7 +5,17 @@ import type { Note } from "./report";
 export function Notes({ notes }: { notes: readonly Note[] }) {
   return notes.length === 0 ? null : (
     <ul className={styles.notes}>
-      {notes.map(({ text, todo }) => <li key={text}>{text}{todo !== undefined && <> <strong>{todo}</strong></>}</li>)}
+      {notes.map(({ text, todo }) => (
+        <li key={text}>
+          {text}
+          {todo !== undefined && (
+            <>
+              {" "}
+              <strong>{todo}</strong>
+            </>
+          )}
+        </li>
+      ))}
     </ul>
   );
 }

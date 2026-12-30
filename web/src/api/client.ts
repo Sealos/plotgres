@@ -66,17 +66,24 @@ export function createApiClient({ userId, onSignedOut, onOtherUser }: ApiClientO
     // One sent ahead names no user, so it is only for a client that does not either.
     const ahead = method === "GET" && userId === undefined && signal?.aborted !== true ? takeAhead(path) : undefined;
     if (ahead !== undefined) {
-      signal?.addEventListener("abort", () => { ahead.stop(signal.reason); }, { once: true });
+      signal?.addEventListener(
+        "abort",
+        () => {
+          ahead.stop(signal.reason);
+        },
+        { once: true },
+      );
     }
     const sentAt = ahead?.sentAt ?? performance.now();
     let response: Response;
     try {
-      response = await (ahead?.response ?? fetch(onServer(path), {
-        method,
-        headers,
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        ...(signal === undefined ? {} : { signal }),
-      }));
+      response = await (ahead?.response ??
+        fetch(onServer(path), {
+          method,
+          headers,
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+          ...(signal === undefined ? {} : { signal }),
+        }));
     } catch (cause) {
       if (isAborted(cause, signal)) {
         throw cause;
@@ -150,7 +157,9 @@ export function createApiClient({ userId, onSignedOut, onOtherUser }: ApiClientO
           throw cause;
         }
         // The server cuts the connection when an export fails, so that no file looks complete.
-        throw new ApiError("connection_lost", "The file did not arrive completely. The query may have failed.", { cause });
+        throw new ApiError("connection_lost", "The file did not arrive completely. The query may have failed.", {
+          cause,
+        });
       }
     },
   };

@@ -9,9 +9,15 @@ const orders = { alias: "orders", schema: "public", table: "orders" };
 
 /** The orders of each month, with the oldest first, as the builder sorts them. */
 const perMonth = async (library: Library, connection: { id: string; name: string }) =>
-  library.built(connection, {
-    source: orders, columns: [{ alias: "orders", column: "ordered_at", time_bucket: "month" }, { aggregate: "count" }], sorts: [{ column: 0 }],
-  }, { name: unique("Orders per month") });
+  library.built(
+    connection,
+    {
+      source: orders,
+      columns: [{ alias: "orders", column: "ordered_at", time_bucket: "month" }, { aggregate: "count" }],
+      sorts: [{ column: 0 }],
+    },
+    { name: unique("Orders per month") },
+  );
 
 async function onPhone(page: Page, name: string) {
   await page.setViewportSize(phone);
@@ -47,19 +53,30 @@ test.describe("as an administrator", () => {
     await onPhone(page, "clear-alert-oldest-phone");
     await dialog.getByRole("button", { name: "Use the latest row" }).click();
     await dialog.getByRole("button", { name: "Save alert" }).click();
-    await expect(page.getByRole("table", { name: "Alerts" })).toContainText("Number of rows is below 1000000 in the latest row by Month of ordered at");
+    await expect(page.getByRole("table", { name: "Alerts" })).toContainText(
+      "Number of rows is below 1000000 in the latest row by Month of ordered at",
+    );
   });
 
   test("a chart names the month that is not over, and rows that share a point", async ({ page, library }) => {
     const connection = await library.connection();
     const line = { type: "line", show_legend: true, x_column: "month", series: [{ column: "sales" }] };
-    const months = "generate_series(date_trunc('month', now()) - interval '5 months', date_trunc('month', now()), interval '1 month')";
-    const running = await library.question(connection, `select month, 100 + 20 * extract(month from month)::int as sales from ${months} month`, { visualization: line });
+    const months =
+      "generate_series(date_trunc('month', now()) - interval '5 months', date_trunc('month', now()), interval '1 month')";
+    const running = await library.question(
+      connection,
+      `select month, 100 + 20 * extract(month from month)::int as sales from ${months} month`,
+      { visualization: line },
+    );
     await page.goto(`/questions/${running.id}`);
     await expect(page.getByText(/^so far in .*, which is not over yet\./)).toBeVisible();
     await screenshot(page, "clear-unfinished-month");
 
-    const mixed = await library.question(connection, `select month, country, length(country) * 10 as sales from ${months} month, unnest(array['Italy', 'France', 'Germany']) country order by 1`, { visualization: line });
+    const mixed = await library.question(
+      connection,
+      `select month, country, length(country) * 10 as sales from ${months} month, unnest(array['Italy', 'France', 'Germany']) country order by 1`,
+      { visualization: line },
+    );
     await page.goto(`/questions/${mixed.id}`);
     await expect(page.getByText(/^Several rows have the same month: 3 rows for/)).toBeVisible();
     await screenshot(page, "clear-shared-points");
@@ -68,32 +85,62 @@ test.describe("as an administrator", () => {
     await expect(page.getByText(/^Several rows have the same month/)).toBeHidden();
     await expect(page.getByRole("list", { name: "Series" })).toContainText("Germany");
 
-    const names = await library.question(connection, "select 'Two ceramic mugs with a saucer, handmade in Italy, no. ' || n as product, n as sales from generate_series(1, 5) n",
-      { visualization: { type: "bar", x_column: "product", series: [{ column: "sales" }] } });
+    const names = await library.question(
+      connection,
+      "select 'Two ceramic mugs with a saucer, handmade in Italy, no. ' || n as product, n as sales from generate_series(1, 5) n",
+      { visualization: { type: "bar", x_column: "product", series: [{ column: "sales" }] } },
+    );
     await page.setViewportSize(phone);
     await page.goto(`/questions/${names.id}`);
     const cut = page.getByRole("button", { name: "Two ceramic mugs with a saucer, handmade in Italy, no. 3" });
     await cut.click();
-    await expect(page.getByRole("tooltip", { includeHidden: true }).filter({ hasText: "handmade in Italy, no. 3" })).toBeVisible();
+    await expect(
+      page.getByRole("tooltip", { includeHidden: true }).filter({ hasText: "handmade in Italy, no. 3" }),
+    ).toBeVisible();
     await screenshot(page, "clear-long-names-phone");
   });
 
-  test("cards say if a limit can have left out rows, and warn only if nobody chose which", async ({ page, library }) => {
+  test("cards say if a limit can have left out rows, and warn only if nobody chose which", async ({
+    page,
+    library,
+  }) => {
     const connection = await library.connection();
     const drawn = { visualization: { type: "bar", x_column: "country", series: [{ column: "n" }] } };
-    const top = await library.question(connection, "select country, count(*) as n from customers group by 1 order by 2 desc limit 3", drawn);
-    const any = await library.question(connection, "select country, count(*) as n from customers group by 1 limit 3", drawn);
-    const all = await library.question(connection, "select country, count(*) as n from customers group by 1 order by 2 desc limit 1000", drawn);
+    const top = await library.question(
+      connection,
+      "select country, count(*) as n from customers group by 1 order by 2 desc limit 3",
+      drawn,
+    );
+    const any = await library.question(
+      connection,
+      "select country, count(*) as n from customers group by 1 limit 3",
+      drawn,
+    );
+    const all = await library.question(
+      connection,
+      "select country, count(*) as n from customers group by 1 order by 2 desc limit 1000",
+      drawn,
+    );
     const one = await library.question(connection, "select id as some_order from orders limit 1");
     const count = await library.question(connection, "select count(*) as orders from orders limit 1");
-    const dashboard = await library.dashboard([{ question: top }, { question: any, x: 6 }, { question: all, y: 4 }, { question: one, x: 6, y: 4, width: 3 }, { question: count, x: 9, y: 4, width: 3 }]);
+    const dashboard = await library.dashboard([
+      { question: top },
+      { question: any, x: 6 },
+      { question: all, y: 4 },
+      { question: one, x: 6, y: 4, width: 3 },
+      { question: count, x: 9, y: 4, width: 3 },
+    ]);
     await page.goto(`/dashboards/${dashboard.id}`);
     const card = (name: string) => page.getByRole("region", { name, exact: true });
     await expect(card(top.name).getByText("Drawn from 3 rows. A limit can have left out others.")).toBeVisible();
-    await expect(card(any.name).getByText("Drawn from 3 unsorted rows. A limit can have left out others")).toBeVisible();
+    await expect(
+      card(any.name).getByText("Drawn from 3 unsorted rows. A limit can have left out others"),
+    ).toBeVisible();
     await expect(card(all.name).getByRole("button", { name: "Show as table" })).toBeVisible();
     await expect(card(all.name).getByText(/A limit can have/)).toBeHidden();
-    await expect(card(one.name).getByText("The database chose this row. A limit can have left out others")).toBeVisible();
+    await expect(
+      card(one.name).getByText("The database chose this row. A limit can have left out others"),
+    ).toBeVisible();
     await expect(card(count.name).getByRole("definition")).toHaveText(/^[\d,]+$/);
     await expect(card(count.name).getByText(/A limit can have/)).toBeHidden();
     await screenshot(page, "clear-limited-cards");
@@ -102,7 +149,14 @@ test.describe("as an administrator", () => {
 
   test("a table is sorted by its heading, and a parameter without a value is explained", async ({ page, library }) => {
     const connection = await library.connection({ row_limit: 3 });
-    const list = await library.built(connection, { source: orders, columns: [{ alias: "orders", column: "id" }, { alias: "orders", column: "status" }], sorts: [{ column: 0 }] });
+    const list = await library.built(connection, {
+      source: orders,
+      columns: [
+        { alias: "orders", column: "id" },
+        { alias: "orders", column: "status" },
+      ],
+      sorts: [{ column: 0 }],
+    });
     await page.goto(`/questions/${list.id}`);
     const id = page.getByRole("columnheader", { name: /^id/ });
     await id.click();
@@ -118,7 +172,9 @@ test.describe("as an administrator", () => {
     await expect(page.getByText("Not saved")).toBeVisible();
 
     const since = { name: "since", label: "Since", type: "date", default_value: null, required: false };
-    const empty = await library.question(connection, "select id from orders where ordered_at >= {{since}}", { parameters: [since] });
+    const empty = await library.question(connection, "select id from orders where ordered_at >= {{since}}", {
+      parameters: [since],
+    });
     await page.goto(`/questions/${empty.id}`);
     await expect(page.getByText(/^“Since” has no value, so it is NULL/)).toBeVisible();
     await screenshot(page, "clear-missing-value");
@@ -127,8 +183,13 @@ test.describe("as an administrator", () => {
   test("a filter that loses its value keeps the rows, and the result says so", async ({ page, library }) => {
     const connection = await library.connection();
     const paid = await library.built(connection, {
-      source: orders, columns: [{ alias: "orders", column: "id" }, { alias: "orders", column: "status" }],
-      filters: [{ alias: "orders", column: "id", operator: "less", operands: ["4"] }], sorts: [{ column: 0 }],
+      source: orders,
+      columns: [
+        { alias: "orders", column: "id" },
+        { alias: "orders", column: "status" },
+      ],
+      filters: [{ alias: "orders", column: "id", operator: "less", operands: ["4"] }],
+      sorts: [{ column: 0 }],
     });
     await page.goto(`/questions/${paid.id}`);
     await expect(page.getByText(/^3 rows in/)).toBeVisible();
@@ -148,7 +209,9 @@ test.describe("as an administrator", () => {
     await expect(page.getByLabel("Value", { exact: true })).toBeFocused();
     await page.setViewportSize(desktop);
     await page.getByRole("button", { name: "Export as CSV" }).click();
-    await expect(page.getByText("Enter a value for the filter on id, or remove it. Then you can export the rows.").first()).toBeVisible();
+    await expect(
+      page.getByText("Enter a value for the filter on id, or remove it. Then you can export the rows.").first(),
+    ).toBeVisible();
     await page.getByLabel("Value", { exact: true }).fill("3");
     await expect(page.getByText(/^2 rows in/)).toBeVisible();
     await expect(note).toBeHidden();
@@ -169,7 +232,9 @@ test.describe("as an administrator", () => {
     await expect(page.getByRole("region", { name: question.name })).toBeVisible();
     await page.getByRole("button", { name: "Share", exact: true }).click();
     const blind = page.getByRole("list", { name: "Who cannot see all cards" });
-    await expect(blind).toContainText(`no access to ${connection.name}, so they do not see the data of ${question.name}`);
+    await expect(blind).toContainText(
+      `no access to ${connection.name}, so they do not see the data of ${question.name}`,
+    );
     await screenshot(page, "clear-share-audience");
     await onPhone(page, "clear-share-audience-phone");
     const give = blind.getByRole("button", { name: `access to ${connection.name}` });
@@ -210,7 +275,9 @@ test.describe("as a viewer", () => {
     const question = await perMonth(library, connection);
     const dashboard = await library.dashboard([{ question }]);
     await page.goto(`/dashboards/${dashboard.id}`);
-    await expect(page.getByText(/You do not have access to the data of this card\. .*Ada Admin.* can give it to you\./)).toBeVisible();
+    await expect(
+      page.getByText(/You do not have access to the data of this card\. .*Ada Admin.* can give it to you\./),
+    ).toBeVisible();
     await expect(page.getByText(question.name)).toHaveCount(0);
     await expect(page.getByText(connection.name)).toHaveCount(0);
     await onPhone(page, "clear-no-access-phone");

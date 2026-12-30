@@ -25,17 +25,28 @@ export function toFields({ day, at }: Pick<ChartEvent, "day" | "at">): { day: st
 }
 
 /** What the server gets, from the fields of the form. A moment whose fields did not change stays exactly as it is. */
-export function fromFields(day: string, time: string, before: Pick<ChartEvent, "day" | "at"> = {}): { day: string } | { at: string } {
+export function fromFields(
+  day: string,
+  time: string,
+  before: Pick<ChartEvent, "day" | "at"> = {},
+): { day: string } | { at: string } {
   if (time === "") {
     return { day };
   }
   const known = toFields(before);
-  return { at: before.at !== undefined && known.day === day && known.time === time ? before.at : new Date(`${day}T${time}`).toISOString() };
+  return {
+    at:
+      before.at !== undefined && known.day === day && known.time === time
+        ? before.at
+        : new Date(`${day}T${time}`).toISOString(),
+  };
 }
 
 /** Names the events that visitors see, for the list of what is shared. */
 export const describeEvents = (events: readonly ChartEvent[] = []) =>
-  (events.length === 0 ? "" : ` With ${events.length === 1 ? "the event" : `${String(events.length)} events:`} ${events.map(({ name }) => name).join(", ")}.`);
+  events.length === 0
+    ? ""
+    : ` With ${events.length === 1 ? "the event" : `${String(events.length)} events:`} ${events.map(({ name }) => name).join(", ")}.`;
 
 /** More names than this are only counted. */
 const mostNamed = 3;
@@ -48,13 +59,25 @@ export function describeArchived(questions: EventList["archived_questions"]): re
   }
   const isOne = questions.length === 1;
   const names = questions.flatMap(({ name }) => name ?? []);
-  const what = names.length === questions.length && names.length <= mostNamed ? listed.format(names) : isOne ? "a question" : `${questions.length.toLocaleString("en")} questions`;
-  return [`The events of ${what} are missing, because ${isOne ? "it is" : "they are"} in the archive. An editor can restore ${isOne ? "it" : "them"} in the library.`];
+  const what =
+    names.length === questions.length && names.length <= mostNamed
+      ? listed.format(names)
+      : isOne
+        ? "a question"
+        : `${questions.length.toLocaleString("en")} questions`;
+  return [
+    `The events of ${what} are missing, because ${isOne ? "it is" : "they are"} in the archive. An editor can restore ${isOne ? "it" : "them"} in the library.`,
+  ];
 }
 
 /** Says which events are left out. People and programs have a limit each, so an old one of a person can be there without a newer one of a program. */
-export function describeLeftOut({ events, more, more_from_programs: moreFromPrograms }: Pick<EventList, "events" | "more" | "more_from_programs">): readonly string[] {
-  const latest = (fromPrograms: boolean) => events.filter((event) => (event.by_program === true) === fromPrograms).length.toLocaleString("en");
+export function describeLeftOut({
+  events,
+  more,
+  more_from_programs: moreFromPrograms,
+}: Pick<EventList, "events" | "more" | "more_from_programs">): readonly string[] {
+  const latest = (fromPrograms: boolean) =>
+    events.filter((event) => (event.by_program === true) === fromPrograms).length.toLocaleString("en");
   return [
     ...(more ? [`Of the events that people wrote, only the latest ${latest(false)} are shown.`] : []),
     ...(moreFromPrograms ? [`Of the events that programs sent, only the latest ${latest(true)} are shown.`] : []),

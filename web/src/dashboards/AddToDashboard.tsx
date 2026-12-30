@@ -22,12 +22,24 @@ const [width, height] = [6, 5];
 
 /** Puts a question at the end of a saved dashboard, on its first tab if it has some, and leaves everything else there as it is. */
 async function append(api: ApiClient, dashboardId: string, question: Question, isAgain = false): Promise<Dashboard> {
-  const { name, description, refresh_seconds, hide_events = false, cards, tabs = [], version } = await api.request<Dashboard>(`/api/dashboards/${dashboardId}`);
+  const {
+    name,
+    description,
+    refresh_seconds,
+    hide_events = false,
+    cards,
+    tabs = [],
+    version,
+  } = await api.request<Dashboard>(`/api/dashboards/${dashboardId}`);
   const card = newQuestionCard("new", question, freePlace(cardsOn(cards, tabs[0]?.id), width, height));
   try {
     return await api.request<Dashboard>(`/api/dashboards/${dashboardId}`, {
       method: "PUT",
-      body: toDashboardInput({ name, description, refresh_seconds, hide_events }, [...cards.map(toEdited), card], version),
+      body: toDashboardInput(
+        { name, description, refresh_seconds, hide_events },
+        [...cards.map(toEdited), card],
+        version,
+      ),
     });
   } catch (error) {
     // Somebody saved it in this moment. The new version has room at its end too.
@@ -84,12 +96,19 @@ function Dashboards({ question, isChanged = false, onClose, onMoved }: Omit<AddT
         onMoved();
       }
       const whole = await api.request<Question>(`/api/questions/${question.id}`);
-      const saved = chosen === newOne
-        ? await api.request<Dashboard>("/api/dashboards", {
-          method: "POST",
-          body: { name: name.trim(), description: "", refresh_seconds: null, folder_id: whole.folder_id, cards: [{ kind: "question", question_id: whole.id, title: "", x: 0, y: 0, width, height }] },
-        })
-        : await append(api, chosen ?? "", whole);
+      const saved =
+        chosen === newOne
+          ? await api.request<Dashboard>("/api/dashboards", {
+              method: "POST",
+              body: {
+                name: name.trim(),
+                description: "",
+                refresh_seconds: null,
+                folder_id: whole.folder_id,
+                cards: [{ kind: "question", question_id: whole.id, title: "", x: 0, y: 0, width, height }],
+              },
+            })
+          : await append(api, chosen ?? "", whole);
       library?.dashboards.reload();
       setDone(saved);
     } catch (error) {
@@ -101,10 +120,22 @@ function Dashboards({ question, isChanged = false, onClose, onMoved }: Omit<AddT
   if (done !== undefined) {
     return (
       <div className={styles.picker}>
-        <p role="status"><strong>{question.name}</strong> is on the dashboard <strong>{done.name}</strong> now{done.tabs?.[0] !== undefined && <>, on the tab <strong>{done.tabs[0].name}</strong></>}.</p>
+        <p role="status">
+          <strong>{question.name}</strong> is on the dashboard <strong>{done.name}</strong> now
+          {done.tabs?.[0] !== undefined && (
+            <>
+              , on the tab <strong>{done.tabs[0].name}</strong>
+            </>
+          )}
+          .
+        </p>
         <div>
-          <LinkButton to={`/dashboards/${done.id}`} variant="primary">Open the dashboard</LinkButton>{" "}
-          <Button variant="quiet" data-autofocus onClick={onClose}>Stay here</Button>
+          <LinkButton to={`/dashboards/${done.id}`} variant="primary">
+            Open the dashboard
+          </LinkButton>{" "}
+          <Button variant="quiet" data-autofocus onClick={onClose}>
+            Stay here
+          </Button>
         </div>
       </div>
     );
@@ -112,11 +143,33 @@ function Dashboards({ question, isChanged = false, onClose, onMoved }: Omit<AddT
   if (asking !== undefined) {
     return (
       <div className={styles.picker}>
-        <p><strong>{question.name}</strong> is in your personal folder, and others can see this dashboard. Move the question to {nameOfFolder(folders, asking)}, so that they can see it too?</p>
-        <div role="alert" className={styles.problem}>{problem !== "" && <p>{problem}</p>}</div>
+        <p>
+          <strong>{question.name}</strong> is in your personal folder, and others can see this dashboard. Move the
+          question to {nameOfFolder(folders, asking)}, so that they can see it too?
+        </p>
+        <div role="alert" className={styles.problem}>
+          {problem !== "" && <p>{problem}</p>}
+        </div>
         <div>
-          <Button variant="primary" data-autofocus pending={pending} onClick={() => { void add(asking); }}>Share and add it</Button>{" "}
-          <Button variant="quiet" onClick={() => { setAsking(undefined); setProblem(""); }}>Back</Button>
+          <Button
+            variant="primary"
+            data-autofocus
+            pending={pending}
+            onClick={() => {
+              void add(asking);
+            }}
+          >
+            Share and add it
+          </Button>{" "}
+          <Button
+            variant="quiet"
+            onClick={() => {
+              setAsking(undefined);
+              setProblem("");
+            }}
+          >
+            Back
+          </Button>
         </div>
       </div>
     );
@@ -139,7 +192,17 @@ function Dashboards({ question, isChanged = false, onClose, onMoved }: Omit<AddT
         const choice = (id: string, label: string, within?: string) => (
           <li key={id}>
             <label>
-              <input type="radio" name="dashboard" value={id} checked={chosen === id} onChange={() => { setChosen(id); setFolder(within); setProblem(""); }} />
+              <input
+                type="radio"
+                name="dashboard"
+                value={id}
+                checked={chosen === id}
+                onChange={() => {
+                  setChosen(id);
+                  setFolder(within);
+                  setProblem("");
+                }}
+              />
               <span className={styles.name}>{label}</span>
               {within === personalFolder && <Badge>Private</Badge>}
             </label>
@@ -152,14 +215,37 @@ function Dashboards({ question, isChanged = false, onClose, onMoved }: Omit<AddT
             <ul className={styles.list} aria-label="Dashboards">
               {choice(newOne, "New dashboard")}
               {found.map((dashboard) => choice(dashboard.id, dashboard.name, dashboard.folder_id))}
-              {onMore !== undefined && <li><Button variant="quiet" pending={loading} onClick={onMore}>Load more</Button></li>}
+              {onMore !== undefined && (
+                <li>
+                  <Button variant="quiet" pending={loading} onClick={onMore}>
+                    Load more
+                  </Button>
+                </li>
+              )}
             </ul>
             {missing !== undefined && <p>{`The dashboards could not be loaded. ${missing.message}`}</p>}
-            {chosen === newOne && <TextField name="name" label="Name of the new dashboard" autoComplete="off" maxLength={200} value={name} onChange={(event) => { setName(event.target.value); }} />}
-            <div role="alert" className={styles.problem}>{problem !== "" && <p>{problem}</p>}</div>
+            {chosen === newOne && (
+              <TextField
+                name="name"
+                label="Name of the new dashboard"
+                autoComplete="off"
+                maxLength={200}
+                value={name}
+                onChange={(event) => {
+                  setName(event.target.value);
+                }}
+              />
+            )}
+            <div role="alert" className={styles.problem}>
+              {problem !== "" && <p>{problem}</p>}
+            </div>
             <div>
-              <Button type="submit" variant="primary" pending={pending}>Add</Button>{" "}
-              <Button variant="quiet" onClick={onClose}>Cancel</Button>
+              <Button type="submit" variant="primary" pending={pending}>
+                Add
+              </Button>{" "}
+              <Button variant="quiet" onClick={onClose}>
+                Cancel
+              </Button>
             </div>
           </form>
         );

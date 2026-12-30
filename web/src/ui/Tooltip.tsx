@@ -23,7 +23,14 @@ interface TooltipProps {
 }
 
 /** A short explanation, shown on hover and once the keyboard gets to the control. Escape hides it. */
-export function Tooltip({ text, keys, side = "bottom", repeatsLabel = false, onPress = false, children }: TooltipProps) {
+export function Tooltip({
+  text,
+  keys,
+  side = "bottom",
+  repeatsLabel = false,
+  onPress = false,
+  children,
+}: TooltipProps) {
   const id = useId();
   const popover = useRef<HTMLSpanElement>(null);
   const timer = useRef<number>(undefined);
@@ -51,7 +58,9 @@ export function Tooltip({ text, keys, side = "bottom", repeatsLabel = false, onP
   useLayoutEffect(() => {
     const element = popover.current;
     const host = element?.parentElement;
-    return open && element !== null && host != null ? placeBeside(host, element, side === "right" ? "right" : "centered") : undefined;
+    return open && element !== null && host != null
+      ? placeBeside(host, element, side === "right" ? "right" : "centered")
+      : undefined;
   }, [open, side]);
   // On the document, because hovering leaves the focus elsewhere. The key goes no
   // further: it would also close the dialog around the control, and lose its input.
@@ -84,7 +93,13 @@ export function Tooltip({ text, keys, side = "bottom", repeatsLabel = false, onP
       }}
       onPointerLeave={hide}
       onPointerDown={hide}
-      onClick={onPress ? () => { show(0); } : undefined}
+      onClick={
+        onPress
+          ? () => {
+              show(0);
+            }
+          : undefined
+      }
       onFocus={(event) => {
         if (event.target.matches(":focus-visible") && !isFocusMoved()) {
           show(0);

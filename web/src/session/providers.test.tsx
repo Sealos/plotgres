@@ -11,7 +11,8 @@ vi.mock("./goTo", async (original) => ({ ...(await original<typeof import("./goT
 
 const google = { id: "google", name: "Google" };
 const ada = { id: "u1", name: "Ada", email: "ada@example.com", role: "administrator" };
-const refused = (code: string, message: string) => () => Response.json({ error: { code, message, request_id: "R1" } }, { status: 403 });
+const refused = (code: string, message: string) => () =>
+  Response.json({ error: { code, message, request_id: "R1" } }, { status: 403 });
 
 function open(path: string, more: Record<string, Handler>) {
   const server = serve({
@@ -35,25 +36,35 @@ beforeEach(() => {
 });
 
 it("offers the providers beside the password, and leads back to the page that was asked for", async () => {
-  const { sent } = open("/questions?search=a%26b", { "POST /api/sign-in/google": () => Response.json({ url: "https://accounts.example/x" }) });
+  const { sent } = open("/questions?search=a%26b", {
+    "POST /api/sign-in/google": () => Response.json({ url: "https://accounts.example/x" }),
+  });
   const button = await screen.findByRole("button", { name: "Sign in with Google" });
   expect(screen.getByLabelText("Email")).toBeDefined();
   fireEvent.click(button);
-  await waitFor(() => { expect(goTo).toHaveBeenCalledExactlyOnceWith("https://accounts.example/x"); });
+  await waitFor(() => {
+    expect(goTo).toHaveBeenCalledExactlyOnceWith("https://accounts.example/x");
+  });
   expect(sent("POST /api/sign-in/google")).toEqual([{ return_to: "/questions?search=a%26b" }]);
   expect(sessionStorage.getItem("plotgres.provider")).toBe("/sign-in/google?return_to=%2Fquestions%3Fsearch%3Da%2526b");
 });
 
 it("starts nothing before a click, because another site can open the page of a provider", async () => {
-  const { sent } = open("/sign-in/google?return_to=/questions", { "POST /api/sign-in/google": () => Response.json({ url: "https://accounts.example/x" }) });
+  const { sent } = open("/sign-in/google?return_to=/questions", {
+    "POST /api/sign-in/google": () => Response.json({ url: "https://accounts.example/x" }),
+  });
   const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Sign in with Google" });
   expect(sent("POST /api/sign-in/google")).toEqual([]);
   expect(goTo).not.toHaveBeenCalled();
   fireEvent.click(button);
-  await waitFor(() => { expect(goTo).toHaveBeenCalledExactlyOnceWith("https://accounts.example/x"); });
+  await waitFor(() => {
+    expect(goTo).toHaveBeenCalledExactlyOnceWith("https://accounts.example/x");
+  });
   expect(sent("POST /api/sign-in/google")).toEqual([{ return_to: "/questions" }]);
   // Back from the provider shows this page as it was left.
-  await waitFor(() => { expect(button.disabled).toBe(false); });
+  await waitFor(() => {
+    expect(button.disabled).toBe(false);
+  });
 });
 
 it("says why a provider cannot be used, where the button is", async () => {
@@ -110,16 +121,19 @@ it("sends the form of a provider with SAML once, and keeps nothing of it", async
   expect(sessionStorage.getItem("plotgres.saml")).toBeNull();
 });
 
-it.each([undefined, "no JSON", "null", `{"response":1}`])("lets the server refuse an answer of SAML that is not there: %s", async (stored) => {
-  if (stored !== undefined) {
-    sessionStorage.setItem("plotgres.saml", stored);
-  }
-  const { sent } = open("/sign-in/saml/callback?code=C&state=S", {
-    "POST /api/sign-in/saml/complete": refused("sign_in_not_started", "This sign-in did not start in this browser."),
-  });
-  expect(await screen.findByText("This sign-in did not start in this browser.")).toBeDefined();
-  expect(sent("POST /api/sign-in/saml/complete")).toEqual([{ response: "", state: "" }]);
-});
+it.each([undefined, "no JSON", "null", `{"response":1}`])(
+  "lets the server refuse an answer of SAML that is not there: %s",
+  async (stored) => {
+    if (stored !== undefined) {
+      sessionStorage.setItem("plotgres.saml", stored);
+    }
+    const { sent } = open("/sign-in/saml/callback?code=C&state=S", {
+      "POST /api/sign-in/saml/complete": refused("sign_in_not_started", "This sign-in did not start in this browser."),
+    });
+    expect(await screen.findByText("This sign-in did not start in this browser.")).toBeDefined();
+    expect(sent("POST /api/sign-in/saml/complete")).toEqual([{ response: "", state: "" }]);
+  },
+);
 
 it("says why someone cannot sign in, in the words of Plotgres", async () => {
   open("/sign-in/google/callback?error=access_denied&state=S&error_description=Call+this+number", {
@@ -132,7 +146,9 @@ it("says why someone cannot sign in, in the words of Plotgres", async () => {
 
 it("leads back to the account when connecting a provider failed, and not to a sign-in as someone new", async () => {
   sessionStorage.setItem("plotgres.provider", "/account");
-  open("/sign-in/google/callback?error=access_denied&state=S", { "POST /api/sign-in/google/complete": refused("sign_in_cancelled", "You cancelled.") });
+  open("/sign-in/google/callback?error=access_denied&state=S", {
+    "POST /api/sign-in/google/complete": refused("sign_in_cancelled", "You cancelled."),
+  });
   expect((await screen.findByRole("link", { name: "Try again" })).getAttribute("href")).toBe("/account");
 });
 
@@ -141,14 +157,29 @@ it("opens a provider in another tab when a session ended, to keep what is on the
   open("/account", { "GET /api/account": () => (signedIn ? Response.json(ada) : signInRequired()) });
   await screen.findByRole("heading", { name: "Your account" });
   signedIn = false;
-  await sendUntil(() => new Event("focus"), () => screen.getByRole("dialog", { name: "Your session has ended" }));
+  await sendUntil(
+    () => new Event("focus"),
+    () => screen.getByRole("dialog", { name: "Your session has ended" }),
+  );
   expect((await screen.findByRole("link", { name: "Sign in with Google" })).getAttribute("target")).toBe("_blank");
 });
 
-const identity = { id: "i1", provider: "Google", issuer: "https://accounts.google.com", created_at: "2026-01-01T00:00:00Z", last_used_at: null };
+const identity = {
+  id: "i1",
+  provider: "Google",
+  issuer: "https://accounts.google.com",
+  created_at: "2026-01-01T00:00:00Z",
+  last_used_at: null,
+};
 const own = (hasPassword: boolean, identities: object[], canConnect = true) => ({
   "GET /api/account": () => Response.json(ada),
-  "GET /api/account/identities": () => Response.json({ password: true, has_password: hasPassword, providers: [{ ...google, can_connect: canConnect }], identities }),
+  "GET /api/account/identities": () =>
+    Response.json({
+      password: true,
+      has_password: hasPassword,
+      providers: [{ ...google, can_connect: canConnect }],
+      identities,
+    }),
 });
 
 it("connects a provider to an account after asking for the password", async () => {
@@ -159,10 +190,14 @@ it("connects a provider to an account after asking for the password", async () =
   fireEvent.click(await screen.findByRole("button", { name: "Connect Google" }));
   fireEvent.input(screen.getByLabelText("Your password in Plotgres"), { target: { value: "secret" } });
   fireEvent.click(screen.getByRole("button", { name: "Go to Google" }));
-  await waitFor(() => { expect(goTo).toHaveBeenCalledWith("https://accounts.example/x"); });
+  await waitFor(() => {
+    expect(goTo).toHaveBeenCalledWith("https://accounts.example/x");
+  });
   expect(sent("POST /api/account/identities/google")).toEqual([{ password: "secret" }]);
   // Back from the provider shows this page as it was left.
-  await waitFor(() => { expect(screen.getByRole("button", { name: "Go to Google" }).getAttribute("aria-busy")).toBeNull(); });
+  await waitFor(() => {
+    expect(screen.getByRole("button", { name: "Go to Google" }).getAttribute("aria-busy")).toBeNull();
+  });
 });
 
 it("goes by what the server says can be connected, and not by the name of a provider", async () => {
@@ -179,7 +214,13 @@ it("offers nothing that is connected already", async () => {
 });
 
 it("says why the access from groups ended, and what to do", async () => {
-  open("/account", own(true, [{ ...identity, groups_ended_by_password: true }, { ...identity, id: "i2", provider: "Okta" }]));
+  open(
+    "/account",
+    own(true, [
+      { ...identity, groups_ended_by_password: true },
+      { ...identity, id: "i2", provider: "Okta" },
+    ]),
+  );
   const reason = await screen.findByText(/^You no longer have the access that your groups at Google gave you,/);
   expect(reason.parentElement?.textContent).toBe(
     "You no longer have the access that your groups at Google gave you, because you signed in with your password. To get back what they still give, sign out and sign in through Google.",
@@ -187,8 +228,17 @@ it("says why the access from groups ended, and what to do", async () => {
 });
 
 const cy = {
-  id: "u2", name: "Cy", email: "cy@example.com", role: "editor", active: true, has_password: false, last_sign_in_at: null,
-  has_identity: false, connected_providers: ["https://old.example"], connect_by_email: false, can_allow_email: true,
+  id: "u2",
+  name: "Cy",
+  email: "cy@example.com",
+  role: "editor",
+  active: true,
+  has_password: false,
+  last_sign_in_at: null,
+  has_identity: false,
+  connected_providers: ["https://old.example"],
+  connect_by_email: false,
+  can_allow_email: true,
 };
 
 it("shows administrators what connects a user to a provider that is not set up any more, and lets the email connect again", async () => {
@@ -197,7 +247,8 @@ it("shows administrators what connects a user to a provider that is not set up a
     "GET /api/account": () => Response.json(ada),
     "GET /api/sign-in": () => Response.json({ password: false, providers: [google] }),
     "GET /api/users": () => Response.json({ users: [user] }),
-    "GET /api/users/u2/identities": () => Response.json({ identities: [{ ...identity, provider: null, issuer: "https://old.example" }] }),
+    "GET /api/users/u2/identities": () =>
+      Response.json({ identities: [{ ...identity, provider: null, issuer: "https://old.example" }] }),
     "PATCH /api/users/u2": () => {
       user = { ...cy, connect_by_email: true, can_allow_email: false };
       return Response.json(user);
@@ -208,16 +259,26 @@ it("shows administrators what connects a user to a provider that is not set up a
   expect(screen.getByRole("button", { name: "End all sessions" })).toBeDefined();
   fireEvent.click(await screen.findByRole("button", { name: "Allow connecting by email" }));
   fireEvent.click(screen.getByRole("button", { name: "Allow" }));
-  await waitFor(() => { expect(sent("PATCH /api/users/u2")).toEqual([{ allow_email: "cy@example.com" }]); });
-  await waitFor(() => { expect(screen.queryByRole("button", { name: "Allow connecting by email" })).toBeNull(); });
+  await waitFor(() => {
+    expect(sent("PATCH /api/users/u2")).toEqual([{ allow_email: "cy@example.com" }]);
+  });
+  await waitFor(() => {
+    expect(screen.queryByRole("button", { name: "Allow connecting by email" })).toBeNull();
+  });
 });
 
 it("disconnects the providers with a reset of the password, unless told otherwise", async () => {
   const { sent } = open("/users/u2", {
     "GET /api/account": () => Response.json(ada),
-    "GET /api/users": () => Response.json({ users: [{ ...cy, has_password: true, has_identity: true, connected_providers: ["Google"], can_allow_email: false }] }),
+    "GET /api/users": () =>
+      Response.json({
+        users: [
+          { ...cy, has_password: true, has_identity: true, connected_providers: ["Google"], can_allow_email: false },
+        ],
+      }),
     "GET /api/users/u2/identities": () => Response.json({ identities: [identity] }),
-    "POST /api/users/u2/password-link": () => Response.json({ token: "T", expires_at: "2026-02-01T10:00:00Z" }, { status: 201 }),
+    "POST /api/users/u2/password-link": () =>
+      Response.json({ token: "T", expires_at: "2026-02-01T10:00:00Z" }, { status: 201 }),
   });
   for (const disconnect of [true, false]) {
     fireEvent.click(await screen.findByRole("button", { name: "Reset password" }));
@@ -232,12 +293,16 @@ it("disconnects the providers with a reset of the password, unless told otherwis
     fireEvent.click(await screen.findByRole("button", { name: "Done" }));
   }
   expect(sent("POST /api/users/u2/password-link")).toEqual([
-    { has_password: true, disconnect_providers: true }, { has_password: true, disconnect_providers: false },
+    { has_password: true, disconnect_providers: true },
+    { has_password: true, disconnect_providers: false },
   ]);
 });
 
 it("names what still opens an account after its password was changed", async () => {
-  open("/account", { ...own(true, [identity], false), "PUT /api/account/password": () => new Response(null, { status: 204 }) });
+  open("/account", {
+    ...own(true, [identity], false),
+    "PUT /api/account/password": () => new Response(null, { status: 204 }),
+  });
   await screen.findByRole("table", { name: "Connected accounts" });
   expect(screen.queryByText(/can still be opened through/)).toBeNull();
   fireEvent.input(screen.getByLabelText("Current password"), { target: { value: "the old password" } });
@@ -251,7 +316,8 @@ it("names what still opens an account after its password was changed", async () 
 it("does not say that someone can sign in when they cannot", async () => {
   open("/users/u2", {
     "GET /api/account": () => Response.json(ada),
-    "GET /api/users": () => Response.json({ users: [{ ...cy, active: false, connected_providers: [], can_allow_email: false }] }),
+    "GET /api/users": () =>
+      Response.json({ users: [{ ...cy, active: false, connected_providers: [], can_allow_email: false }] }),
     "PATCH /api/users/u2": () => Response.json({ ...cy, connected_providers: [] }),
   });
   fireEvent.click(await screen.findByRole("button", { name: "Activate" }));
@@ -270,16 +336,24 @@ it("shows administrators the settings of the server, without secrets, and with t
     "GET /api/account": () => Response.json(ada),
     "GET /api/email": () => Response.json({ settings: email }),
     "GET /api/deliveries": () => Response.json({ deliveries: [], next_before: null }),
-    "GET /api/sign-in/settings": () => Response.json({
-      password: false,
-      providers: [{
-        ...google,
-        redirect_url: "https://plotgres.example/sign-in/google/callback",
-        settings: [{ variable: "PLOTGRES_GOOGLE_CLIENT_ID", value: "abc" }, { variable: "PLOTGRES_GOOGLE_CLIENT_SECRET", value: null }],
-      }],
-    }),
+    "GET /api/sign-in/settings": () =>
+      Response.json({
+        password: false,
+        providers: [
+          {
+            ...google,
+            redirect_url: "https://plotgres.example/sign-in/google/callback",
+            settings: [
+              { variable: "PLOTGRES_GOOGLE_CLIENT_ID", value: "abc" },
+              { variable: "PLOTGRES_GOOGLE_CLIENT_SECRET", value: null },
+            ],
+          },
+        ],
+      }),
   });
-  expect((await screen.findByRole("row", { name: /PLOTGRES_GOOGLE_CLIENT_SECRET/ })).textContent).toBe("Client secretPLOTGRES_GOOGLE_CLIENT_SECRETSet");
+  expect((await screen.findByRole("row", { name: /PLOTGRES_GOOGLE_CLIENT_SECRET/ })).textContent).toBe(
+    "Client secretPLOTGRES_GOOGLE_CLIENT_SECRETSet",
+  );
   expect(screen.getByRole("row", { name: /PLOTGRES_GOOGLE_CLIENT_ID/ }).textContent).toContain("abc");
   expect(screen.getByText("https://plotgres.example/sign-in/google/callback")).toBeDefined();
   expect(screen.queryByRole("textbox")).toBeNull();
@@ -289,11 +363,22 @@ it("shows administrators the settings of the server, without secrets, and with t
 });
 
 it("says in the settings why nobody can sign in with a provider", async () => {
-  const provider = { redirect_url: "https://plotgres.example/x", entity_id: "urn:example:plotgres", metadata_url: "https://plotgres.example/y", settings: [] };
+  const provider = {
+    redirect_url: "https://plotgres.example/x",
+    entity_id: "urn:example:plotgres",
+    metadata_url: "https://plotgres.example/y",
+    settings: [],
+  };
   open("/settings", {
     "GET /api/account": () => Response.json(ada),
     "GET /api/email": () => Response.json({ settings: null }),
-    "GET /api/sign-in/settings": () => Response.json({ password: true, providers: [{ ...provider, id: "saml", name: "Example", problem: "Its metadata was valid only until yesterday." }] }),
+    "GET /api/sign-in/settings": () =>
+      Response.json({
+        password: true,
+        providers: [
+          { ...provider, id: "saml", name: "Example", problem: "Its metadata was valid only until yesterday." },
+        ],
+      }),
   });
   expect((await screen.findByText("Its metadata was valid only until yesterday.")).role).toBe("alert");
 });
@@ -302,20 +387,34 @@ it("shows what a provider with SAML has to know", async () => {
   open("/settings", {
     "GET /api/account": () => Response.json(ada),
     "GET /api/email": () => Response.json({ settings: null }),
-    "GET /api/sign-in/settings": () => Response.json({
-      password: true,
-      providers: [{
-        id: "saml", name: "Example", redirect_url: "https://plotgres.example/api/sign-in/saml/acs", entity_id: "urn:example:plotgres",
-        metadata_url: "https://plotgres.example/api/sign-in/saml/metadata", settings: [{ variable: "PLOTGRES_SAML_NAME", value: "Example" }],
-      }],
-    }),
+    "GET /api/sign-in/settings": () =>
+      Response.json({
+        password: true,
+        providers: [
+          {
+            id: "saml",
+            name: "Example",
+            redirect_url: "https://plotgres.example/api/sign-in/saml/acs",
+            entity_id: "urn:example:plotgres",
+            metadata_url: "https://plotgres.example/api/sign-in/saml/metadata",
+            settings: [{ variable: "PLOTGRES_SAML_NAME", value: "Example" }],
+          },
+        ],
+      }),
   });
   expect(await screen.findByText("urn:example:plotgres")).toBeDefined();
   expect(screen.getByText("https://plotgres.example/api/sign-in/saml/acs")).toBeDefined();
   expect(screen.getByText("https://plotgres.example/api/sign-in/saml/metadata")).toBeDefined();
 });
 
-const email = { host: "smtp.example.com", port: 587, tls: "starttls", username: "", from: "p@example.com", allowed_domains: [] };
+const email = {
+  host: "smtp.example.com",
+  port: 587,
+  tls: "starttls",
+  username: "",
+  from: "p@example.com",
+  allowed_domains: [],
+};
 
 it("tells someone new by email how to sign in while passwords are off", async () => {
   const { sent } = open("/users", {
@@ -332,7 +431,10 @@ it("tells someone new by email how to sign in while passwords are off", async ()
   fireEvent.input(dialog.getByLabelText("Name"), { target: { value: "Cy" } });
   fireEvent.input(dialog.getByLabelText("Email"), { target: { value: "cy@example.com" } });
   fireEvent.click(dialog.getByRole("button", { name: "Add user" }));
-  expect((await screen.findAllByText("Cy was added. An email that says how to sign in is on its way to cy@example.com.")).length).toBeGreaterThan(0);
+  expect(
+    (await screen.findAllByText("Cy was added. An email that says how to sign in is on its way to cy@example.com."))
+      .length,
+  ).toBeGreaterThan(0);
   expect(sent("POST /api/users")).toEqual([{ name: "Cy", email: "cy@example.com", role: "viewer", send_email: true }]);
 });
 
@@ -364,7 +466,12 @@ it("asks in one place whether to disconnect the providers and to send the link",
   const { sent } = open("/users/u2", {
     "GET /api/account": () => Response.json(ada),
     "GET /api/email": () => Response.json({ settings: email }),
-    "GET /api/users": () => Response.json({ users: [{ ...cy, has_password: true, has_identity: true, connected_providers: ["Google"], can_allow_email: false }] }),
+    "GET /api/users": () =>
+      Response.json({
+        users: [
+          { ...cy, has_password: true, has_identity: true, connected_providers: ["Google"], can_allow_email: false },
+        ],
+      }),
     "GET /api/users/u2/identities": () => Response.json({ identities: [identity] }),
     "POST /api/users/u2/password-link": () => new Response(null, { status: 204 }),
   });
@@ -374,5 +481,7 @@ it("asks in one place whether to disconnect the providers and to send the link",
   fireEvent.click(dialog.getByLabelText("Also disconnect them"));
   fireEvent.click(dialog.getByRole("button", { name: "Reset password" }));
   await screen.findAllByText("A link to choose a password is on its way to Cy.");
-  expect(sent("POST /api/users/u2/password-link")).toEqual([{ has_password: true, disconnect_providers: false, send_email: true }]);
+  expect(sent("POST /api/users/u2/password-link")).toEqual([
+    { has_password: true, disconnect_providers: false, send_email: true },
+  ]);
 });

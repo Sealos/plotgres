@@ -22,10 +22,19 @@ interface FolderFieldProps {
  * Where to put something. There is no field until the folders are loaded, because a form must not
  * save with another folder than the person sees: until then `places.isLoaded` disables its button.
  */
-export function FolderField({ places: { folders, isLoaded, error, reload }, defaultValue, value, onChange, without, hint = "Everyone can see what is in team folders. To see the data, they also need access to its connection." }: FolderFieldProps) {
+export function FolderField({
+  places: { folders, isLoaded, error, reload },
+  defaultValue,
+  value,
+  onChange,
+  without,
+  hint = "Everyone can see what is in team folders. To see the data, they also need access to its connection.",
+}: FolderFieldProps) {
   const { user } = useSession();
   if (!isLoaded) {
-    return error === undefined ? <LoadingState>Loading the folders</LoadingState> : (
+    return error === undefined ? (
+      <LoadingState>Loading the folders</LoadingState>
+    ) : (
       <div role="alert" className={styles.failure}>
         <p>The folders could not be loaded, so nothing can be saved yet. {error.message}</p>
         <Button onClick={reload}>Try again</Button>
@@ -37,8 +46,13 @@ export function FolderField({ places: { folders, isLoaded, error, reload }, defa
       name="folder"
       label="Folder"
       {...(value === undefined ? { defaultValue: defaultValue ?? lastFolder(user.id, folders) } : { value })}
-      onChange={({ target }) => { onChange?.(target.value); }}
-      options={[...(value === "" ? [{ value: "", label: "Choose a folder" }] : []), ...placeOptions(folders).filter((option) => option.value !== without)]}
+      onChange={({ target }) => {
+        onChange?.(target.value);
+      }}
+      options={[
+        ...(value === "" ? [{ value: "", label: "Choose a folder" }] : []),
+        ...placeOptions(folders).filter((option) => option.value !== without),
+      ]}
       hint={hint}
     />
   );

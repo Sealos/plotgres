@@ -7,17 +7,28 @@ import { serve } from "../test/server";
 import { ToastProvider } from "../ui";
 import { type Page, PagedView } from "./PagedView";
 
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
-interface Numbers extends Page { numbers: readonly number[] }
+interface Numbers extends Page {
+  numbers: readonly number[];
+}
 
 it("forgets later pages when the first one is loaded again, so that nothing is missing between them", async () => {
-  const page = (numbers: readonly number[], next_before: string | null) => () => Response.json({ numbers, next_before });
+  const page = (numbers: readonly number[], next_before: string | null) => () =>
+    Response.json({ numbers, next_before });
   const { routes } = serve({ "GET /list": page([5, 4], "4"), "GET /list?before=4": page([3, 2], "2") });
   const show = (renewals: number) => (
     <ToastProvider>
       <SessionContext value={testSession({ renewals })}>
-        <PagedView<Numbers, number> path="/list" itemsOf={({ numbers }) => numbers} loading="Loading" failed="Failed" more="More">
+        <PagedView<Numbers, number>
+          path="/list"
+          itemsOf={({ numbers }) => numbers}
+          loading="Loading"
+          failed="Failed"
+          more="More"
+        >
           {(items) => <p>{items.join(" ")}</p>}
         </PagedView>
       </SessionContext>

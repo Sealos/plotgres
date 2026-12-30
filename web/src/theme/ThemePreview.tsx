@@ -11,7 +11,10 @@ import { readyThemes, type Theme } from "./themes";
  * say whether it is light or dark: the build writes light-dark() for older browsers in a way that decides it there.
  */
 function usePart(theme: Theme) {
-  const style = useMemo(() => (theme === readyThemes.butter || !canChangeColors() ? undefined : variablesOf(theme)), [theme]);
+  const style = useMemo(
+    () => (theme === readyThemes.butter || !canChangeColors() ? undefined : variablesOf(theme)),
+    [theme],
+  );
   return { "data-theme-colors": true, style };
 }
 
@@ -22,7 +25,9 @@ export function ThemeThumbnail({ theme }: { theme: Theme }) {
     <span aria-hidden="true" className={styles.thumbnail}>
       {(["light", "dark"] as const).map((mode) => (
         <span key={mode} data-mode={mode} className={styles.small} {...part}>
-          <span className={styles.rail}><span className={styles.current} /></span>
+          <span className={styles.rail}>
+            <span className={styles.current} />
+          </span>
           <span className={styles.sheet}>
             <span className={styles.line} />
             <span className={styles.muted} />
@@ -55,7 +60,12 @@ export function ThemePreview({ theme }: { theme: Theme }) {
             <strong>Sales</strong>
             <span className={styles.note}>By month, in euros</span>
             <span className={styles.bars}>
-              {[45, 70, 55, 90].map((height, index) => <span key={height} style={{ height: `${String(height)}%`, background: `var(--chart-${String(index + 1)})` }} />)}
+              {[45, 70, 55, 90].map((height, index) => (
+                <span
+                  key={height}
+                  style={{ height: `${String(height)}%`, background: `var(--chart-${String(index + 1)})` }}
+                />
+              ))}
             </span>
             <span className={styles.link}>All orders</span>
             <span className={styles.buttons}>

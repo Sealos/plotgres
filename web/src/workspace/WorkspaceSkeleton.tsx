@@ -15,18 +15,32 @@ export function WorkspaceSkeleton() {
   const list = use(WorkspaceListContext);
   const pane = sizes.browserOpen && (
     <div className={styles.outlinedPane} style={{ width: sizes.browser }}>
-      {sizes.pane === "list" && list !== undefined ? <div className={styles.outlinedList}>{list}</div> : <Skeleton shape="rows" />}
+      {sizes.pane === "list" && list !== undefined ? (
+        <div className={styles.outlinedList}>{list}</div>
+      ) : (
+        <Skeleton shape="rows" />
+      )}
     </div>
   );
   return (
     <div aria-hidden="true" className={styles.workspace}>
       <div className={styles.panes}>
-        {wide && frame !== undefined ? frame.side !== null && createPortal(<div aria-hidden="true" inert className={styles.column}>{pane}</div>, frame.side) : pane}
+        {wide && frame !== undefined
+          ? frame.side !== null &&
+            createPortal(
+              <div aria-hidden="true" inert className={styles.column}>
+                {pane}
+              </div>,
+              frame.side,
+            )
+          : pane}
         <div className={styles.main}>
           <div className={styles.outlinedEditor} style={{ height: `${String(sizes.editor)}%` }}>
             <Skeleton shape="rows" />
           </div>
-          <div className={styles.result}><Skeleton shape="bars" /></div>
+          <div className={styles.result}>
+            <Skeleton shape="bars" />
+          </div>
         </div>
       </div>
     </div>

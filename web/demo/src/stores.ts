@@ -9,13 +9,19 @@ const current = `/pglite/${storeName}`;
 
 function settled<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
-    request.onsuccess = () => { resolve(request.result); };
-    request.onerror = () => { reject(request.error ?? new Error("The browser could not use its storage.")); };
+    request.onsuccess = () => {
+      resolve(request.result);
+    };
+    request.onerror = () => {
+      reject(request.error ?? new Error("The browser could not use its storage."));
+    };
   });
 }
 
 const allStores = async () =>
-  (await indexedDB.databases()).flatMap(({ name }) => (name?.startsWith("/pglite/plotgres-demo") === true ? [name] : []));
+  (await indexedDB.databases()).flatMap(({ name }) =>
+    name?.startsWith("/pglite/plotgres-demo") === true ? [name] : [],
+  );
 
 /**
  * Whether a first visit was completed. PGlite makes the database when it starts, but
@@ -40,6 +46,10 @@ export async function findStores(): Promise<{ known: boolean; outdated: boolean 
 
 const remove = (names: string[]) => Promise.all(names.map((name) => settled(indexedDB.deleteDatabase(name))));
 
-export const deleteAllStores = async () => { await remove(await allStores()); };
+export const deleteAllStores = async () => {
+  await remove(await allStores());
+};
 
-export const deleteOldStores = async () => { await remove((await allStores()).filter((name) => name !== current)); };
+export const deleteOldStores = async () => {
+  await remove((await allStores()).filter((name) => name !== current));
+};

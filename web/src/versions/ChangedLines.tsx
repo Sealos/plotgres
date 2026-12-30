@@ -14,14 +14,19 @@ export function ChangedLines({ name, before, after }: { name: string; before: st
       <div className={styles.lines} role="region" aria-label={`Changed lines of the ${name}`} tabIndex={0}>
         {lines.map((line, index) =>
           typeof line === "number" ? (
-            <div key={index} className={styles.gap}>{line === 1 ? "1 equal line" : `${String(line)} equal lines`}</div>
+            <div key={index} className={styles.gap}>
+              {line === 1 ? "1 equal line" : `${String(line)} equal lines`}
+            </div>
           ) : (
             <div key={index} data-kind={line.kind}>
               <span aria-hidden="true">{marks[line.kind]}</span>
-              {line.kind !== "same" && <span className="visually-hidden">{line.kind === "added" ? "Added: " : "Removed: "}</span>}
+              {line.kind !== "same" && (
+                <span className="visually-hidden">{line.kind === "added" ? "Added: " : "Removed: "}</span>
+              )}
               <code>{line.text === "" ? " " : line.text}</code>
             </div>
-          ))}
+          ),
+        )}
       </div>
     </div>
   );

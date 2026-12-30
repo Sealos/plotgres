@@ -69,7 +69,15 @@ type Line =
   | { stored_at: string }
   | { state: "waiting" | "running" }
   | { columns: readonly ResultColumn[] }
-  | { row_count: number; truncated: boolean; has_gaps?: boolean; limited?: boolean; unsorted?: boolean; first_row?: OnlyRow; error?: { code: string; message: string } };
+  | {
+      row_count: number;
+      truncated: boolean;
+      has_gaps?: boolean;
+      limited?: boolean;
+      unsorted?: boolean;
+      first_row?: OnlyRow;
+      error?: { code: string; message: string };
+    };
 
 /** What an answer is that asks to come again. */
 const busy = "busy";
@@ -85,7 +93,7 @@ async function send(door: Door, path: string, body: object | undefined, signal: 
   try {
     return await sendOnce(door, path, body, signal);
   } catch (error) {
-    if (!isExpired(error) || door.renew === undefined || !await door.renew(signal)) {
+    if (!isExpired(error) || door.renew === undefined || !(await door.renew(signal))) {
       throw error;
     }
     return sendOnce(door, path, body, signal);
@@ -117,13 +125,18 @@ async function sendOnce(door: Door, path: string, body: object | undefined, sign
 }
 
 /** Waits a moment, a little longer each time and not as long as everybody else. */
-const pause = (attempt: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
-  const timer = setTimeout(resolve, 1000 * 2 ** attempt * (0.5 + Math.random()));
-  signal.addEventListener("abort", () => {
-    clearTimeout(timer);
-    reject(signal.reason as Error);
-  }, { once: true });
-});
+const pause = (attempt: number, signal: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(resolve, 1000 * 2 ** attempt * (0.5 + Math.random()));
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        reject(signal.reason as Error);
+      },
+      { once: true },
+    );
+  });
 
 async function whileBusy<T>(attempt: () => Promise<T>, signal: AbortSignal): Promise<T> {
   for (let count = 0; ; count++) {
@@ -148,7 +161,12 @@ export const loadSharedTiles = (door: Door): Promise<Tiles | null> => {
 };
 
 /** Runs a card. The values are those of its own filters. */
-export const runShared = (door: Door, key: string, body: { version: number; filters: Readonly<Record<string, SentValue>> }, signal: AbortSignal): Promise<SharedAnswer> =>
+export const runShared = (
+  door: Door,
+  key: string,
+  body: { version: number; filters: Readonly<Record<string, SentValue>> },
+  signal: AbortSignal,
+): Promise<SharedAnswer> =>
   whileBusy(async () => {
     const response = await send(door, `/cards/${encodeURIComponent(key)}/run`, body, signal);
     let rows = new ResultBuilder([]);
@@ -159,12 +177,22 @@ export const runShared = (door: Door, key: string, body: { version: number; filt
           if ("stored_at" in line) {
             storedAt = line.stored_at;
           } else if ("columns" in line) {
-            rows = new ResultBuilder(line.columns, { askedAt: storedAt === undefined ? Date.now() : Date.parse(storedAt) });
+            rows = new ResultBuilder(line.columns, {
+              askedAt: storedAt === undefined ? Date.now() : Date.parse(storedAt),
+            });
           } else if ("row_count" in line) {
             if (line.error !== undefined) {
               throw new ApiError(line.error.code, line.error.message);
             }
-            return { result: rows.snapshot(line.truncated, false, { hasGaps: line.has_gaps ?? false, limited: line.limited ?? false, unsorted: line.unsorted ?? false, firstRow: line.first_row }), ...(storedAt === undefined ? {} : { storedAt }) };
+            return {
+              result: rows.snapshot(line.truncated, false, {
+                hasGaps: line.has_gaps ?? false,
+                limited: line.limited ?? false,
+                unsorted: line.unsorted ?? false,
+                firstRow: line.first_row,
+              }),
+              ...(storedAt === undefined ? {} : { storedAt }),
+            };
           } else if (!("state" in line)) {
             rows.append([line]);
           }
@@ -176,4 +204,8 @@ export const runShared = (door: Door, key: string, body: { version: number; filt
 
 /** Searches the list of a filter. */
 export const listShared = (door: Door, filter: string, body: object, signal: AbortSignal): Promise<FoundChoices> =>
-  whileBusy(async () => (await (await send(door, `/filters/${encodeURIComponent(filter)}/choices`, body, signal)).json()) as FoundChoices, signal);
+  whileBusy(
+    async () =>
+      (await (await send(door, `/filters/${encodeURIComponent(filter)}/choices`, body, signal)).json()) as FoundChoices,
+    signal,
+  );

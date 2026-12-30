@@ -28,7 +28,9 @@ export function ActivityPage() {
       <Tabs
         label="Activity"
         selected={section as Section}
-        onSelect={(next) => { void navigate(next === "running" ? "/activity" : `/activity/${next}`); }}
+        onSelect={(next) => {
+          void navigate(next === "running" ? "/activity" : `/activity/${next}`);
+        }}
         tabs={[
           { id: "running", label: "Running now", content: <RunningQueries /> },
           { id: "queries", label: "Queries", content: <QueryHistory /> },

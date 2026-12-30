@@ -78,10 +78,28 @@ interface ValueFieldProps {
 }
 
 /** One value in the form that suits its type. */
-export function ValueField({ name, label, type, value, fallback = null, optional = false, error, hint, empty: usual = "No value", mayBeEmpty = true, multiple = false, source, onChange }: ValueFieldProps) {
+export function ValueField({
+  name,
+  label,
+  type,
+  value,
+  fallback = null,
+  optional = false,
+  error,
+  hint,
+  empty: usual = "No value",
+  mayBeEmpty = true,
+  multiple = false,
+  source,
+  onChange,
+}: ValueFieldProps) {
   const empty = mayBeEmpty ? usual : "Choose a value";
   if (multiple || source !== undefined) {
-    return <ListField {...{ name, label, type, value, multiple, source, fallback, optional, error, hint, empty, onChange }} />;
+    return (
+      <ListField
+        {...{ name, label, type, value, multiple, source, fallback, optional, error, hint, empty, onChange }}
+      />
+    );
   }
   if (type === "period") {
     return <PeriodField {...{ name, label, value, fallback, optional, error, hint, empty, onChange }} />;
@@ -92,7 +110,9 @@ export function ValueField({ name, label, type, value, fallback = null, optional
       <Select
         {...common}
         value={value}
-        onChange={(event) => { onChange(event.target.value); }}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
         options={[
           { value: "", label: fallback === null ? empty : `Default: ${fallback}` },
           { value: "true", label: "True" },
@@ -105,23 +125,57 @@ export function ValueField({ name, label, type, value, fallback = null, optional
     <TextField
       {...common}
       // Date fields cannot show a placeholder.
-      label={fallback !== null && (type === "date" || type === "timestamp") ? `${label} (default ${fallback.replace("T", " ")})` : label}
+      label={
+        fallback !== null && (type === "date" || type === "timestamp")
+          ? `${label} (default ${fallback.replace("T", " ")})`
+          : label
+      }
       type={type === "timestamp" && !localTime.test(value) ? "text" : inputTypes[type]}
       inputMode={type === "number" ? "decimal" : type === "integer" ? "numeric" : undefined}
       autoComplete="off"
       value={value}
       placeholder={fallback ?? undefined}
-      onChange={(event) => { onChange(event.target.value); }}
+      onChange={(event) => {
+        onChange(event.target.value);
+      }}
     />
   );
 }
 
 /** What just happened to a value, before what always stands there. */
-const both = (note: string | undefined, hint: ReactNode): ReactNode => (note === undefined || hint === undefined ? note ?? hint : <>{note} {hint}</>);
+const both = (note: string | undefined, hint: ReactNode): ReactNode =>
+  note === undefined || hint === undefined ? (
+    (note ?? hint)
+  ) : (
+    <>
+      {note} {hint}
+    </>
+  );
 
 /** One field for the value of each parameter, in a line. Enter submits. */
-export function ParameterInputs({ parameters, values, onChange, onCount, round, problems, hints = {}, empty, loadList, onSubmit, label = "Parameters", actions }: ParameterInputsProps) {
-  const { notes, counting, change, leave, submit } = useDependents({ parameters, values, onChange, onCount, onSubmit, loadList, round });
+export function ParameterInputs({
+  parameters,
+  values,
+  onChange,
+  onCount,
+  round,
+  problems,
+  hints = {},
+  empty,
+  loadList,
+  onSubmit,
+  label = "Parameters",
+  actions,
+}: ParameterInputsProps) {
+  const { notes, counting, change, leave, submit } = useDependents({
+    parameters,
+    values,
+    onChange,
+    onCount,
+    onSubmit,
+    loadList,
+    round,
+  });
   return (
     <form
       noValidate
@@ -153,10 +207,15 @@ export function ParameterInputs({ parameters, values, onChange, onCount, round, 
             fallback={defaultValue}
             optional={!required && defaultValue === null}
             error={problems !== undefined && Object.hasOwn(problems, name) ? problems[name] : undefined}
-            hint={both(Object.hasOwn(notes, name) ? notes[name] : undefined, Object.hasOwn(hints, name) ? hints[name] : undefined)}
+            hint={both(
+              Object.hasOwn(notes, name) ? notes[name] : undefined,
+              Object.hasOwn(hints, name) ? hints[name] : undefined,
+            )}
             empty={empty}
             mayBeEmpty={empty === undefined || !required || defaultValue !== null}
-            onChange={(value) => { change(parameter, value); }}
+            onChange={(value) => {
+              change(parameter, value);
+            }}
           />
         );
       })}
@@ -182,7 +241,15 @@ interface DeclarationFieldsProps {
 }
 
 /** The label, type, default and necessity of a parameter. The type is not asked if there is only one. */
-export function DeclarationFields({ parameter, types, maySeveral = true, list, withoutValue, mayRequire = true, onChange }: DeclarationFieldsProps) {
+export function DeclarationFields({
+  parameter,
+  types,
+  maySeveral = true,
+  list,
+  withoutValue,
+  mayRequire = true,
+  onChange,
+}: DeclarationFieldsProps) {
   const { name, label, type, multiple = false, defaultValue, required } = parameter;
   const change = (changes: Partial<ParameterDeclaration>) => {
     onChange({ ...parameter, ...changes });
@@ -196,7 +263,9 @@ export function DeclarationFields({ parameter, types, maySeveral = true, list, w
         autoComplete="off"
         placeholder={name}
         value={label}
-        onChange={(event) => { change({ label: event.target.value }); }}
+        onChange={(event) => {
+          change({ label: event.target.value });
+        }}
       />
       {types?.length !== 1 && (
         <Select
@@ -208,8 +277,15 @@ export function DeclarationFields({ parameter, types, maySeveral = true, list, w
             const next = event.target.value as ParameterType;
             // A default that another type cannot read would stop every run.
             const several = multiple && canBeSeveral(next);
-            const keeps = defaultValue === null || (several === multiple && problemWith({ type: next, multiple }, defaultValue) === undefined);
-            change({ type: next, ...(canHaveList(next) || parameter.choices === undefined ? {} : { choices: undefined }), ...(several === multiple ? {} : { multiple: several }), defaultValue: keeps ? defaultValue : null });
+            const keeps =
+              defaultValue === null ||
+              (several === multiple && problemWith({ type: next, multiple }, defaultValue) === undefined);
+            change({
+              type: next,
+              ...(canHaveList(next) || parameter.choices === undefined ? {} : { choices: undefined }),
+              ...(several === multiple ? {} : { multiple: several }),
+              defaultValue: keeps ? defaultValue : null,
+            });
           }}
         />
       )}
@@ -222,7 +298,9 @@ export function DeclarationFields({ parameter, types, maySeveral = true, list, w
         type={type}
         value={defaultValue ?? ""}
         error={problemWith(parameter, defaultValue ?? "")}
-        onChange={(value) => { change({ defaultValue: value === "" ? null : value }); }}
+        onChange={(value) => {
+          change({ defaultValue: value === "" ? null : value });
+        }}
       />
       {canBeSeveral(type) && maySeveral && (
         <Checkbox
@@ -232,7 +310,15 @@ export function DeclarationFields({ parameter, types, maySeveral = true, list, w
           onChange={(event) => {
             const several = event.target.checked;
             // One value is a list of one, and of a list the first one stays.
-            change({ multiple: several, defaultValue: defaultValue === null ? null : several ? writeList([defaultValue]) : (readList(defaultValue)[0] ?? null) });
+            change({
+              multiple: several,
+              defaultValue:
+                defaultValue === null
+                  ? null
+                  : several
+                    ? writeList([defaultValue])
+                    : (readList(defaultValue)[0] ?? null),
+            });
           }}
         />
       )}
@@ -242,7 +328,9 @@ export function DeclarationFields({ parameter, types, maySeveral = true, list, w
         hint={required ? "Does not run without a value." : withoutValue}
         checked={required}
         disabled={!mayRequire}
-        onChange={(event) => { change({ required: event.target.checked }); }}
+        onChange={(event) => {
+          change({ required: event.target.checked });
+        }}
       />
       {canHaveList(type) && list}
     </>
@@ -290,12 +378,23 @@ export function ParameterPanel({ parameters, list, optional, onChange }: Paramet
               <code>{`{{${name}}}`}</code>
             </h3>
             {parameter.type === "period" && (
-              <p>A period has two sides: <code>{`column >= {{${name}.start}} AND column < {{${name}.end}}`}</code></p>
+              <p>
+                A period has two sides: <code>{`column >= {{${name}.start}} AND column < {{${name}.end}}`}</code>
+              </p>
             )}
             {parameter.multiple === true && (
-              <p>Several values are one list: <code>{`column = ANY({{${name}}})`}</code></p>
+              <p>
+                Several values are one list: <code>{`column = ANY({{${name}}})`}</code>
+              </p>
             )}
-            <DeclarationFields parameter={parameter} list={list?.(parameter)} {...(optional?.has(name) === true ? { withoutValue: "Without a value, the parts in [[ ]] are left out.", mayRequire: false } : { withoutValue: "Without a value it is NULL." })} onChange={onChange} />
+            <DeclarationFields
+              parameter={parameter}
+              list={list?.(parameter)}
+              {...(optional?.has(name) === true
+                ? { withoutValue: "Without a value, the parts in [[ ]] are left out.", mayRequire: false }
+                : { withoutValue: "Without a value it is NULL." })}
+              onChange={onChange}
+            />
           </section>
         );
       })}

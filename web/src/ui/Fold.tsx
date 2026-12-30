@@ -17,7 +17,10 @@ export function Fold({ title, state, open = false, children }: FoldProps) {
   const [initiallyOpen] = useState(open);
   return (
     <details className={styles.fold} open={initiallyOpen}>
-      <summary>{title}{state}</summary>
+      <summary>
+        {title}
+        {state}
+      </summary>
       <div className={styles.content}>{children}</div>
     </details>
   );

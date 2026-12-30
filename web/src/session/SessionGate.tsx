@@ -35,7 +35,13 @@ type Status =
   /**
    * `ended` while the user has to sign in again. What they were doing stays behind the form.
    */
-  | { state: "signed-in"; user: Account; renewals: number; ended: boolean; /** As whom somebody looked until just now. */ lookedAs?: string | undefined };
+  | {
+      state: "signed-in";
+      user: Account;
+      renewals: number;
+      ended: boolean;
+      /** As whom somebody looked until just now. */ lookedAs?: string | undefined;
+    };
 
 /** What the server says to people who are not signed in. */
 interface SetupState {
@@ -47,7 +53,9 @@ interface SetupState {
 function createSessionClock() {
   let since = -Infinity;
   return {
-    worksSince: (time: number) => { since = time; },
+    worksSince: (time: number) => {
+      since = time;
+    },
     isEarlier: (time: number) => time < since,
   };
 }
@@ -58,7 +66,12 @@ function createSessionClock() {
  */
 function createFlag() {
   let on = false;
-  return { turn: (next: boolean) => { on = next; }, isOn: () => on };
+  return {
+    turn: (next: boolean) => {
+      on = next;
+    },
+    isOn: () => on,
+  };
 }
 
 /**
@@ -87,20 +100,25 @@ export function SessionGate({ children }: { children: ReactNode }) {
     checks.stop();
     showColors(undefined);
     // At once, so that no page with unsaved changes can stop the navigation.
-    flushSync(() => { setStatus({ state: "loading" }); });
+    flushSync(() => {
+      setStatus({ state: "loading" });
+    });
     void navigate("/", { replace: true });
     setAttempt((count) => count + 1);
     return true;
   }, [checks, navigate]);
 
-  const onSignedOut = useCallback((sentAt: number) => {
-    if (clock.isEarlier(sentAt) || followSignOut()) {
-      return;
-    }
-    endSession();
-    checks.stop();
-    setStatus((current) => (current.state === "signed-in" ? { ...current, ended: true } : current));
-  }, [checks, clock, followSignOut]);
+  const onSignedOut = useCallback(
+    (sentAt: number) => {
+      if (clock.isEarlier(sentAt) || followSignOut()) {
+        return;
+      }
+      endSession();
+      checks.stop();
+      setStatus((current) => (current.state === "signed-in" ? { ...current, ended: true } : current));
+    },
+    [checks, clock, followSignOut],
+  );
   /** For what does not depend on who is signed in: finding that out, and signing in. */
   const anyone = useMemo(() => createApiClient({ onSignedOut }), [onSignedOut]);
 
@@ -127,7 +145,10 @@ export function SessionGate({ children }: { children: ReactNode }) {
           }
           const { user } = before;
           const same =
-            current.id === user.id && current.role === user.role && current.name === user.name && current.email === user.email &&
+            current.id === user.id &&
+            current.role === user.role &&
+            current.name === user.name &&
+            current.email === user.email &&
             current.look?.id === user.look?.id &&
             JSON.stringify(current.theme) === JSON.stringify(user.theme);
           // How long a look lasts is known only roughly. If it goes on after its end, that is asked again.
@@ -204,27 +225,32 @@ export function SessionGate({ children }: { children: ReactNode }) {
     return finding.stop;
   }, [anyone, clock, finding, attempt]);
 
-  const signIn = useCallback((user: Account) => {
-    // Now, because what is written from here on is newer than a sign-out of before. If the
-    // page is still open behind the form, it is older and goes away too.
-    if (noticeSignOut() && userId !== undefined) {
-      flushSync(() => { setStatus({ state: "loading" }); });
-      void navigate("/", { replace: true });
-    }
-    endSession();
-    seeSession(user.id);
-    // Unsaved SQL can contain what another person should not see.
-    clearDrafts(user.id);
-    finding.stop();
-    checks.stop();
-    clock.worksSince(performance.now());
-    setStatus((current) => ({
-      state: "signed-in",
-      user,
-      renewals: current.state === "signed-in" ? current.renewals + 1 : 0,
-      ended: false,
-    }));
-  }, [checks, clock, finding, navigate, userId]);
+  const signIn = useCallback(
+    (user: Account) => {
+      // Now, because what is written from here on is newer than a sign-out of before. If the
+      // page is still open behind the form, it is older and goes away too.
+      if (noticeSignOut() && userId !== undefined) {
+        flushSync(() => {
+          setStatus({ state: "loading" });
+        });
+        void navigate("/", { replace: true });
+      }
+      endSession();
+      seeSession(user.id);
+      // Unsaved SQL can contain what another person should not see.
+      clearDrafts(user.id);
+      finding.stop();
+      checks.stop();
+      clock.worksSince(performance.now());
+      setStatus((current) => ({
+        state: "signed-in",
+        user,
+        renewals: current.state === "signed-in" ? current.renewals + 1 : 0,
+        ended: false,
+      }));
+    },
+    [checks, clock, finding, navigate, userId],
+  );
 
   const signOut = useCallback(async () => {
     const askedAt = Date.now();
@@ -239,23 +265,33 @@ export function SessionGate({ children }: { children: ReactNode }) {
     announceSignOut(askedAt);
     checks.stop();
     // At once, so that no page with unsaved changes can stop the navigation.
-    flushSync(() => { setStatus({ state: "signed-out" }); });
+    flushSync(() => {
+      setStatus({ state: "signed-out" });
+    });
     // The next person starts at the beginning, not where this one was.
     await navigate("/", { replace: true });
   }, [api, checks, navigate]);
 
   /** Starts the page again after the server gave the session to somebody else to see, or back. */
-  const startAgain = useCallback((path: string) => {
-    checks.stop();
-    // At once, so that no page with unsaved changes can stop the navigation, and nothing of it stays.
-    flushSync(() => { setStatus({ state: "loading" }); });
-    void navigate(path, { replace: true });
-    setAttempt((count) => count + 1);
-  }, [checks, navigate]);
-  const beginLook = useCallback(async (id: string) => {
-    await api.request("/api/look", { method: "POST", body: { user_id: id } });
-    startAgain("/");
-  }, [api, startAgain]);
+  const startAgain = useCallback(
+    (path: string) => {
+      checks.stop();
+      // At once, so that no page with unsaved changes can stop the navigation, and nothing of it stays.
+      flushSync(() => {
+        setStatus({ state: "loading" });
+      });
+      void navigate(path, { replace: true });
+      setAttempt((count) => count + 1);
+    },
+    [checks, navigate],
+  );
+  const beginLook = useCallback(
+    async (id: string) => {
+      await api.request("/api/look", { method: "POST", body: { user_id: id } });
+      startAgain("/");
+    },
+    [api, startAgain],
+  );
   const endLook = useCallback(async () => {
     await anyone.request("/api/look", { method: "DELETE" });
     startAgain(userId === undefined || inDemo ? "/" : `/users/${userId}`);
@@ -267,24 +303,29 @@ export function SessionGate({ children }: { children: ReactNode }) {
       return;
     }
     const timer = window.setTimeout(check, Math.max(0, lookEndsAt - performance.now()) + 1000);
-    return () => { window.clearTimeout(timer); };
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [lookEndsAt, check]);
 
-  const userChanged = useCallback(({ id, email, name, role, theme }: Account) => {
-    if (id !== userId) {
-      return;
-    }
-    // A check that still runs can have been answered before the change.
-    checks.stop();
-    setStatus((current) => {
-      if (current.state !== "signed-in" || current.user.id !== id) {
-        return current;
+  const userChanged = useCallback(
+    ({ id, email, name, role, theme }: Account) => {
+      if (id !== userId) {
+        return;
       }
-      // The answer can be older than a check that found a lower role. Nobody can raise their own.
-      const known = isLowerRole(current.user.role, role) ? current.user.role : role;
-      return { ...current, user: { ...current.user, email, name, role: known, ...(theme && { theme }) } };
-    });
-  }, [checks, userId]);
+      // A check that still runs can have been answered before the change.
+      checks.stop();
+      setStatus((current) => {
+        if (current.state !== "signed-in" || current.user.id !== id) {
+          return current;
+        }
+        // The answer can be older than a check that found a lower role. Nobody can raise their own.
+        const known = isLowerRole(current.user.role, role) ? current.user.role : role;
+        return { ...current, user: { ...current.user, email, name, role: known, ...(theme && { theme }) } };
+      });
+    },
+    [checks, userId],
+  );
 
   // Before the page is painted. While nobody knows who is signed in, it has the colours of public/theme.js.
   const theme = user?.theme;
@@ -326,7 +367,10 @@ export function SessionGate({ children }: { children: ReactNode }) {
   );
 
   const setUp = async (values: object) => {
-    const { signed_in: isSignedIn = true, ...first } = await anyone.request<Account & { signed_in?: boolean }>("/api/setup", { method: "POST", body: values });
+    const { signed_in: isSignedIn = true, ...first } = await anyone.request<Account & { signed_in?: boolean }>(
+      "/api/setup",
+      { method: "POST", body: values },
+    );
     if (isSignedIn) {
       signIn(first);
     } else {
@@ -336,7 +380,11 @@ export function SessionGate({ children }: { children: ReactNode }) {
 
   switch (status.state) {
     case "loading":
-      return <main><LoadingState>Opening Plotgres</LoadingState></main>;
+      return (
+        <main>
+          <LoadingState>Opening Plotgres</LoadingState>
+        </main>
+      );
     case "unknown":
       return (
         <main>
@@ -353,7 +401,9 @@ export function SessionGate({ children }: { children: ReactNode }) {
       return (
         <SetupPage
           onSubmit={setUp}
-          onAlreadyDone={() => { setStatus({ state: "signed-out" }); }}
+          onAlreadyDone={() => {
+            setStatus({ state: "signed-out" });
+          }}
         />
       );
     case "signed-out":
@@ -363,14 +413,39 @@ export function SessionGate({ children }: { children: ReactNode }) {
         <SessionContext value={session}>
           {/* Another user must not find what the previous one left on the screen, nor a message
               about it that arrives late. */}
-          <div key={status.user.id} style={{ display: "contents" }}><ToastProvider>{children}</ToastProvider></div>
-          <Dialog open={status.lookedAs !== undefined && !status.ended} title="You see Plotgres as yourself again" onClose={() => { setStatus({ ...status, lookedAs: undefined }); }}>
-            <p>The preview as {status.lookedAs} has ended. That happens after 15 minutes, when you end it in another tab, and when one of you signs out or gets another role.</p>
-            <div><Button variant="primary" onClick={() => { setStatus({ ...status, lookedAs: undefined }); }}>OK</Button></div>
+          <div key={status.user.id} style={{ display: "contents" }}>
+            <ToastProvider>{children}</ToastProvider>
+          </div>
+          <Dialog
+            open={status.lookedAs !== undefined && !status.ended}
+            title="You see Plotgres as yourself again"
+            onClose={() => {
+              setStatus({ ...status, lookedAs: undefined });
+            }}
+          >
+            <p>
+              The preview as {status.lookedAs} has ended. That happens after 15 minutes, when you end it in another tab,
+              and when one of you signs out or gets another role.
+            </p>
+            <div>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setStatus({ ...status, lookedAs: undefined });
+                }}
+              >
+                OK
+              </Button>
+            </div>
           </Dialog>
           <Dialog open={status.ended} title="Your session has ended" dismissible={false} onClose={() => undefined}>
             <p>Sign in again to continue. Nothing on this page was lost.</p>
-            <SignInAgain api={anyone} email={status.user.look === undefined ? status.user.email : "" /* It is not theirs. */} onSignedIn={signIn} onSettingUp={settingUp.turn} />
+            <SignInAgain
+              api={anyone}
+              email={status.user.look === undefined ? status.user.email : "" /* It is not theirs. */}
+              onSignedIn={signIn}
+              onSettingUp={settingUp.turn}
+            />
           </Dialog>
         </SessionContext>
       );
@@ -387,8 +462,12 @@ function useAttempt<Values>(submit: (values: Values) => Promise<void>, toErrors:
     onSubmit: (values: Values) => {
       setPending(true);
       submit(values)
-        .catch((error: unknown) => { setErrors(toErrors(error)); })
-        .finally(() => { setPending(false); });
+        .catch((error: unknown) => {
+          setErrors(toErrors(error));
+        })
+        .finally(() => {
+          setPending(false);
+        });
     },
   };
 }
@@ -440,21 +519,45 @@ function usePasswordReset(api: ApiClient, known?: boolean) {
 }
 
 /** `known` is missing for someone who just signed out. */
-function SignInPage({ api, known, onSignedIn }: { api: ApiClient; known: boolean | undefined; onSignedIn: (user: Account) => void }) {
+function SignInPage({
+  api,
+  known,
+  onSignedIn,
+}: {
+  api: ApiClient;
+  known: boolean | undefined;
+  onSignedIn: (user: Account) => void;
+}) {
   usePageTitle("Sign in");
   const { pathname, search, hash } = useLocation();
   const methods = useSignInMethods();
   const passwordReset = usePasswordReset(api, known);
   const signIn = usePasswordSignIn(api, onSignedIn);
   if (signIn.step.name !== "password") {
-    return <EntryLayout title={stepTitles[signIn.step.name]} focusTitle><SecondFactorStep key={signIn.step.name} {...signIn} /></EntryLayout>;
+    return (
+      <EntryLayout title={stepTitles[signIn.step.name]} focusTitle>
+        <SecondFactorStep key={signIn.step.name} {...signIn} />
+      </EntryLayout>
+    );
   }
   return (
-    <SignInScreen {...methods} returnTo={pathname + search + hash} passwordReset={passwordReset} pending={signIn.pending} errors={signIn.errors} onSubmit={signIn.submitPassword} />
+    <SignInScreen
+      {...methods}
+      returnTo={pathname + search + hash}
+      passwordReset={passwordReset}
+      pending={signIn.pending}
+      errors={signIn.errors}
+      onSubmit={signIn.submitPassword}
+    />
   );
 }
 
-function SignInAgain({ api, email, onSignedIn, onSettingUp }: {
+function SignInAgain({
+  api,
+  email,
+  onSignedIn,
+  onSettingUp,
+}: {
   api: ApiClient;
   email: string;
   onSignedIn: (user: Account) => void;
@@ -464,7 +567,9 @@ function SignInAgain({ api, email, onSignedIn, onSettingUp }: {
   const isSettingUp = signIn.step.name === "setup" || signIn.step.name === "recovery";
   useEffect(() => {
     onSettingUp(isSettingUp);
-    return () => { onSettingUp(false); };
+    return () => {
+      onSettingUp(false);
+    };
   }, [isSettingUp, onSettingUp]);
   const passwordReset = usePasswordReset(api);
   // The form is there at once, because the dialog moves the focus to it.
@@ -475,7 +580,15 @@ function SignInAgain({ api, email, onSignedIn, onSettingUp }: {
   }
   return (
     <>
-      {password && <SignInForm email={email} passwordReset={passwordReset} pending={signIn.pending} errors={signIn.errors} onSubmit={signIn.submitPassword} />}
+      {password && (
+        <SignInForm
+          email={email}
+          passwordReset={passwordReset}
+          pending={signIn.pending}
+          errors={signIn.errors}
+          onSubmit={signIn.submitPassword}
+        />
+      )}
       {/* In another tab, because leaving this one would lose what is not saved. */}
       <ProviderLinks providers={providers} returnTo="/" alternative={password} newTab />
       <ProvidersFailed retry={retry} />

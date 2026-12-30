@@ -28,15 +28,25 @@ function wordsOf(chart: SankeyChart, place: SankeyPlace): { title: string; value
   if ("node" in place) {
     const count = (end: "from" | "to") => chart.flows.filter((flow) => flow[end] === place.node).length;
     const { label = "", text = "" } = chart.nodes[place.node] ?? {};
-    return { title: label, value: chart.format.number(text), more: `${plural(count("to"), "flow")} in, ${plural(count("from"), "flow")} out` };
+    return {
+      title: label,
+      value: chart.format.number(text),
+      more: `${plural(count("to"), "flow")} in, ${plural(count("from"), "flow")} out`,
+    };
   }
   const flow = chart.flows[place.flow];
-  return { title: flow?.part.label ?? "", value: chart.format.number(flow?.text ?? ""), more: flow === undefined ? "" : sharesOf(chart, flow) };
+  return {
+    title: flow?.part.label ?? "",
+    value: chart.format.number(flow?.text ?? ""),
+    more: flow === undefined ? "" : sharesOf(chart, flow),
+  };
 }
 
 /** "40% of A" */
 const sharesOf = ({ nodes }: SankeyChart, { from, share, isBack }: SankeyFlow) =>
-  [...(share === undefined ? [] : [`${share} of ${nodes[from]?.label ?? ""}`]), ...(isBack ? ["goes back"] : [])].join(", ");
+  [...(share === undefined ? [] : [`${share} of ${nodes[from]?.label ?? ""}`]), ...(isBack ? ["goes back"] : [])].join(
+    ", ",
+  );
 
 /** The drawing where it can be read, and otherwise the flows as a list with bars. */
 export function Sankey({ chart }: { chart: SankeyChart }) {
@@ -53,7 +63,9 @@ export function Sankey({ chart }: { chart: SankeyChart }) {
       setSize({ width: element.clientWidth, height: paperHeight });
       return;
     }
-    const measure = () => { setSize((before) => sizeOf(element, before)); };
+    const measure = () => {
+      setSize((before) => sizeOf(element, before));
+    };
     measure();
     return watchSize(element, measure);
   }, [paperHeight]);
@@ -61,15 +73,19 @@ export function Sankey({ chart }: { chart: SankeyChart }) {
   const layers = useMemo(() => orderNodes(chart.nodes.length, chart.flows, back), [chart, back]);
   return (
     <div ref={frame} className={styles.frame}>
-      {size !== undefined && (fitsDrawing(layers.length, size)
-        ? <Diagram chart={chart} back={back} layers={layers} size={size} />
-        : <FlowList chart={chart} />)}
+      {size !== undefined &&
+        (fitsDrawing(layers.length, size) ? (
+          <Diagram chart={chart} back={back} layers={layers} size={size} />
+        ) : (
+          <FlowList chart={chart} />
+        ))}
     </div>
   );
 }
 
 /** Whether the names between the layers have room for a few letters. */
-export const fitsDrawing = (layers: number, { width, height }: Size) => width >= 300 && height >= 130 && width / (layers - 2 + lastStep) >= 110;
+export const fitsDrawing = (layers: number, { width, height }: Size) =>
+  width >= 300 && height >= 130 && width / (layers - 2 + lastStep) >= 110;
 
 interface DiagramProps {
   chart: SankeyChart;
@@ -110,16 +126,20 @@ function shapesOf(chart: SankeyChart, back: ReadonlySet<number>, layers: number[
     const [right, left] = [start + 9 + (lane % 4) * 3, end - 9 - (lane % 4) * 3];
     const bottom = edge + inner + 8 + (lanes / back.size) * (lane + 0.5);
     lane += 1;
-    return `M${coordinates(start, a)}H${coordinates(right - 4)}Q${coordinates(right, a, right, a + 4)}V${coordinates(bottom - 4)}Q${coordinates(right, bottom, right - 4, bottom)}` +
-      `H${coordinates(left + 4)}Q${coordinates(left, bottom, left, bottom - 4)}V${coordinates(b + 4)}Q${coordinates(left, b, left + 4, b)}H${coordinates(end)}`;
+    return (
+      `M${coordinates(start, a)}H${coordinates(right - 4)}Q${coordinates(right, a, right, a + 4)}V${coordinates(bottom - 4)}Q${coordinates(right, bottom, right - 4, bottom)}` +
+      `H${coordinates(left + 4)}Q${coordinates(left, bottom, left, bottom - 4)}V${coordinates(b + 4)}Q${coordinates(left, b, left + 4, b)}H${coordinates(end)}`
+    );
   });
-  const labelRoom = (layer: number) => (layer >= last - 1 ? (step * lastStep - nodeWidth) / 2 - 8 : step - nodeWidth - 12);
+  const labelRoom = (layer: number) =>
+    layer >= last - 1 ? (step * lastStep - nodeWidth) / 2 - 8 : step - nodeWidth - 12;
   return { layout, paths, leftOf, labelRoom, last, height: inner + below + 2 * edge };
 }
 
 const coordinates = (...numbers: readonly number[]) => numbers.map((number) => number.toFixed(2)).join(" ");
 
-const boxAt = (left: number, top: number, width: number, height: number) => `M${coordinates(left, top)}H${coordinates(left + width)}V${coordinates(top + height)}H${coordinates(left)}Z`;
+const boxAt = (left: number, top: number, width: number, height: number) =>
+  `M${coordinates(left, top)}H${coordinates(left + width)}V${coordinates(top + height)}H${coordinates(left)}Z`;
 
 function Diagram({ chart, back, layers, size }: DiagramProps) {
   const { nodes, flows, format } = chart;
@@ -133,7 +153,8 @@ function Diagram({ chart, back, layers, size }: DiagramProps) {
   const [hasFocus, setHasFocus] = useState(false);
   const current = reached?.chart === chart ? reached.place : undefined;
   const active = pointed?.place ?? (hasFocus ? current : undefined);
-  const partOf = (place: SankeyPlace): ChartPart | undefined => ("node" in place ? nodes[place.node]?.part : flows[place.flow]?.part);
+  const partOf = (place: SankeyPlace): ChartPart | undefined =>
+    "node" in place ? nodes[place.node]?.part : flows[place.flow]?.part;
   const choose = (place: SankeyPlace, at: ScreenPoint) => {
     const part = partOf(place);
     if (part !== undefined && handler !== undefined) {
@@ -143,7 +164,11 @@ function Diagram({ chart, back, layers, size }: DiagramProps) {
   };
   const isOn = (index: number) => {
     const flow = flows[index];
-    return active !== undefined && flow !== undefined && ("node" in active ? flow.from === active.node || flow.to === active.node : active.flow === index);
+    return (
+      active !== undefined &&
+      flow !== undefined &&
+      ("node" in active ? flow.from === active.node || flow.to === active.node : active.flow === index)
+    );
   };
   const isNodeOn = (index: number) => {
     if (active === undefined) {
@@ -154,9 +179,13 @@ function Diagram({ chart, back, layers, size }: DiagramProps) {
   };
   /** Where a tooltip or a menu belongs that no pointer has a place for. */
   const middleOf = (place: SankeyPlace) => {
-    const node = layout.nodes["node" in place ? place.node : (flows[place.flow]?.[place.side === "out" ? "from" : "to"] ?? 0)];
+    const node =
+      layout.nodes["node" in place ? place.node : (flows[place.flow]?.[place.side === "out" ? "from" : "to"] ?? 0)];
     const flow = "node" in place ? undefined : layout.flows[place.flow];
-    const top = flow === undefined || !("flow" in place) ? (node?.top ?? 0) + (node?.height ?? 0) / 2 : (place.side === "out" ? flow.fromTop : flow.toTop) + flow.height / 2;
+    const top =
+      flow === undefined || !("flow" in place)
+        ? (node?.top ?? 0) + (node?.height ?? 0) / 2
+        : (place.side === "out" ? flow.fromTop : flow.toTop) + flow.height / 2;
     return { x: leftOf(node?.layer ?? 0) + nodeWidth / 2, y: top };
   };
   /** Whether that is in the lower half of what can be seen. A tooltip has room above it then. */
@@ -191,33 +220,74 @@ function Diagram({ chart, back, layers, size }: DiagramProps) {
       setPointed({ place, x: event.clientX - box.left, y, isLow: isLowAt(y) });
     }
   };
-  const mark = (place: SankeyPlace) => (isPaper ? {} : {
-    onPointerMove: pointerAt(place),
-    onPointerLeave: () => { setPointed(undefined); },
-    onClick: (event: { clientX: number; clientY: number }) => { choose(place, { x: event.clientX, y: event.clientY }); },
-    "data-part": (handler !== undefined && partOf(place) !== undefined) || undefined,
-  });
+  const mark = (place: SankeyPlace) =>
+    isPaper
+      ? {}
+      : {
+          onPointerMove: pointerAt(place),
+          onPointerLeave: () => {
+            setPointed(undefined);
+          },
+          onClick: (event: { clientX: number; clientY: number }) => {
+            choose(place, { x: event.clientX, y: event.clientY });
+          },
+          "data-part": (handler !== undefined && partOf(place) !== undefined) || undefined,
+        };
   const colorOf = (node: number) => `var(--chart-${String(nodes[node]?.color ?? "other")})`;
-  const tip = active === undefined ? undefined : { ...wordsOf(chart, active), at: pointed ?? { ...middleOf(active), isLow: reached?.isLow === true } };
+  const tip =
+    active === undefined
+      ? undefined
+      : { ...wordsOf(chart, active), at: pointed ?? { ...middleOf(active), isLow: reached?.isLow === true } };
 
   const drawing = (
     <div className={styles.drawing} style={{ height }} role="img" aria-label={`${describe(chart)}.`}>
-      <svg width={size.width} height={height} viewBox={`0 0 ${String(size.width)} ${String(height)}`} data-active={active !== undefined || undefined}>
-        {[...flows.entries()].sort(([a], [b]) => Number(back.has(b)) - Number(back.has(a))).map(([index, { from, to, isBack }]) => {
-          const placed = layout.flows[index] ?? { fromTop: 0, toTop: 0, height: 0 };
-          const thick = Math.max(placed.height, 1);
-          return (
-            <g key={index} className={styles.flow} data-back={isBack || undefined} data-on={isOn(index) || undefined} style={{ color: colorOf(from) }} {...mark({ flow: index, of: from, side: "out" })}>
-              {!isPaper && <path className={styles.reach} d={paths[index]} />}
-              <path className={styles.ribbon} d={paths[index]} />
-              {/* The line of a flow that goes back is always thin. Its ends have its real size. */}
-              {isBack && <path className={styles.stub} d={boxAt(leftOf(layout.nodes[from]?.layer ?? 0) + nodeWidth, placed.fromTop, 5, thick)} />}
-              {isBack && <path className={styles.stub} d={boxAt(leftOf(layout.nodes[to]?.layer ?? 0) - 5, placed.toTop, 5, thick)} />}
-            </g>
-          );
-        })}
+      <svg
+        width={size.width}
+        height={height}
+        viewBox={`0 0 ${String(size.width)} ${String(height)}`}
+        data-active={active !== undefined || undefined}
+      >
+        {[...flows.entries()]
+          .sort(([a], [b]) => Number(back.has(b)) - Number(back.has(a)))
+          .map(([index, { from, to, isBack }]) => {
+            const placed = layout.flows[index] ?? { fromTop: 0, toTop: 0, height: 0 };
+            const thick = Math.max(placed.height, 1);
+            return (
+              <g
+                key={index}
+                className={styles.flow}
+                data-back={isBack || undefined}
+                data-on={isOn(index) || undefined}
+                style={{ color: colorOf(from) }}
+                {...mark({ flow: index, of: from, side: "out" })}
+              >
+                {!isPaper && <path className={styles.reach} d={paths[index]} />}
+                <path className={styles.ribbon} d={paths[index]} />
+                {/* The line of a flow that goes back is always thin. Its ends have its real size. */}
+                {isBack && (
+                  <path
+                    className={styles.stub}
+                    d={boxAt(leftOf(layout.nodes[from]?.layer ?? 0) + nodeWidth, placed.fromTop, 5, thick)}
+                  />
+                )}
+                {isBack && (
+                  <path
+                    className={styles.stub}
+                    d={boxAt(leftOf(layout.nodes[to]?.layer ?? 0) - 5, placed.toTop, 5, thick)}
+                  />
+                )}
+              </g>
+            );
+          })}
         {layout.nodes.map(({ layer, top, height: own }, index) => (
-          <path key={index} className={styles.node} data-on={isNodeOn(index) || undefined} d={boxAt(leftOf(layer), top, nodeWidth, Math.max(own, 1))} fill={colorOf(index)} {...mark({ node: index })} />
+          <path
+            key={index}
+            className={styles.node}
+            data-on={isNodeOn(index) || undefined}
+            d={boxAt(leftOf(layer), top, nodeWidth, Math.max(own, 1))}
+            fill={colorOf(index)}
+            {...mark({ node: index })}
+          />
         ))}
       </svg>
       {layout.nodes.map(({ layer, top, height: own }, index) => (
@@ -226,14 +296,25 @@ function Diagram({ chart, back, layers, size }: DiagramProps) {
           className={styles.label}
           data-end={layer === last || undefined}
           data-lines={own + gap >= 34 ? 2 : 1}
-          style={{ top: top + own / 2, maxWidth: labelRoom(layer), ...(layer === last ? { right: size.width - leftOf(layer) + 6 } : { left: leftOf(layer) + nodeWidth + 6 }) }}
+          style={{
+            top: top + own / 2,
+            maxWidth: labelRoom(layer),
+            ...(layer === last ? { right: size.width - leftOf(layer) + 6 } : { left: leftOf(layer) + nodeWidth + 6 }),
+          }}
         >
           <span className={styles.name}>{nodes[index]?.label}</span>
           <span className={styles.value}>{format.number(nodes[index]?.text ?? "")}</span>
         </span>
       ))}
       {tip !== undefined && (
-        <span className={styles.tip} style={{ top: tip.at.y, ...(tip.at.x > size.width / 2 ? { right: size.width - tip.at.x + 14 } : { left: tip.at.x + 14 }) }} data-low={tip.at.isLow || undefined}>
+        <span
+          className={styles.tip}
+          style={{
+            top: tip.at.y,
+            ...(tip.at.x > size.width / 2 ? { right: size.width - tip.at.x + 14 } : { left: tip.at.x + 14 }),
+          }}
+          data-low={tip.at.isLow || undefined}
+        >
           <strong>{tip.title}</strong>
           <span>{tip.value}</span>
           <span className={styles.more}>{tip.more}</span>
@@ -255,11 +336,17 @@ function Diagram({ chart, back, layers, size }: DiagramProps) {
       aria-label={`${describe(chart)}. Up and down go through the names, left and right through their flows${handler === undefined ? "" : `, and Enter does this: ${handler.action}`}.`}
       tabIndex={0}
       onKeyDown={onKeyDown}
-      onFocus={() => { setHasFocus(true); }}
-      onBlur={() => { setHasFocus(false); }}
+      onFocus={() => {
+        setHasFocus(true);
+      }}
+      onBlur={() => {
+        setHasFocus(false);
+      }}
     >
       {drawing}
-      <span className="visually-hidden" role="status">{said === undefined ? "" : `${said.title}: ${said.value}, ${said.more}`}</span>
+      <span className="visually-hidden" role="status">
+        {said === undefined ? "" : `${said.title}: ${said.value}, ${said.more}`}
+      </span>
     </div>
   );
 }
@@ -283,7 +370,13 @@ function FlowList({ chart }: { chart: SankeyChart }) {
     list.current?.querySelectorAll("button")[inside]?.focus();
   };
   return (
-    <ol ref={list} className={styles.list} aria-label={`${describe(chart)}, the largest first`} tabIndex={handler === undefined ? 0 : undefined} onKeyDown={onKeyDown}>
+    <ol
+      ref={list}
+      className={styles.list}
+      aria-label={`${describe(chart)}, the largest first`}
+      tabIndex={handler === undefined ? 0 : undefined}
+      onKeyDown={onKeyDown}
+    >
       {flows.map((flow, index) => {
         const { from, to, text, value, isBack, part } = flow;
         const shares = sharesOf(chart, flow);
@@ -291,24 +384,40 @@ function FlowList({ chart }: { chart: SankeyChart }) {
           // The button covers the line for a mouse.
           <li key={index} data-part={handler !== undefined || undefined}>
             <span className={styles.ends} title={part.label}>
-              {nodes[from]?.label}<span aria-hidden="true"> → </span><span className="visually-hidden"> to </span>{nodes[to]?.label}
+              {nodes[from]?.label}
+              <span aria-hidden="true"> → </span>
+              <span className="visually-hidden"> to </span>
+              {nodes[to]?.label}
             </span>
             <span className={styles.numbers}>
-              {handler === undefined ? <span className={styles.amount}>{format.number(text)}</span> : (
+              {handler === undefined ? (
+                <span className={styles.amount}>{format.number(text)}</span>
+              ) : (
                 <button
                   type="button"
                   className={styles.amount}
                   tabIndex={index === stop ? 0 : -1}
                   aria-label={`${part.label ?? ""}: ${format.number(text)}${shares === "" ? "" : `, ${shares}`}. ${handler.action}`}
-                  onFocus={() => { setReached(index); }}
-                  onClick={(event) => { handler.choose(part, pointBelow(event.currentTarget)); }}
+                  onFocus={() => {
+                    setReached(index);
+                  }}
+                  onClick={(event) => {
+                    handler.choose(part, pointBelow(event.currentTarget));
+                  }}
                 >
                   {format.number(text)}
                 </button>
               )}
               {shares !== "" && <span className={styles.shares}>{shares}</span>}
             </span>
-            <span className={styles.bar} data-back={isBack || undefined} style={{ width: `${String((value / most) * 100)}%`, color: `var(--chart-${String(nodes[from]?.color ?? "other")})` }} />
+            <span
+              className={styles.bar}
+              data-back={isBack || undefined}
+              style={{
+                width: `${String((value / most) * 100)}%`,
+                color: `var(--chart-${String(nodes[from]?.color ?? "other")})`,
+              }}
+            />
           </li>
         );
       })}

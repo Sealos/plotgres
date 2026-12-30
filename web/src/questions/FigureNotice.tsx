@@ -39,11 +39,21 @@ function endsUpToNow(result: ResultSet, column: number): boolean {
 }
 
 /** The same numbers with a place for every row: a line over time, and bars over anything else. */
-function withEveryRow(result: ResultSet, chart: NamedChartSpec, dates: ResultColumn | undefined): NamedChartSpec | undefined {
+function withEveryRow(
+  result: ResultSet,
+  chart: NamedChartSpec,
+  dates: ResultColumn | undefined,
+): NamedChartSpec | undefined {
   const suggested = suggestSeries(result);
   // Of several columns with dates, it has to be the one of which the notice speaks.
-  const isOther = suggested !== undefined && dates !== undefined && dates.name !== suggested.x && namedColumns(result.columns).includes(dates);
-  const start: NamedChartSpec | undefined = isOther ? { type: "line", x: dates.name, series: suggested.series } : suggested;
+  const isOther =
+    suggested !== undefined &&
+    dates !== undefined &&
+    dates.name !== suggested.x &&
+    namedColumns(result.columns).includes(dates);
+  const start: NamedChartSpec | undefined = isOther
+    ? { type: "line", x: dates.name, series: suggested.series }
+    : suggested;
   // Of numbers alone, the axis can be the number itself, which says nothing.
   if (start === undefined || start.type === "kpi" || start.x === "" || start.x === chart.series[0]?.column) {
     return undefined;
@@ -56,8 +66,22 @@ function withEveryRow(result: ResultSet, chart: NamedChartSpec, dates: ResultCol
  * Says above the result that a chart with one number leaves out rows, also while the table is open: somebody who adds a month to
  * a count sees it at that moment. It changes nothing by itself. The latest row is what most people want, so it needs no words.
  */
-export function FigureNotice({ result, chart, onChange, onNewestFirst, canSort = () => true, isSql = false }: FigureNoticeProps) {
-  if (result === undefined || chart === undefined || result.partial === true || result.rowCount === 0 || kindOf(chart.type).rows !== 1 || !hasColumnsOf(result, chart)) {
+export function FigureNotice({
+  result,
+  chart,
+  onChange,
+  onNewestFirst,
+  canSort = () => true,
+  isSql = false,
+}: FigureNoticeProps) {
+  if (
+    result === undefined ||
+    chart === undefined ||
+    result.partial === true ||
+    result.rowCount === 0 ||
+    kindOf(chart.type).rows !== 1 ||
+    !hasColumnsOf(result, chart)
+  ) {
     return null;
   }
   const first = firstRowOf(result);
@@ -67,7 +91,12 @@ export function FigureNotice({ result, chart, onChange, onNewestFirst, canSort =
   }
   const at = timeColumn(result.columns);
   const dates = at === undefined ? undefined : result.columns[at];
-  const canBeLatest = first.place === "oldest" && first.each === true && at !== undefined && dates !== undefined && endsUpToNow(result, at);
+  const canBeLatest =
+    first.place === "oldest" &&
+    first.each === true &&
+    at !== undefined &&
+    dates !== undefined &&
+    endsUpToNow(result, at);
   const every = withEveryRow(result, chart, dates);
   return (
     <div className={styles.missing} role="note">
@@ -75,9 +104,31 @@ export function FigureNotice({ result, chart, onChange, onNewestFirst, canSort =
       <div>
         <p>
           {`The ${chart.type === "kpi" ? "KPI card" : "gauge"} shows one number: ${text.replace(/^T/, "t")}. `}
-          {canBeLatest && isSql && <>To show the latest, sort it with <code>ORDER BY {quoteName(dates.name)} DESC</code>. </>}
-          {canBeLatest && onNewestFirst !== undefined && canSort(dates) && <><Button onClick={() => { onNewestFirst(dates); }}>Show the latest</Button>{" "}</>}
-          {every !== undefined && <Button onClick={() => { onChange(every); }}>{every.type === "line" ? "Show as a line" : "Show as bars"}</Button>}
+          {canBeLatest && isSql && (
+            <>
+              To show the latest, sort it with <code>ORDER BY {quoteName(dates.name)} DESC</code>.{" "}
+            </>
+          )}
+          {canBeLatest && onNewestFirst !== undefined && canSort(dates) && (
+            <>
+              <Button
+                onClick={() => {
+                  onNewestFirst(dates);
+                }}
+              >
+                Show the latest
+              </Button>{" "}
+            </>
+          )}
+          {every !== undefined && (
+            <Button
+              onClick={() => {
+                onChange(every);
+              }}
+            >
+              {every.type === "line" ? "Show as a line" : "Show as bars"}
+            </Button>
+          )}
         </p>
       </div>
     </div>

@@ -108,7 +108,11 @@ export function optionalPartsIn(tokens: readonly Token[]) {
       }
     } else if (text === "[") {
       if (isDouble && !followsArray && before?.text !== "[" && before?.text !== ",") {
-        malformed.push({ from, to: from + 2, message: "An optional part [[ … ]] cannot be inside other brackets, such as those of an array." });
+        malformed.push({
+          from,
+          to: from + 2,
+          message: "An optional part [[ … ]] cannot be inside other brackets, such as those of an array.",
+        });
       }
       open++;
       continue;
@@ -119,7 +123,11 @@ export function optionalPartsIn(tokens: readonly Token[]) {
       if (part.isUsed) {
         parts.push({ from: part.from, to: next.to, names: [...part.names] });
       } else {
-        malformed.push({ from: part.from, to: next.to, message: "An optional part [[ … ]] needs a parameter. It is left out while that has no value." });
+        malformed.push({
+          from: part.from,
+          to: next.to,
+          message: "An optional part [[ … ]] needs a parameter. It is left out while that has no value.",
+        });
       }
       part = undefined;
     } else {
@@ -128,7 +136,11 @@ export function optionalPartsIn(tokens: readonly Token[]) {
     brackets.add(token).add(next);
   }
   if (part !== undefined) {
-    malformed.push({ from: part.from, to: part.from + 2, message: "This optional part is not closed. It is written [[ … ]]." });
+    malformed.push({
+      from: part.from,
+      to: part.from + 2,
+      message: "This optional part is not closed. It is written [[ … ]].",
+    });
   }
   return { parts, malformed, brackets };
 }
@@ -145,13 +157,16 @@ export function findParameters(sql: string): ParametersInText {
     lists: listsIn(tokens),
     parts,
     malformed: [
-      ...tokens.filter(({ kind }) => kind === "malformed-parameter").map((token) => ({ from: token.from, to: token.to, message: malformedMessage(token) })),
+      ...tokens
+        .filter(({ kind }) => kind === "malformed-parameter")
+        .map((token) => ({ from: token.from, to: token.to, message: malformedMessage(token) })),
       ...malformed,
     ].sort((a, b) => a.from - b.from),
   };
 }
 
-const isIn = (parts: readonly OptionalPart[], { from }: ParameterUse) => parts.some((part) => part.from < from && from < part.to);
+const isIn = (parts: readonly OptionalPart[], { from }: ParameterUse) =>
+  parts.some((part) => part.from < from && from < part.to);
 
 /** The parameters that are only in optional parts, so that the query works without a value for them. */
 export function onlyOptionalIn(sql: string): ReadonlySet<string> {
@@ -163,11 +178,7 @@ export function onlyOptionalIn(sql: string): ReadonlySet<string> {
 /** The parameters that are NULL somewhere in the query, because they have no value and are not only in optional parts. */
 export function nullsIn(sql: string, values: Readonly<Record<string, unknown>>): readonly string[] {
   const { uses, parts } = findParameters(sql);
-  return [...new Set(
-    uses
-      .filter((use) => values[use.name] === null && !isIn(parts, use))
-      .map(({ name }) => name),
-  )];
+  return [...new Set(uses.filter((use) => values[use.name] === null && !isIn(parts, use)).map(({ name }) => name))];
 }
 
 /** Explains what is wrong with a malformed parameter. */
@@ -218,7 +229,8 @@ const formats: Record<ParameterType, { accepts: (text: string) => boolean; messa
   date: { accepts: isDate, message: "Enter a date such as 2026-01-31." },
   timestamp: {
     accepts: (text) =>
-      isDate(text.slice(0, 10)) && /^.{10}[T ]([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,6})?)?(Z|[+-](0\d|1[0-5])(:?[0-5]\d)?)?$/.test(text),
+      isDate(text.slice(0, 10)) &&
+      /^.{10}[T ]([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,6})?)?(Z|[+-](0\d|1[0-5])(:?[0-5]\d)?)?$/.test(text),
     message: "Enter a date and a time such as 2026-01-31 18:00.",
   },
   uuid: {
@@ -236,7 +248,10 @@ export function problemWithValue(type: ParameterType, text: string): string | un
 const mostValues = 1000;
 
 /** The same for a parameter, which can have several values. */
-export function problemWith({ type, multiple }: Pick<ParameterDeclaration, "type" | "multiple">, text: string): string | undefined {
+export function problemWith(
+  { type, multiple }: Pick<ParameterDeclaration, "type" | "multiple">,
+  text: string,
+): string | undefined {
   if (multiple !== true) {
     return problemWithValue(type, text);
   }
@@ -255,7 +270,11 @@ export const canBeSeveral = (type: ParameterType): boolean => type !== "period" 
 export const canHaveList = canBeSeveral;
 
 /** Whether a value is chosen and not typed, so that it is complete at once. */
-export const isChosen = ({ type, multiple, choices }: Pick<ParameterDeclaration, "type" | "multiple" | "choices">): boolean =>
+export const isChosen = ({
+  type,
+  multiple,
+  choices,
+}: Pick<ParameterDeclaration, "type" | "multiple" | "choices">): boolean =>
   multiple === true || choices !== undefined || type === "period" || type === "boolean";
 
 /** What people entered, by the name of the parameter. An empty text is no value. */

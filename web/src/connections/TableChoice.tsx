@@ -23,7 +23,10 @@ export function TableChoice({ name, schemas, chosen, onChange }: TableChoiceProp
   const [search, setSearch] = useState("");
   const wanted = search.trim().toLowerCase();
   const found = schemas
-    .map((schema) => ({ ...schema, tables: schema.tables.filter((table) => `${schema.name}.${table}`.toLowerCase().includes(wanted)) }))
+    .map((schema) => ({
+      ...schema,
+      tables: schema.tables.filter((table) => `${schema.name}.${table}`.toLowerCase().includes(wanted)),
+    }))
     .filter(({ tables }) => tables.length > 0);
   const set = (keys: readonly string[], on: boolean) => {
     const next = new Set(chosen);
@@ -46,8 +49,12 @@ export function TableChoice({ name, schemas, chosen, onChange }: TableChoiceProp
         placeholder="Search tables"
         aria-invalid={error !== undefined}
         value={search}
-        onInput={(event) => { event.stopPropagation(); }}
-        onChange={(event) => { setSearch(event.target.value); }}
+        onInput={(event) => {
+          event.stopPropagation();
+        }}
+        onChange={(event) => {
+          setSearch(event.target.value);
+        }}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             event.preventDefault();
@@ -55,7 +62,11 @@ export function TableChoice({ name, schemas, chosen, onChange }: TableChoiceProp
         }}
       />
       <div className={styles.tables}>
-        {found.length === 0 && <p>{schemas.length === 0 ? "The other connection cannot read any table." : "No table has this in its name."}</p>}
+        {found.length === 0 && (
+          <p>
+            {schemas.length === 0 ? "The other connection cannot read any table." : "No table has this in its name."}
+          </p>
+        )}
         {found.map(({ name: schema, tables }) => {
           const keys = tables.map((table) => chosenKey(schema, table));
           const count = keys.filter((key) => chosen.has(key)).length;
@@ -70,7 +81,9 @@ export function TableChoice({ name, schemas, chosen, onChange }: TableChoiceProp
                       box.indeterminate = count > 0 && count < keys.length;
                     }
                   }}
-                  onChange={(event) => { set(keys, event.target.checked); }}
+                  onChange={(event) => {
+                    set(keys, event.target.checked);
+                  }}
                 />
                 {`${wanted === "" ? "All" : "All found"} in ${schema} (${String(keys.length)})`}
               </label>
@@ -78,7 +91,13 @@ export function TableChoice({ name, schemas, chosen, onChange }: TableChoiceProp
                 const key = chosenKey(schema, table);
                 return (
                   <label key={key}>
-                    <input type="checkbox" checked={chosen.has(key)} onChange={(event) => { set([key], event.target.checked); }} />
+                    <input
+                      type="checkbox"
+                      checked={chosen.has(key)}
+                      onChange={(event) => {
+                        set([key], event.target.checked);
+                      }}
+                    />
                     {table}
                   </label>
                 );
@@ -89,7 +108,12 @@ export function TableChoice({ name, schemas, chosen, onChange }: TableChoiceProp
         })}
       </div>
       <p className={styles.place}>{chosen.size === 1 ? "1 table chosen" : `${String(chosen.size)} tables chosen`}</p>
-      {error !== undefined && <p id={`${id}-error`} className={styles.failed}><Icon name="error" size={14} />{error}</p>}
+      {error !== undefined && (
+        <p id={`${id}-error`} className={styles.failed}>
+          <Icon name="error" size={14} />
+          {error}
+        </p>
+      )}
     </fieldset>
   );
 }

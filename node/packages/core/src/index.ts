@@ -14,9 +14,11 @@ export type { WebContext } from "./web.js";
 
 function startWorker(workerData: WorkerData): Thread {
   return new Worker(new URL("./worker.js", import.meta.url), {
-    name: "plotgres", workerData,
+    name: "plotgres",
+    workerData,
     // Nothing of the application gets there by itself: not its environment, and no module that it loads first.
-    env: {}, execArgv: [],
+    env: {},
+    execArgv: [],
     // Most of it is garbage at once. Without a limit, the thread keeps 40 MB more for it, and is not faster.
     resourceLimits: { maxYoungGenerationSizeMb: 12 },
   });

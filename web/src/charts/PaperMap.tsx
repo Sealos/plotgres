@@ -6,7 +6,17 @@ import styles from "./Map.module.css";
 import { MapBackgroundContext, type Tiles } from "./mapBackground";
 import { MapMemoryContext, type MapView } from "./mapMemory";
 import type { MapChart, MapPlace } from "./mapModel";
-import { closest, knownOutlines, largestRadius, loadOutlines, mostWords, type Outlines, placeCount, radiusOfMany, smallestRadius } from "./mapParts";
+import {
+  closest,
+  knownOutlines,
+  largestRadius,
+  loadOutlines,
+  mostWords,
+  type Outlines,
+  placeCount,
+  radiusOfMany,
+  smallestRadius,
+} from "./mapParts";
 import { PaperContext, waitingMark } from "./paper";
 import { ShownContext } from "./shown";
 
@@ -42,7 +52,10 @@ function boxOf(positions: Iterable<Position>): Box | undefined {
 }
 
 function* positionsOf(places: readonly MapPlace[]): Generator<Position> {
-  for (const { shapes: { points, lines, areas }, main } of places) {
+  for (const {
+    shapes: { points, lines, areas },
+    main,
+  } of places) {
     if (main !== undefined) {
       yield* main;
       continue;
@@ -66,14 +79,26 @@ const tileSize = 256;
 const furthest = tileSize * 2 ** 19;
 
 /** Shows what the screen shows, or else all places. Nothing of it is cut, whatever the shape of the drawing is. */
-export function frameOf(places: readonly MapPlace[], view: MapView["bounds"], hasTiles: boolean, width: number, height: number): Frame {
-  const box = (view === undefined ? undefined : boxOf(view)) ?? boxOf(positionsOf(places)) ?? { left: 0, top: 0.2, right: 1, bottom: 0.7 };
+export function frameOf(
+  places: readonly MapPlace[],
+  view: MapView["bounds"],
+  hasTiles: boolean,
+  width: number,
+  height: number,
+): Frame {
+  const box = (view === undefined ? undefined : boxOf(view)) ??
+    boxOf(positionsOf(places)) ?? { left: 0, top: 0.2, right: 1, bottom: 0.7 };
   const margin = view === undefined ? largestRadius + 4 : 0;
   const isSingle = view === undefined && Math.max(box.right - box.left, box.bottom - box.top) < 1e-6;
   const most = isSingle ? tileSize * 2 ** (hasTiles ? closest.tiles : closest.outlines) : furthest;
-  const fitting = (size: number, extent: number) => (extent === 0 ? Infinity : Math.max(size - 2 * margin, size / 4) / extent);
+  const fitting = (size: number, extent: number) =>
+    extent === 0 ? Infinity : Math.max(size - 2 * margin, size / 4) / extent;
   const scale = Math.min(fitting(width, box.right - box.left), fitting(height, box.bottom - box.top), most);
-  return { scale, x: (box.left + box.right) / 2 - width / scale / 2, y: (box.top + box.bottom) / 2 - height / scale / 2 };
+  return {
+    scale,
+    x: (box.left + box.right) / 2 - width / scale / 2,
+    y: (box.top + box.bottom) / 2 - height / scale / 2,
+  };
 }
 
 /** The pictures that cover a drawing. */
@@ -84,8 +109,18 @@ export function tilesOf(url: string, { scale, x, y }: Frame, width: number, heig
   const found: { href: string; left: number; top: number; size: number }[] = [];
   for (let row = Math.max(Math.floor(y * count), 0); row < Math.min((y + height / scale) * count, count); row++) {
     for (let column = Math.floor(x * count); column < (x + width / scale) * count; column++) {
-      const values: Record<string, string> = { z: String(zoom), x: String(((column % count) + count) % count), y: String(row), r: "" };
-      found.push({ href: url.replace(/\{(\w)\}/g, (whole, name: string) => values[name] ?? whole), left: (column / count - x) * scale, top: (row / count - y) * scale, size });
+      const values: Record<string, string> = {
+        z: String(zoom),
+        x: String(((column % count) + count) % count),
+        y: String(row),
+        r: "",
+      };
+      found.push({
+        href: url.replace(/\{(\w)\}/g, (whole, name: string) => values[name] ?? whole),
+        left: (column / count - x) * scale,
+        top: (row / count - y) * scale,
+        size,
+      });
     }
   }
   return found;
@@ -96,8 +131,12 @@ export function loadForCanvas(href: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image();
     image.crossOrigin = "anonymous";
-    image.onload = () => { resolve(image); };
-    image.onerror = () => { reject(new Error("The picture could not be loaded")); };
+    image.onload = () => {
+      resolve(image);
+    };
+    image.onerror = () => {
+      reject(new Error("The picture could not be loaded"));
+    };
     image.src = href;
   });
 }
@@ -105,15 +144,29 @@ export function loadForCanvas(href: string): Promise<HTMLImageElement> {
 const digits = (value: number) => String(Math.round(value * 10) / 10);
 
 /** Lines as a path, without those that are far out of the drawing. */
-function pathOf(lines: readonly (readonly Position[])[], { scale, x, y }: Frame, width: number, height: number, isClosed: boolean): string {
-  return lines.map((line) => {
-    const points = line.map((position) => {
-      const at = project(position);
-      return { x: (at.x - x) * scale, y: (at.y - y) * scale };
-    });
-    const isOut = points.every((point) => point.x < 0) || points.every((point) => point.y < 0) || points.every((point) => point.x > width) || points.every((point) => point.y > height);
-    return isOut ? "" : `M${points.map((point) => `${digits(point.x)} ${digits(point.y)}`).join("L")}${isClosed ? "Z" : ""}`;
-  }).join("");
+function pathOf(
+  lines: readonly (readonly Position[])[],
+  { scale, x, y }: Frame,
+  width: number,
+  height: number,
+  isClosed: boolean,
+): string {
+  return lines
+    .map((line) => {
+      const points = line.map((position) => {
+        const at = project(position);
+        return { x: (at.x - x) * scale, y: (at.y - y) * scale };
+      });
+      const isOut =
+        points.every((point) => point.x < 0) ||
+        points.every((point) => point.y < 0) ||
+        points.every((point) => point.x > width) ||
+        points.every((point) => point.y > height);
+      return isOut
+        ? ""
+        : `M${points.map((point) => `${digits(point.x)} ${digits(point.y)}`).join("L")}${isClosed ? "Z" : ""}`;
+    })
+    .join("");
 }
 
 /**
@@ -125,7 +178,9 @@ export function PaperMap({ chart, hidden, label }: { chart: MapChart; hidden: Re
   const shown = use(ShownContext);
   const memory = use(MapMemoryContext);
   const loadBackground = use(MapBackgroundContext);
-  const [tiles, setTiles] = useState<Tiles | null | undefined>(() => (chart.base === undefined ? shown?.read().tiles : null));
+  const [tiles, setTiles] = useState<Tiles | null | undefined>(() =>
+    chart.base === undefined ? shown?.read().tiles : null,
+  );
   const [outlines, setOutlines] = useState<Outlines | undefined>(() => chart.base ?? knownOutlines());
   const [view] = useState(() => memory?.read()?.bounds);
   const [width, setWidth] = useState(0);
@@ -134,7 +189,9 @@ export function PaperMap({ chart, hidden, label }: { chart: MapChart; hidden: Re
   const isPicture = paper?.kind === "picture";
   const theme = useTheme();
   const height = paper?.height ?? 300;
-  useLayoutEffect(() => { setWidth(container.current?.clientWidth ?? 0); }, []);
+  useLayoutEffect(() => {
+    setWidth(container.current?.clientWidth ?? 0);
+  }, []);
 
   useEffect(() => {
     let isGone = false;
@@ -151,13 +208,21 @@ export function PaperMap({ chart, hidden, label }: { chart: MapChart; hidden: Re
         }
       });
     }
-    return () => { isGone = true; };
+    return () => {
+      isGone = true;
+    };
   }, [tiles, outlines, loadBackground]);
 
   const places = useMemo(() => chart.places.filter(({ group }) => !hidden.has(group.key)), [chart, hidden]);
   const hasTiles = tiles !== undefined && tiles !== null;
-  const frame = useMemo(() => frameOf(chart.places, view, hasTiles, Math.max(width, 1), height), [chart, view, hasTiles, width, height]);
-  const pictures = useMemo(() => (hasTiles && width > 0 ? tilesOf(tiles.url, frame, width, height) : []), [hasTiles, tiles, frame, width, height]);
+  const frame = useMemo(
+    () => frameOf(chart.places, view, hasTiles, Math.max(width, 1), height),
+    [chart, view, hasTiles, width, height],
+  );
+  const pictures = useMemo(
+    () => (hasTiles && width > 0 ? tilesOf(tiles.url, frame, width, height) : []),
+    [hasTiles, tiles, frame, width, height],
+  );
   // A server that does not allow copies leaves a picture with the outlines.
   const first = pictures[0]?.href;
   const [allowed, setAllowed] = useState<string>();
@@ -166,56 +231,131 @@ export function PaperMap({ chart, hidden, label }: { chart: MapChart; hidden: Re
       return;
     }
     let isGone = false;
-    loadForCanvas(first).then(() => { if (!isGone) { setAllowed(first); } }, () => { if (!isGone) { setTiles(null); } });
-    return () => { isGone = true; };
+    loadForCanvas(first).then(
+      () => {
+        if (!isGone) {
+          setAllowed(first);
+        }
+      },
+      () => {
+        if (!isGone) {
+          setTiles(null);
+        }
+      },
+    );
+    return () => {
+      isGone = true;
+    };
   }, [isPicture, first]);
 
-  const isWaiting = tiles === undefined || (tiles === null ? outlines === undefined : loaded < pictures.length || (isPicture && allowed !== first));
+  const isWaiting =
+    tiles === undefined ||
+    (tiles === null ? outlines === undefined : loaded < pictures.length || (isPicture && allowed !== first));
   const isSized = chart.places.some(({ size }) => size !== undefined);
   const radius = radiusOfMany(places.length);
-  const order = ({ shapes, size = 0 }: MapPlace) => (shapes.areas.length > 0 ? 0 : shapes.lines.length > 0 ? 1 : 3 - size);
+  const order = ({ shapes, size = 0 }: MapPlace) =>
+    shapes.areas.length > 0 ? 0 : shapes.lines.length > 0 ? 1 : 3 - size;
   const colorOf = ({ group }: MapPlace) => `var(--chart-${String(group.color)})`;
-  const path = (lines: readonly (readonly Position[])[], isClosed: boolean) => pathOf(lines, frame, width, height, isClosed);
-  const done = () => { setLoaded((count) => count + 1); };
+  const path = (lines: readonly (readonly Position[])[], isClosed: boolean) =>
+    pathOf(lines, frame, width, height, isClosed);
+  const done = () => {
+    setLoaded((count) => count + 1);
+  };
   return (
-    <div ref={container} {...(isWaiting ? waitingMark : {})} className={styles.paper} data-theme={isPicture ? theme : "light"}>
+    <div
+      ref={container}
+      {...(isWaiting ? waitingMark : {})}
+      className={styles.paper}
+      data-theme={isPicture ? theme : "light"}
+    >
       {width > 0 && (
-        <svg role="img" aria-label={`${label}, ${placeCount(places.length)}`} viewBox={`0 0 ${String(width)} ${String(height)}`}>
-          {pictures.map(({ href, left, top, size }, index) => <image key={`${String(index)} ${href}`} href={href} x={left} y={top} width={size + 0.5} height={size + 0.5} onLoad={done} onError={done} />)}
+        <svg
+          role="img"
+          aria-label={`${label}, ${placeCount(places.length)}`}
+          viewBox={`0 0 ${String(width)} ${String(height)}`}
+        >
+          {pictures.map(({ href, left, top, size }, index) => (
+            <image
+              key={`${String(index)} ${href}`}
+              href={href}
+              x={left}
+              y={top}
+              width={size + 0.5}
+              height={size + 0.5}
+              onLoad={done}
+              onError={done}
+            />
+          ))}
           {tiles === null && outlines !== undefined && (
             <>
-              <path d={path(outlines.land, true)} style={{ fill: "var(--map-land)", stroke: "var(--map-border)", strokeWidth: 0.75 }} />
-              <path d={path(outlines.borders, false)} style={{ fill: "none", stroke: "var(--map-border)", strokeWidth: 0.75 }} />
+              <path
+                d={path(outlines.land, true)}
+                style={{ fill: "var(--map-land)", stroke: "var(--map-border)", strokeWidth: 0.75 }}
+              />
+              <path
+                d={path(outlines.borders, false)}
+                style={{ fill: "none", stroke: "var(--map-border)", strokeWidth: 0.75 }}
+              />
             </>
           )}
-          {[...places].sort((a, b) => order(a) - order(b)).map((place, index) => {
-            const { shapes, size = 0.2 } = place;
-            const color = colorOf(place);
-            return (
-              <g key={index}>
-                {shapes.areas.length > 0 && <path d={path(shapes.areas.flat(), true)} style={chart.base === undefined ? { fill: color, fillOpacity: 0.7, fillRule: "evenodd", stroke: color, strokeWidth: 1.5 } : { fill: color, fillRule: "evenodd", stroke: "var(--color-surface)", strokeWidth: 0.75 }} />}
-                {shapes.lines.length > 0 && <path d={path(shapes.lines, false)} style={{ fill: "none", stroke: color, strokeWidth: isSized ? 1.5 + 8 * size : 3, strokeOpacity: 0.9 }} />}
-                {shapes.points.map((position, point) => {
-                  const at = project(position);
-                  return (
-                    <circle
-                      key={point}
-                      cx={digits((at.x - frame.x) * frame.scale)}
-                      cy={digits((at.y - frame.y) * frame.scale)}
-                      r={isSized ? smallestRadius + (largestRadius - smallestRadius) * size : radius}
-                      style={{ fill: color, fillOpacity: 0.85, stroke: "var(--color-surface)", strokeWidth: places.length > 1000 ? 0.5 : 1 }}
+          {[...places]
+            .sort((a, b) => order(a) - order(b))
+            .map((place, index) => {
+              const { shapes, size = 0.2 } = place;
+              const color = colorOf(place);
+              return (
+                <g key={index}>
+                  {shapes.areas.length > 0 && (
+                    <path
+                      d={path(shapes.areas.flat(), true)}
+                      style={
+                        chart.base === undefined
+                          ? { fill: color, fillOpacity: 0.7, fillRule: "evenodd", stroke: color, strokeWidth: 1.5 }
+                          : { fill: color, fillRule: "evenodd", stroke: "var(--color-surface)", strokeWidth: 0.75 }
+                      }
                     />
-                  );
-                })}
-              </g>
-            );
-          })}
+                  )}
+                  {shapes.lines.length > 0 && (
+                    <path
+                      d={path(shapes.lines, false)}
+                      style={{
+                        fill: "none",
+                        stroke: color,
+                        strokeWidth: isSized ? 1.5 + 8 * size : 3,
+                        strokeOpacity: 0.9,
+                      }}
+                    />
+                  )}
+                  {shapes.points.map((position, point) => {
+                    const at = project(position);
+                    return (
+                      <circle
+                        key={point}
+                        cx={digits((at.x - frame.x) * frame.scale)}
+                        cy={digits((at.y - frame.y) * frame.scale)}
+                        r={isSized ? smallestRadius + (largestRadius - smallestRadius) * size : radius}
+                        style={{
+                          fill: color,
+                          fillOpacity: 0.85,
+                          stroke: "var(--color-surface)",
+                          strokeWidth: places.length > 1000 ? 0.5 : 1,
+                        }}
+                      />
+                    );
+                  })}
+                </g>
+              );
+            })}
         </svg>
       )}
       {chart.words !== undefined && places.length > 0 && (
-        <p className={styles.words}>{`${chart.words.slice(0, mostWords).join(" · ")}${chart.words.length > mostWords ? ` · and ${(chart.words.length - mostWords).toLocaleString("en")} more` : ""}`}</p>
+        <p
+          className={styles.words}
+        >{`${chart.words.slice(0, mostWords).join(" · ")}${chart.words.length > mostWords ? ` · and ${(chart.words.length - mostWords).toLocaleString("en")} more` : ""}`}</p>
       )}
-      <p className={styles.sources}>{tiles === null ? "Natural Earth" : tiles?.makers.map(({ text }) => text).join(", ")}</p>
+      <p className={styles.sources}>
+        {tiles === null ? "Natural Earth" : tiles?.makers.map(({ text }) => text).join(", ")}
+      </p>
     </div>
   );
 }

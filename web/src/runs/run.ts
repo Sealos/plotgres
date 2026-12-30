@@ -28,13 +28,21 @@ export interface StoredInfo {
  * Runs a saved question. With `stored`, the stored result of a scheduled one is enough. Without it, the
  * answer to its default values becomes the stored one.
  */
-export const savedRun = ({ id, scheduled }: Pick<Question, "id" | "scheduled">, values: object, { stored }: { stored: boolean }): RunRequest => ({
+export const savedRun = (
+  { id, scheduled }: Pick<Question, "id" | "scheduled">,
+  values: object,
+  { stored }: { stored: boolean },
+): RunRequest => ({
   path: `/api/questions/${id}/run`,
   body: { values, ...(stored && scheduled === true ? { stored: true } : {}) },
 });
 
 /** Exports a saved question. If its rows on the screen were stored, those are what the file has. */
-export const savedExport = ({ id }: Pick<Question, "id">, values: object, shown: StoredInfo | undefined): RunRequest => ({
+export const savedExport = (
+  { id }: Pick<Question, "id">,
+  values: object,
+  shown: StoredInfo | undefined,
+): RunRequest => ({
   path: `/api/questions/${id}/export`,
   body: { values, ...(shown === undefined ? {} : { stored: true }) },
 });
@@ -43,8 +51,17 @@ export type FileFormat = "csv" | "xlsx";
 
 /** The same export for a file of Excel, which looks as the table on the screen. A CSV file has every column as it is.
  * Links and colours are not in the file, and can be half written. */
-export const exportAs = ({ body, ...request }: RunRequest, format: FileFormat, columns: readonly TableColumn[]): RunRequest =>
-  ({ ...request, body: format === "csv" ? body : { ...body, format, columns: columns.map((column) => ({ ...column, link: null, colors: [] })) } });
+export const exportAs = (
+  { body, ...request }: RunRequest,
+  format: FileFormat,
+  columns: readonly TableColumn[],
+): RunRequest => ({
+  ...request,
+  body:
+    format === "csv"
+      ? body
+      : { ...body, format, columns: columns.map((column) => ({ ...column, link: null, colors: [] })) },
+});
 
 export type Outcome = Extract<Execution, { state: "succeeded" | "failed" | "cancelled" }>;
 
@@ -66,7 +83,11 @@ interface StateLine {
   state: "waiting_for_own" | "waiting_for_others" | "running";
 }
 
-const waitingIn: Record<StateLine["state"], Waiting | undefined> = { waiting_for_own: "own", waiting_for_others: "others", running: undefined };
+const waitingIn: Record<StateLine["state"], Waiting | undefined> = {
+  waiting_for_own: "own",
+  waiting_for_others: "others",
+  running: undefined,
+};
 
 interface LastLine {
   row_count: number;
@@ -93,7 +114,15 @@ const isRow = (line: Line): line is readonly Value[] => Array.isArray(line);
 /** How often the rows that arrived so far are shown. Drawing each batch would slow down the rest. */
 const progressInterval = 150;
 
-function readError({ code, message, sqlstate, detail, hint, position, request_id }: NonNullable<LastLine["error"]>): QueryError {
+function readError({
+  code,
+  message,
+  sqlstate,
+  detail,
+  hint,
+  position,
+  request_id,
+}: NonNullable<LastLine["error"]>): QueryError {
   return {
     code,
     message,
@@ -114,7 +143,11 @@ export async function run(
   api: ApiClient,
   { path, body }: RunRequest,
   signal: AbortSignal,
-  { onSource, onState, onProgress }: {
+  {
+    onSource,
+    onState,
+    onProgress,
+  }: {
     onSource?: (source: Source) => void;
     /** What it waits for, or undefined once it runs. Also called when nothing changed. */
     onState?: (waiting: Waiting | undefined) => void;
@@ -149,7 +182,16 @@ export async function run(
       if (last !== undefined) {
         const duration = last.duration_ms;
         if (last.error === undefined) {
-          return { state: "succeeded", result: rows.snapshot(last.truncated, false, { hasGaps: last.has_gaps ?? false, limited: last.limited ?? false, singleRow: last.single_row ?? false, unsorted: last.unsorted ?? false }), duration };
+          return {
+            state: "succeeded",
+            result: rows.snapshot(last.truncated, false, {
+              hasGaps: last.has_gaps ?? false,
+              limited: last.limited ?? false,
+              singleRow: last.single_row ?? false,
+              unsorted: last.unsorted ?? false,
+            }),
+            duration,
+          };
         }
         return last.error.code === "query_canceled"
           ? { state: "cancelled", duration }
@@ -160,12 +202,18 @@ export async function run(
         shownAt = performance.now();
       }
     }
-    return { state: "failed", error: { message: "The connection was lost before the result was complete. Run the query again." } };
+    return {
+      state: "failed",
+      error: { message: "The connection was lost before the result was complete. Run the query again." },
+    };
   } catch (failure) {
     if (isAborted(failure, signal)) {
       return { state: "cancelled", duration: performance.now() - startedAt };
     }
     const { code, message, requestId } = toApiError(failure);
-    return { state: "failed", error: { code, message, refusal: code, ...(requestId === undefined ? {} : { requestId }) } };
+    return {
+      state: "failed",
+      error: { code, message, refusal: code, ...(requestId === undefined ? {} : { requestId }) },
+    };
   }
 }

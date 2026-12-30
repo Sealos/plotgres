@@ -1,6 +1,17 @@
 /* What can be added to a definition, as the server says. See docs/api.md. */
 import type { ParameterType } from "../sql/parameters";
-import type { Aggregate, Column, Field, JsonType, Join, Operator, SourceQuestion, Tables, TimeBucket, WindowFunction } from "./definition";
+import type {
+  Aggregate,
+  Column,
+  Field,
+  JsonType,
+  Join,
+  Operator,
+  SourceQuestion,
+  Tables,
+  TimeBucket,
+  WindowFunction,
+} from "./definition";
 
 export interface OperatorOption {
   operator: Operator;
@@ -90,7 +101,9 @@ export interface Compiled {
 
 /** Those about a part, or about something inside of it. */
 export const noticesAt = (notices: readonly Notice[], part: string) =>
-  notices.filter((notice) => notice.part === part || notice.part.startsWith(`${part}.`) || notice.part.startsWith(`${part}[`));
+  notices.filter(
+    (notice) => notice.part === part || notice.part.startsWith(`${part}.`) || notice.part.startsWith(`${part}[`),
+  );
 
 /** What the parameter of a filter can be, in the types that people declare. The best one comes first. */
 export function parameterTypes(option: OperatorOption, columnType: string): readonly ParameterType[] {

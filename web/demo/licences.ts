@@ -39,10 +39,14 @@ function packagesInside(files: Iterable<string>): string[] {
     const { sources } = JSON.parse(read(`${file}.map`)) as { sources: string[] };
     for (const source of sources.filter((path) => path.includes("node_modules"))) {
       // pnpm had it in a folder such as .pnpm/tinytar@0.1.0/node_modules/tinytar.
-      const { version, name } = /\.pnpm\/[^/]+?@(?<version>\d[^_(/]*)[^/]*\/node_modules\/(?<name>(?:@[^/]+\/)?[^/]+)\//.exec(source)?.groups ?? {};
+      const { version, name } =
+        /\.pnpm\/[^/]+?@(?<version>\d[^_(/]*)[^/]*\/node_modules\/(?<name>(?:@[^/]+\/)?[^/]+)\//.exec(source)?.groups ??
+        {};
       const title = `${name ?? source} ${version ?? ""}`;
       if (!compiledIntoPGlite.includes(title)) {
-        throw new Error(`PGlite contains ${title}, whose licence is not known. Add it to demo/licences.ts and demo/licences.`);
+        throw new Error(
+          `PGlite contains ${title}, whose licence is not known. Add it to demo/licences.ts and demo/licences.`,
+        );
       }
       found.add(title);
     }
@@ -73,8 +77,12 @@ export function licences(): { collect: Plugin; write: Plugin } {
               // Go itself and the modules of the server, from scripts/build-demo-server.sh.
               `${read(`${root}/../../bin/demo-licences.txt`)}\n`,
               ...packages.sections(),
-              ...packagesInside(filesOfPGlite).map((title) => section(`${title}, in PGlite`, read(`${root}/licences/${title.replace(/ .*/, "")}.txt`))),
-              ...Object.entries(insidePGlite).map(([name, file]) => section(`${name}, in PGlite`, read(`${root}/licences/${file}.txt`))),
+              ...packagesInside(filesOfPGlite).map((title) =>
+                section(`${title}, in PGlite`, read(`${root}/licences/${title.replace(/ .*/, "")}.txt`)),
+              ),
+              ...Object.entries(insidePGlite).map(([name, file]) =>
+                section(`${name}, in PGlite`, read(`${root}/licences/${file}.txt`)),
+              ),
             ].join("\n"),
           });
         },

@@ -1,7 +1,8 @@
 import { expect, type Page, test } from "@playwright/test";
 
 const demo = "/demo/";
-const opened = (page: Page) => expect(page.getByRole("heading", { name: "Coffee and tea", exact: true, level: 1 })).toBeVisible();
+const opened = (page: Page) =>
+  expect(page.getByRole("heading", { name: "Coffee and tea", exact: true, level: 1 })).toBeVisible();
 const picture = (page: Page) => page.getByRole("img", { name: /^Preview of the first dashboard/ });
 const isLarge = (url: string) => /\/(?:server|postgres|postgresFiles|initdb)-[\w-]+\.gz$/.test(new URL(url).pathname);
 
@@ -18,7 +19,9 @@ function watchFiles(page: Page): string[] {
 
 /** Chrome tells it, others do not, and none lets a test choose it. */
 const tellConnection = (page: Page, connection: object) =>
-  page.addInitScript((told) => { Object.defineProperty(Navigator.prototype, "connection", { configurable: true, get: () => told }); }, connection);
+  page.addInitScript((told) => {
+    Object.defineProperty(Navigator.prototype, "connection", { configurable: true, get: () => told });
+  }, connection);
 
 const cacheName = "plotgres-demo-files";
 
@@ -26,11 +29,16 @@ for (const theme of ["light", "dark"] as const) {
   test(`a picture shows what is coming, and nothing moves: ${theme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: theme });
     let goOn: (() => void) | undefined;
-    const waits = new Promise<void>((resolve) => { goOn = resolve; });
-    await page.context().route((url) => isLarge(url.href), async (route) => {
-      await waits;
-      await route.continue();
+    const waits = new Promise<void>((resolve) => {
+      goOn = resolve;
     });
+    await page.context().route(
+      (url) => isLarge(url.href),
+      async (route) => {
+        await waits;
+        await route.continue();
+      },
+    );
     await page.context().route(/\/preview-/, async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 500));
       await route.continue();
@@ -45,7 +53,9 @@ for (const theme of ["light", "dark"] as const) {
     const progress = page.getByRole("progressbar");
     await expect(progress).toBeVisible();
     const before = [await progress.boundingBox(), await picture(page).boundingBox()];
-    await expect.poll(() => picture(page).evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth)).toBe(2400);
+    await expect
+      .poll(() => picture(page).evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth))
+      .toBe(2400);
     expect([await progress.boundingBox(), await picture(page).boundingBox()]).toEqual(before);
     expect(pictures).toEqual([`/demo/preview-${theme}.webp`]);
     goOn?.();
@@ -57,11 +67,14 @@ for (const theme of ["light", "dark"] as const) {
 test("the large files stay in the browser, and those of an older demo do not", async ({ page }) => {
   const asked = watchFiles(page);
   await page.goto("/");
-  await page.evaluate(async (name) => { await (await caches.open(name)).put("/demo/assets/server-old.gz", new Response("old")); }, cacheName);
+  await page.evaluate(async (name) => {
+    await (await caches.open(name)).put("/demo/assets/server-old.gz", new Response("old"));
+  }, cacheName);
   await page.goto(demo);
   await opened(page);
   expect(new Set(asked).size).toBe(4);
-  const kept = () => page.evaluate(async (name) => (await (await caches.open(name)).keys()).map(({ url }) => url).sort(), cacheName);
+  const kept = () =>
+    page.evaluate(async (name) => (await (await caches.open(name)).keys()).map(({ url }) => url).sort(), cacheName);
   await expect.poll(kept).toEqual([...new Set(asked)].sort());
   asked.length = 0;
   // Whoever has the files is not asked about them.
@@ -79,11 +92,14 @@ for (const { file, content } of [
   test(`a broken copy is not used twice: ${file}`, async ({ page }) => {
     await page.goto(demo);
     await opened(page);
-    await page.evaluate(async ([name, part, text]) => {
-      const cache = await caches.open(name);
-      const request = (await cache.keys()).find(({ url }) => url.includes(`/${part}-`));
-      await cache.put(request ?? "", new Response(text));
-    }, [cacheName, file, content] as const);
+    await page.evaluate(
+      async ([name, part, text]) => {
+        const cache = await caches.open(name);
+        const request = (await cache.keys()).find(({ url }) => url.includes(`/${part}-`));
+        await cache.put(request ?? "", new Response(text));
+      },
+      [cacheName, file, content] as const,
+    );
     await page.goto(demo);
     await page.getByRole("button", { name: "Try again" }).click();
     await opened(page);
@@ -92,8 +108,16 @@ for (const { file, content } of [
 
 // The size differs a little between computers that build the demo, because they compress differently.
 for (const { told, connection, why } of [
-  { told: "to save data", connection: { saveData: true, effectiveType: "4g", downlink: 10 }, why: /^It loads about 1[3-6] MB\. Your browser is set to save data\.$/ },
-  { told: "that the connection is slow", connection: { saveData: false, effectiveType: "3g", downlink: 0.7 }, why: /^It loads about 1[3-6] MB\. Your connection seems to be slow, so this can take minutes\.$/ },
+  {
+    told: "to save data",
+    connection: { saveData: true, effectiveType: "4g", downlink: 10 },
+    why: /^It loads about 1[3-6] MB\. Your browser is set to save data\.$/,
+  },
+  {
+    told: "that the connection is slow",
+    connection: { saveData: false, effectiveType: "3g", downlink: 0.7 },
+    why: /^It loads about 1[3-6] MB\. Your connection seems to be slow, so this can take minutes\.$/,
+  },
 ]) {
   test(`says how much it loads first, if the browser says ${told}`, async ({ page }) => {
     const asked = watchFiles(page);
@@ -202,7 +226,10 @@ test("the preview of a report has pictures of its charts", async ({ page }) => {
   const dialog = page.getByRole("dialog", { name: "Reports" });
   await dialog.getByLabel("Name", { exact: true }).fill("Monday numbers");
   await dialog.getByRole("button", { name: "Preview" }).click();
-  const drawn = page.getByRole("dialog", { name: "Preview" }).frameLocator('iframe[title="Email"]').getByRole("img", { name: /^Revenue by month\./ });
+  const drawn = page
+    .getByRole("dialog", { name: "Preview" })
+    .frameLocator('iframe[title="Email"]')
+    .getByRole("img", { name: /^Revenue by month\./ });
   await expect(drawn).toBeVisible();
   await expect.poll(() => drawn.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(300);
 });

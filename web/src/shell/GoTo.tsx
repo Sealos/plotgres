@@ -21,7 +21,8 @@ interface GoToProps {
 }
 
 /** "Dashboard" becomes "dashboard", and "SQL query" stays as it is. */
-const inSentence = (label: string) => (/^[A-Z]{2}/.test(label) ? label : `${label.charAt(0).toLowerCase()}${label.slice(1)}`);
+const inSentence = (label: string) =>
+  /^[A-Z]{2}/.test(label) ? label : `${label.charAt(0).toLowerCase()}${label.slice(1)}`;
 
 /** Finds everything that can be opened or created, by its name. */
 export function GoTo({ open, onClose, ...props }: GoToProps) {
@@ -56,10 +57,14 @@ function Finder({ onClose, userId, create, pages }: Omit<GoToProps, "open">) {
   const isComplete = dashboards.isComplete && questions.isComplete;
   const byServer = useFound(isComplete ? text : "");
   // What is not loaded is found by the server, a moment later than the rest.
-  const { items: others, loading } = usePages(isComplete || text.trim() === "" ? undefined : { search: text, order: "fit", limit: mostShown });
+  const { items: others, loading } = usePages(
+    isComplete || text.trim() === "" ? undefined : { search: text, order: "fit", limit: mostShown },
+  );
   const list = useRef<HTMLUListElement>(null);
   const [recent] = useState(() => readRecent(userId));
-  const to = (path: string) => () => { void navigate(path); };
+  const to = (path: string) => () => {
+    void navigate(path);
+  };
 
   const place = ({ key }: Choice) => recent.indexOf(key);
   const { folders } = useFolders();
@@ -69,7 +74,16 @@ function Finder({ onClose, userId, create, pages }: Omit<GoToProps, "open">) {
     const folder = folder_id === topFolder ? "" : nameOfFolder(folders, folder_id);
     return folder === "" ? detail : `${detail} in ${folder}`;
   };
-  const items = [...new Map([...(dashboards.items ?? []), ...(questions.items ?? []), ...recent.flatMap((key) => named(key) ?? []), ...(others ?? [])].map((item) => [keyOf(item), item])).values()];
+  const items = [
+    ...new Map(
+      [
+        ...(dashboards.items ?? []),
+        ...(questions.items ?? []),
+        ...recent.flatMap((key) => named(key) ?? []),
+        ...(others ?? []),
+      ].map((item) => [keyOf(item), item]),
+    ).values(),
+  ];
   const foundThere = new Set(others?.map(keyOf));
   const found: readonly Choice[] = [
     ...items.map((item): Choice => ({
@@ -80,16 +94,39 @@ function Finder({ onClose, userId, create, pages }: Omit<GoToProps, "open">) {
       tags: item.tags,
       onChoose: to(pathOfItem(item)),
     })),
-    ...folders.filter(({ id }) => id !== topFolder).map(({ id }): Choice => ({
-      key: `folder ${id}`, icon: "folder", name: nameOfFolder(folders, id), detail: "Folder", onChoose: to(`/library?folder=${id}`),
-    })),
+    ...folders
+      .filter(({ id }) => id !== topFolder)
+      .map(({ id }): Choice => ({
+        key: `folder ${id}`,
+        icon: "folder",
+        name: nameOfFolder(folders, id),
+        detail: "Folder",
+        onChoose: to(`/library?folder=${id}`),
+      })),
     ...create.map(({ label, onSelect }): Choice => ({
-      key: `create ${label}`, icon: "plus", name: `New ${inSentence(label)}`, detail: "Create", onChoose: onSelect,
+      key: `create ${label}`,
+      icon: "plus",
+      name: `New ${inSentence(label)}`,
+      detail: "Create",
+      onChoose: onSelect,
     })),
-    ...pages.map(({ label, path, icon, tags }): Choice => ({ key: path, icon, name: label, detail: "Page", tags: tags ?? [], onChoose: to(path) })),
-  ].filter(({ key, name, detail, tags = [] }) => matches(text, name, detail, ...tags) || byServer.has(key.replace(/^\w+\//, "")) || foundThere.has(key));
+    ...pages.map(({ label, path, icon, tags }): Choice => ({
+      key: path,
+      icon,
+      name: label,
+      detail: "Page",
+      tags: tags ?? [],
+      onChoose: to(path),
+    })),
+  ].filter(
+    ({ key, name, detail, tags = [] }) =>
+      matches(text, name, detail, ...tags) || byServer.has(key.replace(/^\w+\//, "")) || foundThere.has(key),
+  );
   /** What was opened last comes first, also among what fits the text. Without this page, so that Enter goes back to the one before. */
-  const opened = found.filter((choice) => place(choice) >= 0 && `/${choice.key}` !== pathname).sort((a, b) => place(a) - place(b)).slice(0, text === "" ? 5 : mostShown);
+  const opened = found
+    .filter((choice) => place(choice) >= 0 && `/${choice.key}` !== pathname)
+    .sort((a, b) => place(a) - place(b))
+    .slice(0, text === "" ? 5 : mostShown);
   const rest = found.filter((choice) => !opened.includes(choice)).sort((a, b) => fit(text, a.name) - fit(text, b.name));
   const choices = [...opened, ...rest].slice(0, mostShown);
   const at = Math.min(active, choices.length - 1);
@@ -144,9 +181,21 @@ function Finder({ onClose, userId, create, pages }: Omit<GoToProps, "open">) {
             role="option"
             aria-selected={index === at}
             className={styles.option}
-            data-group={text !== "" || opened.length === 0 ? undefined : index === 0 ? "Opened last" : index === opened.length ? "Everything" : undefined}
-            onPointerMove={() => { setActive(index); }}
-            onClick={() => { choose(choice); }}
+            data-group={
+              text !== "" || opened.length === 0
+                ? undefined
+                : index === 0
+                  ? "Opened last"
+                  : index === opened.length
+                    ? "Everything"
+                    : undefined
+            }
+            onPointerMove={() => {
+              setActive(index);
+            }}
+            onClick={() => {
+              choose(choice);
+            }}
           >
             <Icon name={choice.icon} />
             <span className={styles.name}>{choice.name}</span>

@@ -47,7 +47,10 @@ export function onCircle(radius: number, share: number): { x: number; y: number 
 }
 
 /** Where a name fits into an arc: level if that is possible, or else along the ring, or towards its middle. */
-function placeName(width: number, { inner, outer, from, to }: Pick<Arc, "inner" | "outer" | "from" | "to">): Arc["name"] {
+function placeName(
+  width: number,
+  { inner, outer, from, to }: Pick<Arc, "inner" | "outer" | "from" | "to">,
+): Arc["name"] {
   const center = (from + to) / 2;
   const { x, y } = onCircle((inner + outer) / 2, center);
   const isInside = (px: number, py: number) => {
@@ -55,7 +58,9 @@ function placeName(width: number, { inner, outer, from, to }: Pick<Arc, "inner" 
     const share = Math.atan2(py, px) / (2 * Math.PI) + 0.25;
     const distance = share - center - Math.round(share - center);
     // Two pixels away from the edges.
-    return radius >= inner + 2 && radius <= outer - 2 && Math.abs(distance) <= (to - from) / 2 - 2 / (2 * Math.PI * radius);
+    return (
+      radius >= inner + 2 && radius <= outer - 2 && Math.abs(distance) <= (to - from) / 2 - 2 / (2 * Math.PI * radius)
+    );
   };
   const upright = (degrees: number) => {
     const turned = ((degrees % 180) + 180) % 180;
@@ -63,10 +68,12 @@ function placeName(width: number, { inner, outer, from, to }: Pick<Arc, "inner" 
   };
   for (const turned of [0, upright(center * 360), upright(center * 360 + 90)]) {
     const [cos, sin] = [Math.cos((turned * Math.PI) / 180), Math.sin((turned * Math.PI) / 180)];
-    const fits = [-1, -0.5, 0, 0.5, 1].every((across) => [-1, 1].every((down) => {
-      const [dx, dy] = [(across * width) / 2, (down * lineHeight) / 2];
-      return isInside(x + dx * cos - dy * sin, y + dx * sin + dy * cos);
-    }));
+    const fits = [-1, -0.5, 0, 0.5, 1].every((across) =>
+      [-1, 1].every((down) => {
+        const [dx, dy] = [(across * width) / 2, (down * lineHeight) / 2];
+        return isInside(x + dx * cos - dy * sin, y + dx * sin + dy * cos);
+      }),
+    );
     if (fits) {
       return { x, y, turned };
     }
@@ -75,15 +82,34 @@ function placeName(width: number, { inner, outer, from, to }: Pick<Arc, "inner" 
 }
 
 /** The rings and the room for the legend. In a small card the names on the arcs go first, then rows of the legend, and then all of it. */
-export function layoutSunburst({ parts, levels, total, format }: TreeChart, width: number, height: number, measure: Measure = textWidth, isPaper = false): SunburstLayout {
+export function layoutSunburst(
+  { parts, levels, total, format }: TreeChart,
+  width: number,
+  height: number,
+  measure: Measure = textWidth,
+  isPaper = false,
+): SunburstLayout {
   const widest = (texts: readonly string[]) => Math.max(...texts.map(measure));
-  const leastLegend = aroundRow + leastName + widest([total, ...parts.map(({ text }) => text)].map((text) => format.number(text))) + widest(parts.map(({ ofWhole }) => ofWhole));
+  const leastLegend =
+    aroundRow +
+    leastName +
+    widest([total, ...parts.map(({ text }) => text)].map((text) => format.number(text))) +
+    widest(parts.map(({ ofWhole }) => ofWhole));
   const isBeside = width >= leastRings + space + leastLegend && width >= height * 1.2;
   const lines = parts.length + 1; // With the total, if the middle has no room for it.
   const all = lines * legendRow;
   const below = Math.min(width, Math.max(height * 0.55, height - space - all));
   const canBelow = isPaper || (below >= leastRings && height - below - space >= legendRow);
-  const diameter = Math.floor(Math.max(isBeside ? Math.min(height, width * 0.55, width - space - leastLegend) : canBelow ? below : Math.min(width, height), 0));
+  const diameter = Math.floor(
+    Math.max(
+      isBeside
+        ? Math.min(height, width * 0.55, width - space - leastLegend)
+        : canBelow
+          ? below
+          : Math.min(width, height),
+      0,
+    ),
+  );
   const room = isBeside ? height : canBelow ? height - diameter - space : 0;
   const rows = isPaper ? parts.length : Math.min(Math.floor(room / legendRow), lines);
 
@@ -104,7 +130,9 @@ export function layoutSunburst({ parts, levels, total, format }: TreeChart, widt
     }
   };
   add(parts, [], 0, 1);
-  const letters = [18, 15, 12].find((size) => (measure(format.number(total)) * size) / 12 <= 2 * hole - 12 && size * 2 <= 2 * hole);
+  const letters = [18, 15, 12].find(
+    (size) => (measure(format.number(total)) * size) / 12 <= 2 * hole - 12 && size * 2 <= 2 * hole,
+  );
   return { diameter, arcs, total: letters, legend: { isBeside, rows } };
 }
 
@@ -116,8 +144,10 @@ export function outlineOf({ inner, outer, from, to }: Pick<Arc, "inner" | "outer
   };
   // In two halves: an arc that ends where it begins, or so near that it is the same after rounding, is not drawn at all.
   const middle = (from + to) / 2;
-  const curve = (radius: number, share: number, isForward: boolean) => `A${radius.toFixed(2)} ${radius.toFixed(2)} 0 0 ${isForward ? "1" : "0"} ${at(radius, share)}`;
-  const around = (radius: number, end: number, isForward: boolean) => `${curve(radius, middle, isForward)}${curve(radius, end, isForward)}`;
+  const curve = (radius: number, share: number, isForward: boolean) =>
+    `A${radius.toFixed(2)} ${radius.toFixed(2)} 0 0 ${isForward ? "1" : "0"} ${at(radius, share)}`;
+  const around = (radius: number, end: number, isForward: boolean) =>
+    `${curve(radius, middle, isForward)}${curve(radius, end, isForward)}`;
   // A whole ring has no sides.
   const inwards = to - from >= 1 - 1e-9 ? `ZM${at(inner, to)}` : `L${at(inner, to)}`;
   return `M${at(outer, from)}${around(outer, to, true)}${inwards}${around(inner, from, false)}Z`;

@@ -69,14 +69,20 @@ class ListAddress {
     }
     this.typed = text;
     this.wait();
-    this.listeners.forEach((listener) => { listener(); });
+    this.listeners.forEach((listener) => {
+      listener();
+    });
   }
 
-  readonly stopWaiting = () => { window.clearTimeout(this.timer); };
+  readonly stopWaiting = () => {
+    window.clearTimeout(this.timer);
+  };
 
   private wait() {
     this.stopWaiting();
-    this.timer = window.setTimeout(() => { this.send(); }, pause);
+    this.timer = window.setTimeout(() => {
+      this.send();
+    }, pause);
   }
 
   private send() {
@@ -132,6 +138,9 @@ export function useAddressStore(): { store: ListAddress; drawn: Location } {
  */
 export function useListAddress(): URLSearchParams {
   const { store, drawn } = useAddressStore();
-  const search = useSyncExternalStore(store.subscribe, useCallback(() => store.search(drawn), [store, drawn]));
+  const search = useSyncExternalStore(
+    store.subscribe,
+    useCallback(() => store.search(drawn), [store, drawn]),
+  );
   return useMemo(() => new URLSearchParams(search), [search]);
 }

@@ -17,7 +17,13 @@ import { type DashboardDraft, dashboardDraftName, dashboardOfDraft, parseDashboa
 
 /** Everything that a person can have written on a dashboard. */
 const textOf = ({ details, cards }: DashboardDraft) =>
-  [details.name, details.description, ...(details.filters ?? []).map(({ label }) => label), ...(details.tabs ?? []).map(({ name }) => name), ...cards.map(({ title = "", body = "" }) => [title, body].filter((text) => text !== "").join("\n"))]
+  [
+    details.name,
+    details.description,
+    ...(details.filters ?? []).map(({ label }) => label),
+    ...(details.tabs ?? []).map(({ name }) => name),
+    ...cards.map(({ title = "", body = "" }) => [title, body].filter((text) => text !== "").join("\n")),
+  ]
     .filter((text) => text !== "")
     .join("\n\n");
 
@@ -42,21 +48,36 @@ export function UnsavedDashboard({ id }: { id: string }) {
     try {
       // The server refuses all of it if one question is gone.
       const asked = cards.flatMap(({ question }) => question ?? []);
-      const { items } = asked.length === 0 ? { items: [] } : await api.request<{ items: readonly Named[] }>(addressOf({ items: asked.map(({ id: of }) => ({ kind: "question", id: of })), limit: 200 }));
+      const { items } =
+        asked.length === 0
+          ? { items: [] }
+          : await api.request<{ items: readonly Named[] }>(
+              addressOf({ items: asked.map(({ id: of }) => ({ kind: "question", id: of })), limit: 200 }),
+            );
       const known = new Set(items.map((question) => question.id));
       // None of the cards is on the new dashboard yet.
       const all = rebase(cards, { cards: [] });
-      const kept = all.filter(({ kind, question }) => kind === "text" || (question !== undefined && known.has(question.id)));
+      const kept = all.filter(
+        ({ kind, question }) => kind === "text" || (question !== undefined && known.has(question.id)),
+      );
       // The questions can have changed since, and a filter that does not fit is refused.
       const filters = rebaseFilters(details, { filters: [] });
       const fitting = await fitAll(api, kept, filters, user.id);
-      const created = await api.request<Dashboard>("/api/dashboards", { method: "POST", // It could have been private, so it is until somebody shares it.
-        body: toDashboardInput({ ...details, filters, known: [], folder_id: personalFolder }, fitting.cards, 0) });
+      const created = await api.request<Dashboard>("/api/dashboards", {
+        method: "POST", // It could have been private, so it is until somebody shares it.
+        body: toDashboardInput({ ...details, filters, known: [], folder_id: personalFolder }, fitting.cards, 0),
+      });
       dropDraft(user.id, name, draft);
       const lost = cards.length - kept.length;
       const lostTags = noteLostTags(details.tags, created.tags);
-      const note = lost === 0 ? "" : ` Without ${lost === 1 ? "a card" : `${String(lost)} cards`} whose question is gone or not yours to see.`;
-      toast("success", `${created.name} was saved as a new dashboard, in your personal folder.${note}${fitting.note}${lostTags}`);
+      const note =
+        lost === 0
+          ? ""
+          : ` Without ${lost === 1 ? "a card" : `${String(lost)} cards`} whose question is gone or not yours to see.`;
+      toast(
+        "success",
+        `${created.name} was saved as a new dashboard, in your personal folder.${note}${fitting.note}${lostTags}`,
+      );
       await navigate(`/dashboards/${created.id}`);
     } catch (error) {
       toast("error", `The dashboard was not saved. ${describeError(error)}`);
@@ -75,7 +96,18 @@ export function UnsavedDashboard({ id }: { id: string }) {
       }
       text={textOf(draft)}
       textLabel="Texts"
-      action={canEdit && <Button pending={pending} onClick={() => { void saveAsNew(draft); }}>Save as a new dashboard</Button>}
+      action={
+        canEdit && (
+          <Button
+            pending={pending}
+            onClick={() => {
+              void saveAsNew(draft);
+            }}
+          >
+            Save as a new dashboard
+          </Button>
+        )
+      }
       onDiscard={() => {
         writeDraft(user.id, name, undefined);
         setDraft(undefined);

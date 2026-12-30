@@ -71,7 +71,8 @@ export function rounded(text: string, decimals: number, shift = 0): string {
     return text;
   }
   // Never less than no digits after the point.
-  const { digits, scale } = shift > number.scale ? { digits: digitsAt(number, shift), scale: 0 } : { ...number, scale: number.scale - shift };
+  const { digits, scale } =
+    shift > number.scale ? { digits: digitsAt(number, shift), scale: 0 } : { ...number, scale: number.scale - shift };
   if (scale <= decimals) {
     return toText({ digits: digitsAt({ digits, scale }, decimals), scale: decimals });
   }
@@ -82,7 +83,9 @@ export function rounded(text: string, decimals: number, shift = 0): string {
 /** `part` divided by the size of `whole`, or undefined if that is no number. */
 export function shareOf(part: string, whole: string): string | undefined {
   const [a, b] = [parse(part), parse(whole)];
-  return a && b && b.digits !== 0n ? toText(divide(a, { ...b, digits: b.digits < 0n ? -b.digits : b.digits }, quotientDigits)) : undefined;
+  return a && b && b.digits !== 0n
+    ? toText(divide(a, { ...b, digits: b.digits < 0n ? -b.digits : b.digits }, quotientDigits))
+    : undefined;
 }
 
 /** The same text for the same number: "1.50" and "1.5" are one. Other text stays as it is. */
@@ -115,7 +118,8 @@ export function compareNumbers(a: string, b: string): number {
     const { digits } = add(left, { ...right, digits: -right.digits });
     return digits < 0n ? -1 : digits > 0n ? 1 : 0;
   }
-  const rank = (text: string, number: Decimal | undefined) => (number ? 1 : text === "-Infinity" ? 0 : text === "Infinity" ? 2 : 3);
+  const rank = (text: string, number: Decimal | undefined) =>
+    number ? 1 : text === "-Infinity" ? 0 : text === "Infinity" ? 2 : 3;
   return rank(a, left) - rank(b, right);
 }
 
@@ -123,7 +127,8 @@ export type Combine = "none" | "sum" | "average" | "min" | "max";
 
 /** Rows add up in a pivot table. A chart shows what it gets, so two rows for one place may be a mistake. */
 export const defaultCombine = (type: ChartType): Combine => (kindOf(type).combines === "always" ? "sum" : "none");
-export const combineOf = ({ type, combine }: Pick<ChartSpec, "type" | "combine">): Combine => combine ?? defaultCombine(type);
+export const combineOf = ({ type, combine }: Pick<ChartSpec, "type" | "combine">): Combine =>
+  combine ?? defaultCombine(type);
 
 /**
  * One value for several, as the aggregates of PostgreSQL do it: NULL does not count, unless there is nothing else.
@@ -156,5 +161,7 @@ export function combineValues(values: readonly Value[], how: Combine): Value {
     const [only = "NaN"] = special;
     return special.size === 1 ? only : "NaN"; // Infinity and -Infinity together are not a number.
   }
-  return how === "average" ? withoutZeros(toText(divide(sum, { digits: BigInt(present.length), scale: 0 }, quotientDigits))) : toText(sum);
+  return how === "average"
+    ? withoutZeros(toText(divide(sum, { digits: BigInt(present.length), scale: 0 }, quotientDigits)))
+    : toText(sum);
 }

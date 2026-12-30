@@ -16,7 +16,18 @@ import { PageHeader } from "../shell/AppShell";
 import { Badge, Button, Dialog, EmptyState, IconButton, Menu, MenuGroup, MenuItem, useToast } from "../ui";
 import { AddQuestionDialog } from "./AddQuestionDialog";
 import { CardFrame, nameOf, withAnswer } from "./CardFrame";
-import { arrangeCards, type EditedCard, type EditedDetails, idsOf, newQuestionCard, rebase, rebaseFilters, sharedName, toDashboardInput, toEdited } from "./cards";
+import {
+  arrangeCards,
+  type EditedCard,
+  type EditedDetails,
+  idsOf,
+  newQuestionCard,
+  rebase,
+  rebaseFilters,
+  sharedName,
+  toDashboardInput,
+  toEdited,
+} from "./cards";
 import { ClickDialog } from "./ClickDialog";
 import { DashboardDetailsDialog } from "./DashboardDialog";
 import styles from "./DashboardEditor.module.css";
@@ -60,7 +71,8 @@ export interface DashboardEditorProps {
 }
 
 /** The rows that a new text probably needs. Three lines fit into one. */
-const heightOf = (text: string) => Math.min(8, 1 + Math.ceil(text.split("\n").reduce((lines, line) => lines + 1 + Math.floor(line.length / 80), 0) / 3));
+const heightOf = (text: string) =>
+  Math.min(8, 1 + Math.ceil(text.split("\n").reduce((lines, line) => lines + 1 + Math.floor(line.length / 80), 0) / 3));
 
 const noTabs: readonly EditedTab[] = [];
 /** As many as the server takes. */
@@ -99,15 +111,39 @@ const newKey = () => {
 const previewsOf = (cards: readonly EditedCard[]): CardJob[] =>
   cards.flatMap(({ key, question }) =>
     question !== undefined
-      ? [{ key, path: `/api/questions/${question.id}/run`, body: question.scheduled === true ? { stored: true } : {}, question }]
+      ? [
+          {
+            key,
+            path: `/api/questions/${question.id}/run`,
+            body: question.scheduled === true ? { stored: true } : {},
+            question,
+          },
+        ]
       : [],
   );
 
 /** Arranges the cards of a dashboard. Nothing is saved until the person says so. */
-export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop, onSaved, onGone, onClose, tab: firstTab, onShow, isPublic = false, isEmbedded = false }: DashboardEditorProps) {
+export function DashboardEditor({
+  dashboard,
+  newest,
+  draft,
+  runs,
+  onRun,
+  onStop,
+  onSaved,
+  onGone,
+  onClose,
+  tab: firstTab,
+  onShow,
+  isPublic = false,
+  isEmbedded = false,
+}: DashboardEditorProps) {
   const { api, user } = useSession();
   const toast = useToast();
-  const [before] = useState(() => ({ details: detailsOf(dashboard), cards: arrangeCards(dashboard.cards.map(toEdited)) }));
+  const [before] = useState(() => ({
+    details: detailsOf(dashboard),
+    cards: arrangeCards(dashboard.cards.map(toEdited)),
+  }));
   const [details, setDetails] = useState<EditedDetails>({ ...before.details, ...draft?.details });
   const [cards, setCards] = useState<readonly EditedCard[]>(
     // New cards get other keys, because the count started again if the page was reloaded.
@@ -118,7 +154,10 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
   const [chosenTab, setChosenTab] = useState(firstTab);
   const open = tabFor(tabs, chosenTab);
   const [tabTask, setTabTask] = useState<TabTask>();
-  const onOpen = useMemo(() => cards.filter((card) => tabFor(tabs, card.tab)?.key === open?.key), [cards, tabs, open?.key]);
+  const onOpen = useMemo(
+    () => cards.filter((card) => tabFor(tabs, card.tab)?.key === open?.key),
+    [cards, tabs, open?.key],
+  );
   /** Those of a draft that are not on the saved dashboard, also because someone else removed them. */
   const [restored] = useState(() => draft && cards.filter(({ id }) => !newest.cards.some((card) => card.id === id)));
   const adding = useLatest();
@@ -136,10 +175,21 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
   const { width, containerRef, mounted } = useContainerWidth({ measureBeforeMount: true });
 
   // What would be sent, because opening a dialog and moving a card back make new objects.
-  const changed = useMemo(() => contentOf(details, cards) !== contentOf(before.details, before.cards), [details, cards, before]);
+  const changed = useMemo(
+    () => contentOf(details, cards) !== contentOf(before.details, before.cards),
+    [details, cards, before],
+  );
   const draftName = dashboardDraftName(dashboard.id);
-  const forget = () => { writeDraft(user.id, draftName, undefined); };
-  useKeepDraft(draftName, useMemo(() => (changed ? toDashboardDraft(details, cards, version) : undefined), [changed, details, cards, version]));
+  const forget = () => {
+    writeDraft(user.id, draftName, undefined);
+  };
+  useKeepDraft(
+    draftName,
+    useMemo(
+      () => (changed ? toDashboardDraft(details, cards, version) : undefined),
+      [changed, details, cards, version],
+    ),
+  );
   useEffect(() => {
     if (restored !== undefined) {
       toast("success", "Your unsaved changes are back.");
@@ -148,14 +198,18 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
   /** Those of them that ran, once their tab was open. */
   const previewed = useRef(new Set<string>());
   useEffect(() => {
-    const due = (restored ?? []).filter(({ key }) => !previewed.current.has(key) && onOpen.some((card) => card.key === key));
+    const due = (restored ?? []).filter(
+      ({ key }) => !previewed.current.has(key) && onOpen.some((card) => card.key === key),
+    );
     if (due.length > 0) {
       due.forEach(({ key }) => previewed.current.add(key));
       onRun(previewsOf(due));
     }
   }, [restored, onOpen, onRun]);
   const shown = onOpen.flatMap(({ id }) => id ?? []).join(" ");
-  useEffect(() => { onShow?.(new Set(shown.split(" "))); }, [onShow, shown]);
+  useEffect(() => {
+    onShow?.(new Set(shown.split(" ")));
+  }, [onShow, shown]);
   const { dialog: leaving, leave } = useUnsavedChanges(changed, forget);
   const layout = useMemo(() => onOpen.map(toItem), [onOpen]);
   const close = () => {
@@ -228,19 +282,27 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
   function writeText(card: EditedCard | "new", title: string, body: string, format: TextFormat) {
     setWriting(undefined);
     if (card === "new") {
-      add([{
-        key: newKey(),
-        kind: "text",
-        status: "ready",
-        title,
-        body,
-        format,
-        place: freePlace(onOpen.map((other) => other.place), 6, heightOf(body)),
-      }]);
+      add([
+        {
+          key: newKey(),
+          kind: "text",
+          status: "ready",
+          title,
+          body,
+          format,
+          place: freePlace(
+            onOpen.map((other) => other.place),
+            6,
+            heightOf(body),
+          ),
+        },
+      ]);
       return;
     }
     setCards((current) =>
-      current.map((other) => (other.key === card.key ? { ...other, title, ...(card.kind === "text" ? { body, format } : {}) } : other)),
+      current.map((other) =>
+        other.key === card.key ? { ...other, title, ...(card.kind === "text" ? { body, format } : {}) } : other,
+      ),
     );
   }
 
@@ -255,9 +317,20 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
   };
 
   /** Puts cards below what is on another tab. */
-  const movedTo = (all: readonly EditedCard[], isMoved: (card: EditedCard) => boolean, to: string | undefined): readonly EditedCard[] => {
-    const end = Math.max(0, ...all.filter((card) => tabFor(tabs, card.tab)?.key === to && !isMoved(card)).map(({ place: { y, height } }) => y + height));
-    return arrangeCards(all.map((card) => (isMoved(card) ? { ...card, tab: to, place: { ...card.place, y: card.place.y + end } } : card)));
+  const movedTo = (
+    all: readonly EditedCard[],
+    isMoved: (card: EditedCard) => boolean,
+    to: string | undefined,
+  ): readonly EditedCard[] => {
+    const end = Math.max(
+      0,
+      ...all
+        .filter((card) => tabFor(tabs, card.tab)?.key === to && !isMoved(card))
+        .map(({ place: { y, height } }) => y + height),
+    );
+    return arrangeCards(
+      all.map((card) => (isMoved(card) ? { ...card, tab: to, place: { ...card.place, y: card.place.y + end } } : card)),
+    );
   };
 
   function addTab(name: string, first: string | undefined) {
@@ -338,15 +411,25 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
       // First, so that the old arrangement does not flash.
       onSaved(saved);
       await onClose(saved.tabs?.find(({ name }) => name === open?.name)?.id);
-      const lost = (input.filters ?? []).filter(({ name }) => !saved.filters.some((filter) => filter.name === name)).map(titleOfFilter);
-      toast("success", `${saved.name} was saved.${note}${noteLostTags(input.tags, saved.tags)}${lost.length === 0 ? "" : ` You cannot see or change these filters any more: ${lost.join(", ")}.`}`);
+      const lost = (input.filters ?? [])
+        .filter(({ name }) => !saved.filters.some((filter) => filter.name === name))
+        .map(titleOfFilter);
+      toast(
+        "success",
+        `${saved.name} was saved.${note}${noteLostTags(input.tags, saved.tags)}${lost.length === 0 ? "" : ` You cannot see or change these filters any more: ${lost.join(", ")}.`}`,
+      );
     } catch (error) {
       setSaving(false);
       if (over !== undefined) {
         // One that is not there can have been locked here, and may need another name now.
         setDetails((current) => ({
           ...current,
-          ...(current.filters && { filters: current.filters.map((filter) => ({ ...filter, locked: over.filters.some(({ id, locked }) => locked && id === filter.id) })) }),
+          ...(current.filters && {
+            filters: current.filters.map((filter) => ({
+              ...filter,
+              locked: over.filters.some(({ id, locked }) => locked && id === filter.id),
+            })),
+          }),
         }));
       }
       const { code } = toApiError(error);
@@ -371,7 +454,10 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
       }
       setDetails({ ...details, filters: rebaseFilters(details, now) });
       setCards(rebase(cards, now, details));
-      toast("error", "The dashboard was not saved. A filter that you changed also acts on cards that you cannot see now, so it is as before. Save again to keep the rest.");
+      toast(
+        "error",
+        "The dashboard was not saved. A filter that you changed also acts on cards that you cannot see now, so it is as before. Save again to keep the rest.",
+      );
     } catch (error) {
       toast("error", `The dashboard was not saved. ${describeError(error)}`);
       leaveIfGone(error);
@@ -438,26 +524,69 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
     setMoved(`${nameOf(card)} is ${count(after.w, "column")} wide and ${count(after.h, "row")} high.`);
   }
 
-  const inTabs = (content: ReactNode) => (open === undefined ? content : (
-    <DashboardTabs
-      tabs={tabs}
-      selected={open.key}
-      onSelect={setChosenTab}
-      aside={
-        <>
-          <Menu label={open.name} trigger={(props) => <IconButton {...props} icon="more" label={`More for the tab ${open.name}`} />}>
-            <MenuItem onSelect={() => { setTabTask({ does: "rename", tab: open }); }}>Rename</MenuItem>
-            {tabs[0] !== open && <MenuItem onSelect={() => { shiftTab(open, -1); }}>Move to the left</MenuItem>}
-            {tabs.at(-1) !== open && <MenuItem onSelect={() => { shiftTab(open, 1); }}>Move to the right</MenuItem>}
-            <MenuItem danger onSelect={() => { askToRemove(open); }}>Remove</MenuItem>
-          </Menu>
-          {tabs.length < mostTabs && <IconButton icon="plus" label="Add a tab" onClick={() => { setTabTask({ does: "add" }); }} />}
-        </>
-      }
-    >
-      {content}
-    </DashboardTabs>
-  ));
+  const inTabs = (content: ReactNode) =>
+    open === undefined ? (
+      content
+    ) : (
+      <DashboardTabs
+        tabs={tabs}
+        selected={open.key}
+        onSelect={setChosenTab}
+        aside={
+          <>
+            <Menu
+              label={open.name}
+              trigger={(props) => <IconButton {...props} icon="more" label={`More for the tab ${open.name}`} />}
+            >
+              <MenuItem
+                onSelect={() => {
+                  setTabTask({ does: "rename", tab: open });
+                }}
+              >
+                Rename
+              </MenuItem>
+              {tabs[0] !== open && (
+                <MenuItem
+                  onSelect={() => {
+                    shiftTab(open, -1);
+                  }}
+                >
+                  Move to the left
+                </MenuItem>
+              )}
+              {tabs.at(-1) !== open && (
+                <MenuItem
+                  onSelect={() => {
+                    shiftTab(open, 1);
+                  }}
+                >
+                  Move to the right
+                </MenuItem>
+              )}
+              <MenuItem
+                danger
+                onSelect={() => {
+                  askToRemove(open);
+                }}
+              >
+                Remove
+              </MenuItem>
+            </Menu>
+            {tabs.length < mostTabs && (
+              <IconButton
+                icon="plus"
+                label="Add a tab"
+                onClick={() => {
+                  setTabTask({ does: "add" });
+                }}
+              />
+            )}
+          </>
+        }
+      >
+        {content}
+      </DashboardTabs>
+    );
 
   return (
     <>
@@ -465,113 +594,239 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
         title={details.name}
         {...(details.description === "" ? {} : { description: details.description })}
         compact
-        {...(isPublic ? { status: <Badge tone="warning">Public: everyone with the link sees what you save</Badge> }
+        {...(isPublic
+          ? { status: <Badge tone="warning">Public: everyone with the link sees what you save</Badge> }
           : isEmbedded && { status: <Badge tone="warning">In another site: its visitors see what you save</Badge> })}
         actions={
           <>
-            <Button variant="quiet" onClick={() => { void onClose(open?.id); }}>Cancel</Button>
-            <Button variant="primary" pending={saving} onClick={() => { void save(); }}>Save</Button>
+            <Button
+              variant="quiet"
+              onClick={() => {
+                void onClose(open?.id);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              pending={saving}
+              onClick={() => {
+                void save();
+              }}
+            >
+              Save
+            </Button>
           </>
         }
       />
       <FilesNote kind="dashboard" id={dashboard.id} />
       <div className={styles.tools} data-sheet="quiet">
-        <Button icon="plus" aria-disabled={saving} onClick={() => { openUnlessSaving("question"); }}>Add question</Button>
-        <Button icon="plus" aria-disabled={saving} onClick={() => { openUnlessSaving("text"); }}>Add text</Button>
-        {tabs.length === 0 && <Button icon="plus" aria-disabled={saving} onClick={() => { if (!saving) { setTabTask({ does: "add" }); } }}>Add tab</Button>}
-        <Button aria-disabled={saving} onClick={() => { openUnlessSaving("filters"); }}>Filters</Button>
-        <Button aria-disabled={saving} onClick={() => { openUnlessSaving("details"); }}>Name and refresh</Button>
+        <Button
+          icon="plus"
+          aria-disabled={saving}
+          onClick={() => {
+            openUnlessSaving("question");
+          }}
+        >
+          Add question
+        </Button>
+        <Button
+          icon="plus"
+          aria-disabled={saving}
+          onClick={() => {
+            openUnlessSaving("text");
+          }}
+        >
+          Add text
+        </Button>
+        {tabs.length === 0 && (
+          <Button
+            icon="plus"
+            aria-disabled={saving}
+            onClick={() => {
+              if (!saving) {
+                setTabTask({ does: "add" });
+              }
+            }}
+          >
+            Add tab
+          </Button>
+        )}
+        <Button
+          aria-disabled={saving}
+          onClick={() => {
+            openUnlessSaving("filters");
+          }}
+        >
+          Filters
+        </Button>
+        <Button
+          aria-disabled={saving}
+          onClick={() => {
+            openUnlessSaving("details");
+          }}
+        >
+          Name and refresh
+        </Button>
         {onOpen.length > 0 && (
           <p className={styles.help}>
             <span className={styles.byKeys}>
-              Drag cards by their title, or use the arrow keys on <span className={styles.name}>Move</span>. The corner changes
-              the size, also with the arrow keys.
+              Drag cards by their title, or use the arrow keys on <span className={styles.name}>Move</span>. The corner
+              changes the size, also with the arrow keys.
             </span>
             <span className={styles.byTouch}>
-              Drag a card by its title to move it, and by its corner to change its size. On a phone, the dashboard shows one card below the other.
+              Drag a card by its title to move it, and by its corner to change its size. On a phone, the dashboard shows
+              one card below the other.
             </span>
           </p>
         )}
       </div>
-      <div className="visually-hidden" role="status">{moved}</div>
+      <div className="visually-hidden" role="status">
+        {moved}
+      </div>
       {/* What would change while it is saved would be lost. */}
       <div inert={saving}>
         {/* It stays while tabs open, because its width is measured once. */}
         <div ref={containerRef} />
-        {inTabs(<>
-          {onOpen.length === 0 && (
-            <EmptyState title="No cards yet">
-              Add a saved question to show its result, or a text to explain what is on the dashboard.
-            </EmptyState>
-          )}
-          {mounted && (
-            <GridLayout
-              key={open?.key}
-              width={width}
-              className={styles.grid ?? ""}
-              gridConfig={gridConfig}
-              dragConfig={dragConfig}
-              resizeConfig={resizeConfig}
-              layout={layout}
-              onLayoutChange={place}
-              onResizeStop={(_, before, after) => { sayResized(before, after); }}
-            >
-              {onOpen.map((edited) => withAnswer(withNewest(edited, newest), runs.get(edited.key))).map((card) => (
-                <div key={card.key} data-card={card.key} role="group" aria-label={nameOf(card)} className={styles.item}>
-                  <CardFrame
-                    card={card}
-                    run={runs.get(card.key)}
-                    heading={<span data-drag-handle className={styles.title}>{nameOf(card)}</span>}
-                    actions={
-                      <>
-                        <IconButton
-                          icon="move"
-                          label={`Move ${nameOf(card)}`}
-                          data-drag-handle
-                          className={styles.handle}
-                          onKeyDown={(event) => { moveWithKeys(event, card); }}
-                        />
-                        <span data-no-drag>
-                          <Menu
-                            label={nameOf(card)}
-                            trigger={(props) => <IconButton {...props} icon="more" label={`More for ${nameOf(card)}`} />}
-                          >
-                            {card.status === "ready" && (
-                              <MenuItem onSelect={() => { setWriting(card); }}>
-                                {card.kind === "text" ? "Edit text" : "Change title"}
-                              </MenuItem>
-                            )}
-                            {card.status === "ready" && card.kind === "question" && (
-                              <MenuItem onSelect={() => { setClicking(card); }}>What a click does</MenuItem>
-                            )}
-                            {tabs.length > 1 && (
-                              <MenuGroup label="Move to the tab">
-                                {tabs.filter(({ key }) => key !== open?.key).map(({ key, name }) => (
-                                  <MenuItem key={key} onSelect={() => {
-                                    setCards(movedTo(cards, (other) => other.key === card.key, key));
-                                    setMoved(`${nameOf(card)} is on the tab ${name} now.`);
-                                  }}>{name}</MenuItem>
-                                ))}
-                              </MenuGroup>
-                            )}
-                            <MenuItem danger onSelect={() => { remove(card); }}>Remove</MenuItem>
-                          </Menu>
-                        </span>
-                      </>
-                    }
-                  />
-                </div>
-              ))}
-            </GridLayout>
-          )}
-        </>)}
+        {inTabs(
+          <>
+            {onOpen.length === 0 && (
+              <EmptyState title="No cards yet">
+                Add a saved question to show its result, or a text to explain what is on the dashboard.
+              </EmptyState>
+            )}
+            {mounted && (
+              <GridLayout
+                key={open?.key}
+                width={width}
+                className={styles.grid ?? ""}
+                gridConfig={gridConfig}
+                dragConfig={dragConfig}
+                resizeConfig={resizeConfig}
+                layout={layout}
+                onLayoutChange={place}
+                onResizeStop={(_, before, after) => {
+                  sayResized(before, after);
+                }}
+              >
+                {onOpen
+                  .map((edited) => withAnswer(withNewest(edited, newest), runs.get(edited.key)))
+                  .map((card) => (
+                    <div
+                      key={card.key}
+                      data-card={card.key}
+                      role="group"
+                      aria-label={nameOf(card)}
+                      className={styles.item}
+                    >
+                      <CardFrame
+                        card={card}
+                        run={runs.get(card.key)}
+                        heading={
+                          <span data-drag-handle className={styles.title}>
+                            {nameOf(card)}
+                          </span>
+                        }
+                        actions={
+                          <>
+                            <IconButton
+                              icon="move"
+                              label={`Move ${nameOf(card)}`}
+                              data-drag-handle
+                              className={styles.handle}
+                              onKeyDown={(event) => {
+                                moveWithKeys(event, card);
+                              }}
+                            />
+                            <span data-no-drag>
+                              <Menu
+                                label={nameOf(card)}
+                                trigger={(props) => (
+                                  <IconButton {...props} icon="more" label={`More for ${nameOf(card)}`} />
+                                )}
+                              >
+                                {card.status === "ready" && (
+                                  <MenuItem
+                                    onSelect={() => {
+                                      setWriting(card);
+                                    }}
+                                  >
+                                    {card.kind === "text" ? "Edit text" : "Change title"}
+                                  </MenuItem>
+                                )}
+                                {card.status === "ready" && card.kind === "question" && (
+                                  <MenuItem
+                                    onSelect={() => {
+                                      setClicking(card);
+                                    }}
+                                  >
+                                    What a click does
+                                  </MenuItem>
+                                )}
+                                {tabs.length > 1 && (
+                                  <MenuGroup label="Move to the tab">
+                                    {tabs
+                                      .filter(({ key }) => key !== open?.key)
+                                      .map(({ key, name }) => (
+                                        <MenuItem
+                                          key={key}
+                                          onSelect={() => {
+                                            setCards(movedTo(cards, (other) => other.key === card.key, key));
+                                            setMoved(`${nameOf(card)} is on the tab ${name} now.`);
+                                          }}
+                                        >
+                                          {name}
+                                        </MenuItem>
+                                      ))}
+                                  </MenuGroup>
+                                )}
+                                <MenuItem
+                                  danger
+                                  onSelect={() => {
+                                    remove(card);
+                                  }}
+                                >
+                                  Remove
+                                </MenuItem>
+                              </Menu>
+                            </span>
+                          </>
+                        }
+                      />
+                    </div>
+                  ))}
+              </GridLayout>
+            )}
+          </>,
+        )}
       </div>
-      <TabDialog task={tabTask} tabs={tabs} cards={onOpen.length} onClose={() => { setTabTask(undefined); }} onAdd={addTab} onRemove={removeTab} onRename={(tab, name) => {
-        setTabTask(undefined);
-        setDetails({ ...details, tabs: tabs.map((other) => (other.key === tab.key ? { ...other, name } : other)) });
-      }} />
-      <AddQuestionDialog open={dialog === "question"} onClose={close} onAdd={addQuestions} folderId={dashboard.folder_id} />
-      <TextDialog card={writing} onClose={() => { setWriting(undefined); }} onSubmit={writeText} />
+      <TabDialog
+        task={tabTask}
+        tabs={tabs}
+        cards={onOpen.length}
+        onClose={() => {
+          setTabTask(undefined);
+        }}
+        onAdd={addTab}
+        onRemove={removeTab}
+        onRename={(tab, name) => {
+          setTabTask(undefined);
+          setDetails({ ...details, tabs: tabs.map((other) => (other.key === tab.key ? { ...other, name } : other)) });
+        }}
+      />
+      <AddQuestionDialog
+        open={dialog === "question"}
+        onClose={close}
+        onAdd={addQuestions}
+        folderId={dashboard.folder_id}
+      />
+      <TextDialog
+        card={writing}
+        onClose={() => {
+          setWriting(undefined);
+        }}
+        onSubmit={writeText}
+      />
       <FiltersDialog
         open={dialog === "filters"}
         unsaved={changed}
@@ -594,8 +849,12 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
       <ClickDialog
         card={clicking}
         filters={details.filters ?? []}
-        columns={clicking === undefined ? undefined : resultOf(runs.get(clicking.key)?.execution ?? { state: "idle" })?.columns}
-        onClose={() => { setClicking(undefined); }}
+        columns={
+          clicking === undefined ? undefined : resultOf(runs.get(clicking.key)?.execution ?? { state: "idle" })?.columns
+        }
+        onClose={() => {
+          setClicking(undefined);
+        }}
         onChange={({ key }, click) => {
           setCards((current) => current.map((card) => (card.key === key ? { ...card, newClick: click } : card)));
           setClicking(undefined);
@@ -618,11 +877,30 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
         title="Someone else saved a newer version"
         onClose={close}
       >
-        <p>The dashboard changed after you started editing. Your changes are still here. If you replace theirs, the filters they added stay.</p>
+        <p>
+          The dashboard changed after you started editing. Your changes are still here. If you replace theirs, the
+          filters they added stay.
+        </p>
         <div className={styles.choices}>
-          <Button data-autofocus onClick={close}>Keep editing</Button>
-          <Button pending={choosing} onClick={() => { void resolveConflict("theirs"); }}>Discard mine and load theirs</Button>
-          <Button pending={choosing} onClick={() => { void resolveConflict("mine"); }}>Replace theirs with mine</Button>
+          <Button data-autofocus onClick={close}>
+            Keep editing
+          </Button>
+          <Button
+            pending={choosing}
+            onClick={() => {
+              void resolveConflict("theirs");
+            }}
+          >
+            Discard mine and load theirs
+          </Button>
+          <Button
+            pending={choosing}
+            onClick={() => {
+              void resolveConflict("mine");
+            }}
+          >
+            Replace theirs with mine
+          </Button>
         </div>
       </Dialog>
       {leaving}
@@ -645,7 +923,25 @@ function withNewest(card: EditedCard, { cards }: Dashboard): EditedCard {
   return shown;
 }
 
-const contentOf = (details: EditedDetails, cards: readonly EditedCard[]) => JSON.stringify(toDashboardInput({ ...details, knownTags: undefined }, cards, 0));
+const contentOf = (details: EditedDetails, cards: readonly EditedCard[]) =>
+  JSON.stringify(toDashboardInput({ ...details, knownTags: undefined }, cards, 0));
 
-const detailsOf = ({ name, description, refresh_seconds, hide_events = false, tags, filters, tabs }: Dashboard): EditedDetails =>
-  ({ name, description, refresh_seconds, hide_events, tags, knownTags: tags, filters, tabs: toEditedTabs(tabs), known: idsOf(filters) });
+const detailsOf = ({
+  name,
+  description,
+  refresh_seconds,
+  hide_events = false,
+  tags,
+  filters,
+  tabs,
+}: Dashboard): EditedDetails => ({
+  name,
+  description,
+  refresh_seconds,
+  hide_events,
+  tags,
+  knownTags: tags,
+  filters,
+  tabs: toEditedTabs(tabs),
+  known: idsOf(filters),
+});

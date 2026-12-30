@@ -20,11 +20,16 @@ it("asks once the schema is there, and again when it was read anew or somebody c
   let tables = [{ schema: "public", name: "orders", places: [0] }];
   const places = [{ dashboard: null, question: null, links: 1, paused: false, doubt: "" }];
   const { sent } = serve({ [route]: () => Response.json({ tables, places }) });
-  const { result, rerender } = renderHook(({ loadedAt }: { loadedAt: string | undefined }) => usePublicTables("c1", loadedAt), { wrapper, initialProps: { loadedAt: undefined as string | undefined } });
+  const { result, rerender } = renderHook(
+    ({ loadedAt }: { loadedAt: string | undefined }) => usePublicTables("c1", loadedAt),
+    { wrapper, initialProps: { loadedAt: undefined as string | undefined } },
+  );
   expect(result.current.state).toBe("loading");
   expect(sent(route)).toHaveLength(0);
   rerender({ loadedAt: "1" });
-  await waitFor(() => { expect(result.current.statusOf("public", "orders")).toBe("yes"); });
+  await waitFor(() => {
+    expect(result.current.statusOf("public", "orders")).toBe("yes");
+  });
   expect(result.current.statusOf("public", "customers")).toBe("no");
   expect(sent(route)).toHaveLength(1);
 
@@ -32,26 +37,37 @@ it("asks once the schema is there, and again when it was read anew or somebody c
   rerender({ loadedAt: "2" });
   // The answer from before does not count any more.
   expect(result.current.statusOf("public", "customers")).toBe("unknown");
-  await waitFor(() => { expect(result.current.statusOf("public", "orders")).toBe("no"); });
+  await waitFor(() => {
+    expect(result.current.statusOf("public", "orders")).toBe("no");
+  });
   expect(sent(route)).toHaveLength(2);
 
-  act(() => { window.dispatchEvent(new Event("focus")); });
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
   expect(sent(route)).toHaveLength(2);
   const now = Date.now();
   vi.spyOn(Date, "now").mockReturnValue(now + 60_000);
-  act(() => { window.dispatchEvent(new Event("focus")); });
-  await waitFor(() => { expect(sent(route)).toHaveLength(3); });
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await waitFor(() => {
+    expect(sent(route)).toHaveLength(3);
+  });
 });
 
 it("asks again after something was saved that can change it, and not after a query", async () => {
   let tables: unknown[] = [];
   const { sent } = serve({
-    [route]: () => Response.json({ tables, places: [{ dashboard: null, question: null, links: 1, paused: false, doubt: "" }] }),
+    [route]: () =>
+      Response.json({ tables, places: [{ dashboard: null, question: null, links: 1, paused: false, doubt: "" }] }),
     "PUT /api/questions/q1": () => Response.json({}),
     "POST /api/questions/q1/run": () => Response.json({}),
   });
   const { result } = renderHook(() => usePublicTables("c1", "1"), { wrapper });
-  await waitFor(() => { expect(result.current.statusOf("public", "salaries")).toBe("no"); });
+  await waitFor(() => {
+    expect(result.current.statusOf("public", "salaries")).toBe("no");
+  });
   await act(() => session.api.request("/api/questions/q1/run", { method: "POST" }));
   expect(sent(route)).toHaveLength(1);
 
@@ -59,7 +75,9 @@ it("asks again after something was saved that can change it, and not after a que
   await act(() => session.api.request("/api/questions/q1", { method: "PUT" }));
   // Until the new answer is there, nothing says that it is private.
   expect(result.current.statusOf("public", "salaries")).not.toBe("no");
-  await waitFor(() => { expect(result.current.statusOf("public", "salaries")).toBe("yes"); });
+  await waitFor(() => {
+    expect(result.current.statusOf("public", "salaries")).toBe("yes");
+  });
   expect(sent(route)).toHaveLength(2);
 });
 
@@ -67,21 +85,40 @@ it("does not trust an answer from before a failure while it asks again", async (
   const known = () => Response.json({ tables: [], places: [] });
   const server = serve({ [route]: known });
   const { result } = renderHook(() => usePublicTables("c1", "1"), { wrapper });
-  await waitFor(() => { expect(result.current.statusOf("public", "orders")).toBe("no"); });
+  await waitFor(() => {
+    expect(result.current.statusOf("public", "orders")).toBe("no");
+  });
   server.routes[route] = () => Response.json({ error: { code: "internal_error", message: "No." } }, { status: 500 });
-  act(() => { result.current.retry(); });
-  await waitFor(() => { expect(result.current.statusOf("public", "orders")).toBe("maybe"); });
+  act(() => {
+    result.current.retry();
+  });
+  await waitFor(() => {
+    expect(result.current.statusOf("public", "orders")).toBe("maybe");
+  });
   const now = Date.now();
   vi.spyOn(Date, "now").mockReturnValue(now + 60_000);
   server.routes[route] = () => new Promise<Response>(() => undefined);
-  act(() => { window.dispatchEvent(new Event("focus")); });
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
   expect(result.current.statusOf("public", "orders")).toBe("unknown");
 });
 
 it("keeps the doubt about public links beside what another site shows", () => {
-  const place = (embedded: boolean, doubt: Doubt = "", paused = false): PublicPlace => ({ dashboard: null, question: null, links: 1, paused, doubt, embedded });
+  const place = (embedded: boolean, doubt: Doubt = "", paused = false): PublicPlace => ({
+    dashboard: null,
+    question: null,
+    links: 1,
+    paused,
+    doubt,
+    embedded,
+  });
   const statuses = (places: PublicPlace[], error?: string) => {
-    const tables = toPublicTables({ tables: [{ schema: "public", name: "orders", places: [0] }], places }, error, () => undefined);
+    const tables = toPublicTables(
+      { tables: [{ schema: "public", name: "orders", places: [0] }], places },
+      error,
+      () => undefined,
+    );
     return [tables.statusOf("public", "orders"), tables.statusOf("public", "salaries")];
   };
   expect(statuses([place(true)])).toEqual(["embedded", "no"]);

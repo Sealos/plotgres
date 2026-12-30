@@ -59,7 +59,12 @@ export function SqlWorkspacePage() {
     }
   });
   const timer = useRef<number>(undefined);
-  useEffect(() => () => { window.clearTimeout(timer.current); }, []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(timer.current);
+    },
+    [],
+  );
 
   return (
     <SqlWorkspace
@@ -67,7 +72,12 @@ export function SqlWorkspacePage() {
       subtitle="Shop"
       sql={sql}
       onSqlChange={setSql}
-      schema={{ catalog: shopCatalog, onRefresh: () => { toast("success", "This would read the schema again."); } }}
+      schema={{
+        catalog: shopCatalog,
+        onRefresh: () => {
+          toast("success", "This would read the schema again.");
+        },
+      }}
       declarations={declarations}
       onDeclarationsChange={setDeclarations}
       values={values}
@@ -79,7 +89,10 @@ export function SqlWorkspacePage() {
         timer.current = window.setTimeout(() => {
           setExecution(
             request.sql.includes("recnt")
-              ? { ...failure, error: { ...failure.error, position: request.sql.indexOf("recnt") + 1, from: request.from } }
+              ? {
+                  ...failure,
+                  error: { ...failure.error, position: request.sql.indexOf("recnt") + 1, from: request.from },
+                }
               : { state: "succeeded", result: daily(180), duration: performance.now() - startedAt },
           );
         }, 1500);
@@ -88,7 +101,9 @@ export function SqlWorkspacePage() {
         window.clearTimeout(timer.current);
         setExecution({ state: "cancelled", duration: 700 });
       }}
-      onSave={() => { toast("success", "Question saved."); }}
+      onSave={() => {
+        toast("success", "Question saved.");
+      }}
       onExplain={(_, analyze) => {
         setPlan(analyze ? measuredPlan : estimatedPlan);
         setView("plan");
@@ -105,19 +120,32 @@ export function EditorPage() {
   const editor = useRef<SqlEditorHandle>(null);
   const toast = useToast();
   const [sql, setSql] = useState(orderSql);
-  const [wrong, setWrong] = useState("select o.id, {{a.b}}, 'text {{not a parameter}}', $$ {{nor this}} $$, 42\nfrom ordres o\nwhere o.total > {{minimum}};");
-  const [problem] = useState(() => ({ message: 'relation "ordres" does not exist', position: wrong.indexOf("ordres") + 1 }));
+  const [wrong, setWrong] = useState(
+    "select o.id, {{a.b}}, 'text {{not a parameter}}', $$ {{nor this}} $$, 42\nfrom ordres o\nwhere o.total > {{minimum}};",
+  );
+  const [problem] = useState(() => ({
+    message: 'relation "ordres" does not exist',
+    position: wrong.indexOf("ordres") + 1,
+  }));
   return (
     <>
-      <PageHeader title="SQL editor" actions={
-        <Button icon="format" onClick={() => {
-          void editor.current?.format().then((result) => {
-            if (!result.ok) {
-              toast("error", result.message);
-            }
-          });
-        }}>Format</Button>
-      } />
+      <PageHeader
+        title="SQL editor"
+        actions={
+          <Button
+            icon="format"
+            onClick={() => {
+              void editor.current?.format().then((result) => {
+                if (!result.ok) {
+                  toast("error", result.message);
+                }
+              });
+            }}
+          >
+            Format
+          </Button>
+        }
+      />
       <div className={styles.pane}>
         <SqlEditor
           ref={editor}
@@ -126,14 +154,24 @@ export function EditorPage() {
           onChange={setSql}
           catalog={shopCatalog}
           parameters={["since", "country", "minimum"]}
-          onRun={({ from }) => { toast("success", from === 0 ? "This would run the query." : "This would run the selection."); }}
-          onFormatFailed={(message) => { toast("error", message); }}
+          onRun={({ from }) => {
+            toast("success", from === 0 ? "This would run the query." : "This would run the selection.");
+          }}
+          onFormatFailed={(message) => {
+            toast("error", message);
+          }}
         />
       </div>
       <section className={styles.example}>
         <h2>With an error</h2>
         <div className={styles.pane}>
-          <SqlEditor label="Query with an error" value={wrong} onChange={setWrong} catalog={shopCatalog} problem={problem} />
+          <SqlEditor
+            label="Query with an error"
+            value={wrong}
+            onChange={setWrong}
+            catalog={shopCatalog}
+            problem={problem}
+          />
         </div>
       </section>
       <section className={styles.example}>
@@ -168,35 +206,67 @@ export function ParametersPage() {
         <h2>Declarations</h2>
         <ParameterPanel
           parameters={parameters}
-          onChange={(changed) => { setDeclarations(declarations.map((old) => (old.name === changed.name ? changed : old))); }}
+          onChange={(changed) => {
+            setDeclarations(declarations.map((old) => (old.name === changed.name ? changed : old)));
+          }}
         />
       </section>
     </>
   );
 }
 
-const somePublic = toPublicTables({
-  tables: [{ schema: "public", name: "customers", places: [0, 1] }, { schema: "public", name: "orders", places: [0] }],
-  places: [
-    { dashboard: { id: "d1", name: "Sales" }, question: { id: "q1", name: "Revenue by country" }, links: 2, paused: false, doubt: "" },
-    { dashboard: { id: "d1", name: "Sales" }, question: { id: "q2", name: "Best customers" }, links: 1, paused: false, doubt: "function", functions: ["score"] },
-  ],
-}, undefined, () => undefined);
+const somePublic = toPublicTables(
+  {
+    tables: [
+      { schema: "public", name: "customers", places: [0, 1] },
+      { schema: "public", name: "orders", places: [0] },
+    ],
+    places: [
+      {
+        dashboard: { id: "d1", name: "Sales" },
+        question: { id: "q1", name: "Revenue by country" },
+        links: 2,
+        paused: false,
+        doubt: "",
+      },
+      {
+        dashboard: { id: "d1", name: "Sales" },
+        question: { id: "q2", name: "Best customers" },
+        links: 1,
+        paused: false,
+        doubt: "function",
+        functions: ["score"],
+      },
+    ],
+  },
+  undefined,
+  () => undefined,
+);
 
 export function SchemaPage() {
   const toast = useToast();
   const large = useMemo(() => largeCatalog(), []);
   const common = {
-    onRefresh: () => { toast("success", "This would read the schema again."); },
-    onInsert: (name: string) => { toast("success", `This would insert ${name}`); },
+    onRefresh: () => {
+      toast("success", "This would read the schema again.");
+    },
+    onInsert: (name: string) => {
+      toast("success", `This would insert ${name}`);
+    },
   };
   return (
     <>
       <PageHeader title="Schema browser" />
       <div className={styles.row}>
-        <div className={styles.browser}><SchemaBrowser {...common} catalog={shopCatalog} publicTables={somePublic} /></div>
-        <div className={styles.browser}><SchemaBrowser {...common} catalog={large} /></div>
-        <div className={styles.browser}><SchemaBrowser {...common} catalog={undefined} error="The host does not accept connections on this port." /></div>
+        <div className={styles.browser}>
+          <SchemaBrowser {...common} catalog={shopCatalog} publicTables={somePublic} />
+        </div>
+        <div className={styles.browser}>
+          <SchemaBrowser {...common} catalog={large} />
+        </div>
+        <div className={styles.browser}>
+          <SchemaBrowser {...common} catalog={undefined} error="The host does not accept connections on this port." />
+        </div>
       </div>
     </>
   );
@@ -206,10 +276,14 @@ export function PlanPage() {
   return (
     <>
       <PageHeader title="Query plan" />
-      <div className={styles.plan}><PlanView plan={measuredPlan} /></div>
+      <div className={styles.plan}>
+        <PlanView plan={measuredPlan} />
+      </div>
       <section className={styles.example}>
         <h2>Without ANALYZE</h2>
-        <div className={styles.plan}><PlanView plan={estimatedPlan} tableRows={tableRows} /></div>
+        <div className={styles.plan}>
+          <PlanView plan={estimatedPlan} tableRows={tableRows} />
+        </div>
       </section>
     </>
   );

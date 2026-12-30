@@ -24,24 +24,42 @@ interface LinkTableProps {
   onRevoked: (id: string) => void;
 }
 
-const whyStopped = { private: "Its dashboard is private. It works again once the dashboard is shared.", archive: "Its dashboard is in the archive. It works again once the dashboard is restored." } as const;
+const whyStopped = {
+  private: "Its dashboard is private. It works again once the dashboard is shared.",
+  archive: "Its dashboard is in the archive. It works again once the dashboard is restored.",
+} as const;
 
-const describeEnd = ({ expires_at }: ShareLink) => (expires_at === null ? "No end date" : `Until ${exactTime(expires_at)}`);
+const describeEnd = ({ expires_at }: ShareLink) =>
+  expires_at === null ? "No end date" : `Until ${exactTime(expires_at)}`;
 
 /** Public links, and what can be done about them. */
 export function LinkTable({ links, cardName, isWhole = false, enabled, onRevoked }: LinkTableProps) {
   const [asked, setAsked] = useState<ShareLink>();
-  const nameOf = (link: ShareLink) => (link.card_id === null ? "The whole dashboard" : (cardName?.(link.card_id) ?? "One card"));
+  const nameOf = (link: ShareLink) =>
+    link.card_id === null ? "The whole dashboard" : (cardName?.(link.card_id) ?? "One card");
   const columns: ListColumn<ShareLink>[] = [
     {
       header: "Link",
       cell: (link) => (
         <>
-          {isWhole && link.stopped !== "archive" ? <Link to={`/dashboards/${link.dashboard.id}`}>{link.dashboard.name}</Link> : isWhole ? link.dashboard.name : nameOf(link)}
-          {" "}
-          {link.stopped !== null ? <Badge tone="warning">Stopped</Badge> : !link.works ? <Badge tone="warning">Does not work</Badge> : !enabled && <Badge>Turned off</Badge>}
+          {isWhole && link.stopped !== "archive" ? (
+            <Link to={`/dashboards/${link.dashboard.id}`}>{link.dashboard.name}</Link>
+          ) : isWhole ? (
+            link.dashboard.name
+          ) : (
+            nameOf(link)
+          )}{" "}
+          {link.stopped !== null ? (
+            <Badge tone="warning">Stopped</Badge>
+          ) : !link.works ? (
+            <Badge tone="warning">Does not work</Badge>
+          ) : (
+            !enabled && <Badge>Turned off</Badge>
+          )}
           <span className={styles.detail}>
-            {isWhole && `${nameOf(link)}. `}By {link.created_by.name}, <TimeAgo time={link.created_at} />. {describeEnd(link)}.{link.show_lists === true && " With the lists of the filters."}{describeEvents(link.events)}
+            {isWhole && `${nameOf(link)}. `}By {link.created_by.name}, <TimeAgo time={link.created_at} />.{" "}
+            {describeEnd(link)}.{link.show_lists === true && " With the lists of the filters."}
+            {describeEvents(link.events)}
           </span>
           {link.stopped !== null && <span className={styles.detail}>{whyStopped[link.stopped]}</span>}
           {isWhole && link.stopped !== "archive" && <LinkTables link={link} works={link.works && enabled} />}
@@ -51,13 +69,28 @@ export function LinkTable({ links, cardName, isWhole = false, enabled, onRevoked
     {
       header: "Actions",
       headerHidden: true,
-      cell: (link) => <Button onClick={() => { setAsked(link); }} aria-label={`Revoke the link to ${isWhole ? link.dashboard.name : nameOf(link)}`}>Revoke</Button>,
+      cell: (link) => (
+        <Button
+          onClick={() => {
+            setAsked(link);
+          }}
+          aria-label={`Revoke the link to ${isWhole ? link.dashboard.name : nameOf(link)}`}
+        >
+          Revoke
+        </Button>
+      ),
     },
   ];
   return (
     <>
       <ListTable label="Public links" items={links} keyOf={({ id }) => id} columns={columns} />
-      <RevokeDialog link={asked} onClose={() => { setAsked(undefined); }} onRevoked={onRevoked} />
+      <RevokeDialog
+        link={asked}
+        onClose={() => {
+          setAsked(undefined);
+        }}
+        onRevoked={onRevoked}
+      />
     </>
   );
 }
@@ -67,18 +100,35 @@ function LinkTables({ link, works }: { link: ShareLink; works: boolean }) {
   const [open, setOpen] = useState(false);
   const tables = useResource<ShownTablesAnswer>(open ? linkTablesPath(link.id) : undefined);
   return (
-    <details className={styles.disclosure} onToggle={(event) => { setOpen(event.currentTarget.open); }}>
-      <summary>Tables<span className="visually-hidden"> that the link to {link.dashboard.name} uses</span></summary>
+    <details
+      className={styles.disclosure}
+      onToggle={(event) => {
+        setOpen(event.currentTarget.open);
+      }}
+    >
+      <summary>
+        Tables<span className="visually-hidden"> that the link to {link.dashboard.name} uses</span>
+      </summary>
       {open && (
         <ShownTables resource={tables} withLists cardName={() => undefined}>
-          {works ? "It uses these tables. People see of them what its cards show:" : "It would use these tables if it worked:"}
+          {works
+            ? "It uses these tables. People see of them what its cards show:"
+            : "It would use these tables if it worked:"}
         </ShownTables>
       )}
     </details>
   );
 }
 
-function RevokeDialog({ link, onClose, onRevoked }: { link: ShareLink | undefined; onClose: () => void; onRevoked: (id: string) => void }) {
+function RevokeDialog({
+  link,
+  onClose,
+  onRevoked,
+}: {
+  link: ShareLink | undefined;
+  onClose: () => void;
+  onRevoked: (id: string) => void;
+}) {
   const { api, user } = useSession();
   const toast = useToast();
   const [pending, setPending] = useState(false);
@@ -108,10 +158,15 @@ function RevokeDialog({ link, onClose, onRevoked }: { link: ShareLink | undefine
       pending={pending}
       error={error}
       onCancel={close}
-      onConfirm={() => { if (link !== undefined) { void revoke(link.id); } }}
+      onConfirm={() => {
+        if (link !== undefined) {
+          void revoke(link.id);
+        }
+      }}
     >
       {link !== undefined && link.created_by.id !== user.id && `${link.created_by.name} made it. `}
-      It stops working immediately, including on other sites that show it. This cannot be undone, but you can create a new link.
+      It stops working immediately, including on other sites that show it. This cannot be undone, but you can create a
+      new link.
     </ConfirmDialog>
   );
 }

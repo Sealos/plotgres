@@ -7,13 +7,20 @@
 const own = ["plotgres", "plotgres:"];
 
 const fits = (pattern: string) => {
-  const expression = new RegExp(`^${pattern.split(/\*+/).map((part) => part.replace(/[\\^$.|?+()[\]{}]/g, "\\$&")).join(".*")}$`);
+  const expression = new RegExp(
+    `^${pattern
+      .split(/\*+/)
+      .map((part) => part.replace(/[\\^$.|?+()[\]{}]/g, "\\$&"))
+      .join(".*")}$`,
+  );
   return own.some((name) => expression.test(name));
 };
 
 /** Whether a value of DEBUG names Plotgres. */
 export function namesPlotgres(value: string | undefined): boolean {
   const patterns = (value ?? "").split(/[\s,]+/).filter((pattern) => pattern !== "");
-  return patterns.some((pattern) => !pattern.startsWith("-") && fits(pattern))
-    && !patterns.some((pattern) => pattern.startsWith("-") && fits(pattern.slice(1)));
+  return (
+    patterns.some((pattern) => !pattern.startsWith("-") && fits(pattern)) &&
+    !patterns.some((pattern) => pattern.startsWith("-") && fits(pattern.slice(1)))
+  );
 }

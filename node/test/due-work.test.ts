@@ -8,16 +8,36 @@ import { connect as connectTo, createServer, type Socket } from "node:net";
 import { after, before, describe, test } from "node:test";
 
 import { startMailServer } from "./mail.ts";
-import { type Application, connect, howItRuns, isAlive, isRunning, logOf, makeReader, newDatabase, password, Person, postgres, setUp, sql, startApplication, until } from "./support.ts";
+import {
+  type Application,
+  connect,
+  howItRuns,
+  isAlive,
+  isRunning,
+  logOf,
+  makeReader,
+  newDatabase,
+  password,
+  Person,
+  postgres,
+  setUp,
+  sql,
+  startApplication,
+  until,
+} from "./support.ts";
 
 const path = process.env.TEST_PATH ?? "";
 const cronSecret = "made-up-secret-of-cron";
 const email = "ada@example.com";
 
 /** Whether the process stands still. */
-const isStopped = ({ process: { pid } }: Application) => (process.platform === "linux"
-  ? /\) (\w)/.exec(readFileSync(`/proc/${String(pid)}/stat`, "utf8"))?.[1]
-  : execFileSync("ps", ["-o", "stat=", "-p", String(pid)]).toString().trim())?.startsWith("T") ?? false;
+const isStopped = ({ process: { pid } }: Application) =>
+  (process.platform === "linux"
+    ? /\) (\w)/.exec(readFileSync(`/proc/${String(pid)}/stat`, "utf8"))?.[1]
+    : execFileSync("ps", ["-o", "stat=", "-p", String(pid)])
+        .toString()
+        .trim()
+  )?.startsWith("T") ?? false;
 
 describe("a host that stops the process between requests", () => {
   let mail: Awaited<ReturnType<typeof startMailServer>>;
@@ -39,20 +59,37 @@ describe("a host that stops the process between requests", () => {
     application.process.kill("SIGCONT");
   };
   const callRoute = async ({ origin }: Application) => {
-    const response = await fetch(`${origin + path}/api/due-work`, { headers: { Authorization: `Bearer ${cronSecret}` } });
+    const response = await fetch(`${origin + path}/api/due-work`, {
+      headers: { Authorization: `Bearer ${cronSecret}` },
+    });
     assert.equal(response.status, 200, await response.clone().text());
-    return await response.json() as { succeeded: number; interrupted: number; messages_sent: number; still_due: number };
+    return (await response.json()) as {
+      succeeded: number;
+      interrupted: number;
+      messages_sent: number;
+      still_due: number;
+    };
   };
-  const makeDue = () => sql("UPDATE plotgres.schedules SET next_run_at = now() - interval '1 second', due_at = now() - interval '1 second'", database.name);
+  const makeDue = () =>
+    sql(
+      "UPDATE plotgres.schedules SET next_run_at = now() - interval '1 second', due_at = now() - interval '1 second'",
+      database.name,
+    );
 
   before(async () => {
     await makeReader();
     mail = await startMailServer();
     database = await newDatabase();
     environment = {
-      PLOTGRES_DATABASE_URL: `${database.url}&pool_max_conn_idle_time=5s`, PLOTGRES_DATABASE_CONNECTIONS: "3",
-      PLOTGRES_DUE_WORK: "route", PLOTGRES_CRON_SECRET: cronSecret, PLOTGRES_CRON_SECONDS: "20",
-      PLOTGRES_SMTP_HOST: "localhost", PLOTGRES_SMTP_PORT: String(mail.port), PLOTGRES_SMTP_TLS: "tls", PLOTGRES_SMTP_FROM: "plotgres@example.com",
+      PLOTGRES_DATABASE_URL: `${database.url}&pool_max_conn_idle_time=5s`,
+      PLOTGRES_DATABASE_CONNECTIONS: "3",
+      PLOTGRES_DUE_WORK: "route",
+      PLOTGRES_CRON_SECRET: cronSecret,
+      PLOTGRES_CRON_SECONDS: "20",
+      PLOTGRES_SMTP_HOST: "localhost",
+      PLOTGRES_SMTP_PORT: String(mail.port),
+      PLOTGRES_SMTP_TLS: "tls",
+      PLOTGRES_SMTP_FROM: "plotgres@example.com",
       NODE_EXTRA_CA_CERTS: mail.authority,
     };
   });
@@ -109,13 +146,23 @@ describe("a host that stops the process between requests", () => {
   test("a call does what is due, also in a process that just started", async () => {
     await wake(frozen);
     const { id } = await ada.get<{ id: string }>("POST", "/api/questions", {
-      connection_id: connection, name: "Stock", description: "", kind: "sql", sql: "SELECT 1 AS n", parameters: [], visualization: { type: "table" },
+      connection_id: connection,
+      name: "Stock",
+      description: "",
+      kind: "sql",
+      sql: "SELECT 1 AS n",
+      parameters: [],
+      visualization: { type: "table" },
     });
     await until("the process to stand still", () => isStopped(frozen));
     await wake(frozen);
     await ada.get("POST", `/api/questions/${id}/alerts`, {
-      name: "Stock", condition: { kind: "rows" }, schedule: { frequency: "interval", interval_minutes: 5 }, repeat: { kind: "once" },
-      include: { question: false, condition: false, value: false }, destinations: [{ channel: "email", recipient: email }],
+      name: "Stock",
+      condition: { kind: "rows" },
+      schedule: { frequency: "interval", interval_minutes: 5 },
+      repeat: { kind: "once" },
+      include: { question: false, condition: false, value: false },
+      destinations: [{ channel: "email", recipient: email }],
     });
     await until("the process to stand still", () => isStopped(frozen));
     await makeDue();
@@ -129,13 +176,22 @@ describe("a host that stops the process between requests", () => {
     const mark = `ended_${randomUUID().slice(0, 8)}`;
     await wake(frozen);
     const { id } = await ada.get<{ id: string }>("POST", "/api/questions", {
-      connection_id: connection, name: "Slow", description: "", kind: "sql", sql: `SELECT pg_sleep(3)::text AS ${mark}`, parameters: [], visualization: { type: "table" },
+      connection_id: connection,
+      name: "Slow",
+      description: "",
+      kind: "sql",
+      sql: `SELECT pg_sleep(3)::text AS ${mark}`,
+      parameters: [],
+      visualization: { type: "table" },
     });
     await until("the process to stand still", () => isStopped(frozen));
     await wake(frozen);
     await ada.get("PUT", `/api/questions/${id}/schedule`, { frequency: "daily", time: "07:00", time_zone: "UTC" });
     await until("the process to stand still", () => isStopped(frozen));
-    await sql("UPDATE plotgres.schedules SET next_run_at = now() - interval '1 second', due_at = now() - interval '1 second' WHERE kind = 'question_result'", database.name);
+    await sql(
+      "UPDATE plotgres.schedules SET next_run_at = now() - interval '1 second', due_at = now() - interval '1 second' WHERE kind = 'question_result'",
+      database.name,
+    );
     const ending = await start();
     const answer = callRoute(ending);
     await until("the query to run", () => isRunning(mark));
@@ -146,15 +202,25 @@ describe("a host that stops the process between requests", () => {
     }
     ending.process.kill("SIGKILL");
     await assert.rejects(answer);
-    const open = () => sql("SELECT (SELECT count(*) FROM plotgres.schedule_runs WHERE ended_at IS NULL) || ' ' || (SELECT count(*) FROM plotgres.executions WHERE status = 'running')", database.name);
+    const open = () =>
+      sql(
+        "SELECT (SELECT count(*) FROM plotgres.schedule_runs WHERE ended_at IS NULL) || ' ' || (SELECT count(*) FROM plotgres.executions WHERE status = 'running')",
+        database.name,
+      );
     assert.equal(await open(), "1 1");
     // Until the lease ends, nobody can know that it is gone.
     const next = await start();
     assert.equal((await callRoute(next)).succeeded, 0);
-    await sql("UPDATE plotgres.schedules SET due_at = now() WHERE kind = 'question_result'; UPDATE plotgres.executions SET last_seen_at = now() - interval '1 hour' WHERE status = 'running'", database.name);
+    await sql(
+      "UPDATE plotgres.schedules SET due_at = now() WHERE kind = 'question_result'; UPDATE plotgres.executions SET last_seen_at = now() - interval '1 hour' WHERE status = 'running'",
+      database.name,
+    );
     assert.equal((await callRoute(await start())).succeeded, 1);
     assert.equal(await open(), "0 0");
-    assert.equal(await sql("SELECT failures FROM plotgres.schedule_runs ORDER BY started_at DESC LIMIT 1", database.name), "1");
+    assert.equal(
+      await sql("SELECT failures FROM plotgres.schedule_runs ORDER BY started_at DESC LIMIT 1", database.name),
+      "1",
+    );
   });
 
   test("goes on after its connections were forgotten without a word", async (context) => {
@@ -163,7 +229,10 @@ describe("a host that stops the process between requests", () => {
     const router = createServer((from) => {
       const to = connectTo(Number(postgres.port), postgres.hostname);
       sockets.push(from, to);
-      from.on("error", () => undefined).pipe(to.on("error", () => undefined)).pipe(from);
+      from
+        .on("error", () => undefined)
+        .pipe(to.on("error", () => undefined))
+        .pipe(from);
     }).listen(0, "127.0.0.1");
     context.after(() => {
       router.close();

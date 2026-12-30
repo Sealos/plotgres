@@ -83,11 +83,18 @@ function useAsked<T>(question: Question | undefined, wait: number): Asked<T> {
     body: answered?.answeredBody,
     isCurrent: isCurrent && answered.error === undefined,
     error: isCurrent ? answered.error : undefined,
-    retry: () => { setAttempt((count) => count + 1); },
+    retry: () => {
+      setAttempt((count) => count + 1);
+    },
   };
 }
 
-function questionFor(connectionId: string | undefined, what: "compile" | "choices", body: object | undefined, loadedAt: string | undefined) {
+function questionFor(
+  connectionId: string | undefined,
+  what: "compile" | "choices",
+  body: object | undefined,
+  loadedAt: string | undefined,
+) {
   return connectionId === undefined || body === undefined || loadedAt === undefined
     ? undefined
     : { path: `/api/connections/${connectionId}/builder/${what}`, body: JSON.stringify(body), loadedAt };
@@ -114,9 +121,20 @@ export function useCompiled(
   /** The saved question from whose answer somebody went on. */
   startsFrom?: string,
 ) {
-  const asked = useAsked<Compiled>(questionFor(connectionId, "compile", definition && { definition, parameters, ...from(questionId, startsFrom) }, loadedAt), pause);
+  const asked = useAsked<Compiled>(
+    questionFor(
+      connectionId,
+      "compile",
+      definition && { definition, parameters, ...from(questionId, startsFrom) },
+      loadedAt,
+    ),
+    pause,
+  );
   const { body } = asked;
-  const about = useMemo(() => (body === undefined ? undefined : (JSON.parse(body) as { definition: Definition }).definition), [body]);
+  const about = useMemo(
+    () => (body === undefined ? undefined : (JSON.parse(body) as { definition: Definition }).definition),
+    [body],
+  );
   return {
     ...asked,
     /** Whether its notices can stay on the screen until there are new ones, so that nothing jumps while typing. */
@@ -125,9 +143,21 @@ export function useCompiled(
 }
 
 /** What can be added to a definition, which depends only on its tables. */
-export function useChoices(connectionId: string | undefined, definition: Definition | undefined, loadedAt: string | undefined, questionId?: string, startsFrom?: string) {
-  const tables = useMemo(() => definition && { source: definition.source, joins: definition.joins, columns: [] }, [definition]);
-  return useAsked<Choices>(questionFor(connectionId, "choices", tables && { definition: tables, ...from(questionId, startsFrom) }, loadedAt), 0);
+export function useChoices(
+  connectionId: string | undefined,
+  definition: Definition | undefined,
+  loadedAt: string | undefined,
+  questionId?: string,
+  startsFrom?: string,
+) {
+  const tables = useMemo(
+    () => definition && { source: definition.source, joins: definition.joins, columns: [] },
+    [definition],
+  );
+  return useAsked<Choices>(
+    questionFor(connectionId, "choices", tables && { definition: tables, ...from(questionId, startsFrom) }, loadedAt),
+    0,
+  );
 }
 
 /** Asks for the columns of a question before another one reads it. It says why if that is not possible. */
@@ -136,7 +166,10 @@ export function useSourceQuestion(connectionId: string, questionId: string | und
   const ask = <T>(what: "choices" | "compile", id: string) =>
     api.request<T>(`/api/connections/${connectionId}/builder/${what}`, {
       method: "POST",
-      body: { definition: { source: { alias: "source", question_id: id }, columns: [{ aggregate: "count" }] }, ...(questionId === undefined ? {} : { question_id: questionId }) },
+      body: {
+        definition: { source: { alias: "source", question_id: id }, columns: [{ aggregate: "count" }] },
+        ...(questionId === undefined ? {} : { question_id: questionId }),
+      },
     });
   return async (id: string): Promise<SourceQuestion | string> => {
     try {

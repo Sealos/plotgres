@@ -13,7 +13,9 @@ export function colorReader(parent: HTMLElement) {
       return getComputedStyle(probe).color;
     },
     font: () => getComputedStyle(probe).fontFamily,
-    done: () => { probe.remove(); },
+    done: () => {
+      probe.remove();
+    },
   };
 }
 

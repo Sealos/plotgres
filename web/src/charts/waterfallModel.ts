@@ -25,12 +25,20 @@ export interface WaterfallStep {
 
 /** All types of colour vision can tell these apart, and none of them is a status colour: up is not always good. */
 export const waterfallColors: Record<Way, ColorSlot> = { up: 1, down: 3, total: 4 };
-const ways = [["up", "Up"], ["down", "Down"], ["total", "Total"]] as const;
+const ways = [
+  ["up", "Up"],
+  ["down", "Down"],
+  ["total", "Total"],
+] as const;
 
 /** The legend. If all steps go the same way, it would add nothing, so it is empty. */
-export function waterfallLegend(steps: readonly WaterfallStep[]): readonly { way: Way; name: string; color: ColorSlot }[] {
+export function waterfallLegend(
+  steps: readonly WaterfallStep[],
+): readonly { way: Way; name: string; color: ColorSlot }[] {
   const found = new Set(steps.map(({ way }) => way));
-  return found.has("up") && found.has("down") ? ways.filter(([way]) => found.has(way)).map(([way, name]) => ({ way, name, color: waterfallColors[way] })) : [];
+  return found.has("up") && found.has("down")
+    ? ways.filter(([way]) => found.has(way)).map(([way, name]) => ({ way, name, color: waterfallColors[way] }))
+    : [];
 }
 
 /** About how many pixels each step has. The vertical axis takes the rest. */
@@ -52,7 +60,10 @@ function signed(text: string, format: Format): string {
 }
 
 /** The steps stay in the order of the rows, because only the question knows which one comes first. */
-export function prepareWaterfall(result: ResultSet, { spec, x, series: [{ column, label }], format: chosen }: Located): PreparedChart {
+export function prepareWaterfall(
+  result: ResultSet,
+  { spec, x, series: [{ column, label }], format: chosen }: Located,
+): PreparedChart {
   const count = result.rowCount;
   const rows = Array.from({ length: count }, (_, row) => row);
   const texts = rows.map((row) => result.value(row, x.column));
@@ -77,7 +88,14 @@ export function prepareWaterfall(result: ResultSet, { spec, x, series: [{ column
       return { state: "incompatible", reason: "The values are too large to draw." };
     }
     const direction = compareNumbers(text, "0");
-    steps.push({ way: direction === 0 ? undefined : direction > 0 ? "up" : "down", from, to: Number(sum), change: signed(text, format), after: format.number(sum), isTotal: false });
+    steps.push({
+      way: direction === 0 ? undefined : direction > 0 ? "up" : "down",
+      from,
+      to: Number(sum),
+      change: signed(text, format),
+      after: format.number(sum),
+      isTotal: false,
+    });
   }
   if (missing === count) {
     return { state: "incompatible", reason: "None of the steps has a value." };
@@ -87,12 +105,22 @@ export function prepareWaterfall(result: ResultSet, { spec, x, series: [{ column
   const hasTotal = wantsTotal && !result.truncated && (result.limited !== true || result.singleRow === true);
   if (hasTotal) {
     const to = Number(sum);
-    steps.push({ way: to === 0 ? undefined : "total", from: 0, to, change: undefined, after: format.number(sum), isTotal: true });
+    steps.push({
+      way: to === 0 ? undefined : "total",
+      from: 0,
+      to,
+      change: undefined,
+      after: format.number(sum),
+      isTotal: true,
+    });
   }
 
   const xText = (index: number) => names[index] ?? "Total";
   const moment = momentOf(result);
-  const goingOn = period === undefined || result.truncated ? -1 : texts.findIndex((text) => text !== null && moment.isGoingOn(text, period));
+  const goingOn =
+    period === undefined || result.truncated
+      ? -1
+      : texts.findIndex((text) => text !== null && moment.isGoingOn(text, period));
   const chart: SeriesChart = {
     type: "bar",
     waterfall: steps,
@@ -110,13 +138,24 @@ export function prepareWaterfall(result: ResultSet, { spec, x, series: [{ column
     dates: undefined,
     overTime: false,
     xText,
-    series: [{
-      key: "steps", label, color: waterfallColors.up, isDense: false, form: "bar", overBars: false, stacks: false, right: false, format,
-      numbers: steps.map(({ to }) => to),
-      valueAt: (index) => (index < count ? result.value(index, column) : sum),
-    }],
+    series: [
+      {
+        key: "steps",
+        label,
+        color: waterfallColors.up,
+        isDense: false,
+        form: "bar",
+        overBars: false,
+        stacks: false,
+        right: false,
+        format,
+        numbers: steps.map(({ to }) => to),
+        valueAt: (index) => (index < count ? result.value(index, column) : sum),
+      },
+    ],
     rows,
-    partAt: (index) => (index < count ? { result, rows: [index], places: [x.column], column, label: xText(index) } : undefined),
+    partAt: (index) =>
+      index < count ? { result, rows: [index], places: [x.column], column, label: xText(index) } : undefined,
     labels: true,
     goals: [],
     legend: spec.legend !== false,
@@ -131,7 +170,9 @@ export function prepareWaterfall(result: ResultSet, { spec, x, series: [{ column
       ...(spec.series.length > 1 ? [`A waterfall chart shows one column, here "${label}".`] : []),
       ...(missing > 0 ? [`${plural(missing, "step without a value is", "steps without a value are")} not shown.`] : []),
       ...(wantsTotal && !hasTotal ? ["The total is left out because some rows may be missing."] : []),
-      ...(count > manySteps ? [`${plural(count, "step is", "steps are")} too many to tell apart. Try summarizing them in the question.`] : []),
+      ...(count > manySteps
+        ? [`${plural(count, "step is", "steps are")} too many to tell apart. Try summarizing them in the question.`]
+        : []),
     ],
     ...(hints.length === 0 ? {} : { hints }),
     chart,
@@ -140,12 +181,15 @@ export function prepareWaterfall(result: ResultSet, { spec, x, series: [{ column
 
 /** "Refunds: -200, running total 800" */
 export const describeStep = ({ change, after, isTotal }: WaterfallStep, name: string) =>
-  (isTotal ? `${name}: ${after}` : `${name}: ${change ?? "no value"}, running total ${after}`);
+  isTotal ? `${name}: ${after}` : `${name}: ${change ?? "no value"}, running total ${after}`;
 
 /** With more steps than this, the description only counts them. The arrow keys still go through each one. */
 const mostDescribed = 20;
 
-export function describeWaterfall({ xLabel, xText, series: [series] }: SeriesChart, steps: readonly WaterfallStep[]): string {
+export function describeWaterfall(
+  { xLabel, xText, series: [series] }: SeriesChart,
+  steps: readonly WaterfallStep[],
+): string {
   const count = steps.filter(({ isTotal }) => !isTotal).length;
   const start = `Waterfall chart of ${series?.label ?? ""} by ${xLabel}, with ${plural(count, "step", "steps")}`;
   if (count > mostDescribed) {

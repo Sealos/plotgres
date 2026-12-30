@@ -18,7 +18,14 @@ import {
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 
 import { cursorAfterFormat, type FormatResult, formatSql } from "../sql/format";
-import { completionKeys, completionSources, parameterMarks, placeProblem, problemField, setProblem } from "./extensions";
+import {
+  completionKeys,
+  completionSources,
+  parameterMarks,
+  placeProblem,
+  problemField,
+  setProblem,
+} from "./extensions";
 import type { SqlEditorProps, SqlRun } from "./SqlEditor";
 import { nameKeys } from "../ui";
 import styles from "./SqlEditor.module.css";
@@ -32,9 +39,10 @@ const noParameters: readonly string[] = [];
 const isMac = /Mac|iP(hone|ad|od)/.test(navigator.userAgent);
 
 /** How to start, in an empty editor. Screens for fingers have no keys. */
-const startHint = () => (window.matchMedia("(pointer: coarse)").matches
-  ? "Write a query here, then select Run.\n{{name}} adds a parameter."
-  : `Write a query here, or insert a table from the schema.\n${nameKeys("Mod+Enter")} runs it. {{name}} adds a parameter.`);
+const startHint = () =>
+  window.matchMedia("(pointer: coarse)").matches
+    ? "Write a query here, then select Run.\n{{name}} adds a parameter."
+    : `Write a query here, or insert a table from the schema.\n${nameKeys("Mod+Enter")} runs it. {{name}} adds a parameter.`;
 
 /** The selection, or undefined if it is empty or only space. */
 function selectedRun(state: EditorState): SqlRun | undefined {
@@ -187,7 +195,10 @@ export default function CodeEditor(props: SqlEditorProps) {
             ...defaultKeymap,
           ]),
           EditorView.updateListener.of((update) => {
-            if (update.docChanged && !update.transactions.some((transaction) => transaction.annotation(fromParent) === true)) {
+            if (
+              update.docChanged &&
+              !update.transactions.some((transaction) => transaction.annotation(fromParent) === true)
+            ) {
               known.current = update.state.doc.toString();
               current().onChange(known.current);
             }
@@ -287,7 +298,11 @@ export default function CodeEditor(props: SqlEditorProps) {
         if (view === undefined || view.state.readOnly) {
           return;
         }
-        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, selection: { anchor: view.state.toText(text).length }, userEvent: "input" });
+        view.dispatch({
+          changes: { from: 0, to: view.state.doc.length, insert: text },
+          selection: { anchor: view.state.toText(text).length },
+          userEvent: "input",
+        });
         view.focus();
       },
       format: async () => (view === undefined ? { ok: true, sql: known.current } : formatView(view)),

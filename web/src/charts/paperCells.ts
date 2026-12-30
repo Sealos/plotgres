@@ -25,8 +25,21 @@ export function paperCells(view: View) {
     text,
     isLong,
     /** With all columns, by its first rows. */
-    width: (rows: number) => view.columns.reduce((sum, column, index) =>
-      sum + around + Math.min(Math.max(textWidth(headingOf(column)), ...some(rows).map((row) => textWidth(text(row, index)))), widest), 0),
-    lines: (rows: number) => some(rows).reduce((sum, row) => sum + Math.max(1, ...places.map((column) => Math.ceil(textWidth(text(row, column)) / widest))), 0),
+    width: (rows: number) =>
+      view.columns.reduce(
+        (sum, column, index) =>
+          sum +
+          around +
+          Math.min(
+            Math.max(textWidth(headingOf(column)), ...some(rows).map((row) => textWidth(text(row, index)))),
+            widest,
+          ),
+        0,
+      ),
+    lines: (rows: number) =>
+      some(rows).reduce(
+        (sum, row) => sum + Math.max(1, ...places.map((column) => Math.ceil(textWidth(text(row, column)) / widest))),
+        0,
+      ),
   };
 }

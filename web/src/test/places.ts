@@ -13,5 +13,7 @@ export function placeCards(keys: readonly string[]): (key: string) => void {
     const index = keys.indexOf(this.getAttribute("data-card") ?? "");
     return index < 0 ? new DOMRect() : new DOMRect(0, (index - first) * height, 1024, height);
   });
-  return (key) => { first = keys.indexOf(key); };
+  return (key) => {
+    first = keys.indexOf(key);
+  };
 }

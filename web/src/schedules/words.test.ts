@@ -32,7 +32,9 @@ describe("a schedule in words", () => {
     expect(describeTime(time(2026, 2, 11, 7, 0), now)).toBe("tomorrow at 07:00");
     expect(describeTime(time(2026, 2, 12, 7, 0), now)).toBe("Mar 12 at 07:00");
     expect(describeNextRun(time(2026, 2, 11, 7, 0), { time: "07:00" }, now)).toBe("Next run: tomorrow at 07:00");
-    expect(describeNextRun(time(2026, 2, 11, 7, 0), { time: "13:00" }, now)).toBe("Next run: tomorrow at 07:00, your time");
+    expect(describeNextRun(time(2026, 2, 11, 7, 0), { time: "13:00" }, now)).toBe(
+      "Next run: tomorrow at 07:00, your time",
+    );
     expect(describeNextRun(time(2026, 2, 10, 9, 35), {}, now)).toBe("Next run: today at 09:35");
   });
 });

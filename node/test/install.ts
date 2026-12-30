@@ -12,8 +12,17 @@ const [files = "", folder = "", ...tests] = process.argv.slice(2);
 const here = import.meta.dirname;
 const { server, port, versions } = await startRegistry(files);
 const npm = async (cwd: string, ...parameters: string[]) => {
-  const all = [...parameters, "--no-audit", "--no-fund", "--loglevel=error", `--@plotgres:registry=http://127.0.0.1:${String(port)}/`];
-  const [code] = await once(spawn("npm", all, { cwd, stdio: "inherit", shell: process.platform === "win32" }), "exit") as [number | null];
+  const all = [
+    ...parameters,
+    "--no-audit",
+    "--no-fund",
+    "--loglevel=error",
+    `--@plotgres:registry=http://127.0.0.1:${String(port)}/`,
+  ];
+  const [code] = (await once(
+    spawn("npm", all, { cwd, stdio: "inherit", shell: process.platform === "win32" }),
+    "exit",
+  )) as [number | null];
   if (code !== 0) {
     throw new Error(`npm ${parameters.join(" ")} ended with ${String(code)}`);
   }
@@ -34,7 +43,12 @@ for (const name of applications.length > 0 ? applications : ["apps"]) {
   await npm(to, "ci");
   // What people write once the packages are on npm. It brings the program for this system.
   const wanted = name === "apps" ? ["core", "express", "fastify", "koa", "hono"] : ["core", name.replace("large/", "")];
-  await npm(to, "install", "--no-save", ...wanted.map((one) => `@plotgres/${one}@${versions.get(`@plotgres/${one}`) ?? ""}`));
+  await npm(
+    to,
+    "install",
+    "--no-save",
+    ...wanted.map((one) => `@plotgres/${one}@${versions.get(`@plotgres/${one}`) ?? ""}`),
+  );
   if (name !== "apps") {
     await npm(to, "run", "build");
   }

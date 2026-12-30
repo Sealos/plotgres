@@ -56,7 +56,13 @@ export interface Formula {
 
 export type TimeBucket = "hour" | "day" | "week" | "month" | "quarter" | "year";
 export type Aggregate = "count" | "count_distinct" | "sum" | "average" | "minimum" | "maximum";
-export type WindowFunction = "running_total" | "change" | "change_percent" | "percent_of_total" | "percent_of_period" | "rank";
+export type WindowFunction =
+  | "running_total"
+  | "change"
+  | "change_percent"
+  | "percent_of_total"
+  | "percent_of_period"
+  | "rank";
 
 /** A column of the result. If any has an aggregate, those without one form the groups. */
 export interface Column extends Field {
@@ -69,8 +75,24 @@ export interface Column extends Field {
 }
 
 export type Operator =
-  | "equals" | "not_equals" | "in" | "not_in" | "less" | "less_or_equal" | "greater" | "greater_or_equal" | "between" | "in_period"
-  | "contains" | "not_contains" | "starts_with" | "ends_with" | "includes" | "not_includes" | "is_empty" | "is_not_empty";
+  | "equals"
+  | "not_equals"
+  | "in"
+  | "not_in"
+  | "less"
+  | "less_or_equal"
+  | "greater"
+  | "greater_or_equal"
+  | "between"
+  | "in_period"
+  | "contains"
+  | "not_contains"
+  | "starts_with"
+  | "ends_with"
+  | "includes"
+  | "not_includes"
+  | "is_empty"
+  | "is_not_empty";
 
 export interface Filter extends Field {
   operator: Operator;

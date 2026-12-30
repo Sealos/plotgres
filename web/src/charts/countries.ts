@@ -32,21 +32,68 @@ export const languages = ["en", "de", "fr", "es", "it", "pt", "nl", "pl", "sv", 
 
 /** What people write besides the names of Natural Earth and of the browser. */
 export const otherNames: Record<string, string> = {
-  usa: "US", "u.s.": "US", "u.s.a.": "US", "united states of america": "US",
-  uk: "GB", "u.k.": "GB", "great britain": "GB", britain: "GB",
-  uae: "AE", holland: "NL", "the netherlands": "NL", czechia: "CZ", "czech republic": "CZ", turkey: "TR", turkiye: "TR",
-  russia: "RU", "south korea": "KR", "korea, republic of": "KR", "north korea": "KP", "korea, democratic people's republic of": "KP",
-  "ivory coast": "CI", "cape verde": "CV", swaziland: "SZ", burma: "MM", "east timor": "TL", macedonia: "MK", "viet nam": "VN", laos: "LA",
-  "iran, islamic republic of": "IR", "syrian arab republic": "SY", "tanzania, united republic of": "TZ", "moldova, republic of": "MD", "bolivia, plurinational state of": "BO",
-  "venezuela, bolivarian republic of": "VE", "congo, the democratic republic of the": "CD", "democratic republic of the congo": "CD", "dr congo": "CD", drc: "CD", "republic of the congo": "CG",
-  "brunei darussalam": "BN", "russian federation": "RU", "vatican city": "VA", "holy see": "VA", "the gambia": "GM", "the bahamas": "BS", "republic of ireland": "IE", micronesia: "FM",
+  usa: "US",
+  "u.s.": "US",
+  "u.s.a.": "US",
+  "united states of america": "US",
+  uk: "GB",
+  "u.k.": "GB",
+  "great britain": "GB",
+  britain: "GB",
+  uae: "AE",
+  holland: "NL",
+  "the netherlands": "NL",
+  czechia: "CZ",
+  "czech republic": "CZ",
+  turkey: "TR",
+  turkiye: "TR",
+  russia: "RU",
+  "south korea": "KR",
+  "korea, republic of": "KR",
+  "north korea": "KP",
+  "korea, democratic people's republic of": "KP",
+  "ivory coast": "CI",
+  "cape verde": "CV",
+  swaziland: "SZ",
+  burma: "MM",
+  "east timor": "TL",
+  macedonia: "MK",
+  "viet nam": "VN",
+  laos: "LA",
+  "iran, islamic republic of": "IR",
+  "syrian arab republic": "SY",
+  "tanzania, united republic of": "TZ",
+  "moldova, republic of": "MD",
+  "bolivia, plurinational state of": "BO",
+  "venezuela, bolivarian republic of": "VE",
+  "congo, the democratic republic of the": "CD",
+  "democratic republic of the congo": "CD",
+  "dr congo": "CD",
+  drc: "CD",
+  "republic of the congo": "CG",
+  "brunei darussalam": "BN",
+  "russian federation": "RU",
+  "vatican city": "VA",
+  "holy see": "VA",
+  "the gambia": "GM",
+  "the bahamas": "BS",
+  "republic of ireland": "IE",
+  micronesia: "FM",
 };
 
 /** Two countries are called so in short. A wrong one would be worse than none, so these are named below the map. */
 export const ambiguous = ["congo", "kongo", "korea", "corea", "coree"];
 
 /** Without what people write in different ways: capitals, accents, spaces and hyphens. */
-const plain = (text: string) => text.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().replace(/ı/g, "i").replace(/[’`]/g, "'").replace(/[\s_-]+/g, " ").trim();
+const plain = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/\p{M}+/gu, "")
+    .toLowerCase()
+    .replace(/ı/g, "i")
+    .replace(/[’`]/g, "'")
+    .replace(/[\s_-]+/g, " ")
+    .trim();
 
 function namesOf(code: string): string[] {
   return languages.flatMap((language) => {
@@ -59,21 +106,55 @@ function namesOf(code: string): string[] {
 function mainOf(areas: Shapes["areas"]): { main: readonly Position[]; size: number } {
   const boxes = areas.map(([outline = []]) => {
     const [latitudes, longitudes] = [outline.map(([latitude]) => latitude), outline.map(([, longitude]) => longitude)];
-    const [south, north, west, east] = [Math.min(...latitudes), Math.max(...latitudes), Math.min(...longitudes), Math.max(...longitudes)];
-    return { south, north, west, east, extent: (north - south) * (east - west), size: Math.max(north - south, east - west) };
+    const [south, north, west, east] = [
+      Math.min(...latitudes),
+      Math.max(...latitudes),
+      Math.min(...longitudes),
+      Math.max(...longitudes),
+    ];
+    return {
+      south,
+      north,
+      west,
+      east,
+      extent: (north - south) * (east - west),
+      size: Math.max(north - south, east - west),
+    };
   });
   const largest = Math.max(...boxes.map(({ extent }) => extent));
   const main = boxes.filter(({ extent }) => extent >= largest / 6);
-  return { main: main.flatMap(({ south, north, west, east }) => [[south, west], [north, east]] as Position[]), size: Math.max(...boxes.map(({ size }) => size)) };
+  return {
+    main: main.flatMap(
+      ({ south, north, west, east }) =>
+        [
+          [south, west],
+          [north, east],
+        ] as Position[],
+    ),
+    size: Math.max(...boxes.map(({ size }) => size)),
+  };
 }
 
-export function readCountries({ lines, countries }: { lines: readonly string[]; countries: readonly { name: string; code: string; code3: string; number: string; areas: readonly (readonly (readonly number[])[])[] }[] }): Countries {
+export function readCountries({
+  lines,
+  countries,
+}: {
+  lines: readonly string[];
+  countries: readonly {
+    name: string;
+    code: string;
+    code3: string;
+    number: string;
+    areas: readonly (readonly (readonly number[])[])[];
+  }[];
+}): Countries {
   const decoded = lines.map((line) => decodePolyline(line, 2) ?? []);
   /** The lines of a ring, one after the other. A number below zero is a line that is drawn from its end. */
-  const ringOf = (numbers: readonly number[]) => numbers.flatMap((number) => {
-    const line = decoded[number < 0 ? ~number : number] ?? [];
-    return (number < 0 ? [...line].reverse() : line).slice(0, -1);
-  });
+  const ringOf = (numbers: readonly number[]) =>
+    numbers.flatMap((number) => {
+      const line = decoded[number < 0 ? ~number : number] ?? [];
+      return (number < 0 ? [...line].reverse() : line).slice(0, -1);
+    });
   const all = countries.map(({ name, areas }): Country => {
     const shapes: Shapes = { points: [], lines: [], areas: areas.map((area) => area.map(ringOf)) };
     return { name, shapes, ...mainOf(shapes.areas) };
@@ -92,14 +173,19 @@ export function readCountries({ lines, countries }: { lines: readonly string[]; 
       names.set(plain(name), country);
     }
   };
-  all.forEach((country) => { add(country.name, country); });
+  all.forEach((country) => {
+    add(country.name, country);
+  });
   for (const [name, code] of Object.entries(otherNames)) {
     add(name, codes.get(code.toLowerCase()));
   }
   // English names count most. A name that is one country in one of the others and another country in the next, as Kongo is, is
   // none: a wrong country would be worse.
   const others = new Map<string, Country | undefined>();
-  const translated = countries.map(({ code }, index) => ({ country: all[index], found: code === "" ? [] : namesOf(code) }));
+  const translated = countries.map(({ code }, index) => ({
+    country: all[index],
+    found: code === "" ? [] : namesOf(code),
+  }));
   for (const at of languages.keys()) {
     for (const { country, found } of translated) {
       const name = plain(found[at] ?? "");
@@ -110,8 +196,12 @@ export function readCountries({ lines, countries }: { lines: readonly string[]; 
       }
     }
   }
-  others.forEach((country, name) => { add(name, country); });
-  ["", ...ambiguous].forEach((name) => { names.delete(name); });
+  others.forEach((country, name) => {
+    add(name, country);
+  });
+  ["", ...ambiguous].forEach((name) => {
+    names.delete(name);
+  });
   const known: Countries = {
     all,
     names,

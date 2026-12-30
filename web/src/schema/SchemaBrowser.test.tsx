@@ -23,7 +23,10 @@ function open(props: Partial<SchemaBrowserProps> = {}) {
   return { onInsert, onRefresh };
 }
 const tree = () => screen.getByRole("tree");
-const names = () => within(tree()).getAllByRole("treeitem").map((item) => item.querySelector("[title]")?.textContent);
+const names = () =>
+  within(tree())
+    .getAllByRole("treeitem")
+    .map((item) => item.querySelector("[title]")?.textContent);
 const active = () => document.getElementById(tree().getAttribute("aria-activedescendant") ?? "");
 const press = (...keys: string[]) => {
   for (const key of keys) {
@@ -43,14 +46,26 @@ describe("SchemaBrowser", () => {
   });
 
   it("says from which server a foreign table comes, and where that is only if it knows", () => {
-    const tables = [{ name: "stock", kind: "foreign_table" as const, columns: [], foreign: { server: "warehouse", schema: "old", table: "stock_2" } }];
+    const tables = [
+      {
+        name: "stock",
+        kind: "foreign_table" as const,
+        columns: [],
+        foreign: { server: "warehouse", schema: "old", table: "stock_2" },
+      },
+    ];
     const catalog = { loaded_at: "", schemas: [{ name: "public", tables }] };
     const { unmount } = render(<SchemaBrowser catalog={catalog} onRefresh={vi.fn()} />);
     fireEvent.click(screen.getByRole("treeitem", { name: /^stock/ }));
     expect(screen.getByText("Shows old.stock_2 of the foreign server warehouse")).toBeDefined();
     expect(screen.queryByText(/^Which is/)).toBeNull();
     unmount();
-    open({ catalog: { ...catalog, foreign_servers: [{ name: "warehouse", host: "db.example.com", port: "5433", database: "goods" }] } });
+    open({
+      catalog: {
+        ...catalog,
+        foreign_servers: [{ name: "warehouse", host: "db.example.com", port: "5433", database: "goods" }],
+      },
+    });
     fireEvent.click(screen.getByRole("treeitem", { name: /^stock/ }));
     expect(screen.getByText("Which is goods on db.example.com, port 5433")).toBeDefined();
   });
@@ -94,7 +109,9 @@ describe("SchemaBrowser", () => {
 
   it("inserts the schema public where another schema has the same name", () => {
     const [main] = shop.schemas;
-    const { onInsert } = open({ catalog: { ...shop, schemas: [...shop.schemas, { name: "archive", tables: main?.tables.slice(0, 1) ?? [] }] } });
+    const { onInsert } = open({
+      catalog: { ...shop, schemas: [...shop.schemas, { name: "archive", tables: main?.tables.slice(0, 1) ?? [] }] },
+    });
     press("ArrowDown", "Enter");
     expect(onInsert).toHaveBeenLastCalledWith("public.customers");
     press("ArrowDown", "Enter");
@@ -139,11 +156,21 @@ describe("SchemaBrowser", () => {
   });
 
   describe("with public links", () => {
-    const place = (more: Partial<PublicPlace> = {}): PublicPlace =>
-      ({ dashboard: { id: "d1", name: "Sales" }, question: { id: "q1", name: "By city" }, links: 1, paused: false, doubt: "", ...more });
+    const place = (more: Partial<PublicPlace> = {}): PublicPlace => ({
+      dashboard: { id: "d1", name: "Sales" },
+      question: { id: "q1", name: "By city" },
+      links: 1,
+      paused: false,
+      doubt: "",
+      ...more,
+    });
     const show = (answer: PublicTablesAnswer | undefined, error?: string) => {
       const retry = vi.fn();
-      render(<MemoryRouter><SchemaBrowser catalog={shop} onRefresh={vi.fn()} publicTables={toPublicTables(answer, error, retry)} /></MemoryRouter>);
+      render(
+        <MemoryRouter>
+          <SchemaBrowser catalog={shop} onRefresh={vi.fn()} publicTables={toPublicTables(answer, error, retry)} />
+        </MemoryRouter>,
+      );
       return retry;
     };
     const table = (name: string, places = [0], schema = "public") => ({ schema, name, places });
@@ -192,14 +219,23 @@ describe("SchemaBrowser", () => {
       expect(row(/^Stock/).textContent).toContain("has tables that may be used by public links");
       expect(screen.getByText("Public links may use other tables too")).toBeDefined();
       fireEvent.click(row(/^customers/));
-      expect(screen.getByLabelText("Details").textContent).toContain("By city on Sales calls peek, and a function of the database can read any table");
+      expect(screen.getByLabelText("Details").textContent).toContain(
+        "By city on Sales calls peek, and a function of the database can read any table",
+      );
     });
 
     it("keeps the question mark beside the mark of another site, also on a schema that is closed", () => {
-      show({ tables: [table("orders"), table("bins", [0], "Stock")], places: [place({ embedded: true }), place({ doubt: "function", dashboard: { id: "d2", name: "Linked" } })] });
-      expect(row(/^orders/).textContent).toContain("used in a dashboard of another site, and may be used by a public link");
+      show({
+        tables: [table("orders"), table("bins", [0], "Stock")],
+        places: [place({ embedded: true }), place({ doubt: "function", dashboard: { id: "d2", name: "Linked" } })],
+      });
+      expect(row(/^orders/).textContent).toContain(
+        "used in a dashboard of another site, and may be used by a public link",
+      );
       expect(row(/^orders/).textContent).toContain("?");
-      expect(row(/^Stock/).textContent).toContain("has tables used in dashboards of another site, and tables that may be used by public links");
+      expect(row(/^Stock/).textContent).toContain(
+        "has tables used in dashboards of another site, and tables that may be used by public links",
+      );
       fireEvent.click(row(/^orders/));
       const details = screen.getByLabelText("Details").textContent;
       expect(details).toContain("Used in a dashboard of another site.");
@@ -218,13 +254,17 @@ describe("SchemaBrowser", () => {
 
     it("says so while it is not known", () => {
       const retry = vi.fn();
-      const { unmount } = render(<SchemaBrowser catalog={shop} onRefresh={vi.fn()} publicTables={toPublicTables(undefined, undefined, retry)} />);
+      const { unmount } = render(
+        <SchemaBrowser catalog={shop} onRefresh={vi.fn()} publicTables={toPublicTables(undefined, undefined, retry)} />,
+      );
       // The answer is on its way, which is no doubt. Nothing says that it is private either.
       expect(row(/^orders/).textContent).not.toContain("used");
       expect(row(/^Stock/).textContent).not.toContain("used");
       expect(screen.getByText("Looking for tables that public links use.")).toBeDefined();
       fireEvent.click(row(/^orders/));
-      expect(screen.getByLabelText("Details").textContent).toContain("Plotgres is looking whether a public link uses it.");
+      expect(screen.getByLabelText("Details").textContent).toContain(
+        "Plotgres is looking whether a public link uses it.",
+      );
       unmount();
       const again = show({ tables: [], places: [] }, "The server did not answer.");
       expect(row(/^orders/).textContent).toContain("may be used");
@@ -237,13 +277,20 @@ describe("SchemaBrowser", () => {
       show({
         tables: [table("orders", [0, 1, 2])],
         places: [
-          place({ question: null, list: { filter: "City", from: "column" } }), place({ question: { id: "q2", name: "Cities" }, list: { filter: "City", from: "question" } }),
+          place({ question: null, list: { filter: "City", from: "column" } }),
+          place({ question: { id: "q2", name: "Cities" }, list: { filter: "City", from: "question" } }),
           place({ dashboard: null, question: null, list: { filter: null, from: "question" } }),
         ],
       });
       fireEvent.click(row(/^orders/));
-      expect(within(screen.getByRole("list", { name: "Public links that use this table" })).getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual([
-        "The list of the filter “City” on Sales", "Cities, for the list of the filter “City” on Sales", "The list of a filter on a dashboard that you cannot see",
+      expect(
+        within(screen.getByRole("list", { name: "Public links that use this table" }))
+          .getAllByRole("listitem")
+          .map(({ textContent }) => textContent),
+      ).toEqual([
+        "The list of the filter “City” on Sales",
+        "Cities, for the list of the filter “City” on Sales",
+        "The list of a filter on a dashboard that you cannot see",
       ]);
     });
 
@@ -254,9 +301,13 @@ describe("SchemaBrowser", () => {
       });
       expect(row(/^orders/).textContent).not.toContain("public link");
       fireEvent.click(row(/^orders/));
-      expect(screen.getByRole("list", { name: "Paused links that use this table" }).textContent).toBe("By city on Sales");
+      expect(screen.getByRole("list", { name: "Paused links that use this table" }).textContent).toBe(
+        "By city on Sales",
+      );
       fireEvent.click(row(/^customers/));
-      expect(screen.getByRole("list", { name: "Public links that use this table" }).textContent).toBe("A question on a dashboard that you cannot see");
+      expect(screen.getByRole("list", { name: "Public links that use this table" }).textContent).toBe(
+        "A question on a dashboard that you cannot see",
+      );
     });
   });
 
@@ -270,8 +321,14 @@ describe("SchemaBrowser", () => {
 
 it("searches 20,000 columns in a time that grows with their number", () => {
   expect(visibleRows(hugeCatalog(), "column_1", new Map()).length).toBe(1 + 1000 * 12);
-  expect(growth((tables) => {
-    const catalog = hugeCatalog(tables);
-    return () => visibleRows(catalog, "column_1", new Map());
-  }, 100, 400)).toBeLessThan(linear);
+  expect(
+    growth(
+      (tables) => {
+        const catalog = hugeCatalog(tables);
+        return () => visibleRows(catalog, "column_1", new Map());
+      },
+      100,
+      400,
+    ),
+  ).toBeLessThan(linear);
 });

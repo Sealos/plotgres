@@ -18,11 +18,19 @@ export function readShapes(path: string): Position[][][] {
     const [partCount, pointCount] = [file.readInt32LE(record + 36), file.readInt32LE(record + 40)];
     const starts = Array.from({ length: partCount }, (_, part) => file.readInt32LE(record + 44 + 4 * part));
     const points = record + 44 + 4 * partCount;
-    shapes.push(starts.map((start, part) => {
-      const end = starts[part + 1] ?? pointCount;
-      return Array.from({ length: end - start }, (_, index) =>
-        [file.readDoubleLE(points + 16 * (start + index)), file.readDoubleLE(points + 16 * (start + index) + 8)] as const);
-    }));
+    shapes.push(
+      starts.map((start, part) => {
+        const end = starts[part + 1] ?? pointCount;
+        return Array.from(
+          { length: end - start },
+          (_, index) =>
+            [
+              file.readDoubleLE(points + 16 * (start + index)),
+              file.readDoubleLE(points + 16 * (start + index) + 8),
+            ] as const,
+        );
+      }),
+    );
   }
   return shapes;
 }
@@ -58,6 +66,14 @@ export function readTable(path: string): Record<string, string>[] {
   }
   return Array.from({ length: count }, (_, row) => {
     let at = start + row * length + 1;
-    return Object.fromEntries(fields.map(({ name, size }) => [name, file.toString("utf8", at, (at += size)).replaceAll("\0", "").trim()]));
+    return Object.fromEntries(
+      fields.map(({ name, size }) => [
+        name,
+        file
+          .toString("utf8", at, (at += size))
+          .replaceAll("\0", "")
+          .trim(),
+      ]),
+    );
   });
 }

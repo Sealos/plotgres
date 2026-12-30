@@ -65,7 +65,13 @@ export interface ConnectionWarning {
 
 export type ConnectionTest =
   | { state: "running" }
-  | { state: "succeeded"; serverVersion: string; checksIdentity?: boolean; unusedKeys?: readonly string[]; warnings: readonly ConnectionWarning[] }
+  | {
+      state: "succeeded";
+      serverVersion: string;
+      checksIdentity?: boolean;
+      unusedKeys?: readonly string[];
+      warnings: readonly ConnectionWarning[];
+    }
   | { state: "failed"; message: string };
 
 const warningTexts: Record<WarningCode, (role: string) => string> = {
@@ -79,18 +85,20 @@ const warningTexts: Record<WarningCode, (role: string) => string> = {
   read_all_data: (role) => `${role} can read every table, also those that are created later.`,
   replication: (role) =>
     `${role} can replicate. It can read every change to the database, whatever its other rights, and keep the server from freeing disk space.`,
-  read_all_stats: (role) =>
-    `${role} sees the queries that everyone runs on this server, with the values in them.`,
+  read_all_stats: (role) => `${role} sees the queries that everyone runs on this server, with the values in them.`,
   metadata_functions: (role) =>
     `${role} can call functions that run as someone who can read the data of Plotgres. Check what they show, or use another database.`,
   metadata_server: (role) =>
     `${role} can read foreign tables that may show the data of a Plotgres, because of their server, schema or columns. Check that they do not.`,
-  row_security_owner: (role) => `${role} owns tables that do not force row-level security, so their policies do not apply to it.`,
+  row_security_owner: (role) =>
+    `${role} owns tables that do not force row-level security, so their policies do not apply to it.`,
 };
 
 export function describeWarning({ code, role }: ConnectionWarning): string {
   // The server can be newer than this page.
-  return Object.hasOwn(warningTexts, code) ? warningTexts[code](role) : `${role} can do more than read (${code}). Reload the page for an explanation.`;
+  return Object.hasOwn(warningTexts, code)
+    ? warningTexts[code](role)
+    : `${role} can do more than read (${code}). Reload the page for an explanation.`;
 }
 
 /**
@@ -98,17 +106,29 @@ export function describeWarning({ code, role }: ConnectionWarning): string {
  * redirect it. Changing one of them needs the password again.
  */
 export function needsPasswordAgain(before: ConnectionValues, after: ConnectionValues): boolean {
-  return needsSshKey(before, after) || after.sshHost !== before.sshHost || (["host", "port", "username", "tlsMode", "caCertificate"] as const).some(
-    (field) => before[field] !== after[field],
+  return (
+    needsSshKey(before, after) ||
+    after.sshHost !== before.sshHost ||
+    (["host", "port", "username", "tlsMode", "caCertificate"] as const).some((field) => before[field] !== after[field])
   );
 }
 
 /** The SSH key is bound to the server where it is used. */
 export function needsSshKey(before: ConnectionValues, after: ConnectionValues): boolean {
-  return after.sshHost !== "" && (["sshHost", "sshPort", "sshUsername", "sshHostKey"] as const).some((field) => before[field] !== after[field]);
+  return (
+    after.sshHost !== "" &&
+    (["sshHost", "sshPort", "sshUsername", "sshHostKey"] as const).some((field) => before[field] !== after[field])
+  );
 }
 
-export const withoutTunnel = { sshHost: "", sshPort: 22, sshUsername: "", sshHostKey: "", sshKey: null, sshKeyPassphrase: "" } as const;
+export const withoutTunnel = {
+  sshHost: "",
+  sshPort: 22,
+  sshUsername: "",
+  sshHostKey: "",
+  sshKey: null,
+  sshKeyPassphrase: "",
+} as const;
 
 export const newConnection: ConnectionValues = {
   name: "",
@@ -141,7 +161,10 @@ export const newConnection: ConnectionValues = {
 
 /** The key of a client certificate belongs to it, and is bound to the same fields as the password. */
 export function needsClientKey(before: ConnectionValues, after: ConnectionValues): boolean {
-  return after.clientCertificate !== "" && (before.clientCertificate !== after.clientCertificate || needsPasswordAgain(before, after));
+  return (
+    after.clientCertificate !== "" &&
+    (before.clientCertificate !== after.clientCertificate || needsPasswordAgain(before, after))
+  );
 }
 
 /** What to save or test. `before` is what is stored, or a new connection. */
@@ -173,12 +196,18 @@ export function toConnectionInput(values: ConnectionValues, before: ConnectionVa
     ...(values.identityKey === before.identityKey ? {} : { identity_key: values.identityKey ?? "" }),
     ...(values.identityKey === "" ? {} : { sign_user_identity: true }),
     // Left out if they stay, because older servers refuse what they do not know.
-    ...(values.forbidStoredResults === before.forbidStoredResults ? {} : { forbid_stored_results: values.forbidStoredResults }),
+    ...(values.forbidStoredResults === before.forbidStoredResults
+      ? {}
+      : { forbid_stored_results: values.forbidStoredResults }),
     ...(values.firstWeekday === before.firstWeekday ? {} : { first_weekday: values.firstWeekday }),
     ...(values.forbidPublicLinks === before.forbidPublicLinks ? {} : { forbid_public_links: values.forbidPublicLinks }),
-    ...(values.forbidValueSuggestions === before.forbidValueSuggestions ? {} : { forbid_value_suggestions: values.forbidValueSuggestions }),
+    ...(values.forbidValueSuggestions === before.forbidValueSuggestions
+      ? {}
+      : { forbid_value_suggestions: values.forbidValueSuggestions }),
     ...(values.allowSqlHelp === before.allowSqlHelp ? {} : { allow_sql_help: values.allowSqlHelp }),
-    ...(values.allowServerPrograms === before.allowServerPrograms ? {} : { allow_server_programs: values.allowServerPrograms }),
+    ...(values.allowServerPrograms === before.allowServerPrograms
+      ? {}
+      : { allow_server_programs: values.allowServerPrograms }),
   };
 }
 

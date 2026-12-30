@@ -5,8 +5,14 @@ import { PeriodField } from "./PeriodField";
 
 function open(props: Partial<Parameters<typeof PeriodField>[0]> = {}) {
   const onChange = vi.fn();
-  const onSubmit = vi.fn((event: React.SyntheticEvent) => { event.preventDefault(); });
-  render(<form onSubmit={onSubmit}><PeriodField name="p" label="Ordered" value="" onChange={onChange} {...props} /></form>);
+  const onSubmit = vi.fn((event: React.SyntheticEvent) => {
+    event.preventDefault();
+  });
+  render(
+    <form onSubmit={onSubmit}>
+      <PeriodField name="p" label="Ordered" value="" onChange={onChange} {...props} />
+    </form>,
+  );
   const button = screen.getByRole("button", { name: /^Ordered: / });
   fireEvent.click(button);
   return { onChange, onSubmit, button, dialog: within(screen.getByRole("dialog", { name: "Ordered" })) };
@@ -16,7 +22,9 @@ it("says its value in words, and chooses one of the usual periods", () => {
   const { onChange, button, dialog } = open({ value: "last-7-days", hint: "16 Dec 2026 to 22 Dec 2026" });
   expect(button.textContent).toBe("Last 7 days");
   expect(button.getAttribute("aria-expanded")).toBe("true");
-  expect(document.getElementById(button.getAttribute("aria-describedby") ?? "")?.textContent).toBe("16 Dec 2026 to 22 Dec 2026");
+  expect(document.getElementById(button.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+    "16 Dec 2026 to 22 Dec 2026",
+  );
   const chosen = dialog.getByRole("button", { name: "Last 7 days" });
   expect(chosen.getAttribute("aria-pressed")).toBe("true");
   expect(document.activeElement).toBe(chosen);
@@ -62,7 +70,9 @@ it("goes back to its default, or to no value", () => {
 });
 
 it("shows its default, and what is wrong", () => {
-  render(<PeriodField name="p" label="Ordered" value="" fallback="last-week" error="Choose a period." onChange={vi.fn()} />);
+  render(
+    <PeriodField name="p" label="Ordered" value="" fallback="last-week" error="Choose a period." onChange={vi.fn()} />,
+  );
   const button = screen.getByRole("button", { name: "Ordered: Last week" });
   expect(document.getElementById(button.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Choose a period.");
 });

@@ -1,5 +1,13 @@
 import type { Parameter, Question, TableColumn } from "../api/types";
-import { columnNames, type Definition, type Field, fromSent, nameOfBoxes, newColumn, type SentDefinition } from "../builder/definition";
+import {
+  columnNames,
+  type Definition,
+  type Field,
+  fromSent,
+  nameOfBoxes,
+  newColumn,
+  type SentDefinition,
+} from "../builder/definition";
 import type { ChartPart } from "../charts/part";
 import { emptyBuilderDraft, type BuilderDraft, redefine, withoutLists } from "../questions/draft";
 import { toDeclaration } from "../questions/declaration";
@@ -28,22 +36,29 @@ export interface AskedQuestion {
 }
 
 /** A question as the server has it, with the values of its answer. Undefined if this person may not know how it was built. */
-export const askedQuestion = (question: Question, values: AskedQuestion["values"], { periods, storedAt, eventsFrom }: Pick<AskedQuestion, "periods" | "storedAt" | "eventsFrom"> = {}): AskedQuestion | undefined =>
-  question.definition === undefined ? undefined : {
-    startsFrom: question.id,
-    connectionId: question.connection.id,
-    definition: fromSent(question.definition),
-    parameters: question.parameters,
-    values,
-    periods,
-    storedAt,
-    eventsFrom,
-    chart: toChartSpec(question.visualization),
-    columns: question.visualization.columns,
-  };
+export const askedQuestion = (
+  question: Question,
+  values: AskedQuestion["values"],
+  { periods, storedAt, eventsFrom }: Pick<AskedQuestion, "periods" | "storedAt" | "eventsFrom"> = {},
+): AskedQuestion | undefined =>
+  question.definition === undefined
+    ? undefined
+    : {
+        startsFrom: question.id,
+        connectionId: question.connection.id,
+        definition: fromSent(question.definition),
+        parameters: question.parameters,
+        values,
+        periods,
+        storedAt,
+        eventsFrom,
+        chart: toChartSpec(question.visualization),
+        columns: question.visualization.columns,
+      };
 
 /** What a request says about where it starts. */
-export const originOf = (startsFrom: string | undefined) => (startsFrom === undefined ? {} : { starts_from: startsFrom });
+export const originOf = (startsFrom: string | undefined) =>
+  startsFrom === undefined ? {} : { starts_from: startsFrom };
 
 /** What the server offers, see internal/builder/steps.go. */
 export interface NextStep {
@@ -72,20 +87,30 @@ export interface Comparable {
 }
 
 /** The columns of a definition that form its groups, or all if it lists rows. */
-export const groupColumns = ({ columns, histogram }: Definition): readonly number[] => (histogram !== undefined ? [0, 1] : [...columns.keys()].filter((index) => columns[index]?.aggregate === ""));
+export const groupColumns = ({ columns, histogram }: Definition): readonly number[] =>
+  histogram !== undefined ? [0, 1] : [...columns.keys()].filter((index) => columns[index]?.aggregate === "");
 
-export const isSummarized = ({ columns, box, histogram }: Definition) => box !== undefined || histogram !== undefined || columns.some(({ aggregate }) => aggregate !== "");
+export const isSummarized = ({ columns, box, histogram }: Definition) =>
+  box !== undefined || histogram !== undefined || columns.some(({ aggregate }) => aggregate !== "");
 
 /** Undefined for a period without an end. */
-const dayBefore = (date: string) => (isDate(date) ? new Date(Date.parse(date) - 86_400_000).toISOString().slice(0, 10) : undefined);
+const dayBefore = (date: string) =>
+  isDate(date) ? new Date(Date.parse(date) - 86_400_000).toISOString().slice(0, 10) : undefined;
 
 /** The values for a request, in which periods are the days that they meant. */
 export const valuesThen = ({ values, periods = {}, parameters }: AskedQuestion): Readonly<Record<string, SentValue>> =>
-  Object.fromEntries(Object.entries({ ...Object.fromEntries(Object.keys(periods).map((name) => [name, null])), ...values }).filter(([name]) => parameters.some((each) => each.name === name)).map(([name, value]) => {
-    const days = Object.hasOwn(periods, name) ? periods[name] : undefined;
-    const last = days && dayBefore(days.end);
-    return [name, days === undefined || last === undefined || !isDate(days.start) ? value : `${days.start}..${last}`];
-  }));
+  Object.fromEntries(
+    Object.entries({ ...Object.fromEntries(Object.keys(periods).map((name) => [name, null])), ...values })
+      .filter(([name]) => parameters.some((each) => each.name === name))
+      .map(([name, value]) => {
+        const days = Object.hasOwn(periods, name) ? periods[name] : undefined;
+        const last = days && dayBefore(days.end);
+        return [
+          name,
+          days === undefined || last === undefined || !isDate(days.start) ? value : `${days.start}..${last}`,
+        ];
+      }),
+  );
 
 /** The question of a step, as unsaved work: with what the values were as its defaults, and a chart that fits it. */
 export function draftOf(step: NextStep, asked: AskedQuestion, measure: number | undefined): BuilderDraft {
@@ -94,8 +119,14 @@ export function draftOf(step: NextStep, asked: AskedQuestion, measure: number | 
   const start: BuilderDraft = {
     ...emptyBuilderDraft,
     connectionId: asked.connectionId,
-    declarations: withoutLists(asked.parameters).filter(({ name }) => used.has(name)).map(toDeclaration).map((each) =>
-      (Object.hasOwn(asked.values, each.name) ? { ...each, defaultValue: fromSentValue(asked.values[each.name] ?? null, each.multiple) || null } : each)),
+    declarations: withoutLists(asked.parameters)
+      .filter(({ name }) => used.has(name))
+      .map(toDeclaration)
+      .map((each) =>
+        Object.hasOwn(asked.values, each.name)
+          ? { ...each, defaultValue: fromSentValue(asked.values[each.name] ?? null, each.multiple) || null }
+          : each,
+      ),
     definition: asked.definition,
     chart: asked.chart,
     columns: asked.columns,
@@ -112,8 +143,12 @@ export function draftOf(step: NextStep, asked: AskedQuestion, measure: number | 
     return { ...start, definition, chart: boxesOf(nameOfBoxes(definition)), columns: [], showAs: "chart" };
   }
   const own = measure === undefined ? undefined : asked.definition.columns[measure];
-  const isOwn = ({ aggregate, column, formula }: Definition["columns"][number]) => aggregate !== "" && aggregate === own?.aggregate && column === own.column && formula === own.formula;
-  const drawn = Math.max(definition.columns.findIndex(isOwn), definition.columns.findIndex(({ aggregate }) => aggregate !== ""));
+  const isOwn = ({ aggregate, column, formula }: Definition["columns"][number]) =>
+    aggregate !== "" && aggregate === own?.aggregate && column === own.column && formula === own.formula;
+  const drawn = Math.max(
+    definition.columns.findIndex(isOwn),
+    definition.columns.findIndex(({ aggregate }) => aggregate !== ""),
+  );
   const group = definition.columns.findIndex(({ aggregate }, index) => index > 0 && aggregate === "");
   const chart: NamedChartSpec = {
     type: "bar",
@@ -128,7 +163,12 @@ export function draftOf(step: NextStep, asked: AskedQuestion, measure: number | 
 export function splitOverTime(overTime: SentDefinition, by: Partial<Field>, title: string): NextStep {
   const { columns = [], ...rest } = overTime;
   const [period, ...others] = columns;
-  return { kind: "split", split_by: title, column: -1, definition: { ...rest, columns: [...(period === undefined ? [] : [period]), newColumn(by), ...others] } };
+  return {
+    kind: "split",
+    split_by: title,
+    column: -1,
+    definition: { ...rest, columns: [...(period === undefined ? [] : [period]), newColumn(by), ...others] },
+  };
 }
 
 const readable = (name: string) => name.replaceAll("_", " ");
@@ -141,7 +181,9 @@ export function nameOfStep(step: NextStep, part: ChartPart, { definition }: Aske
     case "split":
       return `Split by ${readable(step.split_by ?? "")}`;
     case "only": {
-      const texts = [...new Set(part.rows.map((row) => valueText(part, step.column, part.result.value(row, step.column))))];
+      const texts = [
+        ...new Set(part.rows.map((row) => valueText(part, step.column, part.result.value(row, step.column)))),
+      ];
       const what = texts.length > 2 ? `these ${String(texts.length)} values` : texts.join(" and ");
       return isSummarized(definition) ? `Only ${what}` : `Only rows with ${what}`;
     }

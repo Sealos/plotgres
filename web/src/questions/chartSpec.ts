@@ -66,17 +66,32 @@ export function toChartSpec(saved: Visualization): NamedChartSpec | undefined {
       ...(asLine === true ? { asLine } : {}),
       ...(rightAxis === true ? { rightAxis } : {}),
     })),
-    ...(saved.goals.length === 0 ? {} : { goals: saved.goals.map(({ label, value, column, right_axis: rightAxis }) => ({
-      ...(label === "" ? {} : { label }),
-      ...(value === null ? {} : { value }),
-      ...(column === null ? {} : { column }),
-      ...(rightAxis ? { rightAxis } : {}),
-    })) }),
-    ...(kindOf(type).ranges && saved.ranges.length > 0 ? { ranges: saved.ranges.map(({ from, label, color }) => ({ from, color, ...(label === "" ? {} : { label }) })) } : {}),
-    ...(series.some(({ right_axis: isRight }) => isRight === true) ? { right: {
-      title: saved.right_title,
-      format: { numbers: saved.right_number_style, ...(saved.right_decimals === null ? {} : { decimals: saved.right_decimals }), prefix: saved.right_number_prefix, suffix: saved.right_number_suffix },
-    } } : {}),
+    ...(saved.goals.length === 0
+      ? {}
+      : {
+          goals: saved.goals.map(({ label, value, column, right_axis: rightAxis }) => ({
+            ...(label === "" ? {} : { label }),
+            ...(value === null ? {} : { value }),
+            ...(column === null ? {} : { column }),
+            ...(rightAxis ? { rightAxis } : {}),
+          })),
+        }),
+    ...(kindOf(type).ranges && saved.ranges.length > 0
+      ? { ranges: saved.ranges.map(({ from, label, color }) => ({ from, color, ...(label === "" ? {} : { label }) })) }
+      : {}),
+    ...(series.some(({ right_axis: isRight }) => isRight === true)
+      ? {
+          right: {
+            title: saved.right_title,
+            format: {
+              numbers: saved.right_number_style,
+              ...(saved.right_decimals === null ? {} : { decimals: saved.right_decimals }),
+              prefix: saved.right_number_prefix,
+              suffix: saved.right_number_suffix,
+            },
+          },
+        }
+      : {}),
     ...(saved.hide_events && kindOf(type).axes ? { events: false } : {}),
     ...(kindOf(type).shades ? { shading: saved.show_shading } : {}),
   };

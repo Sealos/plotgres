@@ -8,7 +8,8 @@
   grid-template-rows: auto 1fr;
   min-height: 100dvh;
   background: var(--color-sunken);
-  padding: var(--space-5) var(--space-4) calc(var(--margin-bottom) + var(--space-5)) calc(var(--margin-left) + var(--space-4));
+  padding: var(--space-5) var(--space-4) calc(var(--margin-bottom) + var(--space-5))
+    calc(var(--margin-left) + var(--space-4));
 }
 
 /* The axes cross at the lower left, as in every chart. */

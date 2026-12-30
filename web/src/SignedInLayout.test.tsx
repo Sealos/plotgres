@@ -22,7 +22,9 @@ it("shows in the list of connections what was found since it was loaded", async 
   render(<RouterProvider router={router} />);
   await screen.findByRole("table", { name: "Connections" });
   await act(() => router.navigate("/questions"));
-  connection = testConnection({ rights_check: { checked_at: "2026-01-01T00:00:00Z", excess: [{ kind: "changes_data", hidden: false }] } });
+  connection = testConnection({
+    rights_check: { checked_at: "2026-01-01T00:00:00Z", excess: [{ kind: "changes_data", hidden: false }] },
+  });
   await act(() => router.navigate("/connections"));
   expect(await screen.findByText("Can change data")).toBeDefined();
 });

@@ -22,7 +22,9 @@ export function ActiveFilters({ facets, folders, offered, withFolder = true }: A
   const address = useListAddress();
   const folder = withFolder && facets.folder !== undefined ? nameOfFolder(folders, facets.folder) : "";
   const chips: readonly { name: Parameters<typeof withFacet>[1]; value: string; label: string; icon: IconName }[] = [
-    ...(folder === "" || facets.folder === undefined ? [] : [{ name: "folder" as const, value: facets.folder, label: folder, icon: "folder" as const }]),
+    ...(folder === "" || facets.folder === undefined
+      ? []
+      : [{ name: "folder" as const, value: facets.folder, label: folder, icon: "folder" as const }]),
     ...(facets.tags ?? []).map((tag) => ({ name: "tag" as const, value: tag, label: tag, icon: "tag" as const })),
     ...(offered === undefined ? [] : offeredFacets(offered)).flatMap(({ name, title, icon, values }) => {
       const value = facets[name];
@@ -31,28 +33,43 @@ export function ActiveFilters({ facets, folders, offered, withFolder = true }: A
       return value === undefined ? [] : [{ name, value, label: found?.name ?? title, icon: found?.icon ?? icon }];
     }),
   ];
-  return chips.length > 0 && (
-    <ul aria-label="Filters in use" className={styles.filters}>
-      {chips.map(({ name, value, label, icon }) => (
-        <li key={`${name} ${value}`}>
-          <Link to={{ pathname, search: withFacet(address, name, value, true) }} replace aria-label={`Remove the filter ${label}`}>
-            <Icon name={icon} size={12} />
-            {label}
-            <Icon name="close" size={10} />
-          </Link>
-        </li>
-      ))}
-    </ul>
+  return (
+    chips.length > 0 && (
+      <ul aria-label="Filters in use" className={styles.filters}>
+        {chips.map(({ name, value, label, icon }) => (
+          <li key={`${name} ${value}`}>
+            <Link
+              to={{ pathname, search: withFacet(address, name, value, true) }}
+              replace
+              aria-label={`Remove the filter ${label}`}
+            >
+              <Icon name={icon} size={12} />
+              {label}
+              <Icon name="close" size={10} />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    )
   );
 }
 
 /** Chooses filters where there is no room for the column beside the page. */
-export function PhoneFilters({ offered, folders, withFolder = true }: Pick<ActiveFiltersProps, "folders" | "offered" | "withFolder">) {
+export function PhoneFilters({
+  offered,
+  folders,
+  withFolder = true,
+}: Pick<ActiveFiltersProps, "folders" | "offered" | "withFolder">) {
   const { pathname } = useLocation();
   const address = useListAddress();
   const navigate = useNavigate();
-  const go = (search: string) => { void navigate({ pathname, search }, { replace: true }); };
-  const tags = (offered?.tags ?? []).map(({ name }) => name).filter((tag) => !address.getAll("tag").includes(tag)).sort();
+  const go = (search: string) => {
+    void navigate({ pathname, search }, { replace: true });
+  };
+  const tags = (offered?.tags ?? [])
+    .map(({ name }) => name)
+    .filter((tag) => !address.getAll("tag").includes(tag))
+    .sort();
   const fields = [
     withFolder && folders.length > 1 && (
       <Select
@@ -61,7 +78,9 @@ export function PhoneFilters({ offered, folders, withFolder = true }: Pick<Activ
         label="Folder"
         value={address.get("folder") ?? topFolder}
         options={folderOptions(folders)}
-        onChange={({ target: { value } }) => { go(withFacet(address, "folder", value === topFolder ? undefined : value)); }}
+        onChange={({ target: { value } }) => {
+          go(withFacet(address, "folder", value === topFolder ? undefined : value));
+        }}
       />
     ),
     tags.length > 0 && (
@@ -71,12 +90,16 @@ export function PhoneFilters({ offered, folders, withFolder = true }: Pick<Activ
         label="Tag"
         value=""
         options={[{ value: "", label: "Choose a tag" }, ...tags.map((tag) => ({ value: tag, label: tag }))]}
-        onChange={({ target: { value } }) => { go(withFacet(address, "tag", value)); }}
+        onChange={({ target: { value } }) => {
+          go(withFacet(address, "tag", value));
+        }}
       />
     ),
   ].filter((field) => field !== false);
   // The same as beside the page: one author of everything is nothing to choose.
-  const more = (offered === undefined ? [] : offeredFacets(offered)).filter(({ name, values }) => values.length > 1 || (address.has(name) && values.length > 0));
+  const more = (offered === undefined ? [] : offeredFacets(offered)).filter(
+    ({ name, values }) => values.length > 1 || (address.has(name) && values.length > 0),
+  );
   return (
     <>
       {withFolder && fields.length > 0 ? <div className={styles.fields}>{fields}</div> : fields}
@@ -91,7 +114,9 @@ export function PhoneFilters({ offered, folders, withFolder = true }: Pick<Activ
                 label={title}
                 value={address.get(name) ?? ""}
                 options={[{ value: "", label: "All" }, ...values.map(({ id, name: label }) => ({ value: id, label }))]}
-                onChange={({ target: { value } }) => { go(withFacet(address, name, value === "" ? undefined : value)); }}
+                onChange={({ target: { value } }) => {
+                  go(withFacet(address, name, value === "" ? undefined : value));
+                }}
               />
             ))}
           </div>

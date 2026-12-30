@@ -49,7 +49,9 @@ test("a user is added, changed, deactivated and gets a new password", async ({ p
   await using other = await elsewhere(browser);
   const person = other.page;
   const requested: string[] = [];
-  person.on("request", (request) => { requested.push(request.url()); });
+  person.on("request", (request) => {
+    requested.push(request.url());
+  });
   await person.goto(link);
   await expect(person.getByText(email)).toBeVisible();
   await screenshot(person, "choose-password");
@@ -59,7 +61,14 @@ test("a user is added, changed, deactivated and gets a new password", async ({ p
   expect(requested.filter((address) => new URL(address).href.replace(/#.*/, "").includes(token))).toEqual([]);
 
   const navigation = person.getByRole("navigation", { name: "Main" });
-  await expect(navigation.getByRole("link")).toHaveText(["Dashboards", "Questions", "Library", "Alerts", "Reports", "Event markers"]);
+  await expect(navigation.getByRole("link")).toHaveText([
+    "Dashboards",
+    "Questions",
+    "Library",
+    "Alerts",
+    "Reports",
+    "Event markers",
+  ]);
   await person.context().clearCookies();
 
   // It works once. The page is loaded again, because only the part after the # is the same.
@@ -78,7 +87,16 @@ test("a user is added, changed, deactivated and gets a new password", async ({ p
   await expect(page.getByText(`${name} was saved.`).first()).toBeVisible();
   await screenshot(page, "user-settings");
   await person.reload();
-  await expect(navigation.getByRole("link")).toHaveText(["Dashboards", "Questions", "Library", "Alerts", "Reports", "Event markers", "Lookup tables", "Connections"]);
+  await expect(navigation.getByRole("link")).toHaveText([
+    "Dashboards",
+    "Questions",
+    "Library",
+    "Alerts",
+    "Reports",
+    "Event markers",
+    "Lookup tables",
+    "Connections",
+  ]);
 
   await page.getByRole("button", { name: "Deactivate" }).click();
   const confirmation = page.getByRole("alertdialog");
@@ -139,7 +157,12 @@ test("a link that expired or was replaced does not work", async ({ page, library
   await expect(brokenLink(other.page)).toBeVisible();
 });
 
-test("a link does not survive a corrected email, nor a new link a password chosen meanwhile", async ({ page, library, browser, browserErrors }) => {
+test("a link does not survive a corrected email, nor a new link a password chosen meanwhile", async ({
+  page,
+  library,
+  browser,
+  browserErrors,
+}) => {
   browserErrors.expect(/status of 409/);
   const user = await library.user("viewer");
   await page.goto(`/users/${user.id}`);
@@ -172,7 +195,9 @@ test("an administrator sees and changes what a user can use", async ({ page, lib
   await using other = await elsewhere(browser);
   await signIn(other.page.request, user);
   const levelOf = async () => {
-    const { connections } = (await (await other.page.request.get("/api/connections")).json()) as { connections: { id: string; access: string }[] };
+    const { connections } = (await (await other.page.request.get("/api/connections")).json()) as {
+      connections: { id: string; access: string }[];
+    };
     return connections.find(({ id }) => id === connection.id)?.access;
   };
 
@@ -216,7 +241,10 @@ test.describe("one's own account", () => {
     await expect(sessions.getByRole("row", { name: "This browser" }).getByRole("button")).toHaveCount(0);
     await screenshot(page, "account");
     // The newest one is the first of the others.
-    await sessions.getByRole("button", { name: /^End the session/ }).first().click();
+    await sessions
+      .getByRole("button", { name: /^End the session/ })
+      .first()
+      .click();
     await expect(sessions.getByRole("row")).toHaveCount(3);
     expect([await statusOf(second), await statusOf(third)]).toEqual([200, 401]);
     await page.getByRole("button", { name: "End all other sessions" }).click();
@@ -231,7 +259,9 @@ test.describe("one's own account", () => {
     await expect(page.getByText("Password changed.").first()).toBeVisible();
     expect(await statusOf(second)).toBe(401);
     expect((await page.request.get("/api/account")).status()).toBe(200);
-    const withOld = await second.page.request.post("/api/session", { data: { email: person.email, password: person.password } });
+    const withOld = await second.page.request.post("/api/session", {
+      data: { email: person.email, password: person.password },
+    });
     expect(withOld.status()).toBe(401);
     await signIn(second.page.request, { ...person, password: "another made-up password" });
     expect(await statusOf(second)).toBe(200);

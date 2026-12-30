@@ -15,13 +15,22 @@ export interface PaneSizes {
   /** What the pane at the side shows: the list of questions, or what belongs to this one. */
   pane: "list" | "own";
 }
-export const defaultSizes: PaneSizes = { browser: 256, builder: 340, editor: 40, browserOpen: true, builderOpen: true, pane: "own" };
+export const defaultSizes: PaneSizes = {
+  browser: 256,
+  builder: 340,
+  editor: 40,
+  browserOpen: true,
+  builderOpen: true,
+  pane: "own",
+};
 
 function read(): PaneSizes {
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "{}");
-    const known = Object.entries((stored ?? {}) as Partial<Record<keyof PaneSizes, unknown>>)
-      .filter(([name, value]) => Object.hasOwn(defaultSizes, name) && typeof value === typeof defaultSizes[name as keyof PaneSizes]);
+    const known = Object.entries((stored ?? {}) as Partial<Record<keyof PaneSizes, unknown>>).filter(
+      ([name, value]) =>
+        Object.hasOwn(defaultSizes, name) && typeof value === typeof defaultSizes[name as keyof PaneSizes],
+    );
     return { ...defaultSizes, ...(Object.fromEntries(known) as Partial<PaneSizes>) };
   } catch {
     // Storage is blocked or holds something else.

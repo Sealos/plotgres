@@ -1,7 +1,15 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { type ConnectionTest, type ConnectionValues, describeWarning, newConnection, toConnectionInput, type WarningCode, withoutTunnel } from "../connections/connection";
+import {
+  type ConnectionTest,
+  type ConnectionValues,
+  describeWarning,
+  newConnection,
+  toConnectionInput,
+  type WarningCode,
+  withoutTunnel,
+} from "../connections/connection";
 import { ToastProvider } from "../ui";
 import { ConnectionForm } from "../connections/ConnectionForm";
 import { SetupScreen } from "./SetupScreen";
@@ -44,7 +52,15 @@ it("setup promises nothing about other users, whom no screen can add yet", () =>
 
 describe("connection form", () => {
   it("promises only what exists", () => {
-    render(<ConnectionForm initial={newConnection} onTest={vi.fn()} onSave={vi.fn()} onCancel={vi.fn()} onPrepareIdentity={vi.fn()} />);
+    render(
+      <ConnectionForm
+        initial={newConnection}
+        onTest={vi.fn()}
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+        onPrepareIdentity={vi.fn()}
+      />,
+    );
     expect(screen.getByRole("option", { name: /^Explore/ }).textContent).toBe("Explore: also browse tables");
     expect(document.body.textContent).not.toMatch(/share|build/i);
   });
@@ -78,11 +94,26 @@ describe("connection form", () => {
     allowServerPrograms: false,
   };
 
-  function setUp(props: { editing?: "with-password" | "without-password"; test?: ConnectionTest; initial?: ConnectionValues } = {}) {
+  function setUp(
+    props: { editing?: "with-password" | "without-password"; test?: ConnectionTest; initial?: ConnectionValues } = {},
+  ) {
     const onTest = vi.fn();
     const onSave = vi.fn();
-    const onPrepareIdentity = vi.fn(() => Promise.resolve({ identity_key: "new key", identity_key_id: "new", sql: "CREATE SCHEMA plotgres_identity;" }));
-    render(<ToastProvider><ConnectionForm initial={stored} onTest={onTest} onSave={onSave} onCancel={vi.fn()} onPrepareIdentity={onPrepareIdentity} {...props} /></ToastProvider>);
+    const onPrepareIdentity = vi.fn(() =>
+      Promise.resolve({ identity_key: "new key", identity_key_id: "new", sql: "CREATE SCHEMA plotgres_identity;" }),
+    );
+    render(
+      <ToastProvider>
+        <ConnectionForm
+          initial={stored}
+          onTest={onTest}
+          onSave={onSave}
+          onCancel={vi.fn()}
+          onPrepareIdentity={onPrepareIdentity}
+          {...props}
+        />
+      </ToastProvider>,
+    );
     return { onTest, onSave, onPrepareIdentity };
   }
 
@@ -98,7 +129,11 @@ describe("connection form", () => {
   it.each([
     ["Port", "70000", "Enter a whole number from 1 to 65,535."],
     ["Host", "db:5432", "Enter only the host, without a port, user or postgres:// in front."],
-    ["Host", "postgres://db/shop", "This looks like a connection URL, which can contain a password. Paste it here to fill in all fields."],
+    [
+      "Host",
+      "postgres://db/shop",
+      "This looks like a connection URL, which can contain a password. Paste it here to fill in all fields.",
+    ],
   ])("explains a wrong %s", (label, value, message) => {
     const { onSave } = setUp();
     type(label, value);
@@ -107,30 +142,43 @@ describe("connection form", () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
-  it.each(["Address (optional)", "Host"])("takes a whole address in %s, and shows its password nowhere else", (label) => {
-    const { onSave } = setUp({ initial: newConnection });
-    const paste = (text: string) => fireEvent.paste(screen.getByLabelText(label), { clipboardData: { getData: () => text } });
-    type(/^Password/, "for another server");
-    paste("postgres://reader:s3cret@db.example.com:6432/shop?sslmode=require");
-    expect(screen.getByText("The fields below are filled in.")).toBeDefined();
-    const shown = [...document.querySelectorAll("input")].filter(({ value }) => value.includes("s3cret"));
-    expect(shown.map(({ name, type }) => [name, type])).toEqual([["password", "password"]]);
-    expect(document.body.textContent).not.toContain("s3cret");
-    press("Save connection");
-    expect(onSave).toHaveBeenCalledWith({ ...newConnection, name: "shop", host: "db.example.com", port: 6432, database: "shop", username: "reader", password: "s3cret", tlsMode: "require" });
+  it.each(["Address (optional)", "Host"])(
+    "takes a whole address in %s, and shows its password nowhere else",
+    (label) => {
+      const { onSave } = setUp({ initial: newConnection });
+      const paste = (text: string) =>
+        fireEvent.paste(screen.getByLabelText(label), { clipboardData: { getData: () => text } });
+      type(/^Password/, "for another server");
+      paste("postgres://reader:s3cret@db.example.com:6432/shop?sslmode=require");
+      expect(screen.getByText("The fields below are filled in.")).toBeDefined();
+      const shown = [...document.querySelectorAll("input")].filter(({ value }) => value.includes("s3cret"));
+      expect(shown.map(({ name, type }) => [name, type])).toEqual([["password", "password"]]);
+      expect(document.body.textContent).not.toContain("s3cret");
+      press("Save connection");
+      expect(onSave).toHaveBeenCalledWith({
+        ...newConnection,
+        name: "shop",
+        host: "db.example.com",
+        port: 6432,
+        database: "shop",
+        username: "reader",
+        password: "s3cret",
+        tlsMode: "require",
+      });
 
-    type("Host", "postgres://typed:s3cret@db.example.com/shop");
-    fireEvent.blur(screen.getByLabelText("Host"));
-    expect(screen.getByLabelText<HTMLInputElement>("User").value).toBe("typed");
-    expect(screen.getByLabelText<HTMLInputElement>("Host").value).toBe("db.example.com");
+      type("Host", "postgres://typed:s3cret@db.example.com/shop");
+      fireEvent.blur(screen.getByLabelText("Host"));
+      expect(screen.getByLabelText<HTMLInputElement>("User").value).toBe("typed");
+      expect(screen.getByLabelText<HTMLInputElement>("Host").value).toBe("db.example.com");
 
-    // The password goes with the server.
-    paste("postgres://reader@other.example.com/shop");
-    expect(screen.getByLabelText<HTMLInputElement>(/^Password/).value).toBe("");
-    paste("postgres://reader:hun/ter@other.example.com/shop");
-    expect(screen.getByText(/must be written with a percent sign/)).toBeDefined();
-    expect(document.body.innerHTML).not.toContain("hun");
-  });
+      // The password goes with the server.
+      paste("postgres://reader@other.example.com/shop");
+      expect(screen.getByLabelText<HTMLInputElement>(/^Password/).value).toBe("");
+      paste("postgres://reader:hun/ter@other.example.com/shop");
+      expect(screen.getByText(/must be written with a percent sign/)).toBeDefined();
+      expect(document.body.innerHTML).not.toContain("hun");
+    },
+  );
 
   it("never keeps an address of another kind in a field that everybody reads", () => {
     const { onSave } = setUp({ initial: newConnection });
@@ -143,7 +191,11 @@ describe("connection form", () => {
       type(label, "app:s3cret@db.internal:5432/shop");
       fireEvent.blur(screen.getByLabelText(label));
       expect(screen.getByLabelText<HTMLInputElement>("Host").value).toBe("db.internal");
-      expect([...document.querySelectorAll("input")].filter(({ value }) => value.includes("s3cret")).map((field) => field.name)).toEqual(["password"]);
+      expect(
+        [...document.querySelectorAll("input")]
+          .filter(({ value }) => value.includes("s3cret"))
+          .map((field) => field.name),
+      ).toEqual(["password"]);
       type(/^Password/, "");
     }
     type("Name", "Shop: EU @ night");
@@ -190,14 +242,19 @@ describe("connection form", () => {
     expect(await screen.findByDisplayValue("CREATE SCHEMA plotgres_identity;")).toBeDefined();
     expect(onPrepareIdentity).toHaveBeenCalledWith([]);
     press("Write the SQL with a new key");
-    await vi.waitFor(() => { expect(onPrepareIdentity).toHaveBeenLastCalledWith(["new"]); });
+    await vi.waitFor(() => {
+      expect(onPrepareIdentity).toHaveBeenLastCalledWith(["new"]);
+    });
     await screen.findByRole("button", { name: "Write the SQL with a new key" });
     press("Save connection");
     expect(onSave).toHaveBeenCalledWith({ ...stored, exposeUserIdentity: true, identityKey: "new key" });
   });
 
   it("keeps the stored key unless the check is turned off", () => {
-    const { onSave } = setUp({ editing: "without-password", initial: { ...stored, exposeUserIdentity: true, identityKey: null } });
+    const { onSave } = setUp({
+      editing: "without-password",
+      initial: { ...stored, exposeUserIdentity: true, identityKey: null },
+    });
     press("Save connection");
     fireEvent.click(screen.getByLabelText("Let the database check it"));
     press("Save connection");
@@ -221,7 +278,15 @@ describe("connection form", () => {
   });
 
   it("names the keys of the database that nobody here uses", () => {
-    setUp({ test: { state: "succeeded", serverVersion: "18.1", checksIdentity: true, unusedKeys: ["0123456789abcdef"], warnings: [] } });
+    setUp({
+      test: {
+        state: "succeeded",
+        serverVersion: "18.1",
+        checksIdentity: true,
+        unusedKeys: ["0123456789abcdef"],
+        warnings: [],
+      },
+    });
     expect(screen.getByText(/If no other Plotgres uses this database/)).toBeDefined();
     expect(screen.getByText(/WHERE id IN \('0123456789abcdef'\)/)).toBeDefined();
   });
@@ -237,8 +302,18 @@ describe("connection form", () => {
     expect(screen.getByText(/Enter the password again/)).toBeDefined();
   });
 
-  it.each([["", undefined, false], ["PEM", undefined, true], ["", { fields: { caCertificate: "This is no certificate." } }, true]])("opens the CA certificate if it has a value or an error: %j", (caCertificate, errors, isOpen) => {
-    const props = { initial: { ...stored, caCertificate }, onTest: vi.fn(), onSave: vi.fn(), onCancel: vi.fn(), onPrepareIdentity: vi.fn() };
+  it.each([
+    ["", undefined, false],
+    ["PEM", undefined, true],
+    ["", { fields: { caCertificate: "This is no certificate." } }, true],
+  ])("opens the CA certificate if it has a value or an error: %j", (caCertificate, errors, isOpen) => {
+    const props = {
+      initial: { ...stored, caCertificate },
+      onTest: vi.fn(),
+      onSave: vi.fn(),
+      onCancel: vi.fn(),
+      onPrepareIdentity: vi.fn(),
+    };
     const { rerender } = render(<ConnectionForm {...props} />);
     rerender(<ConnectionForm {...props} errors={errors} />);
     const field = screen.getByLabelText(/^CA certificate/);
@@ -286,11 +361,24 @@ describe("connection form", () => {
   it("never takes the key of an SSH server that nobody compared", async () => {
     const onSave = vi.fn();
     const readHostKey = vi.fn(() => Promise.resolve({ host_key: "ssh-ed25519 AAAA", fingerprint: "SHA256:abc" }));
-    render(<ConnectionForm initial={stored} onTest={vi.fn()} onSave={onSave} onCancel={vi.fn()} onPrepareIdentity={vi.fn()} readHostKey={readHostKey} />);
+    render(
+      <ConnectionForm
+        initial={stored}
+        onTest={vi.fn()}
+        onSave={onSave}
+        onCancel={vi.fn()}
+        onPrepareIdentity={vi.fn()}
+        readHostKey={readHostKey}
+      />,
+    );
     type(/^SSH host/, "bastion");
     type("SSH port", "2222");
     press("Save connection");
-    for (const problem of ["Enter the user at the SSH server.", /^Enter the public key of the SSH server/, /^Enter the private key/]) {
+    for (const problem of [
+      "Enter the user at the SSH server.",
+      /^Enter the public key of the SSH server/,
+      /^Enter the private key/,
+    ]) {
       expect(screen.getByText(problem)).toBeDefined();
     }
     type("SSH user", "tunnel");
@@ -303,7 +391,14 @@ describe("connection form", () => {
     expect(onSave).not.toHaveBeenCalled();
     fireEvent.click(screen.getByLabelText("The fingerprint is the same on the server"));
     press("Save connection");
-    expect(onSave).toHaveBeenCalledWith({ ...stored, sshHost: "bastion", sshPort: 2222, sshUsername: "tunnel", sshHostKey: "ssh-ed25519 AAAA", sshKey: "KEY\n" });
+    expect(onSave).toHaveBeenCalledWith({
+      ...stored,
+      sshHost: "bastion",
+      sshPort: 2222,
+      sshUsername: "tunnel",
+      sshHostKey: "ssh-ed25519 AAAA",
+      sshKey: "KEY\n",
+    });
   });
 
   it("asks for the secrets again when the tunnel changes, and forgets it without a host", () => {
@@ -391,15 +486,29 @@ describe("connection form", () => {
     const guide = "https://plotgres.com/security/#a-read-only-role-for-your-data";
     setUp({ test: { state: "failed", message: `Role "x" is refused. See ${guide} for what to do.` } });
     expect(screen.getByRole("link", { name: guide }).getAttribute("href")).toBe(guide);
-    expect(screen.getByText(/Role "x" is refused/).textContent).toBe(`Role "x" is refused. See ${guide} for what to do.`);
+    expect(screen.getByText(/Role "x" is refused/).textContent).toBe(
+      `Role "x" is refused. See ${guide} for what to do.`,
+    );
     cleanup();
     setUp({ test: { state: "failed", message: "The host https://other.example does not exist." } });
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it.each([["allowServerPrograms", "allow_server_programs"], ["forbidStoredResults", "forbid_stored_results"], ["forbidPublicLinks", "forbid_public_links"], ["forbidValueSuggestions", "forbid_value_suggestions"], ["allowSqlHelp", "allow_sql_help"]] as const)("sends %s only if it changes", (name, field) => {
-    const sent = (now: boolean, before: boolean) => toConnectionInput({ ...stored, [name]: now }, { ...stored, [name]: before })[field];
-    expect([sent(true, true), sent(false, false), sent(true, false), sent(false, true)]).toEqual([undefined, undefined, true, false]);
+  it.each([
+    ["allowServerPrograms", "allow_server_programs"],
+    ["forbidStoredResults", "forbid_stored_results"],
+    ["forbidPublicLinks", "forbid_public_links"],
+    ["forbidValueSuggestions", "forbid_value_suggestions"],
+    ["allowSqlHelp", "allow_sql_help"],
+  ] as const)("sends %s only if it changes", (name, field) => {
+    const sent = (now: boolean, before: boolean) =>
+      toConnectionInput({ ...stored, [name]: now }, { ...stored, [name]: before })[field];
+    expect([sent(true, true), sent(false, false), sent(true, false), sent(false, true)]).toEqual([
+      undefined,
+      undefined,
+      true,
+      false,
+    ]);
   });
 
   it("sends the first day of the week only if it changes", () => {
@@ -408,11 +517,22 @@ describe("connection form", () => {
   });
 
   it("shows a warning that only a newer server knows", () => {
-    expect(describeWarning({ code: "from_the_future" as WarningCode, role: "x" })).toContain("x can do more than read (from_the_future)");
+    expect(describeWarning({ code: "from_the_future" as WarningCode, role: "x" })).toContain(
+      "x can do more than read (from_the_future)",
+    );
   });
 
   it("shows warnings, and says when the test is out of date", () => {
-    setUp({ test: { state: "succeeded", serverVersion: "18.1", warnings: [{ code: "superuser", role: "admin" }, { code: "replication", role: "copier" }] } });
+    setUp({
+      test: {
+        state: "succeeded",
+        serverVersion: "18.1",
+        warnings: [
+          { code: "superuser", role: "admin" },
+          { code: "replication", role: "copier" },
+        ],
+      },
+    });
     expect(screen.getByText(/admin is a superuser/)).toBeDefined();
     expect(screen.getByText(/copier can replicate/)).toBeDefined();
     type("Host", "other.internal");

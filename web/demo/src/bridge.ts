@@ -15,7 +15,8 @@ let minor = 0;
  * As postgres_fdw does it, so that values arrive exactly, whatever somebody set in a session.
  * In one message with COPY, they are gone after it.
  */
-const settings = "SET LOCAL datestyle = ISO; SET LOCAL intervalstyle = postgres; SET LOCAL extra_float_digits = 3; SET LOCAL timezone = 'UTC'; ";
+const settings =
+  "SET LOCAL datestyle = ISO; SET LOCAL intervalstyle = postgres; SET LOCAL extra_float_digits = 3; SET LOCAL timezone = 'UTC'; ";
 
 /** The part of Emscripten that this needs, which PGlite does not describe completely. */
 interface Files {
@@ -84,9 +85,14 @@ function copy(source: PGlite | undefined, query: string): Uint8Array {
     throw new RefusedError({ C: unreachable, M: "could not connect to the other database" });
   }
   const rows: Uint8Array[] = [];
-  for (const { kind, body } of readMessages(source.execProtocolRawSync(writeMessage("Q", `${settings}COPY (${query}) TO STDOUT`)))) {
+  for (const { kind, body } of readMessages(
+    source.execProtocolRawSync(writeMessage("Q", `${settings}COPY (${query}) TO STDOUT`)),
+  )) {
     if (kind === "E") {
-      const parts = new TextDecoder().decode(body).split(end).filter((part) => part !== "");
+      const parts = new TextDecoder()
+        .decode(body)
+        .split(end)
+        .filter((part) => part !== "");
       throw new RefusedError(Object.fromEntries(parts.map((part) => [part.charAt(0), part.slice(1)])));
     }
     if (kind === "d") {
@@ -101,7 +107,13 @@ function copy(source: PGlite | undefined, query: string): Uint8Array {
  * Without a source, every attempt to read it fails.
  * If that fails, `onError` learns why, because for PostgreSQL it is only a file that cannot be read.
  */
-export function mount(reader: PGlite, path: string, source: PGlite | undefined, query: string, onError?: (fields: ErrorFields) => void) {
+export function mount(
+  reader: PGlite,
+  path: string,
+  source: PGlite | undefined,
+  query: string,
+  onError?: (fields: ErrorFields) => void,
+) {
   const files = reader.Module.FS as unknown as Files;
   const device = files.makedev(major, minor++);
   files.registerDevice(device, {
@@ -128,13 +140,24 @@ export function mount(reader: PGlite, path: string, source: PGlite | undefined, 
  * one of postgres_fdw, so that Plotgres explains it as in an installation. `answer` is what
  * PostgreSQL sent since the file could not be read, and can begin in the middle of a message.
  */
-export function explain(answer: Uint8Array<ArrayBuffer>, { C = "XX000", M = "", D, H }: ErrorFields): Uint8Array<ArrayBuffer> {
+export function explain(
+  answer: Uint8Array<ArrayBuffer>,
+  { C = "XX000", M = "", D, H }: ErrorFields,
+): Uint8Array<ArrayBuffer> {
   const start = new TextDecoder("latin1").decode(answer).lastIndexOf(`SERROR${end}VERROR${end}C58030${end}`) - 5;
   if (start < 0) {
     return answer; // Something else went wrong afterwards.
   }
   const size = 1 + new DataView(answer.buffer, answer.byteOffset).getUint32(start + 1);
-  const fields = ["SERROR", "VERROR", `C${C}`, `M${M}`, ...(D === undefined ? [] : [`D${D}`]), ...(H === undefined ? [] : [`H${H}`]),
-    "Fconnection.c", C === unreachable ? "Rconnect_pg_server" : "Rpgfdw_report_error"];
+  const fields = [
+    "SERROR",
+    "VERROR",
+    `C${C}`,
+    `M${M}`,
+    ...(D === undefined ? [] : [`D${D}`]),
+    ...(H === undefined ? [] : [`H${H}`]),
+    "Fconnection.c",
+    C === unreachable ? "Rconnect_pg_server" : "Rpgfdw_report_error",
+  ];
   return join([answer.subarray(0, start), writeMessage("E", fields.join(end) + end), answer.subarray(start + size)]);
 }

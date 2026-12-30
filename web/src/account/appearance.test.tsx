@@ -27,7 +27,8 @@ function open(themes: OwnTheme[] = [], chosen: ChosenTheme = { ready: "butter" }
   const answer = () => Response.json({ chosen, themes, most: 3 });
   const byId = (id: string) => themes.find((theme) => theme.id === id);
   const server = serve({
-    "GET /api/account": () => Response.json({ id: "u1", name: "Ada", email: "ada@example.com", role: "viewer", theme: chosen }),
+    "GET /api/account": () =>
+      Response.json({ id: "u1", name: "Ada", email: "ada@example.com", role: "viewer", theme: chosen }),
     "GET /api/account/themes": answer,
     "PUT /api/account/themes/chosen": (body) => {
       const { ready, id = "" } = body as { ready?: string; id?: string };
@@ -52,20 +53,32 @@ function open(themes: OwnTheme[] = [], chosen: ChosenTheme = { ready: "butter" }
   return server;
 }
 const cards = async () => within(await screen.findByRole("list", { name: "Themes" }));
-const type = (label: string, value: string) => { fireEvent.change(screen.getByLabelText(label, { selector: "input, textarea" }), { target: { value } }); };
-const press = (name: string | RegExp) => { fireEvent.click(screen.getByRole("button", { name })); };
+const type = (label: string, value: string) => {
+  fireEvent.change(screen.getByLabelText(label, { selector: "input, textarea" }), { target: { value } });
+};
+const press = (name: string | RegExp) => {
+  fireEvent.click(screen.getByRole("button", { name }));
+};
 
 it("shows the ready themes, and uses the one that is pressed at once", async () => {
   const { sent } = open();
   const list = await cards();
-  expect(list.getAllByRole("button", { pressed: false }).map((button) => button.textContent)).toEqual(["Fjord", "Meadow", "Lilac", "Rose", "Ink"]);
+  expect(list.getAllByRole("button", { pressed: false }).map((button) => button.textContent)).toEqual([
+    "Fjord",
+    "Meadow",
+    "Lilac",
+    "Rose",
+    "Ink",
+  ]);
   expect(list.getByRole("button", { name: "Butter", pressed: true })).toBeDefined();
   fireEvent.click(list.getByRole("button", { name: "Fjord" }));
   expect(await list.findByRole("button", { name: "Fjord", pressed: true })).toBeDefined();
   expect(sent("PUT /api/account/themes/chosen")).toEqual([{ ready: "fjord" }]);
   expect(accent()).toBe("light-dark(#a8d1f7, #a8d1f7)");
   fireEvent.click(list.getByRole("button", { name: "Butter" }));
-  await waitFor(() => { expect(style).toHaveLength(0); });
+  await waitFor(() => {
+    expect(style).toHaveLength(0);
+  });
 });
 
 it("follows a theme that was chosen in another tab", async () => {
@@ -73,7 +86,8 @@ it("follows a theme that was chosen in another tab", async () => {
   const list = await cards();
   const own = { id: "t9", ...sea };
   answers["GET /api/account/themes"] = () => Response.json({ chosen: { own }, themes: [own], most: 3 });
-  answers["GET /api/account"] = () => Response.json({ id: "u1", name: "Ada", email: "ada@example.com", role: "viewer", theme: { own } });
+  answers["GET /api/account"] = () =>
+    Response.json({ id: "u1", name: "Ada", email: "ada@example.com", role: "viewer", theme: { own } });
   fireEvent.focus(window);
   expect(await list.findByRole("button", { name: "Sea", pressed: true })).toBeDefined();
   // So the one of before can be chosen again.
@@ -93,7 +107,9 @@ it("makes a theme, shows it meanwhile only in the preview, and names what is wro
   type("Name", "  Sea ");
   type("Accent", "#ff8800");
   for (const mode of ["light", "dark"]) {
-    expect(preview.querySelector<HTMLElement>(`[data-mode=${mode}]`)?.style.getPropertyValue("--color-accent")).toBe("light-dark(#ff8800, #ff8800)");
+    expect(preview.querySelector<HTMLElement>(`[data-mode=${mode}]`)?.style.getPropertyValue("--color-accent")).toBe(
+      "light-dark(#ff8800, #ff8800)",
+    );
   }
   expect(screen.getByText(/looks like the colour of warnings/)).toBeDefined();
   type("Accent: pick a colour", "#123456");
@@ -102,7 +118,17 @@ it("makes a theme, shows it meanwhile only in the preview, and names what is wro
   expect(accent()).toBe("");
   press("Save theme");
   expect(await (await cards()).findByRole("button", { name: "Sea", pressed: true })).toBeDefined();
-  expect(sent("POST /api/account/themes")).toEqual([{ format: "plotgres-theme", version: 1, name: "  Sea ", accent: "#123456", ground: "#e9e7e0", rail: "#211f1a", contrast: "high" }]);
+  expect(sent("POST /api/account/themes")).toEqual([
+    {
+      format: "plotgres-theme",
+      version: 1,
+      name: "  Sea ",
+      accent: "#123456",
+      ground: "#e9e7e0",
+      rail: "#211f1a",
+      contrast: "high",
+    },
+  ]);
   expect(accent()).toBe("light-dark(#123456, #123456)");
   expect(screen.queryByRole("dialog")).toBeNull();
 });
@@ -110,7 +136,8 @@ it("makes a theme, shows it meanwhile only in the preview, and names what is wro
 it("shows an answer of the server at its field", async () => {
   const { routes: answers } = open();
   await cards();
-  answers["POST /api/account/themes"] = () => Response.json({ error: { code: "invalid_rail", message: "The rail is odd." } }, { status: 422 });
+  answers["POST /api/account/themes"] = () =>
+    Response.json({ error: { code: "invalid_rail", message: "The rail is odd." } }, { status: 422 });
   press("New theme");
   type("Name", "Sea");
   press("Save theme");
@@ -131,21 +158,29 @@ it("imports a theme only after a look at it, and says why it refuses another", a
   fireEvent.change(screen.getByLabelText(/^File/), { target: { files: [new File(["x".repeat(5000)], "large.json")] } });
   expect(await screen.findByText(/too large for a theme/)).toBeDefined();
   expect(screen.getByLabelText<HTMLTextAreaElement>("Theme as JSON").value).toBe("");
-  fireEvent.change(screen.getByLabelText(/^File/), { target: { files: [new File([writeDocument({ ...sea, name: "<img src=x onerror=alert(1)>" })], "sea.json")] } });
-  await waitFor(() => { expect(screen.getByLabelText<HTMLTextAreaElement>("Theme as JSON").value).toContain("#14263c"); });
+  fireEvent.change(screen.getByLabelText(/^File/), {
+    target: { files: [new File([writeDocument({ ...sea, name: "<img src=x onerror=alert(1)>" })], "sea.json")] },
+  });
+  await waitFor(() => {
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Theme as JSON").value).toContain("#14263c");
+  });
   press("Preview");
   expect(await screen.findByRole("img", { name: /^Preview/ })).toBeDefined();
   expect(sent("POST /api/account/themes")).toEqual([]);
   press("Save theme");
   // The name is a text, whatever is in it.
-  expect(await (await cards()).findByRole("button", { name: "<img src=x onerror=alert(1)>", pressed: true })).toBeDefined();
+  expect(
+    await (await cards()).findByRole("button", { name: "<img src=x onerror=alert(1)>", pressed: true }),
+  ).toBeDefined();
   expect(document.querySelector("img[src=x]")).toBeNull();
 });
 
 it("saves a theme as a file, and deletes the one in use after a question", async () => {
   open([{ id: "t1", ...sea, name: "Sea / *Lake*" }], { own: { id: "t1", ...sea, name: "Sea / *Lake*" } });
   await cards();
-  await waitFor(() => { expect(accent()).toBe("light-dark(#123456, #123456)"); });
+  await waitFor(() => {
+    expect(accent()).toBe("light-dark(#123456, #123456)");
+  });
   press("More about Sea / *Lake*");
   fireEvent.click(screen.getByRole("menuitem", { name: "Save as file" }));
   const [file, name] = vi.mocked(saveFile).mock.calls[0] ?? [];

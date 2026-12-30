@@ -17,7 +17,12 @@ export function useRowChange(onDone: () => void) {
     /** For an element with tabIndex -1. It gets the focus, because the button that was pressed goes away. */
     region,
     /** Resolves with whether it worked. `failed` is the sentence before the reason if it did not. */
-    send: async (path: string, request: { method: "DELETE" | "POST" | "PUT"; body?: unknown }, success: string, failed: string) => {
+    send: async (
+      path: string,
+      request: { method: "DELETE" | "POST" | "PUT"; body?: unknown },
+      success: string,
+      failed: string,
+    ) => {
       const moveFocus = holdFocus();
       setPending(true);
       try {

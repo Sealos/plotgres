@@ -30,9 +30,15 @@ export function describe(slug: string): Description {
   const searchTitle = /^title: (.+)$/m.exec(comment)?.[1];
   const description = /^description: (.+)$/m.exec(comment)?.[1];
   if (title === undefined || searchTitle === undefined || description === undefined) {
-    throw new Error(`docs/${slug}.md must start with "# Title" and a comment with a title and a description, see docs/development.md`);
+    throw new Error(
+      `docs/${slug}.md must start with "# Title" and a comment with a title and a description, see docs/development.md`,
+    );
   }
-  return { title: plain(title), searchTitle: searchTitle.includes(name) ? searchTitle : `${searchTitle} | ${name}`, description };
+  return {
+    title: plain(title),
+    searchTitle: searchTitle.includes(name) ? searchTitle : `${searchTitle} | ${name}`,
+    description,
+  };
 }
 
 /**
@@ -53,7 +59,10 @@ function resolve(url: string, documentUrl: URL): string {
   const slug = target.slice(docsRoot.length, -".md".length);
   return target.startsWith(docsRoot) && target.endsWith(".md") && !unpublished.includes(slug)
     ? `${base}${slug}/${hash}`
-    : sourceUrl(target.slice(repositoryRoot.length)).replace("/blob/", statSync(target).isDirectory() ? "/tree/" : "/blob/") + hash;
+    : sourceUrl(target.slice(repositoryRoot.length)).replace(
+        "/blob/",
+        statSync(target).isDirectory() ? "/tree/" : "/blob/",
+      ) + hash;
 }
 
 /**
@@ -72,13 +81,15 @@ export function portable(slug: string, { besideOthers = false } = {}): string {
     const url = picture === undefined ? resolve(target, documentUrl) : `${base}images/${picture}`;
     return new URL(url.replace(/^(\/.+\/)(?=#|$)/, "$1index.md"), origin).href;
   };
-  return readFileSync(documentUrl, "utf8")
-    .replace(searchComment, `Web page: <${origin}${base}${slug}/>\n\n`)
-    .replace(/^<a id="[^"]*"><\/a>\n+/gm, "")
-    // Code stays as it is.
-    .replace(/^( *)```[\s\S]*?^\1```$|`[^`\n]+`|\]\(([^)\s]+)\)/gm, (all, _indent, target?: string) =>
-      target === undefined ? all : `](${absolute(target)})`,
-    );
+  return (
+    readFileSync(documentUrl, "utf8")
+      .replace(searchComment, `Web page: <${origin}${base}${slug}/>\n\n`)
+      .replace(/^<a id="[^"]*"><\/a>\n+/gm, "")
+      // Code stays as it is.
+      .replace(/^( *)```[\s\S]*?^\1```$|`[^`\n]+`|\]\(([^)\s]+)\)/gm, (all, _indent, target?: string) =>
+        target === undefined ? all : `](${absolute(target)})`,
+      )
+  );
 }
 
 const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
@@ -136,7 +147,10 @@ export const documents: MdastPluginDefinition = {
   inlineCode(node, context) {
     // Lets long names such as PLOTGRES_PUBLIC_URL break on a narrow screen.
     if (/[^_]_[^_]/.test(node.value)) {
-      context.replaceNode(node, { type: "html", value: `<code dir="auto">${escape(node.value).replace(/_(?=[^_])/g, "_<wbr>")}</code>` });
+      context.replaceNode(node, {
+        type: "html",
+        value: `<code dir="auto">${escape(node.value).replace(/_(?=[^_])/g, "_<wbr>")}</code>`,
+      });
     }
   },
   code(node, context) {

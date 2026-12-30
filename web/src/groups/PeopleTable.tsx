@@ -17,7 +17,13 @@ export function PeopleTable({ people, last }: { people: readonly GroupPerson[]; 
           header: "Person",
           cell: ({ id, name, email, active }) => (
             <RowName icon="user" detail={email}>
-              <Link to={`/users/${id}/access`}>{name}</Link>{!active && <> <Badge tone="warning">Deactivated</Badge></>}
+              <Link to={`/users/${id}/access`}>{name}</Link>
+              {!active && (
+                <>
+                  {" "}
+                  <Badge tone="warning">Deactivated</Badge>
+                </>
+              )}
             </RowName>
           ),
         },

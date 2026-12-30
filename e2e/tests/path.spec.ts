@@ -11,7 +11,9 @@ const { origin } = new URL(url);
 
 test("everything has the path", async ({ context, page, library }) => {
   const connection = await library.connection();
-  const question = await library.question(connection, "select 'IT' as country, 7 as orders", { name: unique("Orders") });
+  const question = await library.question(connection, "select 'IT' as country, 7 as orders", {
+    name: unique("Orders"),
+  });
   const dashboard = await library.dashboard([{ question }]);
 
   await test.step("the address without the slash at the end", async () => {
@@ -29,7 +31,7 @@ test("everything has the path", async ({ context, page, library }) => {
     await page.reload();
     await expect(page.getByRole("region", { name: question.name }).getByRole("gridcell", { name: "IT" })).toBeVisible();
     for (const link of await page.getByRole("link").all()) {
-      const address = await link.getAttribute("href") ?? "";
+      const address = (await link.getAttribute("href")) ?? "";
       expect(address, "a link of the page").toMatch(new RegExp(`^(${path}/|#|https?://)`));
     }
   });
@@ -44,15 +46,27 @@ test("everything has the path", async ({ context, page, library }) => {
   });
 
   await test.step("a theme is there before the app is", async () => {
-    await page.evaluate((name) => { localStorage.setItem(name, "dark"); }, `plotgres:${path}:theme`);
+    await page.evaluate((name) => {
+      localStorage.setItem(name, "dark");
+    }, `plotgres:${path}:theme`);
     await page.reload({ waitUntil: "commit" });
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe("dark");
   });
 });
 
-test("nothing is outside of the path but the health checks and the descriptions for applications", async ({ request }) => {
+test("nothing is outside of the path but the health checks and the descriptions for applications", async ({
+  request,
+}) => {
   const status = async (address: string) => (await request.get(origin + address, { maxRedirects: 0 })).status();
-  for (const address of ["/", "/dashboards", "/api/account", "/embed", "/icon.svg", `${path}x/`, "/.well-known/oauth-authorization-server"]) {
+  for (const address of [
+    "/",
+    "/dashboards",
+    "/api/account",
+    "/embed",
+    "/icon.svg",
+    `${path}x/`,
+    "/.well-known/oauth-authorization-server",
+  ]) {
     expect(await status(address), address).toBe(404);
   }
   for (const address of ["/healthz", "/readyz", `${path}/healthz`, `${path}/`]) {

@@ -2,8 +2,12 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { createLooks } from "./people";
 
-beforeEach(() => { vi.useFakeTimers(); });
-afterEach(() => { vi.useRealTimers(); });
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const operator = { email: "operator@example.com", password: "a" };
 const visitor = { email: "visitor@example.com", password: "b" };
@@ -11,10 +15,19 @@ const users = { users: [{ id: "u7", email: "lena@example.com" }] };
 
 function start(lookStatus = 201) {
   const calls: string[] = [];
-  const looks = createLooks((method, path, body) => {
-    calls.push(`${method} ${path}${body === undefined ? "" : ` ${"email" in body ? String(body.email) : JSON.stringify(body)}`}`);
-    return Promise.resolve({ status: path === "/api/look" ? lookStatus : 200, body: path === "/api/users" ? users : {} });
-  }, operator, visitor);
+  const looks = createLooks(
+    (method, path, body) => {
+      calls.push(
+        `${method} ${path}${body === undefined ? "" : ` ${"email" in body ? String(body.email) : JSON.stringify(body)}`}`,
+      );
+      return Promise.resolve({
+        status: path === "/api/look" ? lookStatus : 200,
+        body: path === "/api/users" ? users : {},
+      });
+    },
+    operator,
+    visitor,
+  );
   return { calls, looks };
 }
 const asked = (email: string) => new TextEncoder().encode(JSON.stringify({ user_id: email }));

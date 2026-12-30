@@ -10,7 +10,8 @@ export const markSize = 24;
 /** More names than this do not fit on the screen. */
 const mostNamed = 12;
 
-const inWords = ({ event: { name, description }, when }: PlacedEvent) => `${when}: ${name}${description === "" ? "" : `, ${description}`}`;
+const inWords = ({ event: { name, description }, when }: PlacedEvent) =>
+  `${when}: ${name}${description === "" ? "" : `, ${description}`}`;
 
 /** Where the axes of a chart are on its canvas. */
 export interface PlotArea {
@@ -38,11 +39,15 @@ export function EventLines({ groups, area: { top, bottom } }: { groups: readonly
   return (
     <div ref={bar} role="toolbar" aria-label="Events" className={styles.events} onKeyDown={onKeyDown}>
       {groups.map(({ left, events }, index) => (
-        <div key={index} className={styles.event} style={{ left, top: top - markSize, "--line": `${String(bottom - top + 6)}px` } as CSSProperties}>
+        <div
+          key={index}
+          className={styles.event}
+          style={{ left, top: top - markSize, "--line": `${String(bottom - top + 6)}px` } as CSSProperties}
+        >
           <Tooltip
             onPress
             repeatsLabel
-            text={(
+            text={
               <span className={styles.list}>
                 {events.slice(0, mostNamed).map(({ event: { name, description }, when }, place) => (
                   <span key={place} className={styles.item}>
@@ -53,7 +58,7 @@ export function EventLines({ groups, area: { top, bottom } }: { groups: readonly
                 ))}
                 {events.length > mostNamed && <span>and {events.length - mostNamed} more</span>}
               </span>
-            )}
+            }
           >
             {() => (
               <button
@@ -61,7 +66,9 @@ export function EventLines({ groups, area: { top, bottom } }: { groups: readonly
                 className={styles.mark}
                 tabIndex={index === reached ? 0 : -1}
                 aria-label={events.map(inWords).join(". ")}
-                onFocus={() => { setCurrent(index); }}
+                onFocus={() => {
+                  setCurrent(index);
+                }}
               >
                 <span className={styles.sign}>{events.length > 1 ? events.length : ""}</span>
                 <span className={styles.line} aria-hidden="true" />

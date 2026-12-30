@@ -43,11 +43,7 @@ export function Button({
         }
       }}
     >
-      {pending ? (
-        <span className={styles.working} aria-hidden="true" />
-      ) : (
-        icon !== undefined && <Icon name={icon} />
-      )}
+      {pending ? <span className={styles.working} aria-hidden="true" /> : icon !== undefined && <Icon name={icon} />}
       {children}
       {keys !== undefined && <Hint keys={keys} />}
     </button>

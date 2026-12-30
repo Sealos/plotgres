@@ -39,7 +39,15 @@ interface FormProps {
  * attempt, and clears each error once its field is edited. An error of a field that is
  * not there stands above the form, or in FormProblems.
  */
-export function Form({ onSubmit, validate, errors, placesProblems = false, pending = false, className, children }: FormProps) {
+export function Form({
+  onSubmit,
+  validate,
+  errors,
+  placesProblems = false,
+  pending = false,
+  className,
+  children,
+}: FormProps) {
   const form = useRef<HTMLFormElement>(null);
   const [answer, setAnswer] = useState(errors);
   const [fieldErrors, setFieldErrors] = useState(errors?.fields ?? noErrors);
@@ -133,7 +141,11 @@ export function FormFields({ saving, children }: { saving: boolean; children: Re
       fields.current.closest("form")?.querySelector<HTMLElement>("button[type=submit]")?.focus();
     }
   }, [saving]);
-  return <div ref={fields} inert={saving} style={{ display: "contents" }}>{children}</div>;
+  return (
+    <div ref={fields} inert={saving} style={{ display: "contents" }}>
+      {children}
+    </div>
+  );
 }
 
 /** The text of a field, or an empty string if it is missing. */
@@ -144,7 +156,5 @@ export function textOf(values: FormData, name: string): string {
 
 /** Reports each named field that is empty, with the given message. */
 export function requireFields(values: FormData, messages: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(messages).filter(([name]) => textOf(values, name).trim() === ""),
-  );
+  return Object.fromEntries(Object.entries(messages).filter(([name]) => textOf(values, name).trim() === ""));
 }

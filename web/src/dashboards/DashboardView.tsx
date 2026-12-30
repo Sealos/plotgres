@@ -33,17 +33,45 @@ interface DashboardViewProps {
   onFilter?: ((values: FilterChange) => "set" | "removed") | undefined;
 }
 
-const gridStyle = { "--columns": gridColumns, "--row": `${String(rowHeight)}px`, "--gap": `${String(gap)}px` } as CSSProperties;
+const gridStyle = {
+  "--columns": gridColumns,
+  "--row": `${String(rowHeight)}px`,
+  "--gap": `${String(gap)}px`,
+} as CSSProperties;
 
 /** The cards at their places. On phones one below the other, in reading order. */
-export function DashboardView({ cards, runs, filters, values, unfiltered, ask, onRunNow, shown, folderId, onFilter }: DashboardViewProps) {
+export function DashboardView({
+  cards,
+  runs,
+  filters,
+  values,
+  unfiltered,
+  ask,
+  onRunNow,
+  shown,
+  folderId,
+  onFilter,
+}: DashboardViewProps) {
   const inOrder = [...cards].sort((a, b) => a.y - b.y || a.x - b.x);
   // Next to stored ones, it matters which are not.
   const isMixed = cards.some(({ id }) => runs.get(id)?.stored !== undefined);
   return (
     <div className={styles.grid} style={gridStyle}>
       {inOrder.map((card) => (
-        <PlacedCard key={card.id} saved={card} run={runs.get(card.id)} showsAge={isMixed} filters={filters} values={values} unfiltered={unfiltered?.get(card.id)} ask={ask} onRunNow={onRunNow} shown={shown} folderId={folderId} onFilter={onFilter} />
+        <PlacedCard
+          key={card.id}
+          saved={card}
+          run={runs.get(card.id)}
+          showsAge={isMixed}
+          filters={filters}
+          values={values}
+          unfiltered={unfiltered?.get(card.id)}
+          ask={ask}
+          onRunNow={onRunNow}
+          shown={shown}
+          folderId={folderId}
+          onFilter={onFilter}
+        />
       ))}
     </div>
   );
@@ -57,7 +85,19 @@ interface PlacedCardProps extends Omit<DashboardViewProps, "cards" | "runs" | "u
 }
 
 /** One card. An answer changes the runs of the dashboard, and only the card that got it is drawn again. */
-const PlacedCard = memo(function PlacedCard({ saved, run, showsAge, filters, values, unfiltered, ask, onRunNow, shown, folderId, onFilter }: PlacedCardProps) {
+const PlacedCard = memo(function PlacedCard({
+  saved,
+  run,
+  showsAge,
+  filters,
+  values,
+  unfiltered,
+  ask,
+  onRunNow,
+  shown,
+  folderId,
+  onFilter,
+}: PlacedCardProps) {
   const card = withAnswer(saved, run);
   const memory = shown?.(card.id);
   return (
@@ -77,10 +117,23 @@ const PlacedCard = memo(function PlacedCard({ saved, run, showsAge, filters, val
               height={card.height}
               unfiltered={unfiltered}
               ask={ask}
-              actions={card.question?.scheduled === true ? (
-                <IconButton icon="refresh" label={`Run ${nameOf(card)} now`} pending={run?.refreshing === true} onClick={() => { onRunNow?.(card.id); }} />
-              ) : undefined}
-              heading={card.question === undefined ? undefined : <Link to={addressOfQuestion(card, values, filters)}>{titleOf(card)}</Link>}
+              actions={
+                card.question?.scheduled === true ? (
+                  <IconButton
+                    icon="refresh"
+                    label={`Run ${nameOf(card)} now`}
+                    pending={run?.refreshing === true}
+                    onClick={() => {
+                      onRunNow?.(card.id);
+                    }}
+                  />
+                ) : undefined
+              }
+              heading={
+                card.question === undefined ? undefined : (
+                  <Link to={addressOfQuestion(card, values, filters)}>{titleOf(card)}</Link>
+                )
+              }
             />
           </Clickable>
         </MapMemoryContext>
@@ -89,6 +142,22 @@ const PlacedCard = memo(function PlacedCard({ saved, run, showsAge, filters, val
   );
 });
 
-function Clickable({ onFilter, children, ...props }: { card: Card; run: CardRun | undefined; folderId: string; onFilter: DashboardViewProps["onFilter"]; children: ReactNode }) {
-  return onFilter === undefined || props.card.question === undefined ? children : <CardClicks {...props} onFilter={onFilter}>{children}</CardClicks>;
+function Clickable({
+  onFilter,
+  children,
+  ...props
+}: {
+  card: Card;
+  run: CardRun | undefined;
+  folderId: string;
+  onFilter: DashboardViewProps["onFilter"];
+  children: ReactNode;
+}) {
+  return onFilter === undefined || props.card.question === undefined ? (
+    children
+  ) : (
+    <CardClicks {...props} onFilter={onFilter}>
+      {children}
+    </CardClicks>
+  );
 }

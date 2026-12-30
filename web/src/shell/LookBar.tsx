@@ -18,8 +18,12 @@ export function LookBar({ look }: { look: Look }) {
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState<string>();
   useEffect(() => {
-    const timer = window.setInterval(() => { setMinutes(minutesUntil(look.endsAt)); }, 5000);
-    return () => { window.clearInterval(timer); };
+    const timer = window.setInterval(() => {
+      setMinutes(minutesUntil(look.endsAt));
+    }, 5000);
+    return () => {
+      window.clearInterval(timer);
+    };
   }, [look.endsAt]);
   const end = () => {
     setPending(true);
@@ -32,12 +36,23 @@ export function LookBar({ look }: { look: Look }) {
   return (
     <section aria-label="Viewing as someone else" className={styles.bar}>
       <Icon name="user" />
-      {failed !== undefined ? <p role="alert" className={styles.failed}>{failed}</p> : wide ? (
-        <p>You see Plotgres as <strong>{user.name}</strong>, {role}. You cannot change anything, and their private items are hidden. Ends in {inMinutes(minutes)}.</p>
+      {failed !== undefined ? (
+        <p role="alert" className={styles.failed}>
+          {failed}
+        </p>
+      ) : wide ? (
+        <p>
+          You see Plotgres as <strong>{user.name}</strong>, {role}. You cannot change anything, and their private items
+          are hidden. Ends in {inMinutes(minutes)}.
+        </p>
       ) : (
-        <p>As <strong>{user.name}</strong>, {role}</p>
+        <p>
+          As <strong>{user.name}</strong>, {role}
+        </p>
       )}
-      <Button pending={pending} onClick={end}>Exit preview</Button>
+      <Button pending={pending} onClick={end}>
+        Exit preview
+      </Button>
     </section>
   );
 }

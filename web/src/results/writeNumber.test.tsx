@@ -9,7 +9,9 @@ import cases from "./referenceCases.json";
 import { isReference, resultFromColumns } from "./resultSet";
 
 // The language is read when the page loads.
-vi.hoisted(() => { Object.defineProperty(navigator, "language", { value: "de-DE" }); });
+vi.hoisted(() => {
+  Object.defineProperty(navigator, "language", { value: "de-DE" });
+});
 
 const cellsOf = (name: string, values: string[]) => {
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(900);
@@ -20,15 +22,37 @@ const cellsOf = (name: string, values: string[]) => {
   vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(10_000);
   const result = resultFromColumns([{ name, type: "numeric" }], [values]);
   const { unmount } = render(<ResultsTable result={result} label="Numbers" />);
-  const texts = within(screen.getByRole("grid")).getAllByRole("gridcell").map(({ textContent }) => textContent);
+  const texts = within(screen.getByRole("grid"))
+    .getAllByRole("gridcell")
+    .map(({ textContent }) => textContent);
   unmount();
   return { texts, copied: rangeToText(result, { top: 0, bottom: values.length - 1, left: 0, right: 0 }) };
 };
 
 it("writes every number of a column with the marks of the language, and copies the text of PostgreSQL", () => {
   const tiny = `0.${"0".repeat(21)}5`;
-  const { texts, copied } = cellsOf("total", ["1.234", "12345.5", "-0.50", "1994", "NaN", tiny, "12345.0000000000000000000001", "3.2e-25", "1e+20"]);
-  expect(texts).toEqual(["1,234", "12.345,5", "-0,50", "1994", "NaN", tiny.replace(".", ","), "12.345,0000000000000000000001", "3,2e-25", "1e+20"]);
+  const { texts, copied } = cellsOf("total", [
+    "1.234",
+    "12345.5",
+    "-0.50",
+    "1994",
+    "NaN",
+    tiny,
+    "12345.0000000000000000000001",
+    "3.2e-25",
+    "1e+20",
+  ]);
+  expect(texts).toEqual([
+    "1,234",
+    "12.345,5",
+    "-0,50",
+    "1994",
+    "NaN",
+    tiny.replace(".", ","),
+    "12.345,0000000000000000000001",
+    "3,2e-25",
+    "1e+20",
+  ]);
   expect(copied).toContain("12345.5");
   expect(copied).not.toContain(",");
 });
@@ -38,11 +62,27 @@ it("keeps the digits of a reference together, with the same mark before its deci
 });
 
 it("writes key figures alike", () => {
-  render(<Figures result={viewOf(resultFromColumns([{ name: "total", type: "numeric" }, { name: "customerid", type: "bigint" }], [["1234.5"], ["1004233"]]))} />);
+  render(
+    <Figures
+      result={viewOf(
+        resultFromColumns(
+          [
+            { name: "total", type: "numeric" },
+            { name: "customerid", type: "bigint" },
+          ],
+          [["1234.5"], ["1004233"]],
+        ),
+      )}
+    />,
+  );
   expect(screen.getAllByRole("definition").map(({ textContent }) => textContent)).toEqual(["1.234,5", "1004233"]);
 });
 
 // The server is tested with the same cases.
-it.each(cases.references)("takes %s for a reference", (name) => { expect(isReference(name)).toBe(true); });
+it.each(cases.references)("takes %s for a reference", (name) => {
+  expect(isReference(name)).toBe(true);
+});
 
-it.each(cases.amounts)("takes %s for an amount", (name) => { expect(isReference(name)).toBe(false); });
+it.each(cases.amounts)("takes %s for an amount", (name) => {
+  expect(isReference(name)).toBe(false);
+});

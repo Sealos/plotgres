@@ -22,7 +22,16 @@ import { type CellRange, copyText, rangeToText } from "./clipboard";
 import styles from "./ResultsTable.module.css";
 import { CellLink } from "./links";
 import { arrangement, colorOf, type View, viewOf, writerFor } from "./looks";
-import { gapsText, limitNote, headingOf, isNumeric, isRightAligned, type ResultColumn, type ResultSet, type Value } from "./resultSet";
+import {
+  gapsText,
+  limitNote,
+  headingOf,
+  isNumeric,
+  isRightAligned,
+  type ResultColumn,
+  type ResultSet,
+  type Value,
+} from "./resultSet";
 import { nextSort, type TableSort } from "./sorting";
 
 const rowHeight = 28;
@@ -74,7 +83,13 @@ const clamp = (value: number, min: number, max: number) => Math.min(Math.max(val
 const count = (n: number, noun: string) => `${n.toLocaleString("en")} ${noun}${n === 1 ? "" : "s"}`;
 
 /** Wide enough for the longest text among the first rows. */
-function fittingWidth(result: ResultSet, column: number, write: (text: string) => string, sample: number, maxWidth: number): number {
+function fittingWidth(
+  result: ResultSet,
+  column: number,
+  write: (text: string) => string,
+  sample: number,
+  maxWidth: number,
+): number {
   const { name = "", title, type = "" } = result.columns[column] ?? {};
   let longest = Math.max((title ?? name).length * 1.05, 4);
   for (let row = 0; row < Math.min(sample, result.rowCount); row++) {
@@ -108,7 +123,15 @@ function including(index: number) {
  * The snapshots of one ResultBuilder share their columns, so the position and the
  * widths survive while rows arrive. Other columns are another result: it starts anew.
  */
-export function ResultsTable({ result, label, bare = false, settings = noSettings, onWidth, onSort, canSort = () => true }: ResultsTableProps) {
+export function ResultsTable({
+  result,
+  label,
+  bare = false,
+  settings = noSettings,
+  onWidth,
+  onSort,
+  canSort = () => true,
+}: ResultsTableProps) {
   const [shown, setShown] = useState({ columns: result.columns, key: 0 });
   if (shown.columns !== result.columns) {
     setShown({ columns: result.columns, key: shown.key + 1 });
@@ -118,12 +141,21 @@ export function ResultsTable({ result, label, bare = false, settings = noSetting
   const present = chosen && result.columns[chosen.column];
   const sort = present?.name === chosen?.name && present?.type === chosen?.type ? chosen : undefined;
   const memory = use(ShownContext);
-  useEffect(() => { memory?.keep({ sort }); }, [memory, sort]);
+  useEffect(() => {
+    memory?.keep({ sort });
+  }, [memory, sort]);
   const arranged = useMemo(() => arrangement(result.columns, settings), [result.columns, settings]);
   // While rows arrive, each batch would move those that somebody reads.
-  const view = useMemo(() => viewOf(result, arranged, result.partial === true ? undefined : sort), [result, arranged, sort]);
+  const view = useMemo(
+    () => viewOf(result, arranged, result.partial === true ? undefined : sort),
+    [result, arranged, sort],
+  );
   if (view.columns.length === 0 && result.columns.length > 0) {
-    return <EmptyState title="Every column is hidden">The settings of this table hide all that the query returns.</EmptyState>;
+    return (
+      <EmptyState title="Every column is hidden">
+        The settings of this table hide all that the query returns.
+      </EmptyState>
+    );
   }
   return (
     <ErrorBoundary title="The table cannot be shown" resetKey={result}>
@@ -139,10 +171,14 @@ export function ResultsTable({ result, label, bare = false, settings = noSetting
           const described = result.columns[column];
           setChosen(next && described && { ...described, ...next });
         }}
-        onKeep={sort === undefined || onSort === undefined || !canSort(sort) ? undefined : () => {
-          setChosen(undefined);
-          onSort(sort, sort.descending);
-        }}
+        onKeep={
+          sort === undefined || onSort === undefined || !canSort(sort)
+            ? undefined
+            : () => {
+                setChosen(undefined);
+                onSort(sort, sort.descending);
+              }
+        }
       />
     </ErrorBoundary>
   );
@@ -165,7 +201,12 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep, onWidth }:
   const id = useId();
   const handler = use(PartContext);
   /** What a cell stands for: its row, whose groups are in other columns. While rows arrive, nobody knows what is missing. */
-  const partOf = ({ row, column }: Position): ChartPart => ({ result: result.source, rows: [row], places: [], column: placeOf(column) });
+  const partOf = ({ row, column }: Position): ChartPart => ({
+    result: result.source,
+    rows: [row],
+    places: [],
+    column: placeOf(column),
+  });
   const deeper = result.partial === true ? undefined : handler;
   /** Where a press began, because one that selects several cells is no click. */
   const pressed = useRef<Position>(undefined);
@@ -176,7 +217,12 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep, onWidth }:
   const scroller = useRef<HTMLDivElement>(null);
   const fit = () => {
     const writers = columns.map((column, index) => writerFor(column, placed[index]?.settings, true));
-    return { toRows: rowCount > 0, columns, writers, widths: writers.map((write, column) => fittingWidth(result, column, write, 100, 360)) };
+    return {
+      toRows: rowCount > 0,
+      columns,
+      writers,
+      widths: writers.map((write, column) => fittingWidth(result, column, write, 100, 360)),
+    };
   };
   const [fitted, setFitted] = useState(fit);
   if ((!fitted.toRows && rowCount > 0) || fitted.columns !== columns) {
@@ -188,7 +234,7 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep, onWidth }:
   const placeOf = (column: number) => placed[column]?.position ?? -1;
   const chosenWidth = (column: number) => {
     const [saved, own] = [placed[column]?.settings?.width ?? undefined, resized.get(placeOf(column))];
-    return onWidth === undefined ? own ?? saved : saved ?? own;
+    return onWidth === undefined ? (own ?? saved) : (saved ?? own);
   };
   // Few columns share what is left of the width, so that they do not stand together at one side.
   const [room, setRoom] = useState(0);
@@ -197,20 +243,29 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep, onWidth }:
     if (element === null) {
       return;
     }
-    const observer = new ResizeObserver(() => { setRoom(element.clientWidth); });
+    const observer = new ResizeObserver(() => {
+      setRoom(element.clientWidth);
+    });
     observer.observe(element);
-    return () => { observer.disconnect(); };
+    return () => {
+      observer.disconnect();
+    };
   }, []);
   /** The number of the first column that has values, for screen readers. */
   const firstColumn = bare ? 1 : 2;
   const gutterWidth = bare ? 0 : Math.max(String(rowCount).length * 7 + 20, 40);
   // Not too far apart, or a line is hard to follow.
-  const [fixed, flexible] = fitted.widths.reduce(([set, free], width, column) => {
-    const saved = placed[column]?.settings?.width ?? undefined;
-    return saved === undefined ? [set, free + width] : [set + saved, free];
-  }, [0, 0]);
+  const [fixed, flexible] = fitted.widths.reduce(
+    ([set, free], width, column) => {
+      const saved = placed[column]?.settings?.width ?? undefined;
+      return saved === undefined ? [set, free + width] : [set + saved, free];
+    },
+    [0, 0],
+  );
   const stretch = Math.min(Math.max((room - gutterWidth - fixed) / Math.max(flexible, 1), 1), 2.2);
-  const widths = columns.map((_, column) => chosenWidth(column) ?? Math.floor((fitted.widths[column] ?? 120) * stretch));
+  const widths = columns.map(
+    (_, column) => chosenWidth(column) ?? Math.floor((fitted.widths[column] ?? 120) * stretch),
+  );
   const widthOf = (column: number) => widths[column] ?? 120;
   const allWidths = widths.join(" ");
 
@@ -231,7 +286,10 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep, onWidth }:
   // A newer view of the same result can have fewer rows, and other settings fewer columns.
   const lastColumn = Math.max(columns.length - 1, 0);
   const active = { row: Math.min(position.row, rowCount - 1), column: Math.min(position.column, lastColumn) };
-  const anchor = { row: clamp(anchorPosition.row, 0, Math.max(rowCount - 1, 0)), column: Math.min(anchorPosition.column, lastColumn) };
+  const anchor = {
+    row: clamp(anchorPosition.row, 0, Math.max(rowCount - 1, 0)),
+    column: Math.min(anchorPosition.column, lastColumn),
+  };
   const selection = intent && rangeOf(intent, rowCount, columns.length);
   const setSelection = (next: Selection | undefined) => {
     setIntent(next);
@@ -517,7 +575,14 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep, onWidth }:
             sortBy(target.column);
           } else if (event.shiftKey) {
             event.preventDefault(); // It selects cells, and must not open their links.
-          } else if (deeper?.isChosen === true && target !== undefined && target.column >= 0 && target.row === pressed.current?.row && target.column === pressed.current.column && result.link(target.row, target.column) === undefined) {
+          } else if (
+            deeper?.isChosen === true &&
+            target !== undefined &&
+            target.column >= 0 &&
+            target.row === pressed.current?.row &&
+            target.column === pressed.current.column &&
+            result.link(target.row, target.column) === undefined
+          ) {
             goDeeper(target, { x: event.clientX, y: event.clientY });
           }
         }}
@@ -549,7 +614,9 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep, onWidth }:
                     width={size}
                     tabStop={active.row === headerRow && active.column === index}
                     marked={used}
-                    sorted={sort?.column === placeOf(index) ? (sort.descending ? "descending" : "ascending") : undefined}
+                    sorted={
+                      sort?.column === placeOf(index) ? (sort.descending ? "descending" : "ascending") : undefined
+                    }
                     onResize={(next) => {
                       resize(index, next);
                     }}
@@ -603,8 +670,12 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep, onWidth }:
                     style={{ left, width: size }}
                   >
                     {/* The keys of the grid lead to it too: it is also below the table. */}
-                    {address === undefined ? <CellText value={value} write={fitted.writers[column]} /> : (
-                      <CellLink address={address} className={styles.link} tabIndex={-1}><CellText value={value} write={fitted.writers[column]} /></CellLink>
+                    {address === undefined ? (
+                      <CellText value={value} write={fitted.writers[column]} />
+                    ) : (
+                      <CellLink address={address} className={styles.link} tabIndex={-1}>
+                        <CellText value={value} write={fitted.writers[column]} />
+                      </CellLink>
                     )}
                   </div>
                 );
@@ -618,12 +689,31 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep, onWidth }:
         <span>
           {count(rowCount, "row")}, {count(columns.length, "column")}
         </span>
-        {result.truncated && <Badge tone="warning">{sort === undefined ? "Cut at the limit, more rows exist" : "Only these rows are sorted, more exist"}</Badge>}
-        {limit !== undefined && sort === undefined && (limit.isWarning ? <Badge tone="warning">{limit.text}</Badge> : <span>{limit.text}</span>)}
-        {isLimited && sort !== undefined && <Badge tone="warning">{`Only these ${count(rowCount, "row")} are sorted. A limit can have left out others`}</Badge>}
+        {result.truncated && (
+          <Badge tone="warning">
+            {sort === undefined ? "Cut at the limit, more rows exist" : "Only these rows are sorted, more exist"}
+          </Badge>
+        )}
+        {limit !== undefined &&
+          sort === undefined &&
+          (limit.isWarning ? <Badge tone="warning">{limit.text}</Badge> : <span>{limit.text}</span>)}
+        {isLimited && sort !== undefined && (
+          <Badge tone="warning">{`Only these ${count(rowCount, "row")} are sorted. A limit can have left out others`}</Badge>
+        )}
         {sort !== undefined && result.partial === true && <span>Sorted once all rows are here</span>}
         {onKeep !== undefined && result.partial !== true && (
-          <Button variant="quiet" onClick={() => { if (isLimited || result.truncated) { setAsking(true); } else { onKeep(); } }}>{result.truncated ? "Sort all rows in the database" : "Keep this order in the question"}</Button>
+          <Button
+            variant="quiet"
+            onClick={() => {
+              if (isLimited || result.truncated) {
+                setAsking(true);
+              } else {
+                onKeep();
+              }
+            }}
+          >
+            {result.truncated ? "Sort all rows in the database" : "Keep this order in the question"}
+          </Button>
         )}
         {result.hasGaps === true && <Badge tone="warning">{gapsText}</Badge>}
         <span role="status" className={styles.notice}>
@@ -633,32 +723,76 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep, onWidth }:
         {/* They act on what is selected, so they come with it. */}
         {selected !== undefined && (
           <>
-            {activeLink !== undefined && <CellLink address={activeLink} className={styles.follow}>Open link</CellLink>}
-            {active.row !== headerRow && deeper !== undefined && <Button variant="quiet" onClick={(event) => { goDeeper(active, pointBelow(event.currentTarget)); }}>{deeper.action}</Button>}
-            {active.row !== headerRow && <Button variant="quiet" keys={deeper?.isChosen === true ? "Space" : "Enter"} onClick={() => { setDetail(active); }}>Open cell</Button>}
-            <Button variant="quiet" keys="Mod+C" onClick={copy}>Copy</Button>
+            {activeLink !== undefined && (
+              <CellLink address={activeLink} className={styles.follow}>
+                Open link
+              </CellLink>
+            )}
+            {active.row !== headerRow && deeper !== undefined && (
+              <Button
+                variant="quiet"
+                onClick={(event) => {
+                  goDeeper(active, pointBelow(event.currentTarget));
+                }}
+              >
+                {deeper.action}
+              </Button>
+            )}
+            {active.row !== headerRow && (
+              <Button
+                variant="quiet"
+                keys={deeper?.isChosen === true ? "Space" : "Enter"}
+                onClick={() => {
+                  setDetail(active);
+                }}
+              >
+                Open cell
+              </Button>
+            )}
+            <Button variant="quiet" keys="Mod+C" onClick={copy}>
+              Copy
+            </Button>
           </>
         )}
       </div>
       <p id={`${id}-help`} hidden>
-        Use the arrow keys to move, with Shift to select. Enter opens a cell. On a column heading, Enter
-        sorts by the column, Space selects it, and Alt with the left or right arrow changes its width.
+        Use the arrow keys to move, with Shift to select. Enter opens a cell. On a column heading, Enter sorts by the
+        column, Space selects it, and Alt with the left or right arrow changes its width.
       </p>
       {onKeep !== undefined && (
         <Dialog
           open={asking}
           title="Other rows can come"
-          onClose={() => { setAsking(false); }}
+          onClose={() => {
+            setAsking(false);
+          }}
           actions={
             <>
-              <Button onClick={() => { setAsking(false); }}>Cancel</Button>
-              <Button variant="primary" onClick={() => { setAsking(false); onKeep(); }}>Sort in the question</Button>
+              <Button
+                onClick={() => {
+                  setAsking(false);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setAsking(false);
+                  onKeep();
+                }}
+              >
+                Sort in the question
+              </Button>
             </>
           }
         >
           <p>
-            {result.truncated ? "The result ends at the limit of the connection" : `The question returns at most ${count(rowCount, "row")}`}, and the order decides which rows these are.
-            With this one, the database can choose others than those that you see now. That also holds for dashboards, alerts and reports once you save the question.
+            {result.truncated
+              ? "The result ends at the limit of the connection"
+              : `The question returns at most ${count(rowCount, "row")}`}
+            , and the order decides which rows these are. With this one, the database can choose others than those that
+            you see now. That also holds for dashboards, alerts and reports once you save the question.
           </p>
         </Dialog>
       )}
@@ -673,7 +807,9 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep, onWidth }:
             // The menu would be below the dialog.
             const cell = detail;
             setDetail(undefined);
-            window.requestAnimationFrame(() => { goDeeper(cell); });
+            window.requestAnimationFrame(() => {
+              goDeeper(cell);
+            });
           }}
           onClose={() => {
             setDetail(undefined);
@@ -742,7 +878,19 @@ interface HeaderCellProps {
   onFit: () => void;
 }
 
-function HeaderCell({ id, column, index, position, start, width, tabStop, marked, sorted: direction, onResize, onFit }: HeaderCellProps) {
+function HeaderCell({
+  id,
+  column,
+  index,
+  position,
+  start,
+  width,
+  tabStop,
+  marked,
+  sorted: direction,
+  onResize,
+  onFit,
+}: HeaderCellProps) {
   const drag = useRef<{ x: number; width: number }>(undefined);
   const { name, type } = column;
   const heading = headingOf(column);

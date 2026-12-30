@@ -24,7 +24,9 @@ export function StartBox() {
             setOpen(undefined);
             onChange(startBox(definition, guess.box, guess.by));
             // Its button is gone, and the first choice comes in its place.
-            window.setTimeout(() => { document.getElementById(sectionId("box"))?.querySelector("select")?.focus(); });
+            window.setTimeout(() => {
+              document.getElementById(sectionId("box"))?.querySelector("select")?.focus();
+            });
           }}
         >
           Add box plot
@@ -45,8 +47,12 @@ export function BoxSection({ box }: { box: Box }) {
   const numbers = numbersFor(box);
   const groups = optionsFor(by, (field) => has(field)?.sortable === true);
   const buckets = by === undefined ? [] : (has(by)?.time_buckets ?? []);
-  const split = (column: Column | undefined) => { onChange({ ...definition, columns: column === undefined ? [] : [column] }); };
-  const said = [...new Set([...noticesAt(problems, "box"), ...noticesAt(problems, "columns[0]")].map(({ message }) => message))];
+  const split = (column: Column | undefined) => {
+    onChange({ ...definition, columns: column === undefined ? [] : [column] });
+  };
+  const said = [
+    ...new Set([...noticesAt(problems, "box"), ...noticesAt(problems, "columns[0]")].map(({ message }) => message)),
+  ];
   return (
     <section aria-labelledby={`${id}-title`} className={styles.section}>
       <header>
@@ -66,7 +72,11 @@ export function BoxSection({ box }: { box: Box }) {
           label="Values of"
           value={keyIn(box, numbers)}
           options={numbers}
-          onChange={(event) => { if (event.target.value !== "present") { onChange({ ...definition, box: fieldOf(event.target.value) }); } }}
+          onChange={(event) => {
+            if (event.target.value !== "present") {
+              onChange({ ...definition, box: fieldOf(event.target.value) });
+            }
+          }}
         />
         <Select
           name="box-group"
@@ -79,7 +89,12 @@ export function BoxSection({ box }: { box: Box }) {
               split(undefined);
             } else if (key !== "present") {
               const field = fieldOf(key);
-              split(newColumn({ ...field, time_bucket: has(field)?.time_buckets?.includes("month") === true ? "month" : "" }));
+              split(
+                newColumn({
+                  ...field,
+                  time_bucket: has(field)?.time_buckets?.includes("month") === true ? "month" : "",
+                }),
+              );
             }
           }}
         />
@@ -88,14 +103,32 @@ export function BoxSection({ box }: { box: Box }) {
             name="box-period"
             label="Each"
             value={by.time_bucket}
-            options={[...periods.filter((period) => buckets.includes(period)).map((period) => ({ value: period, label: period })), { value: "", label: "exact value" }]}
-            onChange={(event) => { split({ ...by, time_bucket: event.target.value as TimeBucket | "" }); }}
+            options={[
+              ...periods
+                .filter((period) => buckets.includes(period))
+                .map((period) => ({ value: period, label: period })),
+              { value: "", label: "exact value" },
+            ]}
+            onChange={(event) => {
+              split({ ...by, time_bucket: event.target.value as TimeBucket | "" });
+            }}
           />
         )}
-        {said.map((message) => <p key={message} className={styles.problem}><Icon name="error" size={14} />{message}</p>)}
-        {noticesAt(warnings, "box").map(({ message }) => <p key={message} className={styles.warning}><Icon name="warning" size={14} />{message}</p>)}
+        {said.map((message) => (
+          <p key={message} className={styles.problem}>
+            <Icon name="error" size={14} />
+            {message}
+          </p>
+        ))}
+        {noticesAt(warnings, "box").map(({ message }) => (
+          <p key={message} className={styles.warning}>
+            <Icon name="warning" size={14} />
+            {message}
+          </p>
+        ))}
         <p className={styles.note}>
-          A box has half of the values, with a line at the median. The whiskers end at the last value within one and a half lengths of the box. What is further away is an outlier.
+          A box has half of the values, with a line at the median. The whiskers end at the last value within one and a
+          half lengths of the box. What is further away is an outlier.
         </p>
       </div>
     </section>

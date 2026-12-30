@@ -12,7 +12,12 @@ export function useRun() {
   const { api } = useSession();
   const [answer, setAnswer] = useState(nothing);
   const running = useRef<AbortController>(undefined);
-  useEffect(() => () => { running.current?.abort(); }, []);
+  useEffect(
+    () => () => {
+      running.current?.abort();
+    },
+    [],
+  );
 
   /**
    * Resolves with the outcome, or undefined if another run replaced this one. `finish`
@@ -45,7 +50,9 @@ export function useRun() {
             show(nowWaiting(execution, waiting));
           }
         },
-        onProgress: (result) => { show({ ...execution, result }); },
+        onProgress: (result) => {
+          show({ ...execution, result });
+        },
       });
       if (running.current !== controller) {
         return undefined;
@@ -56,7 +63,9 @@ export function useRun() {
     },
     [api],
   );
-  const cancel = useCallback(() => { running.current?.abort(); }, []);
+  const cancel = useCallback(() => {
+    running.current?.abort();
+  }, []);
   /** Forgets the last answer, which is about something else now. */
   const reset = useCallback(() => {
     running.current?.abort();

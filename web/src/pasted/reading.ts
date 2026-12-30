@@ -24,15 +24,21 @@ export function nameFrom(text: string): string {
   const plain = text
     .replace(/\.[a-z0-9]{1,5}$/i, "")
     .toLowerCase()
-    .replaceAll("ß", "ss").replaceAll("ø", "o").replaceAll("æ", "ae")
-    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+    .replaceAll("ß", "ss")
+    .replaceAll("ø", "o")
+    .replaceAll("æ", "ae")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
   return (/^\d/.test(plain) ? `_${plain}` : plain).slice(0, 50);
 }
 
 /** What is wrong with the name of a column. The server refuses the same, because the name gets into SQL. An empty one is found out. */
 export const problemWithName = (name: string): string | undefined =>
-  /['\\\u0000-\u001f\u007f-\u009f]/.test(name) ? `The name of the column ${name} cannot have an apostrophe, a backslash or a line break.` : undefined;
+  /['\\\u0000-\u001f\u007f-\u009f]/.test(name)
+    ? `The name of the column ${name} cannot have an apostrophe, a backslash or a line break.`
+    : undefined;
 
 /** The types that a list had before, for the columns with the same names, so that a new version of it does not change them. */
 export const typesLike = (columns: readonly ListColumn[], before: readonly ListColumn[]): readonly ListColumn[] =>

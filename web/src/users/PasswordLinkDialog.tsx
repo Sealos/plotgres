@@ -12,7 +12,13 @@ export interface NewPasswordLink {
 }
 
 /** The only time that a link is shown: the server has just its hash. */
-export function PasswordLinkDialog({ created, onClose }: { created: NewPasswordLink | undefined; onClose: () => void }) {
+export function PasswordLinkDialog({
+  created,
+  onClose,
+}: {
+  created: NewPasswordLink | undefined;
+  onClose: () => void;
+}) {
   return (
     <Dialog
       open={created !== undefined}
@@ -45,8 +51,8 @@ function LinkDetails({ name, link: { token, expires_at } }: NewPasswordLink) {
   return (
     <>
       <p>
-        With it, {name} chooses a password. Plotgres does not send it: use a way that only {name} can read, because anyone
-        who has the link can use it.
+        With it, {name} chooses a password. Plotgres does not send it: use a way that only {name} can read, because
+        anyone who has the link can use it.
       </p>
       <TextField
         ref={field}
@@ -55,11 +61,22 @@ function LinkDetails({ name, link: { token, expires_at } }: NewPasswordLink) {
         code
         readOnly
         value={address}
-        onFocus={(event) => { event.target.select(); }}
+        onFocus={(event) => {
+          event.target.select();
+        }}
         hint={`Works once, until ${exactTime(expires_at)}. It is not shown again, but you can create a new one.`}
       />
       <div>
-        <Button variant="primary" icon="copy" data-autofocus onClick={() => { void copy(address); }}>Copy link</Button>
+        <Button
+          variant="primary"
+          icon="copy"
+          data-autofocus
+          onClick={() => {
+            void copy(address);
+          }}
+        >
+          Copy link
+        </Button>
       </div>
     </>
   );

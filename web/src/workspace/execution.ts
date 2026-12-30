@@ -36,7 +36,8 @@ export type Execution =
   | { state: "cancelled"; duration?: number };
 
 /** The rows that there are, also while more arrive. */
-export const resultOf = (execution: Execution): ResultSet | undefined => ("result" in execution ? execution.result : undefined);
+export const resultOf = (execution: Execution): ResultSet | undefined =>
+  "result" in execution ? execution.result : undefined;
 
 /** What the server says that a query does now. The time starts again when it stops waiting. */
 export const nowWaiting = (execution: Running, waiting: Waiting | undefined): Running => ({
@@ -85,5 +86,7 @@ export function missingRowsText({ truncated, limited, singleRow }: ResultSet, ha
   if (truncated) {
     return "Limit reached, more rows exist";
   }
-  return limited !== true || singleRow === true ? undefined : `${hasRowLimit ? "Row limit reached" : "Limited by the question"}, more rows can exist`;
+  return limited !== true || singleRow === true
+    ? undefined
+    : `${hasRowLimit ? "Row limit reached" : "Limited by the question"}, more rows can exist`;
 }

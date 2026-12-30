@@ -8,20 +8,37 @@ import { testQuestion, testSession } from "../test/api";
 import { QuestionPreview } from "./QuestionPreview";
 
 const summary: QuestionSummary = {
-  id: "q1", name: "Orders", description: "Without tax", connection: { id: "c1", name: "Shop" }, access: "sql", kind: "sql",
-  visualization_type: "bar", created_by: { id: "u1", name: "Ada" }, folder_id: "00000000-0000-4000-8000-000000000001", owner: { id: "u1", name: "Ada" }, tags: [], updated_at: "2026-01-31T12:00:00Z",
+  id: "q1",
+  name: "Orders",
+  description: "Without tax",
+  connection: { id: "c1", name: "Shop" },
+  access: "sql",
+  kind: "sql",
+  visualization_type: "bar",
+  created_by: { id: "u1", name: "Ada" },
+  folder_id: "00000000-0000-4000-8000-000000000001",
+  owner: { id: "u1", name: "Ada" },
+  tags: [],
+  updated_at: "2026-01-31T12:00:00Z",
 };
 
 async function show(question: Question) {
-  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json(question))));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => Promise.resolve(Response.json(question))),
+  );
   render(
     <SessionContext value={testSession()}>
-      <MemoryRouter><QuestionPreview question={summary} /></MemoryRouter>
+      <MemoryRouter>
+        <QuestionPreview question={summary} />
+      </MemoryRouter>
     </SessionContext>,
   );
   await screen.findByText("Asks for");
 }
-const parameters: Question["parameters"] = [{ name: "since", label: "First day", type: "date", default_value: null, required: true }];
+const parameters: Question["parameters"] = [
+  { name: "since", label: "First day", type: "date", default_value: null, required: true },
+];
 
 it("says what a question is and shows its SQL as text", async () => {
   await show(testQuestion({ sql: "select '<b>x</b>' -- all\nfrom orders", parameters }));
@@ -42,8 +59,17 @@ it("has no place for SQL if this person may not see it", async () => {
 it("shows the steps of a question that was built", async () => {
   await show({
     ...testQuestion({ kind: "builder", parameters }),
-    definition: { source: { alias: "orders", schema: "public", table: "orders" }, columns: [{ aggregate: "count" }, { alias: "orders", column: "country" }], sorts: [{ column: 0, descending: true }] },
+    definition: {
+      source: { alias: "orders", schema: "public", table: "orders" },
+      columns: [{ aggregate: "count" }, { alias: "orders", column: "country" }],
+      sorts: [{ column: 0, descending: true }],
+    },
   });
-  expect(screen.getAllByRole("definition").map(({ textContent }) => textContent).slice(3)).toEqual(["orders", "Number of rows", "country", "Number of rows, descending"]);
+  expect(
+    screen
+      .getAllByRole("definition")
+      .map(({ textContent }) => textContent)
+      .slice(3),
+  ).toEqual(["orders", "Number of rows", "country", "Number of rows, descending"]);
   expect(screen.queryByText("SQL")).toBeNull();
 });

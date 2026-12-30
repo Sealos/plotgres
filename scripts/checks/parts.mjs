@@ -38,6 +38,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error(`Part ${part} of ${parts} of ${group} has no tests.`);
     process.exit(1);
   }
-  console.error(`Part ${part} of ${parts}: ${mine.names.length} of ${names.length}, about ${Math.round(mine.seconds)} seconds.`);
+  console.error(
+    `Part ${part} of ${parts}: ${mine.names.length} of ${names.length}, about ${Math.round(mine.seconds)} seconds.`,
+  );
   console.log(mine.names.sort().join("\n"));
 }

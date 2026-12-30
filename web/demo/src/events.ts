@@ -5,5 +5,7 @@ export const events = [
 ];
 
 /** The event as the API takes it. */
-export const eventOf = ({ daysAgo, ...event }: (typeof events)[number]) =>
-  ({ ...event, day: new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10) });
+export const eventOf = ({ daysAgo, ...event }: (typeof events)[number]) => ({
+  ...event,
+  day: new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10),
+});

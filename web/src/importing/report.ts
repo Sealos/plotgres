@@ -32,7 +32,16 @@ export interface ImportedConnection {
   notes: readonly Note[];
 }
 
-export type ItemAction = "create" | "update" | "unchanged" | "changed_here" | "archived_here" | "deleted_here" | "left_out" | "closed_there" | "none";
+export type ItemAction =
+  | "create"
+  | "update"
+  | "unchanged"
+  | "changed_here"
+  | "archived_here"
+  | "deleted_here"
+  | "left_out"
+  | "closed_there"
+  | "none";
 
 export interface ImportedItem {
   id: string;
@@ -79,7 +88,11 @@ export interface Choices {
   overwrite: readonly { kind: ItemKind; id: string }[];
 }
 
-export const resultNames: Record<ImportedItem["result"], string> = { converted: "Converted", approximated: "Approximated", skipped: "Skipped" };
+export const resultNames: Record<ImportedItem["result"], string> = {
+  converted: "Converted",
+  approximated: "Approximated",
+  skipped: "Skipped",
+};
 
 const plans: Record<ItemAction, string> = {
   create: "New",
@@ -122,17 +135,26 @@ const count = (n: number, word: string) => `${n === 1 ? "one" : n.toLocaleString
 
 /** Such as "3 questions and one dashboard". Empty if there are none. */
 export function countItems(questions: number, dashboards: number): string {
-  return [questions > 0 ? count(questions, "question") : "", dashboards > 0 ? count(dashboards, "dashboard") : ""].filter((text) => text !== "").join(" and ");
+  return [questions > 0 ? count(questions, "question") : "", dashboards > 0 ? count(dashboards, "dashboard") : ""]
+    .filter((text) => text !== "")
+    .join(" and ");
 }
 
 /** What the import does as a whole, in sentences. */
 export function summarize({ questions, dashboards, connections }: ImportReport): string[] {
-  const of = (matches: (item: ImportedItem) => boolean) => countItems(questions.filter(matches).length, dashboards.filter(matches).length);
+  const of = (matches: (item: ImportedItem) => boolean) =>
+    countItems(questions.filter(matches).length, dashboards.filter(matches).length);
   const lines: [string, string][] = [
     ["New", of(({ action }) => action === "create")],
     ["Updated", of(({ action }) => action === "update")],
     ["Shared with the team", of(({ moves }) => moves)],
-    ["New connections", connections.filter(({ action, problem }) => action === "create" && problem === undefined).map(({ name }) => name).join(", ")],
+    [
+      "New connections",
+      connections
+        .filter(({ action, problem }) => action === "create" && problem === undefined)
+        .map(({ name }) => name)
+        .join(", "),
+    ],
     ["Not changed", of((item) => !isWork(item) && item.action !== "none" && item.action !== "left_out")],
     ["Left out", of(({ action }) => action === "left_out")],
     ["Skipped", of(({ action }) => action === "none")],

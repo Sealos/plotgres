@@ -13,9 +13,11 @@ class Echo {
 }
 
 @Module({
-  imports: [process.env.ASYNC === undefined
-    ? PlotgresModule.forRoot()
-    : PlotgresModule.forRootAsync({ useFactory: async () => ({ databaseUrl: process.env.PLOTGRES_DATABASE_URL }) })],
+  imports: [
+    process.env.ASYNC === undefined
+      ? PlotgresModule.forRoot()
+      : PlotgresModule.forRootAsync({ useFactory: async () => ({ databaseUrl: process.env.PLOTGRES_DATABASE_URL }) }),
+  ],
   controllers: [Echo],
 })
 class Application {}

@@ -26,7 +26,11 @@ function licenceFiles(folder: string): string[] {
 export const section = (title: string, text: string) => `${"=".repeat(80)}\n${title}\n${"=".repeat(80)}\n\n${text}\n`;
 
 function sectionOf(folder: string): string {
-  const { name, version, license = "none" } = JSON.parse(read(join(folder, "package.json"))) as { name: string; version: string; license?: string };
+  const {
+    name,
+    version,
+    license = "none",
+  } = JSON.parse(read(join(folder, "package.json"))) as { name: string; version: string; license?: string };
   if (!allowed.includes(license)) {
     throw new Error(`${name} has the licence ${license}, which is not one of those that web/licences.ts allows.`);
   }
@@ -34,9 +38,14 @@ function sectionOf(folder: string): string {
   if (files.length === 0) {
     throw new Error(`${name} has no file with its licence`);
   }
-  return section(`${name} ${version}`, files.map(read).join("\n\n")
-    // What Vite itself is made of, which is not in the bundle.
-    .replace(/\n+# Licenses of bundled dependencies\n[\s\S]*/, ""));
+  return section(
+    `${name} ${version}`,
+    files
+      .map(read)
+      .join("\n\n")
+      // What Vite itself is made of, which is not in the bundle.
+      .replace(/\n+# Licenses of bundled dependencies\n[\s\S]*/, ""),
+  );
 }
 
 /**
@@ -89,20 +98,23 @@ Its data is in the public domain. scripts/map-outlines.ts made web/src/charts/ou
 /** Writes them for the web app, beside the build and not into it. The Dockerfile puts them into the image and the archives. */
 export function licences(file: string): Plugin[] {
   const packages = new Packages();
-  return [packages.collect, {
-    name: "write-licences",
-    apply: (_, { command, mode }) => command === "build" && mode === "production",
-    generateBundle: {
-      order: "post",
-      handler() {
-        const sections = packages.sections();
-        if (sections.length === 0) {
-          this.error("There are no packages in the web app, so their licences are missing.");
-        }
-        sections.push(section("Natural Earth 1:50m, coastlines, borders and countries", outlines));
-        mkdirSync(join(file, ".."), { recursive: true });
-        writeFileSync(file, sections.join("\n"));
+  return [
+    packages.collect,
+    {
+      name: "write-licences",
+      apply: (_, { command, mode }) => command === "build" && mode === "production",
+      generateBundle: {
+        order: "post",
+        handler() {
+          const sections = packages.sections();
+          if (sections.length === 0) {
+            this.error("There are no packages in the web app, so their licences are missing.");
+          }
+          sections.push(section("Natural Earth 1:50m, coastlines, borders and countries", outlines));
+          mkdirSync(join(file, ".."), { recursive: true });
+          writeFileSync(file, sections.join("\n"));
+        },
       },
     },
-  }];
+  ];
 }

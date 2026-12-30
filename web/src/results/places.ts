@@ -16,14 +16,20 @@ export function hasReferenceSystem(value: string): boolean | undefined {
   return (parseInt(flags, 16) & 0x20) !== 0;
 }
 
-const words: Record<string, string> = { LineString: "Line", MultiLineString: "Line", Polygon: "Area", MultiPolygon: "Area" };
+const words: Record<string, string> = {
+  LineString: "Line",
+  MultiLineString: "Line",
+  Polygon: "Area",
+  MultiPolygon: "Area",
+};
 const kinds = /"type"\s*:\s*"(Point|MultiPoint|LineString|MultiLineString|Polygon|MultiPolygon|GeometryCollection)"/;
 
 const degrees = (value: number, positive: string, negative: string) => {
   const rounded = Math.round(Math.abs(value) * 1e5) / 1e5;
   return `${String(rounded)}° ${value < 0 && rounded > 0 ? negative : positive}`;
 };
-export const writePosition = (latitude: number, longitude: number) => `${degrees(latitude, "N", "S")}, ${degrees(longitude, "E", "W")}`;
+export const writePosition = (latitude: number, longitude: number) =>
+  `${degrees(latitude, "N", "S")}, ${degrees(longitude, "E", "W")}`;
 
 /**
  * A place in words, or undefined if the value is none. internal/readable/place.go has the same rules, and
@@ -45,8 +51,11 @@ export function placeText(value: string): string | undefined {
     return "Empty place";
   }
   if (kind === "Point") {
-    const [, longitude, latitude] = /"coordinates"\s*:\s*\[\s*(-?[\d.]+(?:e[-+]?\d+)?)\s*,\s*(-?[\d.]+(?:e[-+]?\d+)?)/i.exec(value) ?? [];
-    return longitude === undefined || latitude === undefined ? "Point" : writePosition(Number(latitude), Number(longitude));
+    const [, longitude, latitude] =
+      /"coordinates"\s*:\s*\[\s*(-?[\d.]+(?:e[-+]?\d+)?)\s*,\s*(-?[\d.]+(?:e[-+]?\d+)?)/i.exec(value) ?? [];
+    return longitude === undefined || latitude === undefined
+      ? "Point"
+      : writePosition(Number(latitude), Number(longitude));
   }
   const count = Number(/^\{"points":(\d+),/.exec(value)?.[1] ?? value.match(/\d\s*\]/g)?.length ?? 0);
   const written = count.toLocaleString("en");
@@ -56,4 +65,5 @@ export function placeText(value: string): string | undefined {
 }
 
 /** How a table writes the places of a column, or undefined if it has none. */
-export const placeWriter = ({ type }: Pick<ResultColumn, "type">) => (isPlaceType(type) ? (value: string) => placeText(value) ?? value : undefined);
+export const placeWriter = ({ type }: Pick<ResultColumn, "type">) =>
+  isPlaceType(type) ? (value: string) => placeText(value) ?? value : undefined;

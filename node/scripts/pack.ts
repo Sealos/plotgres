@@ -26,7 +26,9 @@ interface Manifest {
 }
 
 const read = (name: string) => JSON.parse(readFileSync(`${root}packages/${name}/package.json`, "utf8")) as Manifest;
-const write = (name: string, manifest: Manifest) => { writeFileSync(`${folder}/${name}/package.json`, `${JSON.stringify(manifest, null, 2)}\n`); };
+const write = (name: string, manifest: Manifest) => {
+  writeFileSync(`${folder}/${name}/package.json`, `${JSON.stringify(manifest, null, 2)}\n`);
+};
 
 /** The systems as Go calls them, and as Node does. src/choice.ts in the core finds the packages by these names. */
 const systems = [
@@ -63,17 +65,29 @@ for (const { archive, os, title, cpu, name } of systems) {
   }
   writeFileSync(`${to}/README.md`, readmeOf(name, title, cpu));
   write(name, {
-    name: `@plotgres/${name}`, version: published,
+    name: `@plotgres/${name}`,
+    version: published,
     description: `The program of Plotgres for ${os} on ${cpu}. @plotgres/core installs and starts it`,
-    license, homepage, repository, os: [os], cpu: [cpu],
+    license,
+    homepage,
+    repository,
+    os: [os],
+    cpu: [cpu],
     // Yarn keeps packages in archives otherwise, from which nothing can be started.
-    preferUnplugged: true, engines, publishConfig, gitHead,
+    preferUnplugged: true,
+    engines,
+    publishConfig,
+    gitHead,
   });
-  console.log(`plotgres ${version}: the program for ${name} has ${(statSync(`${to}/${program}`).size / 1e6).toFixed(1)} MB`);
+  console.log(
+    `plotgres ${version}: the program for ${name} has ${(statSync(`${to}/${program}`).size / 1e6).toFixed(1)} MB`,
+  );
 }
 
 // The others need this version of the core, so it comes first, also for whoever publishes them.
-const names = readdirSync(`${root}packages`).sort((a, b) => Number(b === "core") - Number(a === "core") || a.localeCompare(b));
+const names = readdirSync(`${root}packages`).sort(
+  (a, b) => Number(b === "core") - Number(a === "core") || a.localeCompare(b),
+);
 for (const name of names) {
   const from = `${root}packages/${name}`;
   const to = `${folder}/${name}`;
@@ -82,7 +96,10 @@ for (const name of names) {
   // npm shows this file with each version. Without a tag, people would not get the version that they read about.
   const readme = readFileSync(`${from}/README.md`, "utf8");
   const command = /^npm install .+$/gm;
-  writeFileSync(`${to}/README.md`, published.includes("-") ? readme.replace(command, (line) => line.replace(/@plotgres\/[a-z]+/g, "$&@next")) : readme);
+  writeFileSync(
+    `${to}/README.md`,
+    published.includes("-") ? readme.replace(command, (line) => line.replace(/@plotgres\/[a-z]+/g, "$&@next")) : readme,
+  );
   cpSync(`${root}../LICENSE`, `${to}/LICENSE`);
   const manifest = read(name);
   delete manifest.devDependencies; // They only matter here.
@@ -92,7 +109,9 @@ for (const name of names) {
     manifest.peerDependencies["@plotgres/core"] = published;
   }
   if (name === "core") {
-    manifest.optionalDependencies = Object.fromEntries(systems.map((system) => [`@plotgres/${system.name}`, published]));
+    manifest.optionalDependencies = Object.fromEntries(
+      systems.map((system) => [`@plotgres/${system.name}`, published]),
+    );
   }
   write(name, manifest);
 }
@@ -114,4 +133,6 @@ writeFileSync(`${core}/server/plotgres.wasm.br`, packed);
 writeFileSync(`${core}/server/plotgres.json`, `${JSON.stringify({ size: program.length })}\n`);
 // The programs come before the core, because npm does not install a core whose dependencies are not there.
 writeFileSync(`${folder}/order.txt`, `${[...systems.map(({ name }) => name), ...names].join("\n")}\n`);
-console.log(`plotgres ${version}: the server has ${(program.length / 1e6).toFixed(1)} MB, compressed ${(packed.length / 1e6).toFixed(1)} MB`);
+console.log(
+  `plotgres ${version}: the server has ${(program.length / 1e6).toFixed(1)} MB, compressed ${(packed.length / 1e6).toFixed(1)} MB`,
+);

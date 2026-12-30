@@ -3,7 +3,19 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { draw, largestError, rowsOf } from "../test/draw";
 import { type ChartSpec, prepareChart } from "./model";
 
-const units: Record<string, number> = { "": 1, K: 1e3, M: 1e6, B: 1e9, T: 1e12, 万: 1e4, 億: 1e8, 亿: 1e8, L: 1e5, Cr: 1e7, "%": 0.01 };
+const units: Record<string, number> = {
+  "": 1,
+  K: 1e3,
+  M: 1e6,
+  B: 1e9,
+  T: 1e12,
+  万: 1e4,
+  億: 1e8,
+  亿: 1e8,
+  L: 1e5,
+  Cr: 1e7,
+  "%": 0.01,
+};
 const read = (text: string) => {
   const [, digits = "", unit = ""] = /^(-?[\d.,]+)\s?(\D*)$/.exec(text) ?? [];
   const factor = units[unit];
@@ -14,14 +26,21 @@ const read = (text: string) => {
 };
 const textsOf = (ticks: readonly { text: string }[]) => ticks.map(({ text }) => text);
 const speak = (language: string) => vi.spyOn(navigator, "language", "get").mockReturnValue(language);
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const bars: ChartSpec = { type: "bar", x: "x", series: [{ column: "n" }] };
 const line: ChartSpec = { ...bars, type: "line" };
-const values = (...numbers: string[]) => rowsOf({ x: "text", n: "numeric" }, ...numbers.map((number, index) => [`name ${String(index)}`, number]));
+const values = (...numbers: string[]) =>
+  rowsOf({ x: "text", n: "numeric" }, ...numbers.map((number, index) => [`name ${String(index)}`, number]));
 
 describe("the ticks of the vertical axis", () => {
-  const stack = rowsOf({ x: "text", g: "text", n: "bigint" }, ...["a", "b", "c", "d"].map((group) => ["Jan", group, "600000"]), ["Feb", "a", "300000"]);
+  const stack = rowsOf(
+    { x: "text", g: "text", n: "bigint" },
+    ...["a", "b", "c", "d"].map((group) => ["Jan", group, "600000"]),
+    ["Feb", "a", "300000"],
+  );
 
   it("are right for a stack, which is higher than its values", () => {
     const { vertical } = draw(stack, { ...bars, group: "g", stacked: true });
@@ -52,7 +71,12 @@ describe("the ticks of the vertical axis", () => {
     expect(largestError(vertical, read), textsOf(vertical).join(" ")).toBeLessThan(1);
   });
 
-  it.each([["100000000000000.1", "100000000000000.2"], ["100000000000000", "100000000000002.5"], ["9007199254740992", "9007199254740994"], ["123456789012345678", "123456789012345778"]])("never look the same between %s and %s", (...numbers) => {
+  it.each([
+    ["100000000000000.1", "100000000000000.2"],
+    ["100000000000000", "100000000000002.5"],
+    ["9007199254740992", "9007199254740994"],
+    ["123456789012345678", "123456789012345778"],
+  ])("never look the same between %s and %s", (...numbers) => {
     const { vertical } = draw(values(...numbers), line);
     expect(vertical.length).toBeGreaterThan(0);
     expect(new Set(textsOf(vertical)).size, textsOf(vertical).join(" ")).toBe(vertical.length);
@@ -75,7 +99,10 @@ describe("the ticks of the vertical axis", () => {
 });
 
 describe("the labels of the horizontal axis", () => {
-  const hours = rowsOf({ x: "timestamp without time zone", n: "integer" }, ...Array.from({ length: 24 }, (_, hour) => [`2026-01-05 ${String(hour).padStart(2, "0")}:00:00`, "1"]));
+  const hours = rowsOf(
+    { x: "timestamp without time zone", n: "integer" },
+    ...Array.from({ length: 24 }, (_, hour) => [`2026-01-05 ${String(hour).padStart(2, "0")}:00:00`, "1"]),
+  );
 
   it.each([300, 700, 1200])("never cut a time, at %d pixels", (width) => {
     const { horizontal, chart } = draw(hours, bars, { width });
@@ -85,7 +112,8 @@ describe("the labels of the horizontal axis", () => {
     }
   });
 
-  const days = (...dates: string[]) => rowsOf({ x: "date", n: "integer" }, ...dates.map((date, index) => [date, String(index + 1)]));
+  const days = (...dates: string[]) =>
+    rowsOf({ x: "date", n: "integer" }, ...dates.map((date, index) => [date, String(index + 1)]));
   const months = Array.from({ length: 11 }, (_, index) => `2026-${String(index + 2).padStart(2, "0")}-01`);
 
   it.each<["month" | "year", string[], string[]]>([
@@ -102,7 +130,9 @@ describe("the labels of the horizontal axis", () => {
       for (const length of [1, 20, 45, 200, 700, 4000, 40_000]) {
         for (const width of [250, 700, 1400]) {
           const end = new Date(Date.UTC(1950, 4, 17 + length)).toISOString().slice(0, 10);
-          const texts = textsOf(draw(days("1950-05-17", end), { ...line, format: { dates: style } }, { width }).horizontal);
+          const texts = textsOf(
+            draw(days("1950-05-17", end), { ...line, format: { dates: style } }, { width }).horizontal,
+          );
           expect(texts.length, `${style} ${String(length)} ${String(width)}`).toBeGreaterThan(0);
           expect(new Set(texts).size).toBe(texts.length);
         }
@@ -111,8 +141,16 @@ describe("the labels of the horizontal axis", () => {
   });
 
   it.each(["auto", "short", "long", "iso"] as const)("have no times for days, with the style %s", (style) => {
-    for (const dates of [["2026-03-01"], ["2026-03-01", "2026-03-02"], ["2026-03-01", "2026-03-03"], ["2026-03-01", "2026-03-06"]]) {
-      const midnights = rowsOf({ x: "timestamp without time zone", n: "integer" }, ...dates.map((date) => [`${date} 00:00:00`, "1"]));
+    for (const dates of [
+      ["2026-03-01"],
+      ["2026-03-01", "2026-03-02"],
+      ["2026-03-01", "2026-03-03"],
+      ["2026-03-01", "2026-03-06"],
+    ]) {
+      const midnights = rowsOf(
+        { x: "timestamp without time zone", n: "integer" },
+        ...dates.map((date) => [`${date} 00:00:00`, "1"]),
+      );
       for (const result of [days(...dates), midnights]) {
         const texts = textsOf(draw(result, { ...line, format: { dates: style } }, { width: 1200 }).horizontal);
         expect(texts.length).toBeGreaterThan(0);
@@ -124,56 +162,102 @@ describe("the labels of the horizontal axis", () => {
 
   it.each<[string, string[]]>([
     ["weeks", Array.from({ length: 12 }, (_, index) => `2026-W${String(index + 1).padStart(2, "0")}`)],
-    ["quarters", Array.from({ length: 12 }, (_, index) => `${String(2024 + Math.floor(index / 4))}-Q${String((index % 4) + 1)}`)],
+    [
+      "quarters",
+      Array.from({ length: 12 }, (_, index) => `${String(2024 + Math.floor(index / 4))}-Q${String((index % 4) + 1)}`),
+    ],
     ["months with years", Array.from({ length: 12 }, (_, index) => `January ${String(2015 + index)}`)],
-    ["names that begin alike", ["United States of America", "United States Virgin Islands", "United States Minor Outlying Islands", "Italy"]],
-    ["addresses", Array.from({ length: 6 }, (_, index) => `https://example.com/a/very/long/way/to/some/place/that/has/no/end/page-${String(index)}`)],
+    [
+      "names that begin alike",
+      ["United States of America", "United States Virgin Islands", "United States Minor Outlying Islands", "Italy"],
+    ],
+    [
+      "addresses",
+      Array.from(
+        { length: 6 },
+        (_, index) => `https://example.com/a/very/long/way/to/some/place/that/has/no/end/page-${String(index)}`,
+      ),
+    ],
   ])("never look the same because they were cut: %s", (_, names) => {
     for (const width of [380, 500, 700, 1000]) {
-      const texts = textsOf(draw(rowsOf({ x: "text", n: "integer" }, ...names.map((name) => [name, "1"])), bars, { width }).horizontal);
+      const texts = textsOf(
+        draw(rowsOf({ x: "text", n: "integer" }, ...names.map((name) => [name, "1"])), bars, { width }).horizontal,
+      );
       expect(texts.length, String(width)).toBeGreaterThan(0);
       expect(new Set(texts).size, texts.join(" | ")).toBe(texts.length);
       for (const text of texts) {
         const [start = "", end = ""] = text.split(/\.\.\.|…/);
-        expect(names.filter((name) => name.startsWith(start) && name.endsWith(end)), text).toHaveLength(1);
+        expect(
+          names.filter((name) => name.startsWith(start) && name.endsWith(end)),
+          text,
+        ).toHaveLength(1);
       }
     }
   });
 
   it("never cut a number or a month as text", () => {
-    const names = Array.from({ length: 24 }, (_, index) => `20${String(24 + Math.floor(index / 12))}-${String((index % 12) + 1).padStart(2, "0")}`);
+    const names = Array.from(
+      { length: 24 },
+      (_, index) => `20${String(24 + Math.floor(index / 12))}-${String((index % 12) + 1).padStart(2, "0")}`,
+    );
     for (const some of [names, names.slice(0, 8)]) {
-      for (const { text } of draw(rowsOf({ x: "text", n: "integer" }, ...some.map((name) => [name, "1"])), bars, { width: 500 }).horizontal) {
+      for (const { text } of draw(rowsOf({ x: "text", n: "integer" }, ...some.map((name) => [name, "1"])), bars, {
+        width: 500,
+      }).horizontal) {
         expect(names).toContain(text);
       }
     }
     const numbers = Array.from({ length: 12 }, (_, index) => String(1_234_567_890_123 + index));
-    for (const { text } of draw(rowsOf({ x: "bigint", n: "integer" }, ...numbers.map((name) => [name, "1"])), bars, { width: 700 }).horizontal) {
+    for (const { text } of draw(rowsOf({ x: "bigint", n: "integer" }, ...numbers.map((name) => [name, "1"])), bars, {
+      width: 700,
+    }).horizontal) {
       expect(numbers).toContain(text);
     }
   });
 });
 
 it("draws the names of a grouped chart in the order of the query", () => {
-  const months = rowsOf({ x: "text", g: "text", n: "integer" }, ["2026-01", "IT", "1"], ["2026-03", "IT", "3"], ["2026-01", "ES", "1"], ["2026-02", "ES", "2"]);
+  const months = rowsOf(
+    { x: "text", g: "text", n: "integer" },
+    ["2026-01", "IT", "1"],
+    ["2026-03", "IT", "3"],
+    ["2026-01", "ES", "1"],
+    ["2026-02", "ES", "2"],
+  );
   for (const type of ["line", "bar"] as const) {
     expect(textsOf(draw(months, { ...bars, type, group: "g" }).horizontal)).toEqual(["2026-01", "2026-02", "2026-03"]);
   }
 });
 
 it("draws lines instead of a stack of areas above and below zero", () => {
-  const mixed = rowsOf({ x: "date", a: "integer", b: "integer" }, ["2026-01-01", "5", "0"], ["2026-01-02", "0", "-5"], ["2026-01-03", "5", "-5"]);
+  const mixed = rowsOf(
+    { x: "date", a: "integer", b: "integer" },
+    ["2026-01-01", "5", "0"],
+    ["2026-01-02", "0", "-5"],
+    ["2026-01-03", "5", "-5"],
+  );
   const spec: ChartSpec = { type: "area", stacked: true, x: "x", series: [{ column: "a" }, { column: "b" }] };
   const note = "Areas above and below zero cannot be stacked, so they are drawn as lines.";
   const { chart, areas } = draw(mixed, spec);
   const prepared = prepareChart(mixed, spec);
   const hints = prepared.state === "ready" ? prepared.hints : undefined;
   expect([chart.type, chart.stacked, hints, areas]).toEqual(["line", false, [note], 0]);
-  const above = draw(rowsOf({ x: "date", a: "integer", b: "integer" }, ["2026-01-01", "5", "0"], ["2026-01-02", "0", "5"]), spec);
+  const above = draw(
+    rowsOf({ x: "date", a: "integer", b: "integer" }, ["2026-01-01", "5", "0"], ["2026-01-02", "0", "5"]),
+    spec,
+  );
   expect([above.chart.type, above.notes, above.areas]).toEqual(["area", [], 2]);
   // A group without a row is a gap in a line, and not a zero.
-  const groups = rowsOf({ x: "date", g: "text", n: "integer" }, ["2026-01-01", "a", "5"], ["2026-01-02", "a", "5"], ["2026-01-02", "b", "-5"]);
-  expect(draw(groups, { type: "area", stacked: true, x: "x", group: "g", series: [{ column: "n" }] }).chart.series[1]?.numbers).toEqual([null, -5]);
+  const groups = rowsOf(
+    { x: "date", g: "text", n: "integer" },
+    ["2026-01-01", "a", "5"],
+    ["2026-01-02", "a", "5"],
+    ["2026-01-02", "b", "-5"],
+  );
+  expect(
+    draw(groups, { type: "area", stacked: true, x: "x", group: "g", series: [{ column: "n" }] }).chart.series[1]
+      ?.numbers,
+  ).toEqual([null, -5]);
 });
 
 it("writes the value of a bar below zero at its lower end", () => {

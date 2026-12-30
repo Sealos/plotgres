@@ -9,27 +9,73 @@ import type { DashboardReports, ReportOnDashboard, ReportPreview, ReportRun, Rep
 import { describeRun, describeSize, outcomeOf } from "./words";
 
 const ada = { id: "u1", name: "Ada", active: true };
-const lastRun: ReportRun = { id: "k1", ran_at: "2026-01-26T06:00:00Z", problem: null, missing: 1, missed: false, dropped: 0 };
+const lastRun: ReportRun = {
+  id: "k1",
+  ran_at: "2026-01-26T06:00:00Z",
+  problem: null,
+  missing: 1,
+  missed: false,
+  dropped: 0,
+};
 const report: ReportOnDashboard = {
-  id: "r1", name: "Weekly sales", dashboard: { id: "d1", name: "Sales" }, owner: ada,
-  schedule: { frequency: "weekly", weekdays: [1], time: "07:00", time_zone: "Europe/Rome" }, filters: { city: "Rome" }, include_files: true,
-  destinations: [{ channel: "email", recipient: "bo@example.com" }, { channel: "slack", recipient: "#sales" }],
-  paused: null, next_run_at: "2026-02-02T06:00:00Z",
+  id: "r1",
+  name: "Weekly sales",
+  dashboard: { id: "d1", name: "Sales" },
+  owner: ada,
+  schedule: { frequency: "weekly", weekdays: [1], time: "07:00", time_zone: "Europe/Rome" },
+  filters: { city: "Rome" },
+  include_files: true,
+  destinations: [
+    { channel: "email", recipient: "bo@example.com" },
+    { channel: "slack", recipient: "#sales" },
+  ],
+  paused: null,
+  next_run_at: "2026-02-02T06:00:00Z",
   last_run: lastRun,
 };
 const settings: DashboardReports = { reports: [], refusal: null, channels: ["email"], may_test: true };
 const preview: ReportPreview = {
-  title: "Weekly sales", html: "<p>The email</p>", text: "The email", files: [{ name: "Orders.csv", bytes: 1_500_000 }],
+  title: "Weekly sales",
+  html: "<p>The email</p>",
+  text: "The email",
+  files: [{ name: "Orders.csv", bytes: 1_500_000 }],
   omitted: [{ title: "Stock", reason: "The query failed." }],
 };
 const dashboard = {
-  id: "d1", name: "Sales", description: "", refresh_seconds: null, version: 1, created_by: { id: "u1", name: "Ada" }, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
+  id: "d1",
+  name: "Sales",
+  description: "",
+  refresh_seconds: null,
+  version: 1,
+  created_by: { id: "u1", name: "Ada" },
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
   filters: [{ id: "f1", name: "city", label: "City", type: "text", default_value: null, locked: false }],
-  cards: [{
-    id: "c1", kind: "question", status: "ready", title: "", x: 0, y: 0, width: 6, height: 4, mappings: [{ parameter: "city", filter: "city" }],
-    question: { id: "q1", name: "Orders", kind: "sql", connection: { id: "s1", name: "Shop" }, access: "view", description: "", version: 1, scheduled: false,
-      parameters: [{ name: "city", label: "", type: "text", default_value: null, required: true }], visualization: { type: "table", series: [] } },
-  }],
+  cards: [
+    {
+      id: "c1",
+      kind: "question",
+      status: "ready",
+      title: "",
+      x: 0,
+      y: 0,
+      width: 6,
+      height: 4,
+      mappings: [{ parameter: "city", filter: "city" }],
+      question: {
+        id: "q1",
+        name: "Orders",
+        kind: "sql",
+        connection: { id: "s1", name: "Shop" },
+        access: "view",
+        description: "",
+        version: 1,
+        scheduled: false,
+        parameters: [{ name: "city", label: "", type: "text", default_value: null, required: true }],
+        visualization: { type: "table", series: [] },
+      },
+    },
+  ],
 };
 
 function open(path: string, routes: Record<string, Handler>, role = "viewer") {
@@ -43,11 +89,17 @@ function open(path: string, routes: Record<string, Handler>, role = "viewer") {
   render(<RouterProvider router={createMemoryRouter(pages, { initialEntries: [path] })} />);
   return server;
 }
-const press = (name: string | RegExp, role = "button") => { fireEvent.click(screen.getByRole(role, { name })); };
-const fill = (label: string | RegExp, value: string) => { fireEvent.change(screen.getByLabelText(label), { target: { value } }); };
+const press = (name: string | RegExp, role = "button") => {
+  fireEvent.click(screen.getByRole(role, { name }));
+};
+const fill = (label: string | RegExp, value: string) => {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+};
 const row = () => screen.findByRole("row", { name: /Weekly sales/ });
 
-beforeEach(() => { clearDrafts(); });
+beforeEach(() => {
+  clearDrafts();
+});
 
 describe("the form of a report", () => {
   it("is open to viewers, begins with the filters on the screen, shows a preview and sends a test", async () => {
@@ -95,10 +147,17 @@ describe("the form of a report", () => {
     press("Save report");
     expect((await row()).textContent).toContain("To bo@example.com, #sales in Slack");
     const [sent] = server.sent("POST /api/dashboards/d1/reports") as [Record<string, unknown>];
-    expect(sent).toMatchObject({ name: "Weekly sales", filters: { city: "Bern" }, include_files: true, destinations: report.destinations });
+    expect(sent).toMatchObject({
+      name: "Weekly sales",
+      filters: { city: "Bern" },
+      include_files: true,
+      destinations: report.destinations,
+    });
     expect(sent.schedule).toMatchObject({ frequency: "weekly", weekdays: [1, 2, 3, 4, 5], time: "07:00" });
     // What is tried is what is entered, whether it has recipients or not.
-    expect(server.sent("POST /api/dashboards/d1/reports/test")).toMatchObject([{ filters: { city: "Bern" }, destinations: [] }]);
+    expect(server.sent("POST /api/dashboards/d1/reports/test")).toMatchObject([
+      { filters: { city: "Bern" }, destinations: [] },
+    ]);
   });
 
   it("asks once before a click outside gives up what was entered", async () => {
@@ -111,14 +170,18 @@ describe("the form of a report", () => {
     const dialog = screen.getByRole("dialog", { name: "Reports" });
     fireEvent.pointerDown(dialog, { clientX: 5, clientY: 5 });
     fireEvent.click(dialog, { clientX: 5, clientY: 5 });
-    expect(screen.getAllByRole("alertdialog")).toEqual([screen.getByRole("alertdialog", { name: "Leave without saving?" })]);
+    expect(screen.getAllByRole("alertdialog")).toEqual([
+      screen.getByRole("alertdialog", { name: "Leave without saving?" }),
+    ]);
     press("Discard changes");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   it("says why there cannot be one", async () => {
-    open("/dashboards/d1", { "GET /api/dashboards/d1/reports": () => Response.json({ ...settings, refusal: "The dashboard is empty." }) });
+    open("/dashboards/d1", {
+      "GET /api/dashboards/d1/reports": () => Response.json({ ...settings, refusal: "The dashboard is empty." }),
+    });
     fireEvent.click(await screen.findByRole("button", { name: "More for this dashboard" }));
     press("Reports", "menuitem");
     expect(await screen.findByText("The dashboard is empty.")).toBeDefined();
@@ -130,7 +193,11 @@ describe("the form of a report", () => {
     const server = open("/reports", {
       "GET /api/reports": () => Response.json({ reports: [report] }),
       "GET /api/dashboards/d1/reports": () => Response.json({ ...settings, may_test: false, reports: [lost] }),
-      "PUT /api/reports/r1": () => Response.json({ error: { code: "recipients_required", message: "Enter at least one recipient." } }, { status: 422 }),
+      "PUT /api/reports/r1": () =>
+        Response.json(
+          { error: { code: "recipients_required", message: "Enter at least one recipient." } },
+          { status: 422 },
+        ),
     });
     fireEvent.click(within(await row()).getByRole("button", { name: "Actions for Weekly sales" }));
     press("Edit", "menuitem");
@@ -143,12 +210,17 @@ describe("the form of a report", () => {
     expect(screen.getByLabelText(/^Email addresses/).getAttribute("aria-invalid")).toBe("true");
     server.routes["PUT /api/reports/r1"] = () => Response.json(report);
     press("Save report");
-    await waitFor(() => { expect(screen.queryByRole("dialog", { name: "Edit report" })).toBeNull(); });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Edit report" })).toBeNull();
+    });
   });
 });
 
 it("offers only the intervals that the server accepts, also for a report that was made through the API", async () => {
-  const every = (minutes: number) => ({ ...report, schedule: { frequency: "interval" as const, interval_minutes: minutes } });
+  const every = (minutes: number) => ({
+    ...report,
+    schedule: { frequency: "interval" as const, interval_minutes: minutes },
+  });
   let made = every(90);
   const { sent } = open("/reports", {
     "GET /api/reports": () => Response.json({ reports: [made] }),
@@ -162,7 +234,10 @@ it("offers only the intervals that the server accepts, also for a report that wa
     fireEvent.click(within(await row()).getByRole("button", { name: "Actions for Weekly sales" }));
     press("Edit", "menuitem");
   };
-  const optionsOf = (label: string) => within(screen.getByLabelText(label)).getAllByRole("option").map(({ textContent }) => textContent);
+  const optionsOf = (label: string) =>
+    within(screen.getByLabelText(label))
+      .getAllByRole("option")
+      .map(({ textContent }) => textContent);
   await edit();
   await screen.findByLabelText("Send it");
   expect(optionsOf("Minutes between two runs")).toEqual(["90"]);
@@ -173,7 +248,9 @@ it("offers only the intervals that the server accepts, also for a report that wa
   expect(optionsOf("Minutes between two runs")).toEqual(["90"]);
   fill("Send it", "hourly");
   press("Save report");
-  await waitFor(() => { expect(screen.queryByRole("dialog", { name: "Edit report" })).toBeNull(); });
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog", { name: "Edit report" })).toBeNull();
+  });
   expect(sent("PUT /api/reports/r1")).toMatchObject([{ schedule: { frequency: "interval", interval_minutes: 60 } }]);
   await within(await row()).findByText("Every hour");
   await edit();
@@ -185,7 +262,8 @@ describe("the list of reports", () => {
   it("starts a new one for a dashboard", async () => {
     open("/reports", {
       "GET /api/reports": () => Response.json({ reports: [] }),
-      "GET /api/dashboards": () => Response.json({ dashboards: [{ ...dashboard, owner: dashboard.created_by, folder_id: "f", tags: [] }] }),
+      "GET /api/dashboards": () =>
+        Response.json({ dashboards: [{ ...dashboard, owner: dashboard.created_by, folder_id: "f", tags: [] }] }),
       "GET /api/dashboards/d1/reports": () => Response.json(settings),
     });
     fireEvent.click(await screen.findByRole("button", { name: "New report" }));
@@ -193,21 +271,53 @@ describe("the list of reports", () => {
     await screen.findByRole("dialog", { name: "New report" });
     expect((await screen.findByLabelText<HTMLInputElement>("Name")).value).toBe("Sales");
     press("Cancel");
-    await waitFor(() => { expect(screen.queryByRole("dialog", { name: "New report" })).toBeNull(); });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "New report" })).toBeNull();
+    });
   });
 
   it("has the history with what is missing, and what administrators can do", async () => {
     const runs: ReportRunDetails[] = [
-      { ...lastRun, omitted: [{ title: null, reason: "The owner has no access." }], messages: [{ channel: "email", recipient: "bo@example.com", status: "sent" }] },
-      { id: "k0", ran_at: "2026-01-19T06:00:00Z", problem: "The dashboard is empty.", missing: 0, missed: false, dropped: 0, omitted: [], messages: [] },
-      { id: "k2", ran_at: "2026-01-12T06:00:00Z", problem: "The next time came before it could start.", missing: 0, missed: true, dropped: 0, omitted: [], messages: [] },
+      {
+        ...lastRun,
+        omitted: [{ title: null, reason: "The owner has no access." }],
+        messages: [{ channel: "email", recipient: "bo@example.com", status: "sent" }],
+      },
+      {
+        id: "k0",
+        ran_at: "2026-01-19T06:00:00Z",
+        problem: "The dashboard is empty.",
+        missing: 0,
+        missed: false,
+        dropped: 0,
+        omitted: [],
+        messages: [],
+      },
+      {
+        id: "k2",
+        ran_at: "2026-01-12T06:00:00Z",
+        problem: "The next time came before it could start.",
+        missing: 0,
+        missed: true,
+        dropped: 0,
+        omitted: [],
+        messages: [],
+      },
     ];
-    const other = { ...report, owner: { id: "u2", name: "Cy", active: true }, paused: { at: "2026-01-27T00:00:00Z", by: "owner", reason: "The owner paused it." } };
-    const server = open("/reports", {
-      "GET /api/reports/all": () => Response.json({ reports: [other] }),
-      "GET /api/reports/r1/runs": () => Response.json({ runs, next_before: null }),
-      "POST /api/schedules/r1/resume": () => new Response(null, { status: 204 }),
-    }, "administrator");
+    const other = {
+      ...report,
+      owner: { id: "u2", name: "Cy", active: true },
+      paused: { at: "2026-01-27T00:00:00Z", by: "owner", reason: "The owner paused it." },
+    };
+    const server = open(
+      "/reports",
+      {
+        "GET /api/reports/all": () => Response.json({ reports: [other] }),
+        "GET /api/reports/r1/runs": () => Response.json({ runs, next_before: null }),
+        "POST /api/schedules/r1/resume": () => new Response(null, { status: 204 }),
+      },
+      "administrator",
+    );
     const line = await row();
     expect(line.textContent).toContain("Of Sales");
     expect(line.textContent).toContain("Incomplete1 card is missing");
@@ -222,21 +332,30 @@ describe("the list of reports", () => {
     press("Close");
     fireEvent.click(within(await row()).getByRole("button", { name: "Actions for Weekly sales" }));
     press("Start again", "menuitem");
-    await waitFor(() => { expect(server.sent("POST /api/schedules/r1/resume")).toHaveLength(1); });
+    await waitFor(() => {
+      expect(server.sent("POST /api/schedules/r1/resume")).toHaveLength(1);
+    });
   });
 });
 
 it("says what became of a run", () => {
   expect(outcomeOf({ problem: null, missing: 0, missed: false, dropped: 0 }).name).toBe("Complete");
-  expect(describeRun({ problem: null, missing: 2, missed: false, dropped: 1 })).toEqual(["2 cards are missing",
-    "1 message was not sent, because all reports of a person together send at most 200 a day"]);
+  expect(describeRun({ problem: null, missing: 2, missed: false, dropped: 1 })).toEqual([
+    "2 cards are missing",
+    "1 message was not sent, because all reports of a person together send at most 200 a day",
+  ]);
   expect(describeRun({ problem: "Why.", missing: 0, missed: false, dropped: 3 })).toEqual(["Why."]);
   expect([describeSize(12), describeSize(12_400), describeSize(2_000_000)]).toEqual(["1 KB", "12 KB", "2.0 MB"]);
 });
 
 it("says why a report stands still, and does not offer what cannot work", async () => {
   const lost = { ...report, dashboard: null };
-  const stopped = { ...lost, id: "r2", name: "Old numbers", paused: { at: "2026-01-26T06:00:00Z", by: "archive", reason: "Its dashboard is in the archive." } };
+  const stopped = {
+    ...lost,
+    id: "r2",
+    name: "Old numbers",
+    paused: { at: "2026-01-26T06:00:00Z", by: "archive", reason: "Its dashboard is in the archive." },
+  };
   open("/reports", { "GET /api/reports": () => Response.json({ reports: [lost, stopped] }) });
   expect((await row()).textContent).toContain("You have no access to its dashboard any more");
   expect(screen.getByRole("row", { name: /Old numbers/ }).textContent).toContain("Its dashboard is in the archive");

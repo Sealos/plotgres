@@ -35,27 +35,54 @@ export function PaperCanvas({ chart, hidden, averaged, events }: ChartCanvasProp
       return;
     }
     const width = element.clientWidth;
-    const created = init(element, null, { renderer: isPaper ? "svg" : "canvas", devicePixelRatio: pictureRatio, width, height });
+    const created = init(element, null, {
+      renderer: isPaper ? "svg" : "canvas",
+      devicePixelRatio: pictureRatio,
+      width,
+      height,
+    });
     const colors = readColors(element);
-    created.setOption(chart.type === "pie" ? pieOption(chart, hidden, colors, false) : seriesOption(chart, hidden, colors, width, false, height, averaged, placed.length > 0));
+    created.setOption(
+      chart.type === "pie"
+        ? pieOption(chart, hidden, colors, false)
+        : seriesOption(chart, hidden, colors, width, false, height, averaged, placed.length > 0),
+    );
     // The size of what it draws follows its place from now on.
     const svg = element.querySelector("svg");
     svg?.setAttribute("viewBox", `0 0 ${String(width)} ${String(height)}`);
-    setDrawn({ width, ...(placed.length === 0 ? { groups: [], area: { top: 0, bottom: 0 } } : linesOf(created, placed, width, height)) });
-    return () => { created.dispose(); };
+    setDrawn({
+      width,
+      ...(placed.length === 0 ? { groups: [], area: { top: 0, bottom: 0 } } : linesOf(created, placed, width, height)),
+    });
+    return () => {
+      created.dispose();
+    };
   }, [chart, hidden, averaged, placed, height, isPaper]);
 
   const percent = (part: number, whole: number) => `${((100 * part) / Math.max(whole, 1)).toFixed(3)}%`;
-  const all = (drawn?.groups ?? []).flatMap((group, index) => group.events.map((event) => ({ ...event, number: index + 1 })));
+  const all = (drawn?.groups ?? []).flatMap((group, index) =>
+    group.events.map((event) => ({ ...event, number: index + 1 })),
+  );
   return (
     <div {...(drawn === undefined ? waitingMark : {})}>
       <div className={styles.drawing}>
-        <div ref={container} role="img" aria-label={describeChart(chart, hidden)} className={styles.canvas} data-scales={(isPaper && drawn !== undefined) || undefined} style={{ height }} />
+        <div
+          ref={container}
+          role="img"
+          aria-label={describeChart(chart, hidden)}
+          className={styles.canvas}
+          data-scales={(isPaper && drawn !== undefined) || undefined}
+          style={{ height }}
+        />
         {drawn?.groups.map(({ left }, index) => (
           <div
             key={index}
             className={styles.event}
-            style={{ left: percent(left, drawn.width), top: percent(drawn.area.top, height), height: percent(drawn.area.bottom - drawn.area.top, height) }}
+            style={{
+              left: percent(left, drawn.width),
+              top: percent(drawn.area.top, height),
+              height: percent(drawn.area.bottom - drawn.area.top, height),
+            }}
           >
             <span className={styles.line} />
             <span className={styles.sign}>{index + 1}</span>
@@ -66,7 +93,10 @@ export function PaperCanvas({ chart, hidden, averaged, events }: ChartCanvasProp
         // Nobody can point at the marks here.
         <ul aria-label="Events" className={styles.list}>
           {all.slice(0, mostListed).map(({ number, when, event }, index) => (
-            <li key={index}><span className={styles.number}>{number}</span> {when}: <strong>{event.name}</strong>{event.description !== "" && `, ${event.description}`}</li>
+            <li key={index}>
+              <span className={styles.number}>{number}</span> {when}: <strong>{event.name}</strong>
+              {event.description !== "" && `, ${event.description}`}
+            </li>
           ))}
           {all.length > mostListed && <li>{`and ${(all.length - mostListed).toLocaleString("en")} more events`}</li>}
         </ul>

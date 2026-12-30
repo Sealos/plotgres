@@ -9,8 +9,17 @@ afterEach(cleanup);
 
 const ada = { id: "1", name: "Ada", email: "ada@example.com", role: "administrator" };
 const bo: UserAccount = {
-  id: "2", name: "Bo", email: "bo@example.com", role: "editor", active: true, has_password: true, last_sign_in_at: null, has_identity: false,
-  connected_providers: [], connect_by_email: true, can_allow_email: false,
+  id: "2",
+  name: "Bo",
+  email: "bo@example.com",
+  role: "editor",
+  active: true,
+  has_password: true,
+  last_sign_in_at: null,
+  has_identity: false,
+  connected_providers: [],
+  connect_by_email: true,
+  can_allow_email: false,
 };
 const link = { token: "secret-token", expires_at: "2026-02-01T10:00:00Z" };
 
@@ -23,22 +32,33 @@ function openAt(path: string, answers: Record<string, unknown> = {}) {
     "GET /api/users": { users: [{ ...ada, active: true, has_password: true, last_sign_in_at: null }, bo] },
     ...answers,
   };
-  vi.stubGlobal("fetch", vi.fn((address: string, { method = "GET", body }: RequestInit = {}) => {
-    const request = `${method} ${address}`;
-    if (method !== "GET") {
-      changes.push([request, body === undefined ? undefined : JSON.parse(body as string)]);
-    }
-    const known = all[request];
-    const answer: unknown = typeof known === "function" ? (known as () => unknown)() : known;
-    return Promise.resolve(answer instanceof Response ? answer.clone() : answer === undefined ? new Response(null, { status: 204 }) : Response.json(answer));
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((address: string, { method = "GET", body }: RequestInit = {}) => {
+      const request = `${method} ${address}`;
+      if (method !== "GET") {
+        changes.push([request, body === undefined ? undefined : JSON.parse(body as string)]);
+      }
+      const known = all[request];
+      const answer: unknown = typeof known === "function" ? (known as () => unknown)() : known;
+      return Promise.resolve(
+        answer instanceof Response
+          ? answer.clone()
+          : answer === undefined
+            ? new Response(null, { status: 204 })
+            : Response.json(answer),
+      );
+    }),
+  );
   render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: [path] })} />);
   return changes;
 }
 const type = (label: string, value: string) => {
   fireEvent.input(screen.getByLabelText(label), { target: { value } });
 };
-const press = (name: string) => { fireEvent.click(screen.getByRole("button", { name })); };
+const press = (name: string) => {
+  fireEvent.click(screen.getByRole("button", { name }));
+};
 
 it("adds a user and shows the link once, with the token where no server sees it", async () => {
   const changes = openAt("/users", { "POST /api/users": { ...bo, id: "3", name: "Cy", password_link: link } });
@@ -57,7 +77,13 @@ it("adds a user and shows the link once, with the token where no server sees it"
 
 it("says which data a new user will not see, and gives them access at once", async () => {
   const answers: Record<string, unknown> = {
-    "GET /api/connections": { connections: [{ id: "c1", name: "Shop", default_access: "none" }, { id: "c2", name: "Open", default_access: "view" }, { id: "c3", name: "Costs", default_access: "none" }] },
+    "GET /api/connections": {
+      connections: [
+        { id: "c1", name: "Shop", default_access: "none" },
+        { id: "c2", name: "Open", default_access: "view" },
+        { id: "c3", name: "Costs", default_access: "none" },
+      ],
+    },
     "POST /api/users": { ...bo, id: "3", name: "Cy" },
     "PUT /api/connections/c1/grants/3": null,
   };
@@ -74,9 +100,14 @@ it("says which data a new user will not see, and gives them access at once", asy
   expect(dialog.queryByLabelText("Shop")).toBeNull();
   fireEvent.change(dialog.getByLabelText("Role"), { target: { value: "viewer" } });
   fireEvent.click(dialog.getByRole("button", { name: "Add user" }));
-  await waitFor(() => { expect(screen.queryByRole("dialog", { name: "Add a user" })).toBeNull(); });
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog", { name: "Add a user" })).toBeNull();
+  });
   // Only what is another one than the default.
-  expect(changes).toEqual([["POST /api/users", { name: "Cy", email: "cy@example.com", role: "viewer" }], ["PUT /api/connections/c1/grants/3", { access: "view" }]]);
+  expect(changes).toEqual([
+    ["POST /api/users", { name: "Cy", email: "cy@example.com", role: "viewer" }],
+    ["PUT /api/connections/c1/grants/3", { access: "view" }],
+  ]);
 });
 
 it("finds users by name, email and role", async () => {
@@ -106,7 +137,9 @@ it("does not give back a role that someone else removed meanwhile", async () => 
   expect(screen.getByLabelText<HTMLSelectElement>("Role").value).toBe("viewer");
   type("Name", "Bobby");
   press("Save");
-  await waitFor(() => { expect(changes).toHaveLength(2); });
+  await waitFor(() => {
+    expect(changes).toHaveLength(2);
+  });
   expect(changes[1]).toEqual(["PATCH /api/users/2", { name: "Bobby" }]);
 });
 
@@ -116,14 +149,22 @@ it("keeps what the fields show apart from what is loaded again", async () => {
   await screen.findByRole("heading", { name: "Bo" });
   const before = fetch;
   // Someone else removes the role, and the reset loads the user again.
-  vi.stubGlobal("fetch", vi.fn((address: string, options?: RequestInit) =>
-    address === "/api/users" ? Promise.resolve(Response.json({ users: [{ ...bo, role: "viewer", has_password: false }] })) : before(address, options)));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((address: string, options?: RequestInit) =>
+      address === "/api/users"
+        ? Promise.resolve(Response.json({ users: [{ ...bo, role: "viewer", has_password: false }] }))
+        : before(address, options),
+    ),
+  );
   press("Reset password");
   fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Reset password" }));
   await screen.findByText(/has not chosen a password yet/);
   type("Email", "bob@example.com");
   press("Save");
-  await waitFor(() => { expect(changes).toHaveLength(2); });
+  await waitFor(() => {
+    expect(changes).toHaveLength(2);
+  });
   expect(changes[1]).toEqual(["PATCH /api/users/2", { email: "bob@example.com" }]);
 });
 
@@ -131,15 +172,22 @@ it("keeps what the fields show apart from what is loaded again", async () => {
 function holdBack(request: string) {
   const before = fetch;
   let release: () => void = () => undefined;
-  const released = new Promise<void>((resolve) => { release = resolve; });
-  vi.stubGlobal("fetch", vi.fn(async (address: string, options: RequestInit = {}) => {
-    const answer = await before(address, options);
-    if (`${options.method ?? "GET"} ${address}` === request) {
-      await released;
-    }
-    return answer;
-  }));
-  return () => { release(); };
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (address: string, options: RequestInit = {}) => {
+      const answer = await before(address, options);
+      if (`${options.method ?? "GET"} ${address}` === request) {
+        await released;
+      }
+      return answer;
+    }),
+  );
+  return () => {
+    release();
+  };
 }
 
 it("keeps the focus and what is typed while a user is saved", async () => {
@@ -157,9 +205,13 @@ it("keeps the focus and what is typed while a user is saved", async () => {
   expect(email.isConnected).toBe(true);
   expect(email.value).toBe("bob@example.com");
   expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("Bob");
-  await waitFor(() => { expect(screen.getByRole("button", { name: "Save" }).ariaBusy).not.toBe("true"); });
+  await waitFor(() => {
+    expect(screen.getByRole("button", { name: "Save" }).ariaBusy).not.toBe("true");
+  });
   press("Save");
-  await waitFor(() => { expect(changes).toHaveLength(2); });
+  await waitFor(() => {
+    expect(changes).toHaveLength(2);
+  });
   expect(changes[1]).toEqual(["PATCH /api/users/2", { email: "bob@example.com" }]);
 });
 
@@ -182,7 +234,10 @@ it("keeps the focus and what is typed while one's own password is changed", asyn
 
 it("says that a changed email ends an earlier link", async () => {
   const invited = { ...bo, has_password: false };
-  openAt("/users/2", { "GET /api/users": { users: [invited] }, "PATCH /api/users/2": { ...invited, email: "right@example.com" } });
+  openAt("/users/2", {
+    "GET /api/users": { users: [invited] },
+    "PATCH /api/users/2": { ...invited, email: "right@example.com" },
+  });
   await screen.findByRole("heading", { name: "Bo" });
   type("Email", "right@example.com");
   press("Save");
@@ -192,13 +247,20 @@ it("says that a changed email ends an earlier link", async () => {
 it("explains that the password was chosen meanwhile instead of removing it", async () => {
   const answers: Record<string, unknown> = {
     "GET /api/users": { users: [{ ...bo, has_password: false }] },
-    "POST /api/users/2/password-link": Response.json({ error: { code: "password_changed", message: "Chosen meanwhile." } }, { status: 409 }),
+    "POST /api/users/2/password-link": Response.json(
+      { error: { code: "password_changed", message: "Chosen meanwhile." } },
+      { status: 409 },
+    ),
   };
   const changes = openAt("/users/2", answers);
   fireEvent.click(await screen.findByRole("button", { name: "Create a new link" }));
   const before = fetch;
-  vi.stubGlobal("fetch", vi.fn((address: string, options?: RequestInit) =>
-    address === "/api/users" ? Promise.resolve(Response.json({ users: [bo] })) : before(address, options)));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((address: string, options?: RequestInit) =>
+      address === "/api/users" ? Promise.resolve(Response.json({ users: [bo] })) : before(address, options),
+    ),
+  );
   fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Create link" }));
   expect(await screen.findByText("Chosen meanwhile.")).toBeDefined();
   expect(changes).toEqual([["POST /api/users/2/password-link", { has_password: false }]]);
@@ -228,10 +290,16 @@ it("goes back to the default access, and makes exceptions", async () => {
     press(`Change the access to ${connection}`);
   };
   await choose("Shop", "default");
-  await waitFor(() => { expect(changes).toHaveLength(1); });
-  await waitFor(() => { expect(screen.getByRole("button", { name: "Change the access to Shop" }).ariaBusy).not.toBe("true"); });
+  await waitFor(() => {
+    expect(changes).toHaveLength(1);
+  });
+  await waitFor(() => {
+    expect(screen.getByRole("button", { name: "Change the access to Shop" }).ariaBusy).not.toBe("true");
+  });
   await choose("Bank", "explore");
-  await waitFor(() => { expect(changes).toHaveLength(2); });
+  await waitFor(() => {
+    expect(changes).toHaveLength(2);
+  });
   expect(changes).toEqual([
     ["DELETE /api/connections/c1/grants/2", undefined],
     ["PUT /api/connections/c2/grants/2", { access: "explore" }],
@@ -256,11 +324,15 @@ it("chooses a password with a link", async () => {
   type("New password", "four unrelated words");
   press("Save password");
   expect(await screen.findByRole("heading", { name: "Your password is saved" })).toBeDefined();
-  expect(changes.at(-1)).toEqual(["POST /api/password-link", { token: "secret-token", password: "four unrelated words" }]);
+  expect(changes.at(-1)).toEqual([
+    "POST /api/password-link",
+    { token: "secret-token", password: "four unrelated words" },
+  ]);
 });
 
 describe("whoever chose a password", () => {
-  const refuse = (status: number, code: string) => () => Response.json({ error: { code, message: `It says ${code}.` } }, { status });
+  const refuse = (status: number, code: string) => () =>
+    Response.json({ error: { code, message: `It says ${code}.` } }, { status });
   async function choose(answers: Record<string, unknown>) {
     const changes = openAt("/choose-password#secret-token", {
       "GET /api/account": refuse(401, "sign_in_required"),
@@ -284,7 +356,10 @@ describe("whoever chose a password", () => {
       },
     });
     expect(await screen.findByRole("navigation", { name: "Main" })).toBeDefined();
-    expect(changes.slice(1)).toEqual([["POST /api/password-link", { token: "secret-token", password: "four unrelated words" }], signIn]);
+    expect(changes.slice(1)).toEqual([
+      ["POST /api/password-link", { token: "secret-token", password: "four unrelated words" }],
+      signIn,
+    ]);
   });
 
   it("still needs the second factor", async () => {
@@ -320,7 +395,10 @@ it("disconnects the providers with a link for a forgotten password, unless told 
     type("New password", "four unrelated words");
     press("Save password");
     await screen.findByRole("heading", { name: "Your password is saved" });
-    expect(changes.at(-1)).toEqual(["POST /api/password-link", { token: "secret-token", password: "four unrelated words", disconnect_providers: disconnect }]);
+    expect(changes.at(-1)).toEqual([
+      "POST /api/password-link",
+      { token: "secret-token", password: "four unrelated words", disconnect_providers: disconnect },
+    ]);
     cleanup();
   }
 });
@@ -330,7 +408,10 @@ it.each([
   ["/choose-password#used", 1],
 ])("explains that the link %s does not work", async (path, requests) => {
   const changes = openAt(path, {
-    "POST /api/password-link/check": Response.json({ error: { code: "invalid_password_link", message: "No." } }, { status: 403 }),
+    "POST /api/password-link/check": Response.json(
+      { error: { code: "invalid_password_link", message: "No." } },
+      { status: 403 },
+    ),
   });
   expect(await screen.findByRole("heading", { name: "This link does not work" })).toBeDefined();
   // It can also be one that somebody asked for at the sign-in.
@@ -339,15 +420,36 @@ it.each([
 });
 
 const emailOn = {
-  "GET /api/email": { settings: { host: "smtp.example.com", port: 587, tls: "starttls", username: "", from: "p@example.com", allowed_domains: [] } },
+  "GET /api/email": {
+    settings: {
+      host: "smtp.example.com",
+      port: 587,
+      tls: "starttls",
+      username: "",
+      from: "p@example.com",
+      allowed_domains: [],
+    },
+  },
 };
 const message = {
-  id: "d1", channel: "email", kind: "invitation", user: { id: "2", name: "Bo" }, recipient: "bo@example.com", status: "failed", attempts: 2,
-  created_at: "2026-01-31T09:00:00Z", next_attempt_at: null, finished_at: "2026-01-31T09:01:00Z", error: "The server refused the recipient: 550 unknown.",
+  id: "d1",
+  channel: "email",
+  kind: "invitation",
+  user: { id: "2", name: "Bo" },
+  recipient: "bo@example.com",
+  status: "failed",
+  attempts: 2,
+  created_at: "2026-01-31T09:00:00Z",
+  next_attempt_at: null,
+  finished_at: "2026-01-31T09:01:00Z",
+  error: "The server refused the recipient: 550 unknown.",
 };
 
 it("sends the link of a new user by email, unless the administrator wants to hand it over", async () => {
-  const answers: Record<string, unknown> = { ...emailOn, "POST /api/users": { ...bo, id: "3", name: "Cy", email: "cy@example.com" } };
+  const answers: Record<string, unknown> = {
+    ...emailOn,
+    "POST /api/users": { ...bo, id: "3", name: "Cy", email: "cy@example.com" },
+  };
   const changes = openAt("/users", answers);
   await screen.findByRole("table", { name: "Users" });
   const add = async () => {
@@ -418,10 +520,14 @@ it("looks again at the last message when a change can have cancelled it", async 
   fireEvent.click(await dialog.findByLabelText("Send the link by email"));
   fireEvent.click(dialog.getByRole("button", { name: "Create link" }));
   await screen.findByLabelText("Link");
-  await waitFor(() => { expect(looks()).toBe(2); });
+  await waitFor(() => {
+    expect(looks()).toBe(2);
+  });
   press("Done");
 
   type("Email", "bob@example.com");
   press("Save");
-  await waitFor(() => { expect(looks()).toBe(3); });
+  await waitFor(() => {
+    expect(looks()).toBe(3);
+  });
 });

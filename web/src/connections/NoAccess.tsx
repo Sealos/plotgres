@@ -10,7 +10,12 @@ import { useLibrary } from "../app/library";
 export function NoAccess() {
   const connections = useConnections();
   const library = useLibrary();
-  const reload = useRef(() => { connections.reload(); library?.questions.reload(); });
-  useEffect(() => { reload.current(); }, []);
+  const reload = useRef(() => {
+    connections.reload();
+    library?.questions.reload();
+  });
+  useEffect(() => {
+    reload.current();
+  }, []);
   return "You do not have access to any connection yet. Ask an administrator for it.";
 }

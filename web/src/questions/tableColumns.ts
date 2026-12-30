@@ -4,7 +4,17 @@ import { inTableOrder, leadsToDashboard } from "../results/looks";
 
 /** A column of which nobody changed anything. */
 export const plainColumn = (column: string): TableColumn => ({
-  column, label: "", hidden: false, width: null, number_style: "auto", decimals: null, number_prefix: "", number_suffix: "", date_style: "auto", link: null, colors: [],
+  column,
+  label: "",
+  hidden: false,
+  width: null,
+  number_style: "auto",
+  decimals: null,
+  number_prefix: "",
+  number_suffix: "",
+  date_style: "auto",
+  link: null,
+  colors: [],
 });
 
 const isPlain = (settings: TableColumn) => JSON.stringify(settings) === JSON.stringify(plainColumn(settings.column));
@@ -29,7 +39,9 @@ export function listed(names: readonly string[], settings: readonly TableColumn[
       const name = names[position] ?? "";
       return own !== undefined ? [own] : counts.get(name) === 1 ? [plainColumn(name)] : [];
     }),
-    shared: [...counts].flatMap(([name, count]) => (count === 1 ? [] : [settings.find(({ column }) => column === name) ?? plainColumn(name)])),
+    shared: [...counts].flatMap(([name, count]) =>
+      count === 1 ? [] : [settings.find(({ column }) => column === name) ?? plainColumn(name)],
+    ),
     gone: settings.filter(({ column }) => !counts.has(column)),
   };
 }
@@ -37,20 +49,33 @@ export function listed(names: readonly string[], settings: readonly TableColumn[
 /** What has to be saved of them: only columns with settings, unless some were moved. So a query can get other columns later. */
 export function toSave(names: readonly string[], { columns, shared, gone }: Listed): readonly TableColumn[] {
   const changed = columns.filter((each) => !isPlain(each));
-  const orderOf = (settings: readonly TableColumn[]) => listed(names, settings).columns.map(({ column }) => column).join("\0");
-  return [...(orderOf(changed) === orderOf(columns) ? changed : columns), ...shared.filter((each) => !isPlain(each)), ...gone];
+  const orderOf = (settings: readonly TableColumn[]) =>
+    listed(names, settings)
+      .columns.map(({ column }) => column)
+      .join("\0");
+  return [
+    ...(orderOf(changed) === orderOf(columns) ? changed : columns),
+    ...shared.filter((each) => !isPlain(each)),
+    ...gone,
+  ];
 }
 
 /** Without what only answers of the server have, to compare and to send them. */
 export const toSent = (settings: readonly TableColumn[]): readonly TableColumn[] =>
   settings.map((each) => ({
     ...each,
-    link: each.link && { ...each.link, dashboard_name: null, filters: each.link.filters.map(({ filter_id, column }) => ({ filter_id, column })) },
+    link: each.link && {
+      ...each.link,
+      dashboard_name: null,
+      filters: each.link.filters.map(({ filter_id, column }) => ({ filter_id, column })),
+    },
   }));
 
 /** For a copy: the server takes no new link to a dashboard that cannot be opened. */
 export const withoutBrokenLinks = (settings: readonly TableColumn[]): readonly TableColumn[] =>
-  settings.map((each) => (each.link?.kind === "dashboard" && !leadsToDashboard(each.link) ? { ...each, link: null } : each));
+  settings.map((each) =>
+    each.link?.kind === "dashboard" && !leadsToDashboard(each.link) ? { ...each, link: null } : each,
+  );
 
 const mapLink = (link: TableLink | null, nameOf: (name: string) => string): TableLink | null =>
   link && {
@@ -60,7 +85,12 @@ const mapLink = (link: TableLink | null, nameOf: (name: string) => string): Tabl
   };
 
 /** The settings after the columns of a built question changed, which can give them other names. See followColumns. `taken` are names that the result has besides. */
-export function followTable(settings: readonly TableColumn[], before: readonly Column[], after: readonly Column[], taken: readonly string[] = []): readonly TableColumn[] {
+export function followTable(
+  settings: readonly TableColumn[],
+  before: readonly Column[],
+  after: readonly Column[],
+  taken: readonly string[] = [],
+): readonly TableColumn[] {
   if (settings.length === 0 || before === after) {
     return settings;
   }

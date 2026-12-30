@@ -62,6 +62,12 @@ describe("the place of a new card", () => {
     ["below, if there is no room beside it", ["a 0 0 8 5"], [0, 5]],
     ["below a full row", ["a 0 0 6 5", "b 6 0 6 5"], [0, 5]],
   ])("is %s", (_, items, [x, y]) => {
-    expect(freePlace(parse(...items).map(({ place }) => place), 6, 5)).toEqual({ x, y, width: 6, height: 5 });
+    expect(
+      freePlace(
+        parse(...items).map(({ place }) => place),
+        6,
+        5,
+      ),
+    ).toEqual({ x, y, width: 6, height: 5 });
   });
 });

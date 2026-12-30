@@ -30,7 +30,15 @@ export function ReportsDialog({ onClose, ...props }: ReportsDialogProps) {
   const [changed, setChanged] = useState(false);
   const { ask, dialog } = useUnsavedChanges(changed);
   return (
-    <Dialog open wide title={props.isNew === true ? "New report" : props.reportId === undefined ? "Reports" : "Edit report"} loses={false} onClose={() => { ask(onClose); }}>
+    <Dialog
+      open
+      wide
+      title={props.isNew === true ? "New report" : props.reportId === undefined ? "Reports" : "Edit report"}
+      loses={false}
+      onClose={() => {
+        ask(onClose);
+      }}
+    >
       <Content {...props} onClose={onClose} onChanged={setChanged} ask={ask} />
       {dialog}
     </Dialog>
@@ -43,7 +51,16 @@ interface ContentProps extends ReportsDialogProps {
   ask: (action: () => void) => void;
 }
 
-function Content({ dashboardId, isNew = false, reportId, values = none, onClose, onSaved, onChanged, ask }: ContentProps) {
+function Content({
+  dashboardId,
+  isNew = false,
+  reportId,
+  values = none,
+  onClose,
+  onSaved,
+  onChanged,
+  ask,
+}: ContentProps) {
   const reports = useResource<DashboardReports>(`/api/dashboards/${dashboardId}/reports`);
   const dashboard = useResource<Dashboard>(`/api/dashboards/${dashboardId}`);
   const { channels, loading } = useChannels();
@@ -58,35 +75,66 @@ function Content({ dashboardId, isNew = false, reportId, values = none, onClose,
   };
   return (
     <ResourceView resource={reports} loading="Loading the reports" failed="The reports could not be loaded">
-      {(data) => editing === "new" && data.refusal !== null ? <p>{data.refusal}</p> : editing !== undefined && editing !== "new" && !data.reports.some(({ id }) => id === editing) ? (
-        <p>This report was deleted, or belongs to someone else now.</p>
-      ) : editing !== undefined ? (
-        <ResourceView resource={dashboard} loading="Loading the dashboard" failed="The dashboard could not be loaded">
-          {(shown) => loading ? <LoadingState>Loading the channels</LoadingState> : (
-            <ReportForm
-              dashboard={shown}
-              report={data.reports.find(({ id }) => id === editing)}
-              settings={data}
-              channels={channels}
-              values={values}
-              onChanged={onChanged}
-              onCancel={() => { ask(leave); }}
-              onSaved={() => {
-                reports.reload();
-                onSaved?.();
-                leave();
-              }}
-            />
-          )}
-        </ResourceView>
-      ) : (
-        <>
-          {data.reports.length === 0
-            ? <p>A report sends this dashboard to people regularly, by email, to Slack or Teams, or to a webhook.</p>
-            : <ReportList reports={data.reports} onEdit={({ id }) => { setEditing(id); }} onChanged={reports.reload} />}
-          {data.refusal === null ? <div><Button icon="plus" onClick={() => { setEditing("new"); }}>New report</Button></div> : <p>{data.refusal}</p>}
-        </>
-      )}
+      {(data) =>
+        editing === "new" && data.refusal !== null ? (
+          <p>{data.refusal}</p>
+        ) : editing !== undefined && editing !== "new" && !data.reports.some(({ id }) => id === editing) ? (
+          <p>This report was deleted, or belongs to someone else now.</p>
+        ) : editing !== undefined ? (
+          <ResourceView resource={dashboard} loading="Loading the dashboard" failed="The dashboard could not be loaded">
+            {(shown) =>
+              loading ? (
+                <LoadingState>Loading the channels</LoadingState>
+              ) : (
+                <ReportForm
+                  dashboard={shown}
+                  report={data.reports.find(({ id }) => id === editing)}
+                  settings={data}
+                  channels={channels}
+                  values={values}
+                  onChanged={onChanged}
+                  onCancel={() => {
+                    ask(leave);
+                  }}
+                  onSaved={() => {
+                    reports.reload();
+                    onSaved?.();
+                    leave();
+                  }}
+                />
+              )
+            }
+          </ResourceView>
+        ) : (
+          <>
+            {data.reports.length === 0 ? (
+              <p>A report sends this dashboard to people regularly, by email, to Slack or Teams, or to a webhook.</p>
+            ) : (
+              <ReportList
+                reports={data.reports}
+                onEdit={({ id }) => {
+                  setEditing(id);
+                }}
+                onChanged={reports.reload}
+              />
+            )}
+            {data.refusal === null ? (
+              <div>
+                <Button
+                  icon="plus"
+                  onClick={() => {
+                    setEditing("new");
+                  }}
+                >
+                  New report
+                </Button>
+              </div>
+            ) : (
+              <p>{data.refusal}</p>
+            )}
+          </>
+        )
+      }
     </ResourceView>
   );
 }

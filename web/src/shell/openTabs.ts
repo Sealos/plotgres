@@ -18,7 +18,9 @@ export const isSame = (a: OpenTab, b: OpenTab | undefined) => a.kind === b?.kind
 /** The saved dashboard or question at an address. */
 export function tabOf(pathname: string): OpenTab | undefined {
   const [, kind, id] = /^\/(dashboards|questions)\/([^/]+)/.exec(pathname) ?? [];
-  return kind === undefined || id === undefined || id === "new" || id === "build" ? undefined : { kind: kind as LibraryKind, id };
+  return kind === undefined || id === undefined || id === "new" || id === "build"
+    ? undefined
+    : { kind: kind as LibraryKind, id };
 }
 
 // Only what is open, without names: those come from the lists, which know what a person may see.
@@ -46,7 +48,10 @@ interface State {
 export const closing = (tab: OpenTab) => ({ closes: pathOf(tab) });
 
 /** The dashboards and questions that are open in this tab of the browser, in the order in which they were opened. */
-export function useOpenTabs(userId: string, { pathname, search, state: sent }: { pathname: string; search: string; state: unknown }) {
+export function useOpenTabs(
+  userId: string,
+  { pathname, search, state: sent }: { pathname: string; search: string; state: unknown },
+) {
   // Back and Forward bring what was sent once more, when it is long done.
   const isNew = useNavigationType() !== NavigationType.Pop;
   const [state, setState] = useState<State>(() => ({ tabs: read(userId), pathname: "", searches: new Map() }));
@@ -77,7 +82,11 @@ export function useOpenTabs(userId: string, { pathname, search, state: sent }: {
     /** Where a tab leads: to what its page showed last. */
     addressOf: (tab: OpenTab) => pathOf(tab) + (searches.get(pathOf(tab)) ?? ""),
     /** Closes one that is not open now. For the other one, see `closing`. */
-    close: (tab: OpenTab) => { setState((last) => ({ ...last, tabs: last.tabs.filter((other) => !isSame(other, tab)) })); },
-    keepOnly: (tab: OpenTab) => { setState((last) => ({ ...last, tabs: last.tabs.filter((other) => isSame(other, tab)) })); },
+    close: (tab: OpenTab) => {
+      setState((last) => ({ ...last, tabs: last.tabs.filter((other) => !isSame(other, tab)) }));
+    },
+    keepOnly: (tab: OpenTab) => {
+      setState((last) => ({ ...last, tabs: last.tabs.filter((other) => isSame(other, tab)) }));
+    },
   };
 }

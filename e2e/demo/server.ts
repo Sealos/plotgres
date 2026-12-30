@@ -30,8 +30,7 @@ const types: Record<string, string> = {
   ".svg": "image/svg+xml",
   ".webp": "image/webp",
 };
-const workerPolicy =
-  "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self'";
+const workerPolicy = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self'";
 
 const assets = join(root, "demo/assets");
 const names = existsSync(assets) ? readdirSync(assets).map((name) => name.replaceAll(".", "\\.")) : [];
@@ -59,24 +58,32 @@ createServer((request, response) => {
   const build = /\bbuild=(old(?:-scripts)?)\b/.exec(request.headers.cookie ?? "")?.[1];
   const asked = decodeURI(pathname);
   // Each build has only its own files.
-  const path = build === undefined ? asked : asked.replace("/demo/assets/", "/demo/assets/not-").replace(`/not-${old}`, "/");
+  const path =
+    build === undefined ? asked : asked.replace("/demo/assets/", "/demo/assets/not-").replace(`/not-${old}`, "/");
   let file = join(root, normalize(path.slice(base.length)) + (path.endsWith("/") ? "/index.html" : ""));
   let status = 200;
   if (!path.startsWith(base) || !existsSync(file) || !statSync(file).isFile()) {
     file = join(root, "404.html");
     status = 404;
   }
-  const isOld = build !== undefined && status === 200 && path.startsWith(`${base}demo/`) && /\.(?:html|js|css)$/.test(file);
+  const isOld =
+    build !== undefined && status === 200 && path.startsWith(`${base}demo/`) && /\.(?:html|js|css)$/.test(file);
   const isLimited = file.includes("database.worker-") && request.headers.cookie?.includes("memory=little") === true;
-  const text = isOld || isLimited
-    ? Buffer.from((isLimited ? littleMemory : "") + (isOld ? readFileSync(file, "utf8").replaceAll(anyName, `${old}$&`) : readFileSync(file, "utf8")))
-    : undefined;
+  const text =
+    isOld || isLimited
+      ? Buffer.from(
+          (isLimited ? littleMemory : "") +
+            (isOld ? readFileSync(file, "utf8").replaceAll(anyName, `${old}$&`) : readFileSync(file, "utf8")),
+        )
+      : undefined;
   const isKept = file.endsWith(".html") || (build === "old-scripts" && file.endsWith(".js"));
   response.writeHead(status, {
     "Content-Type": types[extname(file)] ?? "application/octet-stream",
     "Content-Length": text?.length ?? statSync(file).size,
     ...(build === undefined ? {} : { "Cache-Control": isKept ? "max-age=600" : "no-store" }),
-    ...(file.endsWith(".gz") && request.headers.cookie?.includes("encoding=gzip") ? { "Content-Encoding": "gzip" } : {}),
+    ...(file.endsWith(".gz") && request.headers.cookie?.includes("encoding=gzip")
+      ? { "Content-Encoding": "gzip" }
+      : {}),
     ...(file.includes(".worker-") ? { "Content-Security-Policy": workerPolicy } : {}),
   });
   if (text === undefined) {

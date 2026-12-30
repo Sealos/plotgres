@@ -4,27 +4,32 @@ import { Database, isMissing, isStopped } from "./database";
 import type { FromDatabase, PostgresFiles, ToDatabase } from "./messages";
 
 /** A worker that answers when the test says so. */
-const FakeWorker = vi.hoisted(() => class FakeWorker {
-  static readonly workers: FakeWorker[] = [];
-  onmessage: ((event: { data: FromDatabase }) => void) | undefined;
-  readonly received: ToDatabase["type"][] = [];
-  readonly terminate = vi.fn();
+const FakeWorker = vi.hoisted(
+  () =>
+    class FakeWorker {
+      static readonly workers: FakeWorker[] = [];
+      onmessage: ((event: { data: FromDatabase }) => void) | undefined;
+      readonly received: ToDatabase["type"][] = [];
+      readonly terminate = vi.fn();
 
-  constructor() {
-    FakeWorker.workers.push(this);
-  }
+      constructor() {
+        FakeWorker.workers.push(this);
+      }
 
-  postMessage(message: ToDatabase) {
-    this.received.push(message.type);
-  }
+      postMessage(message: ToDatabase) {
+        this.received.push(message.type);
+      }
 
-  answer(data: FromDatabase) {
-    this.onmessage?.({ data });
-  }
-});
+      answer(data: FromDatabase) {
+        this.onmessage?.({ data });
+      }
+    },
+);
 const { workers } = FakeWorker;
 vi.mock("./database.worker?worker", () => ({ default: FakeWorker }));
-beforeEach(() => { workers.length = 0; });
+beforeEach(() => {
+  workers.length = 0;
+});
 
 const worker = (index: number) => {
   const found = workers[index];
@@ -36,10 +41,16 @@ const worker = (index: number) => {
 /** The database can be used. */
 const open = (index: number, isAlone = false) => {
   worker(index).answer({ type: "open", version: "19.0" });
-  return settle().then(() => { worker(index).answer({ type: "complete", isAlone }); });
+  return settle().then(() => {
+    worker(index).answer({ type: "complete", isAlone });
+  });
 };
 const start = () => new Database({} as PostgresFiles, {});
-const outcomeOf = (work: Promise<void>) => work.then(() => "done", (error: unknown) => (isStopped(error) ? "stopped" : error));
+const outcomeOf = (work: Promise<void>) =>
+  work.then(
+    () => "done",
+    (error: unknown) => (isStopped(error) ? "stopped" : error),
+  );
 const settle = () => new Promise((resolve) => setTimeout(resolve));
 
 test("stopping what runs starts a new database", async () => {

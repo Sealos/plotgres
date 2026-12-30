@@ -17,35 +17,59 @@ export function QueryHistory() {
   const connection = get("connection");
   const slowest = get("order") === "slowest";
   const path = withQuery("/api/executions/all", {
-    user_id: get("person"), connection_id: connection, status: get("status"), order: slowest ? "slowest" : "",
+    user_id: get("person"),
+    connection_id: connection,
+    status: get("status"),
+    order: slowest ? "slowest" : "",
   });
   return (
     <>
       <div className={styles.filters}>
-        <PersonFilter value={get("person")} onChange={(id) => { set("person", id); }} />
+        <PersonFilter
+          value={get("person")}
+          onChange={(id) => {
+            set("person", id);
+          }}
+        />
         <Select
           name="connection"
           label="Connection"
           value={connection}
-          onChange={(event) => { set("connection", event.target.value); }}
+          onChange={(event) => {
+            set("connection", event.target.value);
+          }}
           options={[
             { value: "", label: "Every connection" },
-            ...withChosen(connections?.connections.map(({ id, name }) => ({ value: id, label: name })), connection, "Unknown connection"),
+            ...withChosen(
+              connections?.connections.map(({ id, name }) => ({ value: id, label: name })),
+              connection,
+              "Unknown connection",
+            ),
           ]}
         />
         <Select
           name="status"
           label="Status"
           value={get("status")}
-          onChange={(event) => { set("status", event.target.value); }}
-          options={[{ value: "", label: "Every status" }, ...Object.entries(statusNames).map(([value, label]) => ({ value, label }))]}
+          onChange={(event) => {
+            set("status", event.target.value);
+          }}
+          options={[
+            { value: "", label: "Every status" },
+            ...Object.entries(statusNames).map(([value, label]) => ({ value, label })),
+          ]}
         />
         <Select
           name="order"
           label="Order"
           value={slowest ? "slowest" : ""}
-          onChange={(event) => { set("order", event.target.value); }}
-          options={[{ value: "", label: "Newest first" }, { value: "slowest", label: "Slowest first" }]}
+          onChange={(event) => {
+            set("order", event.target.value);
+          }}
+          options={[
+            { value: "", label: "Newest first" },
+            { value: "slowest", label: "Slowest first" },
+          ]}
         />
       </div>
       <PagedView<HistoryPage, HistoryEntry>
@@ -60,7 +84,11 @@ export function QueryHistory() {
           <QueryTable
             label="Queries"
             entries={entries}
-            empty={<EmptyState title="Nothing found">No query fits this choice. Old ones are deleted after a while.</EmptyState>}
+            empty={
+              <EmptyState title="Nothing found">
+                No query fits this choice. Old ones are deleted after a while.
+              </EmptyState>
+            }
             columns={[
               { header: "Status", cell: ({ status }) => <StatusBadge status={status} /> },
               { header: "Duration", cell: ({ duration_ms }) => duration_ms !== null && formatDuration(duration_ms) },

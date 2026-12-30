@@ -15,7 +15,9 @@ async function passTime(name: string) {
   await using database = await connect(metadata.login, metadata.database);
   await database.client.query(
     `UPDATE plotgres.schedules SET next_run_at = now() - interval '1 second', due_at = now() - interval '1 second'
-      WHERE id = (SELECT schedule_id FROM plotgres.alerts WHERE name = $1)`, [name]);
+      WHERE id = (SELECT schedule_id FROM plotgres.alerts WHERE name = $1)`,
+    [name],
+  );
 }
 
 test.describe("as a viewer", () => {
@@ -26,7 +28,9 @@ test.describe("as a viewer", () => {
     // An instance looks for what is due only once a minute.
     test.setTimeout(180_000);
     const connection = await library.connection({ default_access: "view" });
-    const question = await library.question(connection, "select count(*) as orders from orders", { name: unique("Number of orders") });
+    const question = await library.question(connection, "select count(*) as orders from orders", {
+      name: unique("Number of orders"),
+    });
     const name = unique("Many orders");
     const recipient = `${name.replaceAll(" ", ".").toLowerCase()}@example.com`;
     await page.goto(`/questions/${question.id}`);
@@ -34,7 +38,9 @@ test.describe("as a viewer", () => {
     await page.getByRole("button", { name: "New alert" }).click();
     const dialog = page.getByRole("dialog", { name: "Alerts" });
     await dialog.getByLabel("Upper limit").fill("10");
-    await expect(dialog.getByRole("button", { name: `Use this name: ${question.name}: orders is above 10` })).toBeVisible();
+    await expect(
+      dialog.getByRole("button", { name: `Use this name: ${question.name}: orders is above 10` }),
+    ).toBeVisible();
     // A viewer learns no address but the own one.
     await expect(dialog.getByRole("button", { name: "Add me" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Add a person" })).toBeHidden();
@@ -51,7 +57,9 @@ test.describe("as a viewer", () => {
     await screenshot(page, "alert-form");
     await dialog.getByLabel("Email addresses").fill("someone@example.org");
     await dialog.getByRole("button", { name: "Save alert" }).click();
-    await expect(dialog.getByText("The settings of Plotgres do not allow messages to someone@example.org.")).toBeVisible();
+    await expect(
+      dialog.getByText("The settings of Plotgres do not allow messages to someone@example.org."),
+    ).toBeVisible();
     await dialog.getByLabel("Email addresses").fill(recipient);
     await dialog.getByText("What messages say besides the name").click();
     await dialog.getByLabel("The value, or the number of rows").check();
@@ -65,10 +73,15 @@ test.describe("as a viewer", () => {
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
 
     await passTime(name);
-    await expect.poll(async () => {
-      await page.goto("/alerts");
-      return row(page, name).textContent();
-    }, { timeout: 90_000, intervals: [2000] }).toContain("Triggered");
+    await expect
+      .poll(
+        async () => {
+          await page.goto("/alerts");
+          return row(page, name).textContent();
+        },
+        { timeout: 90_000, intervals: [2000] },
+      )
+      .toContain("Triggered");
     const mail = await mailTo(recipient);
     expect(mail.subject).toBe(`Alert: ${name}`);
     expect(mail.text).toMatch(/orders: \d+/);
@@ -78,12 +91,16 @@ test.describe("as a viewer", () => {
     expect(mail.text).not.toContain(question.name);
     expect(mail.text).not.toContain("above");
 
-    await row(page, name).getByRole("button", { name: `Actions for ${name}` }).click();
+    await row(page, name)
+      .getByRole("button", { name: `Actions for ${name}` })
+      .click();
     await page.getByRole("menuitem", { name: "History" }).click();
     await expect(page.getByRole("table", { name: "Checks" })).toContainText(`${recipient}: sent`);
     await screenshot(page, "alert-history");
     await page.getByRole("button", { name: "Close", exact: true }).click();
-    await row(page, name).getByRole("button", { name: `Actions for ${name}` }).click();
+    await row(page, name)
+      .getByRole("button", { name: `Actions for ${name}` })
+      .click();
     await page.getByRole("menuitem", { name: "Mute for a day" }).click();
     await expect(row(page, name)).toContainText("Muted until tomorrow");
     await page.setViewportSize(phone);
@@ -107,8 +124,12 @@ test.describe("as an administrator", () => {
     const question = await library.question(connection, "select 1 as one", { name: unique("One") });
     const name = unique("Nothing left");
     await library.send("POST", `/api/questions/${question.id}/alerts`, {
-      name, condition: { kind: "no_rows" }, schedule: { frequency: "daily", time: "07:00", time_zone: "Europe/Rome" }, repeat: { kind: "once" },
-      include: { question: false, condition: false, value: false }, destinations: [],
+      name,
+      condition: { kind: "no_rows" },
+      schedule: { frequency: "daily", time: "07:00", time_zone: "Europe/Rome" },
+      repeat: { kind: "once" },
+      include: { question: false, condition: false, value: false },
+      destinations: [],
     });
     await page.goto(listed("questions", question.name));
     await expect(page.getByRole("link", { name: question.name })).toBeVisible(); // Keys do nothing before the page is there.
@@ -118,7 +139,9 @@ test.describe("as an administrator", () => {
     await expect(page).toHaveURL(/\/alerts$/);
     await page.getByLabel("Search alerts").fill(name);
     await expect(row(page, name)).toContainText("Every day at 07:00, Europe/Rome");
-    await row(page, name).getByRole("button", { name: `Actions for ${name}` }).click();
+    await row(page, name)
+      .getByRole("button", { name: `Actions for ${name}` })
+      .click();
     await screenshot(page, "alerts-actions");
     await page.getByRole("menuitem", { name: "Pause" }).click();
     await expect(row(page, name)).toContainText("The owner paused it.");

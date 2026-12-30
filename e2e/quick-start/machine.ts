@@ -1,4 +1,10 @@
-import { type ChildProcessByStdio, type ChildProcessWithoutNullStreams, execFileSync, spawn, spawnSync } from "node:child_process";
+import {
+  type ChildProcessByStdio,
+  type ChildProcessWithoutNullStreams,
+  execFileSync,
+  spawn,
+  spawnSync,
+} from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import type { Readable, Writable } from "node:stream";
@@ -38,10 +44,14 @@ export const withDocker: Kind = {
 export const withSystemd: Kind = {
   image: "debian:13",
   options: ["--cgroupns=private", "--tmpfs=/run", "--tmpfs=/run/lock"],
-  command: ["sh", "-c", `
+  command: [
+    "sh",
+    "-c",
+    `
     export DEBIAN_FRONTEND=noninteractive
     apt-get -qq update && apt-get -qq install --no-install-recommends systemd dbus sudo curl openssl ca-certificates iproute2 procps postgresql >/dev/null &&
-      exec /lib/systemd/systemd`],
+      exec /lib/systemd/systemd`,
+  ],
   prepare: `
     for _ in $(seq 240); do runuser -u postgres -- pg_isready -q 2>/dev/null && break; sleep 1; done
     runuser -u postgres -- pg_isready
@@ -77,13 +87,16 @@ export class Machine {
     // No other run has this name, so none loses its machine.
     this.name = `${name}-${randomBytes(4).toString("hex")}`;
     // In a session of its own, where the signals of the terminal do not get.
-    this.keeper = spawn("sh", ["-c", keeper, "sh", this.name, ...kind.options, kind.image, ...kind.command], { detached: true, stdio: ["pipe", "pipe", "inherit"] });
+    this.keeper = spawn("sh", ["-c", keeper, "sh", this.name, ...kind.options, kind.image, ...kind.command], {
+      detached: true,
+      stdio: ["pipe", "pipe", "inherit"],
+    });
   }
 
   static async start(name: string, kind = withDocker): Promise<Machine> {
     const machine = new Machine(name, kind);
     try {
-      const [status] = await once(machine.keeper.stdout, "data") as [Buffer];
+      const [status] = (await once(machine.keeper.stdout, "data")) as [Buffer];
       if (status.toString().trim() !== "0") {
         throw new Error(`${machine.name} could not be created`);
       }
@@ -102,7 +115,7 @@ export class Machine {
   async remove() {
     const ended = once(this.keeper, "exit");
     this.keeper.stdin.end();
-    const [status] = await ended as [number | null];
+    const [status] = (await ended) as [number | null];
     if (status !== 0) {
       console.error(`${this.name} could not be removed`);
     }
@@ -112,7 +125,11 @@ export class Machine {
   run(folder: string, ...blocks: string[]): string {
     // Each block has to succeed. Its last command decides, as for the person who looks at it.
     const script = blocks.map((block) => `${block}\n__status=$?; [ $__status = 0 ] || exit $__status\n`).join("");
-    return this.shell(["--user", user, "--env", `HOME=/home/${user}`, "--workdir", `/home/${user}`], "bash", `mkdir -p ${folder} && cd ${folder} || exit\n${script}`);
+    return this.shell(
+      ["--user", user, "--env", `HOME=/home/${user}`, "--workdir", `/home/${user}`],
+      "bash",
+      `mkdir -p ${folder} && cd ${folder} || exit\n${script}`,
+    );
   }
 
   /** Writes a file, as an editor does. */
@@ -135,14 +152,36 @@ export class Machine {
 
   /** Opens a program that needs a terminal. */
   open(command: string): Terminal {
-    return new Terminal(spawn("docker", ["exec", "--interactive", "--user", user, "--env", `HOME=/home/${user}`, "--workdir", `/home/${user}`, this.name,
-      "script", "--quiet", "--flush", "--return", "--command", command, "/dev/null"]));
+    return new Terminal(
+      spawn("docker", [
+        "exec",
+        "--interactive",
+        "--user",
+        user,
+        "--env",
+        `HOME=/home/${user}`,
+        "--workdir",
+        `/home/${user}`,
+        this.name,
+        "script",
+        "--quiet",
+        "--flush",
+        "--return",
+        "--command",
+        command,
+        "/dev/null",
+      ]),
+    );
   }
 
   private shell(options: string[], program: string, script: string): string {
     // With systemd, a new shell would create files that everybody can write, unlike after a sign-in.
     // Not through the standard input, which a command such as "docker compose exec" would read.
-    const { status, stdout, stderr } = spawnSync("docker", ["exec", ...options, this.name, program, "-c", `umask 022\n${script}`], { encoding: "utf8", maxBuffer: 64 << 20, timeout: patience });
+    const { status, stdout, stderr } = spawnSync(
+      "docker",
+      ["exec", ...options, this.name, program, "-c", `umask 022\n${script}`],
+      { encoding: "utf8", maxBuffer: 64 << 20, timeout: patience },
+    );
     if (status !== 0) {
       throw new Error(`This failed with status ${String(status)}:\n${script}\n--- It printed:\n${stdout}${stderr}`);
     }
@@ -162,7 +201,9 @@ export class Terminal {
 
   constructor(process: ChildProcessWithoutNullStreams) {
     this.process = process;
-    const add = (data: Buffer) => { this.output += data.toString(); };
+    const add = (data: Buffer) => {
+      this.output += data.toString();
+    };
     process.stdout.on("data", add);
     process.stderr.on("data", add);
   }
@@ -185,7 +226,9 @@ export class Terminal {
       if (Date.now() > deadline || this.process.exitCode !== null) {
         throw new Error(`${String(pattern)} does not appear in the terminal:\n${this.output}`);
       }
-      await new Promise((resolve) => { setTimeout(resolve, 50); });
+      await new Promise((resolve) => {
+        setTimeout(resolve, 50);
+      });
     }
   }
 
@@ -210,7 +253,9 @@ export class Terminal {
   async leave() {
     this.type("exit");
     if (this.process.exitCode === null) {
-      await new Promise((resolve) => { this.process.on("exit", resolve); });
+      await new Promise((resolve) => {
+        this.process.on("exit", resolve);
+      });
     }
   }
 }

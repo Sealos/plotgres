@@ -20,7 +20,10 @@ export function nextSort(sort: TableSort | undefined, column: number): TableSort
 type Compare = (a: number, b: number) => number;
 
 /** Compares what was made of each value once, because a sort looks at each many times. */
-const byKey = <Key>(keys: readonly Key[], compare: (a: Key, b: Key) => number): Compare => (a, b) => compare(keys[a] as Key, keys[b] as Key);
+const byKey =
+  <Key>(keys: readonly Key[], compare: (a: Key, b: Key) => number): Compare =>
+  (a, b) =>
+    compare(keys[a] as Key, keys[b] as Key);
 const bySize = (a: number, b: number) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Exact only where it has to be: close numbers can be the same in JavaScript, but never in the wrong order. */
@@ -65,7 +68,10 @@ function comparisonOf(type: string, texts: readonly string[]): Compare {
 /** The same rows in another order. NULL comes last both ways, as in the builder, and equal rows keep their order. */
 export function sorted(result: ResultSet, { column, descending }: TableSort): ResultSet {
   const values = Array.from({ length: result.rowCount }, (_, row) => result.value(row, column));
-  const compare = comparisonOf(result.columns[column]?.type ?? "", values.map((value) => value ?? ""));
+  const compare = comparisonOf(
+    result.columns[column]?.type ?? "",
+    values.map((value) => value ?? ""),
+  );
   const order = [...values.keys()].sort((a, b) => {
     if (values[a] === null || values[b] === null) {
       return Number(values[a] === null) - Number(values[b] === null);

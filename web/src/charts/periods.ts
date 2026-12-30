@@ -18,8 +18,11 @@ export function periodOf({ type, period }: ResultColumn, texts: readonly Value[]
   if (clocks.length < 3) {
     return undefined;
   }
-  return largestFirst.find((each) => clocks.every((clock) => startOf(clock, each) === clock) &&
-    clocks.some((clock, index) => index > 0 && startOf(clock - 1, each) === clocks[index - 1]));
+  return largestFirst.find(
+    (each) =>
+      clocks.every((clock) => startOf(clock, each) === clock) &&
+      clocks.some((clock, index) => index > 0 && startOf(clock - 1, each) === clocks[index - 1]),
+  );
 }
 
 /** The place of a date among all periods of a kind, so that the next period has the next number. Undefined for what is no date. */
@@ -31,12 +34,17 @@ function numberOf(text: Value, period: Period): number | undefined {
   const date = new Date(startOf(time.clock, period));
   const months = date.getUTCFullYear() * 12 + date.getUTCMonth();
   switch (period) {
-    case "year": return date.getUTCFullYear();
-    case "quarter": return months / 3;
-    case "month": return months;
+    case "year":
+      return date.getUTCFullYear();
+    case "quarter":
+      return months / 3;
+    case "month":
+      return months;
     // Clocks skip an hour once a year, and nothing is missing then.
-    case "hour": return Math.floor(time.instant / 3_600_000);
-    default: return Math.floor(date.getTime() / 3_600_000 / hours[period]);
+    case "hour":
+      return Math.floor(time.instant / 3_600_000);
+    default:
+      return Math.floor(date.getTime() / 3_600_000 / hours[period]);
   }
 }
 
@@ -45,11 +53,18 @@ function numberOf(text: Value, period: Period): number | undefined {
  * it: bars move together, and a line goes across them if it has a value on both sides. missingPeriods in internal/reports is the same, and
  * missingCases.json has examples that the tests of both check. `lines` are those that the chart draws, in the order of the dates.
  */
-export function missingPeriods(texts: readonly Value[], period: Period, shape: "bar" | "line" | "area", lines: readonly (readonly (number | null)[])[]): string {
-  const places = texts.flatMap((text, index) => {
-    const number = numberOf(text, period);
-    return number === undefined ? [] : [{ number, index }];
-  }).sort((a, b) => a.number - b.number);
+export function missingPeriods(
+  texts: readonly Value[],
+  period: Period,
+  shape: "bar" | "line" | "area",
+  lines: readonly (readonly (number | null)[])[],
+): string {
+  const places = texts
+    .flatMap((text, index) => {
+      const number = numberOf(text, period);
+      return number === undefined ? [] : [{ number, index }];
+    })
+    .sort((a, b) => a.number - b.number);
   let [missing, crossed] = [0, 0];
   const crossing = new Set<number>();
   for (const [at, { number, index }] of places.entries()) {
@@ -59,7 +74,9 @@ export function missingPeriods(texts: readonly Value[], period: Period, shape: "
     if (before === undefined || between === 0) {
       continue;
     }
-    const across = [...lines.keys()].filter((line) => (lines[line]?.[before.index] ?? null) !== null && (lines[line]?.[index] ?? null) !== null);
+    const across = [...lines.keys()].filter(
+      (line) => (lines[line]?.[before.index] ?? null) !== null && (lines[line]?.[index] ?? null) !== null,
+    );
     across.forEach((line) => crossing.add(line));
     crossed += across.length > 0 ? between : 0;
   }
@@ -72,8 +89,15 @@ export function missingPeriods(texts: readonly Value[], period: Period, shape: "
     return `${text} and ${missing === 1 ? "is" : "are"} left out.`;
   }
   const them = crossed < missing ? `${count(crossed)} of them` : missing === 1 ? "it" : "them";
-  const which = crossing.size < lines.length ? `${count(crossing.size)} of the ${shape}s` : lines.length === 1 ? `the ${shape}` : `the ${shape}s`;
-  return crossed === 0 ? `${text}.` : `${text}, and ${which} ${crossing.size === 1 ? "goes" : "go"} straight across ${them}.`;
+  const which =
+    crossing.size < lines.length
+      ? `${count(crossing.size)} of the ${shape}s`
+      : lines.length === 1
+        ? `the ${shape}`
+        : `the ${shape}s`;
+  return crossed === 0
+    ? `${text}.`
+    : `${text}, and ${which} ${crossing.size === 1 ? "goes" : "go"} straight across ${them}.`;
 }
 
 /** The shortest period that makes a readable number of points of these dates, or undefined if they are no dates. */

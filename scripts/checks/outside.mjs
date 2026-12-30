@@ -20,12 +20,16 @@ const notice = 60;
 
 /** What to do about the versions of PostgreSQL. known is https://www.postgresql.org/versions.json, and ours are in plan.mjs. */
 export function lookAtVersions(known, ours, today, keptOnes = kept) {
-  const majors = known.filter(({ major }) => /^\d+$/.test(major)).map((version) => ({ ...version, major: Number(version.major) }));
+  const majors = known
+    .filter(({ major }) => /^\d+$/.test(major))
+    .map((version) => ({ ...version, major: Number(version.major) }));
   if (majors.length === 0) throw new Error("The list of versions has another form now.");
   const text = [];
   for (const { major, firstRelDate } of majors) {
     if (major > Math.max(...ours)) {
-      text.push(`- **PostgreSQL ${major}** came out on ${firstRelDate}, and nothing tests it. Add it to \`versions\` in \`scripts/checks/plan.mjs\` and to \`compose.test.yaml\`, and see what fails.`);
+      text.push(
+        `- **PostgreSQL ${major}** came out on ${firstRelDate}, and nothing tests it. Add it to \`versions\` in \`scripts/checks/plan.mjs\` and to \`compose.test.yaml\`, and see what fails.`,
+      );
     }
   }
   for (const { major, eolDate } of majors) {
@@ -33,7 +37,9 @@ export function lookAtVersions(known, ours, today, keptOnes = kept) {
     const days = Math.ceil((Date.parse(eolDate) - today) / 86_400_000);
     if (Number.isNaN(days)) throw new Error(`The list does not say when PostgreSQL ${major} ends.`);
     if (days <= notice) {
-      text.push(`- **PostgreSQL ${major}** ${days <= 0 ? "ended" : "ends"} on ${eolDate}, and gets no fixes after that. End its support in Plotgres, or add it to \`kept\` in \`scripts/checks/outside.mjs\`.`);
+      text.push(
+        `- **PostgreSQL ${major}** ${days <= 0 ? "ended" : "ends"} on ${eolDate}, and gets no fixes after that. End its support in Plotgres, or add it to \`kept\` in \`scripts/checks/outside.mjs\`.`,
+      );
     }
   }
   return text;
@@ -63,7 +69,10 @@ export function judgeAnswer({ status, code }) {
 
 async function ask(url) {
   try {
-    const response = await fetch(url, { headers: { "user-agent": "Mozilla/5.0 (compatible; link check)", accept: "text/html,*/*" }, signal: AbortSignal.timeout(30_000) });
+    const response = await fetch(url, {
+      headers: { "user-agent": "Mozilla/5.0 (compatible; link check)", accept: "text/html,*/*" },
+      signal: AbortSignal.timeout(30_000),
+    });
     await response.body?.cancel();
     return { status: response.status };
   } catch (error) {
@@ -71,7 +80,10 @@ async function ask(url) {
   }
 }
 
-const pause = (seconds) => new Promise((resolve) => { setTimeout(resolve, seconds * 1000); });
+const pause = (seconds) =>
+  new Promise((resolve) => {
+    setTimeout(resolve, seconds * 1000);
+  });
 
 /** A website that is there if the network is. */
 const reference = "https://www.postgresql.org/";
@@ -82,39 +94,54 @@ async function lookAtLinks(places, earlier) {
   const text = [];
   let unclear = 0;
   let unreachable = 0;
-  const listed = new Map(earlier.split(/\r?\n/).filter((line) => line.startsWith("- http")).map((line) => [line.split(" ")[1], line]));
+  const listed = new Map(
+    earlier
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("- http"))
+      .map((line) => [line.split(" ")[1], line]),
+  );
   const isUnclear = (url, why) => {
     unclear++;
     console.error(`unclear: ${url} ${why}`);
     if (listed.has(url)) text.push(listed.get(url));
   };
-  await Promise.all([...hosts.values()].map(async (urls) => {
-    let silent = 0;
-    for (const [i, url] of urls.entries()) {
-      let answer;
-      let problem;
-      for (const wait of [0, 5, 20]) {
-        await pause(wait);
-        answer = await ask(url);
-        problem = judgeAnswer(answer);
-        if (problem === undefined) break;
-        // Without a network here, no website has an address.
-        if (answer.code === "ENOTFOUND" && (await ask(reference)).status === undefined) throw new Error("The network is away, so nobody knows which links are broken.");
+  await Promise.all(
+    [...hosts.values()].map(async (urls) => {
+      let silent = 0;
+      for (const [i, url] of urls.entries()) {
+        let answer;
+        let problem;
+        for (const wait of [0, 5, 20]) {
+          await pause(wait);
+          answer = await ask(url);
+          problem = judgeAnswer(answer);
+          if (problem === undefined) break;
+          // Without a network here, no website has an address.
+          if (answer.code === "ENOTFOUND" && (await ask(reference)).status === undefined)
+            throw new Error("The network is away, so nobody knows which links are broken.");
+        }
+        silent = answer.status === undefined && problem === undefined ? silent + 1 : 0;
+        if (answer.status === undefined) unreachable++;
+        if (answer.status === 429 || silent === 3) {
+          // The other links would only take time.
+          for (const left of urls.slice(i))
+            isUnclear(left, "is not asked, because the website wants no more questions or is away");
+          return;
+        }
+        if (problem !== undefined) {
+          text.push(
+            `- ${url} ${problem}: ${places
+              .get(url)
+              .map((file) => `\`${file}\``)
+              .join(", ")}`,
+          );
+        } else if (!(answer.status < 400)) {
+          isUnclear(url, answer.status ?? answer.code);
+        }
+        await pause(0.5);
       }
-      silent = answer.status === undefined && problem === undefined ? silent + 1 : 0;
-      if (answer.status === undefined) unreachable++;
-      if (answer.status === 429 || silent === 3) { // The other links would only take time.
-        for (const left of urls.slice(i)) isUnclear(left, "is not asked, because the website wants no more questions or is away");
-        return;
-      }
-      if (problem !== undefined) {
-        text.push(`- ${url} ${problem}: ${places.get(url).map((file) => `\`${file}\``).join(", ")}`);
-      } else if (!(answer.status < 400)) {
-        isUnclear(url, answer.status ?? answer.code);
-      }
-      await pause(0.5);
-    }
-  }));
+    }),
+  );
   console.error(`${places.size} links, ${text.length} broken, ${unclear} unclear`);
   // Without a network, every link looks broken.
   if (unreachable > places.size / 2) throw new Error("Most websites cannot be reached, so the problem is here.");
@@ -130,7 +157,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     text = lookAtVersions(await response.json(), versions, Date.now());
   } else if (what === "links") {
     // The changelog is about the past, and nobody corrects it.
-    const files = execFileSync("git", ["ls-files", "-z", "*.md", "website/src", ":!CHANGELOG.md", ":!charts/*/templates"], { cwd: root, encoding: "utf8" }).split("\0").filter((file) => /\.(md|mdx|astro|ts)$/.test(file));
+    const files = execFileSync(
+      "git",
+      ["ls-files", "-z", "*.md", "website/src", ":!CHANGELOG.md", ":!charts/*/templates"],
+      { cwd: root, encoding: "utf8" },
+    )
+      .split("\0")
+      .filter((file) => /\.(md|mdx|astro|ts)$/.test(file));
     const places = new Map();
     for (const file of files) {
       for (const url of linksIn(readFileSync(root + file, "utf8"))) places.set(url, [...(places.get(url) ?? []), file]);

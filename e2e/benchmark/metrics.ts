@@ -23,27 +23,106 @@ export const metrics = {
   firstStart: { label: "First start, with an empty database", unit: "s", digits: 2 },
   start: { label: "Start, until it says that it is ready", unit: "s", digits: 2, worse: 0.25, least: 0.1 },
   firstAnswer: { label: "Start, until the first query is answered", unit: "s", digits: 2, worse: 0.25, least: 0.1 },
-  idleMemory: { label: "Idle: memory of the application", unit: "MB", digits: 1, worse: 0.05, fails: 0.25, least: 1.5, target: 100 },
-  idleResident: { label: "Idle: memory in use by the processes of the application, with their files", unit: "MB", digits: 1, worse: 0.05, fails: 0.25, least: 1.5, target: 100 },
+  idleMemory: {
+    label: "Idle: memory of the application",
+    unit: "MB",
+    digits: 1,
+    worse: 0.05,
+    fails: 0.25,
+    least: 1.5,
+    target: 100,
+  },
+  idleResident: {
+    label: "Idle: memory in use by the processes of the application, with their files",
+    unit: "MB",
+    digits: 1,
+    worse: 0.05,
+    fails: 0.25,
+    least: 1.5,
+    target: 100,
+  },
   idleOtherMemory: { label: "Idle: memory of the database and the queue", unit: "MB", digits: 1, worse: 0.1, least: 5 },
   idleProcessor: { label: "Idle: processor, application", unit: "% of one", digits: 2, worse: 0.5, least: 0.2 },
-  idleOtherProcessor: { label: "Idle: processor, database and queue", unit: "% of one", digits: 2, worse: 0.5, least: 0.2 },
-  workMemory: { label: "Team: highest memory of the application", unit: "MB", digits: 1, worse: 0.15, least: 5, target: 256 },
-  workOtherMemory: { label: "Team: highest memory of the database and the queue", unit: "MB", digits: 1, worse: 0.1, least: 5 },
+  idleOtherProcessor: {
+    label: "Idle: processor, database and queue",
+    unit: "% of one",
+    digits: 2,
+    worse: 0.5,
+    least: 0.2,
+  },
+  workMemory: {
+    label: "Team: highest memory of the application",
+    unit: "MB",
+    digits: 1,
+    worse: 0.15,
+    least: 5,
+    target: 256,
+  },
+  workOtherMemory: {
+    label: "Team: highest memory of the database and the queue",
+    unit: "MB",
+    digits: 1,
+    worse: 0.1,
+    least: 5,
+  },
   workProcessor: { label: "Team: processor, application", unit: "% of one", digits: 1, worse: 0.15, least: 1 },
-  workOtherProcessor: { label: "Team: processor, database and queue", unit: "% of one", digits: 1, worse: 0.15, least: 1 },
+  workOtherProcessor: {
+    label: "Team: processor, database and queue",
+    unit: "% of one",
+    digits: 1,
+    worse: 0.15,
+    least: 1,
+  },
   card: { label: "Team: a card, median", unit: "ms", digits: 0, worse: 0.25, least: 3 },
   slowCard: { label: "Team: a card, 95 of 100 are quicker", unit: "ms", digits: 0, worse: 0.35, least: 10 },
   dashboard: { label: "Team: the whole dashboard, median", unit: "ms", digits: 0, worse: 0.25, least: 10 },
   question: { label: "Team: a query in the editor, median", unit: "ms", digits: 0, worse: 0.25, least: 3 },
-  queries: { label: "Team: queries on the database with the data, for each that was asked", unit: "", digits: 2, worse: 0.05, least: 0.05 },
-  throughput: { label: "Without pauses: cards and queries", unit: "per second", digits: 1, isMoreBetter: true, worse: 0.2 },
-  throughputMemory: { label: "Without pauses: highest memory of the application", unit: "MB", digits: 1, worse: 0.15, least: 5, target: 256 },
-  processorPerCard: { label: "Without pauses: processor time of the application for each", unit: "ms", digits: 2, worse: 0.1, least: 0.2 },
+  queries: {
+    label: "Team: queries on the database with the data, for each that was asked",
+    unit: "",
+    digits: 2,
+    worse: 0.05,
+    least: 0.05,
+  },
+  throughput: {
+    label: "Without pauses: cards and queries",
+    unit: "per second",
+    digits: 1,
+    isMoreBetter: true,
+    worse: 0.2,
+  },
+  throughputMemory: {
+    label: "Without pauses: highest memory of the application",
+    unit: "MB",
+    digits: 1,
+    worse: 0.15,
+    least: 5,
+    target: 256,
+  },
+  processorPerCard: {
+    label: "Without pauses: processor time of the application for each",
+    unit: "ms",
+    digits: 2,
+    worse: 0.1,
+    least: 0.2,
+  },
   largeFirst: { label: "500,000 rows as CSV: until the first byte", unit: "s", digits: 2, worse: 0.3, least: 0.05 },
   largeSeconds: { label: "500,000 rows as CSV: until the end", unit: "s", digits: 2, worse: 0.25, least: 0.2 },
-  largeMemory: { label: "500,000 rows as CSV: highest memory of the application", unit: "MB", digits: 1, worse: 0.15, least: 5, target: 256 },
-  afterMemory: { label: "10 seconds after the work: memory of the application", unit: "MB", digits: 1, worse: 0.25, least: 10 },
+  largeMemory: {
+    label: "500,000 rows as CSV: highest memory of the application",
+    unit: "MB",
+    digits: 1,
+    worse: 0.15,
+    least: 5,
+    target: 256,
+  },
+  afterMemory: {
+    label: "10 seconds after the work: memory of the application",
+    unit: "MB",
+    digits: 1,
+    worse: 0.25,
+    least: 10,
+  },
   failures: { label: "Requests that failed", unit: "", digits: 0 },
 } satisfies Record<string, Metric>;
 
@@ -68,7 +147,10 @@ export const leastRounds = 5;
  * Compares two versions that took turns on one machine. A pair is one round of each, right after each other. A difference
  * counts if the medians are further apart than the limit of the metric, and all pairs but one say the same.
  */
-export function judge(name: Name, pairs: readonly { before: number; after: number }[]): { change: number; verdict: Verdict } {
+export function judge(
+  name: Name,
+  pairs: readonly { before: number; after: number }[],
+): { change: number; verdict: Verdict } {
   const { worse, fails, least = 0, isMoreBetter }: Metric = metrics[name];
   const [before, after] = [median(pairs.map((pair) => pair.before)), median(pairs.map((pair) => pair.after))];
   const change = before === after ? 0 : after / before - 1;
@@ -82,7 +164,7 @@ export function judge(name: Name, pairs: readonly { before: number; after: numbe
   if (Math.abs(change) <= worse || Math.abs(after - before) <= least || agree < (isExact ? 1 : pairs.length - 1)) {
     return { change, verdict: "same" };
   }
-  if ((direction > 0) === (isMoreBetter === true)) {
+  if (direction > 0 === (isMoreBetter === true)) {
     return { change, verdict: "better" };
   }
   return { change, verdict: fails !== undefined && Math.abs(change) > fails ? "fails" : "worse" };

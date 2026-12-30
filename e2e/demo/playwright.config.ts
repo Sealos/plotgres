@@ -24,6 +24,14 @@ export default defineConfig({
   retries: ci ? 1 : 0,
   reporter: ci ? "github" : "list",
   webServer: { command: "node server.ts", url: `${address}/`, reuseExistingServer: !ci },
-  projects: (process.env.DEMO_BROWSERS ?? (ci ? "chromium" : "chrome")).split(" ").map((name) => ({ name, use: browsers[name] ?? {} })),
-  use: { baseURL: address, locale: "en-US", contextOptions: { reducedMotion: "reduce" }, trace: "retain-on-failure", screenshot: "only-on-failure" },
+  projects: (process.env.DEMO_BROWSERS ?? (ci ? "chromium" : "chrome"))
+    .split(" ")
+    .map((name) => ({ name, use: browsers[name] ?? {} })),
+  use: {
+    baseURL: address,
+    locale: "en-US",
+    contextOptions: { reducedMotion: "reduce" },
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
+  },
 });

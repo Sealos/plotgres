@@ -34,13 +34,16 @@ export function stepsFor({ role, connections, questions, dashboards, showing }: 
   const steps: readonly Step[] = [
     ...(connects ? [{ name: "connect", done: connections.length > 0 } as const] : []),
     ...(asks ? [{ name: "ask", done: questions.length > 0 } as const] : []),
-    ...(shows ? [{ name: "show", done: dashboards.some((dashboard) => dashboard.has_questions === true) } as const] : []),
+    ...(shows
+      ? [{ name: "show", done: dashboards.some((dashboard) => dashboard.has_questions === true) } as const]
+      : []),
   ];
   const isLeft = steps.some(({ done }) => !done);
   if (!connects) {
     return isLeft ? steps : [];
   }
-  if (showing === undefined) { // It cannot be ticked off then, and must not look as if it were open.
+  if (showing === undefined) {
+    // It cannot be ticked off then, and must not look as if it were open.
     return isLeft ? steps : [];
   }
   return isLeft || !showing.seen ? [...steps, { name: "share", done: showing.seen }] : [];
@@ -54,27 +57,50 @@ const titles: Record<Step["name"], string> = {
 };
 
 /** What is missing until somebody else sees a dashboard, and what to press. */
-function shareWith({ others, dashboard, has_access: hasAccess }: Showing, ownPrivate: Named | undefined): { text: string; action: ReactNode } {
-  const open = (id: string, label: string) => <LinkButton to={`/dashboards/${id}`} state={opening("share")} variant="primary">{label}</LinkButton>;
+function shareWith(
+  { others, dashboard, has_access: hasAccess }: Showing,
+  ownPrivate: Named | undefined,
+): { text: string; action: ReactNode } {
+  const open = (id: string, label: string) => (
+    <LinkButton to={`/dashboards/${id}`} state={opening("share")} variant="primary">
+      {label}
+    </LinkButton>
+  );
   if (!others) {
     return {
       text: "Nobody else has an account yet. Add a person, and choose which data they can see.",
-      action: <LinkButton to="/users" state={opening("add-user")} variant="primary">Add a user</LinkButton>,
+      action: (
+        <LinkButton to="/users" state={opening("add-user")} variant="primary">
+          Add a user
+        </LinkButton>
+      ),
     };
   }
   if (dashboard === null) {
-    return ownPrivate === undefined ? {
-      text: "No dashboard in a team folder shows a question now. Put one on it first.",
-      action: <LinkButton to="/library" variant="primary">Open the library</LinkButton>,
-    } : {
-      text: `${ownPrivate.name} is in your personal folder, so only administrators can open it. Move it to a team folder.`,
-      action: open(ownPrivate.id, `Share ${ownPrivate.name}`),
-    };
+    return ownPrivate === undefined
+      ? {
+          text: "No dashboard in a team folder shows a question now. Put one on it first.",
+          action: (
+            <LinkButton to="/library" variant="primary">
+              Open the library
+            </LinkButton>
+          ),
+        }
+      : {
+          text: `${ownPrivate.name} is in your personal folder, so only administrators can open it. Move it to a team folder.`,
+          action: open(ownPrivate.id, `Share ${ownPrivate.name}`),
+        };
   }
   const { name } = dashboard;
   return hasAccess
-    ? { text: `Send a teammate the address of ${name}. This step is done when they have opened it and seen a result.`, action: open(dashboard.id, `Share ${name}`) }
-    : { text: `Nobody else has access to the data of ${name}, so its cards would be empty for them.`, action: open(dashboard.id, "Give access") };
+    ? {
+        text: `Send a teammate the address of ${name}. This step is done when they have opened it and seen a result.`,
+        action: open(dashboard.id, `Share ${name}`),
+      }
+    : {
+        text: `Nobody else has access to the data of ${name}, so its cards would be empty for them.`,
+        action: open(dashboard.id, "Give access"),
+      };
 }
 
 interface FirstStepsProps {
@@ -90,28 +116,82 @@ interface FirstStepsProps {
   onDismiss: () => void;
 }
 
-export function FirstSteps({ steps, canImport, showing, ownPrivate, emptyDashboard, onNewDashboard, onDismiss }: FirstStepsProps) {
+export function FirstSteps({
+  steps,
+  canImport,
+  showing,
+  ownPrivate,
+  emptyDashboard,
+  onNewDashboard,
+  onDismiss,
+}: FirstStepsProps) {
   const next = steps.find(({ done }) => !done)?.name;
   const share = showing === undefined ? undefined : shareWith(showing, ownPrivate);
-  const importing = canImport && <p>Coming from Metabase or Redash? <Link to="/import">Import your questions</Link></p>;
+  const importing = canImport && (
+    <p>
+      Coming from Metabase or Redash? <Link to="/import">Import your questions</Link>
+    </p>
+  );
   const texts: Record<Step["name"], ReactNode> = {
-    connect: <>Any PostgreSQL database that this server can reach. Use a <a href={guide("security/#a-read-only-role-for-your-data")} target="_blank" rel="noreferrer">read-only database user</a>, which can read your data and change nothing.</>,
+    connect: (
+      <>
+        Any PostgreSQL database that this server can reach. Use a{" "}
+        <a href={guide("security/#a-read-only-role-for-your-data")} target="_blank" rel="noreferrer">
+          read-only database user
+        </a>
+        , which can read your data and change nothing.
+      </>
+    ),
     ask: "Choose a table, then filter and summarize it, or write SQL. Save the question.",
     show: "A dashboard shows the results of several questions together.",
-    share: (next === "share" ? share?.text : undefined) ?? "Send them the address. They see the data that you give them access to.",
+    share:
+      (next === "share" ? share?.text : undefined) ??
+      "Send them the address. They see the data that you give them access to.",
   };
   /** Other ways, below the button. */
   const more: Partial<Record<Step["name"], ReactNode>> = {
-    connect: <><p>No database at hand? <a href={guide("getting-started/#the-example")} target="_blank" rel="noreferrer">Use example data</a></p>{importing}</>,
+    connect: (
+      <>
+        <p>
+          No database at hand?{" "}
+          <a href={guide("getting-started/#the-example")} target="_blank" rel="noreferrer">
+            Use example data
+          </a>
+        </p>
+        {importing}
+      </>
+    ),
     ask: importing,
   };
   const actions: Record<Step["name"], ReactNode> = {
-    connect: <LinkButton to="/connections/new" variant="primary">Connect a database</LinkButton>,
-    ask: <LinkButton to={newQuestionPath("builder")} variant="primary">Ask a question</LinkButton>,
-    show: emptyDashboard === undefined
-      ? <Button variant="primary" onClick={onNewDashboard}>Create a dashboard</Button>
-      : <LinkButton to={`/dashboards/${emptyDashboard.id}/edit`} variant="primary">Add a question to {emptyDashboard.name}</LinkButton>,
-    share: <>{share?.action} <Button variant="quiet" onClick={onDismiss}>I work alone</Button></>,
+    connect: (
+      <LinkButton to="/connections/new" variant="primary">
+        Connect a database
+      </LinkButton>
+    ),
+    ask: (
+      <LinkButton to={newQuestionPath("builder")} variant="primary">
+        Ask a question
+      </LinkButton>
+    ),
+    show:
+      emptyDashboard === undefined ? (
+        <Button variant="primary" onClick={onNewDashboard}>
+          Create a dashboard
+        </Button>
+      ) : (
+        <LinkButton to={`/dashboards/${emptyDashboard.id}/edit`} variant="primary">
+          Add a question to {emptyDashboard.name}
+        </LinkButton>
+      ),
+    share: (
+      <>
+        {share?.action}{" "}
+        <Button variant="quiet" onClick={onDismiss}>
+          I work alone
+        </Button>
+      </>
+    ),
   };
   return (
     <section aria-labelledby="first-steps" className={styles.steps}>
@@ -124,7 +204,10 @@ export function FirstSteps({ steps, canImport, showing, ownPrivate, emptyDashboa
           <li key={name} className={cx(done && styles.done)} aria-current={name === next ? "step" : undefined}>
             <span className={styles.mark}>{done ? <Icon name="check" /> : index + 1}</span>
             <div>
-              <h3>{titles[name]}{done && <span className="visually-hidden"> (done)</span>}</h3>
+              <h3>
+                {titles[name]}
+                {done && <span className="visually-hidden"> (done)</span>}
+              </h3>
               {!done && <p>{texts[name]}</p>}
               {name === next && <div className={styles.action}>{actions[name]}</div>}
               {name === next && more[name] !== undefined && <div className={styles.more}>{more[name]}</div>}

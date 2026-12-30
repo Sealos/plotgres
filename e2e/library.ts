@@ -103,7 +103,10 @@ export class Library {
     return response.text();
   }
 
-  dashboard(cards: readonly CardOptions[], changes: object = {}): Promise<Named & Record<"filters" | "cards", readonly { id: string }[]>> {
+  dashboard(
+    cards: readonly CardOptions[],
+    changes: object = {},
+  ): Promise<Named & Record<"filters" | "cards", readonly { id: string }[]>> {
     return this.send("POST", "/api/dashboards", {
       name: unique("Dashboard"),
       description: "",
@@ -115,7 +118,14 @@ export class Library {
         width,
         height,
         ...(tab === undefined ? {} : { tab }),
-        ...(question === undefined ? { kind: "text", body } : { kind: "question", question_id: question.id, ...(mappings === undefined ? {} : { mappings }), ...(click === undefined ? {} : { click }) }),
+        ...(question === undefined
+          ? { kind: "text", body }
+          : {
+              kind: "question",
+              question_id: question.id,
+              ...(mappings === undefined ? {} : { mappings }),
+              ...(click === undefined ? {} : { click }),
+            }),
       })),
     });
   }
@@ -142,7 +152,8 @@ export class Library {
  * The address of a list, searched for a name. All tests share one Plotgres, and a list shows only the first 200 of what they made,
  * so without the search an item can be missing.
  */
-export const listed = (list: "questions" | "dashboards" | "library", name: string) => `/${list}?search=${encodeURIComponent(name)}`;
+export const listed = (list: "questions" | "dashboards" | "library", name: string) =>
+  `/${list}?search=${encodeURIComponent(name)}`;
 
 /** The settings of a chart in a saved question. */
 export const chart = (type: string, x: string, ...columns: string[]) => ({

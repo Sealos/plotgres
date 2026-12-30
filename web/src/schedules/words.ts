@@ -16,7 +16,14 @@ function describeDays(weekdays: readonly number[]): string {
 }
 
 /** "Every weekday at 07:00, Europe/Rome". */
-export function describeSchedule({ frequency, interval_minutes = 0, time = "", weekdays = [], month_day = 0, time_zone = "" }: ScheduleTimes): string {
+export function describeSchedule({
+  frequency,
+  interval_minutes = 0,
+  time = "",
+  weekdays = [],
+  month_day = 0,
+  time_zone = "",
+}: ScheduleTimes): string {
   const at = `at ${time}, ${time_zone}`;
   switch (frequency) {
     case "interval":
@@ -29,7 +36,9 @@ export function describeSchedule({ frequency, interval_minutes = 0, time = "", w
     case "weekly":
       return `Every ${describeDays(weekdays)} ${at}`;
     case "monthly":
-      return month_day === 31 ? `On the last day of every month ${at}` : `On day ${String(month_day)} of every month ${at}`;
+      return month_day === 31
+        ? `On the last day of every month ${at}`
+        : `On day ${String(month_day)} of every month ${at}`;
   }
 }
 
@@ -40,7 +49,11 @@ const longDate = new Intl.DateTimeFormat("en", { day: "numeric", month: "short",
 /** A day near the reader's, in words. */
 function nearDay(at: Date, now: Date): string | undefined {
   const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86_400_000);
-  return new Map([[-1, "yesterday"], [0, "today"], [1, "tomorrow"]]).get(days);
+  return new Map([
+    [-1, "yesterday"],
+    [0, "today"],
+    [1, "tomorrow"],
+  ]).get(days);
 }
 const farDay = (at: Date, now: Date) => (at.getFullYear() === now.getFullYear() ? date : longDate).format(at);
 

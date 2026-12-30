@@ -7,7 +7,16 @@ import { useResource } from "../api/useResource";
 import { useRepeat } from "../app/useRepeat";
 
 /** Why Plotgres cannot tell all tables that a question reads. Empty if it can. */
-export type Doubt = "" | "function" | "statistics" | "failed" | "unavailable" | "too_many" | "parts" | "connection" | "stored";
+export type Doubt =
+  | ""
+  | "function"
+  | "statistics"
+  | "failed"
+  | "unavailable"
+  | "too_many"
+  | "parts"
+  | "connection"
+  | "stored";
 
 /** A question on a dashboard with public links, or the list of one of its filters. The names are null for someone who may not see them. */
 export interface PublicPlace {
@@ -58,10 +67,18 @@ export interface PublicTables {
 const keyOf = (schema: string, name: string) => `${schema}\0${name}`;
 
 /** With `isOld`, the answer is from before something that can have changed it, and the new one is on its way. */
-export function toPublicTables(answer: PublicTablesAnswer | undefined, error: string | undefined, retry: () => void, isOld = false): PublicTables {
-  const known = new Map((answer?.tables ?? []).map(({ schema, name, places }) => [
-    keyOf(schema, name), places.flatMap((index) => answer?.places[index] ?? []),
-  ]));
+export function toPublicTables(
+  answer: PublicTablesAnswer | undefined,
+  error: string | undefined,
+  retry: () => void,
+  isOld = false,
+): PublicTables {
+  const known = new Map(
+    (answer?.tables ?? []).map(({ schema, name, places }) => [
+      keyOf(schema, name),
+      places.flatMap((index) => answer?.places[index] ?? []),
+    ]),
+  );
   const inDoubt = (answer?.places ?? []).filter(({ doubt, paused }) => doubt !== "" && !paused);
   const doubtful = inDoubt.filter(({ embedded }) => embedded !== true);
   const doubtfulEmbeds = inDoubt.filter(({ embedded }) => embedded === true);
@@ -94,14 +111,17 @@ const outdatedAfter = 10_000;
 const repeatedAfter = 300;
 
 /** What can make a table public, or end that. */
-const changing = /^\/api\/(?:questions|dashboards|library|share-links|sharing|embedding|connections|schedules|users|groups|people-groups|group-settings)(?:\/|$)/;
+const changing =
+  /^\/api\/(?:questions|dashboards|library|share-links|sharing|embedding|connections|schedules|users|groups|people-groups|group-settings)(?:\/|$)/;
 /** What only reads, although it is no GET. */
 const reading = /\/(?:run|export|choices|preview|json-keys|refresh|test|check|sql|cancel)$/;
 
 /** Asks which tables are public, and again when something was saved here, when the schema was read anew, when somebody comes back to the page, and every few minutes. */
 export function usePublicTables(connectionId: string | undefined, loadedAt: string | undefined): PublicTables {
   const isReady = connectionId !== undefined && loadedAt !== undefined;
-  const { data, error, loading, reload } = useResource<PublicTablesAnswer>(isReady ? `/api/connections/${connectionId}/public-tables` : undefined);
+  const { data, error, loading, reload } = useResource<PublicTablesAnswer>(
+    isReady ? `/api/connections/${connectionId}/public-tables` : undefined,
+  );
   /** The answer that does not count any more, so that no table looks private because of it. */
   const [outdated, setOutdated] = useState<PublicTablesAnswer>();
   const askAnew = useCallback(() => {
@@ -112,12 +132,20 @@ export function usePublicTables(connectionId: string | undefined, loadedAt: stri
     setOutdated(data); // Until another attempt succeeds, also while that runs.
   }
   const latest = useRef(askAnew);
-  useEffect(() => { latest.current = askAnew; }, [askAnew]);
-  useEffect(() => (isReady ? onChange((path) => {
-    if (changing.test(path) && !reading.test(path)) {
-      latest.current();
-    }
-  }) : undefined), [isReady]);
+  useEffect(() => {
+    latest.current = askAnew;
+  }, [askAnew]);
+  useEffect(
+    () =>
+      isReady
+        ? onChange((path) => {
+            if (changing.test(path) && !reading.test(path)) {
+              latest.current();
+            }
+          })
+        : undefined,
+    [isReady],
+  );
   useRepeat({ seconds: isReady ? repeatedAfter : null, busy: loading, refresh: reload });
   const asked = useRef({ connectionId, loadedAt, at: 0 });
   useEffect(() => {
@@ -178,7 +206,8 @@ export function explainDoubt(doubt: Doubt, functions: readonly string[] = []): s
 }
 
 /** Whether people without an account are known to see something of a table. */
-export const isShown = (status: PublicStatus | undefined) => status === "yes" || status === "embedded" || status === "embedded-maybe";
+export const isShown = (status: PublicStatus | undefined) =>
+  status === "yes" || status === "embedded" || status === "embedded-maybe";
 
 /** What a schema that is closed says for its tables. The doubt of one stays beside what is known of another one. */
 export function statusOfAll(all: readonly PublicStatus[]): PublicStatus {

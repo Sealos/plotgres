@@ -63,7 +63,9 @@ export function joinedFiles(): Rolldown.OutputOptions {
     if (reach(graph, app).has(id) || users.length > pages.length / 2) {
       return first;
     }
-    const sharing = Object.entries(large).filter(([, page]) => users.includes(page)).map(([part]) => part);
+    const sharing = Object.entries(large)
+      .filter(([, page]) => users.includes(page))
+      .map(([part]) => part);
     if (sharing.length < 2) {
       return null;
     }
@@ -96,12 +98,24 @@ const canvas = "src/charts/ChartCanvas.tsx";
  */
 const limits: Record<string, Limit> = {
   "The sign-in and the lists": { parts: ["index.html"], files: 8, kilobytes: 152 },
-  "The list of questions with a preview": { parts: ["index.html", "src/questions/QuestionPreview.tsx"], files: 19, kilobytes: 176 },
+  "The list of questions with a preview": {
+    parts: ["index.html", "src/questions/QuestionPreview.tsx"],
+    files: 19,
+    kilobytes: 176,
+  },
   "A dashboard with charts": { parts: [...dashboard, canvas], files: 36, kilobytes: 446 },
   "A dashboard with tables": { parts: [...dashboard, "src/results/ResultsTable.tsx"], files: 36, kilobytes: 279 },
   "A question without SQL": { parts: [...question, "src/questions/BuilderQuestion.tsx"], files: 67, kilobytes: 363 },
-  "A question in SQL": { parts: [...question, "src/questions/SqlQuestion.tsx", "src/editor/CodeEditor.tsx"], files: 67, kilobytes: 477 },
-  "The page of a connection": { parts: ["index.html", "src/connections/ConnectionPage.tsx"], files: 44, kilobytes: 221 },
+  "A question in SQL": {
+    parts: [...question, "src/questions/SqlQuestion.tsx", "src/editor/CodeEditor.tsx"],
+    files: 67,
+    kilobytes: 477,
+  },
+  "The page of a connection": {
+    parts: ["index.html", "src/connections/ConnectionPage.tsx"],
+    files: 44,
+    kilobytes: 221,
+  },
   "The settings": { parts: ["index.html", "src/settings/SettingsPage.tsx"], files: 30, kilobytes: 193 },
   "A public link with charts": { parts: ["shared.html", canvas], files: 19, kilobytes: 346 },
 };
@@ -118,7 +132,9 @@ export function firstLoads(): Plugin {
         const chunks = Object.values(bundle).filter((file) => file.type === "chunk");
         const fileOf = (module: string) => {
           const id = idOf(module);
-          const chunk = chunks.find(({ facadeModuleId }) => facadeModuleId === id) ?? chunks.find(({ moduleIds }) => moduleIds.includes(id));
+          const chunk =
+            chunks.find(({ facadeModuleId }) => facadeModuleId === id) ??
+            chunks.find(({ moduleIds }) => moduleIds.includes(id));
           return chunk ?? this.error(`${module} is not in the web app. Adapt the limits in web/loading.ts.`);
         };
         const problems: string[] = [];
@@ -138,11 +154,15 @@ export function firstLoads(): Plugin {
             }
           };
           parts.map(fileOf).forEach(load);
-          const sizes = [...loaded].map((name) => ({ name, kilobytes: statSync(join(dir, `${name}.br`)).size / 1000 })).sort((a, b) => b.kilobytes - a.kilobytes);
+          const sizes = [...loaded]
+            .map((name) => ({ name, kilobytes: statSync(join(dir, `${name}.br`)).size / 1000 }))
+            .sort((a, b) => b.kilobytes - a.kilobytes);
           const size = sizes.reduce((sum, file) => sum + file.kilobytes, 0);
           if (loaded.size > files || size > kilobytes) {
-            problems.push(`${page}: ${String(loaded.size)} files with ${size.toFixed(1)} kB. The limit is ${String(files)} files with ${String(kilobytes)} kB.`,
-              ...sizes.map((file) => `${file.kilobytes.toFixed(1).padStart(8)} kB  ${file.name}`));
+            problems.push(
+              `${page}: ${String(loaded.size)} files with ${size.toFixed(1)} kB. The limit is ${String(files)} files with ${String(kilobytes)} kB.`,
+              ...sizes.map((file) => `${file.kilobytes.toFixed(1).padStart(8)} kB  ${file.name}`),
+            );
           }
         }
         if (problems.length > 0) {

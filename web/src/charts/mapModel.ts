@@ -67,12 +67,16 @@ export const mostPlaces = 20_000;
 export const mostPositions = 300_000;
 
 /** How many shapes the browser draws for a place: one for each of its points, and one for all lines and all areas. */
-const drawnShapes = ({ points, lines, areas }: Shapes) => points.length + Math.min(lines.length, 1) + Math.min(areas.length, 1);
+const drawnShapes = ({ points, lines, areas }: Shapes) =>
+  points.length + Math.min(lines.length, 1) + Math.min(areas.length, 1);
 
 const count = (n: number, one: string, many: string) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
 
 /** Decides what a map draws, and says in words what it leaves out. */
-export function prepareMap(result: ResultSet, columns: MapColumns): { chart: MapChart; notes: readonly string[] } | { reason: string } {
+export function prepareMap(
+  result: ResultSet,
+  columns: MapColumns,
+): { chart: MapChart; notes: readonly string[] } | { reason: string } {
   const { place, group, size, details, format } = columns;
   const found: { row: number; shapes: Shapes }[] = [];
   const left = { none: 0, system: 0, unconverted: 0, outside: 0, unknown: 0, many: 0 };
@@ -98,38 +102,79 @@ export function prepareMap(result: ResultSet, columns: MapColumns): { chart: Map
     }
   };
   const how = "Give it a reference system with ST_SetSRID in the query.";
-  note(left.many, "more place is not drawn, because it would make the map slow.", "more places are not drawn, because they would make the map slow.");
-  note(left.system, `place has no reference system, so its position is unknown. ${how}`, `places have no reference system, so their positions are unknown. ${how.replace("it a", "them a")}`);
-  const why = "PostGIS gave no longitude and latitude. The user of the connection may lack the right to use the schema of PostGIS or to read its table spatial_ref_sys, " +
+  note(
+    left.many,
+    "more place is not drawn, because it would make the map slow.",
+    "more places are not drawn, because they would make the map slow.",
+  );
+  note(
+    left.system,
+    `place has no reference system, so its position is unknown. ${how}`,
+    `places have no reference system, so their positions are unknown. ${how.replace("it a", "them a")}`,
+  );
+  const why =
+    "PostGIS gave no longitude and latitude. The user of the connection may lack the right to use the schema of PostGIS or to read its table spatial_ref_sys, " +
     "a place may be outside the area of its reference system, or a map cannot draw the shape.";
   note(left.unconverted, `place is not drawn: ${why}`, `places are not drawn: ${why}`);
-  note(left.outside, "place is not on Earth: its coordinates are not valid degrees.", "places are not on Earth: their coordinates are not valid degrees.");
+  note(
+    left.outside,
+    "place is not on Earth: its coordinates are not valid degrees.",
+    "places are not on Earth: their coordinates are not valid degrees.",
+  );
   note(left.unknown, "value is not a place.", "values are not places.");
   if (found.length === 0) {
     return { reason: notes.join(" ") || "No row has a place." };
   }
   note(left.none, "row has no place.", "rows have no place.");
-  note(simplified, "shape is drawn with fewer points than it has.", "shapes are drawn with fewer points than they have.");
+  note(
+    simplified,
+    "shape is drawn with fewer points than it has.",
+    "shapes are drawn with fewer points than they have.",
+  );
 
   const rows = found.map(({ row }) => row);
-  const groups = group === undefined ? undefined : isScale(group) ? stepsOf(rows.map((row) => result.value(row, group.column)), format) : namesOf(result, rows, group, columns);
+  const groups =
+    group === undefined
+      ? undefined
+      : isScale(group)
+        ? stepsOf(
+            rows.map((row) => result.value(row, group.column)),
+            format,
+          )
+        : namesOf(result, rows, group, columns);
   const sizes = size === undefined ? undefined : sizesOf(result, rows, size);
   if (sizes !== undefined && sizes.without > 0) {
-    notes.push(`${count(sizes.without, "place has", "places have")} no ${size?.name ?? ""} above zero, so ${sizes.without === 1 ? "it is" : "they are"} drawn smallest.`);
+    notes.push(
+      `${count(sizes.without, "place has", "places have")} no ${size?.name ?? ""} above zero, so ${sizes.without === 1 ? "it is" : "they are"} drawn smallest.`,
+    );
   }
   const only: MapGroup = { key: "all", label: "", color: 1 };
-  const shown = [...new Map([...details, group, size].flatMap((column) => (column === undefined ? [] : [[column.column, column]]))).values()];
+  const shown = [
+    ...new Map(
+      [...details, group, size].flatMap((column) => (column === undefined ? [] : [[column.column, column]])),
+    ).values(),
+  ];
   // What names a place comes first, and that is rarely a number.
   shown.sort((a, b) => Number(isNumeric(a.type)) - Number(isNumeric(b.type)));
   return {
     notes,
     chart: {
       type: "map",
-      places: found.map(({ row, shapes }, index) => ({ row, shapes, group: groups?.of(index) ?? only, size: sizes?.of(index) })),
+      places: found.map(({ row, shapes }, index) => ({
+        row,
+        shapes,
+        group: groups?.of(index) ?? only,
+        size: sizes?.of(index),
+      })),
       series: groups?.all ?? [],
-      ...(group !== undefined && isScale(group) ? { scale: details.find(({ column }) => column === group.column)?.name ?? group.name } : {}),
+      ...(group !== undefined && isScale(group)
+        ? { scale: details.find(({ column }) => column === group.column)?.name ?? group.name }
+        : {}),
       describe: ({ row }) => [
-        ...shown.map(({ column, name, type }) => ({ label: name, value: written(result.value(row, column), type, name, format) })),
+        ...shown.map(({ column, name, type }) => ({
+          label: name,
+          value: written(result.value(row, column), type, name, format),
+        })),
         { label: "Place", value: describePlace(result, row, place) },
       ],
       partOf: ({ row }) => ({ result, rows: [row], places: [] }),
@@ -139,10 +184,16 @@ export function prepareMap(result: ResultSet, columns: MapColumns): { chart: Map
 
 const isPair = (place: MapColumns["place"]): place is readonly [MapColumn, MapColumn] => Array.isArray(place);
 
-function readRow(result: ResultSet, row: number, place: MapColumns["place"]): ReadPlace | { state: "system" | "unconverted" } {
+function readRow(
+  result: ResultSet,
+  row: number,
+  place: MapColumns["place"],
+): ReadPlace | { state: "system" | "unconverted" } {
   if (isPair(place)) {
     const [latitude, longitude] = place.map(({ column }) => result.value(row, column));
-    return typeof latitude !== "string" || typeof longitude !== "string" ? { state: "empty" } : readPosition(latitude, longitude);
+    return typeof latitude !== "string" || typeof longitude !== "string"
+      ? { state: "empty" }
+      : readPosition(latitude, longitude);
   }
   const value = result.value(row, place.column);
   if (value === null) {
@@ -178,7 +229,12 @@ interface Groups {
 }
 
 /** A colour for each name. If there are too many, the ones with the fewest places share a grey. */
-function namesOf(result: ResultSet, rows: readonly number[], { column, type, name }: MapColumn, { format, known }: MapColumns): Groups {
+function namesOf(
+  result: ResultSet,
+  rows: readonly number[],
+  { column, type, name }: MapColumn,
+  { format, known }: MapColumns,
+): Groups {
   const values = rows.map((row) => result.value(row, column));
   const counts = new Map<string | null, number>();
   for (const value of values) {
@@ -190,21 +246,39 @@ function namesOf(result: ResultSet, rows: readonly number[], { column, type, nam
   const named = all.filter((value) => largest.has(value));
   const keys = named.map((value) => value ?? "\0NULL");
   const colors = assignColors(keys, known);
-  const groups = new Map(named.map((value, index): [string | null, MapGroup] =>
-    [value, { key: keys[index] ?? "", label: written(value, type, name, format), color: colors[index] ?? 1 }]));
-  const others: MapGroup = { key: "other", label: `Other (${(all.length - named.length).toLocaleString("en")})`, color: "other" };
-  return { all: [...groups.values(), ...(all.length > named.length ? [others] : [])], of: (index) => groups.get(values[index] ?? null) ?? others };
+  const groups = new Map(
+    named.map((value, index): [string | null, MapGroup] => [
+      value,
+      { key: keys[index] ?? "", label: written(value, type, name, format), color: colors[index] ?? 1 },
+    ]),
+  );
+  const others: MapGroup = {
+    key: "other",
+    label: `Other (${(all.length - named.length).toLocaleString("en")})`,
+    color: "other",
+  };
+  return {
+    all: [...groups.values(), ...(all.length > named.length ? [others] : [])],
+    of: (index) => groups.get(values[index] ?? null) ?? others,
+  };
 }
 
 const steps: readonly Step[] = ["step-1", "step-2", "step-3", "step-4", "step-5"];
 
 /** Five colours for numbers, from low to high. About as many places have each of them, so a single large value does not make the others look the same. */
 export function stepsOf(values: readonly (string | null)[], format: Format): Groups {
-  const isNumber = (value: string | null | undefined): value is string => value !== null && value !== undefined && !Number.isNaN(Number(value));
+  const isNumber = (value: string | null | undefined): value is string =>
+    value !== null && value !== undefined && !Number.isNaN(Number(value));
   const sorted = values.filter(isNumber).sort(compareNumbers);
-  const different = sorted.filter((value, index) => index === 0 || compareNumbers(value, sorted[index - 1] ?? "") !== 0);
-  const starts = different.length <= steps.length ? different : steps.map((_, step) => sorted[Math.floor((step * sorted.length) / steps.length)] ?? "")
-    .filter((value, index, all) => index === 0 || compareNumbers(value, all[index - 1] ?? "") !== 0);
+  const different = sorted.filter(
+    (value, index) => index === 0 || compareNumbers(value, sorted[index - 1] ?? "") !== 0,
+  );
+  const starts =
+    different.length <= steps.length
+      ? different
+      : steps
+          .map((_, step) => sorted[Math.floor((step * sorted.length) / steps.length)] ?? "")
+          .filter((value, index, all) => index === 0 || compareNumbers(value, all[index - 1] ?? "") !== 0);
   const stepOf = (value: string) => starts.findLastIndex((start) => compareNumbers(start, value) <= 0);
   const ends: string[] = [];
   for (const value of different) {
@@ -213,8 +287,14 @@ export function stepsOf(values: readonly (string | null)[], format: Format): Gro
   const groups = starts.map((start, index): MapGroup => {
     const end = ends[index] ?? start;
     // Few colours are far apart.
-    const color = steps[starts.length === 1 ? 2 : Math.round((index * (steps.length - 1)) / (starts.length - 1))] ?? "step-3";
-    return { key: `step ${String(index + 1)}`, label: compareNumbers(start, end) === 0 ? format.number(start) : `${format.number(start)} to ${format.number(end)}`, color };
+    const color =
+      steps[starts.length === 1 ? 2 : Math.round((index * (steps.length - 1)) / (starts.length - 1))] ?? "step-3";
+    return {
+      key: `step ${String(index + 1)}`,
+      label:
+        compareNumbers(start, end) === 0 ? format.number(start) : `${format.number(start)} to ${format.number(end)}`,
+      color,
+    };
   });
   const none: MapGroup = { key: "none", label: "No number", color: "other" };
   const hasNone = sorted.length < values.length;

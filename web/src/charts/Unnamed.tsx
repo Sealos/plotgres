@@ -7,7 +7,12 @@ export function Unnamed({ chart, parts }: { chart: TreeChart; parts: readonly Tr
   const more = parts.length - mostWords;
   return parts.length === 0 ? null : (
     <p className={styles.unnamed}>
-      Too small for a name: {parts.slice(0, mostWords).map((part) => `${part.part.label ?? ""} ${chart.format.number(part.text)}`).join("; ")}{more > 0 ? `; and ${String(more)} more, which the table has` : ""}.
+      Too small for a name:{" "}
+      {parts
+        .slice(0, mostWords)
+        .map((part) => `${part.part.label ?? ""} ${chart.format.number(part.text)}`)
+        .join("; ")}
+      {more > 0 ? `; and ${String(more)} more, which the table has` : ""}.
     </p>
   );
 }

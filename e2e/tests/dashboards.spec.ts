@@ -54,12 +54,15 @@ test.describe("as an editor", () => {
 
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("button", { name: "Refresh" })).toBeVisible();
-    const places = async () => Object.fromEntries(
-      await Promise.all(["First", "Second", "Note"].map(async (name) => {
-        const { x, y } = await boxOf(page, name);
-        return [name, [Math.round(x), Math.round(y)]] as const;
-      })),
-    );
+    const places = async () =>
+      Object.fromEntries(
+        await Promise.all(
+          ["First", "Second", "Note"].map(async (name) => {
+            const { x, y } = await boxOf(page, name);
+            return [name, [Math.round(x), Math.round(y)]] as const;
+          }),
+        ),
+      );
     await expect(card(page, "Second").getByText("7", { exact: true })).toBeVisible();
     await expect(page.getByRole("slider")).toHaveCount(0);
     const saved = await places();
@@ -84,8 +87,14 @@ test.describe("as an editor", () => {
   });
 
   test("a phone shows all of the grid while it is edited", async ({ page, library }) => {
-    const question = await library.question(await library.connection(), "select 7 as orders_that_were_returned_within_thirty_days");
-    const dashboard = await library.dashboard([{ question, title: "Left" }, { question, title: "Right", x: 6 }]);
+    const question = await library.question(
+      await library.connection(),
+      "select 7 as orders_that_were_returned_within_thirty_days",
+    );
+    const dashboard = await library.dashboard([
+      { question, title: "Left" },
+      { question, title: "Right", x: 6 },
+    ]);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/dashboards/${dashboard.id}`);
     // A name that is cut can be read without a mouse.
@@ -111,7 +120,11 @@ test.describe("as an editor", () => {
   });
 });
 
-test("signing in again while editing keeps the changes, even if someone else saved", async ({ page, library, browserErrors }) => {
+test("signing in again while editing keeps the changes, even if someone else saved", async ({
+  page,
+  library,
+  browserErrors,
+}) => {
   browserErrors.expect(/status of 4(01|09)/);
   const person = await library.user("editor");
   await signIn(page.context().request, person);
@@ -122,7 +135,12 @@ test("signing in again while editing keeps the changes, even if someone else sav
   await page.getByLabel("Text", { exact: true }).fill("My text");
   await page.getByRole("button", { name: "Apply" }).click();
 
-  await library.send("PUT", `/api/dashboards/${dashboard.id}`, { name: "Theirs", description: "", version: 1, cards: [] });
+  await library.send("PUT", `/api/dashboards/${dashboard.id}`, {
+    name: "Theirs",
+    description: "",
+    version: 1,
+    cards: [],
+  });
   await page.context().clearCookies();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByLabel("Password", { exact: true }).fill(person.password);
@@ -139,7 +157,10 @@ test("changes of a dashboard that someone deleted become a new one", async ({ pa
   browserErrors.expect(/status of 404/);
   await signIn(page.context().request, await library.user("editor"));
   const question = await library.question(await library.connection(), "select 7 as seven");
-  const dashboard = await library.dashboard([{ question, title: "Seven" }, { body: "A text", title: "Note", y: 4 }]);
+  const dashboard = await library.dashboard([
+    { question, title: "Seven" },
+    { body: "A text", title: "Note", y: 4 },
+  ]);
   await page.goto(`/dashboards/${dashboard.id}/edit`);
   await page.getByRole("button", { name: "More for Note" }).click();
   await page.getByRole("menuitem", { name: "Edit text" }).click();
@@ -194,9 +215,17 @@ test.describe("as a viewer", () => {
     const dashboard = await library.dashboard([{ question }]);
     const february = unique("February");
     // The question changes after the page was loaded.
-    const change = (version: number, name: string, sql: string) => library.send("PUT", `/api/questions/${question.id}`, {
-      connection_id: after.id, name, description: "", kind: "sql", sql, parameters: [], visualization: { type: "table" }, version,
-    });
+    const change = (version: number, name: string, sql: string) =>
+      library.send("PUT", `/api/questions/${question.id}`, {
+        connection_id: after.id,
+        name,
+        description: "",
+        kind: "sql",
+        sql,
+        parameters: [],
+        visualization: { type: "table" },
+        version,
+      });
     // Every run waits for it: in development React starts the cards twice, and stops the first run.
     let changed: Promise<unknown> | undefined;
     await page.route(`**/api/dashboards/${dashboard.id}/cards/*/run`, async (route) => {
@@ -238,7 +267,10 @@ test.describe("as a viewer", () => {
   test("cards say that they wait for each other, and can be cancelled", async ({ page, library }) => {
     const connection = await library.connection({ max_connections: 1 });
     // Which of the two gets the only place is open.
-    const slow = [await library.question(connection, "select 1, pg_sleep(50)"), await library.question(connection, "select 2, pg_sleep(50)")];
+    const slow = [
+      await library.question(connection, "select 1, pg_sleep(50)"),
+      await library.question(connection, "select 2, pg_sleep(50)"),
+    ];
     const dashboard = await library.dashboard(slow.map((question, index) => ({ question, x: index * 6 })));
     await page.goto(`/dashboards/${dashboard.id}`);
     const cards = page.getByRole("region");
@@ -254,7 +286,9 @@ test.describe("as a viewer", () => {
   test("cards on the screen run before the rest, also after scrolling", async ({ page, library }) => {
     const question = await library.question(await library.connection(), "select 7 as seven");
     const names = Array.from({ length: 12 }, (_, index) => `Part ${String(index + 1)}`);
-    const dashboard = await library.dashboard(names.map((title, index) => ({ question, title, y: index * 8, width: 12, height: 8 })));
+    const dashboard = await library.dashboard(
+      names.map((title, index) => ({ question, title, y: index * 8, width: 12, height: 8 })),
+    );
     const asked: string[] = [];
     const held: (() => void)[] = [];
     let isHeld = true;
@@ -262,7 +296,9 @@ test.describe("as a viewer", () => {
       const place = dashboard.cards.findIndex(({ id }) => route.request().url().includes(id));
       asked.push(names[place] ?? "");
       if (isHeld) {
-        await new Promise<void>((resolve) => { held.push(resolve); });
+        await new Promise<void>((resolve) => {
+          held.push(resolve);
+        });
       }
       await route.continue();
     });
@@ -278,7 +314,17 @@ test.describe("as a viewer", () => {
     for (const name of names) {
       await expect(page.getByRole("region", { name, exact: true }).getByText("7", { exact: true })).toHaveCount(1);
     }
-    expect(asked.slice(before)).toEqual(["Part 11", "Part 12", "Part 10", "Part 9", "Part 8", "Part 7", "Part 6", "Part 5", "Part 4"]);
+    expect(asked.slice(before)).toEqual([
+      "Part 11",
+      "Part 12",
+      "Part 10",
+      "Part 9",
+      "Part 8",
+      "Part 7",
+      "Part 6",
+      "Part 5",
+      "Part 4",
+    ]);
   });
 
   test("a pie names its slices once, and nothing looks selected before it is used", async ({ page, library }) => {
@@ -287,7 +333,9 @@ test.describe("as a viewer", () => {
       name: unique("Categories"),
       ...chart("pie", "category", "products"),
     });
-    const table = await library.question(connection, "select id, name from products order by id", { name: unique("Products") });
+    const table = await library.question(connection, "select id, name from products order by id", {
+      name: unique("Products"),
+    });
     const dashboard = await library.dashboard([
       { question: pie, height: 5 },
       { question: table, x: 6, height: 5 },
@@ -299,7 +347,14 @@ test.describe("as a viewer", () => {
     for (const name of [pie.name, "Small"]) {
       const names = card(page, name).getByRole("list", { name: "Series" }).getByRole("button");
       await expect(names).toHaveCount(7);
-      expect(await names.evaluateAll((all) => all.flatMap((name) => [...name.querySelectorAll("span")]).filter((text) => text.scrollWidth > text.clientWidth + 1).length)).toBe(0);
+      expect(
+        await names.evaluateAll(
+          (all) =>
+            all
+              .flatMap((name) => [...name.querySelectorAll("span")])
+              .filter((text) => text.scrollWidth > text.clientWidth + 1).length,
+        ),
+      ).toBe(0);
     }
     await expect(card(page, table.name).getByRole("gridcell").first()).toBeVisible();
     await expect(page.getByRole("gridcell", { selected: true })).toHaveCount(0);

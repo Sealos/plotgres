@@ -13,7 +13,17 @@ import { MenuAt, MenuItem, useToast } from "../ui";
 import { MapMemoryContext } from "../charts/mapMemory";
 import { ShownContext } from "../charts/shown";
 import styles from "./NextSteps.module.css";
-import { type AskedQuestion, type Comparable, draftOf, groupColumns, isSummarized, nameOfStep, type NextStep, originOf, valuesThen } from "./steps";
+import {
+  type AskedQuestion,
+  type Comparable,
+  draftOf,
+  groupColumns,
+  isSummarized,
+  nameOfStep,
+  type NextStep,
+  originOf,
+  valuesThen,
+} from "./steps";
 import { groupsOf, labelOfPart, type PartGroup } from "../charts/partValues";
 
 const WhatChanged = lazy(async () => ({ default: (await import("./WhatChanged")).WhatChanged }));
@@ -75,8 +85,18 @@ function Steps({ chosen: { part, at, load, rowsOnly = false }, onClose }: { chos
         setShown("rows");
         return;
       }
-      const body = { definition: asked.definition, parameters: withoutLists(asked.parameters), values: valuesThen(asked), behind: { groups }, ...originOf(asked.startsFrom), ...(part.column === undefined ? {} : { measure: part.column }) };
-      const answer = await api.request<{ steps: readonly NextStep[]; compare?: Comparable }>(`/api/connections/${asked.connectionId}/builder/steps`, { method: "POST", body, signal });
+      const body = {
+        definition: asked.definition,
+        parameters: withoutLists(asked.parameters),
+        values: valuesThen(asked),
+        behind: { groups },
+        ...originOf(asked.startsFrom),
+        ...(part.column === undefined ? {} : { measure: part.column }),
+      };
+      const answer = await api.request<{ steps: readonly NextStep[]; compare?: Comparable }>(
+        `/api/connections/${asked.connectionId}/builder/steps`,
+        { method: "POST", body, signal },
+      );
       setSteps(answer.steps);
       setCompare(answer.compare);
     };
@@ -92,7 +112,9 @@ function Steps({ chosen: { part, at, load, rowsOnly = false }, onClose }: { chos
         setProblem(message);
       }
     });
-    return () => { controller.abort(); };
+    return () => {
+      controller.abort();
+    };
     // Whoever chooses another part gets another one of these.
     // oxlint-disable-next-line react/exhaustive-deps
   }, []);
@@ -109,14 +131,27 @@ function Steps({ chosen: { part, at, load, rowsOnly = false }, onClose }: { chos
   if (shown === "change" && ready !== undefined && compare !== undefined) {
     return (
       <Suspense>
-        <WhatChanged part={part} asked={ready.asked} groups={ready.groups} compare={compare} onSplit={go} onClose={onClose} />
+        <WhatChanged
+          part={part}
+          asked={ready.asked}
+          groups={ready.groups}
+          compare={compare}
+          onSplit={go}
+          onClose={onClose}
+        />
       </Suspense>
     );
   }
   if (shown === "rows" && ready !== undefined) {
     return (
       <Suspense>
-        <RowsBehind label={ready.label} asked={ready.asked} values={valuesThen(ready.asked)} groups={ready.groups} onClose={onClose} />
+        <RowsBehind
+          label={ready.label}
+          asked={ready.asked}
+          values={valuesThen(ready.asked)}
+          groups={ready.groups}
+          onClose={onClose}
+        />
       </Suspense>
     );
   }
@@ -135,19 +170,65 @@ function Steps({ chosen: { part, at, load, rowsOnly = false }, onClose }: { chos
   const isWaiting = steps === undefined && problem === undefined;
   return (
     <MenuAt label={label === "" ? "Drill down" : `Drill down into ${label}`} at={at} onClose={closed}>
-      {label !== "" && <div className={styles.heading} aria-hidden="true">{label}</div>}
-      {ready !== undefined && isSummarized(ready.asked.definition) && (
-        <MenuItem icon="table" onSelect={() => { goesOn.current = true; setShown("rows"); }}>Show the rows behind it</MenuItem>
+      {label !== "" && (
+        <div className={styles.heading} aria-hidden="true">
+          {label}
+        </div>
       )}
-      {compare !== undefined && <MenuItem icon="chart" onSelect={() => { goesOn.current = true; setShown("change"); }}>What changed?</MenuItem>}
-      {ready !== undefined && steps?.map((step, index) => <MenuItem key={index} onSelect={() => { go(step); }}>{nameOfStep(step, part, ready.asked)}</MenuItem>)}
-      {(isWaiting || problem !== undefined) && <p className={styles.note} role="status">{problem ?? "Looking for ways to drill down"}</p>}
-      {steps?.length === 0 && ready !== undefined && !isSummarized(ready.asked.definition) && <p className={styles.note} role="status">This question lists rows, and there is nothing to go on with for this one.</p>}
+      {ready !== undefined && isSummarized(ready.asked.definition) && (
+        <MenuItem
+          icon="table"
+          onSelect={() => {
+            goesOn.current = true;
+            setShown("rows");
+          }}
+        >
+          Show the rows behind it
+        </MenuItem>
+      )}
+      {compare !== undefined && (
+        <MenuItem
+          icon="chart"
+          onSelect={() => {
+            goesOn.current = true;
+            setShown("change");
+          }}
+        >
+          What changed?
+        </MenuItem>
+      )}
+      {ready !== undefined &&
+        steps?.map((step, index) => (
+          <MenuItem
+            key={index}
+            onSelect={() => {
+              go(step);
+            }}
+          >
+            {nameOfStep(step, part, ready.asked)}
+          </MenuItem>
+        ))}
+      {(isWaiting || problem !== undefined) && (
+        <p className={styles.note} role="status">
+          {problem ?? "Looking for ways to drill down"}
+        </p>
+      )}
+      {steps?.length === 0 && ready !== undefined && !isSummarized(ready.asked.definition) && (
+        <p className={styles.note} role="status">
+          This question lists rows, and there is nothing to go on with for this one.
+        </p>
+      )}
     </MenuAt>
   );
 }
 
 /** The next steps, whose tables and charts are not those of the page: what somebody chooses in them does not count for its paper. */
 export function NextSteps(props: { chosen: Chosen; onClose: () => void }) {
-  return <ShownContext value={undefined}><MapMemoryContext value={undefined}><Steps {...props} /></MapMemoryContext></ShownContext>;
+  return (
+    <ShownContext value={undefined}>
+      <MapMemoryContext value={undefined}>
+        <Steps {...props} />
+      </MapMemoryContext>
+    </ShownContext>
+  );
 }

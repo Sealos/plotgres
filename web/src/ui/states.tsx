@@ -46,13 +46,23 @@ const sizes = {
 export function Skeleton({ shape }: { shape: keyof typeof sizes }) {
   return (
     <div aria-hidden="true" className={cx(styles.skeleton, styles[shape])}>
-      {sizes[shape].map((size) => <span key={size} style={{ "--size": size } as CSSProperties} />)}
+      {sizes[shape].map((size) => (
+        <span key={size} style={{ "--size": size } as CSSProperties} />
+      ))}
     </div>
   );
 }
 
 /** Says what is awaited to screen readers, and shows its outline. With `visible`, everyone reads why it takes long. */
-export function LoadingState({ children, shape = "rows", visible = false }: { children: string; shape?: keyof typeof sizes; visible?: boolean }) {
+export function LoadingState({
+  children,
+  shape = "rows",
+  visible = false,
+}: {
+  children: string;
+  shape?: keyof typeof sizes;
+  visible?: boolean;
+}) {
   return (
     <div role="status" className={styles.loading}>
       <span className={visible ? styles.reason : "visually-hidden"}>{children}</span>

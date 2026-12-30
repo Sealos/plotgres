@@ -63,7 +63,7 @@ export function QuestionView({
   const [problems, setProblems] = useState<Readonly<Record<string, string>>>();
   const source = { connectionId: question.connection.id, query: question.version };
   /** The last run. The first one has the values of the address, and otherwise the defaults. */
-  const [asked, setAsked] = useState<Asked & { isFresh?: boolean } | undefined>(() => {
+  const [asked, setAsked] = useState<(Asked & { isFresh?: boolean }) | undefined>(() => {
     const first = resolveParameters(declarations, given);
     return first.ok ? { ...source, values: first.values } : undefined;
   });
@@ -110,7 +110,8 @@ export function QuestionView({
   const ran = answer.about?.query;
   const isNewer = typeof ran === "number" && ran > question.version;
   // This page only sends values that its version takes, so another one has other parameters.
-  const refusal = answer.execution.state === "failed" && ran === question.version ? answer.execution.error.refusal : undefined;
+  const refusal =
+    answer.execution.state === "failed" && ran === question.version ? answer.execution.error.refusal : undefined;
   const hasOtherParameters = refusal !== undefined && parameterRefusals.has(refusal);
   /** The version that was loaded again for its parameters, which happens once. */
   const reloaded = useRef<number>(undefined);
@@ -129,7 +130,10 @@ export function QuestionView({
   useFittingView(execution, chart, view, setView);
 
   const settling = useSettling();
-  const withValues = (counted: ParameterInput | undefined, send: (body: { values: Readonly<Record<string, SentValue>> }) => void) => {
+  const withValues = (
+    counted: ParameterInput | undefined,
+    send: (body: { values: Readonly<Record<string, SentValue>> }) => void,
+  ) => {
     const resolved = resolveParameters(declarations, counted ?? values);
     setProblems(resolved.ok ? undefined : resolved.problems);
     if (resolved.ok) {
@@ -137,14 +141,31 @@ export function QuestionView({
     }
   };
   // What is typed first becomes a value, and changes the page.
-  const latest = useRef<{ run: (counted: ParameterInput | undefined) => void; exportRows: (counted: ParameterInput | undefined, format: FileFormat) => void }>(undefined);
+  const latest = useRef<{
+    run: (counted: ParameterInput | undefined) => void;
+    exportRows: (counted: ParameterInput | undefined, format: FileFormat) => void;
+  }>(undefined);
   useLayoutEffect(() => {
     latest.current = {
-      run: (counted) => { withValues(counted, (body) => { setAsked({ ...source, ...body, isFresh: true }); }); },
-      exportRows: (counted, format) => { withValues(counted, (body) => { void startExport(exportAs(savedExport(question, body.values, stored), format, toSent(question.visualization.columns))); }); },
+      run: (counted) => {
+        withValues(counted, (body) => {
+          setAsked({ ...source, ...body, isFresh: true });
+        });
+      },
+      exportRows: (counted, format) => {
+        withValues(counted, (body) => {
+          void startExport(
+            exportAs(savedExport(question, body.values, stored), format, toSent(question.visualization.columns)),
+          );
+        });
+      },
     };
   });
-  const run = () => { settling.settle("run", (counted) => { latest.current?.run(counted); }); };
+  const run = () => {
+    settling.settle("run", (counted) => {
+      latest.current?.run(counted);
+    });
+  };
 
   return (
     <SettlingContext value={settling.context}>
@@ -160,37 +181,130 @@ export function QuestionView({
         onCancel={cancel}
         view={view}
         onViewChange={setView}
-        table={(result) => <TablePane result={result} label={`Result of ${question.name}`} settings={question.visualization.columns} open={false} onChange={() => undefined} />}
-        chart={(result) => <WithEvents folderId={question.folder_id}><ChartPane result={result} label={question.name} chart={chart} onChange={setChart} isFixed columns={question.visualization.columns} /></WithEvents>}
+        table={(result) => (
+          <TablePane
+            result={result}
+            label={`Result of ${question.name}`}
+            settings={question.visualization.columns}
+            open={false}
+            onChange={() => undefined}
+          />
+        )}
+        chart={(result) => (
+          <WithEvents folderId={question.folder_id}>
+            <ChartPane
+              result={result}
+              label={question.name}
+              chart={chart}
+              onChange={setChart}
+              isFixed
+              columns={question.visualization.columns}
+            />
+          </WithEvents>
+        )}
         actions={
           <>
-            {user.role !== "viewer" && <Button icon="dashboards" onClick={() => { setAdding(true); }}>Add to dashboard</Button>}
-            {!isLooking && <IconButton icon="bell" label="Alerts" onClick={() => { setAlerting(true); }} />}
+            {user.role !== "viewer" && (
+              <Button
+                icon="dashboards"
+                onClick={() => {
+                  setAdding(true);
+                }}
+              >
+                Add to dashboard
+              </Button>
+            )}
+            {!isLooking && (
+              <IconButton
+                icon="bell"
+                label="Alerts"
+                onClick={() => {
+                  setAlerting(true);
+                }}
+              />
+            )}
             <PrintMenu />
           </>
         }
         resultActions={
-          !isLooking && <ResultButtons exporting={exporting} onExport={(format) => { settling.settle("export", (counted) => { latest.current?.exportRows(counted, format); }); }} />
+          !isLooking && (
+            <ResultButtons
+              exporting={exporting}
+              onExport={(format) => {
+                settling.settle("export", (counted) => {
+                  latest.current?.exportRows(counted, format);
+                });
+              }}
+            />
+          )
         }
-        explanation={question.kind === "sql" && outdated === undefined && <MissingValues declarations={declarations} sql={question.sql} values={answer.about?.values} result={resultOf(execution)} />}
+        explanation={
+          question.kind === "sql" &&
+          outdated === undefined && (
+            <MissingValues
+              declarations={declarations}
+              sql={question.sql}
+              values={answer.about?.values}
+              result={resultOf(execution)}
+            />
+          )
+        }
         runLabel={scheduled ? "Run now" : "Run"}
-        notice={scheduled || ownAlerts.length > 0 ? (
-          <>
-            {scheduled && <ScheduleStrip schedule={schedule.data} stored={stored} />}
-            {ownAlerts.length > 0 && <AlertStrip alerts={ownAlerts} onOpen={() => { setAlerting(true); }} />}
-          </>
-        ) : undefined}
+        notice={
+          scheduled || ownAlerts.length > 0 ? (
+            <>
+              {scheduled && <ScheduleStrip schedule={schedule.data} stored={stored} />}
+              {ownAlerts.length > 0 && (
+                <AlertStrip
+                  alerts={ownAlerts}
+                  onOpen={() => {
+                    setAlerting(true);
+                  }}
+                />
+              )}
+            </>
+          ) : undefined
+        }
         parameters={
           <>
             {notice}
             {declarations.length > 0 && (
-              <ParameterInputs parameters={declarations} values={values} onChange={setValues} problems={problems} loadList={listsOfQuestion(api, id)} hints={outdated === undefined ? hintsFor(declarations, values, answer.periods) : undefined} onSubmit={run} />
+              <ParameterInputs
+                parameters={declarations}
+                values={values}
+                onChange={setValues}
+                problems={problems}
+                loadList={listsOfQuestion(api, id)}
+                hints={outdated === undefined ? hintsFor(declarations, values, answer.periods) : undefined}
+                onSubmit={run}
+              />
             )}
           </>
         }
       />
-      {user.role !== "viewer" && <AddToDashboard open={adding} question={question} onClose={() => { setAdding(false); }} onMoved={onNewer} />}
-      {!isLooking && <AlertsDialog open={alerting} questionId={id} questionName={question.name} result={resultOf(execution)} axis={toAxis(question.visualization)} onClose={() => { setAlerting(false); alerts.reload(); }} />}
+      {user.role !== "viewer" && (
+        <AddToDashboard
+          open={adding}
+          question={question}
+          onClose={() => {
+            setAdding(false);
+          }}
+          onMoved={onNewer}
+        />
+      )}
+      {!isLooking && (
+        <AlertsDialog
+          open={alerting}
+          questionId={id}
+          questionName={question.name}
+          result={resultOf(execution)}
+          axis={toAxis(question.visualization)}
+          onClose={() => {
+            setAlerting(false);
+            alerts.reload();
+          }}
+        />
+      )}
     </SettlingContext>
   );
 }

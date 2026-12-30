@@ -18,7 +18,9 @@ import { readyThemes } from "./themes";
 
 const { style } = document.documentElement;
 const fjord = variablesOf(readyThemes.fjord);
-const own: ChosenTheme = { own: { id: "t1", name: "Sea", accent: "#123456", ground: "#dfe7ee", rail: "#14263c", contrast: "normal" } };
+const own: ChosenTheme = {
+  own: { id: "t1", name: "Sea", accent: "#123456", ground: "#dfe7ee", rail: "#14263c", contrast: "normal" },
+};
 const accent = () => style.getPropertyValue("--color-accent");
 
 beforeEach(() => {
@@ -52,15 +54,18 @@ describe("the colours of a page", () => {
     expect(localStorage.getItem(colorsKey)).toBeNull();
   });
 
-  it.each(["null", "7", "\"text\"", "[\"--color-accent\"]", "{\"--color-accent\": 7}", "{broken"])("do not stop the app if %s was kept, and forget it", async (text) => {
-    localStorage.setItem(colorsKey, text);
-    vi.resetModules();
-    const fresh = await import("./colors"); // It reads them while it loads.
-    expect(localStorage.getItem(colorsKey)).toBeNull();
-    fresh.showColors({ ready: "fjord" });
-    expect(accent()).toBe(fjord["--color-accent"]);
-    fresh.showColors(undefined);
-  });
+  it.each(["null", "7", '"text"', '["--color-accent"]', '{"--color-accent": 7}', "{broken"])(
+    "do not stop the app if %s was kept, and forget it",
+    async (text) => {
+      localStorage.setItem(colorsKey, text);
+      vi.resetModules();
+      const fresh = await import("./colors"); // It reads them while it loads.
+      expect(localStorage.getItem(colorsKey)).toBeNull();
+      fresh.showColors({ ready: "fjord" });
+      expect(accent()).toBe(fjord["--color-accent"]);
+      fresh.showColors(undefined);
+    },
+  );
 
   it("are read again by what draws with them", () => {
     const seen: string[] = [];
@@ -70,10 +75,18 @@ describe("the colours of a page", () => {
       return null;
     };
     render(<Canvas />);
-    act(() => { showColors({ ready: "fjord" }); });
-    act(() => { showColors({ ready: "fjord" }); }); // Nothing changes.
-    act(() => { showColors(own); });
-    act(() => { showColors(undefined); });
+    act(() => {
+      showColors({ ready: "fjord" });
+    });
+    act(() => {
+      showColors({ ready: "fjord" });
+    }); // Nothing changes.
+    act(() => {
+      showColors(own);
+    });
+    act(() => {
+      showColors(undefined);
+    });
     expect(new Set(seen).size).toBe(4);
     expect(seen).toHaveLength(4);
   });
@@ -92,7 +105,9 @@ describe("before the first paint", () => {
     window.history.replaceState(null, "", "/");
     return applied;
   }
-  const keep = (value: unknown) => { localStorage.setItem(colorsKey, typeof value === "string" ? value : JSON.stringify(value)); };
+  const keep = (value: unknown) => {
+    localStorage.setItem(colorsKey, typeof value === "string" ? value : JSON.stringify(value));
+  };
 
   it("has the colours that were kept", () => {
     showColors(own);
@@ -104,7 +119,13 @@ describe("before the first paint", () => {
   });
 
   it("takes nothing but colours", () => {
-    keep({ "--color-accent": "red;} body {display: none", "--color-text": "light-dark(url(//example.com), #000000)", background: "light-dark(#000000, #000000)", "--space-1": "light-dark(#000000, #000000)", "--color-link": "light-dark(#000000, #ffffff)" });
+    keep({
+      "--color-accent": "red;} body {display: none",
+      "--color-text": "light-dark(url(//example.com), #000000)",
+      background: "light-dark(#000000, #000000)",
+      "--space-1": "light-dark(#000000, #000000)",
+      "--color-link": "light-dark(#000000, #ffffff)",
+    });
     expect(open("/")).toEqual({ "--color-link": "light-dark(#000000, #ffffff)" });
     for (const other of ["no JSON", "null", "7", "[1]"]) {
       keep(other);
@@ -114,7 +135,9 @@ describe("before the first paint", () => {
 
   it("has the usual colours on the pages for people who are not signed in", () => {
     keep(fjord);
-    const addresses = routes.filter(({ path }) => path !== undefined && !path.startsWith("/gallery")).map(({ path = "" }) => path.replace(":provider", "google"));
+    const addresses = routes
+      .filter(({ path }) => path !== undefined && !path.startsWith("/gallery"))
+      .map(({ path = "" }) => path.replace(":provider", "google"));
     expect(addresses).toContain("/forgot-password");
     for (const path of addresses) {
       expect(open(path), path).toEqual({});
@@ -140,7 +163,7 @@ describe("before the first paint", () => {
   });
 
   it("has the usual colours on public links, whoever is signed in", () => {
-    expect(sharedPage).not.toContain("/theme.js\"");
+    expect(sharedPage).not.toContain('/theme.js"');
     expect(sharedScript).not.toMatch(/localStorage|setProperty/);
   });
 });
@@ -153,17 +176,55 @@ describe("whoever is signed in", () => {
     return (
       <>
         <p>{`Page of ${user.name}`}</p>
-        <button type="button" onClick={() => { void signOut(); }}>Leave</button>
-        <button type="button" onClick={() => { userChanged({ ...user, theme: own }); }}>Change the theme</button>
-        <button type="button" onClick={() => { userChanged({ id: user.id, name: "Ada L.", email: user.email, role: user.role }); }}>Change the name</button>
+        <button
+          type="button"
+          onClick={() => {
+            void signOut();
+          }}
+        >
+          Leave
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            userChanged({ ...user, theme: own });
+          }}
+        >
+          Change the theme
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            userChanged({ id: user.id, name: "Ada L.", email: user.email, role: user.role });
+          }}
+        >
+          Change the name
+        </button>
       </>
     );
   }
-  const open = () => render(<RouterProvider router={createMemoryRouter([{ path: "*", element: <SessionGate><Page /></SessionGate> }])} />);
+  const open = () =>
+    render(
+      <RouterProvider
+        router={createMemoryRouter([
+          {
+            path: "*",
+            element: (
+              <SessionGate>
+                <Page />
+              </SessionGate>
+            ),
+          },
+        ])}
+      />,
+    );
   const signInForm = () => screen.findByRole("heading", { name: "Sign in" });
 
   it("has their colours, until they sign out", async () => {
-    serve({ "GET /api/account": () => Response.json(ada), "DELETE /api/session": () => new Response(null, { status: 204 }) });
+    serve({
+      "GET /api/account": () => Response.json(ada),
+      "DELETE /api/session": () => new Response(null, { status: 204 }),
+    });
     open();
     await screen.findByText("Page of Ada");
     expect(accent()).toBe(fjord["--color-accent"]);
@@ -194,7 +255,10 @@ describe("whoever is signed in", () => {
     open();
     await screen.findByText("Page of Ada");
     answers["GET /api/account"] = () => Response.json(bob);
-    await sendUntil(() => new Event("focus"), () => screen.getByText("Page of Bob"));
+    await sendUntil(
+      () => new Event("focus"),
+      () => screen.getByText("Page of Bob"),
+    );
     expect(style).toHaveLength(0);
     // The same person chose another one in another browser.
     answers["GET /api/account"] = () => Response.json({ ...bob, theme: own });
@@ -208,7 +272,10 @@ describe("whoever is signed in", () => {
     await screen.findByText("Page of Ada");
     answers["GET /api/account"] = () => new Promise(() => undefined);
     localStorage.setItem("plotgres.sign-out", `${String(Date.now() + 1000)}.1`);
-    await sendUntil(() => new StorageEvent("storage", { key: "plotgres.sign-out" }), () => screen.getByText("Opening Plotgres"));
+    await sendUntil(
+      () => new StorageEvent("storage", { key: "plotgres.sign-out" }),
+      () => screen.getByText("Opening Plotgres"),
+    );
     expect(style).toHaveLength(0);
   });
 });

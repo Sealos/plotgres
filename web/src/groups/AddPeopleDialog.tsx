@@ -49,7 +49,10 @@ function Choice({ group, people, onClose, onAdded }: Omit<AddPeopleDialogProps, 
     setPending(true);
     try {
       await api.request(`${peopleGroupsPath}/${group.id}/members`, { method: "POST", body: { user_ids: chosen } });
-      toast("success", `${countPeople(chosen.length)} ${chosen.length === 1 ? "was" : "were"} added to “${group.name}”.`);
+      toast(
+        "success",
+        `${countPeople(chosen.length)} ${chosen.length === 1 ? "was" : "were"} added to “${group.name}”.`,
+      );
       onAdded();
     } catch (error) {
       if (signal.aborted) {
@@ -65,8 +68,16 @@ function Choice({ group, people, onClose, onAdded }: Omit<AddPeopleDialogProps, 
       {({ users: all }) => {
         const candidates = all.filter(({ id, active }) => active && !people.some((person) => person.id === id));
         const found = candidates.filter(({ name, email }) => matches(search, name, email));
-        return candidates.length === 0 ? <p>Everyone is already in this group.</p> : (
-          <Form pending={pending} errors={errors} onSubmit={() => { void add(); }}>
+        return candidates.length === 0 ? (
+          <p>Everyone is already in this group.</p>
+        ) : (
+          <Form
+            pending={pending}
+            errors={errors}
+            onSubmit={() => {
+              void add();
+            }}
+          >
             <SearchField label="Search people" value={search} onChange={setSearch} autoFocus />
             <fieldset className={styles.people} inert={pending}>
               <legend className="visually-hidden">People</legend>
@@ -77,15 +88,21 @@ function Choice({ group, people, onClose, onAdded }: Omit<AddPeopleDialogProps, 
                   label={name}
                   hint={`${email}, ${roleNames[role].toLowerCase()}`}
                   checked={chosen.includes(id)}
-                  onChange={({ target }) => { setChosen(target.checked ? [...chosen, id] : chosen.filter((other) => other !== id)); }}
+                  onChange={({ target }) => {
+                    setChosen(target.checked ? [...chosen, id] : chosen.filter((other) => other !== id));
+                  }}
                 />
               ))}
               {found.length === 0 && <p>No name or email matches.</p>}
             </fieldset>
             <div>
               {/* Those that the search hides count too. */}
-              <Button type="submit" variant="primary" pending={pending}>{chosen.length === 0 ? "Add people" : `Add ${countPeople(chosen.length)}`}</Button>{" "}
-              <Button variant="quiet" onClick={onClose}>Cancel</Button>
+              <Button type="submit" variant="primary" pending={pending}>
+                {chosen.length === 0 ? "Add people" : `Add ${countPeople(chosen.length)}`}
+              </Button>{" "}
+              <Button variant="quiet" onClick={onClose}>
+                Cancel
+              </Button>
             </div>
           </Form>
         );

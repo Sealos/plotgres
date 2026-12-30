@@ -17,7 +17,9 @@ let cookie = "";
 
 async function call(method: string, path: string, body?: object): Promise<{ text: string; response: Response }> {
   const response = await fetch(address + path, {
-    method, headers: { Cookie: cookie, "Content-Type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    method,
+    headers: { Cookie: cookie, "Content-Type": "application/json" },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const text = await response.text();
   if (!response.ok) {
@@ -31,23 +33,51 @@ async function time(work: () => Promise<unknown>): Promise<number> {
   return performance.now() - start;
 }
 const median = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1] ?? 0;
-const memoryOf = (pid: string) => Math.round((process.platform === "linux"
-  ? Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, "utf8"))?.[1])
-  : Number(execFileSync("ps", ["-o", "rss=", "-p", pid]).toString())) / 1000);
+const memoryOf = (pid: string) =>
+  Math.round(
+    (process.platform === "linux"
+      ? Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, "utf8"))?.[1])
+      : Number(execFileSync("ps", ["-o", "rss=", "-p", pid]).toString())) / 1000,
+  );
 
 const memory = (when: string) =>
-  Object.fromEntries(pids.split(",").map((pid, index) => [`memory ${when}, ${index === 0 ? "first" : "second"} process, MB`, memoryOf(pid)]));
+  Object.fromEntries(
+    pids
+      .split(",")
+      .map((pid, index) => [`memory ${when}, ${index === 0 ? "first" : "second"} process, MB`, memoryOf(pid)]),
+  );
 
 const result: Record<string, number> = memory("at the start");
 await call("POST", "/api/setup", { token, name: "Ada", ...person });
-result["sign-in, ms"] = median([await time(() => call("POST", "/api/session", person)), await time(() => call("POST", "/api/session", person)), await time(async () => {
-  const { response } = await call("POST", "/api/session", person);
-  cookie = response.headers.getSetCookie()[0]?.split(";")[0] ?? "";
-})]);
-const { id } = JSON.parse((await call("POST", "/api/connections", {
-  name: "Shop", host, port: Number(port), database: "shop", username: "reader", password: "reader", tls_mode: "disable", ca_certificate: "",
-  max_connections: 10, statement_timeout_seconds: 60, row_limit: 100_000, byte_limit_megabytes: 50, time_zone: "UTC", default_access: "sql", expose_user_identity: false,
-})).text) as { id: string };
+result["sign-in, ms"] = median([
+  await time(() => call("POST", "/api/session", person)),
+  await time(() => call("POST", "/api/session", person)),
+  await time(async () => {
+    const { response } = await call("POST", "/api/session", person);
+    cookie = response.headers.getSetCookie()[0]?.split(";")[0] ?? "";
+  }),
+]);
+const { id } = JSON.parse(
+  (
+    await call("POST", "/api/connections", {
+      name: "Shop",
+      host,
+      port: Number(port),
+      database: "shop",
+      username: "reader",
+      password: "reader",
+      tls_mode: "disable",
+      ca_certificate: "",
+      max_connections: 10,
+      statement_timeout_seconds: 60,
+      row_limit: 100_000,
+      byte_limit_megabytes: 50,
+      time_zone: "UTC",
+      default_access: "sql",
+      expose_user_identity: false,
+    })
+  ).text,
+) as { id: string };
 
 let count = 0; // So that no two queries are the same, which would share a result.
 async function run(sql: string) {
@@ -70,11 +100,17 @@ result["2,000 rows, ms"] = await several(20, "SELECT * FROM orders LIMIT 2000");
 result["50,000 rows, ms"] = await several(10, "SELECT * FROM orders LIMIT 50000");
 const end = performance.now() + 8000;
 const before = count;
-await Promise.all(Array.from({ length: 6 }, async () => {
-  while (performance.now() < end) {
-    await run(small);
-  }
-}));
+await Promise.all(
+  Array.from({ length: 6 }, async () => {
+    while (performance.now() < end) {
+      await run(small);
+    }
+  }),
+);
 result["queries a second, six at a time"] = (count - before) / 8;
 Object.assign(result, memory("at the end"));
-console.log(JSON.stringify(Object.fromEntries(Object.entries(result).map(([name, value]) => [name, Math.round(value * 10) / 10]))));
+console.log(
+  JSON.stringify(
+    Object.fromEntries(Object.entries(result).map(([name, value]) => [name, Math.round(value * 10) / 10])),
+  ),
+);

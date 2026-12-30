@@ -2,7 +2,17 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Http2ServerRequest, Http2ServerResponse } from "node:http2";
 
-import { type Body, bodyWasRead, exchange, headersFor, isBelow, isOwn, type Refusal, restore, whyNot } from "./exchange.js";
+import {
+  type Body,
+  bodyWasRead,
+  exchange,
+  headersFor,
+  isBelow,
+  isOwn,
+  type Refusal,
+  restore,
+  whyNot,
+} from "./exchange.js";
 import type { Server } from "./server.js";
 
 /** What Express and Connect add to a request. */
@@ -39,7 +49,10 @@ function refuse(request: NodeRequest, response: ServerResponse, { status, code, 
     return;
   }
   const isPage = request.headers["sec-fetch-dest"] === "document";
-  response.writeHead(status, { "Content-Type": isPage ? "text/plain; charset=utf-8" : "application/json", "Cache-Control": "no-store" });
+  response.writeHead(status, {
+    "Content-Type": isPage ? "text/plain; charset=utf-8" : "application/json",
+    "Cache-Control": "no-store",
+  });
   response.end(isPage ? `${message}\n` : JSON.stringify({ error: { code, message } }));
 }
 
@@ -50,8 +63,9 @@ function* pairs({ rawHeaders }: NodeRequest): Generator<[string, string]> {
 }
 
 const hasBody = (request: NodeRequest) =>
-  request.headers["transfer-encoding"] !== undefined || Number(request.headers["content-length"] ?? 0) > 0
-  || ("stream" in request && !request.stream.endAfterHeaders);
+  request.headers["transfer-encoding"] !== undefined ||
+  Number(request.headers["content-length"] ?? 0) > 0 ||
+  ("stream" in request && !request.stream.endAfterHeaders);
 
 function alreadyRead(request: NodeRequest, parsed: unknown): Uint8Array<ArrayBuffer> | undefined {
   if (request.headers["content-encoding"] !== undefined) {
@@ -71,17 +85,23 @@ export function answerNode(server: Server, base: string, request: NodeRequest, t
   const url = context.url ?? request.originalUrl ?? local;
   const path = url.split("?", 1)[0] ?? "";
   // What Express or Connect took off the address, which they compare without regard to case.
-  const mount = request.baseUrl ?? (url.length > local.length && url.endsWith(local) ? url.slice(0, -local.length) : "");
+  const mount =
+    request.baseUrl ?? (url.length > local.length && url.endsWith(local) ? url.slice(0, -local.length) : "");
   if (!isBelow(`${base}/`.toLowerCase(), mount.toLowerCase())) {
     refuse(request, response, {
-      status: 500, code: "wrong_path",
+      status: 500,
+      code: "wrong_path",
       message: `This application has Plotgres below the path ${mount}, but its publicUrl has ${base === "" ? "no path" : `the path ${base}`}. The two have to be the same.`,
     });
     return;
   }
   if (!isOwn(path, base)) {
     if (context.next === undefined) {
-      refuse(request, response, { status: 404, code: "not_found", message: `There is nothing at this address. Plotgres has the path ${base}.` });
+      refuse(request, response, {
+        status: 404,
+        code: "not_found",
+        message: `There is nothing at this address. Plotgres has the path ${base}.`,
+      });
     } else {
       context.next();
     }
@@ -121,37 +141,42 @@ export function answerNode(server: Server, base: string, request: NodeRequest, t
   if ("authority" in request && request.headers.host === undefined) {
     headers.push(["Host", request.authority]);
   }
-  const one = exchange(server, { method: request.method ?? "GET", url, base, headers, body }, {
-    head(status, answered) {
-      if (response.headersSent) { // By something else in the application.
-        one.cancel();
-        response.destroy();
-        return;
-      }
-      const values = new Map<string, string[]>();
-      // Cookies that other middleware has set before stay. Of any other header there is only one, which is that of Plotgres.
-      const cookies = [response.getHeader("Set-Cookie") ?? []].flat().map(String);
-      for (const [name, value] of answered) {
-        if (request.httpVersionMajor < 2 || !notInHTTP2.has(name.toLowerCase())) {
-          values.set(name, [...(values.get(name) ?? []), value]);
+  const one = exchange(
+    server,
+    { method: request.method ?? "GET", url, base, headers, body },
+    {
+      head(status, answered) {
+        if (response.headersSent) {
+          // By something else in the application.
+          one.cancel();
+          response.destroy();
+          return;
         }
-      }
-      for (const [name, own] of values) {
-        const all = name.toLowerCase() === "set-cookie" ? [...cookies, ...own] : own;
-        response.setHeader(name, all.length === 1 ? all[0] ?? "" : all);
-      }
-      response.writeHead(status);
-      response.flushHeaders();
+        const values = new Map<string, string[]>();
+        // Cookies that other middleware has set before stay. Of any other header there is only one, which is that of Plotgres.
+        const cookies = [response.getHeader("Set-Cookie") ?? []].flat().map(String);
+        for (const [name, value] of answered) {
+          if (request.httpVersionMajor < 2 || !notInHTTP2.has(name.toLowerCase())) {
+            values.set(name, [...(values.get(name) ?? []), value]);
+          }
+        }
+        for (const [name, own] of values) {
+          const all = name.toLowerCase() === "set-cookie" ? [...cookies, ...own] : own;
+          response.setHeader(name, all.length === 1 ? (all[0] ?? "") : all);
+        }
+        response.writeHead(status);
+        response.flushHeaders();
+      },
+      data: (bytes) => response.write(bytes),
+      end(failed) {
+        if (failed === undefined) {
+          response.end();
+        } else {
+          refuse(request, response, failed);
+        }
+      },
     },
-    data: (bytes) => response.write(bytes),
-    end(failed) {
-      if (failed === undefined) {
-        response.end();
-      } else {
-        refuse(request, response, failed);
-      }
-    },
-  });
+  );
   response.on("drain", one.goOn);
   response.on("close", one.cancel);
   response.on("error", () => undefined); // The client went away, which "close" says too.

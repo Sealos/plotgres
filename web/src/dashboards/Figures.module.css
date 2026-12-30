@@ -59,7 +59,9 @@
 
 /* In the middle of the space between two. */
 .figures > div + div {
-  box-shadow: calc(-1 * var(--card-x)) 0 var(--color-surface), calc(-1 * var(--card-x) - 1px) 0 var(--color-border);
+  box-shadow:
+    calc(-1 * var(--card-x)) 0 var(--color-surface),
+    calc(-1 * var(--card-x) - 1px) 0 var(--color-border);
 }
 
 .figures dt {

@@ -21,7 +21,8 @@ export function plotgres(options?: PlotgresOptions): PlotgresMiddleware {
     await new Promise<void>((resolve) => {
       context.res.once("close", resolve);
       answer(context.req, context.res, {
-        url: context.originalUrl, body: rawBody ?? body,
+        url: context.originalUrl,
+        body: rawBody ?? body,
         // Without maxIpsCount, Koa takes the first address that the client wrote. Then Plotgres asks PLOTGRES_TRUSTED_PROXIES.
         clientAddress: context.app.proxy && context.app.maxIpsCount === 0 ? undefined : context.ip,
       });

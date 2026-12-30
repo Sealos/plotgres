@@ -19,9 +19,22 @@ interface Previewed {
 export function useTablePreview(connectionId: string | undefined) {
   const [shown, setShown] = useState<Previewed & { connectionId: string }>();
   return {
-    onPreview: connectionId === undefined ? undefined : (schema: string, table: CatalogTable) => { setShown({ schema, table, connectionId }); },
+    onPreview:
+      connectionId === undefined
+        ? undefined
+        : (schema: string, table: CatalogTable) => {
+            setShown({ schema, table, connectionId });
+          },
     preview: (
-      <Dialog open={shown !== undefined} wide loses={false} title={shown === undefined ? "Rows" : `Rows of ${shown.table.name}`} onClose={() => { setShown(undefined); }}>
+      <Dialog
+        open={shown !== undefined}
+        wide
+        loses={false}
+        title={shown === undefined ? "Rows" : `Rows of ${shown.table.name}`}
+        onClose={() => {
+          setShown(undefined);
+        }}
+      >
         {shown !== undefined && <Rows {...shown} />}
       </Dialog>
     ),
@@ -29,8 +42,17 @@ export function useTablePreview(connectionId: string | undefined) {
 }
 
 function Rows({ connectionId, schema, table: { name, kind } }: Previewed & { connectionId: string }) {
-  const { answer: { execution }, start, cancel } = useRun();
-  const ask = () => { void start({ path: `/api/connections/${connectionId}/preview`, body: { schema, table: name } }, { connectionId, query: `${schema}.${name}`, values: {} }); };
+  const {
+    answer: { execution },
+    start,
+    cancel,
+  } = useRun();
+  const ask = () => {
+    void start(
+      { path: `/api/connections/${connectionId}/preview`, body: { schema, table: name } },
+      { connectionId, query: `${schema}.${name}`, values: {} },
+    );
+  };
   // Once, when it opens. The table stays the same.
   // oxlint-disable-next-line react/exhaustive-deps
   useEffect(ask, []);
@@ -39,18 +61,27 @@ function Rows({ connectionId, schema, table: { name, kind } }: Previewed & { con
     <div className={styles.preview}>
       <div className={styles.line}>
         {/* Not on the close button, whose tooltip would take the first Escape. */}
-        <p role="status" tabIndex={-1} data-autofocus>{execution.state === "succeeded" ? factsOf(kindNames[kind], schema, execution.result) : `From the ${kindNames[kind]} ${schema}.${name}.`}</p>
+        <p role="status" tabIndex={-1} data-autofocus>
+          {execution.state === "succeeded"
+            ? factsOf(kindNames[kind], schema, execution.result)
+            : `From the ${kindNames[kind]} ${schema}.${name}.`}
+        </p>
         <Button onClick={running ? cancel : ask}>{running ? "Cancel" : "Refresh"}</Button>
       </div>
       <div className={styles.rows}>
         {isUnfilled(kind, execution) ? (
-          <EmptyState title="This view has no data yet">A materialized view keeps its rows. Someone has to fill it with REFRESH MATERIALIZED VIEW in the database first.</EmptyState>
+          <EmptyState title="This view has no data yet">
+            A materialized view keeps its rows. Someone has to fill it with REFRESH MATERIALIZED VIEW in the database
+            first.
+          </EmptyState>
         ) : (
           <Answer
             execution={execution}
             draw={(result) => (
               <Suspense fallback={<LoadingState>Loading the table</LoadingState>}>
-                <div className={styles.table}><ResultsTable result={result} label={`Rows of ${name}`} /></div>
+                <div className={styles.table}>
+                  <ResultsTable result={result} label={`Rows of ${name}`} />
+                </div>
               </Suspense>
             )}
           />
@@ -62,7 +93,9 @@ function Rows({ connectionId, schema, table: { name, kind } }: Previewed & { con
 
 function factsOf(kind: string, schema: string, { rowCount: rows, truncated }: ResultSet): string {
   if (rows === 0) {
-    return truncated ? `The first row of this ${kind} in ${schema} is larger than the connection allows.` : `This ${kind} in ${schema} has no rows that the connection can read.`;
+    return truncated
+      ? `The first row of this ${kind} in ${schema} is larger than the connection allows.`
+      : `This ${kind} in ${schema} has no rows that the connection can read.`;
   }
   return `${rows.toLocaleString("en")} ${rows === 1 ? "row" : "rows"} of this ${kind} in ${schema}, in no particular order.${truncated ? " The limits of the connection allow no more." : ""}`;
 }

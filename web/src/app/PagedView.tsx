@@ -15,7 +15,10 @@ export interface Page {
   next_before: string | null;
 }
 
-interface PagedViewProps<P extends Page, Item> extends Pick<Parameters<typeof ResourceView>[0], "loading" | "failed" | "back"> {
+interface PagedViewProps<P extends Page, Item> extends Pick<
+  Parameters<typeof ResourceView>[0],
+  "loading" | "failed" | "back"
+> {
   /** The address of the first page. Give the element a key if it can change, so that pages of two lists are never mixed. */
   path: string;
   itemsOf: (page: P) => readonly Item[];
@@ -43,7 +46,10 @@ export function PagedView<P extends Page, Item>({ path, itemsOf, more, children,
     const signal = loads.begin();
     setRunning(signal);
     try {
-      const page = await api.request<P>(`${path}${path.includes("?") ? "&" : "?"}before=${encodeURIComponent(before)}`, { signal });
+      const page = await api.request<P>(
+        `${path}${path.includes("?") ? "&" : "?"}before=${encodeURIComponent(before)}`,
+        { signal },
+      );
       if (!signal.aborted) {
         setOthers((known) => ({ after, pages: [...(known?.after === after ? known.pages : []), page] }));
         if (page.next_before === null) {
@@ -72,7 +78,16 @@ export function PagedView<P extends Page, Item>({ path, itemsOf, more, children,
           <>
             {children(pages.flatMap(itemsOf), next === null)}
             <div ref={end} tabIndex={-1} className={styles.end}>
-              {next !== null && <Button pending={running !== undefined} onClick={() => { void load(page, next); }}>{more}</Button>}
+              {next !== null && (
+                <Button
+                  pending={running !== undefined}
+                  onClick={() => {
+                    void load(page, next);
+                  }}
+                >
+                  {more}
+                </Button>
+              )}
               {next === null && pages.length > 1 && "This is the end of the list."}
             </div>
           </>

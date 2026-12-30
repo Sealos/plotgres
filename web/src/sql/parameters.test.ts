@@ -20,21 +20,25 @@ function bind(sql: string, without: readonly string[] = []) {
   const names: string[] = [];
   const edits = [
     ...left.map(({ from, to }) => ({ from, to, text: () => " " })),
-    ...parts.filter((part) => !left.includes(part)).flatMap(({ from, to }) => [
-      { from, to: from + 2, text: () => "  " },
-      { from: to - 2, to, text: () => "  " },
-    ]),
-    ...uses.filter(({ from }) => !left.some((part) => part.from < from && from < part.to)).map(({ name, side, from, to }) => ({
-      from,
-      to,
-      text: () => {
-        const key = side === undefined ? name : `${name}.${side}`;
-        if (!names.includes(key)) {
-          names.push(key);
-        }
-        return `$${String(names.indexOf(key) + 1)}`;
-      },
-    })),
+    ...parts
+      .filter((part) => !left.includes(part))
+      .flatMap(({ from, to }) => [
+        { from, to: from + 2, text: () => "  " },
+        { from: to - 2, to, text: () => "  " },
+      ]),
+    ...uses
+      .filter(({ from }) => !left.some((part) => part.from < from && from < part.to))
+      .map(({ name, side, from, to }) => ({
+        from,
+        to,
+        text: () => {
+          const key = side === undefined ? name : `${name}.${side}`;
+          if (!names.includes(key)) {
+            names.push(key);
+          }
+          return `$${String(names.indexOf(key) + 1)}`;
+        },
+      })),
   ].sort((a, b) => a.from - b.from);
   let bound = "";
   let end = 0;
@@ -52,7 +56,9 @@ describe("the grammar of parameters", () => {
     if (malformed === undefined) {
       expect(bind(sql)).toEqual({ bound, parameters });
       expect([...new Set(found.lists.map(({ name }) => name))]).toEqual(lists);
-      expect(found.parts.map(({ from, to }) => [charactersBefore(sql, from), charactersBefore(sql, to)])).toEqual(optional);
+      expect(found.parts.map(({ from, to }) => [charactersBefore(sql, from), charactersBefore(sql, to)])).toEqual(
+        optional,
+      );
       for (const { names, ...left } of without) {
         expect(bind(sql, names)).toEqual(left);
       }
@@ -74,17 +80,53 @@ it("reads a string before a long comment without trying it in many ways", () => 
   }
 });
 
-it.each(["+", "+-", "=", "@", "<+", "{", "{{", "{{ ", "{{a", "}}", "[", "[[", "]", "]]", "[[{{a}}]]", "array[[", "$", "$a", "$a ", "'", '"', '""', "\\", "E'a' ", "E'a'\n", "E'a'\n--", "/*", "*/", "-- \n", ".", "1.", "1e", "_", "é", " ", "\n", "(", "::"])(
-  "reads many %j in a time that grows with their number",
-  (part) => {
-    expect(
-      growth((size) => {
-        const sql = `select ${part.repeat(size)}`;
-        return () => findParameters(`${sql} {{a}}`);
-      }),
-    ).toBeLessThan(linear);
-  },
-);
+it.each([
+  "+",
+  "+-",
+  "=",
+  "@",
+  "<+",
+  "{",
+  "{{",
+  "{{ ",
+  "{{a",
+  "}}",
+  "[",
+  "[[",
+  "]",
+  "]]",
+  "[[{{a}}]]",
+  "array[[",
+  "$",
+  "$a",
+  "$a ",
+  "'",
+  '"',
+  '""',
+  "\\",
+  "E'a' ",
+  "E'a'\n",
+  "E'a'\n--",
+  "/*",
+  "*/",
+  "-- \n",
+  ".",
+  "1.",
+  "1e",
+  "_",
+  "é",
+  " ",
+  "\n",
+  "(",
+  "::",
+])("reads many %j in a time that grows with their number", (part) => {
+  expect(
+    growth((size) => {
+      const sql = `select ${part.repeat(size)}`;
+      return () => findParameters(`${sql} {{a}}`);
+    }),
+  ).toBeLessThan(linear);
+});
 
 it("reads the signs at the end of an operator one by one, however many they are", () => {
   const signs = (sql: string) => tokenize(sql).map(({ text }) => text);
@@ -116,13 +158,19 @@ describe("declarationsFor", () => {
 
 // TestRelax in internal/parameters reads the same cases.
 it.each(required)("requires no parameter that is only in optional parts: $sql", ({ sql, required: names }) => {
-  const declared = declarationsFor(sql, ["a", "b"].map((name) => declaration(name, { required: true })));
+  const declared = declarationsFor(
+    sql,
+    ["a", "b"].map((name) => declaration(name, { required: true })),
+  );
   expect(declared.filter((each) => each.required).map(({ name }) => name)).toEqual(names);
   expect(declared).toEqual(declared.map(({ name }) => declaration(name, { required: names.includes(name) })));
 });
 
 it("takes a parameter with two sides for a period", () => {
-  expect(declarationsFor("select {{day.start}}, {{other}}", [])).toEqual([declaration("day", { type: "period" }), declaration("other")]);
+  expect(declarationsFor("select {{day.start}}, {{other}}", [])).toEqual([
+    declaration("day", { type: "period" }),
+    declaration("other"),
+  ]);
 });
 
 describe("problemWithValue", () => {
@@ -163,10 +211,12 @@ it.each([
 ] as const)("checks a long %s that starts with %j in a time that grows with its length", (type, start) => {
   const text = (size: number) => `${start}${"1".repeat(size)}x`;
   expect(problemWithValue(type, text(100))).toBeTypeOf("string");
-  expect(growth((size) => {
-    const long = text(size);
-    return () => problemWithValue(type, long);
-  })).toBeLessThan(linear);
+  expect(
+    growth((size) => {
+      const long = text(size);
+      return () => problemWithValue(type, long);
+    }),
+  ).toBeLessThan(linear);
 });
 
 describe("resolveParameters", () => {

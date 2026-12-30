@@ -17,7 +17,11 @@ const sharesOf = ({ ofFirst, ofBefore }: FunnelStep, index: number): string =>
 export function Funnel({ chart: { steps, label, color, format } }: { chart: FunnelChart }) {
   const handler = use(PartContext);
   return (
-    <ol className={styles.funnel} aria-label={`Funnel of ${label}, with ${steps.length === 1 ? "1 step" : `${String(steps.length)} steps`}`} tabIndex={0}>
+    <ol
+      className={styles.funnel}
+      aria-label={`Funnel of ${label}, with ${steps.length === 1 ? "1 step" : `${String(steps.length)} steps`}`}
+      tabIndex={0}
+    >
       {steps.map((step, index) => {
         const { label: name, value, size, part } = step;
         const text = value === null ? nullLabel : format.number(value);
@@ -27,11 +31,27 @@ export function Funnel({ chart: { steps, label, color, format } }: { chart: Funn
           <li key={index} data-part={handler !== undefined || undefined}>
             <span className={styles.name}>{name}</span>
             <span className={styles.space}>
-              {size > 0 && <span className={styles.bar} style={{ width: `${String(size * 100)}%`, background: `var(--chart-${String(color)})` }} />}
+              {size > 0 && (
+                <span
+                  className={styles.bar}
+                  style={{ width: `${String(size * 100)}%`, background: `var(--chart-${String(color)})` }}
+                />
+              )}
             </span>
             <span className={styles.numbers}>
-              {handler === undefined ? <span className={styles.value}>{text}</span> : (
-                <button type="button" className={styles.value} aria-label={`${name}: ${text}${shares === "" ? "" : `, ${shares}`}. ${handler.action}`} onClick={(event) => { handler.choose(part, pointBelow(event.currentTarget)); }}>{text}</button>
+              {handler === undefined ? (
+                <span className={styles.value}>{text}</span>
+              ) : (
+                <button
+                  type="button"
+                  className={styles.value}
+                  aria-label={`${name}: ${text}${shares === "" ? "" : `, ${shares}`}. ${handler.action}`}
+                  onClick={(event) => {
+                    handler.choose(part, pointBelow(event.currentTarget));
+                  }}
+                >
+                  {text}
+                </button>
               )}
               {shares !== "" && <span className={styles.shares}>{shares}</span>}
             </span>

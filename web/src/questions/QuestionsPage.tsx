@@ -6,7 +6,14 @@ import { ActiveFilters, PhoneFilters } from "../app/ActiveFilters";
 import { useConnections } from "../app/connections";
 import { NoAccess } from "../connections/NoAccess";
 import { ItemMenu, useItemActions } from "../library/ItemActions";
-import { FacetsContext, readFacets, useFolders, useQuestions, visualizationIcons, visualizationNames } from "../app/library";
+import {
+  FacetsContext,
+  readFacets,
+  useFolders,
+  useQuestions,
+  visualizationIcons,
+  visualizationNames,
+} from "../app/library";
 import { LinkButton } from "../app/LinkButton";
 import { MoreItems } from "../app/MoreItems";
 import { useFiltered } from "../app/pages";
@@ -39,10 +46,12 @@ export function QuestionsPage() {
   const { folders } = useFolders();
   const [search, setSearch] = useListSearch();
   const { act, dialogs } = useItemActions();
-  const can = (kind: QuestionKind) => user.look === undefined && connections?.connections.some(({ access }) => canEdit(kind, access)) === true;
+  const can = (kind: QuestionKind) =>
+    user.look === undefined && connections?.connections.some(({ access }) => canEdit(kind, access)) === true;
   // Who may write SQL may also build.
   const canCreate = can("builder");
-  const needsConnection = user.role === "administrator" && user.look === undefined && connections?.connections.length === 0;
+  const needsConnection =
+    user.role === "administrator" && user.look === undefined && connections?.connections.length === 0;
 
   // Beside the list, one question says more about itself.
   const hasPreview = useVeryWide();
@@ -57,15 +66,51 @@ export function QuestionsPage() {
     {
       header: "Name",
       cell: (item) => (
-        <RowName icon={visualizationIcons[item.visualization_type]} kind={visualizationNames[item.visualization_type]} detail={item.description}><Link to={`/questions/${item.id}`}>{item.name}</Link><PrivateMark item={item} /></RowName>
+        <RowName
+          icon={visualizationIcons[item.visualization_type]}
+          kind={visualizationNames[item.visualization_type]}
+          detail={item.description}
+        >
+          <Link to={`/questions/${item.id}`}>{item.name}</Link>
+          <PrivateMark item={item} />
+        </RowName>
       ),
     },
     // The preview has these too.
-    ...(hasPreview ? [] : [{ header: "Shown as", cell: ({ visualization_type }: QuestionSummary) => visualizationNames[visualization_type], wideOnly: true, needs: 40 as const }]),
+    ...(hasPreview
+      ? []
+      : [
+          {
+            header: "Shown as",
+            cell: ({ visualization_type }: QuestionSummary) => visualizationNames[visualization_type],
+            wideOnly: true,
+            needs: 40 as const,
+          },
+        ]),
     // What is the same for all of them tells nothing.
-    ...((offered?.connections.length ?? 0) > 1 ? [{ header: "Connection", cell: ({ connection }: QuestionSummary) => connection.name, wideOnly: true }] : []),
-    ...(!hasPreview && (offered?.authors.length ?? 0) > 1 ? [{ header: "Author", cell: ({ created_by }: QuestionSummary) => created_by.name, wideOnly: true, needs: 52 as const }] : []),
-    ...((offered?.tags.length ?? 0) > 0 ? [{ header: "Tags", cell: ({ tags }: QuestionSummary) => <Tags tags={tags} />, wideOnly: true, needs: 52 as const }] : []),
+    ...((offered?.connections.length ?? 0) > 1
+      ? [{ header: "Connection", cell: ({ connection }: QuestionSummary) => connection.name, wideOnly: true }]
+      : []),
+    ...(!hasPreview && (offered?.authors.length ?? 0) > 1
+      ? [
+          {
+            header: "Author",
+            cell: ({ created_by }: QuestionSummary) => created_by.name,
+            wideOnly: true,
+            needs: 52 as const,
+          },
+        ]
+      : []),
+    ...((offered?.tags.length ?? 0) > 0
+      ? [
+          {
+            header: "Tags",
+            cell: ({ tags }: QuestionSummary) => <Tags tags={tags} />,
+            wideOnly: true,
+            needs: 52 as const,
+          },
+        ]
+      : []),
     { header: "Last change", cell: ({ updated_at }) => <TimeAgo time={updated_at} />, wideOnly: true, needs: 26 },
   ];
   columns.push({
@@ -80,10 +125,13 @@ export function QuestionsPage() {
         title="Questions"
         actions={
           // Phones have these below the page.
-          wide && canCreate && (
+          wide &&
+          canCreate && (
             <>
               {can("sql") && <LinkButton to={newQuestionPath("sql")}>Write SQL</LinkButton>}
-              <LinkButton to={newQuestionPath("builder")} variant="primary" icon="plus">New question</LinkButton>
+              <LinkButton to={newQuestionPath("builder")} variant="primary" icon="plus">
+                New question
+              </LinkButton>
             </>
           )
         }
@@ -92,26 +140,44 @@ export function QuestionsPage() {
           <SearchField label="Search questions" value={search} onChange={setSearch} />
         )}
       </PageHeader>
-      {questions.data !== undefined && hasDrafts() && <Suspense><UnlistedQuestions /></Suspense>}
+      {questions.data !== undefined && hasDrafts() && (
+        <Suspense>
+          <UnlistedQuestions />
+        </Suspense>
+      )}
       {!wide && <PhoneFilters offered={offered} folders={folders} />}
       <ActiveFilters facets={facets} folders={folders} offered={offered} />
       <ResourceView resource={questions} loading="Loading the questions" failed="The questions could not be loaded">
         {({ questions: items }) => {
           if (items.length === 0 && user.role !== "administrator" && connections?.connections.length === 0) {
-            return <EmptyState title="No access to data yet"><NoAccess /></EmptyState>; // There can be questions.
+            return (
+              <EmptyState title="No access to data yet">
+                <NoAccess />
+              </EmptyState>
+            ); // There can be questions.
           }
           if (items.length === 0) {
             return needsConnection ? (
               <EmptyState
                 title="Start with a database"
-                action={<LinkButton to="/connections/new" variant="primary">Connect a database</LinkButton>}
+                action={
+                  <LinkButton to="/connections/new" variant="primary">
+                    Connect a database
+                  </LinkButton>
+                }
               >
                 Connect a PostgreSQL database, and then ask the first question about it.
               </EmptyState>
             ) : (
               <EmptyState
                 title="No questions yet"
-                action={canCreate && <LinkButton to={newQuestionPath("builder")} variant="primary">Ask the first one</LinkButton>}
+                action={
+                  canCreate && (
+                    <LinkButton to={newQuestionPath("builder")} variant="primary">
+                      Ask the first one
+                    </LinkButton>
+                  )
+                }
               >
                 {canCreate
                   ? "Choose a table, then filter and summarize it. You get a table or a chart that you can put on a dashboard."
@@ -126,20 +192,23 @@ export function QuestionsPage() {
           if (found.length === 0) {
             return <EmptyState title="Nothing found">No question fits the search and the filters.</EmptyState>;
           }
-          const shown = [...(groups?.[0]?.items ?? []), ...found].find(({ id }) => id === marked) ?? groups?.[0]?.items[0] ?? found[0];
+          const shown =
+            [...(groups?.[0]?.items ?? []), ...found].find(({ id }) => id === marked) ??
+            groups?.[0]?.items[0] ??
+            found[0];
           const list = (
             <>
-            <ListTable
-              label="Questions"
-              items={found}
-              groups={groups}
-              keyOf={({ id }) => id}
-              columns={columns}
-              edge
-              onEnd={listed.onEnd}
-              {...(hasPreview ? { marked: shown?.id, onMark: setMarked } : {})}
-            />
-            <MoreItems list={listed} failed="The questions could not be loaded" />
+              <ListTable
+                label="Questions"
+                items={found}
+                groups={groups}
+                keyOf={({ id }) => id}
+                columns={columns}
+                edge
+                onEnd={listed.onEnd}
+                {...(hasPreview ? { marked: shown?.id, onMark: setMarked } : {})}
+              />
+              <MoreItems list={listed} failed="The questions could not be loaded" />
             </>
           );
           return hasPreview && shown !== undefined ? (
@@ -151,7 +220,9 @@ export function QuestionsPage() {
                 </Suspense>
               </aside>
             </div>
-          ) : list;
+          ) : (
+            list
+          );
         }}
       </ResourceView>
       {dialogs}

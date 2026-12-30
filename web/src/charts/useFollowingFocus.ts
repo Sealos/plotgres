@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef } from "react";
 
 /** What can be pressed in a card: a chart, a bar, a cell of a pivot table or of a table, and a large number. */
-const parts = "[role=application], li[data-part] button:last-child, td button, [role=gridcell][tabindex='0'], button[aria-label]";
+const parts =
+  "[role=application], li[data-part] button:last-child, td button, [role=gridcell][tabindex='0'], button[aria-label]";
 
 /**
  * Keeps the place of somebody who uses the keyboard when a click filters the card that it was on, and what was pressed goes with
@@ -29,4 +30,4 @@ export function useFollowingFocus(answer: unknown, isLoading: boolean) {
 
 /** What a screen reader says after a click that filters. Everybody else sees the filter change. */
 export const saidOfFilter = (did: "set" | "removed", label: string) =>
-  (did === "set" ? `Filtered by ${label}. Select it again to remove the filter.` : "Filter removed.");
+  did === "set" ? `Filtered by ${label}. Select it again to remove the filter.` : "Filter removed.";

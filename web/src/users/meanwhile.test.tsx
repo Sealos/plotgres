@@ -10,11 +10,21 @@ afterEach(cleanup);
 
 const ada = { id: "1", name: "Ada", email: "ada@example.com", role: "administrator" };
 const bo: UserAccount = {
-  id: "2", name: "Bo", email: "bo@example.com", role: "editor", active: true, has_password: true, last_sign_in_at: null, has_identity: false,
-  connected_providers: [], connect_by_email: true, can_allow_email: false,
+  id: "2",
+  name: "Bo",
+  email: "bo@example.com",
+  role: "editor",
+  active: true,
+  has_password: true,
+  last_sign_in_at: null,
+  has_identity: false,
+  connected_providers: [],
+  connect_by_email: true,
+  can_allow_email: false,
 };
 const link = { token: "secret-token", expires_at: "2026-02-01T10:00:00Z" };
-const refuse = (status: number, code: string, message: string) => () => Response.json({ error: { code, message } }, { status });
+const refuse = (status: number, code: string, message: string) => () =>
+  Response.json({ error: { code, message } }, { status });
 const forbidden = refuse(403, "forbidden", "Your role does not allow this.");
 
 /** What the server knows can change while the page is open. */
@@ -34,22 +44,33 @@ function openAt(path: string, routes: Record<string, Handler> = {}) {
 /** A request that is answered when the test says so. */
 function later() {
   let answer: (response: Response) => void = () => undefined;
-  const handler: Handler = () => new Promise((resolve) => { answer = resolve; });
+  const handler: Handler = () =>
+    new Promise((resolve) => {
+      answer = resolve;
+    });
   return {
     handler,
     answer: async (body: unknown) => {
       await act(async () => {
         answer(body instanceof Response ? body : Response.json(body));
-        await new Promise((resolve) => { setTimeout(resolve, 20); });
+        await new Promise((resolve) => {
+          setTimeout(resolve, 20);
+        });
       });
     },
   };
 }
 const done = () => new Response(null, { status: 204 });
 
-const type = (label: string, value: string) => { fireEvent.input(screen.getByLabelText(label), { target: { value } }); };
-const press = (name: string) => { fireEvent.click(screen.getByRole("button", { name })); };
-const confirm = (name: string) => { fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name })); };
+const type = (label: string, value: string) => {
+  fireEvent.input(screen.getByLabelText(label), { target: { value } });
+};
+const press = (name: string) => {
+  fireEvent.click(screen.getByRole("button", { name }));
+};
+const confirm = (name: string) => {
+  fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name }));
+};
 const openBo = async (routes: Record<string, Handler>) => {
   const page = openAt("/users/2", routes);
   await screen.findByRole("heading", { name: "Bo" });
@@ -64,7 +85,8 @@ describe("a link to choose a password", () => {
     press("Add user");
     type("Name", "Cy");
     type("Email", "cy@example.com");
-    const submit = () => within(screen.getByRole("dialog", { name: "Add a user" })).getByRole("button", { name: "Add user" });
+    const submit = () =>
+      within(screen.getByRole("dialog", { name: "Add a user" })).getByRole("button", { name: "Add user" });
     fireEvent.click(submit());
     press("Cancel");
     press("Add user");
@@ -140,7 +162,10 @@ it("does not show why one action failed in the dialog of another", async () => {
   confirm("Cancel");
   press("Deactivate");
   await ending.answer(refuse(500, "internal", "It broke.")());
-  expect(screen.getByRole("alertdialog", { name: "Deactivate Bo?" }).querySelector(":scope > div [role=alert]")?.textContent ?? "").not.toContain("It broke");
+  expect(
+    screen.getByRole("alertdialog", { name: "Deactivate Bo?" }).querySelector(":scope > div [role=alert]")
+      ?.textContent ?? "",
+  ).not.toContain("It broke");
   expect(screen.getAllByText(/^Bo was not signed out. It broke/)).not.toHaveLength(0);
 });
 
@@ -303,10 +328,12 @@ describe("the page to choose a password", () => {
 
   it("names no user in its requests, because anyone can be signed in", async () => {
     const named: (string | null)[] = [];
-    const note = (answer: () => Response): Handler => (_, headers) => {
-      named.push(headers.get("Plotgres-User-Id"));
-      return answer();
-    };
+    const note =
+      (answer: () => Response): Handler =>
+      (_, headers) => {
+        named.push(headers.get("Plotgres-User-Id"));
+        return answer();
+      };
     openAt("/choose-password#one", {
       "POST /api/password-link/check": note(check["POST /api/password-link/check"]),
       "POST /api/password-link": note(done),
@@ -316,12 +343,18 @@ describe("the page to choose a password", () => {
     type("New password", "four unrelated words");
     press("Save password");
     fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
-    await waitFor(() => { expect(named).toEqual([null, null, null]); });
+    await waitFor(() => {
+      expect(named).toEqual([null, null, null]);
+    });
   });
 
   it("does not call back someone who opened another link while signing out", async () => {
     const leaving = later();
-    const { router } = openAt("/choose-password#one", { ...check, "POST /api/password-link": done, "DELETE /api/session": leaving.handler });
+    const { router } = openAt("/choose-password#one", {
+      ...check,
+      "POST /api/password-link": done,
+      "DELETE /api/session": leaving.handler,
+    });
     await screen.findByLabelText("New password");
     type("New password", "four unrelated words");
     press("Save password");

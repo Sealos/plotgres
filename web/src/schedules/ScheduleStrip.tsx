@@ -24,17 +24,32 @@ export function describeLastRun({ status, failures, scheduled_for }: LastRun): s
 }
 
 /** How old a stored result is, for a question or a card. `continues` a sentence, such as "51 rows, from 07:00 today". */
-export function StoredAge({ stored: { at, old, problem }, continues = false }: { stored: StoredInfo; continues?: boolean }) {
+export function StoredAge({
+  stored: { at, old, problem },
+  continues = false,
+}: {
+  stored: StoredInfo;
+  continues?: boolean;
+}) {
   return (
     <span title={problem}>
       {continues ? withinSentence(describeAge(at)) : describeAge(at)}
-      {old && <> <Badge tone="warning">Old</Badge></>}
+      {old && (
+        <>
+          {" "}
+          <Badge tone="warning">Old</Badge>
+        </>
+      )}
     </span>
   );
 }
 
 /** What a scheduled question shows above its answer: how old it is, and when it runs. */
-export function ScheduleStrip({ schedule, stored, onChange }: {
+export function ScheduleStrip({
+  schedule,
+  stored,
+  onChange,
+}: {
   /** Absent until it is loaded. */
   schedule: QuestionSchedule | undefined;
   /** Of the answer on the screen. Absent if it is not a stored one. */
@@ -46,15 +61,26 @@ export function ScheduleStrip({ schedule, stored, onChange }: {
   const problem = stored?.problem ?? lastRun?.error ?? undefined;
   return (
     <div className={styles.strip} role="group" aria-label="Schedule">
-      {stored !== undefined && <strong><StoredAge stored={stored} /></strong>}
+      {stored !== undefined && (
+        <strong>
+          <StoredAge stored={stored} />
+        </strong>
+      )}
       {schedule?.schedule != null && <span>{describeSchedule(schedule.schedule)}</span>}
-      {schedule?.paused != null
-        ? <span>{`Paused. ${schedule.paused.reason}`}</span>
-        : schedule?.owner?.active === false
-          ? <span>Paused, because its owner was deactivated.</span>
-          : schedule?.schedule != null && schedule.next_run_at !== null && <span>{describeNextRun(schedule.next_run_at, schedule.schedule)}</span>}
+      {schedule?.paused != null ? (
+        <span>{`Paused. ${schedule.paused.reason}`}</span>
+      ) : schedule?.owner?.active === false ? (
+        <span>Paused, because its owner was deactivated.</span>
+      ) : (
+        schedule?.schedule != null &&
+        schedule.next_run_at !== null && <span>{describeNextRun(schedule.next_run_at, schedule.schedule)}</span>
+      )}
       {lastRun !== undefined && <span>{describeLastRun(lastRun)}</span>}
-      {onChange !== undefined && <Button variant="quiet" onClick={onChange}>Change schedule</Button>}
+      {onChange !== undefined && (
+        <Button variant="quiet" onClick={onChange}>
+          Change schedule
+        </Button>
+      )}
       {problem !== undefined && <p className={styles.problem}>{problem}</p>}
     </div>
   );

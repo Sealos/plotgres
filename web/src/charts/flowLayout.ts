@@ -25,7 +25,10 @@ export function flowsBack(count: number, flows: readonly Flow[]): Set<number> {
   const back = new Set<number>();
   const states: ("new" | "open" | "done")[] = Array.from({ length: count }, () => "new");
   const nodes = [...hasInflow.keys()];
-  for (const start of [...nodes.filter((node) => hasInflow[node] === false), ...nodes.filter((node) => hasInflow[node] === true)]) {
+  for (const start of [
+    ...nodes.filter((node) => hasInflow[node] === false),
+    ...nodes.filter((node) => hasInflow[node] === true),
+  ]) {
     if (states[start] !== "new") {
       continue;
     }
@@ -82,7 +85,11 @@ const placeRounds = 6;
 /** What is connected with a node on one side, without the flows that go back. */
 type Neighbours = readonly (readonly { node: number; value: number }[])[];
 
-function neighboursOf(count: number, flows: readonly Flow[], back: ReadonlySet<number>): { before: Neighbours; after: Neighbours } {
+function neighboursOf(
+  count: number,
+  flows: readonly Flow[],
+  back: ReadonlySet<number>,
+): { before: Neighbours; after: Neighbours } {
   const before: { node: number; value: number }[][] = Array.from({ length: count }, () => []);
   const after: { node: number; value: number }[][] = Array.from({ length: count }, () => []);
   for (const [index, { from, to, value }] of flows.entries()) {
@@ -105,7 +112,8 @@ function middleOf(neighbours: Neighbours[number] | undefined, at: readonly numbe
 }
 
 /** The layers in turn, from the second one to the last, or back from the last but one. */
-const inTurn = (layers: readonly number[][], isForward: boolean) => (isForward ? layers.slice(1) : layers.slice(0, -1).reverse());
+const inTurn = (layers: readonly number[][], isForward: boolean) =>
+  isForward ? layers.slice(1) : layers.slice(0, -1).reverse();
 
 /** The nodes of each layer from top to bottom, so that connected ones are at a similar height and few flows cross. */
 export function orderNodes(count: number, flows: readonly Flow[], back: ReadonlySet<number>): number[][] {
@@ -124,7 +132,12 @@ export function orderNodes(count: number, flows: readonly Flow[], back: Readonly
   for (let round = 0; round < orderRounds; round++) {
     for (const layer of inTurn(layers, round % 2 === 0)) {
       // Rounded, so that the last digits of a sum never decide.
-      const ranks = new Map(layer.map((node) => [node, Math.round(middleOf((round % 2 === 0 ? before : after)[node], at, at[node] ?? 0) * 1e6)]));
+      const ranks = new Map(
+        layer.map((node) => [
+          node,
+          Math.round(middleOf((round % 2 === 0 ? before : after)[node], at, at[node] ?? 0) * 1e6),
+        ]),
+      );
       layer.sort((a, b) => (ranks.get(a) ?? 0) - (ranks.get(b) ?? 0));
       note(layer);
     }
@@ -132,9 +145,17 @@ export function orderNodes(count: number, flows: readonly Flow[], back: Readonly
   return layers;
 }
 
-export interface PlacedNode { layer: number; top: number; height: number }
+export interface PlacedNode {
+  layer: number;
+  top: number;
+  height: number;
+}
 /** Where a flow leaves one node and arrives at another: its upper edge at both. */
-export interface PlacedFlow { fromTop: number; toTop: number; height: number }
+export interface PlacedFlow {
+  fromTop: number;
+  toTop: number;
+  height: number;
+}
 export interface FlowLayout {
   layers: readonly (readonly number[])[];
   nodes: readonly PlacedNode[];
@@ -152,7 +173,8 @@ export function sizesOf(count: number, flows: readonly Flow[]): number[] {
 }
 
 /** How high a drawing has to be for the fullest layer, if each node needs this much on average. */
-export const heightFor = (layers: readonly (readonly number[])[], room: number) => Math.max(...layers.map(({ length }) => length)) * room;
+export const heightFor = (layers: readonly (readonly number[])[], room: number) =>
+  Math.max(...layers.map(({ length }) => length)) * room;
 
 /** The flows with values up to 1, so that a height divided by them is a number even where all of them are tiny. */
 function upToOne(flows: readonly Flow[]): readonly Flow[] {
@@ -161,7 +183,14 @@ function upToOne(flows: readonly Flow[]): readonly Flow[] {
 }
 
 /** Places everything between 0 and `height`, with at least `gap` between two nodes of a layer. `height` has to be more than all gaps of a layer. */
-export function placeFlows(count: number, given: readonly Flow[], back: ReadonlySet<number>, height: number, gap: number, layers = orderNodes(count, given, back)): FlowLayout {
+export function placeFlows(
+  count: number,
+  given: readonly Flow[],
+  back: ReadonlySet<number>,
+  height: number,
+  gap: number,
+  layers = orderNodes(count, given, back),
+): FlowLayout {
   const flows = upToOne(given);
   const sizes = sizesOf(count, flows);
   const sumOf = (layer: readonly number[]) => layer.reduce((sum, node) => sum + (sizes[node] ?? 0), 0);
@@ -187,19 +216,29 @@ export function placeFlows(count: number, given: readonly Flow[], back: Readonly
   };
   for (const layer of layers) {
     let top = (height - sumOf(layer) * scale - (layer.length - 1) * gap) / 2;
-    settle(layer, layer.map((node) => {
-      const middle = top + (heights[node] ?? 0) / 2;
-      top += (heights[node] ?? 0) + gap;
-      return middle;
-    }));
+    settle(
+      layer,
+      layer.map((node) => {
+        const middle = top + (heights[node] ?? 0) / 2;
+        top += (heights[node] ?? 0) + gap;
+        return middle;
+      }),
+    );
   }
   const { before, after } = neighboursOf(count, flows, back);
   for (let round = 0; round < placeRounds; round++) {
     for (const layer of inTurn(layers, round % 2 === 0)) {
-      settle(layer, layer.map((node) => middleOf((round % 2 === 0 ? before : after)[node], middles, middles[node] ?? 0)));
+      settle(
+        layer,
+        layer.map((node) => middleOf((round % 2 === 0 ? before : after)[node], middles, middles[node] ?? 0)),
+      );
     }
   }
-  const nodes: PlacedNode[] = middles.map((middle, node) => ({ layer: 0, top: middle - (heights[node] ?? 0) / 2, height: heights[node] ?? 0 }));
+  const nodes: PlacedNode[] = middles.map((middle, node) => ({
+    layer: 0,
+    top: middle - (heights[node] ?? 0) / 2,
+    height: heights[node] ?? 0,
+  }));
   for (const [layer, members] of layers.entries()) {
     for (const node of members) {
       const placed = nodes[node];
@@ -212,12 +251,21 @@ export function placeFlows(count: number, given: readonly Flow[], back: Readonly
 }
 
 /** The flows at each side of a node are below each other, in the order of where they go. Those that go back are the lowest. */
-function placeEnds(flows: readonly Flow[], back: ReadonlySet<number>, nodes: readonly PlacedNode[], middles: readonly number[], scale: number): PlacedFlow[] {
+function placeEnds(
+  flows: readonly Flow[],
+  back: ReadonlySet<number>,
+  nodes: readonly PlacedNode[],
+  middles: readonly number[],
+  scale: number,
+): PlacedFlow[] {
   const placed = flows.map(({ value }) => ({ fromTop: 0, toTop: 0, height: value * scale }));
   const stack = (own: "from" | "to", other: "from" | "to", end: "fromTop" | "toTop") => {
     const used = nodes.map(({ top }) => top);
-    const order = [...flows.keys()].sort((a, b) =>
-      Number(back.has(a)) - Number(back.has(b)) || (middles[flows[a]?.[other] ?? 0] ?? 0) - (middles[flows[b]?.[other] ?? 0] ?? 0));
+    const order = [...flows.keys()].sort(
+      (a, b) =>
+        Number(back.has(a)) - Number(back.has(b)) ||
+        (middles[flows[a]?.[other] ?? 0] ?? 0) - (middles[flows[b]?.[other] ?? 0] ?? 0),
+    );
     for (const index of order) {
       const [flow, node] = [placed[index], flows[index]?.[own] ?? 0];
       if (flow !== undefined) {

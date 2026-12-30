@@ -12,9 +12,39 @@ const layers = [
   // The server, who is signed in, the frame of the pages, and how results look.
   ["api", "app", "charts", "files", "pages", "results", "screens", "secondFactor", "session", "shell", "theme"],
   // What several areas have in common.
-  ["builder", "connections", "editor", "events", "groups", "lists", "print", "runs", "schedules", "schema", "sqlhelp", "tokens", "versions", "workspace"],
+  [
+    "builder",
+    "connections",
+    "editor",
+    "events",
+    "groups",
+    "lists",
+    "print",
+    "runs",
+    "schedules",
+    "schema",
+    "sqlhelp",
+    "tokens",
+    "versions",
+    "workspace",
+  ],
   // The areas.
-  ["account", "activity", "alerts", "dashboards", "deeper", "importing", "library", "pasted", "questions", "recipients", "reports", "settings", "sharing", "users"],
+  [
+    "account",
+    "activity",
+    "alerts",
+    "dashboards",
+    "deeper",
+    "importing",
+    "library",
+    "pasted",
+    "questions",
+    "recipients",
+    "reports",
+    "settings",
+    "sharing",
+    "users",
+  ],
   // What puts them together.
   ["gallery", "main", "routes", "shared", "SignedInLayout"],
 ];

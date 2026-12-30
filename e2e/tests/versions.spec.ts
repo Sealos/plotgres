@@ -7,8 +7,14 @@ test("a question is compared with an earlier version and restored", async ({ pag
   const connection = await library.connection({ default_access: "sql" });
   const question = await library.question(connection, "select 1 as n,\n  'old' as word\nfrom generate_series(1, 3)");
   await library.send("PUT", `/api/questions/${question.id}`, {
-    connection_id: connection.id, name: `${question.name} new`, description: "Changed", kind: "sql", sql: "select 1 as n,\n  'new' as word\nfrom generate_series(1, 3)\nlimit 2",
-    parameters: [], visualization: { type: "table" }, version: 1,
+    connection_id: connection.id,
+    name: `${question.name} new`,
+    description: "Changed",
+    kind: "sql",
+    sql: "select 1 as n,\n  'new' as word\nfrom generate_series(1, 3)\nlimit 2",
+    parameters: [],
+    visualization: { type: "table" },
+    version: 1,
   });
   await library.dashboard([{ question }]);
   await page.goto(`/questions/${question.id}`);
@@ -39,10 +45,22 @@ test("a question is compared with an earlier version and restored", async ({ pag
 test("a dashboard gets a card back", async ({ page, library }) => {
   const connection = await library.connection({ default_access: "sql" });
   const hidden = await library.connection({ default_access: "none" });
-  const [kept, secret] = [await library.question(connection, "select 5 as five"), await library.question(hidden, "select 6")];
-  const board = await library.dashboard([{ question: kept, title: "Five" }, { question: secret, title: "Six", y: 4 }]);
+  const [kept, secret] = [
+    await library.question(connection, "select 5 as five"),
+    await library.question(hidden, "select 6"),
+  ];
+  const board = await library.dashboard([
+    { question: kept, title: "Five" },
+    { question: secret, title: "Six", y: 4 },
+  ]);
   const name = unique("Renamed");
-  await library.send("PUT", `/api/dashboards/${board.id}`, { name, description: "", refresh_seconds: null, cards: [], version: 1 });
+  await library.send("PUT", `/api/dashboards/${board.id}`, {
+    name,
+    description: "",
+    refresh_seconds: null,
+    cards: [],
+    version: 1,
+  });
   await page.goto(`/dashboards/${board.id}`);
   await page.getByRole("button", { name: "More for this dashboard" }).click();
   await page.getByRole("menuitem", { name: "Version history" }).click();

@@ -19,8 +19,22 @@ export interface Catalog {
 
 /** Groups types that accept the same filters and calculations. */
 export type TypeCategory =
-  | "number" | "text" | "boolean" | "date" | "time" | "timestamp" | "interval" | "uuid" | "json" | "jsonb" | "binary" | "network"
-  | "enum" | "array" | "range" | "other";
+  | "number"
+  | "text"
+  | "boolean"
+  | "date"
+  | "time"
+  | "timestamp"
+  | "interval"
+  | "uuid"
+  | "json"
+  | "jsonb"
+  | "binary"
+  | "network"
+  | "enum"
+  | "array"
+  | "range"
+  | "other";
 
 export interface CatalogType {
   category: TypeCategory;
@@ -88,8 +102,14 @@ export function foreignSource({ foreign }: CatalogTable, servers: Catalog["forei
   const { server, schema, table } = foreign;
   const place = servers.find(({ name }) => name === server);
   return [
-    table === undefined ? `Read from the foreign server ${server}` : `Shows ${schema === undefined ? "" : `${schema}.`}${table} of the foreign server ${server}`,
-    ...(place === undefined ? [] : [`Which is ${place.database ?? "a database"} on ${place.host ?? "an unknown host"}, port ${place.port ?? "5432"}`]),
+    table === undefined
+      ? `Read from the foreign server ${server}`
+      : `Shows ${schema === undefined ? "" : `${schema}.`}${table} of the foreign server ${server}`,
+    ...(place === undefined
+      ? []
+      : [
+          `Which is ${place.database ?? "a database"} on ${place.host ?? "an unknown host"}, port ${place.port ?? "5432"}`,
+        ]),
   ];
 }
 
@@ -160,7 +180,15 @@ function build(catalog: Catalog): CatalogIndex {
       }
     }
   }
-  return { relations, schemas, byName, inSeveral, complete: catalog.truncated !== true, links, lists: catalog.lists ?? [] };
+  return {
+    relations,
+    schemas,
+    byName,
+    inSeveral,
+    complete: catalog.truncated !== true,
+    links,
+    lists: catalog.lists ?? [],
+  };
 }
 
 const indexes = new WeakMap<Catalog, CatalogIndex>();

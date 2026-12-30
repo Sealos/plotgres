@@ -8,8 +8,16 @@ import { useListSearch } from "./useListSearch";
 
 // React renders by its own clock here, as in a browser. With act(), nothing could be typed in the middle of it.
 const before = { ...getConfig() };
-beforeAll(() => { configure({ eventWrapper: (send) => { send(); } }); });
-afterAll(() => { configure(before); });
+beforeAll(() => {
+  configure({
+    eventWrapper: (send) => {
+      send();
+    },
+  });
+});
+afterAll(() => {
+  configure(before);
+});
 
 /** Rendering an address with such a search ends only when its promise does, as on a slow computer. */
 const slow = new Map<string, Promise<void>>();
@@ -22,8 +30,15 @@ function waitOf(search: string) {
 
 /** Makes an address slow. What it returns ends that. */
 function slowDown(search: string): () => void {
-  let end = () => { /* Set at once. */ };
-  slow.set(search, new Promise((resolve) => { end = resolve; }));
+  let end = () => {
+    /* Set at once. */
+  };
+  slow.set(
+    search,
+    new Promise((resolve) => {
+      end = resolve;
+    }),
+  );
   return end;
 }
 
@@ -38,7 +53,12 @@ function Slow({ search }: { search: string }) {
 function Page() {
   const [params] = useSearchParams();
   const [text, setText] = useListSearch();
-  return <><SearchField label="Search" value={text} onChange={setText} /><Slow search={params.get("search") ?? ""} /></>;
+  return (
+    <>
+      <SearchField label="Search" value={text} onChange={setText} />
+      <Slow search={params.get("search") ?? ""} />
+    </>
+  );
 }
 
 function open(address: string) {
@@ -48,10 +68,18 @@ function open(address: string) {
   return {
     router,
     field,
-    type: (value: string) => { fireEvent.change(field, { target: { value } }); },
+    type: (value: string) => {
+      fireEvent.change(field, { target: { value } });
+    },
     /** The address has it, but the page may still be on its way there. */
-    sent: (search: string) => waitFor(() => { expect(new URLSearchParams(router.state.location.search).get("search") ?? "").toBe(search); }),
-    shown: (search: string) => waitFor(() => { expect(screen.getByRole("status").textContent).toBe(search); }),
+    sent: (search: string) =>
+      waitFor(() => {
+        expect(new URLSearchParams(router.state.location.search).get("search") ?? "").toBe(search);
+      }),
+    shown: (search: string) =>
+      waitFor(() => {
+        expect(screen.getByRole("status").textContent).toBe(search);
+      }),
   };
 }
 
@@ -60,7 +88,9 @@ it("stays empty when it is cleared while the page still changes to the last sear
   const { field, type, sent, shown } = open("/?search=first");
   type("old");
   await sent("old");
-  await waitFor(() => { expect(begun).toContain("old"); });
+  await waitFor(() => {
+    expect(begun).toContain("old");
+  });
   type("");
   end();
   await sent("");
@@ -73,7 +103,9 @@ it("keeps what was typed last when the page shows an earlier search after that",
   const { field, type, sent, shown } = open("/?search=first");
   type("late");
   await sent("late");
-  await waitFor(() => { expect(begun).toContain("late"); });
+  await waitFor(() => {
+    expect(begun).toContain("late");
+  });
   type("last");
   await sent("last");
   end();

@@ -4,7 +4,13 @@ import { ResultBuilder } from "../results/resultSet";
 import type { ParameterDeclaration } from "../sql/parameters";
 import { answerFor, outdatedBy } from "./answer";
 
-const number = (name: string): ParameterDeclaration => ({ name, label: "", type: "integer", defaultValue: "1", required: true });
+const number = (name: string): ParameterDeclaration => ({
+  name,
+  label: "",
+  type: "integer",
+  defaultValue: "1",
+  required: true,
+});
 const about = { connectionId: "a", query: "select {{x}}; select {{y}}", values: { x: "1" } };
 const now = { connectionId: "a", query: about.query, declarations: [number("x"), number("y")], values: {} };
 
@@ -21,6 +27,11 @@ it.each([
 it("shows no rows of another connection, but still that a query runs", () => {
   const result = new ResultBuilder([]).snapshot();
   const elsewhere = { ...now, connectionId: "b" };
-  expect(answerFor({ about, execution: { state: "succeeded", result, duration: 1 } }, elsewhere).execution).toEqual({ state: "idle" });
-  expect(answerFor({ about, execution: { state: "running", startedAt: 5, result } }, elsewhere).execution).toEqual({ state: "running", startedAt: 5 });
+  expect(answerFor({ about, execution: { state: "succeeded", result, duration: 1 } }, elsewhere).execution).toEqual({
+    state: "idle",
+  });
+  expect(answerFor({ about, execution: { state: "running", startedAt: 5, result } }, elsewhere).execution).toEqual({
+    state: "running",
+    startedAt: 5,
+  });
 });

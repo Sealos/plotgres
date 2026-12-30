@@ -50,12 +50,18 @@ const patience = 2000;
 function useGoing(items: readonly NavigationItem[]): boolean {
   const navigate = useNavigate();
   const [going, setGoing] = useState(false);
-  useShortcuts({ g: () => { setGoing(true); } });
+  useShortcuts({
+    g: () => {
+      setGoing(true);
+    },
+  });
   useEffect(() => {
     if (!going) {
       return;
     }
-    const stop = () => { setGoing(false); };
+    const stop = () => {
+      setGoing(false);
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       if (isTyping(event)) {
         stop();
@@ -110,7 +116,11 @@ export function AppShell({
   const [title, setTitle] = useState<string>();
   const frame = useMemo(() => ({ start, end, side: column, title, setTitle }), [start, end, column, title]);
   const hasBar = strip !== undefined;
-  const createItems = create.map(({ label, onSelect }) => <MenuItem key={label} onSelect={onSelect}>{label}</MenuItem>);
+  const createItems = create.map(({ label, onSelect }) => (
+    <MenuItem key={label} onSelect={onSelect}>
+      {label}
+    </MenuItem>
+  ));
   return (
     <FrameContext value={hasBar ? frame : undefined}>
       <div className={styles.shell} data-layout={layout} data-words={hasWords || undefined}>
@@ -124,11 +134,30 @@ export function AppShell({
                 <Logo />
               </NavLink>
             </header>
-            {onGoTo !== undefined && <IconButton icon="search" label="Go to" keys="Mod+K" side="right" className={cx(styles.tool)} onClick={onGoTo} />}
+            {onGoTo !== undefined && (
+              <IconButton
+                icon="search"
+                label="Go to"
+                keys="Mod+K"
+                side="right"
+                className={cx(styles.tool)}
+                onClick={onGoTo}
+              />
+            )}
             {create.length > 0 && (
               <Menu
                 label="Create"
-                trigger={(props) => <IconButton {...props} data-create icon="plus" label="Create" keys="C" side="right" className={cx(styles.tool)} />}
+                trigger={(props) => (
+                  <IconButton
+                    {...props}
+                    data-create
+                    icon="plus"
+                    label="Create"
+                    keys="C"
+                    side="right"
+                    className={cx(styles.tool)}
+                  />
+                )}
               >
                 {createItems}
               </Menu>
@@ -150,31 +179,74 @@ export function AppShell({
                 ))}
               </ul>
             </nav>
-            <IconButton icon="panel" label={hasWords ? "Collapse sidebar" : "Expand sidebar"} side="right" className={cx(styles.tool)} onClick={() => { setWords(!hasWords); }} />
+            <IconButton
+              icon="panel"
+              label={hasWords ? "Collapse sidebar" : "Expand sidebar"}
+              side="right"
+              className={cx(styles.tool)}
+              onClick={() => {
+                setWords(!hasWords);
+              }}
+            />
             {onShowShortcuts !== undefined && (
-              <IconButton icon="keyboard" label="Keyboard" keys="?" side="right" className={cx(styles.tool)} onClick={onShowShortcuts} />
+              <IconButton
+                icon="keyboard"
+                label="Keyboard"
+                keys="?"
+                side="right"
+                className={cx(styles.tool)}
+                onClick={onShowShortcuts}
+              />
             )}
             <Menu
               label="Account"
               trigger={(props) => (
                 <button {...props} type="button" className={styles.account}>
-                  <span aria-hidden="true" className={styles.initials}>{initialsOf(user.name)}</span>
+                  <span aria-hidden="true" className={styles.initials}>
+                    {initialsOf(user.name)}
+                  </span>
                   <span className="visually-hidden">Account: {user.name}</span>
-                  {hasWords && <span aria-hidden="true" className={styles.word}>{user.name}</span>}
+                  {hasWords && (
+                    <span aria-hidden="true" className={styles.word}>
+                      {user.name}
+                    </span>
+                  )}
                 </button>
               )}
             >
-              <AccountItems user={user} onOpenAccount={onOpenAccount} onOpenThemes={onOpenThemes} onSignOut={onSignOut} onSeeAs={onSeeAs} />
+              <AccountItems
+                user={user}
+                onOpenAccount={onOpenAccount}
+                onOpenThemes={onOpenThemes}
+                onSignOut={onSignOut}
+                onSeeAs={onSeeAs}
+              />
             </Menu>
           </div>
         ) : (
           <PhoneBar items={items} onGoTo={onGoTo} create={createItems}>
-            {onShowShortcuts !== undefined && <MenuItem icon="keyboard" onSelect={onShowShortcuts}>Keyboard</MenuItem>}
-            <AccountItems user={user} onOpenAccount={onOpenAccount} onOpenThemes={onOpenThemes} onSignOut={onSignOut} onSeeAs={onSeeAs} />
+            {onShowShortcuts !== undefined && (
+              <MenuItem icon="keyboard" onSelect={onShowShortcuts}>
+                Keyboard
+              </MenuItem>
+            )}
+            <AccountItems
+              user={user}
+              onOpenAccount={onOpenAccount}
+              onOpenThemes={onOpenThemes}
+              onSignOut={onSignOut}
+              onSeeAs={onSeeAs}
+            />
           </PhoneBar>
         )}
-        {side !== undefined && <aside aria-label="List" className={styles.side}>{side}</aside>}
-        {side === undefined && layout === "workspace" && hasBar && <div ref={setColumn} className={styles.side} data-slot />}
+        {side !== undefined && (
+          <aside aria-label="List" className={styles.side}>
+            {side}
+          </aside>
+        )}
+        {side === undefined && layout === "workspace" && hasBar && (
+          <div ref={setColumn} className={styles.side} data-slot />
+        )}
         {/* The line above the page is a part of it: it has its title and its buttons. */}
         <main className={styles.main}>
           {hasBar && (
@@ -196,7 +268,12 @@ export function AppShell({
 const inPhoneBar = 2;
 
 /** The navigation of phones, below the page, where a thumb reaches it. */
-function PhoneBar({ items, create, onGoTo, children }: {
+function PhoneBar({
+  items,
+  create,
+  onGoTo,
+  children,
+}: {
   items: readonly NavigationItem[];
   create: readonly ReactNode[];
   onGoTo: AppShellProps["onGoTo"];
@@ -216,14 +293,43 @@ function PhoneBar({ items, create, onGoTo, children }: {
         </NavLink>
       ))}
       {create.length > 0 && (
-        <Menu label="Create" trigger={(props) => <button {...props} type="button" data-create className={styles.place}><Icon name="plus" size={20} />Create</button>}>
+        <Menu
+          label="Create"
+          trigger={(props) => (
+            <button {...props} type="button" data-create className={styles.place}>
+              <Icon name="plus" size={20} />
+              Create
+            </button>
+          )}
+        >
           {create}
         </Menu>
       )}
-      {onGoTo !== undefined && <button type="button" className={styles.place} onClick={onGoTo}><Icon name="search" size={20} />Go to</button>}
-      <Menu label="More" trigger={(props) => <button {...props} type="button" data-current={isElsewhere || undefined} className={styles.place}><Icon name="more" size={20} />More</button>}>
+      {onGoTo !== undefined && (
+        <button type="button" className={styles.place} onClick={onGoTo}>
+          <Icon name="search" size={20} />
+          Go to
+        </button>
+      )}
+      <Menu
+        label="More"
+        trigger={(props) => (
+          <button {...props} type="button" data-current={isElsewhere || undefined} className={styles.place}>
+            <Icon name="more" size={20} />
+            More
+          </button>
+        )}
+      >
         {others.map(({ label, path, icon }) => (
-          <MenuItem key={path} icon={icon} onSelect={() => { void navigate(path); }}>{label}</MenuItem>
+          <MenuItem
+            key={path}
+            icon={icon}
+            onSelect={() => {
+              void navigate(path);
+            }}
+          >
+            {label}
+          </MenuItem>
         ))}
         {children}
       </Menu>
@@ -231,10 +337,21 @@ function PhoneBar({ items, create, onGoTo, children }: {
   );
 }
 
-const initialsOf = (name: string) => name.split(/\s+/).slice(0, 2).map((word) => Array.from(word)[0]?.toUpperCase()).join("");
+const initialsOf = (name: string) =>
+  name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => Array.from(word)[0]?.toUpperCase())
+    .join("");
 
 /** Who is signed in, and what they can change about that. */
-function AccountItems({ user, onOpenAccount, onOpenThemes, onSignOut, onSeeAs }: Pick<AppShellProps, "user" | "onOpenAccount" | "onOpenThemes" | "onSignOut" | "onSeeAs">) {
+function AccountItems({
+  user,
+  onOpenAccount,
+  onOpenThemes,
+  onSignOut,
+  onSeeAs,
+}: Pick<AppShellProps, "user" | "onOpenAccount" | "onOpenThemes" | "onSignOut" | "onSeeAs">) {
   const choice = useThemeChoice();
   return (
     <>
@@ -245,13 +362,32 @@ function AccountItems({ user, onOpenAccount, onOpenThemes, onSignOut, onSeeAs }:
       </div>
       <MenuGroup label="Theme">
         {themeChoices.map(({ value, label }) => (
-          <MenuChoice key={value} checked={choice === value} onSelect={() => { setTheme(value); }}>
+          <MenuChoice
+            key={value}
+            checked={choice === value}
+            onSelect={() => {
+              setTheme(value);
+            }}
+          >
             {label}
           </MenuChoice>
         ))}
       </MenuGroup>
-      {onSeeAs !== undefined && user.look === undefined && demoPeople.map(({ name, email }) => <MenuItem key={email} onSelect={() => { onSeeAs(email); }}>See as {name}</MenuItem>)}
-      {onOpenThemes !== undefined && user.look === undefined && <MenuItem onSelect={onOpenThemes}>Colour themes</MenuItem>}
+      {onSeeAs !== undefined &&
+        user.look === undefined &&
+        demoPeople.map(({ name, email }) => (
+          <MenuItem
+            key={email}
+            onSelect={() => {
+              onSeeAs(email);
+            }}
+          >
+            See as {name}
+          </MenuItem>
+        ))}
+      {onOpenThemes !== undefined && user.look === undefined && (
+        <MenuItem onSelect={onOpenThemes}>Colour themes</MenuItem>
+      )}
       {user.look === undefined && <MenuItem onSelect={onOpenAccount}>Your account</MenuItem>}
       {!inDemo && <MenuItem onSelect={onSignOut}>Sign out</MenuItem>}
     </>
@@ -294,17 +430,18 @@ export function PageHeader({ title, description, status, children, actions, comp
   const inBar = wide || compact;
   return (
     <>
-      {frame.end !== null && createPortal(
-        <>
-          <div className={styles.barTitle}>
-            <h1>{title}</h1>
-            {status}
-          </div>
-          {inBar && children}
-          {inBar && actions !== undefined && <div className={styles.pageActions}>{actions}</div>}
-        </>,
-        frame.end,
-      )}
+      {frame.end !== null &&
+        createPortal(
+          <>
+            <div className={styles.barTitle}>
+              <h1>{title}</h1>
+              {status}
+            </div>
+            {inBar && children}
+            {inBar && actions !== undefined && <div className={styles.pageActions}>{actions}</div>}
+          </>,
+          frame.end,
+        )}
       {description !== undefined && <p className={styles.intro}>{description}</p>}
       {!inBar && (children !== undefined || actions !== undefined) && (
         <div className={styles.phoneTools}>

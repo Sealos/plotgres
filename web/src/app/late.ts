@@ -23,7 +23,9 @@ export interface Latest {
 export function useLatest(): Latest {
   const [latest] = useState<Latest>(() => {
     let running: AbortController | undefined;
-    const stop = () => { running?.abort(); };
+    const stop = () => {
+      running?.abort();
+    };
     return {
       begin: () => {
         stop();
@@ -43,13 +45,18 @@ export function usePageNavigate() {
   const open = useRef(true);
   useEffect(() => {
     open.current = true;
-    return () => { open.current = false; };
+    return () => {
+      open.current = false;
+    };
   }, []);
-  return useCallback(async (to: string, options?: NavigateOptions) => {
-    if (open.current) {
-      await navigate(to, options);
-    }
-  }, [navigate]);
+  return useCallback(
+    async (to: string, options?: NavigateOptions) => {
+      if (open.current) {
+        await navigate(to, options);
+      }
+    },
+    [navigate],
+  );
 }
 
 /**

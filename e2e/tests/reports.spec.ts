@@ -15,7 +15,9 @@ async function passTime(name: string) {
   await using database = await connect(metadata.login, metadata.database);
   await database.client.query(
     `UPDATE plotgres.schedules SET next_run_at = now() - interval '1 second', due_at = now() - interval '1 second'
-      WHERE id = (SELECT schedule_id FROM plotgres.reports WHERE name = $1)`, [name]);
+      WHERE id = (SELECT schedule_id FROM plotgres.reports WHERE name = $1)`,
+    [name],
+  );
 }
 
 test.describe("as a viewer", () => {
@@ -31,20 +33,44 @@ test.describe("as a viewer", () => {
     const hidden = await library.connection({ default_access: "none" });
     const status = { parameters: [{ name: "country", label: "", type: "text", default_value: null, required: false }] };
     const where = "WHERE country::text = coalesce({{country}}, country::text)";
-    const customers = await library.question(connection, `SELECT count(*) AS customers, count(*) FILTER (WHERE newsletter) AS newsletter FROM customers ${where}`, { name: unique("Customers"), ...status });
-    const interests = await library.question(connection, `SELECT interest, count(*) AS customers FROM customers, unnest(interests) AS interest ${where} GROUP BY 1 ORDER BY 2 DESC, 1`,
-      { name: unique("Customers by interest"), ...status, ...chart("bar", "interest", "customers") });
-    const months = await library.question(connection, "SELECT date_trunc('month', ordered_at)::date AS month, count(*) AS orders FROM orders GROUP BY 1 ORDER BY 1",
-      { name: unique("Orders by month"), ...chart("line", "month", "orders") });
-    const shares = await library.question(connection, `SELECT CASE WHEN newsletter THEN 'With newsletter' ELSE 'Without' END AS kind, count(*) AS customers FROM customers ${where} GROUP BY 1`,
-      { name: unique("Newsletter"), ...status, ...chart("pie", "kind", "customers") });
+    const customers = await library.question(
+      connection,
+      `SELECT count(*) AS customers, count(*) FILTER (WHERE newsletter) AS newsletter FROM customers ${where}`,
+      { name: unique("Customers"), ...status },
+    );
+    const interests = await library.question(
+      connection,
+      `SELECT interest, count(*) AS customers FROM customers, unnest(interests) AS interest ${where} GROUP BY 1 ORDER BY 2 DESC, 1`,
+      { name: unique("Customers by interest"), ...status, ...chart("bar", "interest", "customers") },
+    );
+    const months = await library.question(
+      connection,
+      "SELECT date_trunc('month', ordered_at)::date AS month, count(*) AS orders FROM orders GROUP BY 1 ORDER BY 1",
+      { name: unique("Orders by month"), ...chart("line", "month", "orders") },
+    );
+    const shares = await library.question(
+      connection,
+      `SELECT CASE WHEN newsletter THEN 'With newsletter' ELSE 'Without' END AS kind, count(*) AS customers FROM customers ${where} GROUP BY 1`,
+      { name: unique("Newsletter"), ...status, ...chart("pie", "kind", "customers") },
+    );
     const broken = await library.question(connection, "SELECT 1 / 0 AS broken", { name: unique("Margin") });
     const secret = await library.question(hidden, "SELECT 1", { name: unique("Salaries") });
     const mappings = [{ parameter: "country", filter: "country" }];
-    const board = await library.dashboard([
-      { body: "Good morning! These are the numbers of the week.", y: 0, width: 12, height: 2 },
-      { question: customers, y: 2, mappings }, { question: interests, y: 6, mappings }, { question: months, y: 10 }, { question: shares, y: 22, mappings }, { question: broken, y: 14 }, { question: secret, y: 18 },
-    ], { name: unique("Customers and orders"), filters: [{ name: "country", label: "Country", type: "text", default_value: null }] });
+    const board = await library.dashboard(
+      [
+        { body: "Good morning! These are the numbers of the week.", y: 0, width: 12, height: 2 },
+        { question: customers, y: 2, mappings },
+        { question: interests, y: 6, mappings },
+        { question: months, y: 10 },
+        { question: shares, y: 22, mappings },
+        { question: broken, y: 14 },
+        { question: secret, y: 18 },
+      ],
+      {
+        name: unique("Customers and orders"),
+        filters: [{ name: "country", label: "Country", type: "text", default_value: null }],
+      },
+    );
     const name = unique("Monday numbers");
     const recipient = `${name.replaceAll(" ", ".").toLowerCase()}@example.com`;
     await page.goto(`/dashboards/${board.id}?country=IT`);
@@ -60,7 +86,10 @@ test.describe("as a viewer", () => {
     // A click outside asks once.
     await page.mouse.click(5, 5);
     await expect(page.getByRole("alertdialog")).toHaveCount(1);
-    await page.getByRole("alertdialog", { name: "Leave without saving?" }).getByRole("button", { name: "Cancel" }).click();
+    await page
+      .getByRole("alertdialog", { name: "Leave without saving?" })
+      .getByRole("button", { name: "Cancel" })
+      .click();
     await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue(name);
     await dialog.getByLabel("Add a CSV file for each result").check();
     await dialog.getByRole("button", { name: "Preview" }).click();
@@ -68,7 +97,9 @@ test.describe("as a viewer", () => {
     const email = preview.frameLocator('iframe[title="Email"]');
     await expect(email.getByRole("heading", { name: board.name })).toBeVisible();
     await expect(email.getByRole("heading", { name: interests.name })).toBeVisible();
-    await expect(email.getByRole("img", { name: `${months.name}. Line chart of orders by month, with 24 points.` })).toBeVisible();
+    await expect(
+      email.getByRole("img", { name: `${months.name}. Line chart of orders by month, with 24 points.` }),
+    ).toBeVisible();
     await expect(email.getByRole("img", { name: `${interests.name}. Bar chart` })).toBeVisible();
     await expect(preview.getByRole("group", { name: "Missing cards" })).toContainText("The query failed.");
     await expect(email.getByText("22012")).toHaveCount(0);
@@ -83,7 +114,9 @@ test.describe("as a viewer", () => {
 
     await dialog.getByLabel("Email addresses").fill("someone@example.org");
     await dialog.getByRole("button", { name: "Save report" }).click();
-    await expect(dialog.getByText("The settings of Plotgres do not allow messages to someone@example.org.")).toBeVisible();
+    await expect(
+      dialog.getByText("The settings of Plotgres do not allow messages to someone@example.org."),
+    ).toBeVisible();
     await dialog.getByLabel("Email addresses").fill(recipient);
     await page.setViewportSize(phone);
     await screenshot(page, "report-form-phone");
@@ -94,10 +127,15 @@ test.describe("as a viewer", () => {
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
 
     await passTime(name);
-    await expect.poll(async () => {
-      await page.goto("/reports");
-      return row(page, name).textContent();
-    }, { timeout: 120_000, intervals: [2000] }).toContain("2 cards are missing");
+    await expect
+      .poll(
+        async () => {
+          await page.goto("/reports");
+          return row(page, name).textContent();
+        },
+        { timeout: 120_000, intervals: [2000] },
+      )
+      .toContain("2 cards are missing");
     const mail = await mailTo(recipient);
     expect(mail.subject).toBe(name);
     expect(mail.text).toContain("Country: IT");
@@ -117,26 +155,40 @@ test.describe("as a viewer", () => {
     expect(mail.files).not.toContain("chart-1.png");
     expect(mail.files).toContain(`${interests.name}.csv`);
     // What a mail program shows, without any request.
-    for (const [size, viewport] of [["wide", { width: 900, height: 1200 }], ["narrow", phone]] as const) {
+    for (const [size, viewport] of [
+      ["wide", { width: 900, height: 1200 }],
+      ["narrow", phone],
+    ] as const) {
       const context = await browser.newContext({ viewport, javaScriptEnabled: false, offline: true });
       const program = await context.newPage();
       await program.setContent(shown);
       await expect(program.getByRole("link", { name: "Open the dashboard" })).toBeVisible();
       for (const image of await program.getByRole("img").all()) {
-        await expect.poll(() => image.boundingBox().then((box) => (box?.width ?? 0) > 300 && box !== null && box.x + box.width <= viewport.width)).toBe(true);
+        await expect
+          .poll(() =>
+            image
+              .boundingBox()
+              .then((box) => (box?.width ?? 0) > 300 && box !== null && box.x + box.width <= viewport.width),
+          )
+          .toBe(true);
       }
       await screenshot(program, `email-${size}`);
       await context.close();
     }
 
-    await row(page, name).getByRole("button", { name: `Actions for ${name}` }).click();
+    await row(page, name)
+      .getByRole("button", { name: `Actions for ${name}` })
+      .click();
     await page.getByRole("menuitem", { name: "History" }).click();
     await expect(page.getByRole("table", { name: "Runs" })).toContainText(`${recipient}: sent`);
     await screenshot(page, "report-history");
     await page.getByRole("button", { name: "Close", exact: true }).click();
     // What was found is gone once it is sent.
     await using database = await connect(metadata.login, metadata.database);
-    const { rows } = await database.client.query("SELECT FROM plotgres.report_contents p JOIN plotgres.report_runs r ON r.id = p.run_id JOIN plotgres.reports o ON o.schedule_id = r.report_id WHERE o.name = $1", [name]);
+    const { rows } = await database.client.query(
+      "SELECT FROM plotgres.report_contents p JOIN plotgres.report_runs r ON r.id = p.run_id JOIN plotgres.reports o ON o.schedule_id = r.report_id WHERE o.name = $1",
+      [name],
+    );
     expect(rows).toHaveLength(0);
   });
 });
@@ -146,29 +198,108 @@ test.describe("as an administrator", () => {
 
   test("an email has pictures of funnels, gauges, box plots and countries", async ({ library, browser }) => {
     const connection = await library.connection();
-    const steps = "SELECT * FROM (VALUES (1, 'Visited', 2000), (2, 'Basket', 500), (3, 'Paid', 400)) AS t (n, step, people) ORDER BY n";
-    const gauge = { visualization: { type: "gauge", y_min: 0, y_max: 100, series: [{ column: "score", label: "Score" }], goals: [{ label: "Goal", value: 90, column: null, right_axis: false }],
-      ranges: [{ from: 0, label: "Low", color: "red" }, { from: 50, label: "Good", color: "green" }] } };
-    const joins = [{ type: "inner", left_alias: "orders", alias: "customers", schema: "public", table: "customers", left_columns: ["customer_id"], right_columns: ["id"] },
-      { type: "inner", left_alias: "orders", alias: "lines", schema: "public", table: "order_lines", left_columns: ["id"], right_columns: ["order_id"] }];
-    const spread = { source: { alias: "orders", schema: "public", table: "orders" }, joins, columns: [{ alias: "customers", column: "country" }], filters: [], box: { alias: "lines", column: "unit_price" } };
-    const board = await library.dashboard([
-      { question: await library.question(connection, steps, { name: unique("Steps"), ...chart("funnel", "step", "people") }) },
-      { question: await library.question(connection, "SELECT 72 AS score", { name: unique("Score"), ...gauge }), y: 4 },
-      { question: await library.built(connection, spread, { name: unique("Prices"), visualization: { type: "boxplot", x_column: "country", series: [] } }), y: 8 },
-      { question: await library.question(connection, "SELECT country, count(*) AS customers FROM customers GROUP BY 1 UNION ALL SELECT 'Atlantis', 1", { name: unique("Countries"), ...chart("regions", "country", "customers") }), y: 12 },
-    ], { name: unique("More kinds") });
+    const steps =
+      "SELECT * FROM (VALUES (1, 'Visited', 2000), (2, 'Basket', 500), (3, 'Paid', 400)) AS t (n, step, people) ORDER BY n";
+    const gauge = {
+      visualization: {
+        type: "gauge",
+        y_min: 0,
+        y_max: 100,
+        series: [{ column: "score", label: "Score" }],
+        goals: [{ label: "Goal", value: 90, column: null, right_axis: false }],
+        ranges: [
+          { from: 0, label: "Low", color: "red" },
+          { from: 50, label: "Good", color: "green" },
+        ],
+      },
+    };
+    const joins = [
+      {
+        type: "inner",
+        left_alias: "orders",
+        alias: "customers",
+        schema: "public",
+        table: "customers",
+        left_columns: ["customer_id"],
+        right_columns: ["id"],
+      },
+      {
+        type: "inner",
+        left_alias: "orders",
+        alias: "lines",
+        schema: "public",
+        table: "order_lines",
+        left_columns: ["id"],
+        right_columns: ["order_id"],
+      },
+    ];
+    const spread = {
+      source: { alias: "orders", schema: "public", table: "orders" },
+      joins,
+      columns: [{ alias: "customers", column: "country" }],
+      filters: [],
+      box: { alias: "lines", column: "unit_price" },
+    };
+    const board = await library.dashboard(
+      [
+        {
+          question: await library.question(connection, steps, {
+            name: unique("Steps"),
+            ...chart("funnel", "step", "people"),
+          }),
+        },
+        {
+          question: await library.question(connection, "SELECT 72 AS score", { name: unique("Score"), ...gauge }),
+          y: 4,
+        },
+        {
+          question: await library.built(connection, spread, {
+            name: unique("Prices"),
+            visualization: { type: "boxplot", x_column: "country", series: [] },
+          }),
+          y: 8,
+        },
+        {
+          question: await library.question(
+            connection,
+            "SELECT country, count(*) AS customers FROM customers GROUP BY 1 UNION ALL SELECT 'Atlantis', 1",
+            { name: unique("Countries"), ...chart("regions", "country", "customers") },
+          ),
+          y: 12,
+        },
+      ],
+      { name: unique("More kinds") },
+    );
     const { html } = await library.send<{ html: string }>("POST", `/api/dashboards/${board.id}/reports/preview`, {
-      name: "More kinds", schedule: { frequency: "daily", time: "07:00", time_zone: "Europe/Rome" }, filters: {}, include_files: false, destinations: [],
+      name: "More kinds",
+      schedule: { frequency: "daily", time: "07:00", time_zone: "Europe/Rome" },
+      filters: {},
+      include_files: false,
+      destinations: [],
     });
-    for (const [size, viewport] of [["wide", { width: 900, height: 1200 }], ["narrow", phone]] as const) {
+    for (const [size, viewport] of [
+      ["wide", { width: 900, height: 1200 }],
+      ["narrow", phone],
+    ] as const) {
       const context = await browser.newContext({ viewport, javaScriptEnabled: false, offline: true });
       const program = await context.newPage();
       await program.setContent(html);
-      await expect(program.getByRole("img", { name: "with 3 steps: Visited 2,000, Basket 500 (25% of the first step), Paid 400 (20% of the first step, 80% of the step before)." })).toBeVisible();
-      await expect(program.getByRole("img", { name: "Gauge of Score: 72, between 0 and 100. It is in the range Good: 50 to 100. Its ranges are Low: 0 to 50, Good: 50 to 100. Goal: 90." })).toBeVisible();
-      await expect(program.getByRole("img", { name: /Box plot, Median of unit price by country\. .*: median [\d.]+, half from/ })).toBeVisible();
-      await expect(program.getByRole("img", { name: /Map of regions, customers by country, the largest first\./ })).toBeVisible();
+      await expect(
+        program.getByRole("img", {
+          name: "with 3 steps: Visited 2,000, Basket 500 (25% of the first step), Paid 400 (20% of the first step, 80% of the step before).",
+        }),
+      ).toBeVisible();
+      await expect(
+        program.getByRole("img", {
+          name: "Gauge of Score: 72, between 0 and 100. It is in the range Good: 50 to 100. Its ranges are Low: 0 to 50, Good: 50 to 100. Goal: 90.",
+        }),
+      ).toBeVisible();
+      await expect(
+        program.getByRole("img", { name: /Box plot, Median of unit price by country\. .*: median [\d.]+, half from/ }),
+      ).toBeVisible();
+      await expect(
+        program.getByRole("img", { name: /Map of regions, customers by country, the largest first\./ }),
+      ).toBeVisible();
       await expect(program.getByText(/no country is called "Atlantis"/)).toBeVisible();
       await expect(program.getByRole("columnheader", { name: "Number of outliers" })).toBeAttached();
       await expect(program.getByText("{}")).toHaveCount(0);
@@ -185,10 +316,15 @@ test.describe("as an administrator", () => {
 
   test("the reports of everybody are listed, and one is paused", async ({ page, library }) => {
     const connection = await library.connection();
-    const board = await library.dashboard([{ question: await library.question(connection, "SELECT 1 AS one") }], { name: unique("Board") });
+    const board = await library.dashboard([{ question: await library.question(connection, "SELECT 1 AS one") }], {
+      name: unique("Board"),
+    });
     const name = unique("Every morning");
     await library.send("POST", `/api/dashboards/${board.id}/reports`, {
-      name, schedule: { frequency: "daily", time: "07:00", time_zone: "Europe/Rome" }, filters: {}, include_files: false,
+      name,
+      schedule: { frequency: "daily", time: "07:00", time_zone: "Europe/Rome" },
+      filters: {},
+      include_files: false,
       destinations: [{ channel: "email", recipient: "someone@example.com" }],
     });
     await page.goto(listed("dashboards", board.name));
@@ -198,7 +334,9 @@ test.describe("as an administrator", () => {
     await expect(page).toHaveURL(/\/reports$/);
     await page.getByLabel("Search reports").fill(name);
     await expect(row(page, name)).toContainText("Every day at 07:00, Europe/Rome");
-    await row(page, name).getByRole("button", { name: `Actions for ${name}` }).click();
+    await row(page, name)
+      .getByRole("button", { name: `Actions for ${name}` })
+      .click();
     await page.getByRole("menuitem", { name: "Pause" }).click();
     await expect(row(page, name)).toContainText("The owner paused it.");
     await page.getByLabel("Search reports").fill("");

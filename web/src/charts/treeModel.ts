@@ -51,16 +51,21 @@ interface Limits {
 }
 
 /** With one level, names tell the parts apart. With two, colours have to, and there are eight. internal/reports/tree.go has the same limits. */
-const limitsOf = (type: TreeChart["type"], levels: number): Limits => (type === "sunburst"
-  ? { most: [colorSlots.length, 12, 12, 12], least: 0.005, always: 7 }
-  : { most: levels === 1 ? [30] : [colorSlots.length, 20], least: 0.002, always: 7 });
+const limitsOf = (type: TreeChart["type"], levels: number): Limits =>
+  type === "sunburst"
+    ? { most: [colorSlots.length, 12, 12, 12], least: 0.005, always: 7 }
+    : { most: levels === 1 ? [30] : [colorSlots.length, 20], least: 0.002, always: 7 };
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
 
 /** Why a value has no area. */
 const reasons = [
   { is: (value: Value) => value === null, one: "has no value", many: "have no value" },
-  { is: (value: Value) => value !== null && decimalsOf(value) === undefined, one: "is not a usable number", many: "are not usable numbers" },
+  {
+    is: (value: Value) => value !== null && decimalsOf(value) === undefined,
+    one: "is not a usable number",
+    many: "are not usable numbers",
+  },
   { is: (value: Value) => value !== null && compareNumbers(value, "0") === 0, one: "is zero", many: "are zero" },
   { is: (value: Value) => value !== null && compareNumbers(value, "0") < 0, one: "is negative", many: "are negative" },
 ];
@@ -72,36 +77,58 @@ function whyNot(values: readonly Value[]): string {
     const at = reasons.findIndex(({ is }) => is(value));
     counts[at] = (counts[at] ?? 0) + 1;
   }
-  const said = reasons.flatMap(({ one, many }, at) => ((counts[at] ?? 0) === 0 ? [] : [plural(counts[at] ?? 0, one, many)]));
+  const said = reasons.flatMap(({ one, many }, at) =>
+    (counts[at] ?? 0) === 0 ? [] : [plural(counts[at] ?? 0, one, many)],
+  );
   return said.length < 2 ? said.join("") : `${said.slice(0, -1).join(", ")} and ${said.at(-1) ?? ""}`;
 }
 
 function skippedNote(values: readonly Value[]): string {
   const rows = `${plural(values.length, "row is", "rows are")} not shown`;
   const [first, ...others] = reasons.filter(({ is }) => values.some(is));
-  return others.length > 0 || first === undefined ? `${rows}: ${whyNot(values)}.` : `${rows} because ${values.length === 1 ? `it ${first.one}` : `they ${first.many}`}.`;
+  return others.length > 0 || first === undefined
+    ? `${rows}: ${whyNot(values)}.`
+    : `${rows} because ${values.length === 1 ? `it ${first.one}` : `they ${first.many}`}.`;
 }
 
 /** Those with the largest numbers first. Close numbers can be the same in JavaScript, and only then does it need all of their digits. */
-const bySize = (a: { text: string; number: number }, b: { text: string; number: number }) => b.number - a.number || compareNumbers(b.text, a.text);
+const bySize = (a: { text: string; number: number }, b: { text: string; number: number }) =>
+  b.number - a.number || compareNumbers(b.text, a.text);
 
 /** Adds up the rows of a result by one column or several, each of which divides the parts of the one before. */
-export function prepareTree(result: ResultSet, { spec, x, group, levels: deeper, series: [{ column, label }], format, known }: Located): PreparedChart {
+export function prepareTree(
+  result: ResultSet,
+  { spec, x, group, levels: deeper, series: [{ column, label }], format, known }: Located,
+): PreparedChart {
   const type = spec.type === "sunburst" ? "sunburst" : "treemap";
   const located = [x, ...(group === undefined ? [] : [group, ...deeper])];
   const limits = limitsOf(type, located.length);
   const all = Array.from({ length: result.rowCount }, (_, row) => row);
   const values = all.map((row) => result.value(row, column));
-  const isCounted = values.map((value) => value !== null && decimalsOf(value) !== undefined && compareNumbers(value, "0") > 0);
+  const isCounted = values.map(
+    (value) => value !== null && decimalsOf(value) !== undefined && compareNumbers(value, "0") > 0,
+  );
   const skipped = values.filter((_, row) => isCounted[row] !== true);
   if (skipped.length === values.length) {
-    return { state: "incompatible", reason: `There is nothing to draw, because no row has a value above zero: ${whyNot(skipped)}.` };
+    return {
+      state: "incompatible",
+      reason: `There is nothing to draw, because no row has a value above zero: ${whyNot(skipped)}.`,
+    };
   }
   const levels = located.map((each) => headingsOf(result, each.column, format));
-  const sumOf = (rows: readonly number[]) => combineValues(rows.filter((row) => isCounted[row]).map((row) => values[row] ?? null), "sum") ?? "0";
+  const sumOf = (rows: readonly number[]) =>
+    combineValues(
+      rows.filter((row) => isCounted[row]).map((row) => values[row] ?? null),
+      "sum",
+    ) ?? "0";
   const total = sumOf(all);
-  const partOf = (rows: readonly number[], level: number, name: string): ChartPart =>
-    ({ result, rows, places: located.slice(0, level + 1).map((each) => each.column), column, label: name });
+  const partOf = (rows: readonly number[], level: number, name: string): ChartPart => ({
+    result,
+    rows,
+    places: located.slice(0, level + 1).map((each) => each.column),
+    column,
+    label: name,
+  });
 
   const divide = (rows: readonly number[], level: number, parent: TreePart | undefined): TreePart[] => {
     const siblings = new Map<Heading, number[]>();
@@ -114,22 +141,50 @@ export function prepareTree(result: ResultSet, { spec, x, group, levels: deeper,
       }
     }
     // A part has all of its rows, also those without an area: whoever looks behind it wants to see them.
-    const sized = [...siblings].filter(([, own]) => own.some((row) => isCounted[row])).map(([heading, own]) => {
-      const text = sumOf(own);
-      return { heading, rows: own, text, number: Number(text), size: Number(shareOf(text, total) ?? 0) };
-    }).sort(bySize);
+    const sized = [...siblings]
+      .filter(([, own]) => own.some((row) => isCounted[row]))
+      .map(([heading, own]) => {
+        const text = sumOf(own);
+        return { heading, rows: own, text, number: Number(text), size: Number(shareOf(text, total) ?? 0) };
+      })
+      .sort(bySize);
     const most = limits.most[level] ?? 0;
     const small = sized.findIndex(({ size }) => size < limits.least);
     const large = small < 0 ? sized.length : Math.max(small, limits.always);
     // "Other (1)" would say less than the name.
-    const shown = Math.min(sized.length > most ? most - 1 : sized.length, large >= sized.length - 1 ? sized.length : large);
+    const shown = Math.min(
+      sized.length > most ? most - 1 : sized.length,
+      large >= sized.length - 1 ? sized.length : large,
+    );
     const rest = sized.slice(shown);
-    const colored = sized.slice(0, Math.min(shown, sized.length > colorSlots.length ? colorSlots.length - 1 : colorSlots.length));
-    const colors = parent === undefined ? assignColors(colored.map(({ heading }) => nameOf(heading.value)), known) : [];
-    const make = (key: string, name: string, own: readonly number[], text: string, size: number, color: TreePart["color"], isOther: boolean): TreePart => {
+    const colored = sized.slice(
+      0,
+      Math.min(shown, sized.length > colorSlots.length ? colorSlots.length - 1 : colorSlots.length),
+    );
+    const colors =
+      parent === undefined
+        ? assignColors(
+            colored.map(({ heading }) => nameOf(heading.value)),
+            known,
+          )
+        : [];
+    const make = (
+      key: string,
+      name: string,
+      own: readonly number[],
+      text: string,
+      size: number,
+      color: TreePart["color"],
+      isOther: boolean,
+    ): TreePart => {
       const path = parent === undefined ? name : `${parent.part.label ?? ""}, ${name}`;
       const made: TreePart = {
-        key, label: name, level, text, size, color,
+        key,
+        label: name,
+        level,
+        text,
+        size,
+        color,
         ofWhole: writeShare(text, total) ?? "",
         ofParent: parent && writeShare(text, parent.text),
         children: [],
@@ -138,11 +193,27 @@ export function prepareTree(result: ResultSet, { spec, x, group, levels: deeper,
       return isOther || level + 1 === levels.length ? made : { ...made, children: divide(own, level + 1, made) };
     };
     return [
-      ...sized.slice(0, shown).map(({ heading, rows: own, text, size }, index) => make(heading.key, heading.label, own, text, size, parent?.color ?? colors[index] ?? "other", false)),
-      ...(rest.length === 0 ? [] : [make(
-        "other", `Other (${rest.length.toLocaleString("en")})`, rest.flatMap((each) => each.rows),
-        combineValues(rest.map(({ text }) => text), "sum") ?? "0", rest.reduce((sum, { size }) => sum + size, 0), parent?.color ?? "other", true,
-      )]),
+      ...sized
+        .slice(0, shown)
+        .map(({ heading, rows: own, text, size }, index) =>
+          make(heading.key, heading.label, own, text, size, parent?.color ?? colors[index] ?? "other", false),
+        ),
+      ...(rest.length === 0
+        ? []
+        : [
+            make(
+              "other",
+              `Other (${rest.length.toLocaleString("en")})`,
+              rest.flatMap((each) => each.rows),
+              combineValues(
+                rest.map(({ text }) => text),
+                "sum",
+              ) ?? "0",
+              rest.reduce((sum, { size }) => sum + size, 0),
+              parent?.color ?? "other",
+              true,
+            ),
+          ]),
     ];
   };
 
@@ -160,7 +231,17 @@ export function prepareTree(result: ResultSet, { spec, x, group, levels: deeper,
     at.set(last, count);
     shared += count === 2 ? 1 : 0;
   }
-  const hints = [...new Set(levels.flatMap(({ all: headings }, level) => shortDateNotes(headings.map(({ value }) => value), located[level]?.type ?? "", format.forPeriod(located[level]?.period))))];
+  const hints = [
+    ...new Set(
+      levels.flatMap(({ all: headings }, level) =>
+        shortDateNotes(
+          headings.map(({ value }) => value),
+          located[level]?.type ?? "",
+          format.forPeriod(located[level]?.period),
+        ),
+      ),
+    ),
+  ];
   return {
     state: "ready",
     notes: [
@@ -186,7 +267,11 @@ export function partAtPath({ parts }: Pick<TreeChart, "parts">, path: readonly n
 }
 
 /** Where a key leads: left and right to a sibling, down into a part, and up to the one that it is in. */
-export function nextPath(chart: Pick<TreeChart, "parts">, path: readonly number[] | undefined, key: string): readonly number[] {
+export function nextPath(
+  chart: Pick<TreeChart, "parts">,
+  path: readonly number[] | undefined,
+  key: string,
+): readonly number[] {
   if (path === undefined || path.length === 0) {
     return key === "End" || key === "ArrowLeft" ? [chart.parts.length - 1] : [0];
   }
@@ -213,13 +298,21 @@ export function nextPath(chart: Pick<TreeChart, "parts">, path: readonly number[
 
 /** What the share of a part is of, in words. The parent is the last one but one of the levels that the path names. */
 export function sharesOf({ ofWhole, ofParent }: TreePart, parent: TreePart | undefined): readonly string[] {
-  return [`${ofWhole} of the total`, ...(ofParent === undefined || parent === undefined ? [] : [`${ofParent} of ${parent.label}`])];
+  return [
+    `${ofWhole} of the total`,
+    ...(ofParent === undefined || parent === undefined ? [] : [`${ofParent} of ${parent.label}`]),
+  ];
 }
 
 /** A part for a screen reader, with its value and shares. */
 export const describePart = (chart: TreeChart, path: readonly number[]): string => {
   const found = partAtPath(chart, path);
-  return found === undefined ? "" : [`${found.part.label ?? found.label}: ${chart.format.number(found.text)}`, ...sharesOf(found, partAtPath(chart, path.slice(0, -1)))].join(", ");
+  return found === undefined
+    ? ""
+    : [
+        `${found.part.label ?? found.label}: ${chart.format.number(found.text)}`,
+        ...sharesOf(found, partAtPath(chart, path.slice(0, -1))),
+      ].join(", ");
 };
 
 /** All of it in a sentence, with the largest parts. */

@@ -21,12 +21,13 @@ describe("a theme as JSON", () => {
     const found = read(text);
     expect(found.theme).toEqual(theme);
     expect(found.code).toBe(code);
-    const field = code?.startsWith("invalid_") === true && code !== "invalid_theme" ? code.slice("invalid_".length) : "";
+    const field =
+      code?.startsWith("invalid_") === true && code !== "invalid_theme" ? code.slice("invalid_".length) : "";
     expect(found.message ?? "").toContain(field);
   });
 
   it("is the same after it was written and read", () => {
-    for (const theme of [...Object.values(readyThemes), { ...readyThemes.fjord, name: "\"accent\": \\ </style> {}" }]) {
+    for (const theme of [...Object.values(readyThemes), { ...readyThemes.fjord, name: '"accent": \\ </style> {}' }]) {
       expect(readDocument(writeDocument(theme))).toEqual(theme);
     }
   });

@@ -23,7 +23,12 @@ export function rememberMaps(): (key: string) => MapMemory {
   const known = new Map<string, MapMemory>();
   return (key) => {
     let view: MapView | undefined;
-    const memory = known.get(key) ?? { read: () => view, keep: (next) => { view = next; } };
+    const memory = known.get(key) ?? {
+      read: () => view,
+      keep: (next) => {
+        view = next;
+      },
+    };
     known.set(key, memory);
     return memory;
   };

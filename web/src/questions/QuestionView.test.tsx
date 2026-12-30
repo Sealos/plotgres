@@ -15,7 +15,9 @@ const onNewer = vi.fn();
 const page = (question: Question, address = "/questions/q1") => (
   <MemoryRouter initialEntries={[address]}>
     <ToastProvider>
-      <SessionContext value={session}><QuestionView question={question} onNewer={onNewer} /></SessionContext>
+      <SessionContext value={session}>
+        <QuestionView question={question} onNewer={onNewer} />
+      </SessionContext>
     </ToastProvider>
   </MemoryRouter>
 );
@@ -27,7 +29,9 @@ const question = () =>
   });
 const route = "POST /api/questions/q1/run";
 const start = () => serve({ [route]: () => ndjson([columnsLine(["n", "integer"]), ["1"], lastLine]) });
-const type = (value: string) => { fireEvent.change(screen.getByLabelText(/^Most/), { target: { value } }); };
+const type = (value: string) => {
+  fireEvent.change(screen.getByLabelText(/^Most/), { target: { value } });
+};
 const old = "Rows of earlier values";
 
 it("runs with the values on the screen when the question is loaded again", async () => {
@@ -38,7 +42,9 @@ it("runs with the values on the screen when the question is loaded again", async
   fireEvent.click(screen.getByRole("button", { name: "Run" }));
   await screen.findByText(/^1 row in/);
   rerender(page(question()));
-  await waitFor(() => { expect(sent(route)).toHaveLength(3); });
+  await waitFor(() => {
+    expect(sent(route)).toHaveLength(3);
+  });
   expect(sent(route)).toEqual([{ values: { most: "2" } }, { values: { most: "5" } }, { values: { most: "5" } }]);
 });
 
@@ -73,15 +79,21 @@ it("marks rows of an earlier version that cannot run again yet", async () => {
   const { rerender } = render(page(question()));
   await screen.findByText(/^1 row in/);
   const [most] = question().parameters;
-  rerender(page({ ...question(), version: 4, parameters: most === undefined ? [] : [{ ...most, default_value: null }] }));
+  rerender(
+    page({ ...question(), version: 4, parameters: most === undefined ? [] : [{ ...most, default_value: null }] }),
+  );
   expect(screen.getByText("Rows of an earlier query")).toBeDefined();
 });
 
 it("shows what a newer version answered only together with that version, and does not run it twice", async () => {
-  const { sent } = serve({ [route]: () => ndjson([sourceLine(4, "c2"), columnsLine(["n", "integer"]), ["1"], lastLine]) });
+  const { sent } = serve({
+    [route]: () => ndjson([sourceLine(4, "c2"), columnsLine(["n", "integer"]), ["1"], lastLine]),
+  });
   onNewer.mockClear();
   const { rerender } = render(page(question()));
-  await waitFor(() => { expect(onNewer).toHaveBeenCalledOnce(); });
+  await waitFor(() => {
+    expect(onNewer).toHaveBeenCalledOnce();
+  });
   // Another connection, so not even marked.
   expect(await screen.findByText("No result yet")).toBeDefined();
   rerender(page({ ...question(), name: "February", version: 4, connection: { id: "c2", name: "Support" } }));
@@ -98,12 +110,17 @@ it("loads a question again whose parameters changed, but only once", async () =>
   const { rerender } = render(page(question()));
   await screen.findByText(/^1 row in/);
   const answered = routes[route];
-  routes[route] = () => Response.json({ error: { code: "unknown_parameter", message: "There is no parameter most." } }, { status: 422 });
+  routes[route] = () =>
+    Response.json({ error: { code: "unknown_parameter", message: "There is no parameter most." } }, { status: 422 });
   fireEvent.click(screen.getByRole("button", { name: "Run" }));
-  await waitFor(() => { expect(onNewer).toHaveBeenCalledOnce(); });
+  await waitFor(() => {
+    expect(onNewer).toHaveBeenCalledOnce();
+  });
   // The same version again, so asking for it once more would not end.
   rerender(page(question()));
-  await waitFor(() => { expect(sent(route)).toHaveLength(3); });
+  await waitFor(() => {
+    expect(sent(route)).toHaveLength(3);
+  });
   await screen.findByText("There is no parameter most.");
   expect(onNewer).toHaveBeenCalledOnce();
   if (answered !== undefined) {
@@ -117,12 +134,17 @@ it("loads a question again whose parameters changed, but only once", async () =>
 });
 
 it("runs a newer version again if it has a parameter that was not sent", async () => {
-  const { sent } = serve({ [route]: () => ndjson([sourceLine(4), columnsLine(["day", "date"], ["n", "integer"]), ["2026-01-01", "1"], lastLine]) });
+  const { sent } = serve({
+    [route]: () =>
+      ndjson([sourceLine(4), columnsLine(["day", "date"], ["n", "integer"]), ["2026-01-01", "1"], lastLine]),
+  });
   const { rerender } = render(page(question()));
   await screen.findByText(/^1 row in/);
   const region = { name: "region", label: "Region", type: "text" as const, default_value: "EU", required: true };
   rerender(page({ ...question(), version: 4, parameters: [...question().parameters, region] }));
-  await waitFor(() => { expect(sent(route)).toHaveLength(2); });
+  await waitFor(() => {
+    expect(sent(route)).toHaveLength(2);
+  });
   expect(sent(route)[1]).toMatchObject({ values: { region: "EU" } });
   await screen.findByText(/^1 row in/);
   expect(screen.queryByText(old)).toBeNull();
@@ -131,11 +153,19 @@ it("runs a newer version again if it has a parameter that was not sent", async (
 });
 
 it("shows a newer version as its author does, without running values that are only typed", async () => {
-  const { sent } = serve({ [route]: () => ndjson([sourceLine(4), columnsLine(["day", "date"], ["n", "integer"]), ["2026-01-01", "1"], lastLine]) });
+  const { sent } = serve({
+    [route]: () =>
+      ndjson([sourceLine(4), columnsLine(["day", "date"], ["n", "integer"]), ["2026-01-01", "1"], lastLine]),
+  });
   const { rerender } = render(page(question()));
   await screen.findByText(/^1 row in/);
   type("7");
-  const visualization = { ...tableVisualization, type: "bar" as const, x_column: "day", series: [{ column: "n", label: "", color: null }] };
+  const visualization = {
+    ...tableVisualization,
+    type: "bar" as const,
+    x_column: "day",
+    series: [{ column: "n", label: "", color: null }],
+  };
   rerender(page({ ...question(), version: 4, visualization }));
   expect(screen.getByRole("tab", { name: "Chart" }).getAttribute("aria-selected")).toBe("true");
   expect(screen.getByText(old)).toBeDefined();

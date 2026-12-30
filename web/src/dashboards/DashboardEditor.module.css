@@ -45,7 +45,8 @@ p + .tools {
 
 .grid {
   min-height: 12rem;
-  background: radial-gradient(circle, var(--color-control-border) 1px, transparent 1px) 0 0 / calc((100% + 12px) / 12) 68px;
+  background: radial-gradient(circle, var(--color-control-border) 1px, transparent 1px) 0 0 / calc((100% + 12px) / 12)
+    68px;
   background-position: -6px -6px;
 }
 

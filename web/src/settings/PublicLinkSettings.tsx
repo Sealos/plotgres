@@ -20,7 +20,11 @@ export function PublicLinkSettings() {
   const sharing = useResource<SharingSettings>(sharingPath);
   const [revoked, setRevoked] = useState(0);
   return (
-    <ResourceView resource={sharing} loading="Loading the settings for public links" failed="The settings for public links could not be loaded">
+    <ResourceView
+      resource={sharing}
+      loading="Loading the settings for public links"
+      failed="The settings for public links could not be loaded"
+    >
       {(settings) => (
         <div className={styles.group}>
           <PageSection
@@ -37,9 +41,22 @@ export function PublicLinkSettings() {
               failed="The public links could not be loaded"
               more="Show older ones"
             >
-              {(links) => links.length === 0
-                ? <EmptyState title="No public links">Links that people make appear here, and you can revoke them.</EmptyState>
-                : <LinkTable isWhole links={links} enabled={settings.enabled} onRevoked={() => { setRevoked((count) => count + 1); }} />}
+              {(links) =>
+                links.length === 0 ? (
+                  <EmptyState title="No public links">
+                    Links that people make appear here, and you can revoke them.
+                  </EmptyState>
+                ) : (
+                  <LinkTable
+                    isWhole
+                    links={links}
+                    enabled={settings.enabled}
+                    onRevoked={() => {
+                      setRevoked((count) => count + 1);
+                    }}
+                  />
+                )
+              }
             </PagedView>
           </PageSection>
         </div>
@@ -48,7 +65,13 @@ export function PublicLinkSettings() {
   );
 }
 
-function Settings({ settings, onChange }: { settings: SharingSettings; onChange: (settings: SharingSettings) => void }) {
+function Settings({
+  settings,
+  onChange,
+}: {
+  settings: SharingSettings;
+  onChange: (settings: SharingSettings) => void;
+}) {
   const { api } = useSession();
   const toast = useToast();
   const [pending, setPending] = useState(false);
@@ -76,14 +99,23 @@ function Settings({ settings, onChange }: { settings: SharingSettings; onChange:
   }
 
   return (
-    <Form pending={pending} errors={errors} onSubmit={(values) => { void save(values); }}>
+    <Form
+      pending={pending}
+      errors={errors}
+      onSubmit={(values) => {
+        void save(values);
+      }}
+    >
       <FormFields saving={pending}>
         <Checkbox
           name="enabled"
           label="Allow public links"
           defaultChecked={settings.enabled}
           disabled={isFixed}
-          hint={explained("If you turn this off, all links stop immediately. They work again when you turn it back on.", isFixed && "PLOTGRES_PUBLIC_LINKS")}
+          hint={explained(
+            "If you turn this off, all links stop immediately. They work again when you turn it back on.",
+            isFixed && "PLOTGRES_PUBLIC_LINKS",
+          )}
         />
         <TextArea
           name="embed_origins"
@@ -95,10 +127,19 @@ function Settings({ settings, onChange }: { settings: SharingSettings; onChange:
           defaultValue={settings.embed_origins.join("\n")}
           disabled={areSitesFixed}
           placeholder="https://intranet.example.com"
-          hint={explained("One per line, with https:// and without a path. If the list is empty, no other site can show a dashboard.", areSitesFixed && "PLOTGRES_EMBED_ORIGINS")}
+          hint={explained(
+            "One per line, with https:// and without a path. If the list is empty, no other site can show a dashboard.",
+            areSitesFixed && "PLOTGRES_EMBED_ORIGINS",
+          )}
         />
       </FormFields>
-      {!(isFixed && areSitesFixed) && <div><Button type="submit" variant="primary" pending={pending}>Save</Button></div>}
+      {!(isFixed && areSitesFixed) && (
+        <div>
+          <Button type="submit" variant="primary" pending={pending}>
+            Save
+          </Button>
+        </div>
+      )}
     </Form>
   );
 }

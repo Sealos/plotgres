@@ -46,7 +46,13 @@ interface Host {
 
 /** What wasm_exec.js of the Go distribution adds to the global object, and what it expects there. */
 interface Globals {
-  Go: new () => { env: Record<string, string>; exit: (code: number) => void; importObject: object; run: (instance: object) => Promise<void>; _scheduledTimeouts: Map<number, NodeJS.Timeout> };
+  Go: new () => {
+    env: Record<string, string>;
+    exit: (code: number) => void;
+    importObject: object;
+    run: (instance: object) => Promise<void>;
+    _scheduledTimeouts: Map<number, NodeJS.Timeout>;
+  };
   fs: object;
   path: typeof path;
   fetch: unknown;
@@ -69,10 +75,13 @@ if (parentPort === null) {
 }
 const port = parentPort;
 const { settings, certificates, runtime } = workerData as WorkerData;
-const post = (message: FromWorker) => { port.postMessage(message, transferred(message)); };
+const post = (message: FromWorker) => {
+  port.postMessage(message, transferred(message));
+};
 const running = new Map<number, Running>();
 const host: Host = {
-  settings: [...settings, ["PLOTGRES_LISTEN_ADDRESS", address]], certificates,
+  settings: [...settings, ["PLOTGRES_LISTEN_ADDRESS", address]],
+  certificates,
   peer,
   sockets: createSockets(),
 };
@@ -83,7 +92,9 @@ let early: ToWorker[] = [];
 
 /** Go writes its log like this. The rest are files that settings name. */
 function filesWithLog() {
-  const pass = byLine((line) => { post({ type: "log", line }); });
+  const pass = byLine((line) => {
+    post({ type: "log", line });
+  });
   const write = (bytes: Uint8Array) => {
     pass(bytes);
     return bytes.length;
@@ -92,7 +103,14 @@ function filesWithLog() {
   return {
     ...fs,
     writeSync: (file: number, bytes: Uint8Array) => (isLog(file) ? write(bytes) : fs.writeSync(file, bytes)),
-    write(file: number, bytes: Uint8Array, offset: number, length: number, position: number | null, done: (error: Error | null, written: number) => void) {
+    write(
+      file: number,
+      bytes: Uint8Array,
+      offset: number,
+      length: number,
+      position: number | null,
+      done: (error: Error | null, written: number) => void,
+    ) {
       if (isLog(file)) {
         done(null, write(bytes.subarray(offset, offset + length)));
       } else {
@@ -109,21 +127,30 @@ function start({ id, method, url, headers, body }: Extract<ToWorker, { type: "re
     method,
     `http://${address}${url}`,
     headers,
-    typeof body !== "boolean" ? body : body
-      ? () => new Promise((resolve) => {
-          if (running.get(id) === one) {
-            one.give = resolve;
-            post({ type: "more", id });
-          } else {
-            resolve(null);
-          }
-        })
-      : null,
-    (status, answered) => { post({ type: "head", id, status, headers: answered }); },
+    typeof body !== "boolean"
+      ? body
+      : body
+        ? () =>
+            new Promise((resolve) => {
+              if (running.get(id) === one) {
+                one.give = resolve;
+                post({ type: "more", id });
+              } else {
+                resolve(null);
+              }
+            })
+        : null,
+    (status, answered) => {
+      post({ type: "head", id, status, headers: answered });
+    },
     (bytes) => {
       one.waiting += bytes.length;
       post({ type: "data", id, bytes });
-      return one.waiting < mostWaiting || running.get(id) !== one ? undefined : new Promise((resolve) => { one.goOn = resolve; });
+      return one.waiting < mostWaiting || running.get(id) !== one
+        ? undefined
+        : new Promise((resolve) => {
+            one.goOn = resolve;
+          });
     },
     (error) => {
       finish(id, one);
@@ -150,7 +177,9 @@ function receive(message: ToWorker) {
     return;
   }
   if (message.type === "settle") {
-    host.settled?.(() => { post({ type: "settled", id: message.id }); });
+    host.settled?.(() => {
+      post({ type: "settled", id: message.id });
+    });
     return;
   }
   if (message.type === "request") {
@@ -185,7 +214,19 @@ function receive(message: ToWorker) {
 const statusOf = (url: string) =>
   new Promise<number>((resolve) => {
     let status = 0;
-    host.request?.("GET", `http://${address}${url}`, [["Host", "localhost"]], null, (code) => { status = code; }, () => undefined, () => { resolve(status); });
+    host.request?.(
+      "GET",
+      `http://${address}${url}`,
+      [["Host", "localhost"]],
+      null,
+      (code) => {
+        status = code;
+      },
+      () => undefined,
+      () => {
+        resolve(status);
+      },
+    );
   });
 
 /** Passes requests on once the server listens, and tells when it can do its work. */
@@ -218,11 +259,19 @@ await import(new URL("../server/wasm_exec.js", import.meta.url).href);
 const go = new globals.Go();
 go.env = runtime;
 let code = 0;
-go.exit = (status) => { code = status; };
-const { size } = JSON.parse(fs.readFileSync(new URL("../server/plotgres.json", import.meta.url), "utf8")) as { size: number };
+go.exit = (status) => {
+  code = status;
+};
+const { size } = JSON.parse(fs.readFileSync(new URL("../server/plotgres.json", import.meta.url), "utf8")) as {
+  size: number;
+};
 // In one piece of the right size, which is given back at once. Unpacking and compiling it as a stream takes 45 to 80 MB
 // more, which the process then keeps.
-const compiled = await WebAssembly.compile(brotliDecompressSync(fs.readFileSync(new URL("../server/plotgres.wasm.br", import.meta.url)), { chunkSize: size + 1 }));
+const compiled = await WebAssembly.compile(
+  brotliDecompressSync(fs.readFileSync(new URL("../server/plotgres.wasm.br", import.meta.url)), {
+    chunkSize: size + 1,
+  }),
+);
 const instance = await WebAssembly.instantiate(compiled, go.importObject);
 if (!(stopping as boolean)) {
   const stopped = go.run(instance); // It runs until it waits for something, so request and stop are there now.

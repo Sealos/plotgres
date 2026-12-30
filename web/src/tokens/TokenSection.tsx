@@ -32,28 +32,73 @@ export function TokenSection() {
   };
   return (
     <>
-      <PageSection ref={region} id="tokens" title="Access tokens" description="With a token, a program uses Plotgres with your access. Applications that you connected are here too. They all end when your password changes.">
+      <PageSection
+        ref={region}
+        id="tokens"
+        title="Access tokens"
+        description="With a token, a program uses Plotgres with your access. Applications that you connected are here too. They all end when your password changes."
+      >
         {!data.enabled && (
           <p>
-            Access tokens are turned off. {user.role === "administrator"
-              ? <>You can allow them in the <Link to="/settings#api">settings</Link>.</>
-              : "An administrator can allow them in the settings."}
+            Access tokens are turned off.{" "}
+            {user.role === "administrator" ? (
+              <>
+                You can allow them in the <Link to="/settings#api">settings</Link>.
+              </>
+            ) : (
+              "An administrator can allow them in the settings."
+            )}
           </p>
         )}
         {pausing !== undefined && <Pause token={pausing} hasPassword={data.needs_password} />}
         {data.tokens.length > 0 && (
-          <TokenTable label="Your access tokens" tokens={data.tokens} path={ownTokensPath} enabled={data.enabled} onRevoked={() => { own.reload(); region.current?.focus(); }} />
+          <TokenTable
+            label="Your access tokens"
+            tokens={data.tokens}
+            path={ownTokensPath}
+            enabled={data.enabled}
+            onRevoked={() => {
+              own.reload();
+              region.current?.focus();
+            }}
+          />
         )}
         {data.enabled && data.tokens.length === 0 && <p className={styles.muted}>You have no tokens.</p>}
-        {data.enabled && <div><Button icon="plus" onClick={() => { setAdding(true); }}>New token</Button></div>}
+        {data.enabled && (
+          <div>
+            <Button
+              icon="plus"
+              onClick={() => {
+                setAdding(true);
+              }}
+            >
+              New token
+            </Button>
+          </div>
+        )}
         <Dialog open={adding} title={created === undefined ? "New access token" : "Your new token"} onClose={close}>
-          {created === undefined
-            ? <NewPersonalToken path={ownTokensPath} maxDays={data.max_days} needsPassword={data.needs_password} needsCode={data.needs_code === true} onCreated={(token) => { setCreated(token); own.reload(); }} />
-            : <NewestToken created={created} mcp={data.mcp} onDone={close} />}
+          {created === undefined ? (
+            <NewPersonalToken
+              path={ownTokensPath}
+              maxDays={data.max_days}
+              needsPassword={data.needs_password}
+              needsCode={data.needs_code === true}
+              onCreated={(token) => {
+                setCreated(token);
+                own.reload();
+              }}
+            />
+          ) : (
+            <NewestToken created={created} mcp={data.mcp} onDone={close} />
+          )}
         </Dialog>
       </PageSection>
       {data.mcp && (
-        <PageSection id="mcp" title="Connect an AI application" description={`An application such as Claude can find questions${user.role === "viewer" ? " and run them" : ", run them and build dashboards"} for you${data.application_hosts.length > 0 ? "" : ", with one of your tokens"}.`}>
+        <PageSection
+          id="mcp"
+          title="Connect an AI application"
+          description={`An application such as Claude can find questions${user.role === "viewer" ? " and run them" : ", run them and build dashboards"} for you${data.application_hosts.length > 0 ? "" : ", with one of your tokens"}.`}
+        >
           <McpConnection hosts={data.application_hosts} />
         </PageSection>
       )}
@@ -65,7 +110,15 @@ export function TokenSection() {
 function Pause({ token: { paused, pauses_at, has_groups }, hasPassword }: { token: Token; hasPassword: boolean }) {
   const time = pauses_at === null ? "" : exactTime(pauses_at);
   const how = has_groups && hasPassword && ` ${throughProvider}`;
-  return paused
-    ? <p><strong>Your tokens are paused since {time},</strong> because you have not signed in for a while. Sign out and sign in again, and they work again.{how}</p>
-    : <p>Your tokens pause on {time}, unless you sign in again before. If they are paused, signing in makes them work again.{how}</p>;
+  return paused ? (
+    <p>
+      <strong>Your tokens are paused since {time},</strong> because you have not signed in for a while. Sign out and
+      sign in again, and they work again.{how}
+    </p>
+  ) : (
+    <p>
+      Your tokens pause on {time}, unless you sign in again before. If they are paused, signing in makes them work
+      again.{how}
+    </p>
+  );
 }

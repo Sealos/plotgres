@@ -27,7 +27,10 @@ export function usePasswordSignIn(api: ApiClient, onSignedIn: (user: Account) =>
   };
 
   async function send(values: SignInValues, proof: { code?: string; ticket?: string }) {
-    const { recovery_codes: codes, ...user } = await api.request<Account & { recovery_codes?: readonly string[] }>("/api/session", { method: "POST", body: { ...values, ...proof } });
+    const { recovery_codes: codes, ...user } = await api.request<Account & { recovery_codes?: readonly string[] }>(
+      "/api/session",
+      { method: "POST", body: { ...values, ...proof } },
+    );
     if (codes === undefined) {
       onSignedIn(user);
     } else {
@@ -47,20 +50,29 @@ export function usePasswordSignIn(api: ApiClient, onSignedIn: (user: Account) =>
   }
 
   const submitPassword = (values: SignInValues) => {
-    void attempt(async () => {
-      try {
-        await send(values, {});
-      } catch (error) {
-        const { code } = toApiError(error);
-        if (code === "second_factor_required") {
-          setStep({ name: "code", values });
-        } else if (code === "second_factor_setup_required") {
-          setStep({ name: "setup", values, setup: await api.request<SecondFactorSetup>("/api/second-factor", { method: "POST", body: values }) });
-        } else {
-          throw error;
+    void attempt(
+      async () => {
+        try {
+          await send(values, {});
+        } catch (error) {
+          const { code } = toApiError(error);
+          if (code === "second_factor_required") {
+            setStep({ name: "code", values });
+          } else if (code === "second_factor_setup_required") {
+            setStep({
+              name: "setup",
+              values,
+              setup: await api.request<SecondFactorSetup>("/api/second-factor", { method: "POST", body: values }),
+            });
+          } else {
+            throw error;
+          }
         }
-      }
-    }, (error) => { restart(toFormErrors(error)); });
+      },
+      (error) => {
+        restart(toFormErrors(error));
+      },
+    );
   };
 
   const submitCode = (code: string) => {
@@ -68,15 +80,30 @@ export function usePasswordSignIn(api: ApiClient, onSignedIn: (user: Account) =>
       return;
     }
     const proof = step.name === "setup" ? { code, ticket: step.setup.ticket } : { code };
-    void attempt(() => send(step.values, proof), (error) => {
-      // Anything about the password or the setup needs the first step again.
-      if (["invalid_credentials", "setup_expired", "second_factor_required"].includes(toApiError(error).code)) {
-        restart(toFormErrors(error));
-      } else {
-        setErrors(toFormErrors(error, { wrong_code: "code", codes_stopped: "code", second_factor_unreadable: "code" }));
-      }
-    });
+    void attempt(
+      () => send(step.values, proof),
+      (error) => {
+        // Anything about the password or the setup needs the first step again.
+        if (["invalid_credentials", "setup_expired", "second_factor_required"].includes(toApiError(error).code)) {
+          restart(toFormErrors(error));
+        } else {
+          setErrors(
+            toFormErrors(error, { wrong_code: "code", codes_stopped: "code", second_factor_unreadable: "code" }),
+          );
+        }
+      },
+    );
   };
 
-  return { step, pending, errors, submitPassword, submitCode, restart: () => { restart(); }, finish: onSignedIn };
+  return {
+    step,
+    pending,
+    errors,
+    submitPassword,
+    submitCode,
+    restart: () => {
+      restart();
+    },
+    finish: onSignedIn,
+  };
 }

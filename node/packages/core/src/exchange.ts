@@ -32,7 +32,11 @@ export interface Exchange {
   cancel: () => void;
 }
 
-export function exchange(server: Server, request: { method: string; url: string; base: string; headers: Headers; body: Body }, receiver: Receiver): Exchange {
+export function exchange(
+  server: Server,
+  request: { method: string; url: string; base: string; headers: Headers; body: Body },
+  receiver: Receiver,
+): Exchange {
   let ended = false;
   // What reads leaves nothing behind once it was answered. If the client goes away before, the server needs a moment to end it.
   const onlyReads = /^(?:GET|HEAD|OPTIONS)$/.test(request.method);
@@ -64,8 +68,15 @@ export function exchange(server: Server, request: { method: string; url: string;
       case "end":
         ended = true;
         end("answered");
-        receiver.end(message.error === null ? undefined : (whyNot(server)
-          ?? { status: 502, code: "no_answer", message: "Plotgres did not answer. The log of the application can say why." }));
+        receiver.end(
+          message.error === null
+            ? undefined
+            : (whyNot(server) ?? {
+                status: 502,
+                code: "no_answer",
+                message: "Plotgres did not answer. The log of the application can say why.",
+              }),
+        );
     }
   };
   const goOn = () => {
@@ -113,26 +124,44 @@ export function whyNot(server: Server): Refusal | undefined {
     case "closed":
       return { status: 503, code: "stopping", message: "Plotgres is stopping. Try again in a moment." };
     case "failed":
-      return { status: 503, code: "stopped", message: "Plotgres stopped. The log of the application says why. It starts again with the application." };
+      return {
+        status: 503,
+        code: "stopped",
+        message: "Plotgres stopped. The log of the application says why. It starts again with the application.",
+      };
   }
 }
 
 /** What is about one connection, and not about the request. Node answers `expect` itself. */
-const ofConnection = new Set(["connection", "keep-alive", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade", "expect", "http2-settings"]);
+const ofConnection = new Set([
+  "connection",
+  "keep-alive",
+  "proxy-connection",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+  "expect",
+  "http2-settings",
+]);
 
 /**
  * The headers for the server. It believes X-Forwarded-For only as far as PLOTGRES_TRUSTED_PROXIES says, so the address
  * of the client is added to it as a proxy does. Without an address, the header is left out: nobody could tell whether
  * something in it is true.
  */
-export function headersFor(pairs: Iterable<readonly [name: string, value: string]>, clientAddress: string | undefined): Headers {
+export function headersFor(
+  pairs: Iterable<readonly [name: string, value: string]>,
+  clientAddress: string | undefined,
+): Headers {
   const headers: Headers = [];
   const forwarded: string[] = [];
   for (const [name, value] of pairs) {
     const lower = name.toLowerCase();
     if (lower === "x-forwarded-for") {
       forwarded.push(value);
-    } else if (!lower.startsWith(":") && !ofConnection.has(lower)) { // HTTP/2 has the method and the path there.
+    } else if (!lower.startsWith(":") && !ofConnection.has(lower)) {
+      // HTTP/2 has the method and the path there.
       headers.push([name, value]);
     }
   }
@@ -150,7 +179,9 @@ export const isBelow = (path: string, base: string) => path === base || path.sta
  * applications that sign in at the MCP server put them there: see docs/adr/0063-below-a-path.md.
  */
 export const addressesBelow = (base: string): string[] =>
-  base === "" ? [] : [`/.well-known/oauth-protected-resource${base}/api/mcp`, `/.well-known/oauth-authorization-server${base}`];
+  base === ""
+    ? []
+    : [`/.well-known/oauth-protected-resource${base}/api/mcp`, `/.well-known/oauth-authorization-server${base}`];
 
 export const isOwn = (path: string, base: string) => isBelow(path, base) || addressesBelow(base).includes(path);
 
@@ -159,7 +190,11 @@ export const isOwn = (path: string, base: string) => isBelow(path, base) || addr
  * browsers send comes back exactly. Other programs can write the same JSON in another way, or numbers that JavaScript
  * changes, and then nobody should guess.
  */
-export function restore(parsed: unknown, type: string, length: number | undefined): Uint8Array<ArrayBuffer> | undefined {
+export function restore(
+  parsed: unknown,
+  type: string,
+  length: number | undefined,
+): Uint8Array<ArrayBuffer> | undefined {
   if (parsed instanceof Uint8Array) {
     return new Uint8Array(parsed);
   }
@@ -172,15 +207,19 @@ export function restore(parsed: unknown, type: string, length: number | undefine
   if (/^application\/json\b/i.test(type)) {
     return hasOnlyExactNumbers(parsed) ? sized(JSON.stringify(parsed), length) : undefined;
   }
-  if (/^application\/x-www-form-urlencoded\b/i.test(type) && Object.values(parsed).every((value) => typeof value === "string")) {
+  if (
+    /^application\/x-www-form-urlencoded\b/i.test(type) &&
+    Object.values(parsed).every((value) => typeof value === "string")
+  ) {
     return sized(new URLSearchParams(parsed as Record<string, string>).toString(), length);
   }
   return undefined;
 }
 
 const hasOnlyExactNumbers = (value: unknown): boolean =>
-  typeof value === "number" ? Math.abs(value) <= Number.MAX_SAFE_INTEGER
-  : typeof value !== "object" || value === null || Object.values(value).every(hasOnlyExactNumbers);
+  typeof value === "number"
+    ? Math.abs(value) <= Number.MAX_SAFE_INTEGER
+    : typeof value !== "object" || value === null || Object.values(value).every(hasOnlyExactNumbers);
 
 function sized(text: string, length: number | undefined): Uint8Array<ArrayBuffer> | undefined {
   const bytes = new TextEncoder().encode(text);
@@ -188,6 +227,8 @@ function sized(text: string, length: number | undefined): Uint8Array<ArrayBuffer
 }
 
 export const bodyWasRead: Refusal = {
-  status: 500, code: "body_was_read",
-  message: "Something in this application read the body of the request before Plotgres could, for example express.json(). Add Plotgres before it.",
+  status: 500,
+  code: "body_was_read",
+  message:
+    "Something in this application read the body of the request before Plotgres could, for example express.json(). Add Plotgres before it.",
 };

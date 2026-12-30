@@ -3,10 +3,17 @@ import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { type Door, publicDoor, SignedDoor, type TokenMessage, type TokenNeededMessage } from "./door";
 
 const isTokenMessage = (data: unknown): data is TokenMessage =>
-  typeof data === "object" && data !== null && "type" in data && data.type === "plotgres:token" && "token" in data && typeof data.token === "string";
+  typeof data === "object" &&
+  data !== null &&
+  "type" in data &&
+  data.type === "plotgres:token" &&
+  "token" in data &&
+  typeof data.token === "string";
 
 // It has nothing in it, so it does not matter who gets it. Only the listed sites can show this page anyway.
-const askAround = () => { window.parent.postMessage({ type: "plotgres:token-needed" } satisfies TokenNeededMessage, "*"); };
+const askAround = () => {
+  window.parent.postMessage({ type: "plotgres:token-needed" } satisfies TokenNeededMessage, "*");
+};
 
 interface OpenDoor {
   door: Door;
@@ -20,7 +27,12 @@ interface OpenDoor {
  * How to ask the server with the token of the address. With `signed`, the page around this one can bring a new token at any time.
  * `sites` are those that may do so, once they are known. `onOther` hears of a token that shows something else.
  */
-export function useDoor(token: string, signed: boolean, sites: RefObject<readonly string[] | undefined>, onOther: (token: string) => void): OpenDoor {
+export function useDoor(
+  token: string,
+  signed: boolean,
+  sites: RefObject<readonly string[] | undefined>,
+  onOther: (token: string) => void,
+): OpenDoor {
   const [first, setFirst] = useState(token);
   const open = useMemo<OpenDoor & { signedDoor?: SignedDoor }>(() => {
     if (!signed) {
@@ -35,7 +47,8 @@ export function useDoor(token: string, signed: boolean, sites: RefObject<readonl
   const { signedDoor } = open;
   const before = useRef(token);
   useEffect(() => {
-    if (before.current !== token) { // The page around this one changed the address.
+    if (before.current !== token) {
+      // The page around this one changed the address.
       before.current = token;
       signedDoor?.accept(token);
     }
@@ -45,7 +58,12 @@ export function useDoor(token: string, signed: boolean, sites: RefObject<readonl
       return undefined;
     }
     const listen = ({ source, origin, data }: MessageEvent<unknown>) => {
-      if (source === window.parent && source !== window && (sites.current?.includes(origin) ?? true) && isTokenMessage(data)) {
+      if (
+        source === window.parent &&
+        source !== window &&
+        (sites.current?.includes(origin) ?? true) &&
+        isTokenMessage(data)
+      ) {
         signedDoor.accept(data.token);
       }
     };

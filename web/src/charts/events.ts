@@ -32,8 +32,10 @@ export interface ChartEvents {
 }
 
 /** What paper and pictures say about events that they do not have. */
-export const missingEvents = ({ loading = false, notes = [] }: Partial<ChartEvents> = {}): readonly string[] =>
-  [...notes, ...(loading ? ["Some events were still loading, so they are missing here."] : [])];
+export const missingEvents = ({ loading = false, notes = [] }: Partial<ChartEvents> = {}): readonly string[] => [
+  ...notes,
+  ...(loading ? ["Some events were still loading, so they are missing here."] : []),
+];
 
 export const EventsContext = createContext<ChartEvents | undefined>(undefined);
 
@@ -47,9 +49,19 @@ export interface AxisDates {
   timeZone: string | undefined;
 }
 
-export function axisDates(result: ResultSet, type: string, texts: readonly Value[], period: Period | undefined): AxisDates | undefined {
+export function axisDates(
+  result: ResultSet,
+  type: string,
+  texts: readonly Value[],
+  period: Period | undefined,
+): AxisDates | undefined {
   return isTemporal(type)
-    ? { texts, period: period ?? (areDays(texts, type) ? "day" : undefined), hasOffset: type === "timestamp with time zone", timeZone: result.timeZone }
+    ? {
+        texts,
+        period: period ?? (areDays(texts, type) ? "day" : undefined),
+        hasOffset: type === "timestamp with time zone",
+        timeZone: result.timeZone,
+      }
     : undefined;
 }
 
@@ -77,7 +89,10 @@ function timeOf(event: ChartEvent, timeZone: string | undefined): { clock: numbe
 /** Writes a clock time. */
 function writeTime(clock: number, withTime: boolean): string {
   const date: Intl.DateTimeFormatOptions = { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" };
-  return new Intl.DateTimeFormat(browserLanguage(), withTime ? { ...date, hour: "2-digit", minute: "2-digit" } : date).format(clock);
+  return new Intl.DateTimeFormat(
+    browserLanguage(),
+    withTime ? { ...date, hour: "2-digit", minute: "2-digit" } : date,
+  ).format(clock);
 }
 
 /** The first place whose key is larger, in an ascending list. */
@@ -94,7 +109,8 @@ function after(keys: readonly number[], key: number): number {
   return low;
 }
 
-const isAscending = (keys: readonly number[]) => keys.every((key, index) => index === 0 || key >= (keys[index - 1] ?? key));
+const isAscending = (keys: readonly number[]) =>
+  keys.every((key, index) => index === 0 || key >= (keys[index - 1] ?? key));
 
 /**
  * Where a chart shows events, the earliest first. A position of a chart with periods stands for all of its period, also a
@@ -127,17 +143,36 @@ export function placeEvents(chart: Drawing, events: readonly ChartEvent[]): read
     if (time === undefined) {
       return [];
     }
-    const at = placeOf(chart, points, instants, clocks, period, hasOffset ? time : { clock: time.clock }, event.day !== undefined);
-    return at === undefined ? [] : [{ event, at, clock: time.clock, when: writeTime(time.clock, event.day === undefined) }];
+    const at = placeOf(
+      chart,
+      points,
+      instants,
+      clocks,
+      period,
+      hasOffset ? time : { clock: time.clock },
+      event.day !== undefined,
+    );
+    return at === undefined
+      ? []
+      : [{ event, at, clock: time.clock, when: writeTime(time.clock, event.day === undefined) }];
   });
   return placed.sort((a, b) => a.clock - b.clock);
 }
 
-interface Point { clock: number; instant: number; index: number }
+interface Point {
+  clock: number;
+  instant: number;
+  index: number;
+}
 
 function placeOf(
-  { xAxis, x }: SeriesChart, points: readonly Point[], instants: readonly number[], clocks: readonly number[],
-  period: Period | undefined, { clock, instant }: { clock: number; instant?: number }, isDay: boolean,
+  { xAxis, x }: SeriesChart,
+  points: readonly Point[],
+  instants: readonly number[],
+  clocks: readonly number[],
+  period: Period | undefined,
+  { clock, instant }: { clock: number; instant?: number },
+  isDay: boolean,
 ): number | undefined {
   const isCategory = xAxis === "category";
   const positionOf = ({ index }: Point) => (isCategory ? index : Number(x[index]));
@@ -150,7 +185,9 @@ function placeOf(
   if (period !== undefined) {
     const start = startOf(clock, period);
     // Around it, because an hour comes twice, or a day begins at one o'clock, where the clocks change.
-    const own = [until - 1, until, until - 2].map((index) => points[index]).find((point) => point !== undefined && startOf(point.clock, period) === start);
+    const own = [until - 1, until, until - 2]
+      .map((index) => points[index])
+      .find((point) => point !== undefined && startOf(point.clock, period) === start);
     if (own !== undefined) {
       return positionOf(own);
     }
@@ -170,7 +207,10 @@ function placeOf(
     return (before.index + next.index) / 2;
   }
   // Between its neighbours, also where the axis stands still because the clocks were set back.
-  return Math.min(Math.max(period === undefined ? clock : startOf(clock, period), positionOf(before)), positionOf(next));
+  return Math.min(
+    Math.max(period === undefined ? clock : startOf(clock, period), positionOf(before)),
+    positionOf(next),
+  );
 }
 
 /** Events at nearly the same place of the screen, which share a line. */
@@ -181,7 +221,10 @@ export interface EventGroup {
 }
 
 /** Joins events whose marks would lie on each other. */
-export function groupEvents(events: readonly { left: number; placed: PlacedEvent }[], width: number): readonly EventGroup[] {
+export function groupEvents(
+  events: readonly { left: number; placed: PlacedEvent }[],
+  width: number,
+): readonly EventGroup[] {
   const groups: { left: number; events: PlacedEvent[] }[] = [];
   for (const { left, placed } of [...events].sort((a, b) => a.left - b.left)) {
     const last = groups.at(-1);
@@ -195,4 +238,5 @@ export function groupEvents(events: readonly { left: number; placed: PlacedEvent
 }
 
 /** Whether a chart has a place for events at all, before any is known. */
-export const canShowEvents = (chart: Drawing | undefined) => chart !== undefined && chart.type !== "pie" && chart.dates !== undefined;
+export const canShowEvents = (chart: Drawing | undefined) =>
+  chart !== undefined && chart.type !== "pie" && chart.dates !== undefined;

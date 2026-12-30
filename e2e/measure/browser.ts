@@ -47,44 +47,98 @@ interface Content {
 
 async function fill(version: Measured, host: string): Promise<Content> {
   const connection = await version.read<{ id: string }>("POST", "/api/connections", {
-    name: "Boards", host, port: 5432, database: "shop", username: "reader", password: "reader", tls_mode: "disable", ca_certificate: "", max_connections: 8,
-    statement_timeout_seconds: 60, row_limit: 50_000, byte_limit_megabytes: 50, time_zone: "UTC", default_access: "sql", expose_user_identity: false,
+    name: "Boards",
+    host,
+    port: 5432,
+    database: "shop",
+    username: "reader",
+    password: "reader",
+    tls_mode: "disable",
+    ca_certificate: "",
+    max_connections: 8,
+    statement_timeout_seconds: 60,
+    row_limit: 50_000,
+    byte_limit_megabytes: 50,
+    time_zone: "UTC",
+    default_access: "sql",
+    expose_user_identity: false,
   });
-  const question = async (name: string, sql: string, type: string, parameters: object[] = []) => (await version.read<{ id: string }>("POST", "/api/questions", {
-    connection_id: connection.id, name, description: "", kind: "sql", sql, parameters,
-    visualization: type === "table" ? { type } : { type, x_column: "day", show_legend: true, series: ["orders", "returns"].map((column) => ({ column, label: "" })) },
-  })).id;
-  const days = (rows: number) => `SELECT date '2020-01-01' + n AS day, 100 + n * 7 % 50 AS orders, n * 3 % 20 AS returns`
-    + `, {{shift}}::integer AS shift FROM pg_sleep(${String(querySeconds)}), generate_series(1, ${String(rows)}) n`;
+  const question = async (name: string, sql: string, type: string, parameters: object[] = []) =>
+    (
+      await version.read<{ id: string }>("POST", "/api/questions", {
+        connection_id: connection.id,
+        name,
+        description: "",
+        kind: "sql",
+        sql,
+        parameters,
+        visualization:
+          type === "table"
+            ? { type }
+            : {
+                type,
+                x_column: "day",
+                show_legend: true,
+                series: ["orders", "returns"].map((column) => ({ column, label: "" })),
+              },
+      })
+    ).id;
+  const days = (rows: number) =>
+    `SELECT date '2020-01-01' + n AS day, 100 + n * 7 % 50 AS orders, n * 3 % 20 AS returns` +
+    `, {{shift}}::integer AS shift FROM pg_sleep(${String(querySeconds)}), generate_series(1, ${String(rows)}) n`;
   const shift = { name: "shift", label: "Shift", type: "integer", default_value: "0", required: false };
   const kinds = ["line", "bar", "area", "table"];
   const questions = await Promise.all(kinds.map((type) => question(`Measured ${type}`, days(60), type, [shift])));
   const { id: dashboard } = await version.read<{ id: string }>("POST", "/api/dashboards", {
-    name: "Measured in the browser", description: "", filters: [{ name: "shift", label: "Shift", type: "integer", default_value: "0" }],
+    name: "Measured in the browser",
+    description: "",
+    filters: [{ name: "shift", label: "Shift", type: "integer", default_value: "0" }],
     cards: Array.from({ length: cards }, (_, index) => ({
-      kind: "question", question_id: questions[index % kinds.length], title: `Card ${String(index + 1)}`, x: 6 * (index % 2), y: 5 * Math.floor(index / 2), width: 6, height: 5,
+      kind: "question",
+      question_id: questions[index % kinds.length],
+      title: `Card ${String(index + 1)}`,
+      x: 6 * (index % 2),
+      y: 5 * Math.floor(index / 2),
+      width: 6,
+      height: 5,
       mappings: [{ parameter: "shift", filter: "shift" }],
     })),
   });
   const many = `SELECT timestamp '2020-01-01' + n * interval '1 hour' AS day, 100 + n * 7 % 50 AS orders, n * 3 % 20 AS returns FROM generate_series(1, ${String(manyRows)}) n`;
-  return { dashboard, table: await question("Many rows", many, "table"), chart: await question("Many points", many, "line") };
+  return {
+    dashboard,
+    table: await question("Many rows", many, "table"),
+    chart: await question("Many points", many, "line"),
+  };
 }
 
 type What = "first" | "screen" | "all";
 
 /** Waits in the page until cards show their present result, and returns when that was, in milliseconds since the page began. */
 const drawn = async (page: Page, what: What, timeout = 120_000): Promise<number> => {
-  const handle = await page.waitForFunction((wanted) => {
-    const all = [...document.querySelectorAll("section[aria-busy]")].filter((card) => card.closest('[data-kind="question"]') !== null);
-    const isDone = (card: Element) => card.getAttribute("aria-busy") === "false" && card.querySelector("[data-outdated]") === null && card.querySelector("canvas, [role=gridcell]") !== null;
-    const isOnScreen = (card: Element) => {
-      const { top, bottom } = card.getBoundingClientRect();
-      return bottom > 0 && top < window.innerHeight;
-    };
-    const due = wanted === "all" ? all : all.filter(isOnScreen);
-    const isReady = wanted === "first" ? due.some((card) => isDone(card) && card.querySelector("canvas") !== null) : due.length > 0 && due.every(isDone);
-    return isReady && performance.now();
-  }, what, { polling: "raf", timeout });
+  const handle = await page.waitForFunction(
+    (wanted) => {
+      const all = [...document.querySelectorAll("section[aria-busy]")].filter(
+        (card) => card.closest('[data-kind="question"]') !== null,
+      );
+      const isDone = (card: Element) =>
+        card.getAttribute("aria-busy") === "false" &&
+        card.querySelector("[data-outdated]") === null &&
+        card.querySelector("canvas, [role=gridcell]") !== null;
+      const isOnScreen = (card: Element) => {
+        const { top, bottom } = card.getBoundingClientRect();
+        return bottom > 0 && top < window.innerHeight;
+      };
+      const due = wanted === "all" ? all : all.filter(isOnScreen);
+      const isReady =
+        wanted === "first"
+          ? due.some((card) => isDone(card) && card.querySelector("canvas") !== null)
+          : due.length > 0 && due.every(isDone);
+      return isReady && performance.now();
+    },
+    what,
+    { polling: "raf", timeout },
+  );
   return Number(await handle.jsonValue());
 };
 
@@ -131,7 +185,9 @@ class Watch {
     const look = async () => {
       while (!isOver) {
         peak = Math.max(peak, await this.metric("JSHeapUsedSize"));
-        await new Promise((resolve) => { setTimeout(resolve, 100); });
+        await new Promise((resolve) => {
+          setTimeout(resolve, 100);
+        });
       }
     };
     const looking = look();
@@ -146,7 +202,11 @@ class Watch {
 }
 
 async function open(browser: Browser, version: Measured, size: Size): Promise<BrowserContext> {
-  const context = await browser.newContext({ viewport: sizes[size], reducedMotion: "reduce", ...(size === "phone" ? { hasTouch: true, isMobile: true, deviceScaleFactor: 3 } : {}) });
+  const context = await browser.newContext({
+    viewport: sizes[size],
+    reducedMotion: "reduce",
+    ...(size === "phone" ? { hasTouch: true, isMobile: true, deviceScaleFactor: 3 } : {}),
+  });
   const [name = "", value = ""] = version.cookie.split("=");
   await context.addCookies([{ name, value, url: version.url }]);
   return context;
@@ -165,20 +225,37 @@ async function watch(context: BrowserContext, isSlow = false): Promise<Watch> {
 }
 
 /** The cards whose place is on the screen now, in the order of the dashboard. */
-const placesOnScreen = (page: Page) => page.evaluate(() => [...document.querySelectorAll("section[aria-busy]")].flatMap((card, index) => {
-  const { top, bottom } = card.getBoundingClientRect();
-  return bottom > 0 && top < window.innerHeight ? [index] : [];
-}));
+const placesOnScreen = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll("section[aria-busy]")].flatMap((card, index) => {
+      const { top, bottom } = card.getBoundingClientRect();
+      return bottom > 0 && top < window.innerHeight ? [index] : [];
+    }),
+  );
 
-export async function measureBrowser<Version extends Measured>({ versions, parts, repeats, browserPath, host, queries, note }: Tools<Version>) {
+export async function measureBrowser<Version extends Measured>({
+  versions,
+  parts,
+  repeats,
+  browserPath,
+  host,
+  queries,
+  note,
+}: Tools<Version>) {
   const browser = await chromium.launch(browserPath === "" ? {} : { executablePath: browserPath });
   const contents = new Map<Version, Content>();
   const order = new Map<Version, readonly string[]>();
   for (const version of versions) {
     const content = await fill(version, host);
     contents.set(version, content);
-    const { cards: saved } = await version.read<{ cards: { id: string; x: number; y: number }[] }>("GET", `/api/dashboards/${content.dashboard}`);
-    order.set(version, [...saved].sort((a, b) => a.y - b.y || a.x - b.x).map(({ id }) => id));
+    const { cards: saved } = await version.read<{ cards: { id: string; x: number; y: number }[] }>(
+      "GET",
+      `/api/dashboards/${content.dashboard}`,
+    );
+    order.set(
+      version,
+      [...saved].sort((a, b) => a.y - b.y || a.x - b.x).map(({ id }) => id),
+    );
   }
   const values = new Map<string, Map<Version, number[]>>();
   const add = (what: string, version: Version, value: number) => {
@@ -224,12 +301,14 @@ export async function measureBrowser<Version extends Measured>({ versions, parts
     const what = `Scroll to the end at once, ${size}`;
     await seen.page.goto(address(version));
     await seen.page.getByRole("region", { name: `Card ${String(cards)}`, exact: true }).waitFor({ state: "attached" });
-    await seen.page.evaluate(() => { window.scrollTo(0, document.documentElement.scrollHeight); });
+    await seen.page.evaluate(() => {
+      window.scrollTo(0, document.documentElement.scrollHeight);
+    });
     const from = await now(seen.page);
     const others = await othersFirst(version, seen);
-    add(`${what}: ms to all cards on the screen`, version, await drawn(seen.page, "screen") - from);
+    add(`${what}: ms to all cards on the screen`, version, (await drawn(seen.page, "screen")) - from);
     add(`${what}: queries for other cards before the last of these`, version, others());
-    add(`${what}: ms to all ${String(cards)} cards`, version, await drawn(seen.page, "all") - from);
+    add(`${what}: ms to all ${String(cards)} cards`, version, (await drawn(seen.page, "all")) - from);
     add(`${what}: queries`, version, seen.runs.length);
     await context.close();
   };
@@ -239,20 +318,28 @@ export async function measureBrowser<Version extends Measured>({ versions, parts
     const seen = await watch(context);
     const { page, session } = seen;
     const what = `${String(cards)} cards, ${size}`;
-    add(`${what}: MB of JavaScript objects, highest`, version, await seen.peakHeap(async () => {
-      await page.goto(address(version));
-      add(`${what}: ms to all cards on the screen`, version, await drawn(page, "screen"));
-      add(`${what}: ms to all`, version, await drawn(page, "all"));
-    }));
-    add(`${what}: ms of work of the page`, version, await seen.metric("TaskDuration") * 1000);
+    add(
+      `${what}: MB of JavaScript objects, highest`,
+      version,
+      await seen.peakHeap(async () => {
+        await page.goto(address(version));
+        add(`${what}: ms to all cards on the screen`, version, await drawn(page, "screen"));
+        add(`${what}: ms to all`, version, await drawn(page, "all"));
+      }),
+    );
+    add(`${what}: ms of work of the page`, version, (await seen.metric("TaskDuration")) * 1000);
     await session.send("HeapProfiler.collectGarbage");
-    add(`${what}: MB of JavaScript objects that stay`, version, await seen.metric("JSHeapUsedSize") / 1e6);
+    add(`${what}: MB of JavaScript objects that stay`, version, (await seen.metric("JSHeapUsedSize")) / 1e6);
     const { canvases, pixels, elements } = await page.evaluate(() => {
       const all = [...document.querySelectorAll("canvas")];
-      return { canvases: all.length, pixels: all.reduce((sum, { width, height }) => sum + width * height, 0), elements: document.querySelectorAll("*").length };
+      return {
+        canvases: all.length,
+        pixels: all.reduce((sum, { width, height }) => sum + width * height, 0),
+        elements: document.querySelectorAll("*").length,
+      };
     });
     add(`${what}: canvases`, version, canvases);
-    add(`${what}: MB of pixels in canvases`, version, pixels * 4 / 1e6);
+    add(`${what}: MB of pixels in canvases`, version, (pixels * 4) / 1e6);
     add(`${what}: elements`, version, elements);
     await context.close();
     await scroll(version, size);
@@ -267,7 +354,9 @@ export async function measureBrowser<Version extends Measured>({ versions, parts
     const field = page.getByLabel("Shift").first();
     const change = async (value: number) => {
       // Not with a click, which would scroll to the field.
-      await field.evaluate((element) => { (element as HTMLElement).focus({ preventScroll: true }); });
+      await field.evaluate((element) => {
+        (element as HTMLElement).focus({ preventScroll: true });
+      });
       await field.evaluate((element, next) => {
         const input = element as HTMLInputElement;
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, next);
@@ -282,33 +371,52 @@ export async function measureBrowser<Version extends Measured>({ versions, parts
       const others = await othersFirst(version, seen);
       await act();
       await page.waitForFunction(() => document.querySelector("section[aria-busy=true]") !== null);
-      add(`${what}: ms to all cards on the screen`, version, await drawn(page, "screen") - from);
-      add(`${what}: ms to all ${String(cards)} cards`, version, await drawn(page, "all") - from);
+      add(`${what}: ms to all cards on the screen`, version, (await drawn(page, "screen")) - from);
+      add(`${what}: ms to all ${String(cards)} cards`, version, (await drawn(page, "all")) - from);
       if (new Set(seen.runs.slice(begun)).size !== cards) {
         throw new Error(`${version.name}: not every card ran again`);
       }
       return others();
     };
     await changed("Change a filter at the top", () => change(1));
-    await page.evaluate(() => { window.scrollTo(0, document.documentElement.scrollHeight); });
-    add("Change a filter at the end: queries for other cards before the last on the screen", version, await changed("Change a filter at the end", () => change(2)));
-    await page.evaluate(() => { window.scrollTo(0, 0); });
+    await page.evaluate(() => {
+      window.scrollTo(0, document.documentElement.scrollHeight);
+    });
+    add(
+      "Change a filter at the end: queries for other cards before the last on the screen",
+      version,
+      await changed("Change a filter at the end", () => change(2)),
+    );
+    await page.evaluate(() => {
+      window.scrollTo(0, 0);
+    });
 
     const [before, runs] = [queries(), seen.runs.length];
     const what = `${String(changes)} quick changes`;
     await changed(what, async () => {
       for (let value = 1; value <= changes; value++) {
         await change(10 + value);
-        await new Promise((resolve) => { setTimeout(resolve, value < changes ? pause : 0); });
+        await new Promise((resolve) => {
+          setTimeout(resolve, value < changes ? pause : 0);
+        });
       }
     });
-    await new Promise((resolve) => { setTimeout(resolve, 300); }); // PostgreSQL writes its log a moment later.
+    await new Promise((resolve) => {
+      setTimeout(resolve, 300);
+    }); // PostgreSQL writes its log a moment later.
     const after = queries();
     add(`${what}: requests`, version, seen.runs.length - runs);
     add(`${what}: queries that PostgreSQL began`, version, after.begun - before.begun);
     add(`${what}: queries that PostgreSQL stopped before their end`, version, after.cancelled - before.cancelled);
-    add(`${what}: old queries that ran to their end`, version, after.begun - before.begun - (after.cancelled - before.cancelled) - cards);
-    const shown = await page.getByRole("region", { name: "Card 4", exact: true }).getByRole("gridcell", { name: String(10 + changes), exact: true }).count();
+    add(
+      `${what}: old queries that ran to their end`,
+      version,
+      after.begun - before.begun - (after.cancelled - before.cancelled) - cards,
+    );
+    const shown = await page
+      .getByRole("region", { name: "Card 4", exact: true })
+      .getByRole("gridcell", { name: String(10 + changes), exact: true })
+      .count();
     if (shown === 0) {
       throw new Error(`${version.name}: the last value of the filter is not shown`);
     }
@@ -317,14 +425,25 @@ export async function measureBrowser<Version extends Measured>({ versions, parts
 
   const result = async (version: Version) => {
     const context = await open(browser, version, "desktop");
-    for (const [kind, id, mark] of [["table", content(version).table, "[role=gridcell]"], ["chart", content(version).chart, "canvas"]] as const) {
+    for (const [kind, id, mark] of [
+      ["table", content(version).table, "[role=gridcell]"],
+      ["chart", content(version).chart, "canvas"],
+    ] as const) {
       const seen = await watch(context);
       const what = `${String(manyRows)} rows as a ${kind}`;
-      add(`${what}: MB of JavaScript objects, highest`, version, await seen.peakHeap(async () => {
-        await seen.page.goto(`${version.url}/questions/${id}`);
-        const handle = await seen.page.waitForFunction((selector) => document.querySelector(selector) !== null && performance.now(), mark, { polling: "raf", timeout: 60_000 });
-        add(`${what}: ms until it is drawn`, version, Number(await handle.jsonValue()));
-      }));
+      add(
+        `${what}: MB of JavaScript objects, highest`,
+        version,
+        await seen.peakHeap(async () => {
+          await seen.page.goto(`${version.url}/questions/${id}`);
+          const handle = await seen.page.waitForFunction(
+            (selector) => document.querySelector(selector) !== null && performance.now(),
+            mark,
+            { polling: "raf", timeout: 60_000 },
+          );
+          add(`${what}: ms until it is drawn`, version, Number(await handle.jsonValue()));
+        }),
+      );
       add(`${what}: elements`, version, await seen.page.evaluate(() => document.querySelectorAll("*").length));
       await seen.page.close();
     }
@@ -334,8 +453,15 @@ export async function measureBrowser<Version extends Measured>({ versions, parts
   /** The same each time, so once is enough. */
   const routes = async (version: Version) => {
     const { dashboard, table, chart } = content(version);
-    const paths = { "the questions": "/questions", "the dashboards": "/dashboards", "a dashboard": `/dashboards/${dashboard}`, "its editor": `/dashboards/${dashboard}/edit`,
-      "a question with a table": `/questions/${table}`, "a question with a chart": `/questions/${chart}`, "the settings": "/settings" };
+    const paths = {
+      "the questions": "/questions",
+      "the dashboards": "/dashboards",
+      "a dashboard": `/dashboards/${dashboard}`,
+      "its editor": `/dashboards/${dashboard}/edit`,
+      "a question with a table": `/questions/${table}`,
+      "a question with a chart": `/questions/${chart}`,
+      "the settings": "/settings",
+    };
     for (const [name, path] of Object.entries(paths)) {
       const context = await open(browser, version, "desktop");
       const seen = await watch(context);

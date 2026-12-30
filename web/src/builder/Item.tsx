@@ -37,13 +37,24 @@ export function Item({ section, part, text, name, note, waitsFor, remedy, onRemo
     if (takesFocus !== false) {
       const all = settings.current;
       const move = takesFocus === true ? undefined : all?.querySelector<HTMLElement>(`[data-move=${takesFocus}]`);
-      (move ?? all?.querySelector<HTMLElement>("[data-autofocus]") ?? all?.querySelector<HTMLElement>("input, select, button"))?.focus();
+      (
+        move ??
+        all?.querySelector<HTMLElement>("[data-autofocus]") ??
+        all?.querySelector<HTMLElement>("input, select, button")
+      )?.focus();
     }
   }, [takesFocus, part]);
   const wrong = waitsFor === undefined ? [...new Set(noticesAt(problems, part).map(({ message }) => message))] : [];
   const doubtful = noticesAt(warnings, part);
   return (
-    <li className={cx(styles.item, isOpen && styles.openItem, waitsFor !== undefined && styles.waiting, wrong.length > 0 && styles.wrong)}>
+    <li
+      className={cx(
+        styles.item,
+        isOpen && styles.openItem,
+        waitsFor !== undefined && styles.waiting,
+        wrong.length > 0 && styles.wrong,
+      )}
+    >
       <div className={styles.line}>
         {children === undefined ? (
           <span className={styles.text}>{text}</span>
@@ -54,7 +65,9 @@ export function Item({ section, part, text, name, note, waitsFor, remedy, onRemo
             aria-expanded={isOpen}
             aria-controls={isOpen ? `${id}-settings` : undefined}
             aria-describedby={wrong.length + doubtful.length > 0 ? `${id}-notices` : undefined}
-            onClick={() => { setOpen(isOpen ? undefined : part); }}
+            onClick={() => {
+              setOpen(isOpen ? undefined : part);
+            }}
           >
             {text}
             <Icon name={isOpen ? "chevron-down" : "chevron-right"} size={12} />
@@ -73,17 +86,37 @@ export function Item({ section, part, text, name, note, waitsFor, remedy, onRemo
       {note !== undefined && <p className={styles.note}>{note}</p>}
       {waitsFor !== undefined && <p className={styles.waits}>{waitsFor}</p>}
       <div id={`${id}-notices`}>
-      {wrong.map((message) => <p key={message} className={styles.problem}><Icon name="error" size={14} />{message}</p>)}
-      {doubtful.map(({ message }) => <p key={message} className={styles.warning}><Icon name="warning" size={14} />{message}</p>)}
+        {wrong.map((message) => (
+          <p key={message} className={styles.problem}>
+            <Icon name="error" size={14} />
+            {message}
+          </p>
+        ))}
+        {doubtful.map(({ message }) => (
+          <p key={message} className={styles.warning}>
+            <Icon name="warning" size={14} />
+            {message}
+          </p>
+        ))}
       </div>
       {remedy !== undefined && remedy !== false && <div className={styles.remedy}>{remedy}</div>}
       {isOpen && (
-        <div ref={settings} id={`${id}-settings`} role="group" aria-label={`Settings of ${name}`} className={styles.settings}>
+        <div
+          ref={settings}
+          id={`${id}-settings`}
+          role="group"
+          aria-label={`Settings of ${name}`}
+          className={styles.settings}
+        >
           {children}
           {onMove !== undefined && (onMove.up ?? onMove.down) !== undefined && (
             <div className={styles.moves}>
-              <Button variant="quiet" data-move="up" aria-disabled={onMove.up === undefined} onClick={onMove.up}>Move up</Button>
-              <Button variant="quiet" data-move="down" aria-disabled={onMove.down === undefined} onClick={onMove.down}>Move down</Button>
+              <Button variant="quiet" data-move="up" aria-disabled={onMove.up === undefined} onClick={onMove.up}>
+                Move up
+              </Button>
+              <Button variant="quiet" data-move="down" aria-disabled={onMove.down === undefined} onClick={onMove.down}>
+                Move down
+              </Button>
             </div>
           )}
         </div>
@@ -120,7 +153,11 @@ export function Section({ section, title, add, groups, empty, onAdd, selected, c
           empty={choices === undefined ? "What can be added is not known yet." : empty}
           onChoose={onAdd}
           selected={selected}
-          trigger={(props) => <Button {...props} id={id} variant="quiet" icon="plus">{add}</Button>}
+          trigger={(props) => (
+            <Button {...props} id={id} variant="quiet" icon="plus">
+              {add}
+            </Button>
+          )}
         />
       </header>
       {children}

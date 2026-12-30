@@ -13,7 +13,12 @@ export function useExport() {
   const toast = useToast();
   const [exporting, setExporting] = useState(false);
   const running = useRef<AbortController>(undefined);
-  useEffect(() => () => { running.current?.abort(); }, []);
+  useEffect(
+    () => () => {
+      running.current?.abort();
+    },
+    [],
+  );
 
   const start = useCallback(
     async ({ path, body }: RunRequest) => {

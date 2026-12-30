@@ -130,7 +130,10 @@ export const test = base.extend<Options & Fixtures, WorkerFixtures>({
   },
 
   library: async ({ playwright, sessionOf }, use) => {
-    const request = await playwright.request.newContext({ baseURL: url, storageState: await sessionOf("administrator") });
+    const request = await playwright.request.newContext({
+      baseURL: url,
+      storageState: await sessionOf("administrator"),
+    });
     await use(new Library(request));
     await request.dispose();
   },

@@ -13,7 +13,9 @@ function Outside({ dashboards }: Pick<ListUsage, "dashboards">) {
         <p>People outside see what these dashboards make of it:</p>
         <ul>
           {dashboards.map(({ id, name, public_link: link, embedded }) => (
-            <li key={id}>{`${name}, ${[link ? "with a public link" : "", embedded ? "in another site" : ""].filter((text) => text !== "").join(" and ")}`}</li>
+            <li
+              key={id}
+            >{`${name}, ${[link ? "with a public link" : "", embedded ? "in another site" : ""].filter((text) => text !== "").join(" and ")}`}</li>
           ))}
         </ul>
       </div>
@@ -41,10 +43,16 @@ export function UsedBy({ id }: { id: string }) {
   }
   return (
     <>
-      {data.questions.length === 0 ? <p>No question that you can see uses it.</p> : (
+      {data.questions.length === 0 ? (
+        <p>No question that you can see uses it.</p>
+      ) : (
         <>
           <p>These questions use it, and will stop:</p>
-          <ul>{data.questions.map(({ id: question, name, gives_events: givesEvents }) => <li key={question}>{givesEvents ? `${name}, with the events on charts, which are its rows` : name}</li>)}</ul>
+          <ul>
+            {data.questions.map(({ id: question, name, gives_events: givesEvents }) => (
+              <li key={question}>{givesEvents ? `${name}, with the events on charts, which are its rows` : name}</li>
+            ))}
+          </ul>
         </>
       )}
       <Outside dashboards={data.dashboards} />

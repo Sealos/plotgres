@@ -60,7 +60,11 @@ test.describe("a failed sign-in", () => {
   });
 });
 
-test("a session that ends leads to the sign-in and back, without losing SQL", async ({ page, library, browserErrors }) => {
+test("a session that ends leads to the sign-in and back, without losing SQL", async ({
+  page,
+  library,
+  browserErrors,
+}) => {
   browserErrors.expect(/status of 401/);
   const person = await library.user("editor");
   const connection = await library.connection({ default_access: "sql" });
@@ -99,7 +103,9 @@ test("a session that ends leads to the sign-in and back, without losing SQL", as
   await page.getByRole("menuitem", { name: "Sign out" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  expect(await page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith("plotgres.draft")))).toEqual([]);
+  expect(
+    await page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith("plotgres.draft"))),
+  ).toEqual([]);
 });
 
 test("signing out takes unsaved SQL from the other tabs too", async ({ page, library, browserErrors }) => {
@@ -138,14 +144,24 @@ test("nothing is saved as someone who signed in from another tab", async ({ page
   await signIn(page.context().request, second);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("button", { name: second.name })).toBeVisible();
-  expect(await library.send("GET", `/api/dashboards/${dashboard.id}`)).toMatchObject({ version: 1, cards: [{ title: "Note" }] });
+  expect(await library.send("GET", `/api/dashboards/${dashboard.id}`)).toMatchObject({
+    version: 1,
+    cards: [{ title: "Note" }],
+  });
 });
 
-test("a tab follows a new role, and a new session of another tab, without losing SQL", async ({ page, library, browserErrors }) => {
+test("a tab follows a new role, and a new session of another tab, without losing SQL", async ({
+  page,
+  library,
+  browserErrors,
+}) => {
   browserErrors.expect(/status of 40[13]/);
   const person = await library.user("editor");
   const connection = await library.connection({ default_access: "sql" });
-  const comeBack = () => page.evaluate(() => { window.dispatchEvent(new Event("focus")); });
+  const comeBack = () =>
+    page.evaluate(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
   const become = async (role: string) => {
     await library.send("PATCH", `/api/users/${person.id}`, { role });
     await comeBack();

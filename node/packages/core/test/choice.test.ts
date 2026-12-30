@@ -29,20 +29,31 @@ const hello = "printf 'p\\0\\0\\0\\0\\0\\0\\0\\0\\0\\0'";
 
 class FakeWorker extends EventEmitter {
   readonly sent: ToWorker[] = [];
-  postMessage(message: ToWorker) { this.sent.push(message); }
-  terminate() { return Promise.resolve(0); }
+  postMessage(message: ToWorker) {
+    this.sent.push(message);
+  }
+  terminate() {
+    return Promise.resolve(0);
+  }
 }
 
 function choose(found: string | { reason: string }, runAs: RunAs = "auto") {
   const workers: FakeWorker[] = [];
   const messages: FromWorker[] = [];
-  const choice = new Choice(data, runAs, () => {
-    const worker = new FakeWorker();
-    workers.push(worker);
-    return worker;
-  }, () => (typeof found === "string" ? { file: found } : found));
+  const choice = new Choice(
+    data,
+    runAs,
+    () => {
+      const worker = new FakeWorker();
+      workers.push(worker);
+      return worker;
+    },
+    () => (typeof found === "string" ? { file: found } : found),
+  );
   choices.push(choice);
-  choice.on("message", (message) => { messages.push(message); });
+  choice.on("message", (message) => {
+    messages.push(message);
+  });
   const next = async (type: FromWorker["type"]) => {
     for (;;) {
       const message = messages.find((one) => one.type === type);
@@ -61,51 +72,70 @@ for (const [what, found, reason] of [
   ["is not installed", () => ({ reason: "it is not installed" }), /^it is not installed$/],
   ["is not there", () => join(folder, "missing"), /cannot be started: .*ENOENT/],
   ["may not be executed", () => program(hello, 0o644), /cannot be started: .*EACCES/],
-  ["ends before it says hello", () => program("echo wrong processor >&2; exit 3"), /cannot be started: it ended with code 3: wrong processor/],
+  [
+    "ends before it says hello",
+    () => program("echo wrong processor >&2; exit 3"),
+    /cannot be started: it ended with code 3: wrong processor/,
+  ],
   ["is ended by the system", () => program("kill -9 $$"), /it was ended by SIGKILL/],
   ["is another program", () => program("echo usage of something else; read line"), /it is another program/],
-] as const) test(`WebAssembly runs if the program ${what}`, onUnix, async () => {
-  const { choice, workers, next } = choose(found());
-  const request: ToWorker = { type: "request", id: 1, method: "GET", url: "/", headers: [], body: false };
-  choice.postMessage(request, []);
-  const message = await next("runs");
-  assert.ok(message.type === "runs" && message.as === "webassembly");
-  assert.match(message.reason, reason);
-  assert.equal(workers.length, 1);
-  assert.deepEqual(workers[0]?.sent, [request], "a request from before is lost");
+] as const)
+  test(`WebAssembly runs if the program ${what}`, onUnix, async () => {
+    const { choice, workers, next } = choose(found());
+    const request: ToWorker = { type: "request", id: 1, method: "GET", url: "/", headers: [], body: false };
+    choice.postMessage(request, []);
+    const message = await next("runs");
+    assert.ok(message.type === "runs" && message.as === "webassembly");
+    assert.match(message.reason, reason);
+    assert.equal(workers.length, 1);
+    assert.deepEqual(workers[0]?.sent, [request], "a request from before is lost");
 
-  const forced = choose(found(), "program");
-  const [error] = await once(forced.choice, "error") as [Error];
-  assert.match(error.message, /^it should run as a program, but /);
-  assert.equal(forced.workers.length, 0);
-});
+    const forced = choose(found(), "program");
+    const [error] = (await once(forced.choice, "error")) as [Error];
+    assert.match(error.message, /^it should run as a program, but /);
+    assert.equal(forced.workers.length, 0);
+  });
 
 test("a program that has started and fails is an error, and nothing takes its place", onUnix, async () => {
-  const { workers, messages, next } = choose(program(`${hello}; /bin/sleep 0.1; echo 'plotgres: the database is gone' >&2; exit 1`));
+  const { workers, messages, next } = choose(
+    program(`${hello}; /bin/sleep 0.1; echo 'plotgres: the database is gone' >&2; exit 1`),
+  );
   assert.deepEqual(await next("stopped"), { type: "stopped", code: 1 });
-  assert.deepEqual(messages.filter(({ type }) => type === "log"), [{ type: "log", line: "plotgres: the database is gone" }]);
+  assert.deepEqual(
+    messages.filter(({ type }) => type === "log"),
+    [{ type: "log", line: "plotgres: the database is gone" }],
+  );
   assert.equal(workers.length, 0);
 });
 
-test("a program gets the settings only after it said hello, and never in its arguments or environment", onUnix, async () => {
-  const seen = join(folder, "seen");
-  const { choice, next } = choose(program(`{ echo "$@"; /usr/bin/env; } >${seen}; ${hello}; /bin/cat >>${seen}`));
-  process.env.PGPASSWORD = "secret of the application";
-  await next("runs");
-  delete process.env.PGPASSWORD;
-  for (let i = 0; i < 100 && !readFileSync(seen, "utf8").includes("a secret"); i++) {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  const [before = "", sent = ""] = readFileSync(seen, "utf8").split("s\0\0\0\0\0\0");
-  assert.match(before, /^in-node\n/);
-  assert.doesNotMatch(before, /secret|PATH=\/(?!usr|bin|sbin)|HOME=/);
-  assert.match(sent, /"PLOTGRES_ENCRYPTION_KEY","a secret"/);
-  await choice.terminate();
-});
+test(
+  "a program gets the settings only after it said hello, and never in its arguments or environment",
+  onUnix,
+  async () => {
+    const seen = join(folder, "seen");
+    const { choice, next } = choose(program(`{ echo "$@"; /usr/bin/env; } >${seen}; ${hello}; /bin/cat >>${seen}`));
+    process.env.PGPASSWORD = "secret of the application";
+    await next("runs");
+    delete process.env.PGPASSWORD;
+    for (let i = 0; i < 100 && !readFileSync(seen, "utf8").includes("a secret"); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    const [before = "", sent = ""] = readFileSync(seen, "utf8").split("s\0\0\0\0\0\0");
+    assert.match(before, /^in-node\n/);
+    assert.doesNotMatch(before, /secret|PATH=\/(?!usr|bin|sbin)|HOME=/);
+    assert.match(sent, /"PLOTGRES_ENCRYPTION_KEY","a secret"/);
+    await choice.terminate();
+  },
+);
 
 test("the settings can choose WebAssembly, and then no program starts", async () => {
   const { next, workers } = choose({ reason: "nobody should ask" }, "webassembly");
-  assert.deepEqual(await next("runs"), { type: "runs", as: "webassembly", reason: "the settings say so", isWanted: true });
+  assert.deepEqual(await next("runs"), {
+    type: "runs",
+    as: "webassembly",
+    reason: "the settings say so",
+    isWanted: true,
+  });
   assert.equal(workers.length, 1);
 });
 
@@ -126,8 +156,15 @@ test("a system without a program says so", () => {
 });
 
 test("if nothing can run, it is an error that the application can handle", onUnix, async () => {
-  const choice = new Choice(data, "auto", () => { throw new Error("no threads"); }, () => ({ file: join(folder, "missing") }));
-  const [error] = await once(choice, "error") as [Error];
+  const choice = new Choice(
+    data,
+    "auto",
+    () => {
+      throw new Error("no threads");
+    },
+    () => ({ file: join(folder, "missing") }),
+  );
+  const [error] = (await once(choice, "error")) as [Error];
   assert.equal(error.message, "no threads");
 });
 
@@ -141,7 +178,10 @@ test("a large body goes to the program in parts, each when it is asked for", onU
   writeFileSync(join(folder, "sent"), "");
   await next("runs");
   const size = 300_000;
-  choice.postMessage({ type: "request", id: 7, method: "POST", url: "/", headers: [], body: new Uint8Array(size).fill(120) }, []);
+  choice.postMessage(
+    { type: "request", id: 7, method: "POST", url: "/", headers: [], body: new Uint8Array(size).fill(120) },
+    [],
+  );
   const frames = () => {
     const all = readFileSync(join(folder, "sent"));
     const found: [kind: string, length: number][] = [];
@@ -155,16 +195,26 @@ test("a large body goes to the program in parts, each when it is asked for", onU
   for (let i = 0; i < 200 && !frames().some(([kind]) => kind === "e"); i++) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  assert.deepEqual(frames(), [["b", 256 << 10], ["b", size - (256 << 10)], ["e", 0]]);
+  assert.deepEqual(frames(), [
+    ["b", 256 << 10],
+    ["b", size - (256 << 10)],
+    ["e", 0],
+  ]);
   await choice.terminate();
 });
 
 test("headers that are too large are refused before they get to the program", onUnix, async () => {
   const { choice, messages, next } = choose(asker(""));
   await next("runs");
-  choice.postMessage({ type: "request", id: 1, method: "GET", url: "/", headers: [["X-Large", "x".repeat(2 << 20)]], body: false }, []);
+  choice.postMessage(
+    { type: "request", id: 1, method: "GET", url: "/", headers: [["X-Large", "x".repeat(2 << 20)]], body: false },
+    [],
+  );
   await next("end");
-  assert.deepEqual(messages.filter(({ type }) => type === "head"), [{ type: "head", id: 1, status: 431, headers: [] }]);
+  assert.deepEqual(
+    messages.filter(({ type }) => type === "head"),
+    [{ type: "head", id: 1, status: 431, headers: [] }],
+  );
   await choice.terminate();
 });
 

@@ -25,7 +25,17 @@ test("documents need only the website", () => {
 });
 
 test("what nobody wrote down makes everything run", () => {
-  for (const file of ["new-folder/file", "Makefile", "Dockerfile", "compose.dev.yaml", "LICENSE", ".github/workflows/ci.yml", "scripts/checks/plan.mjs", "e2e/new/file.ts", "docs-new/a.md"]) {
+  for (const file of [
+    "new-folder/file",
+    "Makefile",
+    "Dockerfile",
+    "compose.dev.yaml",
+    "LICENSE",
+    ".github/workflows/ci.yml",
+    "scripts/checks/plan.mjs",
+    "e2e/new/file.ts",
+    "docs-new/a.md",
+  ]) {
     assert.deepEqual(run(file, "docs/writing.md"), newest, file);
   }
   assert.deepEqual(run(), newest);
@@ -33,15 +43,25 @@ test("what nobody wrote down makes everything run", () => {
 
 test("master and a version run everything, and the website has its own workflow there", () => {
   const without = everything.filter((name) => !["website", "demo", "pictures"].includes(name));
-  for (const [event, ref] of [["push", "refs/heads/master"], ["push", "refs/tags/v1.2.3"], ["workflow_dispatch", "refs/tags/v1.2.3"]]) {
+  for (const [event, ref] of [
+    ["push", "refs/heads/master"],
+    ["push", "refs/tags/v1.2.3"],
+    ["workflow_dispatch", "refs/tags/v1.2.3"],
+  ]) {
     assert.deepEqual(plan({ event, ref, files: ["docs/writing.md"] }).run, without);
   }
   // A workflow starts CI for the pull request that it made.
-  assert.deepEqual(plan({ event: "workflow_dispatch", ref: "refs/heads/workflow-benchmark", files: [] }).run, everything);
+  assert.deepEqual(
+    plan({ event: "workflow_dispatch", ref: "refs/heads/workflow-benchmark", files: [] }).run,
+    everything,
+  );
 });
 
 test("code runs what it can break", () => {
-  assert.deepEqual(newest.filter((name) => !run("internal/auth/auth.go").includes(name)), ["web", "browser-lint", "terraform"]);
+  assert.deepEqual(
+    newest.filter((name) => !run("internal/auth/auth.go").includes(name)),
+    ["web", "browser-lint", "terraform"],
+  );
   assert.ok(!run("web/src/app/App.tsx").includes("api"));
   assert.ok(run("web/src/charts/kinds.json").includes("api"));
   assert.deepEqual(run("terraform/main.tf"), ["terraform", "website"]);
@@ -68,7 +88,10 @@ test("pull requests use the newest PostgreSQL, and master every one that is supp
   for (const version of [14, 15, 16]) assert.notEqual(elsewhere(version, ["between"], [14, 15, 16]), version);
   const servers = read("compose.test.yaml");
   for (const version of versions) {
-    assert.match(servers, new RegExp(`^  tested-${version}:\\n.*\\n    image: postgis/postgis:${version}-[^@]*@sha256:`, "m"));
+    assert.match(
+      servers,
+      new RegExp(`^  tested-${version}:\\n.*\\n    image: postgis/postgis:${version}-[^@]*@sha256:`, "m"),
+    );
     assert.match(servers, new RegExp(`^  elsewhere-${version}:\\n.*\\n    image: postgres:${version}-alpine$`, "m"));
   }
 });
@@ -82,17 +105,30 @@ function* filesInTests(pattern, among) {
 
 test("a file that a test in Go reads makes the test run", () => {
   let found = 0;
-  for (const { file, name } of filesInTests(/"\.\.\/\.\.\/((?:docs|web|charts|e2e|node|terraform|website|benchmark)\/[^"]*)"/g, /^(cmd|internal)\/.*_test\.go$/)) {
+  for (const { file, name } of filesInTests(
+    /"\.\.\/\.\.\/((?:docs|web|charts|e2e|node|terraform|website|benchmark)\/[^"]*)"/g,
+    /^(cmd|internal)\/.*_test\.go$/,
+  )) {
     if (name.endsWith("/")) continue; // The rest is put together there. All of those are JSON.
     found++;
-    const needed = !file.endsWith("_integration_test.go") ? "go-unit" : file.startsWith("cmd/plotgres/") ? "api" : "packages";
+    const needed = !file.endsWith("_integration_test.go")
+      ? "go-unit"
+      : file.startsWith("cmd/plotgres/")
+        ? "api"
+        : "packages";
     assert.ok(run(name).includes(needed), `${file} reads ${name}, so the rules in plan.mjs need it for ${needed}`);
   }
   assert.ok(found > 10);
 });
 
 test("the examples of charts make everything run that shows or tries them", () => {
-  assert.deepEqual(run("docs/examples/charts/questions/revenue-by-product.yaml"), ["go-unit", "api", "website", "demo", "pictures"]);
+  assert.deepEqual(run("docs/examples/charts/questions/revenue-by-product.yaml"), [
+    "go-unit",
+    "api",
+    "website",
+    "demo",
+    "pictures",
+  ]);
   assert.deepEqual(run("docs/chart-examples.md"), ["website"]);
 });
 
@@ -101,17 +137,27 @@ test("each example of a chart has its pictures in the repository", () => {
   for (const file of tracked) {
     const [, id] = /^docs\/examples\/charts\/(?:questions|dashboards)\/(.+)\.yaml$/.exec(file) ?? [];
     for (const theme of id ? ["light", "dark"] : []) {
-      assert.ok(tracked.includes(`docs/images/charts/${id}-${theme}.webp`), `${file} has no picture for the ${theme} theme. Run: make site-images`);
+      assert.ok(
+        tracked.includes(`docs/images/charts/${id}-${theme}.webp`),
+        `${file} has no picture for the ${theme} theme. Run: make site-images`,
+      );
     }
   }
 });
 
 test("a document that a test in TypeScript reads makes the test run", () => {
   const documents = /["'`/]docs\/([a-z-]+\.md)["'`]/g;
-  const places = [[/^node\/.*\.test\.ts$/, "npm"], [/^e2e\/tests\/.*\.ts$/, "browser"], [/^web\/src\/.*\.test\.tsx?$/, "web"]];
+  const places = [
+    [/^node\/.*\.test\.ts$/, "npm"],
+    [/^e2e\/tests\/.*\.ts$/, "browser"],
+    [/^web\/src\/.*\.test\.tsx?$/, "web"],
+  ];
   for (const [among, needed] of places) {
     for (const { file, name } of filesInTests(documents, among)) {
-      assert.ok(run(`docs/${name}`).includes(needed), `${file} reads ${name}, so the rules in plan.mjs need it for ${needed}`);
+      assert.ok(
+        run(`docs/${name}`).includes(needed),
+        `${file} reads ${name}, so the rules in plan.mjs need it for ${needed}`,
+      );
     }
   }
   for (const { file, name } of filesInTests(/exampleIn\("([a-z-]+\.md)"/g, /^e2e\/tests\/.*\.ts$/)) {
@@ -128,7 +174,10 @@ test("a project that extends the configuration of another is checked with it", (
   for (const folder of ["web", "e2e", "node"]) {
     const [, rules] = /from "\.\.?\/(.*oxlint\.rules\.js)"/.exec(read(`${folder}/oxlint.config.ts`)) ?? [];
     assert.ok(rules, folder);
-    assert.ok(run(folder === "web" ? `web/${rules}` : rules).includes(needed[folder]), `the linter of ${folder} uses ${rules}`);
+    assert.ok(
+      run(folder === "web" ? `web/${rules}` : rules).includes(needed[folder]),
+      `the linter of ${folder} uses ${rules}`,
+    );
   }
 });
 
@@ -161,11 +210,20 @@ test("a release pull request tests the update from the last release", () => {
 });
 
 test("the parts of the matrices are complete", () => {
-  const kinds = Map.groupBy([...goMatrix(everything), ...browserMatrix], ({ name }) => name.replace(/ \(\d+\/\d+\)$/, ""));
+  const kinds = Map.groupBy([...goMatrix(everything), ...browserMatrix], ({ name }) =>
+    name.replace(/ \(\d+\/\d+\)$/, ""),
+  );
   for (const [kind, rows] of kinds) {
-    assert.deepEqual(rows.map(({ part }) => part), Array.from({ length: rows[0].parts }, (_, i) => i + 1), kind);
+    assert.deepEqual(
+      rows.map(({ part }) => part),
+      Array.from({ length: rows[0].parts }, (_, i) => i + 1),
+      kind,
+    );
   }
-  assert.deepEqual(goMatrix(["packages"]).filter(({ group }) => group !== "packages"), []);
+  assert.deepEqual(
+    goMatrix(["packages"]).filter(({ group }) => group !== "packages"),
+    [],
+  );
 });
 
 test("every group has times, of tests that exist", () => {
@@ -179,16 +237,30 @@ test("every group has times, of tests that exist", () => {
 test("the parts of the browser tests take each file", () => {
   const all = readdirSync(`${root}e2e/tests`, { recursive: true });
   const files = all.filter((name) => name.endsWith(".spec.ts"));
-  assert.deepEqual(all.filter((name) => /\.test\.[a-z]+$|\.spec\.(?!ts$)/.test(name)), [], "Playwright runs only what is called .spec.ts");
+  assert.deepEqual(
+    all.filter((name) => /\.test\.[a-z]+$|\.spec\.(?!ts$)/.test(name)),
+    [],
+    "Playwright runs only what is called .spec.ts",
+  );
   const { parts } = browserMatrix[0];
   const taken = Array.from({ length: parts }, (_, i) =>
-    execFileSync("node", [`${root}scripts/checks/parts.mjs`, "browser", String(i + 1), String(parts)], { input: files.join("\n"), encoding: "utf8", stdio: "pipe" }).trim().split("\n"));
+    execFileSync("node", [`${root}scripts/checks/parts.mjs`, "browser", String(i + 1), String(parts)], {
+      input: files.join("\n"),
+      encoding: "utf8",
+      stdio: "pipe",
+    })
+      .trim()
+      .split("\n"),
+  );
   assert.deepEqual(taken.flat().sort(), files.sort());
   assert.equal(spawnSync("node", [`${root}scripts/checks/parts.mjs`, "browser", "4", "3"], { input: "" }).status, 1);
 });
 
 test("only what the plan left out may be skipped", () => {
-  const good = (needs, planned) => judge(Object.fromEntries(Object.entries(needs).map(([job, result]) => [job, { result }])), planned).every((job) => job.good);
+  const good = (needs, planned) =>
+    judge(Object.fromEntries(Object.entries(needs).map(([job, result]) => [job, { result }])), planned).every(
+      (job) => job.good,
+    );
   assert.ok(good({ plan: "success", lint: "success", web: "skipped" }, ["lint"]));
   assert.ok(!good({ plan: "success", lint: "skipped" }, ["lint"]));
   for (const result of ["failure", "cancelled"]) {
@@ -202,7 +274,12 @@ test("only what the plan left out may be skipped", () => {
 /** The jobs of a workflow, with their text. */
 function jobsOf(file) {
   const [, text] = read(file).split(/^jobs:\n/m);
-  return Object.fromEntries(text.split(/^(?=  [a-z][a-z-]*:\n)/m).filter((job) => /^  [a-z]/.test(job)).map((job) => [/^  ([a-z-]+):/.exec(job)[1], job]));
+  return Object.fromEntries(
+    text
+      .split(/^(?=  [a-z][a-z-]*:\n)/m)
+      .filter((job) => /^  [a-z]/.test(job))
+      .map((job) => [/^  ([a-z-]+):/.exec(job)[1], job]),
+  );
 }
 const needsOf = (job) => (/^    needs: \[?([^\]\n]*)\]?$/m.exec(job)?.[1] ?? "").split(", ").filter(Boolean);
 
@@ -214,7 +291,11 @@ test("the job Required waits for every check, and publishing for every one that 
   // Whatever is no check is for publishing, and says so in its name.
   for (const [id, job] of Object.entries(jobs)) {
     if (["plan", "required", ...planned].includes(id)) continue;
-    assert.match(job, /^    name: Publish \/ /m, `${id} belongs into the lists of plan.mjs, or is called "Publish / …"`);
+    assert.match(
+      job,
+      /^    name: Publish \/ /m,
+      `${id} belongs into the lists of plan.mjs, or is called "Publish / …"`,
+    );
   }
   for (const id of planned) {
     assert.ok(jobs[id].includes(`contains(fromJSON(needs.plan.outputs.jobs), '${id}')`), `${id} has to ask the plan`);
@@ -234,7 +315,16 @@ test("an error of the compiler is printed, and what follows too", () => {
 test("the output of go test is what people know, and times add up", () => {
   let printed = "";
   const output = new GoOutput(false, (text) => (printed += text));
-  const say = (seconds, Action, Test, Output) => output.line(JSON.stringify({ Time: new Date(seconds * 1000).toISOString(), Action, Package: "github.com/Sealos/plotgres/x", Test, Output }));
+  const say = (seconds, Action, Test, Output) =>
+    output.line(
+      JSON.stringify({
+        Time: new Date(seconds * 1000).toISOString(),
+        Action,
+        Package: "github.com/Sealos/plotgres/x",
+        Test,
+        Output,
+      }),
+    );
   say(0, "start");
   say(0, "run", "TestA");
   say(0, "output", "TestA", "=== RUN   TestA\n");
@@ -252,7 +342,10 @@ test("the output of go test is what people know, and times add up", () => {
   say(12, "output", undefined, "FAIL\n");
   output.line("no JSON");
   output.end();
-  assert.equal(printed, "    b_test.go:1: wrong\n    --- FAIL: TestB/part (7.00s)\n--- FAIL: TestB (8.00s)\nFAIL\nno JSON\n");
+  assert.equal(
+    printed,
+    "    b_test.go:1: wrong\n    --- FAIL: TestB/part (7.00s)\n--- FAIL: TestB (8.00s)\nFAIL\nno JSON\n",
+  );
   assert.deepEqual(output.seconds, { TestA: 6, TestB: 6 });
 });
 

@@ -16,26 +16,57 @@ const column = (name: string, changes: object = {}) => ({ column: name, ...chang
 /** A dashboard about one country, and a question whose table leads to it. */
 async function shop(library: Library) {
   const connection = await library.connection({ default_access: "sql" });
-  const customers = await library.question(connection, "select id, name, country from customers where country = {{country}} order by id limit 20", {
-    name: unique("Customers"), parameters: [{ name: "country", label: "", type: "text", default_value: "IT", required: false }],
-  });
-  const country = await library.dashboard([{ question: customers, title: "Its customers", mappings: [{ parameter: "country", filter: "country" }] }],
-    { name: unique("One country"), filters: [{ name: "country", label: "Country", type: "text", default_value: null }] });
+  const customers = await library.question(
+    connection,
+    "select id, name, country from customers where country = {{country}} order by id limit 20",
+    {
+      name: unique("Customers"),
+      parameters: [{ name: "country", label: "", type: "text", default_value: "IT", required: false }],
+    },
+  );
+  const country = await library.dashboard(
+    [{ question: customers, title: "Its customers", mappings: [{ parameter: "country", filter: "country" }] }],
+    {
+      name: unique("One country"),
+      filters: [{ name: "country", label: "Country", type: "text", default_value: null }],
+    },
+  );
   const orders = await library.question(connection, invoices, {
     name: unique("Orders"),
     visualization: {
       type: "table",
       columns: [
         column("customer", { label: "Customer", link: { kind: "url", url: "https://crm.example/customers/{{id}}" } }),
-        column("country", { label: "Country", link: { kind: "dashboard", dashboard_id: country.id, filters: [{ filter_id: country.filters[0]?.id, column: "country" }] } }),
-        column("status", { label: "Status", colors: [{ operator: "equals", value: "cancelled", color: "red" }, { operator: "equals", value: "paid", color: "green" }, { operator: "equals", value: "pending", color: "orange" }] }),
-        column("total", { label: "Total", number_prefix: "€", decimals: 2, colors: [{ operator: "greater", value: "500", color: "blue" }] }),
+        column("country", {
+          label: "Country",
+          link: {
+            kind: "dashboard",
+            dashboard_id: country.id,
+            filters: [{ filter_id: country.filters[0]?.id, column: "country" }],
+          },
+        }),
+        column("status", {
+          label: "Status",
+          colors: [
+            { operator: "equals", value: "cancelled", color: "red" },
+            { operator: "equals", value: "paid", color: "green" },
+            { operator: "equals", value: "pending", color: "orange" },
+          ],
+        }),
+        column("total", {
+          label: "Total",
+          number_prefix: "€",
+          decimals: 2,
+          colors: [{ operator: "greater", value: "500", color: "blue" }],
+        }),
         column("ordered", { label: "Ordered", date_style: "long" }),
         column("id", { hidden: true }),
       ],
     },
   });
-  const overview = await library.dashboard([{ question: orders, title: "Latest orders", width: 12, height: 8 }], { name: unique("Sales") });
+  const overview = await library.dashboard([{ question: orders, title: "Latest orders", width: 12, height: 8 }], {
+    name: unique("Sales"),
+  });
   return { connection, orders, country, overview };
 }
 
@@ -45,7 +76,10 @@ test.describe("as an editor", () => {
   test("a table is arranged, and keeps it on a dashboard", async ({ page, library }) => {
     const connection = await library.connection({ default_access: "sql" });
     const question = await library.question(connection, invoices);
-    const target = await library.dashboard([{ body: "Text", title: "Text" }], { name: unique("Target"), filters: [{ name: "country", label: "Country", type: "text", default_value: null }] });
+    const target = await library.dashboard([{ body: "Text", title: "Text" }], {
+      name: unique("Target"),
+      filters: [{ name: "country", label: "Country", type: "text", default_value: null }],
+    });
     await page.goto(`/questions/${question.id}`);
     await expect(headings(page)).toHaveCount(6);
     await page.getByRole("button", { name: "Columns" }).click();
@@ -63,9 +97,14 @@ test.describe("as an editor", () => {
     await settings(page).getByLabel("Leads to").selectOption("A dashboard");
     await settings(page).getByLabel("Dashboard").selectOption(target.name);
     await settings(page).getByLabel("Filter Country").selectOption("country");
-    await expect(page.getByRole("gridcell").getByRole("link").first()).toHaveAttribute("href", new RegExp(`^${path}/dashboards/${target.id}\\?country=[A-Z]{2}$`));
+    await expect(page.getByRole("gridcell").getByRole("link").first()).toHaveAttribute(
+      "href",
+      new RegExp(`^${path}/dashboards/${target.id}\\?country=[A-Z]{2}$`),
+    );
     await screenshot(page, "table-link-settings");
-    await expectAccessible(page, async () => { await expect(settings(page).or(page.getByRole("grid")).first()).toBeVisible(); });
+    await expectAccessible(page, async () => {
+      await expect(settings(page).or(page.getByRole("grid")).first()).toBeVisible();
+    });
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByText("Not saved")).toBeHidden();
 
@@ -81,9 +120,15 @@ test.describe("as an editor", () => {
   test("a value leads to another dashboard, and back", async ({ page, library }) => {
     const { overview, country } = await shop(library);
     await page.goto(`/dashboards/${overview.id}`);
-    const cell = page.getByRole("gridcell").getByRole("link", { name: /^[A-Z]{2}$/ }).first();
+    const cell = page
+      .getByRole("gridcell")
+      .getByRole("link", { name: /^[A-Z]{2}$/ })
+      .first();
     const chosen = await cell.innerText();
-    await expect(page.getByRole("gridcell").getByRole("link").first()).toHaveAttribute("href", /^https:\/\/crm\.example\/customers\/\d+$/);
+    await expect(page.getByRole("gridcell").getByRole("link").first()).toHaveAttribute(
+      "href",
+      /^https:\/\/crm\.example\/customers\/\d+$/,
+    );
     await screenshot(page, "table-on-dashboard");
     await cell.click();
     await expect(page.getByRole("heading", { name: country.name })).toBeVisible();

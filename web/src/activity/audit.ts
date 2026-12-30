@@ -28,11 +28,14 @@ export const eventKinds = [
 /** What happened. `target` is undefined if someone did it to themselves. */
 const sentences: Record<string, (target: string | undefined, connection: string | undefined) => string> = {
   signed_in: () => "Signed in",
-  sign_in_failed: (target) => (target === undefined ? "Failed sign-in with an unknown email" : `Failed sign-in as ${target}`),
+  sign_in_failed: (target) =>
+    target === undefined ? "Failed sign-in with an unknown email" : `Failed sign-in as ${target}`,
   account_started: () => "Got an account by signing in through a provider",
   identity_added: () => "Connected their account to a provider",
-  identity_removed: (target) => (target === undefined ? "Disconnected their account from a provider" : `Disconnected ${target} from a provider`),
-  second_factor_asked: (target) => `Someone entered the right password of ${target ?? ""}, and was asked for a code of their two-factor authentication`,
+  identity_removed: (target) =>
+    target === undefined ? "Disconnected their account from a provider" : `Disconnected ${target} from a provider`,
+  second_factor_asked: (target) =>
+    `Someone entered the right password of ${target ?? ""}, and was asked for a code of their two-factor authentication`,
   signed_out: () => "Signed out",
   sessions_ended: (target) => (target === undefined ? "Ended their own sessions" : `Ended the sessions of ${target}`),
   look_started: (target) => `Started to see Plotgres as ${target ?? ""}`,
@@ -54,24 +57,40 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   recovery_code_used: () => "Signed in with a recovery code, or used one to change their two-factor authentication",
   sign_in_settings_changed: () => "Changed whether everyone needs two-factor authentication",
   access_granted: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""}`,
-  access_removed: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""} back to the default`,
+  access_removed: (target, connection) =>
+    `Set the access of ${target ?? ""} to ${connection ?? ""} back to the default`,
   group_mapping_created: (target) => `Added the group ${target ?? ""} of a sign-in provider`,
-  group_mapping_changed: (target, connection) => (connection === undefined ? `Changed the role that the group ${target ?? ""} gives` : `Changed the access that the group ${target ?? ""} gives to ${connection}`),
+  group_mapping_changed: (target, connection) =>
+    connection === undefined
+      ? `Changed the role that the group ${target ?? ""} gives`
+      : `Changed the access that the group ${target ?? ""} gives to ${connection}`,
   group_mapping_deleted: (target) => `Removed the group ${target ?? ""} of a sign-in provider`,
   group_settings_changed: () => "Changed after how long people with something from a group sign in again",
   group_joined: () => "Got what a group gives, by signing in",
   group_left: (target) => (target === undefined ? "Lost what a group gave" : `${target} lost what a group gave`),
-  group_role_changed: (target) => (target === undefined ? "Got another role because of their groups" : `${target} got another role because of their groups`),
-  group_role_kept: (target) => (target === undefined ? "Kept a role that no group gives any more" : `${target} kept a role that no group gives any more`),
-  group_account_ended: (target) => (target === undefined ? "Lost their account, because they are in no group any more" : `${target} was deactivated, because no group gives them an account any more`),
-  group_account_returned: (target) => (target === undefined ? "Got their account back with a group" : `${target} got their account back with a group`),
+  group_role_changed: (target) =>
+    target === undefined
+      ? "Got another role because of their groups"
+      : `${target} got another role because of their groups`,
+  group_role_kept: (target) =>
+    target === undefined
+      ? "Kept a role that no group gives any more"
+      : `${target} kept a role that no group gives any more`,
+  group_account_ended: (target) =>
+    target === undefined
+      ? "Lost their account, because they are in no group any more"
+      : `${target} was deactivated, because no group gives them an account any more`,
+  group_account_returned: (target) =>
+    target === undefined ? "Got their account back with a group" : `${target} got their account back with a group`,
   people_group_created: (target) => `Created the group ${target ?? ""}`,
   people_group_renamed: (target) => `Renamed the group ${target ?? ""}`,
   people_group_deleted: (target) => `Deleted the group ${target ?? ""}`,
-  people_group_access_changed: (target, connection) => `Changed the access that the group ${target ?? ""} gives to ${connection ?? ""}`,
+  people_group_access_changed: (target, connection) =>
+    `Changed the access that the group ${target ?? ""} gives to ${connection ?? ""}`,
   people_group_member_added: (target) => `Added ${target ?? "themselves"} to a group`,
   people_group_member_removed: (target) => `Took ${target ?? "themselves"} out of a group`,
-  schedule_created: (target, connection) => `Scheduled ${target ?? ""} on ${connection ?? ""}, so its results are stored`,
+  schedule_created: (target, connection) =>
+    `Scheduled ${target ?? ""} on ${connection ?? ""}, so its results are stored`,
   schedule_changed: (target) => `Changed the schedule of ${target ?? ""}`,
   schedule_deleted: (target) => `Removed the schedule of ${target ?? ""} and its stored result`,
   schedule_paused: (target) => `Paused the schedule of ${target ?? ""}`,
@@ -120,7 +139,9 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   token_created: (target) => `Created the access token ${target ?? ""}`,
   token_revoked: (target) => `Revoked the access token ${target ?? ""}`,
   result_exported: (target, connection) =>
-    connection === undefined ? `Started an export of a query on ${target ?? ""}` : `Started an export of ${target ?? ""} from ${connection}`,
+    connection === undefined
+      ? `Started an export of a query on ${target ?? ""}`
+      : `Started an export of ${target ?? ""} from ${connection}`,
   list_created: (target, connection) => `Pasted the lookup table ${target ?? ""} for ${connection ?? ""}`,
   list_replaced: (target, connection) => `Replaced the lookup table ${target ?? ""} on ${connection ?? ""}`,
   list_shared: (target, connection) => `Shared the lookup table ${target ?? ""} on ${connection ?? ""} with the team`,
@@ -241,14 +262,57 @@ function nameOfValue(field: string, value: string): string {
   if (field === "identity_key") {
     return value === "" ? "none" : value;
   }
-  if (["product", "address", "questions_created", "questions_updated", "source", "items_created", "items_updated", "items_archived", "dashboards_created", "dashboards_updated", "group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "list", "slack_default_channel", "slack_channels", "sql_help_provider", "sql_help_address", "sql_help_model", "share_link", "share_link_maker", "share_card", "share_events", "event_address", "expires_at", "application", "application_hosts", "embed_key", "embed_key_id", "embed", "signed_filters"].includes(field)) {
+  if (
+    [
+      "product",
+      "address",
+      "questions_created",
+      "questions_updated",
+      "source",
+      "items_created",
+      "items_updated",
+      "items_archived",
+      "dashboards_created",
+      "dashboards_updated",
+      "group",
+      "provider",
+      "group_session_hours",
+      "owner",
+      "tag",
+      "dashboard",
+      "question",
+      "list",
+      "slack_default_channel",
+      "slack_channels",
+      "sql_help_provider",
+      "sql_help_address",
+      "sql_help_model",
+      "share_link",
+      "share_link_maker",
+      "share_card",
+      "share_events",
+      "event_address",
+      "expires_at",
+      "application",
+      "application_hosts",
+      "embed_key",
+      "embed_key_id",
+      "embed",
+      "signed_filters",
+    ].includes(field)
+  ) {
     return value; // A name, whatever it is.
   }
   if (field === "scopes") {
     return value.split(", ").map(scopeName).join(", ");
   }
   if (field === "hidden_rights") {
-    return value === "" ? "none" : value.split(", ").map((kind) => Object.hasOwn(excessWords, kind) ? excessWords[kind as ExcessKind].short : kind).join(", ");
+    return value === ""
+      ? "none"
+      : value
+          .split(", ")
+          .map((kind) => (Object.hasOwn(excessWords, kind) ? excessWords[kind as ExcessKind].short : kind))
+          .join(", ");
   }
   if (field === "webhook_channel") {
     return value === "teams" ? "Microsoft Teams" : "a webhook";
@@ -256,14 +320,29 @@ function nameOfValue(field: string, value: string): string {
   if (field === "slack_method") {
     return value === "webhook" ? "a webhook" : "a bot token";
   }
-  if (["active", "connect_by_email", "allow_server_programs", "allow_sql_help", "forbid_public_links", "forbid_value_suggestions", "public_links", "signed_embedding", "share_lists", "api_tokens", "mcp"].includes(field)) {
+  if (
+    [
+      "active",
+      "connect_by_email",
+      "allow_server_programs",
+      "allow_sql_help",
+      "forbid_public_links",
+      "forbid_value_suggestions",
+      "public_links",
+      "signed_embedding",
+      "share_lists",
+      "api_tokens",
+      "mcp",
+    ].includes(field)
+  ) {
     return value === "true" ? "yes" : "no";
   }
   if (field === "reason") {
     return lookEnds[value] ?? value;
   }
   // Values of a newer version stay as they are.
-  const names: Record<string, string> = field === "role" ? (roleNames satisfies Record<Role, string>) : (accessNames satisfies Record<AccessLevel, string>);
+  const names: Record<string, string> =
+    field === "role" ? (roleNames satisfies Record<Role, string>) : (accessNames satisfies Record<AccessLevel, string>);
   return names[value] ?? value;
 }
 

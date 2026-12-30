@@ -11,7 +11,14 @@ export const stepTitles: Record<Exclude<SignInStep["name"], "password">, string>
 };
 
 /** What comes after the password. */
-export function SecondFactorStep({ step, pending, errors, submitCode, restart, finish }: ReturnType<typeof usePasswordSignIn>) {
+export function SecondFactorStep({
+  step,
+  pending,
+  errors,
+  submitCode,
+  restart,
+  finish,
+}: ReturnType<typeof usePasswordSignIn>) {
   switch (step.name) {
     case "password":
       return null;
@@ -21,11 +28,17 @@ export function SecondFactorStep({ step, pending, errors, submitCode, restart, f
           pending={pending}
           errors={errors}
           validate={(values) => requireFields(values, { code: "Enter a code." })}
-          onSubmit={(values) => { submitCode(textOf(values, "code")); }}
+          onSubmit={(values) => {
+            submitCode(textOf(values, "code"));
+          }}
         >
           <CodeField autoFocus />
-          <Button type="submit" variant="primary" pending={pending}>Sign in</Button>
-          <Button variant="quiet" onClick={restart}>Back</Button>
+          <Button type="submit" variant="primary" pending={pending}>
+            Sign in
+          </Button>
+          <Button variant="quiet" onClick={restart}>
+            Back
+          </Button>
           <p>No phone and no recovery code? An administrator can reset your two-factor authentication.</p>
         </Form>
       );
@@ -37,6 +50,13 @@ export function SecondFactorStep({ step, pending, errors, submitCode, restart, f
         </>
       );
     case "recovery":
-      return <RecoveryCodes codes={step.codes} onDone={() => { finish(step.user); }} />;
+      return (
+        <RecoveryCodes
+          codes={step.codes}
+          onDone={() => {
+            finish(step.user);
+          }}
+        />
+      );
   }
 }

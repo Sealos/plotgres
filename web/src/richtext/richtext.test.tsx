@@ -12,7 +12,11 @@ describe("texts", () => {
   });
 
   it("makes elements and no HTML", () => {
-    const { container } = render(<FormattedText text={"# Sales\n<img src=x onerror=alert(1)> **[all *orders*](/dashboards/1)**\n\n3. three\n- `x`"} />);
+    const { container } = render(
+      <FormattedText
+        text={"# Sales\n<img src=x onerror=alert(1)> **[all *orders*](/dashboards/1)**\n\n3. three\n- `x`"}
+      />,
+    );
     expect(container.querySelector("img")).toBeNull();
     expect(screen.getByRole("heading", { name: "Sales", level: 2 })).toBeDefined();
     const link = screen.getByRole("link", { name: /^all\s*orders$/ });

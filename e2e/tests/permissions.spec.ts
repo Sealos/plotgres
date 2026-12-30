@@ -39,12 +39,23 @@ test.describe("what a viewer sees", () => {
 
   test("answers, but nothing to change them with", async ({ page, library, browserErrors }) => {
     const connection = await library.connection();
-    const question = await library.question(connection, "select id, name from products where id <= {{most}} order by id", {
-      parameters: [{ name: "most", label: "Highest number", type: "integer", default_value: "2", required: true }],
-    });
+    const question = await library.question(
+      connection,
+      "select id, name from products where id <= {{most}} order by id",
+      {
+        parameters: [{ name: "most", label: "Highest number", type: "integer", default_value: "2", required: true }],
+      },
+    );
     await page.goto(listed("questions", question.name));
     const navigation = page.getByRole("navigation", { name: "Main" });
-    await expect(navigation.getByRole("link")).toHaveText(["Dashboards", "Questions", "Library", "Alerts", "Reports", "Event markers"]);
+    await expect(navigation.getByRole("link")).toHaveText([
+      "Dashboards",
+      "Questions",
+      "Library",
+      "Alerts",
+      "Reports",
+      "Event markers",
+    ]);
     await expect(page.getByRole("button", { name: "Create" })).toBeHidden();
     await page.getByRole("button", { name: `Actions for ${question.name}` }).click();
     await expect(page.getByRole("menuitem")).toHaveText(["Details", "Add to favourites"]);

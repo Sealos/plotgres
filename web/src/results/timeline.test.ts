@@ -28,23 +28,33 @@ interface Cases {
 const cases = saved as unknown as Cases;
 const time = { timeZone: cases.time_zone, askedAt: Date.parse(cases.now) };
 
-it.each(cases.cases)("knows of $name whether they are a series, and the latest", ({ columns, rows, visualization, limited = false, newest_first: newest, series, by, latest, oldest = false }) => {
-  const result: ResultSet = {
-    ...resultFromColumns(
-      columns.map((name) => ({ name, type: cases.types[name] ?? "", ...(cases.periods[name] === undefined ? {} : { period: cases.periods[name] }), ...(newest === name ? { newest_first: true } : {}) })),
-      columns.map((_, index) => rows.map((row) => row[index] ?? null)),
-    ),
-    ...time,
-    limited,
-  };
-  const found = seriesBy(result, visualization);
-  expect(found ?? null).toBe(series);
-  const column = by ?? found;
-  if (column !== undefined) {
-    expect(isOldestFirst(result, columns.indexOf(column), momentOf(result))).toBe(oldest);
-    expect(latestRow(result, columns.indexOf(column), momentOf(result))).toBe(typeof latest === "number" ? latest - 1 : undefined);
-  }
-});
+it.each(cases.cases)(
+  "knows of $name whether they are a series, and the latest",
+  ({ columns, rows, visualization, limited = false, newest_first: newest, series, by, latest, oldest = false }) => {
+    const result: ResultSet = {
+      ...resultFromColumns(
+        columns.map((name) => ({
+          name,
+          type: cases.types[name] ?? "",
+          ...(cases.periods[name] === undefined ? {} : { period: cases.periods[name] }),
+          ...(newest === name ? { newest_first: true } : {}),
+        })),
+        columns.map((_, index) => rows.map((row) => row[index] ?? null)),
+      ),
+      ...time,
+      limited,
+    };
+    const found = seriesBy(result, visualization);
+    expect(found ?? null).toBe(series);
+    const column = by ?? found;
+    if (column !== undefined) {
+      expect(isOldestFirst(result, columns.indexOf(column), momentOf(result))).toBe(oldest);
+      expect(latestRow(result, columns.indexOf(column), momentOf(result))).toBe(
+        typeof latest === "number" ? latest - 1 : undefined,
+      );
+    }
+  },
+);
 
 describe("without the time zone, as for visitors", () => {
   const latest = (askedAt: string, ...days: string[]) => {

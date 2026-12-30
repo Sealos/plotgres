@@ -12,7 +12,13 @@ export const viewNames: Record<LibraryView, string> = {
   others: "Private to others",
 };
 
-const icons: Record<LibraryView, IconName> = { favourites: "star", mine: "user", recent: "history", archive: "archive", others: "users" };
+const icons: Record<LibraryView, IconName> = {
+  favourites: "star",
+  mine: "user",
+  recent: "history",
+  archive: "archive",
+  others: "users",
+};
 
 const roles: Record<LibraryView, readonly Role[]> = {
   favourites: ["viewer", "editor", "administrator"],
@@ -23,4 +29,6 @@ const roles: Record<LibraryView, readonly Role[]> = {
 };
 
 export const viewsFor = (role: Role) =>
-  (Object.keys(viewNames) as LibraryView[]).filter((id) => roles[id].includes(role)).map((id) => ({ id, name: viewNames[id], icon: icons[id] }));
+  (Object.keys(viewNames) as LibraryView[])
+    .filter((id) => roles[id].includes(role))
+    .map((id) => ({ id, name: viewNames[id], icon: icons[id] }));

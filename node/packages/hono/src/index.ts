@@ -17,7 +17,8 @@ export type PlotgresMiddleware = MiddlewareHandler & Pick<Plotgres, "ready" | "c
 export function plotgres({ clientAddress = ofConnection, ...options }: PlotgresOptions = {}): PlotgresMiddleware {
   const { fetch, path, owns, ready, close } = start(options);
   const middleware: MiddlewareHandler = async (context, next) => {
-    if (!owns(new URL(context.req.url).pathname)) { // The whole address, also if the middleware is in a part of the application.
+    if (!owns(new URL(context.req.url).pathname)) {
+      // The whole address, also if the middleware is in a part of the application.
       await next();
       return undefined;
     }

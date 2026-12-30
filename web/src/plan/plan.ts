@@ -52,12 +52,24 @@ const misestimateFactor = 10;
 const misestimateRows = 100;
 
 type Json = Readonly<Record<string, unknown>>;
-const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
+const isObject = (value: unknown): value is Json =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 const numberIn = (node: Json, key: string) => (typeof node[key] === "number" ? node[key] : undefined);
 const textIn = (node: Json, key: string) => (typeof node[key] === "string" ? node[key] : undefined);
 
 const detailKeys = [
-  "Index Cond", "Recheck Cond", "Hash Cond", "Merge Cond", "Join Filter", "Filter", "One-Time Filter", "Order By", "TID Cond", "Cache Key", "Sort Key", "Group Key",
+  "Index Cond",
+  "Recheck Cond",
+  "Hash Cond",
+  "Merge Cond",
+  "Join Filter",
+  "Filter",
+  "One-Time Filter",
+  "Order By",
+  "TID Cond",
+  "Cache Key",
+  "Sort Key",
+  "Group Key",
   "Remote SQL",
 ];
 
@@ -105,7 +117,9 @@ function detailsOf(node: Json): string[] {
   });
   const removed = numberIn(node, "Rows Removed by Filter");
   if (removed !== undefined && removed > 0) {
-    details.push(`Rows removed by the filter: ${formatCount(removed)}${(numberIn(node, "Actual Loops") ?? 1) > 1 ? " in each run" : ""}`);
+    details.push(
+      `Rows removed by the filter: ${formatCount(removed)}${(numberIn(node, "Actual Loops") ?? 1) > 1 ? " in each run" : ""}`,
+    );
   }
   const disk = numberIn(node, "Sort Space Used");
   if (textIn(node, "Sort Space Type") === "Disk" && disk !== undefined) {
@@ -157,9 +171,15 @@ function sequentialScan(node: Json, processes: number, reads: Reading, tableRows
   const returned = numberIn(node, "Actual Rows");
   const removed = numberIn(node, "Rows Removed by Filter") ?? 0;
   // The loops of a parallel scan share one reading of the table.
-  const read = returned === undefined || loops === 0 ? undefined : (returned + removed) * (node["Parallel Aware"] === true ? Math.min(loops, processes) : 1);
+  const read =
+    returned === undefined || loops === 0
+      ? undefined
+      : (returned + removed) * (node["Parallel Aware"] === true ? Math.min(loops, processes) : 1);
   const schema = textIn(node, "Schema");
-  const whole = Math.max((schema === undefined ? undefined : tableRows(schema, table)) ?? 0, numberIn(node, "Plan Rows") ?? 0);
+  const whole = Math.max(
+    (schema === undefined ? undefined : tableRows(schema, table)) ?? 0,
+    numberIn(node, "Plan Rows") ?? 0,
+  );
   // What was measured is certain. Otherwise, a step that stops early may read only a little.
   const rows = read ?? (reads === "part" ? 0 : whole);
   if (rows < largeTable) {
@@ -185,14 +205,22 @@ function sequentialScan(node: Json, processes: number, reads: Reading, tableRows
 function foreignScan(node: Json, reads: Reading, tableRows: TableRows): PlanWarning | undefined {
   const table = textIn(node, "Relation Name");
   const remote = textIn(node, "Remote SQL");
-  if (textIn(node, "Node Type") !== "Foreign Scan" || table === undefined || remote === undefined || node.Relations !== undefined || reads === "part") {
+  if (
+    textIn(node, "Node Type") !== "Foreign Scan" ||
+    table === undefined ||
+    remote === undefined ||
+    node.Relations !== undefined ||
+    reads === "part"
+  ) {
     return undefined;
   }
   // The names of columns come first, and those in quotes can be anything.
   if (/ (?:WHERE|LIMIT|GROUP BY) /.test(remote.replaceAll(/"(?:[^"]|"")*"/g, "x"))) {
     return undefined;
   }
-  const rows = numberIn(node, "Actual Rows") ?? Math.max(tableRows(textIn(node, "Schema") ?? "", table) ?? 0, numberIn(node, "Plan Rows") ?? 0);
+  const rows =
+    numberIn(node, "Actual Rows") ??
+    Math.max(tableRows(textIn(node, "Schema") ?? "", table) ?? 0, numberIn(node, "Plan Rows") ?? 0);
   if (rows < largeForeignTable) {
     return undefined;
   }
@@ -241,9 +269,14 @@ function totalTime(node: Json): number | undefined {
 function stepThatRan(subquery: Json, top: Json): Json | undefined {
   const name = textIn(subquery, "Subplan Name") ?? "";
   // "InitPlan 1 (returns $0)" is used as "$0", and since PostgreSQL 17 "InitPlan 1" as "(InitPlan 1).col1".
-  const values = /\(returns (.*)\)$/.exec(name)?.[1]?.split(",").map((value) => value.trim());
+  const values = /\(returns (.*)\)$/
+    .exec(name)?.[1]
+    ?.split(",")
+    .map((value) => value.trim());
   const isUsed = (text: string) =>
-    values === undefined ? text.includes(`(${name})`) : (text.match(/\$\d+/g) ?? []).some((value) => values.includes(value));
+    values === undefined
+      ? text.includes(`(${name})`)
+      : (text.match(/\$\d+/g) ?? []).some((value) => values.includes(value));
 
   function find(node: Json): readonly Json[] {
     if (node === subquery || numberIn(node, "Actual Loops") === 0) {
@@ -296,7 +329,9 @@ function readingOfSubquery(node: Json, child: Json, name: string, verbose: boole
   // PostgreSQL 17 and later show EXISTS, ANY and ALL, which end with the first row that decides them.
   const isCompared = mentions(node, (text) => text.includes(`(${name}).col`) && /\((?:ANY|ALL) \(/.test(text));
   // In every version, only the query of EXISTS returns no columns.
-  const isExists = uses(`EXISTS(${name})`) || (verbose && child.Output === undefined && !withoutOutput.has(textIn(child, "Node Type") ?? ""));
+  const isExists =
+    uses(`EXISTS(${name})`) ||
+    (verbose && child.Output === undefined && !withoutOutput.has(textIn(child, "Node Type") ?? ""));
   return isExists || (isCompared && name.startsWith("SubPlan ")) ? "part" : "maybe all";
 }
 
@@ -320,7 +355,9 @@ function readingOfNamed(name: string, top: Json, reads: Reading, verbose: boolea
   const readers = (node: Json, own: Reading): readonly Reading[] =>
     textIn(node, "Node Type") === "CTE Scan" && textIn(node, "CTE Name") === name
       ? [own]
-      : childrenOf(node).flatMap((child) => (readsNamed(child, name) ? readers(child, readingOf(node, child, own, verbose)) : []));
+      : childrenOf(node).flatMap((child) =>
+          readsNamed(child, name) ? readers(child, readingOf(node, child, own, verbose)) : [],
+        );
   const found = readers(top, reads);
   return found.includes("all") ? "all" : found.length === 0 || found.includes("maybe all") ? "maybe all" : "part";
 }
@@ -396,13 +433,12 @@ export function readPlan(json: unknown, tableRows: TableRows = () => undefined):
       visit(child, depth + 1, isInitPlan(child) ? 1 : below, readingOf(node, child, reads, verbose)),
     );
     // Queries in WITH and subqueries that run once are counted in the steps that need them.
-    let timeBelow = (subqueryTimes.get(node) ?? 0) + visited.reduce(
-      (sum, { time: spent }, index) => {
+    let timeBelow =
+      (subqueryTimes.get(node) ?? 0) +
+      visited.reduce((sum, { time: spent }, index) => {
         const child = children[index];
         return child !== undefined && (isInitPlan(child) || namedQuery(child) !== undefined) ? sum : sum + spent;
-      },
-      0,
-    );
+      }, 0);
     if (type === "CTE Scan" && time !== undefined) {
       const name = textIn(node, "CTE Name") ?? "";
       const included = Math.min(namedTimes.get(name) ?? 0, time);
@@ -415,7 +451,12 @@ export function readPlan(json: unknown, tableRows: TableRows = () => undefined):
     }
 
     const wrong =
-      rows === undefined || loops === undefined || loops === 0 || estimatedRows === undefined || type === "BitmapAnd" || type === "BitmapOr"
+      rows === undefined ||
+      loops === undefined ||
+      loops === 0 ||
+      estimatedRows === undefined ||
+      type === "BitmapAnd" ||
+      type === "BitmapOr"
         ? undefined
         : misestimate(estimatedRows, rows, reads);
 

@@ -31,12 +31,22 @@ const sources = [
 
 /** Where people choose the value of a parameter from. */
 export function ListSettings({ parameter: { name, choices }, others, connectionId, onChange }: ListSettingsProps) {
-  const change = (changes: Partial<Choices>) => { onChange({ ...choices, from: choices?.from ?? "values", ...changes }); };
+  const change = (changes: Partial<Choices>) => {
+    onChange({ ...choices, from: choices?.from ?? "values", ...changes });
+  };
   if (choices?.hidden === true) {
     return (
       <div className={styles.settings}>
-        <p className={styles.note}>People choose from a list. You cannot see where it comes from, so you can only keep or remove it.</p>
-        <Button onClick={() => { onChange(undefined); }}>Remove the list</Button>
+        <p className={styles.note}>
+          People choose from a list. You cannot see where it comes from, so you can only keep or remove it.
+        </p>
+        <Button
+          onClick={() => {
+            onChange(undefined);
+          }}
+        >
+          Remove the list
+        </Button>
       </div>
     );
   }
@@ -50,11 +60,30 @@ export function ListSettings({ parameter: { name, choices }, others, connectionI
         value={choices?.from ?? ""}
         onChange={(event) => {
           const from = event.target.value as Choices["from"];
-          onChange(from === "" ? undefined : { from, ...(choices?.only === true ? { only: true } : {}), ...(from === "values" ? { values: [] } : {}) });
+          onChange(
+            from === ""
+              ? undefined
+              : {
+                  from,
+                  ...(choices?.only === true ? { only: true } : {}),
+                  ...(from === "values" ? { values: [] } : {}),
+                },
+          );
         }}
       />
-      {choices?.from === "values" && <Written key={name} name={name} values={choices.values ?? []} onChange={(values) => { change({ values }); }} />}
-      {choices?.from === "column" && <OfColumn name={name} choices={choices} others={others} connectionId={connectionId} onChange={change} />}
+      {choices?.from === "values" && (
+        <Written
+          key={name}
+          name={name}
+          values={choices.values ?? []}
+          onChange={(values) => {
+            change({ values });
+          }}
+        />
+      )}
+      {choices?.from === "column" && (
+        <OfColumn name={name} choices={choices} others={others} connectionId={connectionId} onChange={change} />
+      )}
       {choices?.from === "question" && <OfQuestion name={name} choices={choices} others={others} onChange={change} />}
       {choices !== undefined && (
         <div className={styles.wide}>
@@ -63,7 +92,9 @@ export function ListSettings({ parameter: { name, choices }, others, connectionI
             label="Only values of this list"
             hint={hintFor(choices, connectionId === undefined)}
             checked={choices.only === true}
-            onChange={(event) => { change({ only: event.target.checked }); }}
+            onChange={(event) => {
+              change({ only: event.target.checked });
+            }}
           />
         </div>
       )}
@@ -73,8 +104,12 @@ export function ListSettings({ parameter: { name, choices }, others, connectionI
 
 /** What it means that only the values of the list count, also for people who cannot see where they come from. */
 function hintFor({ from }: Choices, isFilter: boolean): string {
-  const others = from === "question" ? ", and people who cannot see that question have only the default"
-    : from === "column" && isFilter ? ", and people without access to that connection have only the default" : "";
+  const others =
+    from === "question"
+      ? ", and people who cannot see that question have only the default"
+      : from === "column" && isFilter
+        ? ", and people without access to that connection have only the default"
+        : "";
   return `Every other value is refused${others}. Without this, people can also type one.`;
 }
 
@@ -84,12 +119,26 @@ export const writeValues = (values: readonly Choice[]): string =>
   values.map(({ value, label }) => (label === "" || label === value ? value : value + separator + label)).join("\n");
 
 export const readValues = (text: string): readonly Choice[] =>
-  text.split("\n").map((line) => line.trim()).filter((line) => line !== "").map((line) => {
-    const at = line.indexOf(separator);
-    return at < 0 ? { value: line, label: "" } : { value: line.slice(0, at).trim(), label: line.slice(at + separator.length).trim() };
-  });
+  text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "")
+    .map((line) => {
+      const at = line.indexOf(separator);
+      return at < 0
+        ? { value: line, label: "" }
+        : { value: line.slice(0, at).trim(), label: line.slice(at + separator.length).trim() };
+    });
 
-function Written({ name, values, onChange }: { name: string; values: readonly Choice[]; onChange: (values: readonly Choice[]) => void }) {
+function Written({
+  name,
+  values,
+  onChange,
+}: {
+  name: string;
+  values: readonly Choice[];
+  onChange: (values: readonly Choice[]) => void;
+}) {
   // Empty lines and spaces stay while somebody types.
   const [text, setText] = useState(() => writeValues(values));
   return (
@@ -122,10 +171,19 @@ const findTable = (catalog: Catalog | undefined, { schema, table }: Choices): Ca
 /** What is chosen stays an option, also if it is gone or not loaded yet. */
 const optionsWith = (names: readonly string[], chosen: string | undefined, first: string) => [
   { value: "", label: first },
-  ...[...new Set([...names, ...(chosen === undefined || chosen === "" ? [] : [chosen])])].map((value) => ({ value, label: value })),
+  ...[...new Set([...names, ...(chosen === undefined || chosen === "" ? [] : [chosen])])].map((value) => ({
+    value,
+    label: value,
+  })),
 ];
 
-function OfColumn({ name, choices, others, connectionId: fixed, onChange }: SourceProps & { connectionId: string | undefined }) {
+function OfColumn({
+  name,
+  choices,
+  others,
+  connectionId: fixed,
+  onChange,
+}: SourceProps & { connectionId: string | undefined }) {
   const connectionId = fixed ?? choices.connection_id ?? "";
   const { catalog, error } = useSchema(connectionId === "" ? undefined : connectionId);
   const table = findTable(catalog, choices);
@@ -137,7 +195,9 @@ function OfColumn({ name, choices, others, connectionId: fixed, onChange }: Sour
         <ConnectionOf
           name={name}
           value={connectionId}
-          onChange={(id) => { onChange({ connection_id: id, schema: "", table: "", value_column: "", label_column: "", depends_on: [] }); }}
+          onChange={(id) => {
+            onChange({ connection_id: id, schema: "", table: "", value_column: "", label_column: "", depends_on: [] });
+          }}
         />
       )}
       {connectionId !== "" && (
@@ -146,16 +206,24 @@ function OfColumn({ name, choices, others, connectionId: fixed, onChange }: Sour
           <Picker
             label="Search tables"
             empty={error ?? (catalog === undefined ? "Loading the tables" : "There are no tables.")}
-            groups={catalog?.schemas.map((schema) => ({
-              label: schema.name,
-              options: schema.tables.map(({ name: label }) => ({ key: JSON.stringify([schema.name, label]), label, icon: "table" as const })),
-            })) ?? []}
+            groups={
+              catalog?.schemas.map((schema) => ({
+                label: schema.name,
+                options: schema.tables.map(({ name: label }) => ({
+                  key: JSON.stringify([schema.name, label]),
+                  label,
+                  icon: "table" as const,
+                })),
+              })) ?? []
+            }
             onChoose={(key) => {
               const [schema = "", chosen = ""] = JSON.parse(key) as string[];
               onChange({ schema, table: chosen, value_column: "", label_column: "", depends_on: [] });
             }}
             trigger={(props) => (
-              <Button {...props} aria-label={isChosen ? `Table: ${choices.table ?? ""}` : "Choose a table"}>{isChosen ? choices.table : "Choose a table"}</Button>
+              <Button {...props} aria-label={isChosen ? `Table: ${choices.table ?? ""}` : "Choose a table"}>
+                {isChosen ? choices.table : "Choose a table"}
+              </Button>
             )}
           />
         </div>
@@ -167,14 +235,18 @@ function OfColumn({ name, choices, others, connectionId: fixed, onChange }: Sour
             label="Column with the value"
             options={optionsWith(columns, choices.value_column, "Choose one")}
             value={choices.value_column ?? ""}
-            onChange={(event) => { onChange({ value_column: event.target.value }); }}
+            onChange={(event) => {
+              onChange({ value_column: event.target.value });
+            }}
           />
           <Select
             name={`${name}-label-column`}
             label="Column to show"
             options={optionsWith(columns, choices.label_column, "The value itself")}
             value={choices.label_column ?? ""}
-            onChange={(event) => { onChange({ label_column: event.target.value }); }}
+            onChange={(event) => {
+              onChange({ label_column: event.target.value });
+            }}
           />
           <Dependencies name={name} choices={choices} others={others} targets={columns} onChange={onChange} />
         </>
@@ -185,14 +257,20 @@ function OfColumn({ name, choices, others, connectionId: fixed, onChange }: Sour
 
 /** Only connections whose tables this person may see. */
 function ConnectionOf({ name, value, onChange }: { name: string; value: string; onChange: (id: string) => void }) {
-  const connections = useConnections().data?.connections.filter(({ access }) => access === "explore" || access === "sql") ?? [];
+  const connections =
+    useConnections().data?.connections.filter(({ access }) => access === "explore" || access === "sql") ?? [];
   return (
     <Select
       name={`${name}-connection`}
       label="Connection"
-      options={[{ value: "", label: "Choose one" }, ...connections.map(({ id, name: label }) => ({ value: id, label }))]}
+      options={[
+        { value: "", label: "Choose one" },
+        ...connections.map(({ id, name: label }) => ({ value: id, label })),
+      ]}
       value={value}
-      onChange={(event) => { onChange(event.target.value); }}
+      onChange={(event) => {
+        onChange(event.target.value);
+      }}
     />
   );
 }
@@ -203,22 +281,39 @@ function OfQuestion({ name, choices, others, onChange }: SourceProps) {
   useFreshQuestions();
   const id = choices.question_id ?? "";
   const question = useResource<Question>(id === "" ? undefined : `/api/questions/${encodeURIComponent(id)}`);
-  const label = id === "" ? "Choose a question" : (question.data?.name ?? (question.error === undefined ? "Loading" : "A question that you cannot see"));
+  const label =
+    id === ""
+      ? "Choose a question"
+      : (question.data?.name ?? (question.error === undefined ? "Loading" : "A question that you cannot see"));
   return (
     <>
       <div className={styles.picker}>
         <span aria-hidden="true">Question</span>
         <Picker
           label="Search questions"
-          empty={found === undefined || loading ? "Loading the questions" : search === "" ? "There are no questions." : "No question matches."}
-          groups={[{
-            label: "Questions",
-            options: found?.map((each) => ({ key: each.id, label: each.name, detail: each.connection.name })) ?? [],
-          }]}
+          empty={
+            found === undefined || loading
+              ? "Loading the questions"
+              : search === ""
+                ? "There are no questions."
+                : "No question matches."
+          }
+          groups={[
+            {
+              label: "Questions",
+              options: found?.map((each) => ({ key: each.id, label: each.name, detail: each.connection.name })) ?? [],
+            },
+          ]}
           onSearch={setSearch}
           hasMore={onMore !== undefined}
-          onChoose={(key) => { onChange({ question_id: key, value_column: "", label_column: "", depends_on: [] }); }}
-          trigger={(props) => <Button {...props} aria-label={id === "" ? label : `Question: ${label}`}>{label}</Button>}
+          onChoose={(key) => {
+            onChange({ question_id: key, value_column: "", label_column: "", depends_on: [] });
+          }}
+          trigger={(props) => (
+            <Button {...props} aria-label={id === "" ? label : `Question: ${label}`}>
+              {label}
+            </Button>
+          )}
         />
       </div>
       <TextField
@@ -228,7 +323,9 @@ function OfQuestion({ name, choices, others, onChange }: SourceProps) {
         placeholder="The first one"
         autoComplete="off"
         value={choices.value_column ?? ""}
-        onChange={(event) => { onChange({ value_column: event.target.value }); }}
+        onChange={(event) => {
+          onChange({ value_column: event.target.value });
+        }}
       />
       <TextField
         name={`${name}-label-column`}
@@ -237,10 +334,21 @@ function OfQuestion({ name, choices, others, onChange }: SourceProps) {
         placeholder={(choices.value_column ?? "") === "" ? "The second one" : "The value itself"}
         autoComplete="off"
         value={choices.label_column ?? ""}
-        onChange={(event) => { onChange({ label_column: event.target.value }); }}
+        onChange={(event) => {
+          onChange({ label_column: event.target.value });
+        }}
       />
-      <Dependencies name={name} choices={choices} others={others} targets={question.data?.parameters.map((each) => each.name) ?? []} onChange={onChange} />
-      <p className={cx(styles.note, styles.wide)}>Only people who can see that question get the list. They see the values that they would get by running it themselves.</p>
+      <Dependencies
+        name={name}
+        choices={choices}
+        others={others}
+        targets={question.data?.parameters.map((each) => each.name) ?? []}
+        onChange={onChange}
+      />
+      <p className={cx(styles.note, styles.wide)}>
+        Only people who can see that question get the list. They see the values that they would get by running it
+        themselves.
+      </p>
     </>
   );
 }
@@ -262,7 +370,9 @@ function Dependencies({ name, choices, others, targets, onChange }: SourceProps 
         value={target}
         onChange={(event) => {
           const rest = dependsOn.filter(({ on }) => on !== other.name);
-          onChange({ depends_on: event.target.value === "" ? rest : [...rest, { on: other.name, target: event.target.value }] });
+          onChange({
+            depends_on: event.target.value === "" ? rest : [...rest, { on: other.name, target: event.target.value }],
+          });
         }}
       />
     );

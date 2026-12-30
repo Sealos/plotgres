@@ -29,7 +29,9 @@ function whenAll(all: readonly (Now | Promise<Now>)[], then: (all: readonly Now[
 
 function add(all: Set<Settle>, settle: Settle) {
   all.add(settle);
-  return () => { all.delete(settle); };
+  return () => {
+    all.delete(settle);
+  };
 }
 
 /**
@@ -48,7 +50,9 @@ export function useSettling() {
       const isButton = target instanceof Element && target.closest("[data-takes-typed]") !== null;
       early.current = isButton ? [...fields.current].map((settle) => settle(true)) : [];
     };
-    const forget = () => { early.current = []; };
+    const forget = () => {
+      early.current = [];
+    };
     document.addEventListener("pointerdown", onPointerDown, { capture: true });
     document.addEventListener("keydown", forget, { capture: true });
     return () => {
@@ -58,10 +62,13 @@ export function useSettling() {
     };
   }, [fields]);
 
-  const context = useMemo((): Fields => ({
-    addField: (settle) => add(fields.current, settle),
-    addParameters: (settle) => add(parameters.current, settle),
-  }), [fields, parameters]);
+  const context = useMemo(
+    (): Fields => ({
+      addField: (settle) => add(fields.current, settle),
+      addParameters: (settle) => add(parameters.current, settle),
+    }),
+    [fields, parameters],
+  );
 
   return {
     context,
@@ -87,7 +94,10 @@ export function useSettling() {
           action(all.find((now) => now?.values !== undefined)?.values);
         } else if (takes) {
           const { refused, again } = kinds[kind];
-          toast("error", `${refused}: ${wrong.problem}${wrong.accept === undefined ? "" : ` Choose another one, or ${again} to use it all the same.`}`);
+          toast(
+            "error",
+            `${refused}: ${wrong.problem}${wrong.accept === undefined ? "" : ` Choose another one, or ${again} to use it all the same.`}`,
+          );
           wrong.accept?.();
         }
       };
@@ -99,7 +109,10 @@ export function useSettling() {
         if (before.some((now) => now?.problem !== undefined || now?.isDropped === true)) {
           end(before);
         } else {
-          whenAll([...parameters.current].map((settle) => settle(takes)), end);
+          whenAll(
+            [...parameters.current].map((settle) => settle(takes)),
+            end,
+          );
         }
       });
     },

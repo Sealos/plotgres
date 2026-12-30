@@ -42,8 +42,17 @@ export type QuestionDialogName = "save" | "copy" | "history" | "delete" | "sched
 function settleDraft<D extends Draft>(current: D, sent: D, stored: D): D {
   const { name, description, tags, showAs } = stored;
   // Its columns can have other names by now.
-  const { chart, columns } = stored.kind === "builder" && current.kind === "builder" && current.definition ? redefine(stored, current.definition) : stored;
-  return settle(current, sent, { name, description, tags, ...(current.columns === sent.columns ? { columns } : {}), ...(current.chart === sent.chart ? { showAs, chart } : {}) } as Partial<D>);
+  const { chart, columns } =
+    stored.kind === "builder" && current.kind === "builder" && current.definition
+      ? redefine(stored, current.definition)
+      : stored;
+  return settle(current, sent, {
+    name,
+    description,
+    tags,
+    ...(current.columns === sent.columns ? { columns } : {}),
+    ...(current.chart === sent.chart ? { showAs, chart } : {}),
+  } as Partial<D>);
 }
 
 /** What changes do to a question need, in the words of its kind. */
@@ -83,18 +92,27 @@ export function useQuestionDraft<D extends Draft>(
     // Not another one in place of that for which it was written.
     const written = restored?.connectionId === "" ? undefined : restored?.connectionId;
     const chosen = known ?? written ?? connections[0]?.id ?? "";
-    return { ...(start ?? empty), connectionId: chosen, ...(kind === "builder" && written !== undefined && chosen !== written ? { isMoved: true } : {}) };
+    return {
+      ...(start ?? empty),
+      connectionId: chosen,
+      ...(kind === "builder" && written !== undefined && chosen !== written ? { isMoved: true } : {}),
+    };
   });
-  const change = useCallback((changes: Partial<D>) => { setDraft((current) => ({ ...current, ...changes })); }, []);
+  const change = useCallback((changes: Partial<D>) => {
+    setDraft((current) => ({ ...current, ...changes }));
+  }, []);
   const [, setSearch] = useSearchParams();
   const changeConnection = (id: string) => {
     setDraft((current) => ({ ...current, connectionId: id, isMoved: undefined }));
     if (saved === undefined) {
       // Otherwise a reload would go back to the connection in the address.
-      setSearch((search) => {
-        search.set("connection", id);
-        return search;
-      }, { replace: true });
+      setSearch(
+        (search) => {
+          search.set("connection", id);
+          return search;
+        },
+        { replace: true },
+      );
     }
   };
   const [dialog, setDialog] = useState<QuestionDialogName>();
@@ -113,7 +131,9 @@ export function useQuestionDraft<D extends Draft>(
   const alerts = useResource<QuestionAlerts>(saved === undefined ? undefined : alertsPath(saved.id));
   /** Asked for once somebody changes something, because only then it matters. */
   const managed = useManagedPlace("question", saved?.id);
-  const usage = useResource<QuestionUsage>(saved !== undefined && changed ? `/api/questions/${saved.id}/usage` : undefined);
+  const usage = useResource<QuestionUsage>(
+    saved !== undefined && changed ? `/api/questions/${saved.id}/usage` : undefined,
+  );
   const draftName = saved?.id ?? newName;
   useKeepDraft(draftName, changed ? draft : undefined);
   const [welcome] = useState(() => {
@@ -124,7 +144,9 @@ export function useQuestionDraft<D extends Draft>(
     if (connection === undefined) {
       return `${back} Their connection was deleted, or you may not ${words[kind].make} on it any more, so choose another one.`;
     }
-    return draft.isMoved === true ? `${back} They were made on another connection, so nothing runs until you press Run.` : back;
+    return draft.isMoved === true
+      ? `${back} They were made on another connection, so nothing runs until you press Run.`
+      : back;
   });
   useEffect(() => {
     if (welcome !== undefined) {
@@ -136,7 +158,10 @@ export function useQuestionDraft<D extends Draft>(
   const onConnection = (action: () => void) => {
     if (connection === undefined) {
       const { it, make } = words[kind];
-      toast("error", `The connection of ${it} was deleted, or you may not ${make} on it any more. Choose another connection first.`);
+      toast(
+        "error",
+        `The connection of ${it} was deleted, or you may not ${make} on it any more. Choose another connection first.`,
+      );
     } else {
       action();
     }
@@ -146,10 +171,16 @@ export function useQuestionDraft<D extends Draft>(
   async function write(next: D, id: string | undefined) {
     const signal = writing.begin();
     setSaving(true);
-    const body = id === undefined ? toQuestionInput({ ...next, columns: withoutBrokenLinks(next.columns) }, saved?.visualization) : withoutSameTags(toQuestionInput({ ...next, folderId: undefined }, saved?.visualization), saved?.tags);
+    const body =
+      id === undefined
+        ? toQuestionInput({ ...next, columns: withoutBrokenLinks(next.columns) }, saved?.visualization)
+        : withoutSameTags(toQuestionInput({ ...next, folderId: undefined }, saved?.visualization), saved?.tags);
     let stored: Question;
     try {
-      stored = await api.request<Question>(id === undefined ? "/api/questions" : `/api/questions/${id}`, { method: id === undefined ? "POST" : "PUT", body });
+      stored = await api.request<Question>(id === undefined ? "/api/questions" : `/api/questions/${id}`, {
+        method: id === undefined ? "POST" : "PUT",
+        body,
+      });
     } finally {
       setSaving(false);
     }
@@ -167,7 +198,12 @@ export function useQuestionDraft<D extends Draft>(
     setSaved(stored);
     // What was changed meanwhile stays, as a change of the new version.
     setDraft((current) => ({
-      ...settleDraft(current, draft, { ...next, name: stored.name, description: stored.description, tags: stored.tags }),
+      ...settleDraft(current, draft, {
+        ...next,
+        name: stored.name,
+        description: stored.description,
+        tags: stored.tags,
+      }),
       version: stored.version,
       knownTags: stored.tags,
     }));
@@ -213,7 +249,8 @@ export function useQuestionDraft<D extends Draft>(
   return {
     connections,
     /** Whether a copy would show others what only this person can see. Nobody knows it of a question that is gone. */
-    mayBePrivate: saved === undefined ? continues !== undefined && !isNewDraft(continues) : saved.folder_id === personalFolder,
+    mayBePrivate:
+      saved === undefined ? continues !== undefined && !isNewDraft(continues) : saved.folder_id === personalFolder,
     connection,
     saved,
     draft,
@@ -234,13 +271,18 @@ export function useQuestionDraft<D extends Draft>(
     /** After the question was moved or got another owner, which is no change of what it asks. */
     refile: () => {
       if (saved !== undefined) {
-        api.request<Question>(`/api/questions/${saved.id}`).then(({ folder_id, owner }) => {
-          setSaved((current) => current && { ...current, folder_id, owner });
-        }).catch(() => undefined); // Then the next save says what is wrong.
+        api
+          .request<Question>(`/api/questions/${saved.id}`)
+          .then(({ folder_id, owner }) => {
+            setSaved((current) => current && { ...current, folder_id, owner });
+          })
+          .catch(() => undefined); // Then the next save says what is wrong.
       }
     },
     /** Its name and its kind of chart are also in the lists. */
-    reloadLists: () => { library?.questions.reload(); },
+    reloadLists: () => {
+      library?.questions.reload();
+    },
     changeSchedule: (next: QuestionSchedule) => {
       setSaved((current) => current && { ...current, scheduled: next.schedule !== null });
       schedule.replace(next);
@@ -257,7 +299,9 @@ export function useQuestionDraft<D extends Draft>(
     saving,
     write,
     saveOver,
-    save: () => { onConnection(save); },
+    save: () => {
+      onConnection(save);
+    },
     /** Gives up what is not saved. */
     discard: () => {
       setDraft((current) => (saved === undefined ? { ...empty, connectionId: current.connectionId } : read(saved)));

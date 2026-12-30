@@ -11,7 +11,8 @@ interface PlanViewProps {
   tableRows?: TableRows;
 }
 
-const milliseconds = (value: number) => `${value.toLocaleString("en", { maximumFractionDigits: value < 10 ? 2 : 0 })} ms`;
+const milliseconds = (value: number) =>
+  `${value.toLocaleString("en", { maximumFractionDigits: value < 10 ? 2 : 0 })} ms`;
 
 /** The share of a step in the whole, from 0 to 1. */
 function shareOf(step: PlanStep, plan: { measured: boolean; steps: readonly PlanStep[] }): number {
@@ -58,11 +59,21 @@ export function PlanView({ plan: json, tableRows }: PlanViewProps) {
         <thead>
           <tr>
             <th scope="col">Step</th>
-            {timed && <th scope="col" title="Without the steps below it">Own time</th>}
-            {timed && <th scope="col" title="With the steps below it">Total time</th>}
+            {timed && (
+              <th scope="col" title="Without the steps below it">
+                Own time
+              </th>
+            )}
+            {timed && (
+              <th scope="col" title="With the steps below it">
+                Total time
+              </th>
+            )}
             {measured && <th scope="col">Rows</th>}
             <th scope="col">Estimated rows</th>
-            <th scope="col" title="With the steps below it">Cost</th>
+            <th scope="col" title="With the steps below it">
+              Cost
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -89,12 +100,17 @@ function Step({ step, share, measured, timed }: { step: PlanStep; share: number;
           <span className={styles.title}>{title}</span>
           {actual?.loops === 0 && <span className={styles.runs}> never ran</span>}
           {details.map((detail) => (
-            <code key={detail} className={styles.detail}>{detail}</code>
+            <code key={detail} className={styles.detail}>
+              {detail}
+            </code>
           ))}
           {warnings.map(({ kind, message }) => (
             <p key={kind} className={styles.warning}>
               <Icon name="warning" size={14} />
-              <span><span className="visually-hidden">Warning: </span>{message}</span>
+              <span>
+                <span className="visually-hidden">Warning: </span>
+                {message}
+              </span>
             </p>
           ))}
         </div>

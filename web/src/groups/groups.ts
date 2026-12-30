@@ -8,7 +8,8 @@ export const groupsPath = "/api/groups";
 export const peopleGroupsPath = "/api/people-groups";
 
 /** The page of a group. */
-export const pageOf = ({ id, provider }: Pick<AnyGroup, "provider"> & { id: string }) => `/users/groups/${provider === null ? "" : "provider/"}${id}`;
+export const pageOf = ({ id, provider }: Pick<AnyGroup, "provider"> & { id: string }) =>
+  `/users/groups/${provider === null ? "" : "provider/"}${id}`;
 
 export interface GivenAccess {
   connection_id: string;

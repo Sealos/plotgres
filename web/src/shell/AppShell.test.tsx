@@ -28,8 +28,26 @@ function show(role: Role) {
 
 it.each<[Role, string[]]>([
   ["viewer", ["Dashboards", "Questions", "Library", "Alerts", "Reports", "Event markers"]],
-  ["editor", ["Dashboards", "Questions", "Library", "Alerts", "Reports", "Event markers", "Lookup tables", "Connections"]],
-  ["administrator", ["Dashboards", "Questions", "Library", "Alerts", "Reports", "Event markers", "Lookup tables", "Connections", "Users", "Activity", "Settings"]],
+  [
+    "editor",
+    ["Dashboards", "Questions", "Library", "Alerts", "Reports", "Event markers", "Lookup tables", "Connections"],
+  ],
+  [
+    "administrator",
+    [
+      "Dashboards",
+      "Questions",
+      "Library",
+      "Alerts",
+      "Reports",
+      "Event markers",
+      "Lookup tables",
+      "Connections",
+      "Users",
+      "Activity",
+      "Settings",
+    ],
+  ],
 ])("shows a %s what the role can use", (role, labels) => {
   expect(show(role).map((link) => link.textContent)).toEqual(labels);
 });
@@ -43,7 +61,14 @@ it("offers to create only if there is something to create", () => {
 });
 
 it("marks the current section", () => {
-  expect(show("viewer").map((link) => link.getAttribute("aria-current"))).toEqual([null, "page", null, null, null, null]);
+  expect(show("viewer").map((link) => link.getAttribute("aria-current"))).toEqual([
+    null,
+    "page",
+    null,
+    null,
+    null,
+    null,
+  ]);
 });
 
 it("gives each page a key of its own", () => {
@@ -65,7 +90,14 @@ it("switches the theme and remembers it", () => {
 it("has all pages again as soon as somebody stops to see it as another person with the same role", () => {
   const shell = (look?: { role: Role }) => (
     <MemoryRouter>
-      <AppShell user={{ name: "Ada", email: "ada@example.com", role: "editor", ...(look && { look }) }} create={[]} onOpenAccount={vi.fn()} onSignOut={vi.fn()}>Content</AppShell>
+      <AppShell
+        user={{ name: "Ada", email: "ada@example.com", role: "editor", ...(look && { look }) }}
+        create={[]}
+        onOpenAccount={vi.fn()}
+        onSignOut={vi.fn()}
+      >
+        Content
+      </AppShell>
     </MemoryRouter>
   );
   const pages = () => within(screen.getByRole("navigation", { name: "Main" })).getAllByRole("link").length;

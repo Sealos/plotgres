@@ -15,7 +15,7 @@ export interface PartPlace {
 }
 
 export const partOfPlace = (chart: Drawing, { index, series }: PartPlace): ChartPart | undefined =>
-  (chart.type === "pie" ? chart.slices[index]?.part : chart.partAt(index, series));
+  chart.type === "pie" ? chart.slices[index]?.part : chart.partAt(index, series);
 
 /** "Italy, Jan 2026: 1,234", for the keyboard. */
 export function describePlace(chart: Drawing, { index, series: at }: PartPlace): string {
@@ -35,14 +35,24 @@ export function describePlace(chart: Drawing, { index, series: at }: PartPlace):
 
 /** The series that ECharts names, which can draw one in several pieces. See options.ts. */
 export function seriesOfId(chart: SeriesChart, id: unknown): number {
-  return typeof id !== "string" ? -1 : chart.series.findIndex(({ key }) => [key, `${key}-going-on`, `${key}-alone`].includes(id.replace(/^series /, "")));
+  return typeof id !== "string"
+    ? -1
+    : chart.series.findIndex(({ key }) =>
+        [key, `${key}-going-on`, `${key}-alone`].includes(id.replace(/^series /, "")),
+      );
 }
 
 /**
  * The series that is nearest to a height at a position, for a press beside the marks: a line is too thin to hit. `heightOf` says
  * where a number is on the screen, on the axis on the right or the other one. Bars that stand side by side have to be hit.
  */
-export function nearestSeries(chart: SeriesChart, hidden: ReadonlySet<string>, index: number, height: number, heightOf: (value: number, right: boolean) => number): number {
+export function nearestSeries(
+  chart: SeriesChart,
+  hidden: ReadonlySet<string>,
+  index: number,
+  height: number,
+  heightOf: (value: number, right: boolean) => number,
+): number {
   let [best, distance] = [-1, Infinity];
   const ends = { above: { left: 0, right: 0 }, below: { left: 0, right: 0 } };
   for (const [at, series] of chart.series.entries()) {
@@ -85,14 +95,23 @@ export function nearestIndex(x: readonly (number | string)[], place: number): nu
 export const isVisible = (chart: Drawing, hidden: ReadonlySet<string>, { index, series }: PartPlace) =>
   !hidden.has((chart.type === "pie" ? chart.slices[index] : chart.series[series])?.key ?? "");
 
-const visibleSeries = (chart: SeriesChart, hidden: ReadonlySet<string>) => [...chart.series.keys()].filter((at) => !hidden.has(chart.series[at]?.key ?? ""));
+const visibleSeries = (chart: SeriesChart, hidden: ReadonlySet<string>) =>
+  [...chart.series.keys()].filter((at) => !hidden.has(chart.series[at]?.key ?? ""));
 
 /** Where the keys lead from a part, or to the first one. It is the same place if there is nothing further on. */
-export function nextPlace(chart: Drawing, hidden: ReadonlySet<string>, from: PartPlace | undefined, key: string): PartPlace | undefined {
+export function nextPlace(
+  chart: Drawing,
+  hidden: ReadonlySet<string>,
+  from: PartPlace | undefined,
+  key: string,
+): PartPlace | undefined {
   const isPie = chart.type === "pie";
   const series = isPie ? [0] : visibleSeries(chart, hidden);
   const count = isPie ? chart.slices.length : chart.x.length;
-  const isShown = (place: PartPlace) => (!isPie || !hidden.has(chart.slices[place.index]?.key ?? "")) && (partOfPlace(chart, place) !== undefined || (chart.type !== "pie" && chart.waterfall?.[place.index]?.isTotal === true));
+  const isShown = (place: PartPlace) =>
+    (!isPie || !hidden.has(chart.slices[place.index]?.key ?? "")) &&
+    (partOfPlace(chart, place) !== undefined ||
+      (chart.type !== "pie" && chart.waterfall?.[place.index]?.isTotal === true));
   /** The next position in a direction where any series has something, the same one first. */
   const along = (start: number, step: -1 | 1, own: number | undefined) => {
     for (let index = start; index >= 0 && index < count; index += step) {

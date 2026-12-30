@@ -26,7 +26,14 @@ export interface Chosen extends NamedReference {
   favourite?: boolean;
 }
 
-export const chosenFrom = (item: LibraryItem): Chosen => ({ kind: isQuestion(item) ? "question" : "dashboard", id: item.id, name: item.name, owner: item.owner, folder_id: item.folder_id, favourite: item.favourite === true });
+export const chosenFrom = (item: LibraryItem): Chosen => ({
+  kind: isQuestion(item) ? "question" : "dashboard",
+  id: item.id,
+  name: item.name,
+  owner: item.owner,
+  folder_id: item.folder_id,
+  favourite: item.favourite === true,
+});
 
 /** For a request, which accepts nothing else. */
 export const referTo = ({ kind, id }: ItemReference): ItemReference => ({ kind, id });
@@ -41,7 +48,8 @@ export function kindOf(items: readonly ItemReference[]): string {
 }
 
 /** The name of one item, or how many there are. */
-export const nameOf = (items: readonly NamedReference[]) => (items.length === 1 ? (items[0]?.name ?? "") : `${String(items.length)} ${kindOf(items)}`);
+export const nameOf = (items: readonly NamedReference[]) =>
+  items.length === 1 ? (items[0]?.name ?? "") : `${String(items.length)} ${kindOf(items)}`;
 
 /** What a drag from the library has: whole addresses, because it can end in the window of another Plotgres. Links have one of their own. */
 const dragType = "application/x-plotgres-items";
@@ -59,7 +67,10 @@ export function droppedItems(data: DataTransfer): readonly ItemReference[] {
   const text = data.getData(dragType) || data.getData("text/uri-list");
   const items = text.split(/\s+/).flatMap((entry) => {
     const here = location.origin + pagesBegin;
-    const [, kind, id] = /^(question|dashboard)s\/([0-9a-f-]{36})(?:$|[/?#])/.exec(entry.startsWith(here) ? entry.slice(here.length) : "") ?? [];
+    const [, kind, id] =
+      /^(question|dashboard)s\/([0-9a-f-]{36})(?:$|[/?#])/.exec(
+        entry.startsWith(here) ? entry.slice(here.length) : "",
+      ) ?? [];
     return kind === undefined || id === undefined ? [] : [{ kind: kind as ItemReference["kind"], id }];
   });
   return items;
@@ -85,10 +96,16 @@ export function useMove() {
     const folders = library?.folders.data?.folders ?? [];
     // Asked before, because the choice of the events ends with the move.
     const lost = describeLost(lostIn(folders, await eventsOnDashboards(api, items), folderId));
-    await api.request("/api/library/move", { method: "POST", body: { items: items.map(referTo), folder_id: folderId, ...(withQuestions ? { with_questions: true } : {}) } });
+    await api.request("/api/library/move", {
+      method: "POST",
+      body: { items: items.map(referTo), folder_id: folderId, ...(withQuestions ? { with_questions: true } : {}) },
+    });
     const folder = nameOfFolder(folders, folderId);
     const where = folderId === personalFolder ? "your personal folder" : folder;
-    toast("success", `${items.length === 1 ? "It is" : `${countOf(items.length)} are`} in ${where} now.${lost === "" ? "" : ` ${lost}`}`);
+    toast(
+      "success",
+      `${items.length === 1 ? "It is" : `${countOf(items.length)} are`} in ${where} now.${lost === "" ? "" : ` ${lost}`}`,
+    );
     reload();
   };
 }
@@ -99,7 +116,9 @@ export function useDrop() {
   const toast = useToast();
   return (folderId: string, items: readonly ItemReference[]) => {
     if (items.length > 0) {
-      move(items, folderId).catch((error: unknown) => { toast("error", `Nothing was moved. ${describeError(error)}`); });
+      move(items, folderId).catch((error: unknown) => {
+        toast("error", `Nothing was moved. ${describeError(error)}`);
+      });
     }
   };
 }

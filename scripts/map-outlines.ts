@@ -16,4 +16,7 @@ if (land === undefined || borders === undefined) {
   throw new Error("Usage: node scripts/map-outlines.ts <land.shp> <borders.shp>");
 }
 const target = `${import.meta.dirname}/../web/src/charts/outlines.json`;
-writeFileSync(target, `${JSON.stringify({ land: readShapes(land).flat().map(encode), borders: readShapes(borders).flat().map(encode) })}\n`);
+writeFileSync(
+  target,
+  `${JSON.stringify({ land: readShapes(land).flat().map(encode), borders: readShapes(borders).flat().map(encode) })}\n`,
+);

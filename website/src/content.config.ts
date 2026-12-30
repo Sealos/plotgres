@@ -37,7 +37,10 @@ const loader: Loader = {
     files.load({
       ...context,
       parseData: (entry) =>
-        context.parseData({ ...entry, data: { ...frontMatter(entry.id), ...entry.data } as unknown as typeof entry.data }),
+        context.parseData({
+          ...entry,
+          data: { ...frontMatter(entry.id), ...entry.data } as unknown as typeof entry.data,
+        }),
     }),
 };
 

@@ -32,7 +32,12 @@ function show(result: ResultSet) {
 }
 
 it("shows the active cell only once the table has the focus", () => {
-  const { container } = render(<><ResultsTable result={orders(10)} label="Orders" /><button>Next</button></>);
+  const { container } = render(
+    <>
+      <ResultsTable result={orders(10)} label="Orders" />
+      <button>Next</button>
+    </>,
+  );
   const selected = () => screen.queryAllByRole("gridcell", { selected: true }).length;
   const marked = () => container.querySelectorAll('[class*="_active_"]').length;
   // Still the one that Tab leads to.
@@ -40,10 +45,14 @@ it("shows the active cell only once the table has the focus", () => {
   expect([selected(), marked()]).toEqual([0, 0]);
   // Nothing is chosen that it could copy.
   expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
-  act(() => { first?.focus(); });
+  act(() => {
+    first?.focus();
+  });
   expect([selected(), marked()]).toEqual([1, 1]);
   // It is what Copy and Open cell are about, so it stays when they get the focus.
-  act(() => { screen.getByRole("button", { name: "Copy" }).focus(); });
+  act(() => {
+    screen.getByRole("button", { name: "Copy" }).focus();
+  });
   expect([selected(), marked()]).toEqual([1, 1]);
 });
 
@@ -149,7 +158,14 @@ it("shows values as text, and tells NULL, an empty text and the text NULL apart"
   const cells = within(grid).getAllByRole("gridcell");
   expect(cells.map((cell) => cell.textContent)).toEqual([
     // Screen readers hear "no value", and "NULL" only for the text.
-    "NULLno value", "0.10", "''empty text", "123,456,789,012,345,678,901,234,567,890.120", "NULL", "NULLno value", "<b>bold</b>", "NaN",
+    "NULLno value",
+    "0.10",
+    "''empty text",
+    "123,456,789,012,345,678,901,234,567,890.120",
+    "NULL",
+    "NULLno value",
+    "<b>bold</b>",
+    "NaN",
   ]);
   expect(cells[0]?.innerHTML).not.toBe(cells[4]?.innerHTML);
   expect(grid.querySelector("b")).toBeNull();
@@ -198,7 +214,12 @@ describe("changing results", () => {
   });
 
   it("does not take the focus from elsewhere when the active row disappears", () => {
-    const page = (values: string[]) => <><button>Run</button>{table(resultFromColumns(columns, [values]))}</>;
+    const page = (values: string[]) => (
+      <>
+        <button>Run</button>
+        {table(resultFromColumns(columns, [values]))}
+      </>
+    );
     const { rerender } = render(page(["a", "b"]));
     screen.getAllByRole("gridcell")[1]?.focus();
     const run = screen.getByRole("button", { name: "Run" });
@@ -268,12 +289,28 @@ describe("selecting whole rows and columns", () => {
   });
 
   it.each([
-    ["a column", (press: ReturnType<typeof show>["press"]) => { press("ArrowUp"); press(" "); }, "1\n2\n3"],
-    ["everything", (press: ReturnType<typeof show>["press"]) => { press("a", { ctrlKey: true }); }, "1\ta\n2\tb\n3\tc"],
+    [
+      "a column",
+      (press: ReturnType<typeof show>["press"]) => {
+        press("ArrowUp");
+        press(" ");
+      },
+      "1\n2\n3",
+    ],
+    [
+      "everything",
+      (press: ReturnType<typeof show>["press"]) => {
+        press("a", { ctrlKey: true });
+      },
+      "1\ta\n2\tb\n3\tc",
+    ],
   ])("includes rows that arrive after %s was selected", (_, select, copied) => {
     const writeText = vi.fn(() => Promise.resolve());
     vi.stubGlobal("navigator", { clipboard: { writeText } });
-    const builder = new ResultBuilder([{ name: "n", type: "integer" }, { name: "t", type: "text" }]);
+    const builder = new ResultBuilder([
+      { name: "n", type: "integer" },
+      { name: "t", type: "text" },
+    ]);
     builder.append([["1", "a"]]);
     const { rerender } = render(<ResultsTable result={builder.snapshot()} label="Orders" />);
     screen.getAllByRole("gridcell")[0]?.focus();
@@ -281,7 +318,10 @@ describe("selecting whole rows and columns", () => {
       fireEvent.keyDown(document.activeElement ?? document.body, { key, ...modifiers });
     };
     select(press);
-    builder.append([["2", "b"], ["3", "c"]]);
+    builder.append([
+      ["2", "b"],
+      ["3", "c"],
+    ]);
     rerender(<ResultsTable result={builder.snapshot()} label="Orders" />);
     press("c", { ctrlKey: true });
     expect(writeText).toHaveBeenCalledWith(copied);
@@ -290,15 +330,20 @@ describe("selecting whole rows and columns", () => {
 
 it("shows spaces, which can explain why a filter finds nothing", () => {
   const { grid } = show(resultFromColumns([{ name: "a", type: "text" }], [["  a  b ", "   ", "a\nb"]]));
-  expect(within(grid).getAllByRole("gridcell").map((cell) => cell.textContent)).toEqual([
-    "  a  b ", "'   'only spaces", "a↵b",
-  ]);
+  expect(
+    within(grid)
+      .getAllByRole("gridcell")
+      .map((cell) => cell.textContent),
+  ).toEqual(["  a  b ", "'   'only spaces", "a↵b"]);
 });
 
 it("counts the column with the numbers of the rows only where there is one", () => {
   const numbers = () => {
     const grid = screen.getByRole("grid");
-    const first = [grid.querySelector('[role="columnheader"][data-column="0"]'), grid.querySelector('[role="gridcell"]')];
+    const first = [
+      grid.querySelector('[role="columnheader"][data-column="0"]'),
+      grid.querySelector('[role="gridcell"]'),
+    ];
     return [grid.getAttribute("aria-colcount"), ...first.map((cell) => cell?.getAttribute("aria-colindex"))];
   };
   const result = wide(2, 3);
@@ -311,15 +356,25 @@ it("counts the column with the numbers of the rows only where there is one", () 
 it("writes what the builder made for people, and copies what PostgreSQL wrote", async () => {
   const writeText = vi.fn(() => Promise.resolve());
   vi.stubGlobal("navigator", { language: "en-GB", clipboard: { writeText } });
-  const { press } = show(resultFromColumns(
-    [{ name: "at_month", type: "timestamp with time zone", title: "Month of at", period: "month" }, { name: "count", type: "bigint", title: "Number of rows" }],
-    [["2025-01-01 00:00:00+00", null], ["7", "8"]],
-  ));
+  const { press } = show(
+    resultFromColumns(
+      [
+        { name: "at_month", type: "timestamp with time zone", title: "Month of at", period: "month" },
+        { name: "count", type: "bigint", title: "Number of rows" },
+      ],
+      [
+        ["2025-01-01 00:00:00+00", null],
+        ["7", "8"],
+      ],
+    ),
+  );
   expect(screen.getByRole("columnheader", { name: /^Month of at/ }).title).toBe("at_month\ntimestamp with time zone");
   expect(screen.getByRole("gridcell", { name: "Jan 2025" })).toBeDefined();
   await screen.findByRole("button", { name: /^Copy/ });
   press("c", { ctrlKey: true });
-  await waitFor(() => { expect(writeText).toHaveBeenCalledWith("2025-01-01 00:00:00+00"); });
+  await waitFor(() => {
+    expect(writeText).toHaveBeenCalledWith("2025-01-01 00:00:00+00");
+  });
   press("Enter");
   const dialog = within(screen.getByRole("dialog", { name: "Month of at" }));
   expect(dialog.getByText("at_month", { selector: "code" })).toBeDefined();
@@ -328,9 +383,19 @@ it("writes what the builder made for people, and copies what PostgreSQL wrote", 
 });
 
 describe("sorting by a heading", () => {
-  const columns = [{ name: "n", type: "integer" }, { name: "city", type: "text" }];
-  const values = [["10", "9", null, "100"], ["Rome", "Oslo", "Bern", "Paris"]];
-  const shown = (column: number) => screen.getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("gridcell")[column]?.textContent);
+  const columns = [
+    { name: "n", type: "integer" },
+    { name: "city", type: "text" },
+  ];
+  const values = [
+    ["10", "9", null, "100"],
+    ["Rome", "Oslo", "Bern", "Paris"],
+  ];
+  const shown = (column: number) =>
+    screen
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => within(row).getAllByRole("gridcell")[column]?.textContent);
   const heading = (name: string) => screen.getByRole("columnheader", { name: new RegExp(name) });
   const cities = () => shown(1);
 
@@ -354,18 +419,49 @@ describe("sorting by a heading", () => {
     const writeText = vi.fn(() => Promise.resolve());
     vi.stubGlobal("navigator", { clipboard: { writeText } });
     const { rerender } = render(<ResultsTable result={resultFromColumns(columns, values)} label="Orders" />);
-    act(() => { screen.getAllByRole("gridcell")[1]?.focus(); });
-    const press = (key: string, more: object = {}) => { fireEvent.keyDown(document.activeElement ?? document.body, { key, ...more }); };
+    act(() => {
+      screen.getAllByRole("gridcell")[1]?.focus();
+    });
+    const press = (key: string, more: object = {}) => {
+      fireEvent.keyDown(document.activeElement ?? document.body, { key, ...more });
+    };
     press("ArrowUp");
     press("Enter");
     expect(cities()).toEqual(["Bern", "Oslo", "Paris", "Rome"]);
     expect(document.activeElement).toBe(heading("city"));
     press("ArrowDown");
     press("c", { ctrlKey: true });
-    await waitFor(() => { expect(writeText).toHaveBeenCalledWith("Bern"); });
-    rerender(<ResultsTable result={resultFromColumns([...columns], [["1", "2"], ["Rome", "Bari"]])} label="Orders" />);
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith("Bern");
+    });
+    rerender(
+      <ResultsTable
+        result={resultFromColumns(
+          [...columns],
+          [
+            ["1", "2"],
+            ["Rome", "Bari"],
+          ],
+        )}
+        label="Orders"
+      />,
+    );
     expect(cities()).toEqual(["Bari", "Rome"]);
-    rerender(<ResultsTable result={resultFromColumns([{ name: "n", type: "integer" }, { name: "town", type: "text" }], [["1", "2"], ["Rome", "Bari"]])} label="Orders" />);
+    rerender(
+      <ResultsTable
+        result={resultFromColumns(
+          [
+            { name: "n", type: "integer" },
+            { name: "town", type: "text" },
+          ],
+          [
+            ["1", "2"],
+            ["Rome", "Bari"],
+          ],
+        )}
+        label="Orders"
+      />,
+    );
     expect(cities()).toEqual(["Rome", "Bari"]);
     vi.unstubAllGlobals();
   });
@@ -392,7 +488,9 @@ describe("sorting by a heading", () => {
     fireEvent.click(heading("^n"));
     expect(screen.getByText("Only these 4 rows are sorted. A limit can have left out others")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Keep this order in the question" }));
-    expect(screen.getByRole("dialog", { name: "Other rows can come" }).textContent).toContain("The question returns at most 4 rows, and the order decides which rows these are.");
+    expect(screen.getByRole("dialog", { name: "Other rows can come" }).textContent).toContain(
+      "The question returns at most 4 rows, and the order decides which rows these are.",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onSort).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Keep this order in the question" }));
@@ -407,7 +505,13 @@ describe("sorting by a heading", () => {
 
   it("says nothing of a limit on the only row that there is, also once it is sorted", () => {
     const onSort = vi.fn();
-    render(<ResultsTable result={{ ...resultFromColumns([{ name: "n", type: "integer" }], [["5"]]), limited: true, singleRow: true }} label="Orders" onSort={onSort} />);
+    render(
+      <ResultsTable
+        result={{ ...resultFromColumns([{ name: "n", type: "integer" }], [["5"]]), limited: true, singleRow: true }}
+        label="Orders"
+        onSort={onSort}
+      />,
+    );
     fireEvent.click(heading("^n"));
     expect(screen.queryByText(/A limit can have left out/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Keep this order in the question" }));
@@ -416,7 +520,10 @@ describe("sorting by a heading", () => {
 
   it("waits until every row is here", () => {
     const rows = new ResultBuilder(columns);
-    rows.append([["2", "Rome"], ["1", "Oslo"]]);
+    rows.append([
+      ["2", "Rome"],
+      ["1", "Oslo"],
+    ]);
     const { rerender } = render(<ResultsTable result={rows.snapshot(false, true)} label="Orders" />);
     fireEvent.click(heading("^n"));
     expect(cities()).toEqual(["Rome", "Oslo"]);
@@ -433,6 +540,15 @@ it("says that a query returned nothing", () => {
 
 it("groups the digits of amounts, but not those of names", () => {
   const names = ["orders", "customer_id", "year", "zip", "price"];
-  const { grid } = show(resultFromColumns(names.map((name) => ({ name, type: "numeric" })), names.map(() => ["1234567.50"])));
-  expect(within(grid).getAllByRole("gridcell").map((cell) => cell.textContent)).toEqual(["1,234,567.50", "1234567.50", "1234567.50", "1234567.50", "1,234,567.50"]);
+  const { grid } = show(
+    resultFromColumns(
+      names.map((name) => ({ name, type: "numeric" })),
+      names.map(() => ["1234567.50"]),
+    ),
+  );
+  expect(
+    within(grid)
+      .getAllByRole("gridcell")
+      .map((cell) => cell.textContent),
+  ).toEqual(["1,234,567.50", "1234567.50", "1234567.50", "1234567.50", "1,234,567.50"]);
 });

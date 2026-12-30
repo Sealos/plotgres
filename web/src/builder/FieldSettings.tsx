@@ -30,7 +30,9 @@ export function FieldSettings({ field, onChange }: FieldSettingsProps) {
           label="Use another column"
           value={field.column}
           options={columnOptions(table, field.column)}
-          onChange={(event) => { onChange({ column: event.target.value }); }}
+          onChange={(event) => {
+            onChange({ column: event.target.value });
+          }}
         />
       )}
       {(category === "json" || category === "jsonb") && <JsonPath field={field} onChange={onChange} />}

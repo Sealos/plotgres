@@ -22,7 +22,9 @@ export function SearchField({ label, value, onChange, autoFocus = false }: Searc
         data-search
         data-autofocus={autoFocus || undefined}
         value={value}
-        onChange={(event) => { onChange(event.target.value); }}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
       />
       <Kbd keys="/" />
     </label>

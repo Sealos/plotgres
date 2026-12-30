@@ -9,33 +9,70 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 
 import { startMailServer } from "./mail.ts";
-import { type Application, connect, encryptionKey, howItRuns, isRunning, logOf, makeReader, newDatabase, password, Person, run, setUp, sql, startApplication, target, until } from "./support.ts";
+import {
+  type Application,
+  connect,
+  encryptionKey,
+  howItRuns,
+  isRunning,
+  logOf,
+  makeReader,
+  newDatabase,
+  password,
+  Person,
+  run,
+  setUp,
+  sql,
+  startApplication,
+  target,
+  until,
+} from "./support.ts";
 
-const { TEST_CERTIFICATES: certificates = "", TEST_OIDC_ISSUER: issuer = "", TEST_PORT: port = "", TEST_PATH: path = "" } = process.env;
+const {
+  TEST_CERTIFICATES: certificates = "",
+  TEST_OIDC_ISSUER: issuer = "",
+  TEST_PORT: port = "",
+  TEST_PATH: path = "",
+} = process.env;
 const authority = join(certificates, "authority.pem");
 
 /** That of the application and of the program, in megabytes, or always 0 where nothing tells it so simply. */
 async function memoryOf(application: Application): Promise<number> {
   const { pid } = await howItRuns(application);
-  return process.platform !== "linux" ? 0 : [application.process.pid, ...(pid === undefined ? [] : [pid])]
-    .reduce<number>((sum, one) => sum + Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${String(one)}/status`, "utf8"))?.[1]) / 1000, 0);
+  return process.platform !== "linux"
+    ? 0
+    : [application.process.pid, ...(pid === undefined ? [] : [pid])].reduce<number>(
+        (sum, one) =>
+          sum + Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${String(one)}/status`, "utf8"))?.[1]) / 1000,
+        0,
+      );
 }
 
 /** Signs in at the test provider, and returns what it sends back to Plotgres. */
 async function approve(address: string, email: string) {
   const cookies = new Map<string, string>();
   const go = async (url: string, init: RequestInit = {}): Promise<Response> => {
-    const response = await fetch(url, { ...init, redirect: "manual", headers: { Cookie: [...cookies].map((pair) => pair.join("=")).join("; "), ...init.headers as object } });
+    const response = await fetch(url, {
+      ...init,
+      redirect: "manual",
+      headers: { Cookie: [...cookies].map((pair) => pair.join("=")).join("; "), ...(init.headers as object) },
+    });
     for (const cookie of response.headers.getSetCookie()) {
       const [, name = "", value = ""] = /^([^=]+)=([^;]*)/.exec(cookie) ?? [];
       cookies.set(name, value);
     }
     const location = response.headers.get("Location");
-    return location === null || new URL(location, url).origin !== new URL(issuer).origin ? response : go(new URL(location, url).href);
+    return location === null || new URL(location, url).origin !== new URL(issuer).origin
+      ? response
+      : go(new URL(location, url).href);
   };
   const form = await go(address);
   assert.match(await form.text(), /name="password"/);
-  const answer = await go(form.url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ login: email, password: "made-up password" }).toString() });
+  const answer = await go(form.url, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ login: email, password: "made-up password" }).toString(),
+  });
   const { searchParams } = new URL(answer.headers.get("Location") ?? "");
   return { code: searchParams.get("code"), state: searchParams.get("state") };
 }
@@ -47,7 +84,8 @@ describe("the whole of Plotgres", () => {
   let mail: Awaited<ReturnType<typeof startMailServer>>;
   let database: Awaited<ReturnType<typeof newDatabase>>;
   let environment: Record<string, string>;
-  const start = (more: Record<string, string> = {}) => startApplication(["apps/whole.js"], { ...environment, ...more }, { path, port: Number(port) });
+  const start = (more: Record<string, string> = {}) =>
+    startApplication(["apps/whole.js"], { ...environment, ...more }, { path, port: Number(port) });
 
   before(async () => {
     await makeReader();
@@ -55,10 +93,17 @@ describe("the whole of Plotgres", () => {
     database = await newDatabase();
     environment = {
       // With TLS, and an authority that only this variable names.
-      PLOTGRES_DATABASE_URL: database.url.replace("sslmode=disable", "sslmode=verify-full"), NODE_EXTRA_CA_CERTS: authority,
-      PLOTGRES_SMTP_HOST: "localhost", PLOTGRES_SMTP_PORT: String(mail.port), PLOTGRES_SMTP_TLS: "tls", PLOTGRES_SMTP_FROM: "plotgres@example.com",
-      PLOTGRES_OIDC_ISSUER: issuer, PLOTGRES_OIDC_CLIENT_ID: "plotgres", PLOTGRES_OIDC_CLIENT_SECRET: "made-up-client-secret",
-      PLOTGRES_OIDC_ALLOWED_DOMAINS: "example.org", PLOTGRES_OIDC_DEFAULT_ROLE: "viewer",
+      PLOTGRES_DATABASE_URL: database.url.replace("sslmode=disable", "sslmode=verify-full"),
+      NODE_EXTRA_CA_CERTS: authority,
+      PLOTGRES_SMTP_HOST: "localhost",
+      PLOTGRES_SMTP_PORT: String(mail.port),
+      PLOTGRES_SMTP_TLS: "tls",
+      PLOTGRES_SMTP_FROM: "plotgres@example.com",
+      PLOTGRES_OIDC_ISSUER: issuer,
+      PLOTGRES_OIDC_CLIENT_ID: "plotgres",
+      PLOTGRES_OIDC_CLIENT_SECRET: "made-up-client-secret",
+      PLOTGRES_OIDC_ALLOWED_DOMAINS: "example.org",
+      PLOTGRES_OIDC_DEFAULT_ROLE: "viewer",
     };
     application = await start();
     ada = await setUp(application, path);
@@ -86,7 +131,11 @@ describe("the whole of Plotgres", () => {
       assert.deepEqual((await run(ada, await connect(ada, name, { ...more, host: "localhost" }), encrypted))[1], ["t"]);
     }
     assert.deepEqual((await run(ada, connection, encrypted))[1], ["f"]);
-    const wrongName = await ada.ask("POST", "/api/connections/test", target("Another name", { host: "127.0.0.1", tls_mode: "verify-full" }));
+    const wrongName = await ada.ask(
+      "POST",
+      "/api/connections/test",
+      target("Another name", { host: "127.0.0.1", tls_mode: "verify-full" }),
+    );
     assert.match(wrongName.text, /TLS/);
   });
 
@@ -98,32 +147,51 @@ describe("the whole of Plotgres", () => {
   });
 
   test("explains a connection that does not work", async () => {
-    const attempt = async (host: string, to: number) => (await ada.ask("POST", "/api/connections/test", target("Broken", { host, port: to }))).text;
+    const attempt = async (host: string, to: number) =>
+      (await ada.ask("POST", "/api/connections/test", target("Broken", { host, port: to }))).text;
     assert.match(await attempt("127.0.0.1", 1), /does not accept connections on this port/);
     assert.match(await attempt("missing.invalid", 5432), /cannot be resolved/);
   });
 
   test("answers a question", async () => {
     const { id } = await ada.get<{ id: string }>("POST", "/api/questions", {
-      connection_id: connection, name: "Answer", description: "", kind: "sql", sql: "SELECT 6 * 7 AS answer", parameters: [], visualization: { type: "table" },
+      connection_id: connection,
+      name: "Answer",
+      description: "",
+      kind: "sql",
+      sql: "SELECT 6 * 7 AS answer",
+      parameters: [],
+      visualization: { type: "table" },
     });
     assert.match((await ada.ask("POST", `/api/questions/${id}/run`, {})).text, /^\["42"\]$/m);
     // One of many time zones, whose names Go has from the program.
-    assert.deepEqual((await run(ada, await connect(ada, "Far away", { time_zone: "Pacific/Chatham" }), "SELECT current_setting('TimeZone')"))[1], ["Pacific/Chatham"]);
+    assert.deepEqual(
+      (
+        await run(
+          ada,
+          await connect(ada, "Far away", { time_zone: "Pacific/Chatham" }),
+          "SELECT current_setting('TimeZone')",
+        )
+      )[1],
+      ["Pacific/Chatham"],
+    );
   });
 
   test("waits for a slow reader, and holds little of a large result", async () => {
     const mark = `slow_${randomUUID().slice(0, 8)}`;
     const before = await memoryOf(application);
     // Not with fetch, which reads on whether somebody wants it or not.
-    const request = httpRequest(`${ada.base}/api/connections/${connection}/run`, { method: "POST", headers: { Cookie: ada.cookie, "Content-Type": "application/json" } });
+    const request = httpRequest(`${ada.base}/api/connections/${connection}/run`, {
+      method: "POST",
+      headers: { Cookie: ada.cookie, "Content-Type": "application/json" },
+    });
     request.end(JSON.stringify({ sql: `SELECT repeat('${mark}', 80) FROM generate_series(1, 150000)` }));
-    const [response] = await once(request, "response") as [IncomingMessage];
-    let received = (await once(response, "data") as [Buffer])[0].length;
+    const [response] = (await once(request, "response")) as [IncomingMessage];
+    let received = ((await once(response, "data")) as [Buffer])[0].length;
     response.pause();
     await new Promise((resolve) => setTimeout(resolve, 2000));
     assert.ok(await isRunning(mark), "PostgreSQL has sent everything already, so something holds it");
-    const grown = await memoryOf(application) - before;
+    const grown = (await memoryOf(application)) - before;
     assert.ok(grown < 60, `the memory grew by ${String(grown)} MB`);
     for await (const part of response as AsyncIterable<Buffer>) {
       received += part.length;
@@ -132,7 +200,11 @@ describe("the whole of Plotgres", () => {
   });
 
   test("refuses to guess passwords, by the address of who tries", async () => {
-    const attempt = (from: Person) => from.ask<{ error: { code: string } }>("POST", "/api/session", { email: `${randomUUID()}@example.com`, password: "wrong" });
+    const attempt = (from: Person) =>
+      from.ask<{ error: { code: string } }>("POST", "/api/session", {
+        email: `${randomUUID()}@example.com`,
+        password: "wrong",
+      });
     // Forged addresses do not help, because no proxy is trusted.
     for (let i = 0; i < 20; i++) {
       assert.equal((await attempt(new Person(ada.base, { "X-Forwarded-For": `203.0.113.${String(i)}` }))).status, 401);
@@ -147,9 +219,15 @@ describe("the whole of Plotgres", () => {
   test("believes a proxy that it was told about", async () => {
     await application.stop();
     application = await start({ PLOTGRES_TRUSTED_PROXIES: "127.0.0.1" });
-    const attempt = (address: string) => new Person(ada.base, { "X-Forwarded-For": address }).ask("POST", "/api/session", { email: "nobody@example.com", password: "wrong" });
+    const attempt = (address: string) =>
+      new Person(ada.base, { "X-Forwarded-For": address }).ask("POST", "/api/session", {
+        email: "nobody@example.com",
+        password: "wrong",
+      });
     assert.equal((await attempt("203.0.113.99, 198.51.100.7")).status, 401);
-    const seen = await until("the line in the log", () => logOf(application).findLast(({ status, route }) => status === 401 && route === "POST /api/session"));
+    const seen = await until("the line in the log", () =>
+      logOf(application).findLast(({ status, route }) => status === 401 && route === "POST /api/session"),
+    );
     assert.equal(seen.client_ip, "198.51.100.7");
   });
 
@@ -157,19 +235,37 @@ describe("the whole of Plotgres", () => {
     await ada.get("PUT", "/api/sharing", { enabled: true });
     const { id: folder } = await ada.get<{ id: string }>("POST", "/api/folders", { name: "For everyone" });
     const { id: question } = await ada.get<{ id: string }>("POST", "/api/questions", {
-      connection_id: connection, name: "Numbers", description: "", kind: "sql", sql: "SELECT 123 AS number", parameters: [], visualization: { type: "table" }, folder_id: folder,
+      connection_id: connection,
+      name: "Numbers",
+      description: "",
+      kind: "sql",
+      sql: "SELECT 123 AS number",
+      parameters: [],
+      visualization: { type: "table" },
+      folder_id: folder,
     });
     const { id: dashboard } = await ada.get<{ id: string }>("POST", "/api/dashboards", {
-      name: "Numbers", description: "", folder_id: folder, cards: [{ kind: "question", question_id: question, title: "", x: 0, y: 0, width: 6, height: 5 }],
+      name: "Numbers",
+      description: "",
+      folder_id: folder,
+      cards: [{ kind: "question", question_id: question, title: "", x: 0, y: 0, width: 6, height: 5 }],
     });
-    const { token } = await ada.get<{ token: string }>("POST", `/api/dashboards/${dashboard}/share-links`, { show_lists: false });
+    const { token } = await ada.get<{ token: string }>("POST", `/api/dashboards/${dashboard}/share-links`, {
+      show_lists: false,
+    });
     const visitor = new Person(ada.base, { "Plotgres-Link": token });
     const shown = await visitor.ask("GET", "/api/public/dashboard");
     assert.equal(shown.status, 200, shown.text);
     assert.match(shown.text, /Numbers/);
     const key = /"key":"([^"]+)"/.exec(shown.text)?.[1] ?? "";
-    assert.match((await visitor.ask("POST", `/api/public/cards/${key}/run`, { version: shown.body.version })).text, /^\["123"\]$/m);
-    assert.equal((await new Person(ada.base, { "Plotgres-Link": "x".repeat(43) }).ask("GET", "/api/public/dashboard")).status, 404);
+    assert.match(
+      (await visitor.ask("POST", `/api/public/cards/${key}/run`, { version: shown.body.version })).text,
+      /^\["123"\]$/m,
+    );
+    assert.equal(
+      (await new Person(ada.base, { "Plotgres-Link": "x".repeat(43) }).ask("GET", "/api/public/dashboard")).status,
+      404,
+    );
   });
 
   test("sends an email with TLS", async () => {
@@ -190,11 +286,18 @@ describe("the whole of Plotgres", () => {
   test("does not lose its place with many connections", async () => {
     const before = await memoryOf(application);
     for (let round = 0; round < 40; round++) {
-      await Promise.all(Array.from({ length: 10 }, () => ada.ask("POST", "/api/connections/test", target("Tested", round % 2 === 0 ? { port: 1 } : {}))));
+      await Promise.all(
+        Array.from({ length: 10 }, () =>
+          ada.ask("POST", "/api/connections/test", target("Tested", round % 2 === 0 ? { port: 1 } : {})),
+        ),
+      );
     }
-    const grown = await memoryOf(application) - before;
+    const grown = (await memoryOf(application)) - before;
     assert.ok(grown < 80, `the memory grew by ${String(grown)} MB`);
-    await until("the connections to end", async () => Number(await sql("SELECT count(*) FROM pg_stat_activity WHERE usename = 'plotgres_reader'")) <= 10);
+    await until(
+      "the connections to end",
+      async () => Number(await sql("SELECT count(*) FROM pg_stat_activity WHERE usename = 'plotgres_reader'")) <= 10,
+    );
   });
 
   test("is not on the network itself", async () => {
@@ -202,8 +305,17 @@ describe("the whole of Plotgres", () => {
     const reached = await new Promise<boolean>((resolve) => {
       const socket: Socket = createConnection({ port: 8080, host: "127.0.0.1" }, () => {
         socket.end("GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
-        socket.setEncoding("utf8").on("data", (text: string) => { resolve(text.includes("X-Request-Id")); }).on("end", () => { resolve(false); });
-      }).on("error", () => { resolve(false); });
+        socket
+          .setEncoding("utf8")
+          .on("data", (text: string) => {
+            resolve(text.includes("X-Request-Id"));
+          })
+          .on("end", () => {
+            resolve(false);
+          });
+      }).on("error", () => {
+        resolve(false);
+      });
     });
     assert.equal(reached, false);
   });
@@ -221,7 +333,9 @@ describe("the whole of Plotgres", () => {
 
   test("lets requests end when it closes, answers 503 afterwards, and starts again", async () => {
     const mark = `closing_${randomUUID().slice(0, 8)}`;
-    const answer = ada.ask("POST", `/api/connections/${connection}/run`, { sql: `SELECT pg_sleep(2), 'done' AS ${mark}` });
+    const answer = ada.ask("POST", `/api/connections/${connection}/run`, {
+      sql: `SELECT pg_sleep(2), 'done' AS ${mark}`,
+    });
     await until("the query to run", () => isRunning(mark));
     const closed = new Promise<number>((resolve) => {
       application.process.on("message", (message: { closed?: number }) => {
@@ -231,10 +345,15 @@ describe("the whole of Plotgres", () => {
       });
     });
     application.process.send({ close: true });
-    assert.equal((await until("the end to begin", async () => {
-      const { status } = await fetch(`${ada.base}/healthz`);
-      return status === 503 && { status };
-    })).status, 503);
+    assert.equal(
+      (
+        await until("the end to begin", async () => {
+          const { status } = await fetch(`${ada.base}/healthz`);
+          return status === 503 && { status };
+        })
+      ).status,
+      503,
+    );
     assert.match((await answer).text, /"done"/);
     const time = await closed;
     assert.ok(time < 8000, `it took ${String(time)} ms`);

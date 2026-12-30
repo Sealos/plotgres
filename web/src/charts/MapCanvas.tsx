@@ -63,16 +63,26 @@ function layersOf({ shapes, size = 0.2 }: MapPlace, renderer: L.Renderer, isSize
     layers.push(L.polyline(shapes.lines, { renderer, weight: isSized ? 1.5 + 8 * size : 3 }));
   }
   for (const point of shapes.points) {
-    layers.push(L.circleMarker(point, { renderer, radius: isSized ? smallestRadius + (largestRadius - smallestRadius) * size : radius }));
+    layers.push(
+      L.circleMarker(point, {
+        renderer,
+        radius: isSized ? smallestRadius + (largestRadius - smallestRadius) * size : radius,
+      }),
+    );
   }
   return layers;
 }
 
 function boundsOf(places: readonly MapPlace[]): L.LatLngBounds {
   const bounds = L.latLngBounds([]);
-  for (const { shapes: { points, lines, areas }, main } of places) {
+  for (const {
+    shapes: { points, lines, areas },
+    main,
+  } of places) {
     if (main !== undefined) {
-      main.forEach((position) => { bounds.extend(position); });
+      main.forEach((position) => {
+        bounds.extend(position);
+      });
       continue;
     }
     for (const position of points) {
@@ -138,7 +148,9 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
     moved.current = false;
   }, [chart, tiles]);
   const latestFit = useRef(fit);
-  useLayoutEffect(() => { latestFit.current = fit; });
+  useLayoutEffect(() => {
+    latestFit.current = fit;
+  });
 
   useEffect(() => {
     const element = container.current;
@@ -166,10 +178,14 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
     });
     map.current = created;
     created.createPane("outlines").style.zIndex = "250";
-    const wheel = (isOn: boolean) => () => { created.scrollWheelZoom[isOn ? "enable" : "disable"](); };
+    const wheel = (isOn: boolean) => () => {
+      created.scrollWheelZoom[isOn ? "enable" : "disable"]();
+    };
     created.on("focus click", wheel(true)).on("blur", wheel(false));
     // Those that a person causes. fitBounds has none of them.
-    const move = (event: { type: string }) => { moved.current ||= event.type !== "wheel" || created.scrollWheelZoom.enabled(); };
+    const move = (event: { type: string }) => {
+      moved.current ||= event.type !== "wheel" || created.scrollWheelZoom.enabled();
+    };
     created.on("dragstart", move);
     for (const name of ["wheel", "keydown", "dblclick", "touchmove"]) {
       element.addEventListener(name, move, { passive: true });
@@ -177,7 +193,9 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
     // On the way down, because the buttons stop it there.
     element.querySelector(".leaflet-control-zoom")?.addEventListener("click", move, { capture: true });
     // Between whole levels, the pictures are stretched, and thin lines appear where they meet. See Map.module.css.
-    const noteZoom = () => { element.toggleAttribute("data-stretched", created.getZoom() % 1 !== 0); };
+    const noteZoom = () => {
+      element.toggleAttribute("data-stretched", created.getZoom() % 1 !== 0);
+    };
     created.on("zoomend", noteZoom);
     noteZoom();
     const observer = new ResizeObserver(() => {
@@ -189,11 +207,18 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
     observer.observe(element);
     const keep = () => {
       const [{ lat, lng }, bounds] = [created.getCenter(), created.getBounds()];
-      memory?.keep(!moved.current ? undefined : {
-        center: [lat, lng],
-        zoom: created.getZoom(),
-        bounds: [[bounds.getSouth(), bounds.getWest()], [bounds.getNorth(), bounds.getEast()]],
-      });
+      memory?.keep(
+        !moved.current
+          ? undefined
+          : {
+              center: [lat, lng],
+              zoom: created.getZoom(),
+              bounds: [
+                [bounds.getSouth(), bounds.getWest()],
+                [bounds.getNorth(), bounds.getEast()],
+              ],
+            },
+      );
     };
     // Paper and pictures show the same part while the map is still here.
     created.on("moveend", keep);
@@ -214,7 +239,9 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
         shown?.keep({ tiles: found });
       }
     });
-    return () => { isGone = true; };
+    return () => {
+      isGone = true;
+    };
   }, [loadBackground, hasBase, shown]);
 
   // What is below the places.
@@ -225,7 +252,9 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
     }
     if (tiles !== null) {
       const layer = L.tileLayer(tiles.url, { maxZoom: 19, className: styles.tiles ?? "" }).addTo(element);
-      return () => { layer.remove(); };
+      return () => {
+        layer.remove();
+      };
     }
     const { read, done } = colorReader(element.getContainer());
     const [land, border] = [read("--map-land"), read("--map-border")];
@@ -239,7 +268,10 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
       const renderer = new LastingCanvas({ pane: "outlines", padding: 0.3 });
       const common = { renderer, interactive: false, pane: "outlines" };
       layer = L.layerGroup([
-        L.polygon(outlines.land.map((line) => [line]), { ...common, color: border, weight: 0.75, fillColor: land, fillOpacity: 1 }),
+        L.polygon(
+          outlines.land.map((line) => [line]),
+          { ...common, color: border, weight: 0.75, fillColor: land, fillOpacity: 1 },
+        ),
         L.polyline([...outlines.borders], { ...common, color: border, weight: 0.75 }),
       ]).addTo(element);
     });
@@ -258,8 +290,11 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
     const renderer = new LastingCanvas({ padding: 0.3, tolerance: isTouched() ? 10 : 4 });
     // Many points would hide each other.
     const radius = radiusOfMany(visible.length);
-    const order = ({ shapes, size = 0 }: MapPlace) => (shapes.areas.length > 0 ? 0 : shapes.lines.length > 0 ? 1 : 3 - size);
-    const all = [...visible].sort((a, b) => order(a) - order(b)).map((place) => ({ place, layers: layersOf(place, renderer, isSized, radius) }));
+    const order = ({ shapes, size = 0 }: MapPlace) =>
+      shapes.areas.length > 0 ? 0 : shapes.lines.length > 0 ? 1 : 3 - size;
+    const all = [...visible]
+      .sort((a, b) => order(a) - order(b))
+      .map((place) => ({ place, layers: layersOf(place, renderer, isSized, radius) }));
     drawn.current = all;
     const group = L.layerGroup(all.flatMap(({ layers }) => layers));
     for (const { place, layers } of all) {
@@ -280,7 +315,9 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
         layer.bindTooltip(name, { sticky: true, direction: "top", opacity: 1, className: styles.tooltip ?? "" });
       }
     }
-    const close = () => { setChosen(undefined); };
+    const close = () => {
+      setChosen(undefined);
+    };
     element.on("click", close);
     group.addTo(element);
     return () => {
@@ -309,10 +346,20 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
       const isChosen = place === selected;
       for (const layer of layers) {
         if (layer instanceof L.CircleMarker) {
-          layer.setStyle({ color: isChosen ? text : surface, weight: isChosen ? 3 : drawn.current.length > 1000 ? 0.5 : 1, fillColor: color, fillOpacity: 0.85 });
+          layer.setStyle({
+            color: isChosen ? text : surface,
+            weight: isChosen ? 3 : drawn.current.length > 1000 ? 0.5 : 1,
+            fillColor: color,
+            fillOpacity: 0.85,
+          });
         } else if (layer instanceof L.Polygon) {
           // Neighbours of the same colour need a line between them, and nothing below them matters.
-          layer.setStyle({ color: isChosen ? text : hasBase ? surface : color, weight: isChosen ? 3 : hasBase ? 1 : 1.5, fillColor: color, fillOpacity: hasBase ? 1 : 0.7 });
+          layer.setStyle({
+            color: isChosen ? text : hasBase ? surface : color,
+            weight: isChosen ? 3 : hasBase ? 1 : 1.5,
+            fillColor: color,
+            fillOpacity: hasBase ? 1 : 0.7,
+          });
         } else {
           layer.setStyle({ color: isChosen ? text : color, opacity: 0.9 });
         }
@@ -352,23 +399,57 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
 
   return (
     <div className={styles.map} data-theme={theme}>
-      <div ref={container} className={styles.canvas} role="application" aria-roledescription="map" aria-label={`${label}, ${placeCount(visible.length)}. The arrow keys move the map, plus and minus zoom.`} />
+      <div
+        ref={container}
+        className={styles.canvas}
+        role="application"
+        aria-roledescription="map"
+        aria-label={`${label}, ${placeCount(visible.length)}. The arrow keys move the map, plus and minus zoom.`}
+      />
       <div className={styles.tools}>
         <IconButton icon="show-all" label="Show all places" onClick={fit} />
         {/* It stays when it was pressed, so that the keyboard does not lose its place. */}
-        {visible.length > 0 && <IconButton icon="chevron-right" label="Go through the places" onClick={() => { step(1, visible); }} />}
+        {visible.length > 0 && (
+          <IconButton
+            icon="chevron-right"
+            label="Go through the places"
+            onClick={() => {
+              step(1, visible);
+            }}
+          />
+        )}
       </div>
       <div className={styles.details}>
         {selected !== undefined && (
           <div className={styles.steps}>
             {among.length > 1 && (
               <>
-                <IconButton icon="chevron-right" className={styles.back ?? ""} label="Previous place" onClick={() => { step(-1, among); }} />
+                <IconButton
+                  icon="chevron-right"
+                  className={styles.back ?? ""}
+                  label="Previous place"
+                  onClick={() => {
+                    step(-1, among);
+                  }}
+                />
                 <span>{`${(among.indexOf(selected) + 1).toLocaleString("en")} of ${among.length.toLocaleString("en")}`}</span>
-                <IconButton icon="chevron-right" label="Next place" onClick={() => { step(1, among); }} />
+                <IconButton
+                  icon="chevron-right"
+                  label="Next place"
+                  onClick={() => {
+                    step(1, among);
+                  }}
+                />
               </>
             )}
-            <IconButton icon="close" label="Close the details" onClick={() => { setChosen(undefined); container.current?.focus({ preventScroll: true }); }} />
+            <IconButton
+              icon="close"
+              label="Close the details"
+              onClick={() => {
+                setChosen(undefined);
+                container.current?.focus({ preventScroll: true });
+              }}
+            />
           </div>
         )}
         {/* Always there, so that screen readers notice what comes into it. */}
@@ -385,14 +466,41 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
           )}
         </div>
         {selected !== undefined && described !== undefined && handler !== undefined && (
-          <Button onClick={(event) => { handler.choose({ ...chart.partOf(selected), label: described[0]?.value ?? "" }, pointBelow(event.currentTarget)); }}>{handler.action}</Button>
+          <Button
+            onClick={(event) => {
+              handler.choose(
+                { ...chart.partOf(selected), label: described[0]?.value ?? "" },
+                pointBelow(event.currentTarget),
+              );
+            }}
+          >
+            {handler.action}
+          </Button>
         )}
       </div>
       <p className={styles.makers}>
-        <a href="https://leafletjs.com" target="_blank" rel="noreferrer">Leaflet</a>
-        {tiles === null && <>, <a href="https://www.naturalearthdata.com" target="_blank" rel="noreferrer">Natural Earth</a></>}
+        <a href="https://leafletjs.com" target="_blank" rel="noreferrer">
+          Leaflet
+        </a>
+        {tiles === null && (
+          <>
+            ,{" "}
+            <a href="https://www.naturalearthdata.com" target="_blank" rel="noreferrer">
+              Natural Earth
+            </a>
+          </>
+        )}
         {tiles?.makers.map(({ text, href }, index) => (
-          <Fragment key={index}>, {href === undefined ? text : <a href={href} target="_blank" rel="noreferrer">{text}</a>}</Fragment>
+          <Fragment key={index}>
+            ,{" "}
+            {href === undefined ? (
+              text
+            ) : (
+              <a href={href} target="_blank" rel="noreferrer">
+                {text}
+              </a>
+            )}
+          </Fragment>
         ))}
       </p>
     </div>
@@ -401,6 +509,14 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
 
 /** The points under the pointer, with the one on top first. Many can be in the same place. */
 function placesAt(map: L.Map, all: readonly Drawn[], at: L.Point): MapPlace[] {
-  return all.filter(({ layers }) => layers.some((layer) =>
-    layer instanceof L.CircleMarker && map.latLngToContainerPoint(layer.getLatLng()).distanceTo(at) <= layer.getRadius() + 2)).map(({ place }) => place).reverse();
+  return all
+    .filter(({ layers }) =>
+      layers.some(
+        (layer) =>
+          layer instanceof L.CircleMarker &&
+          map.latLngToContainerPoint(layer.getLatLng()).distanceTo(at) <= layer.getRadius() + 2,
+      ),
+    )
+    .map(({ place }) => place)
+    .reverse();
 }

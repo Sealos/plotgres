@@ -18,7 +18,12 @@ const minutes = [5, 10, 15, 30];
 const intervalsFrom = (least: number, chosen: number) =>
   [...new Set([...minutes, chosen])].filter((value) => value >= least).sort((a, b) => a - b);
 
-export function TimingFields({ timing: { choice, setChoice, fields, set, isTimed }, label = "Run it", autoFocus = false, leastMinutes = 5 }: {
+export function TimingFields({
+  timing: { choice, setChoice, fields, set, isTimed },
+  label = "Run it",
+  autoFocus = false,
+  leastMinutes = 5,
+}: {
   timing: Timing;
   label?: string;
   autoFocus?: boolean;
@@ -32,16 +37,26 @@ export function TimingFields({ timing: { choice, setChoice, fields, set, isTimed
         name="frequency"
         label={label}
         data-autofocus={autoFocus || undefined}
-        options={choices.flatMap((option) => (option.value !== "interval" || leastMinutes < 60 ? [option] : intervals.length === 0 ? [] : [{ ...option, label: "At another interval" }]))}
+        options={choices.flatMap((option) =>
+          option.value !== "interval" || leastMinutes < 60
+            ? [option]
+            : intervals.length === 0
+              ? []
+              : [{ ...option, label: "At another interval" }],
+        )}
         value={choice}
-        onChange={(event) => { setChoice(event.target.value as Choice); }}
+        onChange={(event) => {
+          setChoice(event.target.value as Choice);
+        }}
       />
       {choice === "interval" && (
         <Select
           name="minutes"
           label="Minutes between two runs"
           value={String(fields.interval_minutes)}
-          onChange={(event) => { set({ interval_minutes: Number(event.target.value) }); }}
+          onChange={(event) => {
+            set({ interval_minutes: Number(event.target.value) });
+          }}
           options={intervals.map((value) => ({ value: String(value), label: String(value) }))}
         />
       )}
@@ -67,15 +82,35 @@ export function TimingFields({ timing: { choice, setChoice, fields, set, isTimed
           name="monthDay"
           label="Day of the month"
           value={String(fields.month_day)}
-          onChange={(event) => { set({ month_day: Number(event.target.value) }); }}
-          options={Array.from({ length: 31 }, (_, index) => ({ value: String(index + 1), label: index === 30 ? "Last day" : String(index + 1) }))}
-          {...(fields.month_day > 28 && fields.month_day < 31 ? { hint: "In a shorter month, it runs on the last day." } : {})}
+          onChange={(event) => {
+            set({ month_day: Number(event.target.value) });
+          }}
+          options={Array.from({ length: 31 }, (_, index) => ({
+            value: String(index + 1),
+            label: index === 30 ? "Last day" : String(index + 1),
+          }))}
+          {...(fields.month_day > 28 && fields.month_day < 31
+            ? { hint: "In a shorter month, it runs on the last day." }
+            : {})}
         />
       )}
       {isTimed && (
         <>
-          <TextField name="time" label="Time" type="time" value={fields.time} onChange={(event) => { set({ time: event.target.value.slice(0, 5) }); }} />
-          <TimeZoneField value={fields.time_zone} onChange={(zone) => { set({ time_zone: zone }); }} />
+          <TextField
+            name="time"
+            label="Time"
+            type="time"
+            value={fields.time}
+            onChange={(event) => {
+              set({ time: event.target.value.slice(0, 5) });
+            }}
+          />
+          <TimeZoneField
+            value={fields.time_zone}
+            onChange={(zone) => {
+              set({ time_zone: zone });
+            }}
+          />
         </>
       )}
       <DueWorkHint />
@@ -85,4 +120,9 @@ export function TimingFields({ timing: { choice, setChoice, fields, set, isTimed
 
 /** What the fields mean together, once nothing is missing. An interval already says it in its field. */
 export const TimingWords = ({ timing }: { timing: Timing }) =>
-  timing.isTimed && Object.keys(timing.problems()).length === 0 && <p role="status"><strong>{describeSchedule(timing.times)}</strong></p>;
+  timing.isTimed &&
+  Object.keys(timing.problems()).length === 0 && (
+    <p role="status">
+      <strong>{describeSchedule(timing.times)}</strong>
+    </p>
+  );

@@ -22,7 +22,9 @@ test("an administrator finds a running query and cancels it", async ({ page, lib
   const request = await playwright.request.newContext({ baseURL: url, storageState: signedOut });
   await signIn(request, person);
   // Its answer arrives only once it is cancelled.
-  const answer = request.post(`/api/connections/${connection.id}/run`, { data: { sql: "select id, pg_sleep(50) from orders" } });
+  const answer = request.post(`/api/connections/${connection.id}/run`, {
+    data: { sql: "select id, pg_sleep(50) from orders" },
+  });
 
   await page.goto("/");
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Activity" }).click();
@@ -37,7 +39,9 @@ test("an administrator finds a running query and cancels it", async ({ page, lib
 
   await openTab(page, "Queries");
   await choosePerson(page, person);
-  await expect(page.getByRole("table", { name: "Queries" }).getByRole("row", { name: person.name })).toContainText("Cancelled");
+  await expect(page.getByRole("table", { name: "Queries" }).getByRole("row", { name: person.name })).toContainText(
+    "Cancelled",
+  );
 });
 
 test("the history of everybody can be filtered, and shows the slowest first", async ({ page, library }) => {
@@ -88,12 +92,16 @@ test("the audit log says who did what, and from where", async ({ page, library, 
   // Failed attempts count for an address, so each run has its own.
   const address = `198.18.${String(randomInt(256))}.${String(randomInt(256))}`;
   const request = await playwright.request.newContext({
-    baseURL: url, storageState: signedOut, extraHTTPHeaders: { "X-Forwarded-For": address },
+    baseURL: url,
+    storageState: signedOut,
+    extraHTTPHeaders: { "X-Forwarded-For": address },
   });
   const failed = await request.post("/api/session", { data: { email: person.email, password: "not the password" } });
   expect(failed.status()).toBe(401);
   await signIn(request, person);
-  const question = await library.question(connection, "select id, name from products order by id", { name: unique("Products") });
+  const question = await library.question(connection, "select id, name from products order by id", {
+    name: unique("Products"),
+  });
   expect((await request.post(`/api/questions/${question.id}/export`, { data: {} })).status()).toBe(200);
   expect((await request.delete(`/api/questions/${question.id}`, { data: {} })).status()).toBe(204);
   await request.dispose();
@@ -128,7 +136,10 @@ test("on a phone everything fits, and nothing is left out", async ({ page, libra
   const connection = await library.connection();
   const sql = `select '${"long".repeat(60)}'`;
   expect((await page.request.post(`/api/connections/${connection.id}/export`, { data: { sql } })).status()).toBe(200);
-  for (const [section, table] of [["queries", "Queries"], ["audit", "Audit log"]] as const) {
+  for (const [section, table] of [
+    ["queries", "Queries"],
+    ["audit", "Audit log"],
+  ] as const) {
     await page.goto(`/activity/${section}`);
     await expect(page.getByRole("table", { name: table }).getByRole("row").nth(1)).toBeVisible();
     await expect(page.getByRole("table", { name: table })).toContainText(accounts.administrator.name);

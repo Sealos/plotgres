@@ -78,10 +78,10 @@ describe("values that cannot be drawn", () => {
 });
 
 it("tells slices apart that look the same", () => {
-  const { chart } = ready(
-    pairs("text", ["A", "A", null, "NULL", "", "(empty)"], ["6", "5", "4", "3", "2", "1"]),
-    { ...line, type: "pie" },
-  );
+  const { chart } = ready(pairs("text", ["A", "A", null, "NULL", "", "(empty)"], ["6", "5", "4", "3", "2", "1"]), {
+    ...line,
+    type: "pie",
+  });
   const slices = chart.type === "pie" ? chart.slices : [];
   expect(new Set(slices.map(({ key }) => key)).size).toBe(6);
   expect(slices.map(({ label }) => label)).toEqual(["A", "A", "NULL", '"NULL"', "(empty)", '"(empty)"']);
@@ -112,7 +112,12 @@ describe("columns with the same name", () => {
 });
 
 it("orders the repeated hour at the end of daylight saving time by instant", () => {
-  const times = ["2026-10-25 02:00:00+02", "2026-10-25 02:30:00+02", "2026-10-25 02:00:00+01", "2026-10-25 02:30:00+01"];
+  const times = [
+    "2026-10-25 02:00:00+02",
+    "2026-10-25 02:30:00+02",
+    "2026-10-25 02:00:00+01",
+    "2026-10-25 02:30:00+01",
+  ];
   const shuffled = [3, 1, 2, 0].map((index) => times[index] ?? null);
   const { chart } = ready(pairs("timestamp with time zone", shuffled, ["4", "2", "3", "1"]), line);
   expect((chart as SeriesChart).series[0]?.numbers).toEqual([1, 2, 3, 4]);
@@ -123,7 +128,12 @@ it("orders the repeated hour at the end of daylight saving time by instant", () 
 });
 
 it("places points by clock time after the repeated hour, and equal instants together", () => {
-  const times = ["2026-10-25 02:30:00+02", "2026-10-25 02:00:00+01", "2026-10-25 02:00:00+01", "2026-10-25 03:00:00+01"];
+  const times = [
+    "2026-10-25 02:30:00+02",
+    "2026-10-25 02:00:00+01",
+    "2026-10-25 02:00:00+01",
+    "2026-10-25 03:00:00+01",
+  ];
   const { chart } = ready(pairs("timestamp with time zone", times, ["1", "2", "3", "4"]), line);
   const half = Date.UTC(2026, 9, 25, 2, 30);
   expect((chart as SeriesChart).x).toEqual([half, half + 1, half + 1, half + 1_800_000]);

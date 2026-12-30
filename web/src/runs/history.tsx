@@ -19,7 +19,9 @@ export const statusNames: Record<ExecutionStatus, string> = {
 
 export function StatusBadge({ status }: { status: ExecutionStatus }) {
   return (
-    <Badge tone={status === "succeeded" ? "success" : status === "running" || status === "canceled" ? "neutral" : "danger"}>
+    <Badge
+      tone={status === "succeeded" ? "success" : status === "running" || status === "canceled" ? "neutral" : "danger"}
+    >
       {statusNames[status]}
     </Badge>
   );
@@ -34,7 +36,9 @@ export function RunFacts({ entry, explained }: { entry: HistoryEntry; explained:
       {explained && <Badge>Plan</Badge>}
       <TimeAgo time={started_at} />
       {duration_ms !== null && <span>{formatDuration(duration_ms)}</span>}
-      {row_count !== null && !explained && <span>{`${row_count.toLocaleString("en")} ${row_count === 1 ? "row" : "rows"}`}</span>}
+      {row_count !== null && !explained && (
+        <span>{`${row_count.toLocaleString("en")} ${row_count === 1 ? "row" : "rows"}`}</span>
+      )}
       {connection !== null && <span>{connection.name}</span>}
       {question !== null && <span>{question.name}</span>}
     </>

@@ -66,7 +66,9 @@ test("only an administrator learns why an address is refused", async ({ page, li
   const question = await library.question(connection, "select 1");
   await page.goto(`/connections/${connection.id}`);
   await page.getByRole("button", { name: "Test connection" }).click();
-  await expect(page.getByText(/0\.250\.250\.254 is in the reserved network .* set PLOTGRES_ALLOWED_HOSTS to 0\.250\.250\.254\./)).toBeVisible();
+  await expect(
+    page.getByText(/0\.250\.250\.254 is in the reserved network .* set PLOTGRES_ALLOWED_HOSTS to 0\.250\.250\.254\./),
+  ).toBeVisible();
 
   const context = await browser.newContext({ storageState: signedOut });
   await signIn(context.request, await library.user("viewer"));
@@ -153,7 +155,9 @@ test("a database user that can change data has a warning, until somebody hides i
   }).toPass();
   await screenshot(page, "connections-with-warning");
   await page.getByRole("link", { name: connection.name, exact: true }).click();
-  await expectAccessible(page, async () => { await expect(page.getByText(`${sample.writer.user} can change data.`)).toBeVisible(); });
+  await expectAccessible(page, async () => {
+    await expect(page.getByText(`${sample.writer.user} can change data.`)).toBeVisible();
+  });
   await screenshot(page, "connection-warning");
   await page.getByRole("link", { name: /^Show its rights/ }).click();
   await expect(page.getByRole("region", { name: "More than reading" })).toContainText("Add rows");
@@ -171,15 +175,31 @@ test("a database user that can change data has a warning, until somebody hides i
 test("lists fit the window with long names", async ({ page, library }) => {
   await library.connection({
     name: unique("Warehouse of the European online shops, read replica in Frankfurt"),
-    host: "analytics-replica-2.cluster-ro-c9akciq32.eu-central-1.rds.example.com", username: "plotgres_reader_production",
+    host: "analytics-replica-2.cluster-ro-c9akciq32.eu-central-1.rds.example.com",
+    username: "plotgres_reader_production",
   });
-  for (const list of ["connections", "library", "questions", "users", "users/groups", "alerts", "reports", "events", "lists"]) {
+  for (const list of [
+    "connections",
+    "library",
+    "questions",
+    "users",
+    "users/groups",
+    "alerts",
+    "reports",
+    "events",
+    "lists",
+  ]) {
     await page.goto(`/${list}`);
     await page.waitForLoadState("networkidle");
     for (const width of [768, 820, 1000, 1120, 1280]) {
       await page.setViewportSize({ width, height: 800 });
       // The page draws itself anew when there is no more room for a column.
-      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${list} at ${String(width)}`).toBeLessThanOrEqual(0);
+      await expect
+        .poll(
+          () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+          `${list} at ${String(width)}`,
+        )
+        .toBeLessThanOrEqual(0);
     }
   }
 });
@@ -246,7 +266,10 @@ test("a user that controls the server needs a decision", async ({ page, library,
   await expect(page.getByLabel("Do not suggest values of the data")).not.toBeChecked();
   await page.getByRole("button", { name: "Save connection" }).click();
   // The tab of the form has the same name until it is saved.
-  await page.getByRole("table", { name: "Connections" }).getByRole("link", { name: connection.name, exact: true }).click();
+  await page
+    .getByRole("table", { name: "Connections" })
+    .getByRole("link", { name: connection.name, exact: true })
+    .click();
   await expect(allow).toBeChecked();
   // The data of Plotgres is on the same server, where the decision makes no difference.
   await page.getByLabel("User", { exact: true }).fill("plotgres");

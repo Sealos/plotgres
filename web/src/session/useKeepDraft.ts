@@ -15,7 +15,10 @@ export function useKeepDraft(name: string, value: object | undefined) {
   useEffect(() => {
     const stored = writeDraft(user.id, name, value);
     if (!stored && !told.current) {
-      toast("error", "Your browser cannot store your unsaved changes. Save them before you reload or close this tab, or they are lost.");
+      toast(
+        "error",
+        "Your browser cannot store your unsaved changes. Save them before you reload or close this tab, or they are lost.",
+      );
     }
     told.current = !stored;
   }, [user.id, name, value, toast]);

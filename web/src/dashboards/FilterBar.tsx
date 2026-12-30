@@ -2,7 +2,13 @@ import { useId, useState } from "react";
 
 import { ParameterInputs } from "../editor/Parameters";
 import type { LoadList } from "../sql/choices";
-import { labelOf, type ParameterDeclaration, type ParameterInput, problemWith, resolveParameters } from "../sql/parameters";
+import {
+  labelOf,
+  type ParameterDeclaration,
+  type ParameterInput,
+  problemWith,
+  resolveParameters,
+} from "../sql/parameters";
 import { describeValue } from "../sql/values";
 import { Button, Icon, useWide } from "../ui";
 import styles from "./FilterBar.module.css";
@@ -29,7 +35,8 @@ interface FilterBarProps {
 }
 
 /** Without the fields that are empty. */
-const entered = (values: ParameterInput): ParameterInput => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== ""));
+const entered = (values: ParameterInput): ParameterInput =>
+  Object.fromEntries(Object.entries(values).filter(([, value]) => value !== ""));
 
 const of = (input: ParameterInput, name: string) => (Object.hasOwn(input, name) ? (input[name] ?? "") : "");
 
@@ -41,8 +48,13 @@ export function FilterBar({ filters, values, expensive, hints = {}, reach = {}, 
   const id = useId();
   const wide = useWide();
   /** Only a phone closes them, because it has little room above the cards. At first not if the cards wait for a value. */
-  const [open, setOpen] = useState(() => filters.some((filter) =>
-    problemWith(filter, of(values, filter.name)) !== undefined || (filter.required && filter.defaultValue === null && of(values, filter.name) === "")));
+  const [open, setOpen] = useState(() =>
+    filters.some(
+      (filter) =>
+        problemWith(filter, of(values, filter.name)) !== undefined ||
+        (filter.required && filter.defaultValue === null && of(values, filter.name) === ""),
+    ),
+  );
   /** Whether the keyboard is on Reset, which then stays, so that the keyboard does not lose its place. */
   const [onReset, setOnReset] = useState(false);
   const [fields, setFields] = useState(values);
@@ -89,23 +101,51 @@ export function FilterBar({ filters, values, expensive, hints = {}, reach = {}, 
   };
 
   /** Below each field: what its value means, the default once another value took its place, and which cards it changes. */
-  const below = Object.fromEntries(filters.flatMap((filter) => {
-    const { name, type, defaultValue } = filter;
-    // A date has it in its label.
-    const isOther = defaultValue !== null && type !== "date" && type !== "timestamp" && of(values, name) !== "" && of(values, name) !== defaultValue;
-    const parts = [of(hints, name), isOther ? `Default: ${describeValue(filter, defaultValue)}` : ""].filter((part) => part !== "").join(" · ");
-    const reached = Object.hasOwn(reach, name) ? reach[name] : undefined;
-    const note = reached === undefined ? parts : <>{parts}{parts !== "" && " · "}<FilterReach label={labelOf(filter)} reach={reached} /></>;
-    return note === "" ? [] : [[name, note]];
-  }));
+  const below = Object.fromEntries(
+    filters.flatMap((filter) => {
+      const { name, type, defaultValue } = filter;
+      // A date has it in its label.
+      const isOther =
+        defaultValue !== null &&
+        type !== "date" &&
+        type !== "timestamp" &&
+        of(values, name) !== "" &&
+        of(values, name) !== defaultValue;
+      const parts = [of(hints, name), isOther ? `Default: ${describeValue(filter, defaultValue)}` : ""]
+        .filter((part) => part !== "")
+        .join(" · ");
+      const reached = Object.hasOwn(reach, name) ? reach[name] : undefined;
+      const note =
+        reached === undefined ? (
+          parts
+        ) : (
+          <>
+            {parts}
+            {parts !== "" && " · "}
+            <FilterReach label={labelOf(filter)} reach={reached} />
+          </>
+        );
+      return note === "" ? [] : [[name, note]];
+    }),
+  );
 
   const summary = summaryOf(filters, values);
   return (
     <div className={styles.bar}>
       {!wide && (
-        <button type="button" className={styles.toggle} aria-expanded={open} aria-controls={id} onClick={() => { setOpen(!open); }}>
+        <button
+          type="button"
+          className={styles.toggle}
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => {
+            setOpen(!open);
+          }}
+        >
           <Icon name="filter" />
-          <span className={styles.summary}><strong>Filters</strong> {summary === "" ? "None set" : summary}</span>
+          <span className={styles.summary}>
+            <strong>Filters</strong> {summary === "" ? "None set" : summary}
+          </span>
           <Icon name="chevron-down" />
         </button>
       )}
@@ -127,16 +167,28 @@ export function FilterBar({ filters, values, expensive, hints = {}, reach = {}, 
           onSubmit={apply}
           actions={
             <>
-              {expensive ? <Button type="submit" variant={changed ? "primary" : "secondary"}>Apply</Button> : <button type="submit" hidden />}
+              {expensive ? (
+                <Button type="submit" variant={changed ? "primary" : "secondary"}>
+                  Apply
+                </Button>
+              ) : (
+                <button type="submit" hidden />
+              )}
               {(canReset || onReset) && (
                 <Button
                   variant="quiet"
                   aria-disabled={!canReset}
-                  onFocus={() => { setOnReset(true); }}
+                  onFocus={() => {
+                    setOnReset(true);
+                  }}
                   // Not if only the window lost the focus: this is still the active element then.
-                  onBlur={({ currentTarget }) => { setOnReset(document.activeElement === currentTarget); }}
+                  onBlur={({ currentTarget }) => {
+                    setOnReset(document.activeElement === currentTarget);
+                  }}
                   // Leaving a field would apply it first.
-                  onMouseDown={(event) => { event.preventDefault(); }}
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                  }}
                   onClick={reset}
                 >
                   Reset

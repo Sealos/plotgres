@@ -6,5 +6,7 @@ export function saveFile(file: Blob, name: string) {
   link.download = name;
   link.click();
   // Some browsers read it a little later.
-  window.setTimeout(() => { URL.revokeObjectURL(address); }, 60_000);
+  window.setTimeout(() => {
+    URL.revokeObjectURL(address);
+  }, 60_000);
 }

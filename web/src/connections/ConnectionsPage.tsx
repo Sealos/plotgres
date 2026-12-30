@@ -22,8 +22,16 @@ const askColumn: ListColumn<ConnectionSummary> = {
   header: "Ask",
   cell: ({ id, name, access }) => (
     <span className={styles.ask}>
-      {canEdit("builder", access) && <Link to={newQuestionPath("builder", id)} aria-label={`New question on ${name}`}>New question</Link>}
-      {canEdit("sql", access) && <Link to={newQuestionPath("sql", id)} aria-label={`Write SQL on ${name}`}>Write SQL</Link>}
+      {canEdit("builder", access) && (
+        <Link to={newQuestionPath("builder", id)} aria-label={`New question on ${name}`}>
+          New question
+        </Link>
+      )}
+      {canEdit("sql", access) && (
+        <Link to={newQuestionPath("sql", id)} aria-label={`Write SQL on ${name}`}>
+          Write SQL
+        </Link>
+      )}
     </span>
   ),
 };
@@ -31,7 +39,14 @@ const askColumn: ListColumn<ConnectionSummary> = {
 /** Beside the name of a connection whose database user can do more than read. */
 function RightsMark({ check }: { check: RightsCheck | undefined }) {
   const worst = worstExcess(check);
-  return worst !== undefined && <> <Badge tone="warning">{excessWords[worst].short}</Badge></>;
+  return (
+    worst !== undefined && (
+      <>
+        {" "}
+        <Badge tone="warning">{excessWords[worst].short}</Badge>
+      </>
+    )
+  );
 }
 
 const canExplore = ({ access }: ConnectionSummary) => canEdit("builder", access);
@@ -59,12 +74,18 @@ export function ConnectionsPage() {
           header: "Database",
           long: true,
           cell: (connection) =>
-            hasDetails(connection) && <code>{`${connection.host}:${String(connection.port)}/${connection.database}`}</code>,
+            hasDetails(connection) && (
+              <code>{`${connection.host}:${String(connection.port)}/${connection.database}`}</code>
+            ),
           wideOnly: true,
           needs: 52,
         },
-        { header: "User", cell: (connection) => hasDetails(connection) && <code>{connection.username}</code>, wideOnly: true,
-          needs: 52 },
+        {
+          header: "User",
+          cell: (connection) => hasDetails(connection) && <code>{connection.username}</code>,
+          wideOnly: true,
+          needs: 52,
+        },
         {
           header: "Default access",
           cell: (connection) => hasDetails(connection) && <Badge>{accessNames[connection.default_access]}</Badge>,
@@ -79,30 +100,49 @@ export function ConnectionsPage() {
               label={`Actions for ${connection.name}`}
               trigger={(props) => <IconButton {...props} icon="more" label={`Actions for ${connection.name}`} />}
             >
-              <MenuItem danger onSelect={() => { setDeleting(connection); }}>Delete</MenuItem>
+              <MenuItem
+                danger
+                onSelect={() => {
+                  setDeleting(connection);
+                }}
+              >
+                Delete
+              </MenuItem>
             </Menu>
           ),
         },
       ]
-    : [
-        nameColumn,
-        { header: "Your access", cell: ({ access }) => <Badge>{accessNames[access]}</Badge> },
-        askColumn,
-      ];
+    : [nameColumn, { header: "Your access", cell: ({ access }) => <Badge>{accessNames[access]}</Badge> }, askColumn];
 
   return (
     <>
       <PageHeader
         title="Connections"
         {...(inDemo && { description: "The demo runs in your browser, so it can only use these databases." })}
-        actions={administrator && <LinkButton to="/connections/new" variant="primary" icon="plus">New connection</LinkButton>}
+        actions={
+          administrator && (
+            <LinkButton to="/connections/new" variant="primary" icon="plus">
+              New connection
+            </LinkButton>
+          )
+        }
       />
-      <ResourceView resource={connections} loading="Loading the connections" failed="The connections could not be loaded">
+      <ResourceView
+        resource={connections}
+        loading="Loading the connections"
+        failed="The connections could not be loaded"
+      >
         {({ connections: items }) =>
           items.length === 0 ? (
             <EmptyState
               title="No connections yet"
-              action={administrator && <LinkButton to="/connections/new" variant="primary">Connect a database</LinkButton>}
+              action={
+                administrator && (
+                  <LinkButton to="/connections/new" variant="primary">
+                    Connect a database
+                  </LinkButton>
+                )
+              }
             >
               {administrator
                 ? "A connection is a PostgreSQL database that Plotgres can read. Use a role that can only read."
@@ -120,8 +160,9 @@ export function ConnectionsPage() {
         <div style={{ marginBlockStart: "var(--space-6)" }}>
           <PageSection title="Both in one question">
             <p>
-              Shop also has the table <code>support.tickets</code>, which it reads from Support. The demo does this with <code>file_fdw</code>. An
-              installation uses <code>postgres_fdw</code>: see <a href="https://plotgres.com/combine-databases/">Combine databases</a>.
+              Shop also has the table <code>support.tickets</code>, which it reads from Support. The demo does this with{" "}
+              <code>file_fdw</code>. An installation uses <code>postgres_fdw</code>: see{" "}
+              <a href="https://plotgres.com/combine-databases/">Combine databases</a>.
             </p>
           </PageSection>
         </div>
@@ -129,12 +170,14 @@ export function ConnectionsPage() {
       <DeleteDialog
         kind="connection"
         item={deleting && { path: `/api/connections/${deleting.id}`, name: deleting.name }}
-        onClose={() => { setDeleting(undefined); }}
+        onClose={() => {
+          setDeleting(undefined);
+        }}
         onDeleted={connections.reload}
       >
         <p>
-          This deletes its settings, its password, its access rules and the lookup tables that people added to it. The database
-          itself does not change. A connection that still has questions cannot be deleted.
+          This deletes its settings, its password, its access rules and the lookup tables that people added to it. The
+          database itself does not change. A connection that still has questions cannot be deleted.
         </p>
       </DeleteDialog>
     </>

@@ -8,9 +8,13 @@ export function AlertStrip({ alerts, onOpen }: { alerts: readonly Alert[]; onOpe
   return (
     <div className={styles.strip} role="group" aria-label="Alerts">
       {alerts.map(({ id, name, state, paused }) => (
-        <span key={id}>{name} <StateBadge state={state} isPaused={paused !== null} /></span>
+        <span key={id}>
+          {name} <StateBadge state={state} isPaused={paused !== null} />
+        </span>
       ))}
-      <Button variant="quiet" onClick={onOpen}>{alerts.length === 1 ? "Show alert" : "Show alerts"}</Button>
+      <Button variant="quiet" onClick={onOpen}>
+        {alerts.length === 1 ? "Show alert" : "Show alerts"}
+      </Button>
     </div>
   );
 }

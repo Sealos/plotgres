@@ -21,7 +21,10 @@ export function AccessEditor({ connection }: { connection: ConnectionDetails }) 
   const { pending, region, change: changeGrant } = useGrantChange(grants.reload);
 
   async function change(userId: string, name: string, access: AccessLevel | undefined) {
-    const success = access === undefined ? `${name} has the default access again.` : `${name} now has the access ${accessNames[access]}.`;
+    const success =
+      access === undefined
+        ? `${name} has the default access again.`
+        : `${name} now has the access ${accessNames[access]}.`;
     const saved = await changeGrant(connection.id, userId, access, success);
     if (saved) {
       // Someone else can be chosen by now.
@@ -33,13 +36,14 @@ export function AccessEditor({ connection }: { connection: ConnectionDetails }) 
   return (
     <div ref={region} tabIndex={-1} className={styles.access}>
       <p>
-        Everyone has the default access <strong>{accessNames[connection.default_access]}</strong>, unless they are listed
-        here or in a group. Viewers never get more than View, and administrators can always do everything.
+        Everyone has the default access <strong>{accessNames[connection.default_access]}</strong>, unless they are
+        listed here or in a group. Viewers never get more than View, and administrators can always do everything.
       </p>
       <ResourceView resource={grants} loading="Loading the access" failed="The access could not be loaded">
         {({ grants: items, groups = [], members = [] }) => {
           const candidates = (users.data?.users ?? []).filter(
-            ({ id, role, active }) => active && role !== "administrator" && !items.some((grant) => grant.user_id === id),
+            ({ id, role, active }) =>
+              active && role !== "administrator" && !items.some((grant) => grant.user_id === id),
           );
           const selected = candidates.find(({ id }) => id === chosen);
           return (
@@ -61,7 +65,9 @@ export function AccessEditor({ connection }: { connection: ConnectionDetails }) 
                     name="user"
                     label="User"
                     value={chosen}
-                    onChange={(event) => { setChosen(event.target.value); }}
+                    onChange={(event) => {
+                      setChosen(event.target.value);
+                    }}
                     options={[
                       { value: "", label: "Choose a user" },
                       ...candidates.map(({ id, name, email, role }) => ({
@@ -71,20 +77,39 @@ export function AccessEditor({ connection }: { connection: ConnectionDetails }) 
                     ]}
                   />
                   <FormFields saving={pending}>
-                    <Select key={selected?.role} name="access" label="Access" defaultValue="view" options={levelsFor(selected?.role)} />
+                    <Select
+                      key={selected?.role}
+                      name="access"
+                      label="Access"
+                      defaultValue="view"
+                      options={levelsFor(selected?.role)}
+                    />
                   </FormFields>
-                  <Button type="submit" pending={pending} aria-disabled={selected === undefined}>Give access</Button>
+                  <Button type="submit" pending={pending} aria-disabled={selected === undefined}>
+                    Give access
+                  </Button>
                 </form>
               )}
               {items.length === 0 ? (
-                <EmptyState title="No overrides">{groups.length === 0 ? "Everyone has the default access." : "Nobody has access of their own. The groups below give access."}</EmptyState>
+                <EmptyState title="No overrides">
+                  {groups.length === 0
+                    ? "Everyone has the default access."
+                    : "Nobody has access of their own. The groups below give access."}
+                </EmptyState>
               ) : (
                 <ListTable
                   label="Users with their own access"
                   items={items}
                   keyOf={({ user_id }) => user_id}
                   columns={[
-                    { header: "User", cell: ({ name, email }) => <>{name} <span className={styles.email}>{email}</span></> },
+                    {
+                      header: "User",
+                      cell: ({ name, email }) => (
+                        <>
+                          {name} <span className={styles.email}>{email}</span>
+                        </>
+                      ),
+                    },
                     { header: "Role", cell: ({ role }) => roleNames[role], wideOnly: true },
                     {
                       header: "Access",
@@ -105,7 +130,9 @@ export function AccessEditor({ connection }: { connection: ConnectionDetails }) 
                           variant="quiet"
                           pending={pending}
                           aria-label={`Remove the access of ${name}`}
-                          onClick={() => { void change(user_id, name, undefined); }}
+                          onClick={() => {
+                            void change(user_id, name, undefined);
+                          }}
                         >
                           Remove
                         </Button>
@@ -124,7 +151,12 @@ export function AccessEditor({ connection }: { connection: ConnectionDetails }) 
 }
 
 /** What groups give on a connection, and who has it from them. */
-function Groups({ connection, groups, members, onChanged }: {
+function Groups({
+  connection,
+  groups,
+  members,
+  onChanged,
+}: {
   connection: ConnectionDetails;
   groups: readonly GroupGrant[];
   members: NonNullable<Grants["members"]>;
@@ -140,7 +172,9 @@ function Groups({ connection, groups, members, onChanged }: {
     <div ref={region} tabIndex={-1} className={styles.access}>
       <h2>Through groups</h2>
       <p>
-        {groups.length === 0 ? "No group gives access to this connection." : "Everyone in these groups gets at least this access, beside what is above. The highest counts."}{" "}
+        {groups.length === 0
+          ? "No group gives access to this connection."
+          : "Everyone in these groups gets at least this access, beside what is above. The highest counts."}{" "}
         <Link to="/users/groups">All groups</Link>
       </p>
       {here.error !== undefined && <p role="alert">The groups could not be loaded. {here.error.message}</p>}
@@ -152,7 +186,12 @@ function Groups({ connection, groups, members, onChanged }: {
             event.preventDefault();
             const access = textOf(new FormData(event.currentTarget), "group_access") as AccessLevel;
             if (selected !== undefined && !pending) {
-              void changeOfGroup(connection.id, selected.id, access, `“${selected.name}” now gives the access ${accessNames[access]}.`);
+              void changeOfGroup(
+                connection.id,
+                selected.id,
+                access,
+                `“${selected.name}” now gives the access ${accessNames[access]}.`,
+              );
             }
           }}
         >
@@ -160,13 +199,20 @@ function Groups({ connection, groups, members, onChanged }: {
             name="group"
             label="Group"
             value={selected?.id ?? ""}
-            onChange={({ target }) => { setChosen(target.value); }}
-            options={[{ value: "", label: "Choose a group" }, ...candidates.map(({ id, name }) => ({ value: id, label: name }))]}
+            onChange={({ target }) => {
+              setChosen(target.value);
+            }}
+            options={[
+              { value: "", label: "Choose a group" },
+              ...candidates.map(({ id, name }) => ({ value: id, label: name })),
+            ]}
           />
           <FormFields saving={pending}>
             <Select name="group_access" label="Access of the group" defaultValue="view" options={givenLevels} />
           </FormFields>
-          <Button type="submit" pending={pending} aria-disabled={selected === undefined}>Give access</Button>
+          <Button type="submit" pending={pending} aria-disabled={selected === undefined}>
+            Give access
+          </Button>
         </form>
       )}
       {groups.length > 0 && (
@@ -175,31 +221,49 @@ function Groups({ connection, groups, members, onChanged }: {
           items={groups}
           keyOf={({ id }) => id}
           columns={[
-            { header: "Group", cell: (group) => <><Link to={pageOf(group)}>{group.group}</Link> <span className={styles.email}>{group.provider === null ? "Made here" : providerName(group.provider)}</span></> },
             {
-              header: "Access",
-              cell: ({ id, provider, group, access }) => provider !== null ? accessNames[access] : (
-                <LevelField
-                  label={`access of the group ${group}`}
-                  value={access}
-                  options={givenLevels}
-                  pending={pending}
-                  onChange={(next) => changeOfGroup(connection.id, id, next, `“${group}” now gives the access ${accessNames[next]}.`)}
-                />
+              header: "Group",
+              cell: (group) => (
+                <>
+                  <Link to={pageOf(group)}>{group.group}</Link>{" "}
+                  <span className={styles.email}>
+                    {group.provider === null ? "Made here" : providerName(group.provider)}
+                  </span>
+                </>
               ),
             },
             {
+              header: "Access",
+              cell: ({ id, provider, group, access }) =>
+                provider !== null ? (
+                  accessNames[access]
+                ) : (
+                  <LevelField
+                    label={`access of the group ${group}`}
+                    value={access}
+                    options={givenLevels}
+                    pending={pending}
+                    onChange={(next) =>
+                      changeOfGroup(connection.id, id, next, `“${group}” now gives the access ${accessNames[next]}.`)
+                    }
+                  />
+                ),
+            },
+            {
               header: "Remove",
-              cell: ({ id, provider, group }) => provider === null && (
-                <Button
-                  variant="quiet"
-                  pending={pending}
-                  aria-label={`Remove the access of the group ${group}`}
-                  onClick={() => { void changeOfGroup(connection.id, id, undefined, `“${group}” gives nothing here any more.`); }}
-                >
-                  Remove
-                </Button>
-              ),
+              cell: ({ id, provider, group }) =>
+                provider === null && (
+                  <Button
+                    variant="quiet"
+                    pending={pending}
+                    aria-label={`Remove the access of the group ${group}`}
+                    onClick={() => {
+                      void changeOfGroup(connection.id, id, undefined, `“${group}” gives nothing here any more.`);
+                    }}
+                  >
+                    Remove
+                  </Button>
+                ),
             },
           ]}
         />
@@ -210,9 +274,28 @@ function Groups({ connection, groups, members, onChanged }: {
           items={members}
           keyOf={({ id, user_id }) => `${id} ${user_id}`}
           columns={[
-            { header: "User", cell: ({ user_id, name, email, active }) => <><Link to={`/users/${user_id}/access`}>{name}</Link> <span className={styles.email}>{email}</span>{active === false && <> <Badge tone="warning">Deactivated</Badge></>}</> },
+            {
+              header: "User",
+              cell: ({ user_id, name, email, active }) => (
+                <>
+                  <Link to={`/users/${user_id}/access`}>{name}</Link> <span className={styles.email}>{email}</span>
+                  {active === false && (
+                    <>
+                      {" "}
+                      <Badge tone="warning">Deactivated</Badge>
+                    </>
+                  )}
+                </>
+              ),
+            },
             { header: "Role", cell: ({ role }) => roleNames[role], wideOnly: true },
-            { header: "Source", cell: ({ group, role, access }) => (role === "administrator" ? "Their role, whatever the group gives" : `${group}: ${accessNames[cappedBy(role, access)]}`) },
+            {
+              header: "Source",
+              cell: ({ group, role, access }) =>
+                role === "administrator"
+                  ? "Their role, whatever the group gives"
+                  : `${group}: ${accessNames[cappedBy(role, access)]}`,
+            },
           ]}
         />
       )}

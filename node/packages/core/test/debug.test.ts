@@ -5,10 +5,38 @@ import { namesPlotgres } from "../lib/debug.js";
 import { read, type Settings } from "../lib/options.js";
 
 test("DEBUG names Plotgres as the package debug does it", () => {
-  for (const value of ["plotgres", "plotgres:*", "plotgres*", "*", "express:*,plotgres", "express:* plotgres", " a, plotgres ", "plot*", "*,-express:*", "**"]) {
+  for (const value of [
+    "plotgres",
+    "plotgres:*",
+    "plotgres*",
+    "*",
+    "express:*,plotgres",
+    "express:* plotgres",
+    " a, plotgres ",
+    "plot*",
+    "*,-express:*",
+    "**",
+  ]) {
     assert.ok(namesPlotgres(value), value);
   }
-  for (const value of [undefined, "", "1", "true", "express:*", "*,-plotgres", "-plotgres,*", "plotgres,-plotgres*", "*,-plotgres:*", "-*", "plotgresql", "my-plotgres", "Plotgres", "plotgres.", "(", ","]) {
+  for (const value of [
+    undefined,
+    "",
+    "1",
+    "true",
+    "express:*",
+    "*,-plotgres",
+    "-plotgres,*",
+    "plotgres,-plotgres*",
+    "*,-plotgres:*",
+    "-*",
+    "plotgresql",
+    "my-plotgres",
+    "Plotgres",
+    "plotgres.",
+    "(",
+    ",",
+  ]) {
     assert.ok(!namesPlotgres(value), value);
   }
 });
