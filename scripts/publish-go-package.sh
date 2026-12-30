@@ -33,8 +33,10 @@ commit=$(git rev-parse FETCH_HEAD)
 others=$(git diff --name-only "$head" "$commit" -- . ':!go/webapp' ':!go/THIRD-PARTY-LICENSES.txt' ':!go/go.mod' ':!go/go.sum' ':!.github/workflows')
 [[ -z $others ]] || fail "The package changes other files too: $others"
 # See scripts/go-package.sh.
-[[ -z $(git ls-tree "$commit" .github/workflows) ]] || fail "The package has workflows, so GitHub would refuse it."
-[[ -z $(git ls-tree -r "$commit" go/ | grep -v '^100644 blob ' | grep -v '^100755 blob ') ]] || fail "The package has something that is no file."
+workflows=$(git ls-tree "$commit" .github/workflows)
+[[ -z $workflows ]] || fail "The package has workflows, so GitHub would refuse it."
+content=$(git ls-tree -r "$commit" go/)
+[[ -n $content && -z $(sed -E '/^100(644|755) blob /d' <<<"$content") ]] || fail "The package has something that is no file."
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

@@ -83,7 +83,7 @@ if [[ $(jq length <<<"$releases") == 0 ]]; then
 - Docker: \`ghcr.io/sealos/plotgres:${version#v}\`
 - Helm: \`--version ${version#v}\`
 - npm: \`npm install @plotgres/core@${version#v}\`, and the same version of the package for your framework
-- Go: \`go get github.com/Sealos/plotgres/go@$version\`
+- Go: \`go get github.com/Sealos/plotgres/go@$version\`, a few minutes after the rest
 
 $changes"
 	# CI attaches the files and publishes it. GitHub locks it then.

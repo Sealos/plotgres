@@ -21,7 +21,8 @@ cd "$work"
 export GOMODCACHE=$work/modules GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOFLAGS=-mod=mod GOWORK=off
 unset GOPRIVATE GONOSUMDB GONOPROXY GONOSUMCHECK
 go mod init example.com/program
-for pause in 10 30 60 120 240 480 0; do
+# More than half an hour, for which the proxy can remember that somebody asked too early.
+for pause in 10 30 60 120 300 600 900 0; do
 	if go get "$module@$version"; then break; fi
 	if ((pause == 0)); then
 		echo "::error::Go does not find $module@$version. If its tag is on GitHub, run this job again later."
