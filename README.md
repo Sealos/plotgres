@@ -2,37 +2,39 @@
 
 Simply PostgreSQL analytics.
 
-Dashboards, questions and alerts for your PostgreSQL, on your own server. Use the visual query builder or write SQL, draw the answer as a chart, and share it with your team.
+Plotgres is a self-hosted analytics tool for PostgreSQL. Build a query visually or write SQL, turn the result into a chart, put it on a dashboard and share it with your team.
 
-- **Small.** One container, a download of 14 MB, and one PostgreSQL database. When idle it needs about 40 MB of memory, where Metabase needed 1.6 GB [in the same benchmark](https://github.com/Sealos/plotgres/tree/master/benchmark/runs/2026-12-26T0040-50c48ea), mostly [because we gave it a heap of 2 GB](docs/benchmarks.md), as its documentation recommends.
-- **Everything is included, for free.** Sign-in with OpenID Connect and SAML, two-factor authentication, signed embedding without our branding, row-level security of PostgreSQL, an audit log, version history and Git sync. There is no paid edition.
+It runs as one container with a 14 MB image and needs one PostgreSQL database for its own data. When idle, it uses about 40 MB of memory. Metabase used 1.6 GB [in the same benchmark](https://github.com/Sealos/plotgres/tree/master/benchmark/runs/2026-12-26T0040-50c48ea), [with a 2 GB heap](docs/benchmarks.md).
+
+There is no paid edition. Sign-in with OpenID Connect and SAML, two-factor authentication, row-level security, signed embedding without our branding, an audit log, version history and Git sync are all included.
+
+[Try the demo](https://plotgres.com/demo/) in your browser, or [install it](docs/installation.md) with Docker.
 
 ![A dashboard in Plotgres with sample data of a shop.](https://plotgres.com/images/dashboard-light.webp)
 
-With a question from the visual query builder, [drill down](docs/daily-use.md#drill-down): press the chart to see the rows behind a value, or [what changed](docs/daily-use.md#what-changed) since last month. Questions can run on a schedule, alerts tell people by email, in Slack or Microsoft Teams, or other programs with a webhook, when a result needs attention, and reports send them a whole dashboard, by email with embedded chart images. A dashboard can also be [printed or saved as a PDF](docs/daily-use.md#print-or-save-as-pdf). If you allow it, a public link shows a dashboard to people without an account, and programs fetch results with an [API](docs/public-api.md). You decide for each person what they may do with each database, and an administrator can [look at Plotgres as someone else](docs/security.md#see-plotgres-as-somebody-else).
+## What you can do
 
-If you set up a language model, the [AI SQL assistant](docs/daily-use.md#ai-sql-assistant) helps to write SQL. Your programs can [send events](docs/daily-use.md#event-markers), such as releases, which appear as vertical markers on your charts.
+- Click a chart to [drill down](docs/daily-use.md#drill-down) to the rows behind it, or to see [what changed](docs/daily-use.md#what-changed) since last month.
+- Run questions on a schedule, and get an [alert](docs/daily-use.md#alerts) by email, in Slack or Microsoft Teams, or through a [webhook](docs/webhooks.md) when a result needs attention.
+- Send whole dashboards as [reports](docs/daily-use.md#reports), or [save them as a PDF](docs/daily-use.md#print-or-save-as-pdf).
+- [Share a dashboard](docs/sharing.md) with a public link, or [embed it in your product](docs/embedding.md) so that each customer sees their own data.
+- Set what each person can do with each database, and use [row-level security](docs/security.md#tell-the-database-who-runs-a-query) to decide which rows they see.
+- Mark releases and other [events](docs/daily-use.md#event-markers) on your charts.
+- Connect your own scripts and AI applications through the [API and the MCP server](docs/public-api.md).
+- Write SQL with the help of a language model, if you [set one up](docs/daily-use.md#ai-sql-assistant).
 
-Row-level security [has a limit](docs/security.md#tell-the-database-who-runs-a-query) for people who write SQL. It is much harder to get around once your database [checks who asks](docs/security.md#let-the-database-check-it).
+Plotgres only works with PostgreSQL, you run it yourself, and it's a young project. [Is it for you?](docs/who-it-is-for.md) lists what is missing and compares it with Metabase, Redash, Superset, Grafana and Lightdash.
 
-**Is it for you?** Plotgres reads only PostgreSQL, you run it yourself, and it is new. [Who it's for, who it's not for, and how it compares](docs/who-it-is-for.md).
+## Documentation
 
-- [Try it in your browser](https://plotgres.com/demo/), with the data of a sample shop and nothing to install
-- [Installation](docs/installation.md), with Docker, as [one program](docs/installation.md#without-docker), on [Kubernetes](docs/kubernetes.md), also with [Terraform](docs/terraform.md), or [inside a Node.js application](docs/node.md)
-- [Getting started](docs/getting-started.md), from a new installation to a dashboard
-- [Daily use](docs/daily-use.md): the visual query builder, charts, maps, funnels and retention, filters, folders, schedules, alerts and reports
-- [Move from Metabase or Redash](docs/import.md): import connections, questions and dashboards
-- [Git sync](docs/files.md): dashboards as code, in a git repository and applied by a pipeline
-- [Combine databases](docs/combine-databases.md): tables of several databases in one question
-- [Share a dashboard](docs/sharing.md), also with people who have no account, or embedded in another site
-- [Signed embedding](docs/embedding.md): show each customer their own data in your site
-- [Configuration](docs/configuration.md), with email, Slack, Microsoft Teams and [webhooks](docs/webhooks.md), and [sign-in with Google, Microsoft, OpenID Connect or SAML](docs/sign-in.md)
-- [Security](docs/security.md), before you connect a database that matters
-- [Guides](docs/guides) for questions about PostgreSQL that you may have anyway: retention, row-level security, alerts, reports by email, dashboards for customers and an MCP server
-- [Development](docs/development.md), to work on it, and [how to contribute](CONTRIBUTING.md)
+You can read it here or at [plotgres.com](https://plotgres.com/).
 
-The same documentation is on the website: <https://plotgres.com/>.
+- **Install:** [Docker](docs/installation.md), [a single binary](docs/installation.md#without-docker), [Kubernetes](docs/kubernetes.md), [Terraform](docs/terraform.md), or [inside a Node.js application](docs/node.md)
+- **Use:** [Getting started](docs/getting-started.md), [daily use](docs/daily-use.md), [combining databases](docs/combine-databases.md), [dashboards as code](docs/files.md), and [importing from Metabase or Redash](docs/import.md)
+- **Run:** [Configuration](docs/configuration.md), [sign-in](docs/sign-in.md), and [security](docs/security.md), which you should read before you connect a production database
+- **Guides:** [retention in SQL, row-level security, alerts, email reports and more](docs/guides)
+- **Contribute:** [Development](docs/development.md) and [how to contribute](CONTRIBUTING.md)
 
 ## Licence
 
-Plotgres is source-available under the [Apache License 2.0 with the Commons Clause](LICENSE). You can use, copy, modify and share it, including inside a company. You cannot sell it, or sell a product or service whose value comes substantially from it. This summary is not a substitute for the licence text. [Some questions, answered plainly](docs/who-it-is-for.md#the-licence-in-plain-words).
+Plotgres is source-available under the [Apache License 2.0 with the Commons Clause](LICENSE). You can use, copy, modify and share it, including inside a company. You can't sell it, or sell a product or service whose value comes substantially from it. The licence text is what counts, and [this page](docs/who-it-is-for.md#the-licence-in-plain-words) answers common questions about it.
