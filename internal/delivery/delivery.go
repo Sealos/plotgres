@@ -590,10 +590,10 @@ func (o *Outbox) compose(ctx context.Context, d claimed) (message Message, err e
 		if message, err = composer(ctx, tx, d.Request); err != nil {
 			return err
 		}
-		// Only now, because the composer waited for whoever was about to cancel it.
+		// Only now, because the composer waited for whoever was about to cancel it. now() is the time before that.
 		var waiting, expired bool
 		var reason string
-		err := tx.QueryRow(ctx, "SELECT status = 'waiting' AND attempts = $2, expires_at <= now(), coalesce(error, 'It could not be sent in time.') FROM plotgres.deliveries WHERE id = $1", d.id, d.attempt).
+		err := tx.QueryRow(ctx, "SELECT status = 'waiting' AND attempts = $2, expires_at <= clock_timestamp(), coalesce(error, 'It could not be sent in time.') FROM plotgres.deliveries WHERE id = $1", d.id, d.attempt).
 			Scan(&waiting, &expired, &reason)
 		switch {
 		case err != nil:

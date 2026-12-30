@@ -28,7 +28,7 @@ func (o *Outbox) holdRecipient(ctx context.Context, d claimed, wait time.Duratio
 	return o.update(ctx, `
 		INSERT INTO plotgres.recipient_pauses AS p (channel, recipient, until)
 			SELECT channel, recipient, now() + $3::interval FROM plotgres.deliveries
-			WHERE id = $1 AND attempts = $2 AND status = 'waiting' AND expires_at > now() FOR UPDATE
+			WHERE id = $1 AND attempts = $2 AND status = 'waiting' AND expires_at > clock_timestamp() FOR UPDATE
 		ON CONFLICT (channel, recipient) DO UPDATE SET until = greatest(p.until, excluded.until)`, d.id, d.attempt, wait)
 }
 

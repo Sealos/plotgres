@@ -669,7 +669,10 @@ func TestARecipientIsGone(t *testing.T) {
 func TestARecipientGoesWhileAMessageIsWritten(t *testing.T) {
 	t.Parallel()
 	b, slack := newSlackBox(t)
-	b.Compose(Invitation, func(ctx context.Context, _ pgx.Tx, _ Request) (Message, error) {
+	b.Compose(Invitation, func(ctx context.Context, tx pgx.Tx, _ Request) (Message, error) {
+		if _, err := tx.Exec(ctx, "SELECT now()"); err != nil { // As others do, which look for what they write about.
+			return Message{}, err
+		}
 		return Message{}, store.InTx(ctx, b.pool, func(tx pgx.Tx) error { return Abandon(ctx, tx, Destination{Slack, "Stock"}, "It is gone.") })
 	})
 	b.addTo("Stock")
