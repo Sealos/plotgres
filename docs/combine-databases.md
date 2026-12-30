@@ -5,7 +5,7 @@ title: Query several PostgreSQL databases in one question
 description: Join tables from several PostgreSQL databases in one query with postgres_fdw: how to set it up, who can see the tables, and how to keep it fast.
 -->
 
-You can join tables from several PostgreSQL databases in one question. This uses the PostgreSQL extension [`postgres_fdw`](https://www.postgresql.org/docs/current/postgres-fdw.html), which shows the tables of another database as foreign tables in the database of your connection. You query them like any other table. The [demo](https://plotgres.com/demo/) has a dashboard with such questions.
+You can join tables from several PostgreSQL databases in one question. This uses the PostgreSQL extension [`postgres_fdw`](https://www.postgresql.org/docs/current/postgres-fdw.html), which shows the tables of another database as foreign tables in the database of your connection. You query them like any other table.
 
 Plotgres only reads your databases, so it can't create the foreign tables itself. It writes the SQL for an administrator of each database to run, and then checks that the tables can be read.
 
@@ -24,13 +24,13 @@ If only some people may see the tables, create a separate connection with its ow
 You need to be an administrator in Plotgres. You also need someone who can create a user on the other server, and someone who can create an extension, a role, a foreign server and a schema in the database of the connection.
 
 1. Open the connection and go to **Other databases**.
-2. Under **Other database**, choose one of your connections, or **Another PostgreSQL server** to enter the details yourself. Plotgres copies only the host, port and database name of a connection into the SQL, never its user or password.
+2. Under **Other database**, choose one of your connections, or **Another PostgreSQL server** to enter the details yourself.
 3. Check the **Host**. It has to be reachable from the database server of this connection, which may see a different network than Plotgres does:
    - `localhost` means that database server itself, and names from Docker or Kubernetes may not resolve there.
    - [SSH tunnels](security.md#ssh-tunnels) of a connection aren't used. If Plotgres reaches the other database only through a tunnel, the two database servers need another route to each other.
    - The SQL doesn't set up a client certificate, so the other server has to accept the new user with a password.
 4. Choose the tables and a name for the new schema, then press **Write the SQL**. Tables where the other connection can read only some of the columns aren't offered, because the SQL grants access to whole tables. Create a view with the permitted columns instead.
-5. In part 1, replace `<password>` with a new password in single quotes, then run the script in the other database. It creates a user that can read the chosen tables. PostgreSQL rejects the script while the placeholder is still there.
+5. In part 1, replace `<password>` with a new password in single quotes, then run the script in the other database. It creates a user that can read the chosen tables.
 6. In part 2, put the same password in both places, then run the script in the database of the connection. Don't run it [as the user of the connection](#who-owns-the-tables). If a statement fails, the whole script is rolled back.
 7. Press **Check the new tables**. Plotgres reads one row from each table, up to 50 of them, and tells you what is missing and how to fix it.
 
@@ -46,8 +46,6 @@ Each setup gets its own code, such as `k3f9x2ab`, which becomes part of the user
 
 Undo 1 stops without changing anything if a view still uses the tables, or if you have since added a user mapping for someone else. Drop those yourself first, without `CASCADE`. For a user mapping, that is `DROP USER MAPPING FOR … SERVER …;`
 
-Everything a setup creates has a comment with its code, and the undo scripts check it. If a name belongs to something else, for example because the setup failed or someone else had already used the name, they stop and change nothing.
-
 If you've lost the SQL, enter the same names and tables again, and put the code into **Code of an earlier setup** under **More names**. In `psql`, `\des+` shows the code for the foreign server, and `\du+` for the user on the other server. If part 2 failed, that user is the only thing that exists.
 
 ### What the new user can do
@@ -60,7 +58,7 @@ Protect the password like any other database password. Someone who signs in with
 
 **Never run part 2 as the user of the connection.** Anyone who can write SQL on the connection could then read the password of the other database.
 
-The new schema and its tables belong to a separate role that can't sign in. Its name ends in `_owner`. PostgreSQL uses the owner's user mapping for `ANALYZE` and for views, whoever runs them, so your administrators don't need user mappings of their own.
+The new schema and its tables belong to a separate role that can't sign in. Its name ends in `_owner`.
 
 The administrator who runs part 2 becomes a member of this role. All its members can read the password of the other database, and so can superusers. Up to PostgreSQL 15, so can any role with `CREATEROLE`, because it can make itself a member.
 
@@ -79,19 +77,17 @@ From PostgreSQL 16 on, you can enter `system` to use the certificate authorities
 | `CONNECTION LIMIT` for that user | Twice the number of queries that the connection may run at once |
 | `connect_timeout` and `tcp_user_timeout` | Give up on a machine that can't be reached. While connecting, PostgreSQL 14 and 15 use `connect_timeout`, and later versions use `tcp_user_timeout`. They don't cover [every server that does not answer](#servers-that-do-not-answer) |
 | `keepalives_idle`, `keepalives_interval` and `keepalives_count` | Detect a broken network |
-| `keep_connections` off | No connections stay open on the other server after a query. Reconnecting takes a few milliseconds each time |
+| `keep_connections` off | No connections stay open on the other server after a query |
 | `use_remote_estimate` | PostgreSQL asks the other server how many rows to expect, and so plans better joins |
 | `fetch_size` 1,000 | Fewer round trips for large results |
 | `updatable` and `truncatable` off | The tables can't be changed from here |
-
-There are user mappings for the user of the connection and for [the owner of the tables](#who-owns-the-tables), never for `PUBLIC` or an administrator.
 
 If you edit the SQL:
 
 - Keep the line that sets `search_path`. Without it, functions, operators or types that someone else created in the schema `public` could be used in place of PostgreSQL's own.
 - Don't set `password_required` to false. People could then connect as the system user of the database server.
 
-The extension is installed into the schema `pg_catalog`, where other users can't tamper with it. If your provider doesn't allow that, create the extension yourself beforehand, and the SQL uses it as it is.
+The SQL installs the extension into the schema `pg_catalog`. If your provider doesn't allow that, create the extension yourself beforehand.
 
 ### If the import fails
 
@@ -138,7 +134,7 @@ COMMIT;
 ```
 
 - Keep the line with `search_path`, and schema-qualify your own tables and functions. Otherwise, a function that someone else put into `public` could run with the privileges of the owner, which can read the password of the other database.
-- An administrator can refresh the view with `REFRESH MATERIALIZED VIEW`. PostgreSQL does this as the owner of the view.
+- An administrator can refresh the view with `REFRESH MATERIALIZED VIEW`.
 - If the view also reads tables of this database, grant the owner `USAGE` on their schema and `SELECT` on the tables. The undo revokes these grants if it is run by a superuser or by whoever granted them.
 - People who read the view don't need a user mapping. The exception, from PostgreSQL 15 on, is a view with `security_invoker = true`, which uses the mapping of whoever runs the query.
 - Drop these views before you undo the setup. The undo stops while the owner still has any.
@@ -153,9 +149,7 @@ To update a table, drop the foreign table, import it again and grant `SELECT` on
 
 A failed question says what is wrong with the other database, and administrators also see the original message from PostgreSQL. Under **Other databases**, you can check each foreign server, including those you set up without Plotgres.
 
-Cancelling a query or reaching its time limit ends it on both servers. On PostgreSQL 14 and 15, this has to wait while the server is still connecting, for at most `connect_timeout` per address.
-
-If the network between the servers breaks during a query, the database server of the connection can take up to about two minutes to give up. Plotgres itself waits at most about 20 seconds longer than the time limit. The other server ends its part at its own `statement_timeout`.
+Cancelling a query or reaching its time limit ends it on both servers.
 
 ### Servers that do not answer
 
@@ -163,7 +157,7 @@ If the machine or the network is gone, `connect_timeout` or `tcp_user_timeout` e
 
 If the machine is up but PostgreSQL doesn't answer, for example because the process or the disk hangs, these settings don't help, since the network connection is still alive. On PostgreSQL 14 and 15, `connect_timeout` still ends an attempt to connect. From PostgreSQL 16 on, only the time limit of the connection in Plotgres ends the query.
 
-If the server stops answering in the middle of a query, Plotgres gives up at most about 20 seconds after the time limit. The database server of the connection can take about 30 seconds longer than the time limit to give up. If it runs PostgreSQL 14, it keeps its part of the query open until the other server responds again or shuts down.
+If the server stops answering in the middle of a query, Plotgres gives up at most about 20 seconds after the time limit. If the database server of the connection runs PostgreSQL 14, it keeps its part of the query open until the other server responds again or shuts down.
 
 Until then, each waiting query counts towards the limit of queries that the connection may run at once. With `use_remote_estimate`, a query can already get stuck while PostgreSQL plans it. Scheduled questions can hold up others this way:
 

@@ -13,17 +13,18 @@ The benchmark measures how much memory Plotgres, Metabase and Redash use and how
 The latest tables and a list of all runs are in [the results folder](../benchmark/README.md).
 <!-- end of results -->
 
-### The targets
+<a id="the-targets"></a>
 
-Plotgres is built to run on a small server, with memory targets set in [issue 1](https://github.com/Sealos/plotgres/issues/1). The table shows the medians of seven rounds from the [benchmark of version 0.6.1](../benchmark/runs/2026-12-26T0040-50c48ea). 1 MB is 1,000,000 bytes.
+### Memory
 
-| Target | Team server | Small server | |
-|---|---:|---:|---|
-| Idle, below 100 MB for the application | 39 MB | 41 MB | Met |
-| Small team, below 256 MB for the application | 52 MB | 50 MB | Met |
-| Modest work on a server with 1 CPU and 1 GB | | No request failed | Met, with 1 GB for the containers alone |
+The memory of the application in version 0.6.1, as the median of [seven rounds](../benchmark/runs/2026-12-26T0040-50c48ea). 1 MB is 1,000,000 bytes.
 
-The 256 MB limit also applies to requests without pauses and to large downloads. The highest reading in that run, including the comparison with Metabase and Redash below, was 85 MB on the team server and 89 MB on the small one. CPU use when idle, start time and image size are measured too, but have no target.
+| | Server with 2 CPUs | Server with 1 CPU and 1 GB |
+|---|---:|---:|
+| Idle | 39 MB | 41 MB |
+| Ten people at the same time | 52 MB | 50 MB |
+
+At its peak, Plotgres used 85 MB on the larger server and 89 MB on the small one. No request failed on either.
 
 ### Metabase and Redash
 
@@ -48,18 +49,6 @@ Under load, Plotgres used more memory in its own database than the other two. Wh
 
 On the small server, Plotgres completed all rounds. Metabase ran out of memory during setup. Redash finished its rounds with errors: 23 requests failed, processes ran out of memory in every round, and the large download never completed. Both need more memory than this server has.
 
-### Growth between versions
-
-The image and the memory use have grown as features were added. These are medians of seven rounds on the team server:
-
-| | [0.2.0](https://github.com/Sealos/plotgres/actions/runs/51556892456) | [0.3.0](https://github.com/Sealos/plotgres/actions/runs/51556892456) | [0.6.1](../benchmark/runs/2026-12-26T0040-50c48ea) |
-|---|---:|---:|---:|
-| Image, on disk | 21.7 MB | 26.4 MB | 34.8 MB |
-| Idle: application memory | 24.6 MB | 29.4 MB | 39.3 MB |
-| Team: peak application memory | 29.7 MB | 35.5 MB | 52.3 MB |
-
-You can compare sizes and memory between runs, but not times, because the machines differ. The results folder lists [all runs](../benchmark/README.md#all-runs) except the earliest, such as [the first](https://github.com/Sealos/plotgres/actions/runs/51462656490).
-
 ## What is measured
 
 Each product runs with all the containers it needs. The application is measured separately from its own database and queue. The database with the shop data that the products query isn't counted for any of them.
@@ -73,7 +62,7 @@ The test data is a shop with 1,000,000 orders, 10,000 customers and 500 products
 
 Each round has six phases for every product:
 
-1. **Start.** The application starts with a database that is already set up. The kernel's file cache is dropped first, as after a server restart, which also slows down other programs on the machine for a moment. We measure the time until the application reports that it is ready, and until a signed-in user gets the result of `SELECT 1`. On a Mac the cache isn't dropped, so starts aren't cold and the memory shown by `docker stats` is too low.
+1. **Start.** The application starts with a database that is already set up. The kernel's file cache is dropped first, as after a server restart. We measure the time until the application reports that it is ready, and until a signed-in user gets the result of `SELECT 1`. On a Mac the cache isn't dropped, so starts aren't cold and the memory shown by `docker stats` is too low.
 2. **Idle.** After a pause, no requests are sent for 20 seconds, or 30 when comparing products. CPU time covers that whole period, and memory is read at the end.
 3. **Team.** After a warm-up, ten people open a dashboard with eight cards, wait 1 to 4 seconds, run a query with up to 2,000 rows in the editor, wait 1 to 3 seconds, and start again. The pauses come from a fixed seed.
 4. **Without pauses.** The same ten people work without waiting, to measure throughput under constant load.
@@ -157,17 +146,7 @@ Java holds on to memory it has used, so Metabase's memory depends more on the he
 | After each release | The new release and the one before it, plus Metabase and Redash |
 | By hand: `gh workflow run benchmark.yml` | The same as after a release, for `master` |
 
-The summary of a run has a table for each server, and its artifacts contain the values of each round as JSON. If a run on `master` or a release is complete and nothing failed, the workflow adds the results to the [benchmark folder](../benchmark/README.md), and the website shows them on this page.
-
-No pull request or release waits for a run. A run fails if:
-
-- Plotgres misses a target
-- a request or download fails
-- a container stops or runs out of memory
-- a product has no complete round
-- the image size or idle memory has grown by more than 25% since the last release
-
-Problems with Metabase and Redash on the small server are reported without failing the run, and so are smaller regressions and slower times. [ADR 42](adr/0042-benchmarks.md) has the exact limits and the reasons for them.
+The summary of a run has a table for each server, and its artifacts contain the values of each round as JSON. The results of complete runs on `master` or a release are also in the [benchmark folder](../benchmark/README.md).
 
 ## Run it yourself
 

@@ -54,19 +54,18 @@ If a token leaks, revoke it in your account. The history shows which queries ran
 
 **Deactivate everyone who leaves**, under **Users** in Plotgres. This ends their sessions and tokens at once.
 
-If you remove someone only at your sign-in provider, they can't sign in through it any more, but Plotgres isn't told that they left. As a safety net, tokens **pause 30 days after the last sign-in** of anyone who has no password in Plotgres, or who gets a role or access from [a group](sign-in.md#groups). If password sign-in is turned off on your server, this applies to everyone.
+If you remove someone only at your sign-in provider, they can't sign in through it any more, but Plotgres isn't told that they left. Tokens **pause 30 days after the last sign-in** of anyone who has no password in Plotgres, or who gets a role or access from [a group](sign-in.md#groups). If password sign-in is turned off on your server, this applies to everyone.
 
 When a token pauses, its running queries stop, and requests get the status 401 with the code `token_paused`. It works again as soon as its owner signs in to Plotgres. You can see in your account when your tokens will pause, and administrators can see it in the list of all tokens.
 
 Administrators can change the number of days. A session lasts up to 30 days, so with a lower number a token can pause while its owner is still using Plotgres in the browser. Signing out and in again fixes that. **If you set it to 0, tokens don't pause, and the token of someone you removed only at the provider works until it expires.**
 
-Tokens of people who have a password and get nothing from a group don't pause. These people can sign in without the provider, so Plotgres can't tell that they left. Deactivate them.
+Tokens of people who have a password and get nothing from a group don't pause. When these people leave, deactivate them.
 
 A few more rules apply to people who get a role or access from a group, even if they have a password:
 
 - If you set [a shorter time for groups](sign-in.md#when-changes-apply), their tokens pause after that time, even if you turned off the pause with 0.
 - To keep what they get from groups, they have to sign in through the provider. Signing in with a password also reactivates their tokens, but removes the access that came from groups.
-- If you remove the group in Plotgres, their tokens still pause, and paused tokens stay paused until they sign in again. Tokens that paused only because of the shorter time for groups work again if you make that time longer.
 - If an account exists only because of a group and [ends with it](sign-in.md#when-changes-apply), its tokens are deleted.
 
 Two things don't pause when someone leaves:
@@ -199,7 +198,7 @@ To change a dashboard, send the version that you read, and only what should chan
 | `POST /executions/{id}/cancel` | any | Cancels one of them |
 | `GET /openapi.json` | any | Returns the OpenAPI description |
 
-[The OpenAPI description](../internal/publicapi/openapi.json) lists every field. It is generated from the code.
+[The OpenAPI description](../internal/publicapi/openapi.json) lists every field.
 
 New endpoints and fields can be added to version 1, so ignore fields that you don't know. Nothing will be removed from it. Endpoints outside `/api/v1` belong to the web app: they can change without notice and don't accept these tokens.
 
@@ -222,7 +221,7 @@ Plotgres sends nothing until a query returns its first row. If your reverse prox
 
 ### Limits
 
-- Each token can send a burst of 120 requests, then 5 per second, with at most 10 in progress. Beyond that, you get the status 429, and the `Retry-After` header says how many seconds to wait. Listing and cancelling queries has a separate allowance of the same size, so a busy program can still stop its queries. If you run several instances of Plotgres, each one counts separately, so a token can do correspondingly more.
+- Each token can send a burst of 120 requests, then 5 per second, with at most 10 in progress. Beyond that, you get the status 429, and the `Retry-After` header says how many seconds to wait. Listing and cancelling queries has a separate allowance of the same size. If you run several instances of Plotgres, each one counts separately, so a token can do correspondingly more.
 - Queries that you run with tokens and in the browser count towards the same limit, so a script of yours can make you wait, but not your colleagues.
 - Each person can have 50 tokens, and a server can have 200 service tokens.
 
@@ -254,11 +253,11 @@ Your approval creates an access token with the name of the application. It follo
 
 #### Hosts and network access
 
-To find the host of another application, try to connect it: the page names the host that is missing. If it says that Plotgres doesn't know the application, the application depends on an older way of registering that Plotgres doesn't support. [Use a token](#connect-with-a-token) instead, if the application accepts one.
+To find the host of another application, try to connect it: the page names the host that is missing. If it says that Plotgres doesn't know the application, [use a token](#connect-with-a-token) instead, if the application accepts one.
 
 **Only add hosts that you trust**, and never one where anyone can upload files. The host decides which name its applications show. You can add up to 50 hosts, each with an optional port, such as `app.example.com:8443`. If you remove a host, its applications stop working. If you add it back soon after, they can continue without a new sign-in.
 
-Connecting by signing in works only if `PLOTGRES_PUBLIC_URL` is set to an `https://` address. Plotgres also has to reach the hosts directly, without an HTTP proxy, on port 443 or the port that you entered. All it requests from them is the metadata of the application.
+Connecting by signing in works only if `PLOTGRES_PUBLIC_URL` is set to an `https://` address. Plotgres also has to reach the hosts directly, without an HTTP proxy, on port 443 or the port that you entered.
 
 **Cloud applications must be able to reach your Plotgres from the internet.** This includes Claude on the web, on phones and for the desktop, because its requests come from Anthropic's servers. If your Plotgres is only available inside a company network, use an application that runs on a computer there, such as Claude Code, or open only [the endpoints that cloud applications need](reverse-proxy.md#applications-in-the-cloud).
 
@@ -284,7 +283,7 @@ Many other applications take a configuration like this:
 
 The format can differ, but every application needs the address, the transport "Streamable HTTP" and the header.
 
-If an application has no place for a token and only lets you sign in, an administrator has to [allow its host](#connect-by-signing-in). Cloud applications can't reach a Plotgres inside a company network, but an application on your computer can if your browser can.
+If an application has no place for a token and only lets you sign in, an administrator has to [allow its host](#connect-by-signing-in).
 
 <a id="its-tools"></a>
 
@@ -307,7 +306,7 @@ If an application has no place for a token and only lets you sign in, an adminis
 | `schedule_question` | `schedule:write` | Runs a question on a schedule |
 | `create_alert` | `schedule:write` | Creates an alert that notifies only you |
 
-An application sees only the tools that its token has the scopes for. Each tool is marked as reading, creating something new or changing what exists. Set up your application so that it asks you before it creates or changes anything.
+An application sees only the tools that its token has the scopes for. Each tool is marked as reading, creating something new or changing what exists.
 
 Tool results have these limits:
 
@@ -320,7 +319,7 @@ Tool results have these limits:
 
 ### Changes and their limits
 
-What an application creates belongs to you, as if you had made it yourself. It has to say which folder to save it in, and is told to use your personal one, so that you can check the result before you share it.
+What an application creates belongs to you. It has to say which folder to save it in, and is told to use your personal one, so that you can check the result before you share it.
 
 **It can overwrite any shared question or dashboard that you can edit, including those of other people.** What it can change depends on the scopes:
 
@@ -328,7 +327,7 @@ What an application creates belongs to you, as if you had made it yourself. It h
 - With `sql:run` too, it can change the SQL, the definition and the parameters of a question.
 - With `schedule:write`, it can change your own schedules. It can also schedule other people's shared questions, unless someone else already scheduled them or they are published in one of the ways below. Everyone then sees the stored result first, with its time, and can run the question again.
 
-Plotgres keeps the earlier versions of questions and dashboards, and an editor can [compare and restore them](daily-use.md#version-history). Folders and schedules aren't restored. An application has to send the version that it read, so it can't overwrite a change that someone made in the meantime. **Details** shows who last changed a question or dashboard, and whether a token was used.
+Plotgres keeps the earlier versions of questions and dashboards, and an editor can [compare and restore them](daily-use.md#version-history). Folders and schedules aren't restored. **Details** shows who last changed a question or dashboard, and whether a token was used.
 
 An application can't delete or archive anything. It can remove a card from a dashboard, but the question stays.
 
@@ -338,13 +337,13 @@ An application can't delete or archive anything. It can remove a card from a das
 - a question on such a dashboard
 - a question with an alert
 
-Your own reports and alerts don't count if they go only to the email address of your account or are shown only to you. The error is `goes_out`. It doesn't give the reason, because that could be a colleague's alert. The same error stops an application from moving something out of your personal folder if that would make a link, a report, an alert or an embed active again. Make the change in Plotgres, or let the application create a new question or dashboard.
+Your own reports and alerts don't count if they go only to the email address of your account or are shown only to you. The error is `goes_out`. It doesn't give the reason. The same error stops an application from moving something out of your personal folder if that would make a link, a report, an alert or an embed active again. Make the change in Plotgres, or let the application create a new question or dashboard.
 
 An application also can't move anything that others depend on into your personal folder. That includes anything with a public link, an embed, someone else's schedule, or a report or alert that isn't only yours, and anything used by a dashboard or question that is shared or not yours. The error is `others_depend`, or `on_shared_dashboard` for a question on a shared dashboard. Colleagues who only viewed or edited your dashboard or question do lose access when it is moved there. You can move it back in Plotgres.
 
 **Data can end up where people without access to the connection can read it.** If an application writes what it read into a name, a description or a text card in a shared folder, everyone who is signed in can see it.
 
-Alerts from an application notify only you, in Plotgres or at the email address of your account. You can add other people in Plotgres. Schedules and alerts keep running after the token stops working, until you end them in Plotgres.
+Alerts from an application notify only you, in Plotgres or at the email address of your account. You can add other people in Plotgres.
 
 ### Before you connect an AI application
 

@@ -5,7 +5,7 @@ title: Install Plotgres on Kubernetes with Helm
 description: Install Plotgres on Kubernetes with its Helm chart: quick start, a production example, all settings, upgrades and replacing the encryption key.
 -->
 
-The Helm chart installs Plotgres as a Deployment and a Service. You need Kubernetes 1.30 or later, Helm 3 or 4, and a PostgreSQL database (14 or later) where Plotgres can keep its own data. The chart does not include a database.
+The Helm chart installs Plotgres as a Deployment and a Service. You need Kubernetes 1.30 or later, Helm 3 or 4, and a PostgreSQL database (14 or later) where Plotgres can keep its own data.
 
 If you manage your cluster with Terraform, use the [module](terraform.md) that installs this chart.
 
@@ -37,7 +37,7 @@ If you manage your cluster with Terraform, use the [module](terraform.md) that i
 
 4. Follow the notes that Helm prints: read the setup token from the log, forward port 8080 to the Service, and create the administrator at http://localhost:8080. Then continue with [Getting started](getting-started.md). The example database mentioned there only comes with the Compose installation.
 
-The database user must be able to create a schema, or to create tables in a schema that [you created for it](configuration.md#the-schema). Use a different user for the databases you analyse; [ADR 4](adr/0004-metadata-storage.md) explains why.
+The database user must be able to create a schema, or to create tables in a schema that [you created for it](configuration.md#the-schema). Use a different user for the databases you analyse.
 
 ## Production example
 
@@ -240,7 +240,6 @@ Every Plotgres setting has a value in the chart. The chart leaves out empty valu
 | `dueWork.cronSecretFile` | `PLOTGRES_CRON_SECRET_FILE` | none | Path of a file with the secret, instead of the two above |
 | `dueWork.cronSeconds` | `PLOTGRES_CRON_SECONDS` | 50 | How many seconds one call can take |
 
-
 [values.yaml](../charts/plotgres/values.yaml) documents all other values, such as the image, resources, scheduling, security and the Service. Helm reports an error if you misspell a value.
 
 Use `extraEnv` to set other env variables, directly or from a key of a Secret or ConfigMap. `extraEnvFrom` loads every key of a Secret or ConfigMap:
@@ -256,7 +255,7 @@ extraEnvFrom:
   - configMapRef: { name: plotgres-environment }
 ```
 
-`extraEnv` refuses the variables in the table above. The chart cannot check what `extraEnvFrom` loads, so make sure that it contains none of them. They would apply wherever the value in the chart is empty, and with a different port in `PLOTGRES_LISTEN_ADDRESS`, Kubernetes could not reach Plotgres.
+`extraEnv` refuses the variables in the table above. The chart cannot check what `extraEnvFrom` loads, so make sure that it contains none of them.
 
 ### Email
 
@@ -366,13 +365,13 @@ More pods do not make queries faster, because PostgreSQL does the heavy work, so
 
 Read the [release notes](https://github.com/Sealos/plotgres/releases) and back up the database of Plotgres first. The chart has the same version number as Plotgres.
 
-Some versions must not run next to an older one. If you upgrade to or past [one of these](#versions-that-need-recreate), or the release notes ask for it, add `--set strategy.type=Recreate` to the command. Plotgres is then unavailable during the upgrade.
+If the release notes ask for [`Recreate`](#versions-that-need-recreate), add `--set strategy.type=Recreate` to the command.
 
 ```sh
 helm upgrade plotgres oci://ghcr.io/sealos/charts/plotgres --namespace plotgres --version VERSION --values values.yaml
 ```
 
-The first new pod migrates the database while other new pods wait, and new pods receive requests only once the migration is done. With the default strategy, the old pods keep serving requests until they are replaced, so for a while they work with a database that has already changed.
+The first new pod migrates the database while other new pods wait, and new pods receive requests only once the migration is done.
 
 You cannot go back with `helm rollback` once the database has changed. Restore the backup, then install the old version.
 
@@ -380,12 +379,7 @@ If the upgrade takes longer than `progressDeadlineSeconds` or Helm's `--timeout`
 
 ### Versions that need Recreate
 
-Without `Recreate`, old pods cause these problems until the last one has stopped:
-
-- 0.3.0 added folders, personal items, the archive and [access tokens](public-api.md). Older pods show private items to everyone who may use the connection, show archived items, and delete items permanently instead of archiving them.
-- 0.4.0 added [two-factor authentication](security.md#two-factor-authentication-2fa). Pods with 0.3.0 do not ask for a second factor that someone has just set up, and show an error when you save a new text on a dashboard. Reading, running and saving questions still works.
-- 0.5.0 added cohorts and lookup tables. On pods with 0.4.1, questions that use them fail or show wrong results, and saving a question with cohorts removes the cohorts.
-- 0.6.0 added funnels, gauges, box plots and region maps. On pods with 0.5.0, questions that use them fail or show wrong results, and saving a question with box plots removes the box plots. These pods also let someone whose account came from [a file](files.md) choose a password without an invitation.
+Use `Recreate` when the release notes ask for it, because old pods work with a changed database until they are replaced. Plotgres is unavailable during such an upgrade.
 
 ## Replace the encryption key
 

@@ -5,7 +5,7 @@ title: Install Plotgres with Docker or as a single binary
 description: Install Plotgres with Docker Compose or as a single binary on Linux and macOS, use your own PostgreSQL, and back up, update and remove it.
 -->
 
-Plotgres runs as one container, or as [a single binary without Docker](#without-docker). You can also run it [inside a Node.js application](node.md). It needs a PostgreSQL database, version 14 or later, for its own data: users, connections, questions, dashboards and the results of scheduled questions. There is nothing else to install.
+Plotgres runs as one container, or as [a single binary without Docker](#without-docker). You can also run it [inside a Node.js application](node.md). It needs a PostgreSQL database, version 14 or later, for its own data: users, connections, questions, dashboards and the results of scheduled questions.
 
 If you're still deciding, [Is it for you?](who-it-is-for.md) covers who Plotgres is for and what is missing. Once it's running, [set up backups](#back-up).
 
@@ -119,7 +119,7 @@ Then [create the administrator](#create-the-administrator).
 
 ## Create the administrator
 
-Until the first user exists, Plotgres writes a one-time setup token to its log each time it starts. Without the token, nobody else who finds your new server can claim it. Print it:
+Until the first user exists, Plotgres writes a one-time setup token to its log each time it starts. Print it:
 
 ```sh
 docker compose logs plotgres | grep setup_token | tail -n 1
@@ -129,7 +129,7 @@ With `docker run`, use `docker logs plotgres 2>&1 | grep setup_token | tail -n 1
 
 The token is the text after `"setup_token":`, without the quotes. Each start replaces it, so use the newest one.
 
-Open <http://localhost:8080> and enter the token, your name, your email and a password of at least 12 characters. You'll sign in with the email address, and the setup sends nothing to it. You're then signed in, and the token no longer works.
+Open <http://localhost:8080> and enter the token, your name, your email and a password of at least 12 characters. You'll sign in with the email address.
 
 Continue with [Getting started](getting-started.md) to connect a database, create a question and build a dashboard.
 
@@ -365,7 +365,7 @@ Keep the encryption key for as long as you keep a backup.
 
 ## Without Docker
 
-Every [release](https://github.com/Sealos/plotgres/releases) also contains Plotgres as a single binary, for Linux on amd64 and arm64 and for Macs with Apple silicon. It's the same program as in the image and includes the web app. You need [your own PostgreSQL](#with-a-postgresql-you-already-have), so create the role and the database as described there first.
+Every [release](https://github.com/Sealos/plotgres/releases) also contains Plotgres as a single binary, for Linux on amd64 and arm64 and for Macs with Apple silicon. You need [your own PostgreSQL](#with-a-postgresql-you-already-have), so create the role and the database as described there first.
 
 The steps below are for Linux distributions with systemd, such as Debian, Ubuntu or Fedora, and need `curl`, `openssl` and `sudo`. For a Mac, see [macOS](#macos).
 
@@ -382,7 +382,7 @@ curl --fail --location --remote-name-all "$from/$name.tar.gz" "$from/SHA256SUMS"
 
 Continue only if it says `OK`. For a specific version, replace `releases/latest/download` with `releases/download/v0.7.0`. <!-- x-release-please-version -->
 
-The checksum shows that the download isn't damaged. It comes from the same place as the archive, so it doesn't prove who built it. For that, check the signature with the [GitHub CLI](https://cli.github.com), signed in with any account. If you downloaded a version other than the newest, put its number after `v`:
+The checksum doesn't prove who built the archive. For that, check the signature with the [GitHub CLI](https://cli.github.com), signed in with any account. If you downloaded a version other than the newest, put its number after `v`:
 
 <!-- x-release-please-start-version -->
 
@@ -395,7 +395,7 @@ gh attestation verify "$name.tar.gz" --repo Sealos/plotgres \
 
 This fails if the file wasn't built from the code of this version by the workflow in the Plotgres repository.
 
-The archive contains the program, a short readme, the Plotgres licence in `LICENSE`, and the licences of the software it includes in `THIRD-PARTY-LICENSES.txt`. In the image, both licence files are at `/`.
+The licences are in `LICENSE` and `THIRD-PARTY-LICENSES.txt`, in the archive and at `/` in the image.
 
 ### Install the service
 
@@ -580,7 +580,7 @@ curl --fail --location --remote-name-all "$from/$name.tar.gz" "$from/SHA256SUMS"
 )
 ```
 
-The program isn't signed with an Apple certificate or notarized. This makes no difference if you download it with `curl` as above. If you download the archive with a browser or another app that marks downloads, Gatekeeper refuses to open the program and says that it can't check it for malicious software. In that case, check the checksum and the signature, then download it again with `curl`, or allow this one program under **System Settings > Privacy & Security > Open Anyway**. Don't turn Gatekeeper off, because it protects you from other programs. On a Mac managed by an organization, programs like this one can be blocked. Use Docker there.
+If you download the archive with a browser instead of `curl`, Gatekeeper refuses to open the program. In that case, check the checksum and the signature, then download it again with `curl`, or allow this one program under **System Settings > Privacy & Security > Open Anyway**. Don't turn Gatekeeper off. On a Mac managed by an organization, programs like this one can be blocked. Use Docker there.
 
 ## Kubernetes
 
