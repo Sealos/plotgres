@@ -3,6 +3,7 @@ package sqlhelp
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -68,11 +69,16 @@ func isAllowed(ctx context.Context, db querier, connectionID, lock string) error
 	return nil
 }
 
+// recordTimeout is for what is recorded also after the person has gone.
+const recordTimeout = 10 * time.Second
+
 // complete adds what the model counted.
 func (s *Service) complete(ctx context.Context, id string, r reply) error {
 	if r.input == nil && r.output == nil {
 		return nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, recordTimeout)
+	defer cancel()
 	_, err := s.db.Exec(ctx, "UPDATE plotgres.sql_help_uses SET input_tokens = $2, output_tokens = $3 WHERE id = $1", id, tokens(r.input), tokens(r.output))
 	if err != nil {
 		return fmt.Errorf("record the size of an answer: %w", err)

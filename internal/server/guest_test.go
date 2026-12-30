@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -46,7 +47,7 @@ func TestTheClientOfAGuest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := guests(s)
+	handler := s.AsGuest()
 	for remote, want := range map[string]string{"203.0.113.7:4000": "203.0.113.7", "203.0.113.7": "203.0.113.7", "127.0.0.1:1": "198.51.100.1", "nobody": ""} {
 		r := httptest.NewRequest("POST", "/api/test", nil)
 		r.Header.Set("Content-Type", "application/json")
@@ -87,5 +88,35 @@ func TestTheClientOfAGuest(t *testing.T) {
 		if got != want {
 			t.Errorf("through a socket it is %q, want %q", got, want)
 		}
+	}
+}
+
+// order notes what a response writer is asked for.
+type order struct {
+	http.ResponseWriter
+	calls []string
+}
+
+func (o *order) SetWriteDeadline(at time.Time) error {
+	if at.IsZero() {
+		o.calls = append(o.calls, "no limit")
+	} else {
+		o.calls = append(o.calls, "limit")
+	}
+	return nil
+}
+
+func (o *order) WriteHeader(status int) {
+	o.calls = append(o.calls, "status")
+	o.ResponseWriter.WriteHeader(status)
+}
+
+// Middleware can send the status at once, and that can wait for the client like any other write.
+func TestTheStatusHasATimeLimit(t *testing.T) {
+	t.Parallel()
+	to := &order{ResponseWriter: httptest.NewRecorder()}
+	(&responseWriter{ResponseWriter: to, timeout: time.Minute}).WriteHeader(http.StatusOK)
+	if got := strings.Join(to.calls, ", "); got != "limit, status, no limit" {
+		t.Errorf("it did: %s", got)
 	}
 }

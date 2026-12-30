@@ -5,14 +5,26 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // The http.Server of an application belongs to the application, with its limits. This file has what a request needs there
 // that Server.Serve does for a whole connection otherwise. See docs/adr/0069-in-a-go-program.md.
 
-// AsGuest returns the handler for Visit.Serve.
+// ReadTimeout is how long a body can take.
+const ReadTimeout = readTimeout
+
+// AsGuest returns the handler for an http.Server of somebody else. The limits on the time of a request are the same as with
+// Serve, whatever that server has.
 func (s *Server) AsGuest() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		controller := http.NewResponseController(w)
+		// Every write gets a time limit of its own. One for the whole answer would cut long queries, and HTTP/2 does not take
+		// another one once it is over. Writers that support no deadlines are those of tests and of some middleware.
+		_ = controller.SetWriteDeadline(time.Time{})
+		if r.ContentLength != 0 { // It is -1 if the length is not known. net/http removes the deadline at the end of the body.
+			_ = controller.SetReadDeadline(time.Now().Add(s.http.ReadTimeout))
+		}
 		next := r.WithContext(r.Context())
 		next.Pattern = "" // That of the application is no route of Plotgres, and the log would name it.
 		next.URL = wholeAddress(s.path, r)

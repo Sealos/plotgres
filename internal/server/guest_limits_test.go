@@ -3,8 +3,8 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
-	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -12,27 +12,6 @@ import (
 	"testing"
 	"time"
 )
-
-// guests is what an application does with a request for Plotgres.
-func guests(s *Server) http.Handler {
-	handler := s.AsGuest()
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.Visit(w, r).Serve(r, handler, func() {}) })
-}
-
-// onlyFlushes is the writer of simple middleware, which hides the deadlines.
-type onlyFlushes struct{ http.ResponseWriter }
-
-func (w onlyFlushes) Flush() { w.ResponseWriter.(http.Flusher).Flush() }
-
-// onlyWrites hides everything.
-type onlyWrites struct{ http.ResponseWriter }
-
-// Around is what an application can have around Plotgres.
-var around = map[string]func(http.ResponseWriter) http.ResponseWriter{
-	"nothing":            func(w http.ResponseWriter) http.ResponseWriter { return w },
-	"no deadlines":       func(w http.ResponseWriter) http.ResponseWriter { return onlyFlushes{w} },
-	"nothing but writes": func(w http.ResponseWriter) http.ResponseWriter { return onlyWrites{w} },
-}
 
 func clientOf(version int) *http.Client {
 	protocols := new(http.Protocols)
@@ -49,9 +28,8 @@ func startWithBoth(web *httptest.Server) {
 	web.Start()
 }
 
-// Both protocols end requests in ways of their own, and middleware can hide the deadlines. The limits of Plotgres count all the
-// same, and nothing else ends a request.
-func TestTheLimitsOfAVisit(t *testing.T) {
+// Both protocols end requests in ways of their own. The limits of Plotgres count in both, and not those of the application.
+func TestTheLimitsOfAGuest(t *testing.T) {
 	t.Parallel()
 	// A busy machine can take a while for what is quick, so the limit has room for that, and what is longer is clearly so.
 	const limit, longer = time.Second, 1500 * time.Millisecond
@@ -114,101 +92,66 @@ func TestTheLimitsOfAVisit(t *testing.T) {
 			},
 		},
 	} {
-		for middleware, wrap := range around {
-			for _, version := range []int{1, 2} {
-				t.Run(name+"/"+middleware+"/HTTP "+string(rune('0'+version)), func(t *testing.T) {
-					t.Parallel()
-					ended := make(chan error, 1)
-					options := testOptions(Route{Method: "POST", Path: "/api/test", Access: Public, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-						ended <- test.handler(w, r)
-					})})
-					s, err := newServer(options, limit, limit)
-					if err != nil {
-						t.Fatal(err)
-					}
-					handler := guests(s)
-					web := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(wrap(w), r) }))
-					web.Config.WriteTimeout = test.hostWrites
-					web.Config.ErrorLog = slog.NewLogLogger(slog.DiscardHandler, slog.LevelError)
-					startWithBoth(web)
-					defer web.Close()
-					defer web.CloseClientConnections()
-					if test.hostWrites > 0 && middleware != "nothing" {
-						return // Nobody can lift the limit of the application then, see docs/go.md.
-					}
+		for _, version := range []int{1, 2} {
+			t.Run(fmt.Sprintf("%s/HTTP %d", name, version), func(t *testing.T) {
+				t.Parallel()
+				ended := make(chan error, 1)
+				s, err := newServer(testOptions(Route{Method: "POST", Path: "/api/test", Access: Public, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					ended <- test.handler(w, r)
+				})}), limit, limit)
+				if err != nil {
+					t.Fatal(err)
+				}
+				web := httptest.NewUnstartedServer(s.AsGuest())
+				web.Config.WriteTimeout = test.hostWrites
+				startWithBoth(web)
+				defer web.Close()
+				defer web.CloseClientConnections()
 
-					ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-					defer cancel()
-					var body io.Reader = strings.NewReader(test.body)
-					if !test.isFinished {
-						unfinished, more := io.Pipe()
-						defer func() { _ = more.Close() }()
-						go func() { _, _ = io.WriteString(more, test.body) }()
-						body = unfinished
+				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+				defer cancel()
+				var body io.Reader = strings.NewReader(test.body)
+				if !test.isFinished {
+					unfinished, more := io.Pipe()
+					defer func() { _ = more.Close() }()
+					go func() { _, _ = io.WriteString(more, test.body) }()
+					body = unfinished
+				}
+				r, err := http.NewRequestWithContext(ctx, "POST", web.URL+"/api/test", body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				r.Header.Set("Content-Type", "application/json")
+				response, err := clientOf(version).Do(r)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = response.Body.Close() }()
+				if response.ProtoMajor != version {
+					t.Errorf("it is %s", response.Proto)
+				}
+				if !test.unread {
+					if content, err := io.ReadAll(response.Body); string(content) != test.want || err != nil {
+						t.Errorf("the client got %q, %v", content, err)
 					}
-					r, err := http.NewRequestWithContext(ctx, "POST", web.URL+"/api/test", body)
-					if err != nil {
-						t.Fatal(err)
+				}
+				select {
+				case err := <-ended:
+					if (err != nil) != test.wantErr {
+						t.Errorf("the handler was told %v", err)
 					}
-					r.Header.Set("Content-Type", "application/json")
-					response, err := clientOf(version).Do(r)
-					if err != nil {
-						t.Fatal(err)
+				case <-ctx.Done():
+					t.Fatal("the handler waits for ever")
+				}
+				if test.unread { // What arrived is not all of it, and the client can tell.
+					if _, err := io.ReadAll(response.Body); err == nil {
+						t.Error("a part of the answer looks whole")
 					}
-					defer func() { _ = response.Body.Close() }()
-					if response.ProtoMajor != version {
-						t.Errorf("it is %s", response.Proto)
-					}
-					if !test.unread {
-						if content, err := io.ReadAll(response.Body); string(content) != test.want || err != nil {
-							t.Errorf("the client got %q, %v", content, err)
-						}
-					}
-					select {
-					case err := <-ended:
-						if (err != nil) != test.wantErr {
-							t.Errorf("the handler was told %v", err)
-						}
-					case <-ctx.Done():
-						t.Fatal("the handler waits for ever")
-					}
-					if test.unread { // What arrived is not all of it, and the client can tell.
-						if _, err := io.ReadAll(response.Body); err == nil && middleware == "nothing" {
-							t.Error("a part of the answer looks whole")
-						}
-					}
-				})
-			}
+				}
+			})
 		}
 	}
 }
-
-// The writer belongs to the framework again after a request, and can be that of another one.
-func TestNothingTouchesTheWriterAfterAVisit(t *testing.T) {
-	t.Parallel()
-	s, err := New(testOptions())
-	if err != nil {
-		t.Fatal(err)
-	}
-	w := &counting{ResponseWriter: httptest.NewRecorder()}
-	r := httptest.NewRequest("GET", "/healthz", nil)
-	v := s.Visit(w, r)
-	v.Serve(r, s.AsGuest(), func() {})
-	before := w.deadlines
-	v.Cut()
-	_ = http.NewResponseController(v).SetWriteDeadline(time.Now())
-	if before == 0 || w.deadlines != before {
-		t.Errorf("there were %d deadlines, and now %d", before, w.deadlines)
-	}
-}
-
-type counting struct {
-	http.ResponseWriter
-	deadlines int
-}
-
-func (c *counting) SetWriteDeadline(time.Time) error { c.deadlines++; return nil }
-func (c *counting) SetReadDeadline(time.Time) error  { c.deadlines++; return nil }
 
 // The program answers with HTTP/1.1 only, also behind a proxy that has HTTP/2 for browsers. A gap between two writes was never a
 // problem there.

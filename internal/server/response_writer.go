@@ -27,7 +27,9 @@ func (w *responseWriter) WriteHeader(status int) {
 	if w.status == 0 && status >= http.StatusOK {
 		w.status = status
 	}
+	w.extendDeadline() // Middleware of an application can send it at once.
 	w.ResponseWriter.WriteHeader(status)
+	w.pause()
 }
 
 func (w *responseWriter) Write(p []byte) (int, error) {

@@ -138,7 +138,7 @@ router.Group(func(own chi.Router) {
 
 Leave Plotgres out of access logs that contain the whole path. Some of its paths are secrets, such as the [addresses for events from programs](daily-use.md#events-from-a-program). Plotgres logs its own requests, without these secrets.
 
-If middleware replaces the `http.ResponseWriter`, its writer should have a method `Unwrap`, as `http.ResponseController` expects. Without it, Plotgres still ends its own work in time, but it can't lift your `ReadTimeout` and `WriteTimeout` or close the connection of a client that stalls, and your framework may end a response that was cut off as if it were complete.
+Middleware that replaces the `http.ResponseWriter` needs a method `Unwrap` on its own writer, which returns the original one. Without it, only the [limits of your server](#limits-of-your-server) count, and a client that stalls holds its connection. The log warns about this once.
 
 Don't wrap Plotgres in `http.TimeoutHandler`. It would cut off long queries, and hold every result in memory until it is complete.
 
@@ -237,9 +237,9 @@ if err := analytics.Ready(ctx); err != nil {
 }
 ```
 
-If Plotgres can't start, for example because it can't reach its database, or fails later, your application keeps running. Requests to Plotgres get a 503, the log has the reason, and the function from `WithOnError` is called. Plotgres doesn't restart itself. Restart your application, or close Plotgres and call `New` again.
+If Plotgres can't start, for example because it can't reach its database, or fails later, your application keeps running. Requests to Plotgres get a 503, the log has the reason, and the function from `WithOnError` is called. `Close` waits for that function, so don't call `Close` in it. Plotgres doesn't restart itself. Restart your application, or call `Close` and then `New` again.
 
-The context that you pass to `New` is only for that call. To stop Plotgres, call `Close` after `Shutdown` of your server. It gives running requests 8 seconds to finish, then cancels their queries and stops the background work. New requests get a 503. `Close` returns after 20 seconds at the latest. If your process exits without `Close`, schedules that were running start again two minutes later, in another process or after the restart.
+The context that you pass to `New` is only for that call. To stop Plotgres, call `Close` after `Shutdown` of your server. It gives running requests 8 seconds to finish, then cancels their queries and stops the background work. New requests get a 503. `Close` returns after 20 seconds at the latest, and the database connections are closed by then. If your process exits without `Close`, schedules that were running start again two minutes later, in another process or after the restart.
 
 Plotgres doesn't handle signals, listens on no port and doesn't change the default logger. A panic in Plotgres stops only Plotgres. As in every Go program, some errors end the whole process, such as running out of memory.
 

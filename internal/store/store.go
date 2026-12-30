@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -50,6 +51,9 @@ type Options struct {
 type Store struct {
 	pool   *pgxpool.Pool
 	schema string
+
+	mu   sync.Mutex
+	open map[*pgx.Conn]bool // Those of the pool, for Abandon.
 }
 
 // Open prepares the connection pool. It does not connect yet: call Migrate
@@ -94,11 +98,22 @@ func Open(ctx context.Context, databaseURL, schemaName string, options ...Option
 	cfg.ConnConfig.Tracer = newVisitorShare(cfg.MaxConns)
 	sockets.Use(&cfg.ConnConfig.Config)
 
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
+	s := &Store{schema: schemaName, open: map[*pgx.Conn]bool{}}
+	cfg.AfterConnect = func(_ context.Context, conn *pgx.Conn) error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.open[conn] = true
+		return nil
+	}
+	cfg.BeforeClose = func(conn *pgx.Conn) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.open, conn)
+	}
+	if s.pool, err = pgxpool.NewWithConfig(ctx, cfg); err != nil {
 		return nil, fmt.Errorf("open the metadata database: %w", err)
 	}
-	return &Store{pool, schemaName}, nil
+	return s, nil
 }
 
 // NamesConnections reports whether the URL of a database says how many connections there can be.
@@ -163,3 +178,13 @@ func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
 
 // Close waits for queries in progress and closes every connection.
 func (s *Store) Close() { s.pool.Close() }
+
+// Abandon cuts every connection, also one with a query that waits for a lock, so that Close does not have to wait for whoever
+// has it. Call it after Close has begun, which lets nobody open another one.
+func (s *Store) Abandon() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for conn := range s.open {
+		_ = conn.PgConn().Conn().Close()
+	}
+}
