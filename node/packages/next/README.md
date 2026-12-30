@@ -31,6 +31,6 @@ Then open `http://localhost:3000/analytics`. Your application prints the token f
 
 Next.js doesn't pass on the client's address, which Plotgres needs to limit failed sign-ins. The guide explains how to set `clientAddress`.
 
-You need Node.js 22 or later and PostgreSQL 14 or later. Read [the guide](https://plotgres.com/node/) before you deploy. It covers all options, security, reverse proxies, serverless hosts and updates.
+You need Node.js 22 or later and PostgreSQL 14 or later. Read [the guide](https://plotgres.com/node/) before you deploy.
 
 Plotgres is source-available under the Apache License 2.0 with the Commons Clause.

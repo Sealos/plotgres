@@ -520,13 +520,13 @@ Background: [ADR 7](adr/0007-authentication.md). `internal/auth` sets these limi
 - In total, 1,000 attempts can be in progress, and further ones get 503.
 - Failures are forgotten after 15 minutes without an attempt. Each instance counts separately, in memory.
 
-Many different addresses together can still reach the total limit. Until those attempts end, nobody can sign in, but people who are already signed in are not affected. An attacker with very many addresses can also guess in parallel and keep the hashing busy, because stopping that would lock out users as well.
+Many different addresses together can still reach the total limit. Until those attempts end, nobody can sign in, but people who are already signed in are not affected. An attacker with very many addresses can also guess in parallel and keep the hashing busy.
 
 Behind a reverse proxy, set `PLOTGRES_TRUSTED_PROXIES`. Otherwise everyone shares the proxy's address, and one attacker can block sign-in for all.
 
 The server log has events such as failed sign-ins. They identify users by ID and never contain the email that was tried.
 
-To call the API with curl, sign in and send the cookie back. curl sends no `Origin`, so its requests are not treated as coming from another site:
+To call the API with curl, sign in and send the cookie back:
 
 ```sh
 curl -c cookies -H 'Content-Type: application/json' -d '{"email": "...", "password": "..."}' localhost:8080/api/session
@@ -789,9 +789,8 @@ Each machine is a container with its own Docker, so your Docker has to allow `--
 
 - Every command comes from the pages. Only the example database is created from `docs/examples/shop.sql` in your working copy instead of the address in the text. `e2e/quick-start/run.ts` defines the order, and what to replace where the text asks for it. The run fails if the text to replace is gone, or if a new example is not used.
 - It uses the image `latest`, as readers do: once with Compose, once with an existing PostgreSQL 18, once with a shared database on PostgreSQL 14, and once without Docker, as a systemd service on Debian. Each time it creates a backup, restores it, updates and removes everything.
-- Steps in the browser are done through the API. The existing server has no certificate from a public authority, so that part uses a private network and `sslmode=disable`, as the page allows.
-- These containers are privileged, so they have root access to your computer. Their Docker therefore listens only on a socket and never on the network, and a separate process removes the machine however the run ends, including with Ctrl-C or a closed terminal. The run checks both.
-- `make quick-start PARTS=without-docker PROGRAMS=bin/programs` runs a single part, with programs that you built. Without `PROGRAMS`, it uses those of the newest release. The macOS section is not tested, because it needs a Mac.
+- These containers are privileged, so they have root access to your computer. The run removes them however it ends, including with Ctrl-C or a closed terminal.
+- `make quick-start PARTS=without-docker PROGRAMS=bin/programs` runs a single part, with programs that you built. Without `PROGRAMS`, it uses those of the newest release. The run does not cover the macOS section, so try that on a Mac.
 
 <a id="how-quick-it-is"></a>
 
@@ -835,7 +834,7 @@ CI looks for known vulnerabilities in the Go code, in the packages of `web`, `we
 
 If a pull request fails, update the package, in the same pull request or a separate one. If an indirect dependency holds back the update, add an override to `pnpm-workspace.yaml`. To accept a vulnerability that does not affect Plotgres, add it to `.github/scanner/accepted.txt` with a reason and an expiry date. After that date it counts again.
 
-The weekly run (`scan.yml`) checks `master` and the newest published image. It blocks nothing. When it fails, GitHub notifies the person who last changed its schedule. Pushes and releases are not scanned, so that an advisory cannot stop a version that may contain the fix.
+The weekly run (`scan.yml`) checks `master` and the newest published image. It blocks nothing. When it fails, GitHub notifies the person who last changed its schedule. Pushes and releases are not scanned.
 
 If a scan cannot run, a pull request only gets a warning, unless it changes the scanner or something that can break it.
 
@@ -861,7 +860,7 @@ The API and package tests run in several variants. The plain one uses the newest
 
 ### PostgreSQL versions
 
-Plotgres supports PostgreSQL 14 to 19. Testing all of them takes a lot of machine time, so pull requests normally use only the newest:
+Plotgres supports PostgreSQL 14 to 19. Pull requests normally test only the newest:
 
 | Run | PostgreSQL |
 |---|---|
@@ -912,7 +911,7 @@ The public website, <https://plotgres.com/>, is built from `website` with [Astro
 
 ### The demo
 
-<https://plotgres.com/demo/> runs all of Plotgres in the browser: the server as WebAssembly, and PGlite instead of PostgreSQL. It is built from the same source, so it gets new features automatically. Background: [ADR 15](adr/0015-demo.md).
+<https://plotgres.com/demo/> runs all of Plotgres in the browser: the server as WebAssembly, and PGlite instead of PostgreSQL. Background: [ADR 15](adr/0015-demo.md).
 
 ```sh
 make demo site
@@ -1002,7 +1001,7 @@ The build fails if something has no licence, or one that is not on the short lis
 
 ## npm packages
 
-[In a Node.js application](node.md), Plotgres runs as a native Go program that the package starts as a child process. Where that isn't possible, it runs as WebAssembly in a worker thread. Both are built from the same source, so new features reach the packages automatically. [ADR 64](adr/0064-in-a-node-process.md) explains the design.
+[In a Node.js application](node.md), Plotgres runs as a native Go program that the package starts as a child process. Where that isn't possible, it runs as WebAssembly in a worker thread. [ADR 64](adr/0064-in-a-node-process.md) explains the design.
 
 `node/packages/core` contains the server and two forms of the handler: `node.ts` for Node's request and response, and `web.ts` for the web standard ones. Both use `exchange.ts`. `choice.ts` decides whether the program or the WebAssembly runs, `program.ts` starts the program, and `worker.ts` is the thread for the WebAssembly. They all exchange the messages defined in `messages.ts`, so a new kind of message has to be handled in both, and in `internal/nodepipe` and `internal/nodehost`. The other packages are thin adapters for one framework each, without dependencies.
 
@@ -1024,7 +1023,7 @@ When you change the server, keep in mind:
 
 `make test-packages-systems` installs the core package in containers, including the setups that tend to cause problems: Alpine, pnpm, Yarn with Plug'n'Play, without optional dependencies, with a `node_modules` folder copied from a Mac, and as another user. Set `PLATFORM=linux/amd64` to choose the architecture. `node node/test/measure.ts` compares the packages with the standalone program.
 
-CI also tests the packages on Windows Server with the PostgreSQL of that machine. They haven't been tried on a Windows desktop. The workflow `npm-on-mac.yml` tests them on an Intel Mac once a week, or when you start it by hand.
+CI also tests the packages on Windows Server with the PostgreSQL of that machine. The workflow `npm-on-mac.yml` tests them on an Intel Mac once a week, or when you start it by hand.
 
 ### Publish on npm
 
@@ -1101,8 +1100,6 @@ CI for a tag uses the files of the tag, so running a job again does not help if 
 
 Versions come only from the release pull request. A tag pushed by hand has no draft, so `find-draft` fails, and CI signs and publishes nothing. If the tag is on `master`, its images are uploaded without a version, as for every commit.
 
-release-please links to the draft in a comment on its pull request. That link stops working when the release is published.
-
 <a id="what-never-changes"></a>
 
 ### Published versions are immutable
@@ -1116,5 +1113,3 @@ The repository needs these settings on GitHub:
 - Releases are immutable.
 - GitHub Actions may create pull requests. Otherwise there is no release pull request.
 - Squash commits take the title of the pull request. Otherwise a pull request with a single commit takes the title of that commit, and can be missing from the changelog.
-
-After the first release, make the package `charts/plotgres` public in its settings on GitHub. New packages are private, and nobody else could install the chart.

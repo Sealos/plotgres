@@ -7,7 +7,7 @@ description: Install Plotgres in an existing Kubernetes cluster with a Terraform
 
 Use this module to install Plotgres in a Kubernetes cluster you already have. It installs the [Helm chart](kubernetes.md) in an existing namespace, and creates the Secrets unless you bring your own. You provide the PostgreSQL database (14 or later) where Plotgres keeps its own data.
 
-You need Terraform or OpenTofu 1.11 or later, Kubernetes 1.30 or later, and `kubectl`. The module requires Plotgres 0.2.0 or later.
+You need Terraform or OpenTofu 1.11 or later, Kubernetes 1.30 or later, and `kubectl`.
 
 ## Install
 
@@ -62,7 +62,7 @@ You need Terraform or OpenTofu 1.11 or later, Kubernetes 1.30 or later, and `kub
    }
 
    module "plotgres" {
-     source = "git::https://github.com/Sealos/plotgres.git//terraform?ref=v0.7.0"
+     source = "git::https://github.com/Sealos/plotgres.git//terraform?ref=v0.8.0"
 
      public_url     = "http://localhost:8080"
      database_url   = var.database_url
@@ -76,7 +76,7 @@ You need Terraform or OpenTofu 1.11 or later, Kubernetes 1.30 or later, and `kub
 
    <!-- x-release-please-end -->
 
-3. Create the namespace. The module never creates or deletes it, so anything else you keep there is safe:
+3. Create the namespace. The module never creates or deletes it:
 
    ```sh
    kubectl --context my-cluster create namespace plotgres
@@ -195,7 +195,7 @@ Anyone who can read the Terraform state can read the values stored in it.
 |---|---|
 | `database_url`, `encryption_key` | No. They are write-only: Terraform sends them to Kubernetes without storing them |
 | Existing Secrets | Only their names and keys |
-| `public_url`, `values` and the other inputs | Yes, in plain text. The state also contains the list of Kubernetes objects and the chart's notes |
+| `public_url`, `values` and the other inputs | Yes, in plain text |
 
 Don't put passwords in `values`, for example in `extraEnv`. Reference a Secret there instead. The module rejects the chart's own settings for the database URL, the encryption key and the values of previous keys, but it doesn't look for secrets anywhere else in `values`.
 
@@ -300,7 +300,7 @@ The module, the chart and Plotgres share one version number, so you update all t
 2. Change the version after `?ref=` in `source`.
 3. Run `terraform init` and `terraform apply`.
 
-Once an update has changed the database, you can't go back to an older version without restoring the backup first. [The Kubernetes guide](kubernetes.md#upgrades) describes what happens during an update, and which versions need extra care.
+Once an update has changed the database, you can't go back to an older version without restoring the backup first. [The Kubernetes guide](kubernetes.md#upgrades) describes what happens during an update, and what to do if the release notes ask for `Recreate`.
 
 If Terraform reports a timeout, the update still continues in the cluster. Follow it with `kubectl --namespace plotgres logs deployment/plotgres`, and run `terraform apply` again when Plotgres is ready.
 

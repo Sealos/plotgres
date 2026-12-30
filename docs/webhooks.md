@@ -73,7 +73,7 @@ Verify every request before you use its body. Otherwise anyone who finds the add
 1. Remove `whsec_` from the signing secret and decode the rest as base64. The result is the key.
 2. Join `Webhook-Id`, `Webhook-Timestamp` and the raw request body with dots. Use the exact bytes you received, before any JSON parsing.
 3. Compute the HMAC-SHA256 of that string with the key and encode it as base64. Compare it in constant time with the part of `Webhook-Signature` after `v1,`.
-4. Reject the request if the timestamp is more than 5 minutes from the current time. The timestamp is part of the signed string, so nobody can replay an old message with a new time.
+4. Reject the request if the timestamp is more than 5 minutes from the current time.
 5. Store the `Webhook-Id` of each message you process, and ignore the message if it arrives again.
 
 This Python function does steps 1 to 4 with the standard library:

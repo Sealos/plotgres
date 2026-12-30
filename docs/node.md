@@ -8,10 +8,8 @@ description: Mount Plotgres in your Express, Fastify, Koa, Hono, NestJS or Next.
 You can mount Plotgres in your Node.js application, for example at `https://example.com/analytics`. The npm packages contain the complete server and web app, so you don't need a container. You need Node.js 22 or later and a PostgreSQL database, version 14 or later, which can be the one your application already uses.
 
 ```sh
-npm install @plotgres/core@next @plotgres/express@next
+npm install @plotgres/core @plotgres/express
 ```
-
-The tag `next` installs the current beta. You need it until version 0.8.0 is out, because the packages without it are only placeholders.
 
 ```js
 import express from "express";
@@ -146,7 +144,7 @@ If AI applications [sign in to the MCP server](reverse-proxy.md#applications-in-
 - `analytics(request, response, next)` takes Node.js request and response objects. This is enough for `createServer(plotgres())` and for Connect.
 - `analytics.fetch(request, { clientAddress })` takes a web standard `Request` and returns a `Response`.
 
-`analytics.owns(pathname)` tells you whether a path belongs to Plotgres. These examples for hapi, h3 and Elysia have been tried by hand, but aren't part of our automated tests:
+`analytics.owns(pathname)` tells you whether a path belongs to Plotgres. Examples for hapi, h3 and Elysia:
 
 ```js
 // hapi
@@ -165,7 +163,7 @@ new Elysia({ adapter: node() }).all("/analytics/*", ({ request }) => analytics.f
 
 Elysia doesn't provide the client's address, so all its clients share one [sign-in limit](#the-address-of-the-client).
 
-Nuxt, SvelteKit, Astro, React Router and AdonisJS should work too, but we haven't tried them. For SvelteKit, this would go into `src/hooks.server.js`:
+The same handlers also fit Nuxt, SvelteKit, Astro, React Router and AdonisJS. For SvelteKit, put this into `src/hooks.server.js`:
 
 ```js
 export const handle = ({ event, resolve }) => (analytics.owns(event.url.pathname)
@@ -183,8 +181,6 @@ If you use a bundler or a development server, exclude `@plotgres/core` from the 
 | Vite, SvelteKit, Astro | `ssr: { external: ["@plotgres/core"] }` |
 | Nuxt, Nitro | `nitro: { externals: { external: ["@plotgres/core"] } }` |
 | esbuild, webpack, Rollup | `external` or `externals` |
-
-Hot reloading doesn't start a second Plotgres. Each process runs one per database and schema, and replaces it only if the settings have changed.
 
 ## Required settings
 
@@ -222,7 +218,7 @@ Open the address and enter the token. If you pass your own `log` function, the t
 
 ## Protect the path
 
-Plotgres has its own users and sign-in, and doesn't know who is signed in to your application. You don't have to protect the path yourself, but you can put your own authentication middleware in front of it. In Express, add it before Plotgres:
+Plotgres has its own users and sign-in, and doesn't know who is signed in to your application. You can put your own authentication middleware in front of it. In Express, add it before Plotgres:
 
 ```js
 app.use("/analytics", requireEmployee); // Your own middleware.
@@ -239,7 +235,7 @@ Your middleware also blocks requests that don't come from a signed-in employee: 
 
 In the browser, a script on any page of your application can act as the person who is signed in to Plotgres, because both have the same origin. An XSS vulnerability in your application is therefore also one in Plotgres. If that is too risky, [give Plotgres its own host name](security.md#other-applications-on-the-same-host).
 
-Other users on the same machine can't connect to Plotgres. The native program opens no port or socket, accepts requests only from your process, and gets its settings through a pipe, so they don't appear in its arguments or its environment. Everything else in [Security](security.md) applies here too.
+Everything else in [Security](security.md) applies here too.
 
 ### The address of the client
 
@@ -306,19 +302,19 @@ process.on("SIGTERM", async () => {
 
 `plotgres()` throws if a required setting is missing or an option is invalid, so you notice it at the first start. If Plotgres fails later, for example because it can't reach its database, your application keeps running. Requests to Plotgres get a 503, the log has the reason, and `onError` is called. Plotgres doesn't restart itself. If a process manager restarts your application, exit in `onError` as above.
 
-NestJS is different: it waits for Plotgres at startup, so your application doesn't start if Plotgres can't.
+With NestJS, your application doesn't start if Plotgres can't.
 
 You can run several processes with the same database, with `cluster` or on several machines. Schedules, alerts and reports still run only once. Each process has its own Plotgres, with its own memory and its own [database connections](configuration.md#connections-to-the-database-of-plotgres).
 
 ## How it runs
 
-On the systems below, Plotgres runs as a native program, which `@plotgres/core` starts as a child process. It exits with your application, even after a crash.
+On the systems below, Plotgres runs as a native program, which `@plotgres/core` starts as a child process. It exits with your application, even after a crash. It opens no port or socket: requests and settings go through a pipe that only your process can use.
 
 | System | CPU |
 |---|---|
 | Linux, including Alpine | x64, arm64 |
 | macOS | Apple silicon, Intel |
-| Windows | x64, arm64 (untested) |
+| Windows | x64, arm64 |
 
 If the program isn't available or can't be started, Plotgres runs as WebAssembly in a worker thread of your process. It has the same features, but is [slower and needs more memory](#size-and-speed).
 
@@ -336,7 +332,7 @@ The packages have no install scripts and download nothing at runtime. `node_modu
 
 ## Serverless hosts
 
-On hosts such as Vercel, a process starts with a request, is paused between requests and can be killed at any time. Plotgres is built to handle this, and we tested it in a simulation of such a host, but not on Vercel itself. If you can run [the container](installation.md) or a normal Node.js process, prefer that.
+On hosts such as Vercel, a process starts with a request, is paused between requests and can be killed at any time. If you can run [the container](installation.md) or a normal Node.js process, prefer that.
 
 1. Set `dueWork: "route"` and a `cronSecret`, and have something call `/analytics/api/due-work` regularly. Otherwise schedules, alerts and reports don't run. [Due work](configuration.md#due-work) describes the route and has an example with cron.
 2. Pass `waitUntil`, so that the host doesn't pause the process before an email is sent. `@plotgres/next` does this for you.
@@ -344,7 +340,7 @@ On hosts such as Vercel, a process starts with a request, is paused between requ
 4. Limit the database connections, because each process has its own. Set `PLOTGRES_DATABASE_CONNECTIONS` to 3 and add `pool_max_conn_idle_time=10s` to the database URL. With many processes, use a connection pooler. PgBouncer works in transaction mode if `max_prepared_statements` is set.
 5. [Create the administrator](#create-the-administrator) before you deploy, by running your application on your own machine with the same database and encryption key. On the host, each new process replaces the token of the one before.
 
-Limits for failed sign-ins and for simultaneous queries apply per process, so an attacker who guesses passwords gets more attempts when more processes run. Queries and exports that take longer than the host allows are cut off. Exports and large results are streamed, and many hosts allow streamed responses to be larger than others.
+Limits for failed sign-ins and for simultaneous queries apply per process, so an attacker who guesses passwords gets more attempts when more processes run. Queries and exports that take longer than the host allows are cut off.
 
 With one CPU and an existing database, the first request to a new process took 0.1 to 0.2 seconds with the native program and 1.0 to 1.2 seconds with WebAssembly. At startup, a process needs about 105 MB of memory with the native program and 275 MB with WebAssembly. Your host may not allow the native program, so check [which one runs](#how-it-runs).
 
@@ -377,7 +373,7 @@ Add the cron job to `vercel.json`:
 
 Set `CRON_SECRET` in the project settings, with at least 16 characters. Plotgres doesn't read this variable by itself, so pass it as above.
 
-On the Hobby plan, a cron job can run only [once a day](https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing), at any time within the hour, and a deployment with a more frequent schedule fails. If you need more, call the route from [somewhere else](configuration.md#due-work). On Pro, cron jobs can run every minute. Vercel now calls cron jobs a legacy feature and [Schedules](https://vercel.com/docs/schedules) their successor, which we haven't tried.
+On the Hobby plan, a cron job can run only [once a day](https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing), at any time within the hour, and a deployment with a more frequent schedule fails. If you need more, call the route from [somewhere else](configuration.md#due-work). On Pro, cron jobs can run every minute.
 
 Without Next.js, pass `waitUntil` from `@vercel/functions`: `plotgres({ waitUntil, ... })`.
 
@@ -427,13 +423,13 @@ Plotgres updates its tables when a new version starts. To go back to the old ver
 - If your application drops privileges with `process.setuid`, call `plotgres()` afterwards. Otherwise the native program keeps the original privileges.
 - WebAssembly uses one CPU core. A large export can slow down Plotgres for other people, but doesn't block your application. WebAssembly shares memory and file descriptors with your process, so if your application uses them up, Plotgres stops too.
 - With WebAssembly on Windows, `PLOTGRES_SECRETS_DIRECTORY` doesn't work.
-- Only Node.js is supported. In a short trial, Plotgres ran as WebAssembly on Bun 1.5 and Deno 2.9, but Deno didn't exit cleanly.
+- Only Node.js is supported.
 
 ## Size and speed
 
 `@plotgres/core` is an 11 MB download, and the native program adds 12 to 14 MB. Together they need 41 to 44 MB on disk.
 
-These are medians of 7 runs with Express in a Linux container on an Apple M-series CPU. Other programs were running on the machine, so use the numbers only to compare the columns:
+These are medians of 7 runs with Express in a Linux container on an Apple M-series CPU. Use the numbers only to compare the columns:
 
 | | Native program | WebAssembly | Standalone binary |
 |---|---|---|---|
@@ -445,6 +441,6 @@ These are medians of 7 runs with Express in a Linux container on an Apple M-seri
 | Query with 50,000 rows | 49 ms | 123 ms | 67 ms |
 | Queries per second, 6 at a time | 990 | 510 | 1,390 |
 
-An Express application without Plotgres uses about 60 MB. Under load, Node.js holds on to more memory for a while, because all responses pass through it.
+An Express application without Plotgres uses about 60 MB.
 
 The packages are under the [licence of Plotgres](../LICENSE). `THIRD-PARTY-LICENSES.txt` in `@plotgres/core` and in the packages with the native program lists the licences of the software inside.

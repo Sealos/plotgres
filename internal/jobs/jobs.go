@@ -86,7 +86,15 @@ type Run struct {
 	db      *pgxpool.Pool
 	limits  limits
 	claimed time.Time // of this computer, only to measure how long ago it was
+	// call is what started the run, or nil in the background. failedBefore is whether the run before this one had no
+	// success either, which is only known in a call.
+	call         *Call
+	failedBefore bool
+	late         context.Context //nolint:containedctx // See Late.
 }
+
+// Late returns a context for what a job records about its own end after its time was over. It lasts a few seconds longer.
+func (r *Run) Late() context.Context { return r.late }
 
 // Save calls f in a transaction, unless the run belongs to someone else by now: to
 // another instance, because this one seemed to be gone, or to another owner. Whatever a
@@ -133,7 +141,14 @@ func (r *Run) willRetry(ctx context.Context, tx pgx.Tx) (bool, error) {
 
 // nextAttempt returns when another attempt would start, and whether there is one. If the next
 // regular time comes first, it is the next attempt.
+//
+// Between two calls nothing is tried, so the next regular time can always come before the last attempt, and nobody would
+// hear of the failure. So in a call there is no other attempt if the run before failed too, or if calls are rare and the next
+// one probably comes too late.
 func (r *Run) nextAttempt(next, now time.Time) (time.Time, bool) {
+	if r.call != nil && (r.failedBefore || r.call.Gap >= rareCalls && !next.After(now.Add(r.call.Gap+rareCalls))) {
+		return time.Time{}, false
+	}
 	again := now.Add(r.limits.delay << (r.Attempt - 1))
 	return again, r.Attempt < r.limits.attempts && again.Before(next)
 }
@@ -143,7 +158,15 @@ var (
 	errOwner    = errors.New("the owner of the schedule is someone else, or may do something else now")
 	errStopping = errors.New("the server is stopping")
 	errRetried  = errors.New("there will be another attempt")
+
+	// ErrOutOfTime is why a job ends when the time of a call is over. It counts as a failure, because a job that needs
+	// longer would otherwise begin again with each call.
+	ErrOutOfTime = &Failure{Message: "It took longer than one call for due work can last. An administrator can set PLOTGRES_CRON_SECONDS higher."}
 )
+
+// rareCalls is the time between two calls from which on a failure is told rather than tried again, and how much later than
+// expected a call can come. In the background, all attempts together take a quarter of an hour.
+const rareCalls = time.Hour
 
 // hold keeps others away from the run until the transaction ends. It returns errLost
 // or errOwner if this attempt may not go on.
@@ -277,13 +300,20 @@ func (s *Service) Work(ctx context.Context) { _, _ = s.work(ctx, ctx, nil) }
 // Ended counts how runs ended.
 type Ended struct{ Succeeded, Failed, Interrupted int }
 
+// Call is somebody's call for what is due.
+type Call struct {
+	At time.Time
+	// Gap is the time since the call before, or 0 if it is not known.
+	Gap time.Duration
+}
+
 // WorkDue runs what is due until nothing is left. It starts no run after begin ends. Those that still run when ctx ends are
-// given back, as when the server stops, and the next call goes on with them.
+// given back, as when the server stops, and the next call goes on with them. If ctx reached its deadline, that is a failed
+// attempt.
 //
-// Only what was due at a time counts, which is that of the call. Otherwise a schedule whose next time comes in the meantime
-// would run twice.
-func (s *Service) WorkDue(begin, ctx context.Context, at time.Time) (Ended, error) {
-	return s.work(begin, ctx, &at)
+// Only what was due at the time of the call counts. Otherwise a schedule whose next time comes in the meantime would run twice.
+func (s *Service) WorkDue(begin, ctx context.Context, call Call) (Ended, error) {
+	return s.work(begin, ctx, &call)
 }
 
 // Now returns the time of the database, by which schedules run.
@@ -305,8 +335,8 @@ func (s *Service) countDue(ctx context.Context, at *time.Time) (count int, err e
 	return count, nil
 }
 
-// work runs jobs until begin ends. With dueAt, it runs only what was due then, and ends when nothing of that is left.
-func (s *Service) work(begin, ctx context.Context, dueAt *time.Time) (ended Ended, err error) {
+// work runs jobs until begin ends. In a call, it runs only what was due then, and ends when nothing of that is left.
+func (s *Service) work(begin, ctx context.Context, call *Call) (ended Ended, err error) {
 	if len(s.kinds) == 0 {
 		return ended, nil
 	}
@@ -337,7 +367,7 @@ func (s *Service) work(begin, ctx context.Context, dueAt *time.Time) (ended Ende
 		}
 		kinds := s.free()
 		// Otherwise nobody would know of a run whose claim is committed just when ctx ends.
-		run, wait, err := s.claimDue(late, dueAt)
+		run, wait, err := s.claimDue(late, call)
 		if run != nil {
 			s.count(run.kind.Name(), 1)
 		}
@@ -359,11 +389,11 @@ func (s *Service) work(begin, ctx context.Context, dueAt *time.Time) (ended Ende
 			continue
 		}
 		<-s.places
-		if dueAt != nil {
+		if call != nil {
 			// Something can still be due of a kind that has no place now.
 			left := 0
 			if err == nil && len(kinds) < len(s.names) {
-				left, err = s.countDue(late, dueAt)
+				left, err = s.countDue(late, &call.At)
 			}
 			if err != nil || left == 0 {
 				problem = err
@@ -377,7 +407,7 @@ func (s *Service) work(begin, ctx context.Context, dueAt *time.Time) (ended Ende
 			}
 		}
 		failing = err != nil
-		if dueAt != nil {
+		if call != nil {
 			wait = min(wait, time.Second) // Another call can take the sign that a job ended.
 		}
 		timer := time.NewTimer(wait)
@@ -428,14 +458,22 @@ func (s *Service) claim(ctx context.Context) (run *Run, wait time.Duration, err 
 	return s.claimDue(ctx, nil)
 }
 
-// claimDue is claim for what was due at a time.
-func (s *Service) claimDue(ctx context.Context, at *time.Time) (run *Run, wait time.Duration, err error) {
+// claimDue is claim for a call, or for the background if that is nil.
+func (s *Service) claimDue(ctx context.Context, call *Call) (run *Run, wait time.Duration, err error) {
 	ctx, cancel := context.WithTimeout(ctx, recordTimeout)
 	defer cancel()
+	var at *time.Time
+	if call != nil {
+		at = &call.At
+	}
 	for run == nil && wait == 0 && err == nil {
 		claimed := time.Now()
 		err = store.InTx(ctx, s.db, func(tx pgx.Tx) (err error) {
-			run, wait, err = s.claimNext(ctx, tx, at)
+			if run, wait, err = s.claimNext(ctx, tx, at); err != nil || run == nil || call == nil {
+				return err
+			}
+			run.call = call
+			run.failedBefore, err = run.followsFailure(ctx, tx)
 			return err
 		})
 		if run != nil {
@@ -446,6 +484,17 @@ func (s *Service) claimDue(ctx context.Context, at *time.Time) (run *Run, wait t
 		return nil, 0, err
 	}
 	return run, wait, nil
+}
+
+// followsFailure reports whether the run before this one failed, or was replaced after it had.
+func (r *Run) followsFailure(ctx context.Context, tx pgx.Tx) (failed bool, err error) {
+	err = tx.QueryRow(ctx, `
+		SELECT coalesce((SELECT status IN ('failed', 'replaced') AND failures > 0 FROM plotgres.schedule_runs
+			WHERE schedule_id = $1 AND id <> $2 ORDER BY started_at DESC, scheduled_for DESC LIMIT 1), false)`, r.ScheduleID, r.ID).Scan(&failed)
+	if err != nil {
+		return false, fmt.Errorf("find the run before: %w", err)
+	}
+	return failed, nil
 }
 
 // claimNext returns neither a run nor a time if it only ended a run. The schedule is
@@ -660,10 +709,18 @@ func (s *Service) execute(server, late context.Context, run *Run) string {
 	// Stopping the server ends the job with a cause of its own.
 	ctx, cancel := context.WithCancelCause(late)
 	defer cancel(nil)
-	defer context.AfterFunc(server, func() { cancel(errStopping) })()
-	if server.Err() != nil {
+	stop := func() {
+		if run.isOutOfTime(server) {
+			cancel(ErrOutOfTime)
+			return
+		}
 		cancel(errStopping)
 	}
+	defer context.AfterFunc(server, stop)()
+	if server.Err() != nil {
+		stop()
+	}
+	run.late = late
 
 	var renewing sync.WaitGroup
 	renewing.Go(func() { s.renew(ctx, run, cancel) })
@@ -677,7 +734,11 @@ func (s *Service) execute(server, late context.Context, run *Run) string {
 	interrupted := server.Err() != nil || errors.Is(cause, errStopping) || errors.Is(cause, errOwner)
 	cancel(nil)
 	renewing.Wait()
-	s.finish(late, run, err, interrupted)
+	outOfTime := err != nil && run.isOutOfTime(server) && !errors.Is(cause, errOwner)
+	if outOfTime && !errors.As(err, new(*Failure)) {
+		err = ErrOutOfTime
+	}
+	s.finish(late, run, err, interrupted && !outOfTime)
 	switch {
 	case err == nil:
 		return "succeeded"
@@ -685,6 +746,12 @@ func (s *Service) execute(server, late context.Context, run *Run) string {
 		return "interrupted"
 	}
 	return "failed"
+}
+
+// isOutOfTime reports whether the job had to end because the time of a call was over. Then neither the server stops nor
+// did the caller hang up.
+func (r *Run) isOutOfTime(server context.Context) bool {
+	return r.call != nil && errors.Is(server.Err(), context.DeadlineExceeded)
 }
 
 // call turns a panic into an error, because one job must not end the server.
@@ -768,6 +835,9 @@ func (s *Service) finish(ctx context.Context, run *Run, failure error, interrupt
 		status = "failed"
 		if again, retry := run.nextAttempt(next, now); retry && !final(failure) {
 			status, due = "waiting", again
+			if errors.Is(failure, ErrOutOfTime) {
+				due = now // The next call can come at once.
+			}
 		} else if !next.After(now) {
 			// The job takes longer than its interval. It fails with pauses all the same.
 			due = now.Add(s.limits.delay)

@@ -62,12 +62,12 @@ You can't use a parameter as a table or column name in Plotgres. The import skip
 
 ## Move step by step
 
-You can run both side by side on the same database, because the import only reads from Redash and changes nothing there. You need to be an administrator in Redash and in Plotgres.
+You can run both side by side on the same database, because the import only reads from Redash. You need to be an administrator in Redash and in Plotgres.
 
 1. [Install Plotgres](../installation.md) and create [a read-only database role](../security.md#a-read-only-role-for-your-data) for it.
 2. In Redash, open the menu with your name, then **Edit Profile**, and copy the **API Key**.
 3. In Plotgres, open **Library**, then the menu with the three dots, and choose **Import from Metabase or Redash**. Choose Redash, enter its address and the key, then press **Preview import**. The Plotgres server must be able to reach that address. Use HTTPS if you can, because plain HTTP exposes the key on the network.
-4. Read the report. Nothing is imported yet, and you can see which queries and dashboards stay the same, change or are skipped.
+4. Read the report. It shows which queries and dashboards stay the same, change or are skipped.
 5. Press **Import**, then enter the database passwords in the new connections. Everything goes into your personal folder unless you choose a team folder.
 6. Compare the results with Redash, starting with the numbers you rely on.
 7. Set up your alerts and schedules again in Plotgres, and turn them off in Redash.

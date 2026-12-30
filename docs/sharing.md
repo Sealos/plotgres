@@ -32,7 +32,7 @@ You need to be an editor or administrator, with access to every card that the li
 1. Under **Share**, choose the whole dashboard or a single card.
 2. Choose when the link ends. The default is 30 days.
 3. Check the [list of tables](#see-which-tables-are-public) that the link uses, and press **Create public link**.
-4. Copy the link. It is shown only once, because Plotgres stores only a hash of it. If you lose it, make a new one.
+4. Copy the link. It is shown only once. If you lose it, make a new one.
 
 A public link always shows the current dashboard, including changes made later. Everyone who can edit the dashboard sees it marked as **Public**.
 
@@ -46,11 +46,11 @@ Visitors see the text, charts and tables on the dashboard, and can change most [
 
 In charts, maps and pivot tables, visitors get only the columns that are drawn, but all of their rows. A chart that uses a column missing from its result shows nothing.
 
-A KPI card or gauge sends only the first row. If the query returned more rows and the first isn't the latest, the page says that the value is the first or the oldest of several. It doesn't reveal the date or the number of rows. To show the latest month, sort the question with the newest first. To show every month, use a line chart.
+A KPI card or gauge sends only the first row. If the query returned more rows and the first isn't the latest, the page says that the value is the first or the oldest of several. To show the latest month, sort the question with the newest first. To show every month, use a line chart.
 
 Links in tables work if they lead to other sites. Links to pages in Plotgres are left out. A click on a card can filter the page if you [set that up](daily-use.md#choose-what-a-click-does) and visitors can change each of those filters. All other clicks do nothing: visitors can't drill down to the rows behind a value, see what changed, or open another dashboard.
 
-Tabs with nothing to show are left out. To start on a different tab, open the link, choose the tab and copy the address. A link to a single card has no tabs, and keeps working if you move the card to another one.
+Tabs with nothing to show are left out. To start on a different tab, open the link, choose the tab and copy the address. A link to a single card has no tabs.
 
 Some connections never appear in public links: those that [tell the database who runs a query](security.md#tell-the-database-who-runs-a-query), and those for which an administrator turned on **Never show it in public links and other sites**. Their cards are left out.
 
@@ -66,7 +66,7 @@ Without the lists, visitors type a value. A filter that accepts only values from
 
 Visitors don't see [events](daily-use.md#event-markers) unless you turn on **Visitors may see events**. The dialog then lists every event they will see, with its description, so read the list first. A link can show at most 200 events. Private events and events from questions are never shown.
 
-Events added later don't appear. To show them, make a new link. If a person edits one of the events you chose, visitors see the change. If [a program](daily-use.md#event-markers) changes one that it sent, visitors no longer see it, because nobody has checked the new text. An event also disappears for good if it is deleted or made private, or if a move to another folder means that it no longer applies to the dashboard.
+Events added later don't appear. To show them, make a new link. If a person edits one of the events you chose, visitors see the change. If [a program](daily-use.md#event-markers) changes one that it sent, visitors no longer see it. An event also disappears for good if it is deleted or made private, or if a move to another folder means that it no longer applies to the dashboard.
 
 ### When a link stops
 
@@ -86,17 +86,17 @@ Browsers can print the address of the page in the margin, and the address of a p
 
 ## See which tables are public
 
-Before you make a link, the dialog lists the tables that it uses, for each connection. This includes tables that are only joined, and those in subqueries, in optional parts of the SQL and behind views. If visitors may see the lists of the filters, the tables behind those lists are included too. It also names the [lookup tables](daily-use.md#lookup-tables-csv) that the questions use, because their values can reach visitors. For tables and lookup tables that you have no access to, you see only how many there are. Private lookup tables are never on a link. If Plotgres can't find the tables within a few seconds, it asks whether you want to make the link anyway.
+Before you make a link, the dialog lists the tables that it uses, for each connection. This includes tables that are only joined, and those in subqueries, in optional parts of the SQL and behind views. If visitors may see the lists of the filters, the tables behind those lists are included too. It also names the [lookup tables](daily-use.md#lookup-tables-csv) that the questions use, because their values can reach visitors. For tables and lookup tables that you have no access to, you see only how many there are. Private lookup tables are never on a link.
 
-Later, editors and administrators who can [explore](daily-use.md) the connection see a globe beside each of these tables: in the SQL editor, in the query builder and on the page of the connection. A collapsed schema has the globe too. Select a table to see which questions on which dashboards use it. A line above the tables says how many are used by public links. Press it to show only those. Administrators can also open **Tables** beside each link in the settings.
+Later, editors and administrators who can [explore](daily-use.md) the connection see a globe beside each of these tables: in the SQL editor, in the query builder and on the page of the connection. Select a table to see which questions on which dashboards use it. A line above the tables says how many are used by public links. Press it to show only those. Administrators can also open **Tables** beside each link in the settings.
 
-**Used by a public link** doesn't mean that the whole table is public. Visitors get only what the cards show, the values in the links of tables, and the lists of the filters if you allowed them. Plotgres doesn't list the columns, because it can't work them out for every question.
+**Used by a public link** doesn't mean that the whole table is public. Visitors get only what the cards show, the values in the links of tables, and the lists of the filters if you allowed them.
 
 ### When Plotgres can't tell
 
 A question mark means that a table may be public, but Plotgres can't be sure. This happens when a question calls a database function, which can read any table, or when a question currently fails. The line above the tables says which question it is.
 
-If you fixed something in the database, press **Refresh schema**. Otherwise Plotgres checks a failed question again only after half an hour, because PostgreSQL logs every attempt.
+If you fixed something in the database, press **Refresh schema**. Otherwise Plotgres checks a failed question again only after half an hour.
 
 ### When the globe changes
 
@@ -121,7 +121,7 @@ This shows the same public dashboard to everyone. If each visitor should see onl
 1. As an administrator, open **Settings**, add the address of the site to **Sites that may show dashboards in a frame** under **Public links**, for example `https://intranet.example.com`, and press **Save**. You can also set `PLOTGRES_EMBED_ORIGINS`.
 2. Make a public link, and copy the **Code for another site** below it into your page.
 
-List each host separately, including subdomains, up to 50 sites. An address can't have a path or a `*`. Hosts with an underscore and IPv6 addresses don't work either, because browsers don't accept them in such a list.
+List each host separately, including subdomains, up to 50 sites. An address can't have a path or a `*`. Hosts with an underscore and IPv6 addresses don't work either.
 
 The code uses `/embed` instead of `/shared`. This version of the page has no title and no navigation. Choose its colours in the dialog or in the address:
 
@@ -145,20 +145,20 @@ The embedded page sends its height to the page around it whenever the height cha
 { "type": "plotgres:height", "height": 812 }
 ```
 
-`height` is in pixels. Check that `event.origin` is the address of your Plotgres, without a path or a trailing slash, and find the frame whose `contentWindow` is `event.source`. Only sites in the list get the message. The embedded page itself doesn't listen to any messages.
+`height` is in pixels. Check that `event.origin` is the address of your Plotgres, without a path or a trailing slash, and find the frame whose `contentWindow` is `event.source`. Only sites in the list get the message.
 
 If your site has a content security policy, add the address of your Plotgres to `frame-src`, without a path, and allow the script.
 
 ## Limits
 
-These limits keep visitors from slowing down your database and Plotgres for the people who are signed in. Each instance of Plotgres counts separately.
+Each instance of Plotgres counts separately.
 
 ### Queries
 
 - All visitors together can use a quarter of the **Open connections** set for a connection, and the visitors of one link about half of that, but always at least one. Visitors wait behind everyone who is signed in.
 - If **Open connections** is 1, a visitor can keep others waiting for up to 30 seconds, so allow at least two.
 - A visitor's query stops after 30 seconds, 10,000 rows or 5 MB, or earlier if the connection has lower limits. A table with very many columns can stop before 10,000 rows, at about 10 MB of memory.
-- A result is kept in memory and reused for one minute. With a schedule, visitors get the stored result.
+- A result is kept in memory and reused for one minute.
 - A dashboard that refreshes by itself does so at most once a minute for visitors.
 
 ### Requests and memory
@@ -167,11 +167,10 @@ These limits keep visitors from slowing down your database and Plotgres for the 
 - One link can get a burst of 3,000 requests and then 50 per second, with at most 60 running at the same time. When there are too many, the page waits and tries again by itself.
 - Behind a proxy, set [`PLOTGRES_TRUSTED_PROXIES`](reverse-proxy.md). Otherwise all visitors seem to have the proxy's address and share one limit.
 - Results for visitors can take up 32 MB of memory in total, and 16 MB for one link. When there's no room, the page waits and tries again.
-- A result is complete before it is sent, so a slow visitor doesn't keep the database busy. They have 30 seconds to receive it.
+- A visitor has 30 seconds to receive a result.
 - Visitors use at most half of the connections to Plotgres's own database, or the only one if there is just one.
 
 ### Links and history
 
 - A dashboard can have 50 links. Links that have ended don't count, and are deleted a week later.
 - Visitors' queries are in the history without their SQL, and take up at most a fifth of it.
-- Visitors never get a [lookup table](daily-use.md#lookup-tables-csv) itself, only the values that the questions return from it.
