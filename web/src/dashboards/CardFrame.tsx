@@ -6,7 +6,7 @@ import { toChartSpec } from "../questions/chartSpec";
 import { FormattedText, type TextLink } from "../richtext/FormattedText";
 import { StoredAge } from "../schedules/ScheduleStrip";
 import { cx, ErrorBoundary, LoadingState } from "../ui";
-import { Answer } from "../workspace/QuestionWorkspace";
+import { Answer } from "../workspace/Answer";
 import styles from "./CardFrame.module.css";
 import { CardResult } from "./CardResult";
 import { lowest } from "./grid";
