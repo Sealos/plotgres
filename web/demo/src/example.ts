@@ -9,7 +9,7 @@ export const visitor = { email: "visitor@example.com", password: "also only in t
 
 /* The server checks what is sent, so these types only help to write it. docs/api.md has all of it. */
 interface Visualization {
-  type: "table" | "line" | "area" | "bar" | "pie" | "kpi" | "map" | "cohort" | "funnel" | "gauge" | "boxplot" | "histogram" | "regions";
+  type: "table" | "line" | "area" | "bar" | "pie" | "kpi" | "map" | "cohort" | "funnel" | "gauge" | "boxplot" | "histogram" | "sankey" | "regions";
   x_column: string | null;
   group_column: string | null;
   latitude_column?: string;
@@ -344,6 +344,23 @@ WHERE ordered_at BETWEEN now() - interval '6 weeks' AND now() - interval '2 week
     visualization: table,
     tab: "Delivery",
     place: [0, 7, 12, 6],
+  },
+  {
+    name: "What became of the orders",
+    description: "From the channel to the customer, and some of them back",
+    sql: `WITH chosen AS (
+  SELECT channel, status FROM orders JOIN customers ON customers.id = customer_id
+  WHERE {{country}}::text IS NULL OR country = {{country}}
+)
+SELECT channel AS source, CASE status WHEN 'new' THEN 'Not sent yet' WHEN 'cancelled' THEN 'Cancelled' ELSE 'Sent' END AS target, count(*) AS orders
+FROM chosen GROUP BY 1, 2
+UNION ALL
+SELECT 'Sent', CASE status WHEN 'shipped' THEN 'On the way' WHEN 'delivered' THEN 'Delivered' ELSE 'Returned' END, count(*)
+FROM chosen WHERE status IN ('shipped', 'delivered', 'returned') GROUP BY 1, 2`,
+    parameters: [country],
+    visualization: chart("sankey", "source", { orders: "Orders" }, { group_column: "target" }),
+    tab: "Delivery",
+    place: [0, 13, 12, 7],
   },
   {
     name: "Orders of a customer",

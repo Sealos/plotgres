@@ -170,6 +170,8 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
     await expect(shown("Orders by value").getByRole("img", { name: /^Histogram of total, with \d+ groups from €0 to / })).toBeVisible();
     await expect(shown("Order value by country").getByRole("listitem").filter({ hasText: /^Germany.*Median €/ })).toBeVisible();
     await expect(shown("Revenue by country on a map").getByRole("application", { name: /places/ })).toBeVisible();
+    await openTab(page, "Delivery");
+    await expect(shown("What became of the orders").getByRole("img", { name: /^Sankey diagram of Orders, from source to target, with \d+ names/ })).toBeVisible();
     await openTab(page, "Customers");
     await expect(chart(page, "New customers per month")).toBeVisible();
     await expect(shown("Customers on a map").getByRole("application", { name: /places/ })).toBeVisible();
@@ -454,8 +456,8 @@ test("what an older version of the server stored is migrated", async ({ page }) 
     ALTER SCHEMA plotgres RENAME TO newer;
     ${migrations.slice(0, -1).map((name) => readFileSync(join(folder, name), "utf8")).join("\n")}
     -- What only the last migration allows cannot be in the tables before it.
-    DELETE FROM newer.cards WHERE question_id IN (SELECT question_id FROM newer.visualizations WHERE type = 'histogram');
-    DELETE FROM newer.questions WHERE id IN (SELECT question_id FROM newer.visualizations WHERE type = 'histogram');
+    DELETE FROM newer.cards WHERE question_id IN (SELECT question_id FROM newer.visualizations WHERE type = 'sankey');
+    DELETE FROM newer.questions WHERE id IN (SELECT question_id FROM newer.visualizations WHERE type = 'sankey');
     SET LOCAL session_replication_role = replica; -- Foreign keys do not matter meanwhile.
     DO $copy$
     DECLARE

@@ -37,7 +37,7 @@ This is missing too, and you may expect it:
 - **Access is for a whole connection**, not for single tables. To hide a table from some people, make another connection with a role that cannot read it.
 - Without SQL, you can calculate only with numbers, not with dates. A question can only start from another one that was built without SQL too.
 - [Maps of regions](daily-use.md#maps-of-regions) have countries, but no states, provinces or cities. Those need a [map](daily-use.md#maps) with places from your database.
-- There is no sign-in with LDAP, and there are no treemaps, or Sankey, waterfall and sunburst charts.
+- There is no sign-in with LDAP, and there are no treemaps, or waterfall and sunburst charts.
 
 ## How mature it is
 
@@ -86,7 +86,7 @@ Compared on 26 December 2026: the versions that you run yourself, by the documen
 
 *Not found* means that we found nothing about it in the documentation or the code, not that the makers say no.
 
-**What others do better:** Metabase has more kinds of charts, such as [treemaps, Sankey, waterfall and sunburst charts](https://github.com/metabase/metabase/blob/v0.66.3/docs/questions/visualizations/visualizing-results.md), a much more capable way to ask without SQL, translations, sign-in with LDAP, and years of use by many people. Superset has rules for rows inside the app, so you need no policies in your database, and access for each table. Redash can read almost anything that has data, and has sign-in with LDAP too.
+**What others do better:** Metabase has more kinds of charts, such as [treemaps, waterfall and sunburst charts](https://github.com/metabase/metabase/blob/v0.66.3/docs/questions/visualizations/visualizing-results.md), a much more capable way to ask without SQL, translations, sign-in with LDAP, and years of use by many people. Superset has rules for rows inside the app, so you need no policies in your database, and access for each table. Redash can read almost anything that has data, and has sign-in with LDAP too.
 
 ### Grafana and Lightdash
 
