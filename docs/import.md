@@ -108,7 +108,7 @@ If something relevant changes before you press **Import**, such as a new public 
 | Shading in a pivot table | **Shade by value** |
 | Funnels, gauges and maps of countries | [Funnels](daily-use.md#funnels), [gauges](daily-use.md#gauges) with the same ranges, and [maps of regions](daily-use.md#maps-of-regions) |
 | Treemaps | [Treemaps](daily-use.md#treemaps) with the same columns. Areas that were renamed or hidden in Metabase appear again under their original names |
-| Pies with several rings | [Sunbursts](daily-use.md#sunbursts) with the same rings |
+| Pies with several rings | [Sunbursts](daily-use.md#sunbursts) with the same rings, up to four. If nobody chose the columns in Metabase, you get a pie with one ring |
 | Progress bars | A gauge from zero to the goal |
 | Sankey diagrams | [Sankey diagrams](daily-use.md#sankey-diagrams) with the same columns. Colours and the alignment of the names are left out |
 | Waterfall charts | [Waterfall charts](daily-use.md#waterfall-charts), with or without the total as in Metabase. Colours are left out. Metabase sorts steps that are dates or numbers, while Plotgres keeps the order of the rows |
