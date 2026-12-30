@@ -267,11 +267,13 @@ export function isAlive(pid: number): boolean {
   }
 }
 
-/** The name of the program with this number, as the operating system tells it. */
+const unknown = "a program without a known name";
+
+/** The name of the program with this number, as the operating system tells it, or nothing if it has ended. */
 async function nameOf(pid: number): Promise<string> {
   const [command, ...parameters] = process.platform === "win32"
     ? ["tasklist", "/FO", "CSV", "/NH", "/FI", `PID eq ${String(pid)}`] as const : ["ps", "-o", "command=", "-p", String(pid)] as const;
-  return promisify(execFile)(command, parameters).then(({ stdout }) => stdout.trim(), () => "");
+  return promisify(execFile)(command, parameters).then(({ stdout }) => stdout.trim(), () => isAlive(pid) ? unknown : "");
 }
 
 /**
@@ -283,7 +285,7 @@ export async function programEnds(pid: number): Promise<void> {
   try {
     await until("the program to end", async () => {
       name = isAlive(pid) ? await nameOf(pid) : "";
-      return !/plotgres\.exe|in-node/.test(name);
+      return name !== unknown && !/plotgres\.exe|in-node/.test(name);
     });
   } catch (error) {
     throw new Error(`process ${String(pid)} still runs: ${name}`, { cause: error });
