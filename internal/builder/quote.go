@@ -8,7 +8,7 @@ import (
 
 var plainIdentifier = regexp.MustCompile(`^[a-z_][a-z0-9_]*$`)
 
-// keywords are those of PostgreSQL 14 to 18 that cannot name everything without
+// keywords are those of PostgreSQL 14 to 19 that cannot name everything without
 // quotes. A test compares them with the server.
 var keywords = strings.Fields(`
 	all analyse analyze and any array as asc asymmetric authorization between bigint

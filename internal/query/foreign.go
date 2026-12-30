@@ -43,7 +43,7 @@ const (
 // returns nothing for errors of this server.
 func foreignFailure(err *pgconn.PgError) ForeignFailure {
 	switch {
-	case err.Routine == "GetUserMapping":
+	case strings.HasPrefix(err.Routine, "GetUserMapping"): // From version 19 on, it is GetUserMappingExtended.
 		return ForeignNoMapping
 	case strings.HasPrefix(err.Code, "22") && strings.Contains(err.Where, "of foreign table"):
 		return ForeignChanged // This server could not read a value as the type of the column here.

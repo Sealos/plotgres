@@ -26,6 +26,7 @@ jobs:
       jobs: ${{ steps.plan.outputs.jobs }}
       go: ${{ steps.plan.outputs.go }}
       browser: ${{ steps.plan.outputs.browser }}
+      postgres: ${{ steps.plan.outputs.postgres }}
       demo: ${{ steps.plan.outputs.demo }}
       pictures: ${{ steps.plan.outputs.pictures }}
     steps:
@@ -136,7 +137,7 @@ jobs:
           docker compose --file compose.test.yaml up --detach --wait --quiet-pull "${servers[@]}"
         env:
           TESTED: ${{ matrix.postgres }}
-          ELSEWHERE: ${{ matrix.postgres == 14 && 18 || 14 }}
+          ELSEWHERE: ${{ matrix.elsewhere }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -395,10 +396,12 @@ jobs:
       - env:
           VERSION: *version
           ARCHIVE: ${{ matrix.archive }}
+          POSTGRES: ${{ needs.plan.outputs.postgres }}
         run: |
-          scripts/test-program.sh "$RUNNER_TEMP/programs/plotgres_$ARCHIVE.tar.gz" "$VERSION" 14 18
+          # shellcheck disable=SC2086 # One argument for each version.
+          scripts/test-program.sh "$RUNNER_TEMP/programs/plotgres_$ARCHIVE.tar.gz" "$VERSION" $POSTGRES
 
-  # The npm packages: see docs/node.md. Nothing publishes them yet. They have the programs of the job "programs".
+  # The npm packages: see docs/node.md. They have the programs of the job "programs".
   npm:
     name: npm packages / build
     if: contains(fromJSON(needs.plan.outputs.jobs), 'npm')
@@ -855,6 +858,26 @@ jobs:
           fi
           docker buildx imagetools inspect "${tags[0]}"
 
+  # Pushes to master have nobody who waits for them, so a failure has to say so.
+  tell:
+    name: Publish / tell if master is red
+    if: ${{ !cancelled() && github.repository == 'Sealos/plotgres' && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+    needs: [required, push-image, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/tell-master.sh "$RESULT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.required.result == 'success' && needs.publish.result == 'success' && 'success' || 'failure' }}
+
   # A job of its own, because only this one may change the release.
   publish-image-sizes:
     name: Publish / image sizes
@@ -872,6 +895,22 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/publish-image-sizes.sh "$GITHUB_REF_NAME"
+
+  # The packages that this run has tested. It is another workflow, because npm trusts one file, and that one can also publish
+  # a version before a release.
+  publish-npm:
+    name: Publish / npm packages
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # To start it.
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: gh workflow run npm.yml --ref "$GITHUB_REF_NAME" --field "version=$GITHUB_REF_NAME" --field "run=$GITHUB_RUN_ID"
 
   # Runs after the images, so that a published chart can always be installed.
   publish-chart:

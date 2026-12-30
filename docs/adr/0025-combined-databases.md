@@ -8,7 +8,7 @@ People want to join tables of several PostgreSQL databases in one question. Post
 
 These facts were tried out with PostgreSQL 14 and 18 in both directions, and for connecting also with 16:
 
-- **Read-only mode does not cross.** `postgres_fdw` begins an ordinary transaction on the other server. In a read-only transaction here, a view there whose function calls `nextval()` or writes to a table did both. The rollback undoes the table, but not the sequence. PostgreSQL 19 carries the mode over.
+- **Read-only mode does not cross**, up to PostgreSQL 18. `postgres_fdw` begins an ordinary transaction on the other server. In a read-only transaction here, a view there whose function calls `nextval()` or writes to a table did both. The rollback undoes the table, but not the sequence. PostgreSQL 19 carries the mode over.
 - **Cancelling and `statement_timeout` do cross**, while a query runs: this server sends a cancel request to the other one. So does the end of the session.
 - **While connecting, versions 14 and 15 cannot be interrupted.** A query with a limit of 2 seconds took more than two minutes, until the operating system gave up. `connect_timeout` ends that. From version 16 on, cancelling works, but `connect_timeout` is ignored, because the library leaves it to the caller. `tcp_user_timeout` limits it there.
 - **If the network breaks in the middle, the query there goes on**, in every version, because the cancel request does not arrive. On version 14, this server also waited more than two minutes to send it, whatever the options say.
