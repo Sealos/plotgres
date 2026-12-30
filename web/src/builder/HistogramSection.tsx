@@ -90,7 +90,7 @@ export function HistogramSection({ histogram }: { histogram: Histogram }) {
         {said.map((message) => <p key={message} className={styles.problem}><Icon name="error" size={14} />{message}</p>)}
         {noticesAt(warnings, "histogram").map(({ message }) => <p key={message} className={styles.warning}><Icon name="warning" size={14} />{message}</p>)}
         <p id={hint} className={styles.note}>
-          PostgreSQL counts every row that matches the filters, in groups of the same width.{by === "groups" && " Their width is a round number, so there can be a few more or fewer."} A group has its lowest number, but not its highest. For dates, group by a period instead.
+          Counts every row that matches the filters, in groups of equal width.{by === "groups" && " Widths are rounded, so you may get a few more or fewer groups."} For dates, group by a period instead.
         </p>
       </div>
     </section>

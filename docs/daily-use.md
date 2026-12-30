@@ -254,14 +254,9 @@ Or give the question a [schedule](#schedules), so that people see the stored res
 
 ### Distribution (histogram)
 
-*See how often values occur.*
+To see how often values occur, choose **Add histogram** at the end of the panel. Pick a numeric column or a [formula](#calculate-between-columns), and Plotgres divides its values into groups of equal width and draws a [histogram](#histograms) with one bar for each. By default there are about 20 groups. You can ask for more or fewer, or set the width yourself.
 
-**Add histogram**, at the end of the panel, puts the numbers of a column into groups of the same width and counts them, as a [histogram](#histograms). You choose:
-
-- **Values of** is the column with the numbers, or a [formula](#calculate-between-columns).
-- **Groups** is how they are made. **Chosen for you** makes about 20. You can also choose about how many there are, or how wide each one is.
-
-PostgreSQL counts every row that matches the filters, so a row limit does not change the picture. A click on a bar leads to the [rows behind it](#the-drill-down-menu), or splits it by another column. For dates, use a bar chart with a period instead.
+The counting happens in PostgreSQL, over every row that matches your filters, so the row limit has no effect on the chart. Click a bar to see the [rows behind it](#the-drill-down-menu) or to split it by another column. For dates, use a bar chart grouped by day, week or month instead.
 
 <a id="see-how-values-spread"></a>
 
@@ -712,19 +707,20 @@ A gauge shows one number, from the [first row](#one-number-from-several-rows), b
 
 ### Histograms
 
-A histogram shows how often numbers occur. Each bar stands for a group of numbers, and all groups have the same width. In the query builder, choose [Distribution (histogram)](#distribution-histogram).
+A histogram shows how often values occur, for example how many orders were worth 10 to 20 euros. In the query builder, choose [Distribution (histogram)](#distribution-histogram).
 
-- **A group has its lowest number and not its highest.** In "10 to 20" are 10 and 19.99, and 20 is in the next group.
-- **The widths are round numbers**, so the number of groups that you choose is only about right.
-- **Rows without a number** are in no group. A note says how many there are. `NaN` and infinity count as such.
-- **One number that is far away** makes all groups wide. Filter it out, or choose a smaller width. Up to 500 groups can be drawn, with the empty ones between them.
+A value on the border between two groups belongs to the upper one, so 20 is counted in "20 to 30" and not in "10 to 20". Group widths are always round numbers, which is why asking for 30 groups can give you 25. If some rows have no value (or `NaN` or infinity), a note below the chart says how many.
 
-A list of numbers cannot be drawn as a histogram: PostgreSQL has to count them, because a result with a row limit would give a wrong picture. In SQL, return the columns `bin_from`, `bin_to` and `value_count`, with one row for each group. Groups without a number can be missing. This one has groups of 10:
+A single value far away from the rest makes every group very wide. Filter it out, or set a smaller width. A chart can have up to 500 groups, counting the empty ones in between.
+
+In a SQL query you do the counting yourself and return the columns `bin_from`, `bin_to` and `value_count`, with one row per group. Empty groups can be left out. This query uses a width of 10:
 
 ```sql
 SELECT floor(total / 10) * 10 AS bin_from, floor(total / 10) * 10 + 10 AS bin_to, count(*) AS value_count
 FROM orders GROUP BY 1, 2 ORDER BY 1
 ```
+
+Plotgres will not build a histogram from a plain list of values, because the row limit could cut the list off and the chart would look right while being wrong.
 
 ### Box plots
 

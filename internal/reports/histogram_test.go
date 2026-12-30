@@ -30,7 +30,7 @@ func TestAPictureOfAHistogram(t *testing.T) {
 	if want := "Orders. Histogram with 5 groups: €0 to €10: 120, €10 to €20: 1,500, €20 to €30: 900, €30 to €40: 0, €40 to €50: 60."; p.Alt != want {
 		t.Errorf("the text is %q", p.Alt)
 	}
-	if want := "60 rows have no number, and are in no group."; p.Note != want {
+	if want := "60 rows without a value are not shown."; p.Note != want {
 		t.Errorf("the note is %q", p.Note)
 	}
 	v.Columns = []questions.Column{{Column: "value_count", Hidden: true}}

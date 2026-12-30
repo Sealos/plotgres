@@ -100,12 +100,11 @@ func (p *plan) histogram(columns []query.Column) (h histogram, notes []string, o
 	}
 	h.from, h.to = first.start, first.start+places*width
 	if h.missing > 0 {
-		are := map[bool]string{true: "is", false: "are"}[h.missing == 1]
-		notes = append(notes, pluralOf(h.missing, "row has", "rows have")+" no number, and "+are+" in no group.")
+		notes = append(notes, pluralOf(h.missing, "row without a value is", "rows without a value are")+" not shown.")
 	}
 	if uncounted > 0 {
 		are := map[bool]string{true: "is", false: "are"}[uncounted == 1]
-		notes = append(notes, plural(uncounted, "group has", "groups have")+" no count, and "+are+" drawn as empty.")
+		notes = append(notes, plural(uncounted, "group has", "groups have")+" no count and "+are+" drawn as empty.")
 	}
 	return h, notes, true
 }

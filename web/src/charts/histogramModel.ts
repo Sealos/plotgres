@@ -143,12 +143,12 @@ export function prepareHistogram(result: ResultSet, { format: formats, labels }:
   return {
     state: "ready",
     notes: [
-      ...(missing > 0 ? [`${plural(missing, "row has", "rows have")} no number, and ${missing === 1 ? "is" : "are"} in no group.`] : []),
-      ...(uncounted > 0 ? [`${plural(uncounted, "group has", "groups have")} no count, and ${uncounted === 1 ? "is" : "are"} drawn as empty.`] : []),
+      ...(missing > 0 ? [`${plural(missing, "row without a value is", "rows without a value are")} not shown.`] : []),
+      ...(uncounted > 0 ? [`${plural(uncounted, "group has", "groups have")} no count and ${uncounted === 1 ? "is" : "are"} drawn as empty.`] : []),
     ],
     // A single value that is far away makes the groups too wide to say anything.
     ...(places >= 5 && compareNumbers(String(largest), String(all * 0.95)) >= 0
-      ? { hints: ["Nearly all values are in one group, because a few are far away from them. Filter those out, or choose a smaller width."] }
+      ? { hints: ["Nearly all values fall into one group because a few are far away. Filter those out or set a smaller width."] }
       : {}),
     chart,
   };

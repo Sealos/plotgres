@@ -32,7 +32,7 @@ it("draws the groups in order with a place for those without a number, which hav
   expect(chart.joined).toEqual({ from: 10, to: 40 });
   expect(chart.partAt(0, 0)).toMatchObject({ rows: [1], places: [0, 1], label: "10 to 20" });
   expect(chart.partAt(1, 0)).toBeUndefined();
-  expect(chart.notes).toEqual(["1 row has no number, and is in no group."]);
+  expect(chart.notes).toEqual(["1 row without a value is not shown."]);
   expect(describeChart(chart, new Set())).toBe("Histogram of total, with 3 groups from 10 to 20, up to 30 to 40.");
   // Its bars always stand, because they are along a scale.
   expect(areLying(chart, 600, 300)).toBe(false);
