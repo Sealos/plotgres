@@ -11,7 +11,7 @@ import (
 )
 
 // Histogram asks how often numbers of a field occur. PostgreSQL puts them into groups of equal width and counts every row that
-// matches the filters, so that no limit of rows changes the picture. docs/adr/0065 has the reasons for what follows.
+// matches the filters, so that no limit of rows changes the picture. docs/adr/0067 has the reasons for what follows.
 //
 //   - A group has the numbers from its start up to its end, without the end itself: 10 is in "10 to 20".
 //   - The starts are multiples of the width. Without a Width, it is 1, 2 or 5 with zeros, and at least 1 for whole numbers. There
