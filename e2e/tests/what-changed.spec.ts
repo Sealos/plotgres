@@ -166,6 +166,7 @@ test.describe("as an editor", () => {
     await expect(table).toBeVisible();
     const box = await table.boundingBox();
     expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(390);
+    expect(await table.evaluate((all) => all.scrollWidth - all.clientWidth)).toBeLessThanOrEqual(0);
     // The names are not broken between their letters to make room for the numbers.
     for (const name of await table.getByRole("rowheader").all()) {
       expect((await name.boundingBox())?.height).toBeLessThan(40);
