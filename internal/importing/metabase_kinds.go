@@ -40,6 +40,48 @@ func (c *mbCard) convertFunnel(q *foundQuestion) {
 	}
 }
 
+func (c *mbCard) convertTreemap(q *foundQuestion) {
+	s := c.Settings
+	dimensions, metrics := c.guess()
+	group, value := s.first("treemap.grouping", dimensions), s.first("treemap.value", metrics)
+	if group == "" || value == "" {
+		q.asTable("It is not known which columns the treemap shows. It is a table here.", chooseChart)
+		return
+	}
+	inside := s.text("treemap.sub_grouping")
+	if _, chosen := s["treemap.sub_grouping"]; !chosen { // Metabase takes the next column if nobody chose, also not to have one.
+		for _, dimension := range dimensions {
+			if dimension != group && dimension != value {
+				inside = dimension
+				break
+			}
+		}
+	}
+	v := chart(questions.Treemap)
+	v.XColumn, v.Series = &group, []questions.Series{{Column: value}}
+	if inside != "" {
+		v.GroupColumn = &inside
+	}
+	q.Visualization = v
+	c.convertNumbers(q, value)
+	if decimals := s.number("treemap.decimal_places"); decimals != nil && *decimals >= 0 && *decimals <= 10 {
+		places := int(*decimals)
+		q.Visualization.Decimals = &places
+	}
+	var rows []struct {
+		Name     string `json:"name"`
+		Original string `json:"originalName"`
+		Enabled  *bool  `json:"enabled"`
+	}
+	s.into("treemap.rows", &rows)
+	for _, row := range rows {
+		if row.Enabled != nil && !*row.Enabled || row.Original != "" && row.Name != row.Original {
+			q.approximate("Some of its areas were hidden or renamed in Metabase. Here all of them are shown, with their own names.", "Filter or rename them in the SQL.")
+			break
+		}
+	}
+}
+
 // number is the first column of the result, unless a setting names another one.
 func (c *mbCard) firstNumber(q *foundQuestion, name string) string {
 	if name == "" && len(c.Columns) > 0 {

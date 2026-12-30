@@ -73,6 +73,8 @@ func (c *mbCard) draw(q *foundQuestion) {
 		q.Visualization = chart(questions.Pie)
 		q.Visualization.XColumn, q.Visualization.Series = &slices[0], []questions.Series{{Column: value}}
 		c.convertNumbers(q, value)
+	case "treemap":
+		c.convertTreemap(q)
 	case "scalar":
 		value := s.text("scalar.field")
 		if value == "" && len(c.Columns) > 0 {

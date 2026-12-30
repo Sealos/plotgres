@@ -97,6 +97,7 @@ Nobody can prove that a query gives the same everywhere. So compare the numbers 
 | Rules for the colours of cells | The same rules, with the nearest of five colours |
 | Shading in a pivot table | **Shade by value** |
 | Funnels, gauges and maps of countries | [Funnels](daily-use.md#funnels), [gauges](daily-use.md#gauges) with the same ranges, and [maps of regions](daily-use.md#maps-of-regions) |
+| Treemaps | [Treemaps](daily-use.md#treemaps) with the same columns. Areas that somebody renamed or hid are back, with their own names |
 | Progress bars | A gauge from zero to the goal |
 | Box plots | [Box plots](daily-use.md#box-plots). The browser works out the quartiles there, and PostgreSQL does here: the import puts the SQL for it around that of the question. The average is left out |
 | Dashboards | Tabs, cards at their places, headings and texts, and filters with what they act on, also on questions made without SQL |
