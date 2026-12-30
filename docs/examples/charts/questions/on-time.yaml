@@ -1,13 +1,13 @@
 kind: question
 id: on-time
 name: Parcels on time
-description: Parcels that arrived in the last 30 days
+description: Parcels that were promised for the last 30 days
 folder: chart-examples
 connection: Shop
 sql: |
   SELECT round(100.0 * count(*) FILTER (WHERE arrived_at < promised_at) / nullif(count(*), 0), 1) AS on_time
   FROM deliveries
-  WHERE arrived_at >= now() - interval '30 days'
+  WHERE promised_at >= now() - interval '30 days' AND promised_at < now()
     [[AND carrier = {{carrier}}]]
 parameters:
   - name: carrier
