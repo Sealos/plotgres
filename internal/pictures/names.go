@@ -67,6 +67,12 @@ func (d *drawing) names() (names []named, leftOut bool) {
 	for i, text := range shown {
 		add(text, d.x(i*every))
 	}
+	if last := len(all) - 1; d.Across.KeepLast && last%every != 0 {
+		text := d.fit(all[last], 150)
+		left := min(d.x(last), Width-d.width(text)/2-2) - d.width(text)/2
+		names = slices.DeleteFunc(names, func(n named) bool { return n.middle+d.width(n.text)/2+10 > left })
+		add(text, d.x(last))
+	}
 	return names, leftOut
 }
 

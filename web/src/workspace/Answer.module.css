@@ -1,0 +1,19 @@
+.answer {
+  height: 100%;
+}
+
+/* Rows of the run before, until the new ones are there. */
+.answer[data-earlier] {
+  animation: dim 200ms 150ms forwards;
+}
+
+@keyframes dim {
+  to {
+    opacity: 0.45;
+  }
+}
+
+.message {
+  display: block;
+  overflow-wrap: anywhere;
+}

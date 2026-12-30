@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/testdb"
 	"github.com/Sealos/plotgres/internal/testsmtp"
 )
 
@@ -185,10 +187,172 @@ func TestACallEndsInTime(t *testing.T) {
 		t.Error("the run was not given back")
 	}
 	a.awaitActive(0)
-	// The next call goes on with the same run, and no attempt was lost.
+	// The next call goes on with the same run. It counts as an attempt, or it would go on like this for ever.
 	a.admin.send("PATCH", "/api/questions/"+slow, object{"sql": "SELECT 1 AS n"})
-	if failures := scan[int](t, a.metadata, "SELECT max(failures) FROM plotgres.schedule_runs"); failures != 0 {
+	if failures := scan[int](t, a.metadata, "SELECT max(failures) FROM plotgres.schedule_runs"); failures != 1 {
 		t.Errorf("%d failures", failures)
+	}
+}
+
+// calledBefore says how long ago the last call was.
+func (a *api) calledBefore(interval string) {
+	a.t.Helper()
+	a.exec("UPDATE plotgres.instance_settings SET due_work_called_at = now() - $1::text::interval", interval)
+}
+
+// Between two calls nothing is tried again, so with rare calls the last attempt would never come.
+func TestACallTellsWhatCouldNotBeChecked(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		before string // how long before the first call another one was, or empty
+		silent int    // calls that tell nothing yet
+	}{
+		"as rare as the schedule": {"1 hour", 0},
+		"once a day":              {"1 day", 0},
+		"the first ever":          {"", 1},
+		"irregular":               {"5 minutes", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			mail := (&testsmtp.Server{}).Start(t)
+			a := newAPI(t, withMail(mail), byRoute(30*time.Second))
+			connection := a.connection()
+			question := a.question(connection, "SELECT 1 AS n")
+			number := a.admin.alert(question, alertWhen(above10, "destinations", to("ada@example.com")))
+			fails := a.admin.alert(question, alertWhen(object{"kind": "failure"}, "destinations", to("bob@example.com")))
+			report := a.admin.report(a.dashboard(cardFor(question))["id"], weekly("schedule", object{"frequency": "interval", "interval_minutes": 60}))
+			a.admin.send("PUT", "/api/connections/"+connection, with(a.settings, "port", 1)).want(http.StatusOK)
+			if test.before != "" {
+				a.calledBefore(test.before)
+			}
+			for call := range test.silent + 1 {
+				if got := len(mail.Messages()); got != 0 {
+					t.Errorf("%d messages before call %d", got, call+1)
+				}
+				a.makeDue() // Its next regular time comes before each call.
+				a.cron().send("GET", "/api/due-work", nil).want(http.StatusOK)
+			}
+			if got := len(mail.Messages()); got != 3 {
+				t.Errorf("%d messages: %q", got, titles(mail))
+			}
+			if got := a.admin.alertOf(number)["state"]; got != "failed" {
+				t.Errorf("the alert is %v", got)
+			}
+			if got := a.admin.alertOf(fails)["state"]; got != "triggered" {
+				t.Errorf("the alert about failures is %v", got)
+			}
+			if runs := a.admin.reportRuns(report); len(runs) == 0 || runs[0]["problem"] != nil || runs[0]["missing"] != 1.0 {
+				t.Errorf("the reports are %v", runs)
+			}
+		})
+	}
+}
+
+func TestACallThatComesOftenTriesAgainFirst(t *testing.T) {
+	t.Parallel()
+	mail := (&testsmtp.Server{}).Start(t)
+	a := newAPI(t, withMail(mail), byRoute(30*time.Second))
+	connection := a.connection()
+	alert := a.admin.alert(a.question(connection, "SELECT 1 AS n"), alertWhen(above10, "destinations", to("ada@example.com")))
+	a.admin.send("PUT", "/api/connections/"+connection, with(a.settings, "port", 1)).want(http.StatusOK)
+	a.makeDue()
+	a.calledBefore("5 minutes")
+	a.cron().send("GET", "/api/due-work", nil).want(http.StatusOK)
+	if a.runsOf("waiting") != 1 {
+		t.Error("the run does not wait for another attempt")
+	}
+	a.admin.send("PUT", "/api/connections/"+connection, a.settings).want(http.StatusOK)
+	a.exec("UPDATE plotgres.schedules SET due_at = now()")
+	a.cron().send("GET", "/api/due-work", nil).want(http.StatusOK)
+	if got := a.admin.alertOf(alert)["state"]; got != "normal" || len(mail.Messages()) != 0 {
+		t.Errorf("the alert is %v, with %d messages", got, len(mail.Messages()))
+	}
+}
+
+func TestACallTellsWhatTookTooLong(t *testing.T) {
+	t.Parallel()
+	mail := (&testsmtp.Server{}).Start(t)
+	a := newAPI(t, withMail(mail), byRoute(15*time.Second))
+	question := a.question(a.connection(), "SELECT 1 AS n, pg_sleep(30)::text")
+	alert := a.admin.alert(question, alertWhen(above10, "destinations", to("ada@example.com")))
+	report := a.admin.report(a.dashboard(cardFor(question))["id"], weekly("schedule", object{"frequency": "interval", "interval_minutes": 60}))
+	a.makeDue()
+	a.calledBefore("1 day")
+	a.cron().send("GET", "/api/due-work", nil).want(http.StatusOK)
+	last, _ := a.admin.alertOf(alert)["last_check"].(object)
+	if problem, _ := last["problem"].(string); last["state"] != "failed" || !strings.Contains(problem, "PLOTGRES_CRON_SECONDS") || len(mail.Messages()) != 1 {
+		t.Errorf("the check is %v, with %d messages", last, len(mail.Messages()))
+	}
+	if runs := a.admin.reportRuns(report); len(runs) != 1 || !strings.Contains(fmt.Sprint(runs[0]["problem"]), "PLOTGRES_CRON_SECONDS") {
+		t.Errorf("the runs of the report are %v", runs)
+	}
+}
+
+// Somebody changes an alert and a report while a call saves what it found, until its time for jobs is over.
+func TestACallSavesWhatItFoundInTime(t *testing.T) {
+	t.Parallel()
+	mail := (&testsmtp.Server{}).Start(t)
+	a := newAPI(t, withMail(mail), byRoute(15*time.Second))
+	question := a.question(a.connection(), "SELECT 1 AS n")
+	alert := a.admin.alert(question, with(returnsRows, "destinations", to("ada@example.com", "bob@example.com")))
+	report := a.admin.report(a.dashboard(cardFor(question))["id"], weekly("destinations", to("cleo@example.com", "dan@example.com")))
+	a.makeDue()
+	tx, err := testdb.Connect(t, a.metadataURL, a.config.DatabaseSchema).Begin(t.Context()) // Not the connection that looks who waits.
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	for _, table := range []string{"alerts", "reports"} {
+		if _, err := tx.Exec(t.Context(), "SELECT FROM plotgres."+table+" FOR UPDATE"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	answered := make(chan answer, 1)
+	go func() { answered <- a.cron().send("GET", "/api/due-work", nil) }()
+	// waiting returns the transactions that wait for the lock.
+	waiting := func() string {
+		return scan[string](t, a.metadata, `SELECT coalesce(string_agg(pid || ' ' || xact_start, ', ' ORDER BY pid), '') FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ~ '(alerts|reports) WHERE schedule_id = .* FOR UPDATE'`)
+	}
+	var first string
+	a.await("the call to wait for both locks", func() bool {
+		first = waiting()
+		return strings.Contains(first, ", ")
+	})
+	var got *answer
+	a.await("the call to try again", func() bool {
+		select {
+		case done := <-answered: // It gave up.
+			got = &done
+			return true
+		default:
+		}
+		now := strings.Split(waiting(), ", ")
+		return len(now) == 2 && !strings.Contains(first, now[0]) && !strings.Contains(first, now[1])
+	})
+	if err := tx.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got == nil {
+		done := <-answered
+		got = &done
+	}
+	if done := got.want(http.StatusOK).decode(); done["succeeded"] != 2.0 || done["messages_sent"] != 4.0 {
+		t.Errorf("the answer is %v", done)
+	}
+	if got := a.admin.checks(alert); len(got) != 1 || got[0] != "triggered 1 told" {
+		t.Errorf("the checks are %q", got)
+	}
+	if runs := a.admin.reportRuns(report); len(runs) != 1 || runs[0]["problem"] != nil {
+		t.Errorf("the reports are %v", runs)
+	}
+	for _, address := range []string{"ada", "bob", "cleo", "dan"} {
+		if got := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.deliveries WHERE status = 'sent' AND recipient = $1", address+"@example.com"); got != 1 {
+			t.Errorf("%d messages to %s", got, address)
+		}
+	}
+	if got := len(mail.Messages()); got != 4 {
+		t.Errorf("%d messages", got)
 	}
 }
 

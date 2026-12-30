@@ -31,7 +31,7 @@ if [[ $1 == success ]]; then
 	exit
 fi
 failed=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
-	--jq '.jobs[] | select(.conclusion == "failure") | "- [\(.name)](\(.html_url))"')
+	--jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | "- [\(.name)](\(.html_url))"')
 text="$GITHUB_SHA failed in [this run]($run):
 
 $failed"

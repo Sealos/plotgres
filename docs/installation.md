@@ -9,7 +9,7 @@ Plotgres runs as one container, or as [a single binary without Docker](#without-
 
 If you're still deciding, [Is it for you?](who-it-is-for.md) covers who Plotgres is for and what is missing. Once it's running, [set up backups](#back-up).
 
-The examples use the image tag `latest`, which is the newest [release](https://github.com/Sealos/plotgres/releases). Your installation stays on the version it has until you [update](#update). To pin a version, use its number as the tag, for example `0.7.0`. <!-- x-release-please-version -->
+The examples use the image tag `latest`, which is the newest [release](https://github.com/Sealos/plotgres/releases). Your installation stays on the version it has until you [update](#update). To pin a version, use its number as the tag, for example `0.8.0`. <!-- x-release-please-version -->
 
 For Docker, you need Compose, and `openssl` to generate the secrets. There are images for amd64 and arm64.
 
@@ -380,7 +380,7 @@ curl --fail --location --remote-name-all "$from/$name.tar.gz" "$from/SHA256SUMS"
   sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-Continue only if it says `OK`. For a specific version, replace `releases/latest/download` with `releases/download/v0.7.0`. <!-- x-release-please-version -->
+Continue only if it says `OK`. For a specific version, replace `releases/latest/download` with `releases/download/v0.8.0`. <!-- x-release-please-version -->
 
 The checksum doesn't prove who built the archive. For that, check the signature with the [GitHub CLI](https://cli.github.com), signed in with any account. If you downloaded a version other than the newest, put its number after `v`:
 
@@ -388,7 +388,7 @@ The checksum doesn't prove who built the archive. For that, check the signature 
 
 ```sh
 gh attestation verify "$name.tar.gz" --repo Sealos/plotgres \
-  --signer-workflow Sealos/plotgres/.github/workflows/ci.yml --source-ref refs/tags/v0.7.0
+  --signer-workflow Sealos/plotgres/.github/workflows/ci.yml --source-ref refs/tags/v0.8.0
 ```
 
 <!-- x-release-please-end -->

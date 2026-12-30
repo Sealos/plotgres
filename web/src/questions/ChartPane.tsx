@@ -531,8 +531,10 @@ function Details({ result, spec, onChange }: SettingsProps) {
   const heading = headingsOf(columns);
   const isDrawn = hasAxes(type) || type === "pie";
   const { located } = kindOf(type);
+  /** Rows that are not combined have no total, except in a waterfall, where each one is a step. */
+  const canTotal = kindOf(type).combines === "never" || combineOf(spec) !== "none";
   // Groups are named by their values, and everything that shows one series has one name.
-  const named = hasAxes(type) && spec.group !== undefined ? [] : kindOf(type).rows === 1 ? series.slice(0, 1) : type === "pie" || type === "cohort" || type === "boxplot" || located ? [] : series;
+  const named = hasAxes(type) && spec.group !== undefined ? [] : kindOf(type).rows === 1 ? series.slice(0, 1) : type === "pie" || type === "treemap" || type === "cohort" || type === "boxplot" || type === "waterfall" || located ? [] : series;
   const positions = [spec.x, ...(canGroup(type) && spec.group !== undefined ? [spec.group] : []), ...(located ? series.map(({ column }) => column) : [])];
   const hasDates = kindOf(type).places !== undefined && columns.some(({ name, type: columnType }) => positions.includes(name) && isTemporal(columnType));
 
@@ -560,15 +562,15 @@ function Details({ result, spec, onChange }: SettingsProps) {
           onChange={(event) => { onChange(withoutHidden(withOptional(spec, "events", event.target.checked ? undefined : false))); }}
         />
       )}
-      {located && spec.group !== undefined && (
+      {((located && spec.group !== undefined) || type === "waterfall") && (
         <Checkbox name="chart-legend" label="Legend" checked={spec.legend !== false} onChange={(event) => { change({ legend: event.target.checked }); }} />
       )}
       {kindOf(type).totals && !hasCohorts(result) && (
         <Checkbox
           name="chart-totals"
-          label="Totals"
-          checked={spec.totals !== false && combineOf(spec) !== "none"}
-          disabled={combineOf(spec) === "none"}
+          label={type === "waterfall" ? "Total at the end" : "Totals"}
+          checked={spec.totals !== false && canTotal}
+          disabled={!canTotal}
           onChange={(event) => { change({ totals: event.target.checked }); }}
         />
       )}

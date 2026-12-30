@@ -1,4 +1,6 @@
 /* Signs the visitor in, and fills a new Plotgres with what the demo shows, all through its API. */
+import { addChartExamples } from "./chartExamples";
+import { eventOf, events } from "./events";
 import { addPeople } from "./people";
 
 export type Call = (method: string, path: string, body?: object) => Promise<{ status: number; body: object }>;
@@ -9,7 +11,7 @@ export const visitor = { email: "visitor@example.com", password: "also only in t
 
 /* The server checks what is sent, so these types only help to write it. docs/api.md has all of it. */
 interface Visualization {
-  type: "table" | "line" | "area" | "bar" | "pie" | "kpi" | "map" | "cohort" | "funnel" | "gauge" | "boxplot" | "histogram" | "regions";
+  type: "table" | "line" | "area" | "bar" | "pie" | "kpi" | "map" | "cohort" | "funnel" | "gauge" | "boxplot" | "regions";
   x_column: string | null;
   group_column: string | null;
   latitude_column?: string;
@@ -206,21 +208,6 @@ ORDER BY day`,
     visualization: { ...table, type: "boxplot", x_column: "Country", number_prefix: "€" },
     tab: "Sales",
     place: [0, 6, 6, 7],
-  },
-  {
-    name: "Orders by value",
-    description: "How many orders are worth how much",
-    definition: {
-      source: orders,
-      joins: [joinCustomers],
-      columns: [],
-      filters: [notCancelled, ofCountry],
-      histogram: { alias: "orders", column: "total" },
-    },
-    parameters: [country],
-    visualization: { ...table, type: "histogram", number_prefix: "€" },
-    tab: "Sales",
-    place: [0, 13, 12, 6],
   },
   {
     name: "Revenue by country on a map",
@@ -449,12 +436,6 @@ ORDER BY month`,
 /** The folder that everybody sees. It is there from the beginning. */
 const teamFolder = "00000000-0000-4000-8000-000000000001";
 
-/** What happened to the sample shop, this many days ago. The charts over time show it. */
-const events = [
-  { daysAgo: 47, name: "New packaging", description: "Fewer broken teapots, we hope" },
-  { daysAgo: 130, name: "Opened the phone app to everyone", description: "" },
-];
-
 /** The dashboards that a text can lead to, by their identifiers. */
 interface Others { visits: string; combined: string }
 interface Text { body: (others: Others) => string; tab?: string; place: Place }
@@ -521,10 +502,10 @@ async function fill(call: Call, timeZone: string) {
   const visits = await addPeople(request, connection(shop, zone));
 
   await request("POST", "/api/session", visitor);
-  for (const { daysAgo, ...event } of events) {
-    const day = new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10);
-    await request("POST", "/api/events", { ...event, day, folder_id: teamFolder });
+  for (const event of events) {
+    await request("POST", "/api/events", { ...eventOf(event), folder_id: teamFolder });
   }
+  await addChartExamples(request, connectionId);
   const add = async ({ name, description, tabs = [], texts, questions }: Dashboard, others: Others) => {
     const cards: object[] = texts.map(({ body, tab, place: [x, y, width, height] }) => ({ kind: "text", title: "", body: body(others), tab: tab ?? tabs[0], x, y, width, height }));
     for (const { place, tab, click, ...question } of questions) {

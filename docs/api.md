@@ -281,7 +281,7 @@ Both use named addresses, and `channel` is `teams` or `webhook`. [Webhooks](webh
 - `GET /api/webhooks` returns `teams` and `webhook`. Each has a `source` (`environment` or `app`) and `webhooks` with `id` and `name`. `id` is null if the environment sets them. No response contains an address.
 - `POST /api/webhooks` takes `channel`, `name` and `address`. It returns 201 with `id`, `name` and `signing_secret`, which is null for Teams and never shown again. Errors: 422 `invalid_name`, `name_taken` or `invalid_address`, and 409 `too_many_webhooks` above 100 for each channel.
 - `PUT /api/webhooks/{id}` takes `address`, or null to keep the stored one, and `new_signing_secret`. It returns the same as `POST`, with a `signing_secret` only if a new one was created. The name can't change, because alerts and reports refer to it. If the encryption key of the stored values is gone, it is 422 `address_required` without an address, and for a webhook `signing_secret_required` without `new_signing_secret`.
-- `DELETE /api/webhooks/{id}` also cancels the messages waiting for it.
+- `DELETE /api/webhooks/{id}` also ends the messages waiting for it. They become `failed`, and a new webhook with the same name doesn't get them.
 - Changes are 409 `webhooks_set_by_server` if env variables set the addresses of the channel. `POST` and the test are 409 `public_url_required` without `PLOTGRES_PUBLIC_URL`.
 - `POST /api/webhooks/test` takes `channel` and `name`, and waits for the response. If it fails, 422 `webhook_failed` says why, without the address. All administrators together can do this 5 times a minute on each instance.
 - `GET /api/webhooks/names` is for anyone who chooses where a message goes. It returns the names, as `{"teams": [], "webhook": []}`.
@@ -477,19 +477,21 @@ The [Git sync guide](files.md) describes the file format and the scopes, and [AD
 
 The `visualization` of a question refers to columns of its result by name. Whether the result has them only shows when the question runs. Any setting you leave out is off, empty or the first of its choices.
 
-`type` is `table`, `line`, `area`, `bar`, `pie`, `scatter`, `kpi`, `pivot`, `map`, `cohort`, `funnel`, `gauge`, `boxplot`, `histogram` or `regions`. These fields say what is drawn:
+`type` is `table`, `line`, `area`, `bar`, `pie`, `treemap`, `scatter`, `kpi`, `pivot`, `map`, `cohort`, `funnel`, `gauge`, `boxplot`, `histogram`, `waterfall` or `regions`. These fields say what is drawn:
 
 - `series` is a list of `{"column", "label", "color", "as_line", "right_axis"}`. It is required for every type except `map`, `boxplot`, `histogram` and `table`. A `table` can't have any.
 - `x_column` is required for every type except `table`, `kpi`, `gauge`, `map`, `boxplot`, `histogram` and `cohort`.
 - `group_column` splits the values into groups. `combine` says what to do with several rows for the same place on the chart, such as the same x value and group: `none`, `sum`, `average`, `min` or `max`.
-- `compare_column` is for `kpi`, `show_totals` and `show_shading` are for `pivot`, and `stacked` is for `area` and `bar`.
+- `compare_column` is for `kpi`, `show_totals` is for `pivot` and `waterfall`, `show_shading` is for `pivot`, and `stacked` is for `area` and `bar`.
 
 ### Chart types
 
 - `funnel`: the steps are in `x_column`, in the order of the rows. It has one series.
 - `gauge` shows its only series from the first row, between `y_min` and `y_max`. If one of them is missing, the number decides that end. `ranges` divides the gauge into up to 8 parts, `{"from", "label", "color"}`, sorted from the lowest to the highest `from`. Each part ends where the next one starts. `color` is `red`, `orange`, `green`, `blue` or `gray`. A gauge can have one entry in `goals`.
 - `boxplot` draws a result with the columns `low`, `q1`, `median`, `q3`, `high`, `outliers`, `outlier_count` and `value_count`. You don't name them, and `series` is empty. `x_column` has the names of the boxes. Without it there is one box, from the first row. `y_min` and `y_max` are the ends of its scale.
+- `treemap` takes the names of its areas from `x_column` and their sizes from its one series. `group_column` splits each area again. Rows with the same names are added up, and only values above zero are drawn.
 - `histogram` draws a result with the columns `bin_from`, `bin_to` and `value_count`, one row per group. You don't name them, `series` is empty, and there is no `x_column`. All groups need the same width, and empty ones can be left out.
+- `waterfall` has its steps in `x_column`, in the order of the rows, and the change of each step in its only series. `show_totals` adds a bar with the sum of all steps, so don't return a row for it.
 - `regions`: `x_column` has countries, by ISO code or name. It has one series, and `combine` applies if a country has several rows.
 - `cohort` draws a result with the columns `cohort`, `people_in_cohort`, `periods_later`, `people`, `percent` and `is_over`. You don't name them, except for the only series, which is `percent` or `people`.
 - `map` has its places in `x_column`, or in `latitude_column` and `longitude_column`. `size_column` sets the size of the points, `group_column` their colours, and `series` what is shown for a place.

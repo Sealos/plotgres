@@ -135,6 +135,7 @@ Definitions are stored in typed columns and child tables. Only the [earlier vers
 | `password_links` | user_id (one link per user), token_hash, expires_at |
 | `password_reset_links` | the same columns, for links requested on the sign-in page. A user can have several |
 | `delivery_pauses` | channel, until |
+| `recipient_pauses` | channel, recipient, until. For a single webhook or channel in Teams that asked for a pause |
 | `slack_workspace` | method, ciphertext, key_id, updated_at. At most one row |
 | `slack_channels` | channel, position, is_default |
 | `webhooks` | channel (`teams` or `webhook`) and name (unique together, case-insensitive), address_ciphertext, address_key_id, secret_ciphertext, secret_key_id (null for Teams), created_at, updated_at. Alerts, reports and deliveries refer to them by name |
@@ -236,7 +237,9 @@ The code also enforces these rules, which the schema does not show.
 - In a pivot table, `x_column` gives the rows, and the values of `group_column` become the columns.
 - A question has either columns or cohorts. Cohort results have fixed column names, so their visualization names only the column that it shows. See [ADR 51](adr/0051-cohorts.md).
 - For a distribution, the measured field is in `builder_sources`, and the question has at most one column, which forms the groups. The result has fixed column names, so a box plot names only the group column. See [ADR 57](adr/0057-funnels-gauges-boxes-and-regions.md).
+- A treemap has the names of its areas in `x_column`, and `group_column` can split each of them.
 - For a histogram, the measured field is in `builder_histograms`, and the question has no columns. The result has fixed column names, so the visualization names none. See [ADR 67](adr/0067-five-more-kinds-of-charts.md).
+- The steps of a waterfall are its `x_column`, and `show_totals` says whether the total is drawn after them. The total is calculated when the chart is drawn and is not part of the result.
 - `y_min` and `y_max` are also the lowest and highest values of a gauge, and the ends of a box plot's scale.
 - A map takes its places from `x_column`, or from `latitude_column` and `longitude_column`. `group_column` sets the colours. The series are the columns shown for a place, and can have any type.
 - A `jsonb` path yields text, so `json_type` records the type to cast it to before filtering or aggregating.

@@ -137,7 +137,10 @@ func TestProgramsBuildGaugesFunnelsAndBoxes(t *testing.T) {
 		"gauge":     with(draft, "name", "Score", "sql", "SELECT 72 AS score", "visualization", gauge),
 		"funnel":    with(draft, "name", "Steps", "sql", "SELECT 'Visit' AS step, 9 AS n", "visualization", object{"type": "funnel", "x_column": "step", "series": []object{{"column": "n"}}}),
 		"box":       with(draft, "name", "Prices", "definition", pricesByMaker, "visualization", object{"type": "boxplot", "x_column": "maker_id"}),
+		"treemap":   with(draft, "name", "Areas", "sql", "SELECT 'North' AS region, 'Hats' AS product, 9 AS n", "visualization", object{"type": "treemap", "x_column": "region", "group_column": "product", "series": []object{{"column": "n"}}}),
 		"histogram": with(draft, "name", "Often", "definition", object{"source": items, "histogram": with(column("items", "price"), "groups", 8)}, "visualization", object{"type": "histogram"}),
+		"waterfall": with(draft, "name", "Profit", "sql", "SELECT 'Sales' AS step, 9 AS n", "visualization", object{"type": "waterfall", "x_column": "step", "series": []object{{"column": "n"}}}),
+		"no total":  with(draft, "name", "Changes", "sql", "SELECT 'Sales' AS step, 9 AS n", "visualization", object{"type": "waterfall", "x_column": "step", "show_totals": false, "series": []object{{"column": "n"}}}),
 	} {
 		id := token.does("create_question", made)["id"]
 		read := token.does("get_question", object{"id": id})
@@ -146,9 +149,14 @@ func TestProgramsBuildGaugesFunnelsAndBoxes(t *testing.T) {
 		if fmt.Sprint(now["visualization"], now["definition"]) != fmt.Sprint(read["visualization"], read["definition"]) {
 			t.Errorf("%s: read %v, then %v", name, read, now)
 		}
+		// A waterfall has its total unless somebody says otherwise.
+		if shown := a.admin.send("GET", fmt.Sprint("/api/questions/", id), nil).decode()["visualization"].(object)["show_totals"]; shown != (name == "waterfall") {
+			t.Errorf("%s: show_totals is %v", name, shown)
+		}
 		if words := fmt.Sprint(read); name == "gauge" && !strings.Contains(words, "map[color:red from:0 label:Low]") || name == "box" && !strings.Contains(words, "box:map[") {
 			t.Errorf("%s: %s", name, words)
 		}
 	}
+	token.refused("create_question", with(draft, "name", "Areas", "sql", "SELECT 9 AS n", "visualization", object{"type": "treemap", "series": []object{{"column": "n"}}}), "A treemap needs")
 	token.refused("create_question", with(draft, "name", "Score", "sql", "SELECT 72 AS score", "visualization", with(gauge, "type", "kpi")), "Only a")
 }

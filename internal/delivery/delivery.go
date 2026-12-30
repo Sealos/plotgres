@@ -385,7 +385,7 @@ func (o *Outbox) CountDue(ctx context.Context) (count int, err error) {
 	names := slices.Collect(maps.Keys(o.channels))
 	err = o.db.QueryRow(ctx, `
 		SELECT count(*) FROM plotgres.deliveries d WHERE status = 'waiting' AND channel = ANY ($1) AND next_attempt_at <= now()
-			AND NOT EXISTS (SELECT FROM plotgres.delivery_pauses p WHERE p.channel = d.channel AND until > now())`, names).Scan(&count)
+			AND NOT `+isHeld("$2"), names, lastChance).Scan(&count)
 	if err != nil {
 		return 0, fmt.Errorf("count the messages: %w", err)
 	}
@@ -565,14 +565,14 @@ func (o *Outbox) claim(ctx context.Context, channel Channel, how serving) (d cla
 	err = store.InTx(ctx, o.db, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			WITH due AS MATERIALIZED (
-				SELECT id FROM plotgres.deliveries
+				SELECT id FROM plotgres.deliveries d
 				WHERE status = 'waiting' AND channel = $1 AND next_attempt_at <= now() AND (NOT $3 OR kind IN `+ofAccounts+`)
-					AND NOT EXISTS (SELECT FROM plotgres.delivery_pauses WHERE channel = $1 AND until > now())
+					AND NOT `+isHeld("$4")+`
 				-- Somebody waits for the others, and one alert or report can have many messages.
 				ORDER BY CASE kind WHEN 'alert' THEN 1 WHEN 'report' THEN 2 ELSE 0 END, next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED)
 			UPDATE plotgres.deliveries d SET attempts = attempts + 1, sending = true, next_attempt_at = now() + $2::interval
 			FROM due WHERE d.id = due.id
-			RETURNING d.id, d.channel, d.user_id, coalesce(d.subject_id::text, ''), d.recipient, d.kind, d.attempts, d.expires_at <= now()`, channel.Name(), claimTime, how.onlyPeople).
+			RETURNING d.id, d.channel, d.user_id, coalesce(d.subject_id::text, ''), d.recipient, d.kind, d.attempts, d.expires_at <= now()`, channel.Name(), claimTime, how.onlyPeople, lastChance).
 			Scan(&d.id, &d.To.Channel, &d.UserID, &d.SubjectID, &d.To.Recipient, &d.Kind, &d.attempt, &d.expired)
 	})
 	return d, err
@@ -590,13 +590,20 @@ func (o *Outbox) compose(ctx context.Context, d claimed) (message Message, err e
 		if message, err = composer(ctx, tx, d.Request); err != nil {
 			return err
 		}
-		// Only now, because the composer waited for whoever was about to cancel it.
-		var waiting bool
-		err := tx.QueryRow(ctx, "SELECT status = 'waiting' AND attempts = $2 FROM plotgres.deliveries WHERE id = $1", d.id, d.attempt).Scan(&waiting)
-		if err == nil && !waiting {
+		// Only now, because the composer waited for whoever was about to cancel it. now() is the time before that.
+		var waiting, expired bool
+		var reason string
+		err := tx.QueryRow(ctx, "SELECT status = 'waiting' AND attempts = $2, expires_at <= clock_timestamp(), coalesce(error, 'It could not be sent in time.') FROM plotgres.deliveries WHERE id = $1", d.id, d.attempt).
+			Scan(&waiting, &expired, &reason)
+		switch {
+		case err != nil:
+			return err
+		case !waiting:
 			return ErrObsolete
+		case expired: // Its recipient is gone, see Abandon.
+			return &Error{Reason: reason, Permanent: true}
 		}
-		return err
+		return nil
 	})
 	if err != nil {
 		return Message{}, err
@@ -615,7 +622,7 @@ func (o *Outbox) fail(ctx context.Context, d claimed, cause error) error {
 	if failure.RetryAfter > 0 {
 		var err error
 		if failure.OnlyRecipient {
-			err = o.postpone(ctx, d, failure.RetryAfter)
+			err = o.holdRecipient(ctx, d, failure.RetryAfter)
 		} else {
 			err = o.hold(ctx, d.To.Channel, failure.RetryAfter)
 		}
@@ -631,8 +638,8 @@ func (o *Outbox) fail(ctx context.Context, d claimed, cause error) error {
 	return o.finish(ctx, d, `
 		UPDATE plotgres.deliveries SET error = $4, sending = false,
 			next_attempt_at = CASE WHEN $7::interval > '0' AND NOT $8 THEN now() + $7::interval
-				-- Many receivers always ask for a second, also when they are away for hours.
-				ELSE greatest(now() + $7::interval, least(now() + $5::interval, now() + (expires_at - created_at) / 4, expires_at - $6::interval)) END,
+				-- Many receivers always ask for a second, also when they are away for hours. Some ask for more than is left.
+				ELSE least(greatest(now() + $7::interval, least(now() + $5::interval, now() + (expires_at - created_at) / 4)), expires_at - $6::interval) END,
 			status = CASE WHEN $3 OR now() >= expires_at - $6::interval THEN 'failed' ELSE 'waiting' END,
 			finished_at = CASE WHEN $3 OR now() >= expires_at - $6::interval THEN now() END
 		WHERE id = $1 AND attempts = $2 AND status = 'waiting' RETURNING status`,

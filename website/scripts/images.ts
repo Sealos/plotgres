@@ -7,9 +7,11 @@ import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { setTimeout } from "node:timers/promises";
 
+import { themes } from "../src/chart-examples.ts";
 import { example } from "../src/examples.ts";
 import { docsRoot } from "../src/site.ts";
 import { type Page, withPage } from "./browser.ts";
+import { takeChartExamples } from "./chart-pictures.ts";
 
 const app = process.argv[2] ?? "http://localhost:8080";
 const token = process.env.SETUP_TOKEN;
@@ -79,8 +81,9 @@ const fill = `(field, value) => {
 /** Sends requests from the page, which has the session. */
 const client =
   (page: Page) =>
-  async <T extends { id: string }>(path: string, body: object, method = "POST"): Promise<T> => {
-    const request = { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  async <T extends object = { id: string }>(path: string, body: object, method = "POST", accessToken?: string): Promise<T> => {
+    const headers = { "Content-Type": "application/json", ...(accessToken === undefined ? {} : { Authorization: `Bearer ${accessToken}` }) };
+    const request = { method, headers, ...(method === "GET" ? {} : { body: JSON.stringify(body) }) };
     const { status, text } = await page.evaluate<{ status: number; text: string }>(
       `fetch(${JSON.stringify(path)}, ${JSON.stringify(request)}).then(async (answer) => ({ status: answer.status, text: await answer.text() }))`,
     );
@@ -134,7 +137,8 @@ await withPage(async (page) => {
   await page.open(app);
   const send = client(page);
   const password = () => randomBytes(18).toString("base64url");
-  await send("/api/setup", { token, email: "ada@example.com", name: "Ada", password: password() });
+  const ownPassword = password();
+  await send("/api/setup", { token, email: "ada@example.com", name: "Ada", password: ownPassword });
   const { id: connectionId } = await send("/api/connections", connection);
   const cards = [];
   let first: string | undefined;
@@ -168,7 +172,7 @@ await withPage(async (page) => {
   // The SQL of the guide is short, so the answer gets more room.
   await page.evaluate(`localStorage.setItem("plotgres.workspace", JSON.stringify({ browser: 220, editor: 26 }))`);
 
-  for (const theme of ["light", "dark"] as const) {
+  for (const theme of themes) {
     await page.setTheme(theme, true); // Without animations, so that a chart is complete at once.
     await page.resize(1200, 780, 2);
     await page.open(`${app}/dashboards/${dashboard.id}`);
@@ -245,4 +249,6 @@ await withPage(async (page) => {
   }
   await press("Try it");
   await take("alert", { text: "The condition is met now." }, "dialog[open]");
+
+  await takeChartExamples({ app, page, send, take, waitFor, connection, password: ownPassword });
 });

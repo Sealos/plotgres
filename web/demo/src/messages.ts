@@ -7,7 +7,8 @@ export type Headers = readonly (readonly [name: string, value: string])[];
 
 /** From the page to the server. `id` is chosen by the page. */
 export type ToServer =
-  | { type: "start"; persistent: boolean; timeZone: string }
+  /** `example` is the identifier of a question or a dashboard in docs/examples/charts that opens first. */
+  | { type: "start"; persistent: boolean; timeZone: string; example: string | undefined }
   | { type: "request"; id: number; method: string; path: string; headers: Headers; body: Uint8Array<ArrayBuffer> | null }
   | { type: "cancel"; id: number };
 

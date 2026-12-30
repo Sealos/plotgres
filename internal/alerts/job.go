@@ -53,17 +53,22 @@ func (s *Service) Run(ctx context.Context, run *jobs.Run) error {
 		return store.InTx(ctx, s.db, func(tx pgx.Tx) error { return jobs.Delete(ctx, tx, run.ScheduleID) })
 	}
 	if err != nil {
-		return err
+		return errors.Join(jobs.ErrNotBegun, err)
 	}
 	read, failure := s.check(ctx, run, a)
 	if ctx.Err() != nil {
-		return context.Cause(ctx) // It says nothing about the question.
+		cause := context.Cause(ctx)
+		if !errors.Is(cause, jobs.ErrOutOfTime) {
+			return cause // It says nothing about the question.
+		}
+		read, failure = failed("%s", jobs.ErrOutOfTime.Message), jobs.ErrOutOfTime
+		ctx = run.Late()
 	}
 	var (
 		channels []string
 		found    finding // is what was read, unless it may not be used
 	)
-	retried, err := run.SaveLast(ctx, failure, func(tx pgx.Tx) (err error) {
+	retried, err := run.SaveLast(ctx, failure, func(ctx context.Context, tx pgx.Tx) (err error) {
 		found = read
 		channels, err = s.record(ctx, tx, run, a, &found)
 		return err

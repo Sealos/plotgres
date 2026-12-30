@@ -219,6 +219,9 @@ jobs:
           cache-from: type=gha,scope=image-${{ matrix.arch }}
           cache-to: type=gha,scope=image-${{ matrix.arch }},mode=max
       - run: scripts/smoke-test.sh plotgres:ci
+      # From the last release, also in the pull request of the next one. Both architectures store the same.
+      - if: matrix.arch == 'amd64'
+        run: node scripts/test-update.mjs ghcr.io/sealos/plotgres:latest plotgres:ci
       # Both architectures have the same packages.
       - if: github.event_name == 'pull_request' && matrix.arch == 'amd64'
         run: make scan-image SCAN_IMAGE=plotgres:ci
@@ -542,11 +545,13 @@ jobs:
           export TEST_PSQL='["psql", "--host", "localhost"]'
           node node/test/install.ts "$(cygpath --windows "$RUNNER_TEMP/packages")" "$(cygpath --windows "$RUNNER_TEMP/installed")" windows.test.ts program.test.ts
           cd "$RUNNER_TEMP/installed"
+          # As in scripts/test-node.sh.
+          limits=(--test-timeout=180000 --test-force-exit)
           for TEST_RUN_AS in program webassembly; do
             export TEST_RUN_AS
-            node --test windows.test.ts
+            node --test "${limits[@]}" windows.test.ts
           done
-          TEST_RUN_AS=program node --test program.test.ts
+          TEST_RUN_AS=program node --test "${limits[@]}" program.test.ts
 
   # On master, website.yml does it, which also publishes.
   website:
@@ -933,7 +938,10 @@ jobs:
         run: |
           version=${GITHUB_REF_NAME#v}
           cp LICENSE charts/plotgres/
-          helm package charts/plotgres --destination "$RUNNER_TEMP"
+          # Only release-please changes the versions in the file, and it knows no pre-release.
+          before=()
+          if [[ $version == *-* ]]; then before=(--version "$version" --app-version "$version"); fi
+          helm package charts/plotgres "${before[@]}" --destination "$RUNNER_TEMP"
           # Fails if release-please did not set both versions to the one of the tag.
           app=$(helm show chart "$RUNNER_TEMP/plotgres-$version.tgz" | sed -n 's/^appVersion: //p' | tr -d "\"'")
           if [[ $app != "$version" ]]; then
@@ -981,7 +989,8 @@ jobs:
   # release is complete here, and whatever happens to the benchmark changes nothing.
   start-benchmark:
     name: Publish / start benchmark
-    if: startsWith(github.ref, 'refs/tags/v')
+    # The website shows the numbers of releases.
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
     needs: publish-release
     runs-on: ubuntu-24.04
     timeout-minutes: 5

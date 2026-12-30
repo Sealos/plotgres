@@ -1,0 +1,72 @@
+kind: question
+id: revenue-by-category-and-product
+name: What our revenue is made of
+description: By category and product, the last 12 months
+folder: chart-examples
+connection: Shop
+definition:
+  source:
+    alias: order_lines
+    schema: public
+    table: order_lines
+  joins:
+    - type: inner
+      left_alias: order_lines
+      alias: orders
+      schema: public
+      table: orders
+      left_columns: [order_id]
+      right_columns: [id]
+    - type: inner
+      left_alias: order_lines
+      alias: products
+      schema: public
+      table: products
+      left_columns: [product_id]
+      right_columns: [id]
+  formulas:
+    - name: revenue
+      operands:
+        - alias: order_lines
+          column: quantity
+        - operator: times
+          alias: order_lines
+          column: unit_price
+  columns:
+    - alias: products
+      column: category
+      label: Category
+    - alias: products
+      column: name
+      label: Product
+    - formula: revenue
+      aggregate: sum
+      label: Revenue
+  filters:
+    - alias: orders
+      column: status
+      operator: not_equals
+      operands: [cancelled]
+    - alias: orders
+      column: ordered_at
+      operator: in_period
+      operands: [last-12-months]
+    - alias: products
+      column: category
+      operator: equals
+      parameter: category
+  sorts:
+    - column: 2
+      descending: true
+parameters:
+  - name: category
+    label: Category
+    type: text
+visualization:
+  type: treemap
+  x_column: Category
+  group_column: Product
+  number_prefix: €
+  decimals: 0
+  series:
+    - column: Revenue

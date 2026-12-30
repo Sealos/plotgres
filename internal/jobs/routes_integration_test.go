@@ -268,7 +268,7 @@ func TestAJobKnowsWhetherItRunsAgain(t *testing.T) {
 		run := w.claim(s)
 		var again bool
 		if err := run.Save(t.Context(), func(tx pgx.Tx) (err error) {
-			again, err = run.willRetry(t.Context(), tx)
+			again, err = run.willRetry(t.Context(), tx, errors.New("broken"))
 			return err
 		}); err != nil {
 			t.Fatal(err)

@@ -240,6 +240,7 @@ test-packages-systems: ## Install the packages of `make packages` in containers,
 .PHONY: check-node
 check-node: $(NODE_DEPS) ## Lint the npm packages, check their types and run the tests that need no server
 	$(NODE) pnpm lint
+	$(NODE) pnpm typecheck
 	$(NODE) pnpm test
 
 .PHONY: lint-chart
@@ -257,6 +258,11 @@ test-terraform: ## Test the Terraform module without a cluster (needs Terraform,
 .PHONY: smoke-test
 smoke-test: image ## Test the container image against a fresh PostgreSQL
 	scripts/smoke-test.sh plotgres:dev
+
+.PHONY: test-update
+test-update: image ## Update an installation with data from the last release to the container image
+	docker pull --quiet ghcr.io/sealos/plotgres:latest
+	node scripts/test-update.mjs ghcr.io/sealos/plotgres:latest plotgres:dev
 
 .PHONY: import-examples
 import-examples: ## Test the import with a real Metabase and Redash, and record their answers
@@ -326,9 +332,13 @@ site: $(SITE_DEPS) ## Build the public website into website/dist
 	@if [ -d web/demo/dist ]; then cp -R web/demo/dist website/dist/demo; else echo "Without the demo: run make demo first to include it."; fi
 
 .PHONY: site-images
-site-images: ## Take the pictures of the website and the guides from SITE_IMAGE, or from an image of this code
+site-images: $(SITE_DEPS) ## Take the pictures of the website and the guides from SITE_IMAGE, or from an image of this code
 	$(if $(SITE_IMAGE),,docker build --quiet --tag $(DOCKER_PREFIX)-site-images .)
 	scripts/website-images.sh $(or $(SITE_IMAGE),$(DOCKER_PREFIX)-site-images)
+
+.PHONY: chart-examples
+chart-examples: $(SITE_DEPS) ## Copy the SQL of docs/examples/charts into docs/chart-examples.md
+	$(SITE) node scripts/chart-examples.ts
 
 .PHONY: site-check
 site-check: site ## Build the public website and check its links, requests and examples
@@ -362,3 +372,4 @@ e2e-down: ## Remove an end-to-end environment that was killed
 .PHONY: lint-e2e
 lint-e2e: $(E2E_DEPS) ## Lint the end-to-end tests and check their types
 	$(E2E) pnpm lint
+	$(E2E) pnpm typecheck

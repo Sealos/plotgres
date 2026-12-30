@@ -30,6 +30,63 @@ func TestFunnels(t *testing.T) {
 	}
 }
 
+func TestTreemaps(t *testing.T) {
+	x := func(v questions.Visualization) string {
+		if v.GroupColumn == nil {
+			return *v.XColumn
+		}
+		return *v.XColumn + " > " + *v.GroupColumn
+	}
+	for name, test := range map[string]struct{ settings, want string }{
+		"chosen":                     {`{"treemap.grouping": "shop", "treemap.sub_grouping": "kind", "treemap.value": "n"}`, "shop > kind"},
+		"without a second level":     {`{"treemap.grouping": "kind", "treemap.sub_grouping": null, "treemap.value": "n"}`, "kind"},
+		"as Metabase does by itself": {`{}`, "kind > shop"},
+		"one column chosen":          {`{"treemap.grouping": "shop"}`, "shop > kind"},
+	} {
+		q := drawn(t, (&mbCard{Display: "treemap", Settings: raw(t, test.settings), Columns: []mbColumn{{Name: "kind", BaseType: "type/Text"}, {Name: "shop", BaseType: "type/Text"}, {Name: "n", BaseType: "type/Integer"}}}).convertChart)
+		if v := q.Visualization; lines(v) != "treemap, n" || x(v) != test.want || len(q.Notes) > 0 {
+			t.Errorf("%s: %+v, %+v", name, v, q.Notes)
+		}
+	}
+	const columns = `"treemap.grouping": "shop", "treemap.value": "n"`
+	formatted := metabaseChart(t, "treemap", `{`+columns+`, "treemap.decimal_places": 1, "column_settings": {"[\"name\",\"n\"]": {"prefix": "€"}}}`, "shop", "n")
+	if v := formatted.Visualization; v.NumberPrefix != "€" || v.Decimals == nil || *v.Decimals != 1 {
+		t.Errorf("the format is %+v", v)
+	}
+	for _, row := range []string{`{"key": "a", "name": "A", "originalName": "a"}`, `{"key": "a", "name": "a", "originalName": "a", "enabled": false}`} {
+		metabaseChart(t, "treemap", `{`+columns+`, "treemap.rows": [`+row+`]}`, "shop", "n").says(t, "hidden or renamed")
+	}
+	if unknown := metabaseChart(t, "treemap", `{}`); unknown.Visualization.Type != questions.Table {
+		t.Errorf("it is %+v", unknown.Visualization)
+	}
+}
+
+func TestWaterfalls(t *testing.T) {
+	const columns = `"graph.dimensions": ["step"], "graph.metrics": ["amount"]`
+	plain := metabaseChart(t, "waterfall", `{`+columns+`, "column_settings": {"[\"name\",\"amount\"]": {"prefix": "€"}}}`, "id", "step", "amount")
+	if v := plain.Visualization; lines(v) != "waterfall, amount" || *v.XColumn != "step" || !v.ShowTotals || v.NumberPrefix != "€" || len(plain.Notes) > 0 {
+		t.Errorf("the waterfall is %+v, %+v", v, plain.Notes)
+	}
+	if without := metabaseChart(t, "waterfall", `{`+columns+`, "waterfall.show_total": false}`, "step", "amount"); without.Visualization.ShowTotals {
+		t.Error("it has a total")
+	}
+	metabaseChart(t, "waterfall", `{`+columns+`, "waterfall.increase_color": "#84BB4C"}`, "step", "amount").says(t, "Its colours are left out")
+	metabaseChart(t, "waterfall", `{`+columns+`, "graph.show_goal": true}`, "step", "amount").says(t, "goal line is left out")
+	named := metabaseChart(t, "waterfall", `{`+columns+`, "series_settings": {"amount": {"title": "Profit"}}, "graph.y_axis.title_text": "Euro"}`, "step", "amount")
+	if named.says(t, "titles and the fixed range"); named.Visualization.Series[0].Label != "Profit" {
+		t.Errorf("the series is %+v", named.Visualization.Series)
+	}
+	for scale, isSaid := range map[string]bool{"timeseries": true, "ordinal": false} {
+		card := &mbCard{Display: "waterfall", Settings: raw(t, `{`+columns+`, "graph.x_axis.scale": "`+scale+`"}`), Columns: []mbColumn{{Name: "step", BaseType: "type/Date"}, {Name: "amount", BaseType: "type/Integer"}}}
+		if q := drawn(t, card.convertChart); (len(q.Notes) > 0) != isSaid {
+			t.Errorf("steps on an axis that is %s: %+v", scale, q.Notes)
+		}
+	}
+	if guessed := metabaseChart(t, "waterfall", `{}`, "step", "n"); guessed.Visualization.Type != questions.Waterfall && guessed.Visualization.Type != questions.Table {
+		t.Errorf("it is %+v", guessed.Visualization)
+	}
+}
+
 func TestGauges(t *testing.T) {
 	full := metabaseChart(t, "gauge", `{"gauge.segments": [{"min": 50, "max": 100, "color": "#84BB4C", "label": "Good"}, {"min": 0, "max": 50, "color": "#ED6E6E", "label": ""}],
 		"column_settings": {"[\"name\",\"score\"]": {"suffix": " %"}}}`, "score", "other")

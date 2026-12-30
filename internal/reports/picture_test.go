@@ -271,7 +271,7 @@ func TestWhatHasNoPicture(t *testing.T) {
 	}{
 		"a table":                    {questions.Visualization{Type: questions.Table}, two, many[:3], whole, nil},
 		"dots":                       {drawn(questions.Scatter, "day", "orders"), two, many[:3], whole, nil},
-		"a kind of another version":  {drawn("treemap", "day", "orders"), two, many[:3], whole, nil},
+		"a kind of another version":  {drawn("unknown", "day", "orders"), two, many[:3], whole, nil},
 		"nothing":                    {drawn(questions.Line, "day", "orders"), two, nil, whole, nil},
 		"rows that are missing":      {drawn(questions.Line, "day", "orders"), two, many[:3], query.Summary{Truncation: query.TruncatedRows}, nil},
 		"too many rows":              {drawn(questions.Line, "day", "orders"), two, many, whole, nil},
@@ -440,8 +440,11 @@ func TestAnEmailWithEveryKindOfPicture(t *testing.T) {
 	regions.Combine = "sum"
 	addOf("Orders by country in Europe", regions, names, textRows([]string{"DE", "930"}, []string{"France", "610"}, []string{"Italien", "420"}, []string{"ES", "300"}, []string{"Atlantis", "7"}, []string{"PL", "180"}, []string{"SE", "150"}, []string{"MT", "12"}, []string{"CH", "210"}, []string{"AT", "190"}, []string{"NL", "260"}, []string{"PT", "95"}, []string{"NO", "80"}))
 	addOf("Orders by country", regions, names, textRows([]string{"US", "2930"}, []string{"Brazil", "610"}, []string{"AU", "420"}, []string{"ZA", "300"}, []string{"IN", "1807"}, []string{"CN", "2150"}, []string{"SG", "120"}, []string{"CA", "210"}, []string{"GB", "890"}, []string{"FR", "860"}, []string{"NG", "95"}, []string{"RU", "80"}, []string{"EG", "50"}))
+	treemap, kind := drawn(questions.Treemap, "place", "n"), "kind"
+	treemap.GroupColumn = &kind
+	addOf("Revenue by department and kind", treemap, append(slices.Clone(names), query.Column{Name: kind, Type: "text"}), textRows([]string{"Bicycles", "48200", "City bikes"}, []string{"Bicycles", "39100", "Racing bikes"}, []string{"Clothing", "21300", "Jackets"}, []string{"Clothing", "9800", "Gloves"}, []string{"Repairs", "11200", "Service"}))
 	page, text := email.HTML(message), email.Text(message)
-	if strings.Count(page, "<img ") != 11 || strings.Contains(text, "png") || !strings.Contains(text, "From 14 (Jan 2026)") {
+	if strings.Count(page, "<img ") != 12 || strings.Contains(text, "png") || !strings.Contains(text, "From 14 (Jan 2026)") {
 		t.Error("the pictures are not where they belong")
 	}
 	if directory := os.Getenv("PICTURES_DIR"); directory != "" {

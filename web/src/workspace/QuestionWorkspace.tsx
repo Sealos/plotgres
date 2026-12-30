@@ -14,8 +14,9 @@ import { StoredAge } from "../schedules/ScheduleStrip";
 import { takesTyped } from "../editor/settling";
 import { useFrame } from "../shell/frame";
 import { useShortcuts } from "../shell/shortcuts";
-import { Badge, Button, cx, EmptyState, ErrorState, IconButton, LoadingState, Splitter, Tabs, useWide } from "../ui";
-import { type Execution, formatDuration, missingRowsText, type QueryError, resultOf, rowsText, runningText } from "./execution";
+import { Badge, Button, cx, IconButton, LoadingState, Splitter, Tabs, useWide } from "../ui";
+import { Answer } from "./Answer";
+import { type Execution, formatDuration, missingRowsText, resultOf, rowsText, runningText } from "./execution";
 import styles from "./QuestionWorkspace.module.css";
 import { WorkspaceListContext } from "./listContext";
 import { defaultSizes, usePaneSizes } from "./usePaneSizes";
@@ -195,7 +196,7 @@ export function QuestionWorkspace({
       setSizes({ [pane.open]: true });
     }
     // Once for each object. Whoever closes the pane afterwards keeps it closed.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [browserWanted]);
   // Whatever asked: Run, Explain, or a key in the editor or in the field of a parameter.
   const running = execution.state === "running";
@@ -484,67 +485,6 @@ export function QuestionWorkspace({
 
 const earlier: Record<Outdated, string> = { values: "earlier values", query: "an earlier query", connection: "another connection" };
 const noteOf = (what: string, outdated: Outdated | undefined) => outdated && `${what} of ${earlier[outdated]}`;
-
-/** The result, or what there is instead of one. */
-export function Answer({
-  execution,
-  idle = <EmptyState title="No result yet">Run the query to see its rows here.</EmptyState>,
-  errorAction,
-  shape = "rows",
-  keeps = () => false,
-  draw,
-}: {
-  execution: Execution;
-  idle?: ReactNode;
-  errorAction?: ReactNode;
-  /** Of its outline while it is awaited. */
-  shape?: "rows" | "bars";
-  /** Whether the earlier rows stay, dimmed, while the same place waits for new ones. */
-  keeps?: (earlier: ResultSet) => boolean;
-  draw: (result: ResultSet) => ReactNode;
-}) {
-  const [earlier, setEarlier] = useState<ResultSet>();
-  const next = execution.state === "succeeded" ? execution.result : execution.state === "running" ? earlier : undefined;
-  if (next !== earlier) {
-    setEarlier(next);
-  }
-  switch (execution.state) {
-    case "idle":
-      return idle;
-    case "running":
-    case "succeeded": {
-      const isEarlier = execution.result === undefined;
-      const shown = execution.result ?? (earlier !== undefined && keeps(earlier) ? earlier : undefined);
-      return shown === undefined ? (
-        <LoadingState shape={shape} visible={execution.state === "running" && execution.waiting !== undefined}>
-          {execution.state === "running" ? runningText(execution) : ""}
-        </LoadingState>
-      ) : (
-        // The same element before and after, so that what was opened or switched off in it stays.
-        <div className={styles.answer} data-earlier={isEarlier || undefined} inert={isEarlier}>{draw(shown)}</div>
-      );
-    }
-    case "cancelled":
-      return <EmptyState title="Cancelled">The query was stopped before it finished.</EmptyState>;
-    case "failed":
-      return <Failure error={execution.error} action={errorAction} />;
-  }
-}
-
-function Failure({ error, action }: { error: QueryError; action: ReactNode }) {
-  const { code, message, detail, hint, sqlState, requestId } = error;
-  if (code === "view_not_filled") { // Nothing is wrong with the question.
-    return <EmptyState title="No data yet">{message}{detail !== undefined && <span className={styles.message}>{detail}</span>}</EmptyState>;
-  }
-  return (
-    <ErrorState title="The query failed" action={action} requestId={requestId}>
-      <span className={styles.message}>{message}</span>
-      {detail !== undefined && <span className={styles.message}>{detail}</span>}
-      {hint !== undefined && <span className={styles.message}>Hint: {hint}</span>}
-      {sqlState !== undefined && <span className={styles.message}>PostgreSQL error {sqlState}</span>}
-    </ErrorState>
-  );
-}
 
 function Status({ execution, rowLimit, stored, note }: { execution: Execution; rowLimit: { onOpen?: () => void } | undefined; stored: StoredInfo | undefined; note: string | false | undefined }) {
   // A phone has room for the number of rows only. Their age is above, with the schedule.

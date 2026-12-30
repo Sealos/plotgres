@@ -4,9 +4,12 @@
   "type": "module",
   "license": "SEE LICENSE IN ../LICENSE",
   "packageManager": "pnpm@12.31.0+sha512.90cdfee8c65ef9820815252693b0ca14d16bb15283fb5729d82b37dc33c46f69a0dc2539c0cca8a7f737a5a1e20a351d630611ce0809504f824daa7e36f4b9d0",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
-    "lint": "eslint --max-warnings 0 . && tsc",
+    "lint": "oxlint",
+    "typecheck": "tsc",
     "test": "playwright test",
     "test:demo": "playwright test --config demo/playwright.config.ts"
   },
@@ -15,9 +18,9 @@
     "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
     "axe-core": "4.14.1",
-    "eslint": "10.17.0",
+    "oxlint": "1.99.0",
+    "oxlint-tsgolint": "7.1.2000",
     "pg": "8.23.1",
-    "typescript": "6.0.3",
-    "typescript-eslint": "8.77.0"
+    "typescript": "6.0.3"
   }
 }

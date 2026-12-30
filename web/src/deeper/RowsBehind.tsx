@@ -9,7 +9,7 @@ import { PartContext } from "../charts/part";
 import { Button, Dialog } from "../ui";
 import { describeAge, withinSentence } from "../schedules/words";
 import { resultOf } from "../workspace/execution";
-import { Answer } from "../workspace/QuestionWorkspace";
+import { Answer } from "../workspace/Answer";
 import styles from "./NextSteps.module.css";
 import { type AskedQuestion, originOf } from "./steps";
 import type { PartGroup } from "../charts/partValues";
@@ -38,7 +38,7 @@ export function RowsBehind({ label, asked: { connectionId, definition, parameter
   useEffect(() => {
     void start(requestFor("run"), { connectionId, query: label, values: {} });
     // What it shows never changes while it is open.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [start]);
   const result = resultOf(execution);
   const isCut = result !== undefined && result.partial !== true && result.rowCount >= mostRows;

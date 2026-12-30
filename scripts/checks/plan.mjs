@@ -50,7 +50,7 @@ const rules = [
   [/^web\//, ["web", ...builds]],
   // The server is compiled with some of these, and tests in Go read others.
   [/^web\/.*\.(json|go)$/, ["go-lint", ...goTests]],
-  [/^web\/tsconfig\.base\.json$/, ["browser-lint"]], // That of the browser tests extends it.
+  [/^web\/(tsconfig\.base\.json|oxlint\.rules\.js)$/, ["browser-lint"]], // Those of the browser tests extend them.
   [/^e2e\/[^/]+$|^e2e\/(tests|sample|model)\//, ["browser-lint", "browser", "website", "demo"]],
   [/^e2e\/openid\//, ["browser", "packages", "npm", "website"]],
   [/^e2e\/demo\//, ["browser-lint", "website", "demo"]],
@@ -62,7 +62,10 @@ const rules = [
   [/^(web|website|e2e|node)\/(.*\/)?(package\.json|pnpm-[^/]+)$/, ["web"]],
   [/^(docs|benchmark)\/|^[^/]+\.md$/, ["website"]],
   [/^website\//, ["website", "demo"]],
-  [/^website\/(scripts\/|src\/(examples|site)\.ts$)|^docs\/((installation|getting-started|guides\/(postgresql-alerts|retention-cohorts))\.md$|examples\/)/, ["website", "pictures"]],
+  [/^website\/(scripts\/|src\/(chart-examples|examples|site)\.ts$)|^docs\/((installation|getting-started|guides\/(postgresql-alerts|retention-cohorts))\.md$|examples\/)/, ["website", "pictures"]],
+  // The website, its pictures and the demo show them, and tests in Go apply them to the shop of the demo.
+  [/^docs\/examples\/charts\//, ["website", "demo", "pictures", "go-unit", "api"]],
+  [/^web\/demo\/src\/shop\.sql$/, ["api"]],
   // Only `make format`, editors and "git blame" read these.
   [/^(\.oxfmtrc\.json|\.editorconfig|\.git-blame-ignore-revs)$/, []],
   // Documents that tests read, see checks.test.mjs.

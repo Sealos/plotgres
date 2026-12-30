@@ -30,7 +30,7 @@ import { usePageTitle } from "../ui/usePageTitle";
 import { resultOf } from "../workspace/execution";
 import { QuestionWorkspace, type ResultView } from "../workspace/QuestionWorkspace";
 import { ChartPane } from "./ChartPane";
-import { toDeclaration } from "./draft";
+import { toDeclaration } from "./declaration";
 import { ResultButtons } from "./ResultButtons";
 import { TablePane } from "./TablePane";
 import { toSent } from "./tableColumns";

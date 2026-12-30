@@ -139,7 +139,7 @@ function Tree({ connectionId, catalog, query, onInsert, onPreview, publicTables,
 
   const [height] = useState(() => (window.matchMedia("(pointer: coarse)").matches ? touchRowHeight : rowHeight));
   // The React Compiler, which this rule prepares for, is not in use.
-  // eslint-disable-next-line react-hooks/incompatible-library
+  // oxlint-disable-next-line react/incompatible-library
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,

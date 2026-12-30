@@ -96,14 +96,14 @@ const canvas = "src/charts/ChartCanvas.tsx";
  */
 const limits: Record<string, Limit> = {
   "The sign-in and the lists": { parts: ["index.html"], files: 8, kilobytes: 152 },
-  "The list of questions with a preview": { parts: ["index.html", "src/questions/QuestionPreview.tsx"], files: 19, kilobytes: 199 },
-  "A dashboard with charts": { parts: [...dashboard, canvas], files: 36, kilobytes: 441 },
-  "A dashboard with tables": { parts: [...dashboard, "src/results/ResultsTable.tsx"], files: 36, kilobytes: 275 },
-  "A question without SQL": { parts: [...question, "src/questions/BuilderQuestion.tsx"], files: 67, kilobytes: 353 },
-  "A question in SQL": { parts: [...question, "src/questions/SqlQuestion.tsx", "src/editor/CodeEditor.tsx"], files: 67, kilobytes: 467 },
-  "The page of a connection": { parts: ["index.html", "src/connections/ConnectionPage.tsx"], files: 44, kilobytes: 281 },
-  "The settings": { parts: ["index.html", "src/settings/SettingsPage.tsx"], files: 30, kilobytes: 188 },
-  "A public link with charts": { parts: ["shared.html", canvas], files: 19, kilobytes: 337 },
+  "The list of questions with a preview": { parts: ["index.html", "src/questions/QuestionPreview.tsx"], files: 19, kilobytes: 176 },
+  "A dashboard with charts": { parts: [...dashboard, canvas], files: 36, kilobytes: 446 },
+  "A dashboard with tables": { parts: [...dashboard, "src/results/ResultsTable.tsx"], files: 36, kilobytes: 279 },
+  "A question without SQL": { parts: [...question, "src/questions/BuilderQuestion.tsx"], files: 67, kilobytes: 363 },
+  "A question in SQL": { parts: [...question, "src/questions/SqlQuestion.tsx", "src/editor/CodeEditor.tsx"], files: 67, kilobytes: 477 },
+  "The page of a connection": { parts: ["index.html", "src/connections/ConnectionPage.tsx"], files: 44, kilobytes: 221 },
+  "The settings": { parts: ["index.html", "src/settings/SettingsPage.tsx"], files: 30, kilobytes: 193 },
+  "A public link with charts": { parts: ["shared.html", canvas], files: 19, kilobytes: 346 },
 };
 
 /** Fails the build if a page loads more at first than it may. */

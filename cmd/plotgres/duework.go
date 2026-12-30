@@ -115,7 +115,8 @@ func (m *modules) doDueWork(ctx context.Context, logger *slog.Logger) (done dueW
 		return done, err
 	}
 	noting, cancelNoting := context.WithTimeout(begin, timeToNote)
-	if err := m.jobs.NoteCall(noting); err != nil {
+	gap, err := m.jobs.NoteCall(noting)
+	if err != nil {
 		// Administrators then see an older time, which is no reason to do nothing.
 		logger.LogAttrs(ctx, slog.LevelWarn, "a call for due work could not be recorded", slog.Any("error", err))
 	}
@@ -129,7 +130,7 @@ func (m *modules) doDueWork(ctx context.Context, logger *slog.Logger) (done dueW
 	)
 	wg.Go(func() {
 		defer close(jobsDone)
-		ended, jobsErr = m.jobs.WorkDue(begin, working, called)
+		ended, jobsErr = m.jobs.WorkDue(begin, working, jobs.Call{At: called, Gap: gap})
 	})
 	// Jobs make messages, so this goes on until they are done.
 	wg.Go(func() {

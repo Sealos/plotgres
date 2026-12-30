@@ -1,0 +1,60 @@
+.area {
+  position: absolute;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 0.3125rem;
+  border-radius: 2px;
+  line-height: 1rem;
+}
+
+/* The smallest are smaller than their padding. */
+.area:empty {
+  padding: 0;
+}
+
+.name,
+.value {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name {
+  font-weight: 550;
+}
+
+.value {
+  font-variant-numeric: tabular-nums;
+}
+
+.heading {
+  display: flex;
+  gap: var(--space-2);
+  padding: 0.125rem 0.3125rem;
+}
+
+.heading .name {
+  flex: 0 1 auto;
+}
+
+.heading .value {
+  flex: none;
+}
+
+.area:hover {
+  filter: brightness(1.06);
+}
+
+.area[data-current] {
+  z-index: 1;
+  outline: 2px solid var(--color-text);
+  outline-offset: -1px;
+  box-shadow: 0 0 0 3px var(--color-surface);
+}
+
+.unnamed {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}

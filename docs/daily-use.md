@@ -632,6 +632,7 @@ You choose the type, the axis and the values beside the chart.
 |---|---|
 | Line, area, bar | Values along an axis. Areas and bars can be stacked. Areas with values above and below zero are drawn as lines. [Bars and lines](#bars-and-lines-together-and-a-second-axis) can share a chart |
 | Pie | Parts of a whole. With more than eight slices, it shows the seven largest and the sum of the others |
+| Treemap | [Parts of a whole](#treemaps) as areas, on one or two levels. It has room for more parts than a pie |
 | Scatter | A dot for each row, over numbers or dates |
 | KPI card | One number, from the [first row](#one-number-from-several-rows). **Compare with** shows the change since another column |
 | Map | [Places](#maps) as points, lines or areas |
@@ -639,9 +640,12 @@ You choose the type, the axis and the values beside the chart.
 | Funnel | [How many are left](#funnels) after each step |
 | Gauge | [One number](#gauges) between a lowest and a highest value |
 | Histogram | [How often values occur](#histograms), in groups of equal width |
+| Waterfall | [How changes add up](#waterfall-charts), step by step, to a total |
 | Box plot | [How numbers spread](#box-plots): the middle half, the median and outliers |
 | Pivot table | The values of one column as rows, and those of another as columns. **Shade by value** colours the cells like a heat map |
 | Cohorts | [Retention](#retention-cohorts): who comes back. Only for a result that has its columns |
+
+[Chart examples](chart-examples.md) has at least one example of each, with a picture and the query.
 
 The table button above a chart shows the rows behind it, with the [settings of the table](#tables). A column that is hidden there stays hidden, even if the chart uses it.
 
@@ -755,6 +759,16 @@ A gauge shows one number, from the [first row](#one-number-from-several-rows), b
 
 Without a lowest value, the gauge begins at zero, or lower if the number is negative. Without a highest value, it ends at a round number that depends on the current number and lies above the start of the last range. Set both if you want to compare a gauge over time. A number outside the gauge stops at its end.
 
+### Treemaps
+
+A treemap shows what a total is made of, for example revenue by category and product. Each value is a rectangle, and larger values get larger areas. Choose the column with the names under **Areas**. **Split by** is optional and divides each area again, so that every category becomes a block with its products in it.
+
+Rows with the same names are added up. Only values above zero have an area, so rows with zero, a negative value or no value are left out. A note below the chart tells you about both.
+
+Point at an area to see its value and its share of the total and of its block. Areas that are too small for their name are left blank. On a phone, use the table button to see every name and value.
+
+A treemap shows up to 30 areas, or 8 blocks with 20 parts each. Beyond that, and for anything below 0.2% of the total, it adds up the smallest ones as "Other", which you can click like any other area. The seven largest are always shown. With a single level, only those seven have a colour of their own, and the rest are grey.
+
 ### Histograms
 
 A histogram shows how often values occur, for example how many orders were worth 10 to 20 euros. In the query builder, choose [Distribution (histogram)](#distribution-histogram).
@@ -771,6 +785,22 @@ FROM orders GROUP BY 1, 2 ORDER BY 1
 ```
 
 Plotgres won't build a histogram from a plain list of values.
+
+### Waterfall charts
+
+A waterfall chart shows how a series of increases and decreases leads to a total, such as from sales through refunds and costs to profit. Each bar starts where the previous one ended. You need one column with the names of the steps and one with the changes, where decreases are negative:
+
+```sql
+SELECT step, amount FROM (
+  SELECT 1 AS place, 'Sales' AS step, sum(total) AS amount FROM orders
+  UNION ALL SELECT 2, 'Refunds', -sum(amount) FROM refunds
+  UNION ALL SELECT 3, 'Costs', -sum(amount) FROM costs
+) AS steps ORDER BY place
+```
+
+The steps appear in the order of the rows. Don't return a row for the total, because Plotgres calculates it and draws it as the last bar. You can turn that off with **Total at the end** in the chart settings.
+
+Point at a bar, or use the arrow keys, to see the change and the running total after it. Steps without a value get no bar. If the row limit may have cut off some steps, the total is left out.
 
 ### Box plots
 
@@ -1010,13 +1040,14 @@ For questions in SQL, Plotgres doesn't guess which rows are behind a value. Crea
 | Pivot table | A cell. Totals and headings do nothing |
 | Cohorts | Nothing |
 | KPI card, gauge and large numbers | The number |
-| Funnel, box plot, histogram | A step, a box or a bar |
+| Funnel, box plot, histogram, waterfall | A step, a box or a bar. The total of a waterfall does nothing |
+| Treemap | An area, or the heading of a block for everything in it |
 | Table | A cell. If you chose one of the actions above, one press is enough. A link in a cell comes first |
 | Map, map of regions | The button in the details of a place |
 
 Clicking a goal or the legend doesn't start any of these actions. They are also off in full screen and while you edit the dashboard.
 
-With the keyboard, go to a chart with Tab. The arrow keys move through its parts and announce each one, and Enter does what a click does. The events of a chart are the next stop of Tab. In a table, Enter runs the action, and the space bar opens the cell. On a phone, the menu opens at the bottom of the screen.
+With the keyboard, go to a chart with Tab. The arrow keys move through its parts and announce each one, and Enter does what a click does. In a treemap, down goes into a block and up goes back out. The events of a chart are the next stop of Tab. In a table, Enter runs the action, and the space bar opens the cell. On a phone, the menu opens at the bottom of the screen.
 
 Visitors of a [public link](sharing.md) or an embedded dashboard can only filter the page that they see.
 
@@ -1035,7 +1066,7 @@ A schedule runs a question regularly and stores its result, so everyone who can 
 - The schedule runs with the current access of its owner, who is the last person to save it. If you lose access to the connection, it fails. If you are deactivated, it is paused until an administrator gives it to someone else.
 - Connections that tell the database who runs a query can't have schedules.
 
-Administrators see all schedules under **Activity**, with their runs and failures. On some hosts, Plotgres [runs schedules only when something calls it](configuration.md#due-work). They can pause one, restart it or give it to someone else. An editor can still remove a paused schedule and make a new one. To forbid schedules for a connection, choose **Do not store results** in its settings.
+Administrators see all schedules under **Activity**, with their runs and failures. They can pause one, restart it or give it to someone else. An editor can still remove a paused schedule and make a new one. To forbid schedules for a connection, choose **Do not store results** in its settings. On some hosts, schedules run only [when something calls Plotgres](configuration.md#due-work).
 
 ## Alerts
 
@@ -1123,7 +1154,7 @@ Recipients see everything in the report, even if they have no access to Plotgres
 |---|---|
 | A KPI card, or a single row with up to 6 numbers | The numbers, large, with the change if the card compares two, and [which row](#one-number-from-several-rows) a KPI is from |
 | A gauge | The number, large, and a picture of the gauge |
-| A line, area, bar or pie chart, a funnel, a box plot, a histogram or a map of regions | A picture of the chart, and a table. A pie begins with its largest slice |
+| A line, area, bar or pie chart, a treemap, a funnel, a box plot, a histogram, a waterfall or a map of regions | A picture of the chart, and a table. A pie begins with its largest slice |
 | Everything else | A table |
 | A text | The text |
 

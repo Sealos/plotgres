@@ -3,6 +3,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { routes as pages } from "../routes";
+import { sendUntil } from "../test/events";
 import { type Handler, serve, signInRequired } from "../test/server";
 
 const ada = { id: "u1", name: "Ada", email: "ada@example.com", role: "administrator" };
@@ -108,8 +109,8 @@ it("keeps the recovery codes on the screen when somebody comes back to the tab",
   }, true);
   await screen.findByRole("heading", { name: "Your account" });
   state.signedIn = false;
-  fireEvent.focus(window);
-  const again = within(await screen.findByRole("dialog", { name: "Your session has ended" }));
+  await sendUntil(() => new Event("focus"), () => screen.getByRole("dialog", { name: "Your session has ended" }));
+  const again = within(screen.getByRole("dialog", { name: "Your session has ended" }));
   fireEvent.input(again.getByLabelText("Password"), { target: { value: "secret words" } });
   fireEvent.click(again.getByRole("button", { name: "Sign in" }));
   fireEvent.input(await again.findByLabelText("Code that the app shows"), { target: { value: "123456" } });

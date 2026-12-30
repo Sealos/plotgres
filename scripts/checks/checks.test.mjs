@@ -91,6 +91,21 @@ test("a file that a test in Go reads makes the test run", () => {
   assert.ok(found > 10);
 });
 
+test("the examples of charts make everything run that shows or tries them", () => {
+  assert.deepEqual(run("docs/examples/charts/questions/revenue-by-product.yaml"), ["go-unit", "api", "website", "demo", "pictures"]);
+  assert.deepEqual(run("docs/chart-examples.md"), ["website"]);
+});
+
+// CI takes new pictures before it checks the website, so nothing there notices that the repository lacks one.
+test("each example of a chart has its pictures in the repository", () => {
+  for (const file of tracked) {
+    const [, id] = /^docs\/examples\/charts\/(?:questions|dashboards)\/(.+)\.yaml$/.exec(file) ?? [];
+    for (const theme of id ? ["light", "dark"] : []) {
+      assert.ok(tracked.includes(`docs/images/charts/${id}-${theme}.webp`), `${file} has no picture for the ${theme} theme. Run: make site-images`);
+    }
+  }
+});
+
 test("a document that a test in TypeScript reads makes the test run", () => {
   const documents = /["'`/]docs\/([a-z-]+\.md)["'`]/g;
   const places = [[/^node\/.*\.test\.ts$/, "npm"], [/^e2e\/tests\/.*\.ts$/, "browser"], [/^web\/src\/.*\.test\.tsx?$/, "web"]];
@@ -109,6 +124,11 @@ test("a project that extends the configuration of another is checked with it", (
   for (const file of tracked.filter((name) => /^[a-z0-9]+\/tsconfig[a-z.]*\.json$/.test(name))) {
     const [, extended] = /"extends": "\.\.\/([^"]+)"/.exec(read(file)) ?? [];
     if (extended) assert.ok(run(extended).includes(needed[file.split("/")[0]]), `${file} extends ${extended}`);
+  }
+  for (const folder of ["web", "e2e", "node"]) {
+    const [, rules] = /from "\.\.?\/(.*oxlint\.rules\.js)"/.exec(read(`${folder}/oxlint.config.ts`)) ?? [];
+    assert.ok(rules, folder);
+    assert.ok(run(folder === "web" ? `web/${rules}` : rules).includes(needed[folder]), `the linter of ${folder} uses ${rules}`);
   }
 });
 
@@ -131,6 +151,13 @@ test("parts take about the same time, and new tests are spread evenly", () => {
   assert.ok(Math.max(...seconds) - Math.min(...seconds) <= least, String(seconds));
   const fresh = share(names, {}, 3).map((part) => part.names.length);
   assert.ok(Math.max(...fresh) - Math.min(...fresh) <= 1);
+});
+
+test("a release pull request tests the update from the last release", () => {
+  const { "extra-files": others } = JSON.parse(read(".github/release-please-config.json")).packages["."];
+  const files = [".github/release-please-manifest.json", "CHANGELOG.md", ...others.map(({ path }) => path)];
+  assert.ok(run(...files).includes("images"));
+  assert.match(read(".github/workflows/ci.yml"), /node scripts\/test-update\.mjs/);
 });
 
 test("the parts of the matrices are complete", () => {

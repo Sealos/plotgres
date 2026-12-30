@@ -4,16 +4,19 @@
   "type": "module",
   "license": "SEE LICENSE IN ../LICENSE",
   "packageManager": "pnpm@12.31.0+sha512.90cdfee8c65ef9820815252693b0ca14d16bb15283fb5729d82b37dc33c46f69a0dc2539c0cca8a7f737a5a1e20a351d630611ce0809504f824daa7e36f4b9d0",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "build": "tsc --build packages/*/tsconfig.json",
-    "lint": "tsc --build packages/*/tsconfig.json && eslint --max-warnings 0 . && tsc",
+    "lint": "tsc --build packages/*/tsconfig.json && oxlint",
+    "typecheck": "tsc --build packages/*/tsconfig.json && tsc",
     "test": "pnpm build && node --expose-gc --test --test-timeout=30000 packages/*/test/*.test.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
-    "eslint": "10.17.0",
-    "typescript": "6.0.3",
-    "typescript-eslint": "8.77.0"
+    "oxlint": "1.99.0",
+    "oxlint-tsgolint": "7.1.2000",
+    "typescript": "6.0.3"
   }
 }

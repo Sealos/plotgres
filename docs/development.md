@@ -32,6 +32,7 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make e2e-up` | Runs Plotgres with sample data and accounts. See [end-to-end tests](#end-to-end-tests) |
 | `make e2e` | Runs the browser tests in a new environment |
 | `make smoke-test` | Builds the container image and tests it against a fresh PostgreSQL |
+| `make test-update` | Builds the container image and [updates](#the-update-from-the-last-release) an installation of the last release to it |
 | `make import-examples` | Tests the [import](#import-from-other-products) with a real Metabase and Redash |
 | `make quick-start` | Follows the [installation](installation.md) and [getting started](getting-started.md) guides with the released image. See [below](#test-the-guides-on-a-clean-machine) |
 | `make measure BEFORE=image AFTER=image` | [Compares two versions](#compare-performance) with a large library and many people |
@@ -340,6 +341,7 @@ Each kind, such as `bar` or `pivot`, is described once on the server and once in
 4. Add a migration that allows the kind in the constraints of `visualizations`. `kinds_integration_test.go` fails until then.
 5. Define which rows of the result each part stands for, as `partAt` and `part` do in `web/src/charts/model.ts`. Pass that to the `PartContext` when someone activates the part, with the mouse or the keyboard. See [drill-down](#drill-down).
 6. Write what is unique to this kind: an entry in `prepare` in `web/src/charts/model.ts`, which the compiler asks for, and the drawing code. That goes into `options.ts` for a canvas, or into a component next to `Pivot.tsx`.
+7. Add an [example](#the-examples-of-charts). `TestKindsAreThoseOfTheWebApp` asks for one.
 
 If a kind needs a property that no other kind has, add the property to both descriptions, and do not check for the kind's name elsewhere. `go test ./internal/publicapi -update` writes the new OpenAPI description.
 
@@ -716,7 +718,7 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 
 ### Structure
 
-- The folders of `web/src` form layers, and import only from their own layer and those below. `web/layers.js` lists them, and `pnpm lint` checks the imports. Add every new folder there. If a lower layer needs something from a higher one, move that code down, usually to `app`. The few files that break this rule are listed next to the layers. Tests may import everything.
+- The folders of `web/src` form layers, and import only from their own layer and those below. `web/layers.js` lists them, and is also the rule with which oxlint checks the imports in `pnpm lint`. Add every new folder there. If a lower layer needs something from a higher one, move that code down, usually to `app`. The few files that break this rule are listed next to the layers. Tests may import everything.
 - `make dev` serves a gallery of all components with test data at `/gallery`. Production builds do not contain it. `/status` shows whether the server is ready, without signing in.
 - Pages that need the editor, charts or the grid are loaded with `lazy` in `routes.tsx`. The lists and the sign-in are part of the first load. You can import `charts/Chart` freely, but load `results/ResultsTable` with `lazy`.
 - `web/loading.ts` joins small modules that several pages share, and limits how many files and bytes a first visit to each kind of page may load. The build fails above the limit. Load a new part with `lazy` if it can come later. Raise the limit only if the part is worth the wait on a slow phone. Background: [ADR 62](adr/0062-files-of-the-web-app.md).
@@ -878,6 +880,15 @@ Plotgres supports PostgreSQL 14 to 19. Pull requests normally test only the newe
 - A problem with an older version can show up only after the merge. If CI fails on `master`, a workflow opens the issue "master is red", lists the failed jobs and assigns it to the repository owner. It closes the issue once `master` passes again.
 - To add a version, add it to `versions` in `scripts/checks/plan.mjs` and its two servers to `compose.test.yaml`. Then update `compose.dev.yaml`, `compose.e2e.yaml` and the scripts that start a PostgreSQL.
 
+### What changes outside
+
+The workflow **Look outside** checks two things once a week that no change of ours would show. It keeps an issue open for each, assigned to the repository owner, and closes it when nothing is left:
+
+- **Versions of PostgreSQL** that are new, or that end within 60 days, from the list on postgresql.org. To support a version after its end, add it to `kept` in `scripts/checks/outside.mjs`.
+- **Links** in the documents and on the website that lead nowhere any more. Sites that refuse programs do not count, and are only in the log.
+
+To run a check yourself: `node scripts/checks/outside.mjs postgresql` or `links`, which takes about 3 minutes.
+
 ### Change what runs
 
 The rules are in `scripts/checks`, and `make test-checks` tests them.
@@ -910,7 +921,7 @@ The public website, <https://plotgres.com/>, is built from `website` with [Astro
 - Mermaid diagrams are drawn during the build. An `accTitle:` line describes the diagram for people who cannot see it. Flowcharts and state, sequence, class and entity relationship diagrams work.
 - Add new pages to `website/sidebar.ts`. The build fails if one is missing. That list also decides what is in the sitemap, `llms.txt` and the structured data. The address of a page never changes later, so choose the file name carefully. Files in `docs/adr` and `docs/research` stay on GitHub, and links to them lead there.
 - Give each code block its language. `make site-check` parses `sh`, `yaml` and `json`. Write "Save this as `compose.yaml`" before a Compose file, and `docker compose config` checks it. An override is checked together with the file that it extends.
-- `docs/guides` answers questions that people also have without Plotgres. Each guide has something that readers can use without it. Try its SQL and commands on PostgreSQL 14 and 18, and link facts about other products to their source. Do not add pages that only repeat another one in different words for search engines.
+- `docs/guides` answers questions that people also have without Plotgres. Each guide has something that readers can use without it. Try its SQL and commands on PostgreSQL 14 and 19, and link facts about other products to their source. Do not add pages that only repeat another one in different words for search engines.
 - Programs can read each page as Markdown by adding `index.md` to its address. `llms.txt` lists all pages, [as proposed](https://llmstxt.org), and `llms-full.txt` has the full text of the pages for users.
 - The website allows no requests to other hosts: no remote fonts, images or scripts.
 
@@ -936,6 +947,19 @@ The first command builds the demo and the website around it. The second tests it
 - At the end, `make demo` opens the demo in Chrome, or in the Chromium that `CHROME` names, and takes the pictures that visitors see while it loads. `website/scripts/demo-pictures.ts` waits for a figure and two charts of the first dashboard by name.
 - `renew.js` reloads the page if a visitor still has an old one whose files are gone. `e2e/demo/server.ts` can simulate that.
 - `web/demo/licences.ts` publishes the licences of everything in the demo as `licences.txt`, including the parts that it shares with [the program](#programs-without-docker). The build fails if a package has none, also for packages inside the JavaScript of PGlite. It cannot detect libraries inside PGlite's WebAssembly or copied into its source, so check the list `insidePGlite` when you update PGlite.
+
+### The examples of charts
+
+The page [Chart examples](chart-examples.md), its pictures and the folder **Chart examples** in the demo all come from the files in [`docs/examples/charts`](examples/charts). They have the format of [Git sync](files.md). To add an example:
+
+1. Write `questions/<id>.yaml` for the shop in `web/demo/src/shop.sql`. No other question of the demo may have the same name. If you need more data, add a table to the shop without `random()`, or everything after it changes.
+2. Put the question on a dashboard in `dashboards`.
+3. Add a section to `docs/chart-examples.md` with the picture `images/charts/<id>-light.webp` and a link to `https://plotgres.com/demo/?example=<id>`. For a question in SQL, also add an empty `sql` block. `make chart-examples` fills it, and updates it when the SQL changes.
+4. Run `make site-images` and commit the two new pictures.
+
+`make site-check` reports what is missing on the page. `TestChartExamples` applies the files and runs every question, and `e2e/demo/chart-examples.spec.ts` opens the dashboards in the demo. The demo creates the examples through the API, because `plotgres apply` would slow down its first start.
+
+If a picture in `docs` ends in `-light.webp` and there is one that ends in `-dark.webp`, the website shows the one that fits the reader's theme.
 
 <a id="its-pictures"></a>
 
@@ -1032,7 +1056,7 @@ CI also tests the packages on Windows Server with the PostgreSQL of that machine
 
 ### Publish on npm
 
-The workflow `npm.yml` publishes the packages. At the end of a release, CI starts it with the packages that it has tested. To publish a version before a release, start it on `master`:
+The workflow `npm.yml` publishes the packages. At the end of a release or [pre-release](#pre-releases), CI starts it with the packages that it has tested. To publish a version of only the packages before a release, start it on `master`:
 
 ```sh
 gh workflow run npm.yml -f version=v1.2.0-beta.1
@@ -1093,7 +1117,17 @@ Keep these details in mind when you change the release workflows:
 - The [REST API](https://docs.github.com/en/rest/releases/releases) shows drafts only in the list of releases, and only to a token with write access. The jobs that need the draft therefore have `contents: write`, and those that sign do not.
 - The tag is not locked until the release is published, so the last step compares it with the commit that was built.
 
-`node scripts/test-release.mjs` tests `scripts/release.sh` against a mock of GitHub. CI runs it, because the script itself runs only for releases.
+`node scripts/test-release.mjs` tests `scripts/release.sh` and `scripts/pre-release.sh` against a mock of GitHub. CI runs it, because the scripts themselves run only for releases and pre-releases.
+
+### The update from the last release
+
+`scripts/test-update.mjs` installs the last released image, gives it two users, a connection, a question, a dashboard and an alert, and starts the new image with the same database. It then checks:
+
+- Everything is as it was, the question returns the same rows, and both users can sign in.
+- With a missing or invalid setting, the new version doesn't start, names the setting and leaves the database as it was.
+- If the first start has a different encryption key, the new version updates the tables but can't read the password of the connection. With the right key, everything works.
+
+CI does this with PostgreSQL 14 and 19 for the amd64 image, in the release pull request as well. If a new feature stores something in a new way, add an example to `fill`, but only once the last release has the feature.
 
 ### If a release cannot be completed
 
@@ -1103,7 +1137,33 @@ CI for a tag uses the files of the tag, so running a job again does not help if 
 - **If `publish` or `publish-chart` cannot succeed**, give up the version in the same way. Images that already have the number stay, but nothing announces them. `latest` can point to them until the next version is out, so do not wait long with that release.
 - **If only the sizes or `publish-release` cannot succeed**, everything is there, so finish the version from your computer, on the newest `master`. `scripts/publish-image-sizes.sh v1.2.3` writes the sizes, and `scripts/release.sh publish v1.2.3 <commit>` publishes the release. The commit is the one that CI built: `gh run list --repo Sealos/plotgres --workflow ci.yml --branch v1.2.3 --json headSha,conclusion,url`. Compare it with the merge of the release pull request on `master`. You can also write the sizes later, because GitHub does not lock the release notes.
 
-Versions come only from the release pull request. A tag pushed by hand has no draft, so `find-draft` fails, and CI signs and publishes nothing. If the tag is on `master`, its images are uploaded without a version, as for every commit.
+Versions come only from the release pull request, and [pre-releases](#pre-releases) from their workflow. A tag pushed by hand has no draft, so `find-draft` fails, and CI signs and publishes nothing. If the tag is on `master`, its images are uploaded without a version, as for every commit.
+
+### Pre-releases
+
+A pre-release lets people try what is on `master` before it is released. In **Actions**, open **Pre-release**, choose **Run workflow** and enter a version, or run:
+
+```sh
+gh workflow run pre-release.yml -f version=v1.2.0-beta.1
+```
+
+It takes the newest commit of `master` for which CI succeeded. To choose another one, add `-f commit=` with all 40 characters. It must already contain this workflow. The version ends in `-alpha.1`, `-beta.1` or `-rc.1`, and the part before that is the version you expect to release next: see the release pull request.
+
+`scripts/pre-release.sh` creates the tag and a draft marked as a pre-release, with a list of the pull requests since the previous pre-release or release. It then starts CI for the tag, which does the same as [for a release](#what-happens-when-a-version-is-released): signed programs, images, the Helm chart and the npm packages. If the workflow fails, run its job again. If CI fails, see the table above. The next attempt after a mistake on `master` needs a new number. So does a version that `npm.yml` has already published for the packages alone.
+
+People get a pre-release only if they ask for it:
+
+| | Pre-release | What stays at the last release |
+|---|---|---|
+| Image | `ghcr.io/sealos/plotgres:1.2.0-beta.1` | `latest` and tags such as `1.2` |
+| Helm chart | `--version 1.2.0-beta.1` | An installation without `--version`. CI sets the version when it packages the chart, so `Chart.yaml` keeps that of the last release |
+| Programs | The files of the pre-release on GitHub | **Latest** on GitHub, and addresses with `releases/latest/download` |
+| npm | `@plotgres/express@1.2.0-beta.1`, or `@next`, which is always the highest version on npm | An installation without a version |
+| Terraform module | `plotgres_version = "1.2.0-beta.1"` | The default version |
+
+The next release does not depend on pre-releases. release-please looks for the version in `.github/release-please-manifest.json`, which a pre-release does not change, so the changelog has everything since the last release. The website and the benchmark ignore pre-releases too.
+
+A pre-release can contain migrations, and there is no way back to an older version except a backup. Don't change a migration once it is in a pre-release.
 
 <a id="what-never-changes"></a>
 

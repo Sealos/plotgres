@@ -18,7 +18,9 @@ As [a part of a Node.js application](0064-in-a-node-process.md), Plotgres can be
 - **After a day without a call**, a schedule runs once, for the latest time that it missed. This is also as before.
 - **Only what was due at the beginning of a call runs in it.** Otherwise a schedule whose next time comes in the meantime would run twice.
 - The limits for jobs at the same time are those of the instance, also if several calls work there: four, half of them for alerts, and one report.
-- Time: with 50 seconds, jobs begin for 25 seconds and are given back after 33, which is no failed attempt. Messages begin for 37 seconds, and each has 10, with one and a half to record it. So one that a job makes at its very end still leaves, and none is cut off in the middle, after which it could arrive twice. If the caller hangs up, jobs are given back, but a message that began goes on.
+- Time: with 50 seconds, jobs begin for 25 seconds and are given back after 33. Messages begin for 37 seconds, and each has 10, with one and a half to record it. So one that a job makes at its very end still leaves, and none is cut off in the middle, after which it could arrive twice. If the caller hangs up, jobs are given back, but a message that began goes on.
+- **A failure in a call is the last attempt** if the run before failed too, or if calls are an hour or more apart and the next one probably comes after the next regular time. Otherwise the last attempt, the only one that people hear of, would never come: nothing is tried between two calls, and the next regular time replaces the run. The first rule needs no guess about the next call, so it holds for the first call ever and for irregular ones. The second one tells people on the same day. With calls every few minutes, a short failure is tried again first.
+- **A job that is stopped because the time of a call is over failed once.** After five attempts it is given up and people hear why, or it would begin again with each call. If the server stops, the caller hangs up, or the time was over before the job began, that is no attempt.
 - **A call ends only after a round in which no channel had a message**, and which began after all jobs and all messages before had ended: a message to Slack that fails for good makes an email. It does not rely on being woken up, because the sender for messages about accounts can hear that in its place.
 - All who send on an instance share one line for each channel, so two calls at once keep the pause of a second between messages too.
 - The time of the call is noted within a second or not at all, because somebody can hold a lock on that row.
@@ -28,7 +30,7 @@ As [a part of a Node.js application](0064-in-a-node-process.md), Plotgres can be
 
 ### Honest about time
 
-Nothing runs more often than somebody calls, and Plotgres cannot know how often that will be. So everyone who plans something is told that it can be later. Administrators see when the last call was, and since when something is due. There is no guess, such as a warning after a certain time: a call once a day is all that some plans allow.
+Nothing runs more often than somebody calls, and Plotgres cannot know how often that will be. So everyone who plans something is told that it can be later. Administrators see when the last call was, and since when something is due. There is no warning after a certain time: a call once a day is all that some plans allow.
 
 ### Off
 
@@ -55,6 +57,6 @@ Requests to a process that is starting wait for it, up to 10 seconds. Before, th
 
 ## Consequences
 
-- A question that needs more than about two thirds of the time of a call never ends there. The answer counts it as interrupted each time, and administrators see the run as waiting.
+- A question that needs longer than the time for jobs never ends there, and neither does a report whose cards need longer together. The answer counts it as interrupted each time, and the run fails after five attempts.
 - Limits that are kept in memory, such as those on wrong passwords, count for each process.
 - What this ADR says about such hosts was simulated (`node/test/due-work.test.ts`), and never tried on one.

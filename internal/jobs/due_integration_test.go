@@ -4,10 +4,13 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // most counts how many run at the same time.
@@ -35,7 +38,7 @@ func (w *world) callTwice(s *Service) (total Ended) {
 	)
 	for range 2 {
 		wg.Go(func() {
-			ended, err := s.WorkDue(w.t.Context(), w.t.Context(), w.now())
+			ended, err := s.WorkDue(w.t.Context(), w.t.Context(), Call{At: w.now()})
 			if err != nil {
 				w.t.Error(err)
 			}
@@ -96,7 +99,7 @@ func TestACallRunsAScheduleOnce(t *testing.T) {
 	w.pass(id, "2 hours")
 	limited, cancel := context.WithTimeout(t.Context(), 5*time.Second) // Otherwise a mistake here never ends.
 	defer cancel()
-	ended, err := s.WorkDue(limited, t.Context(), w.now())
+	ended, err := s.WorkDue(limited, t.Context(), Call{At: w.now()})
 	if err != nil || ended.Succeeded != 1 {
 		t.Errorf("%+v, %v", ended, err)
 	}
@@ -105,5 +108,101 @@ func TestACallRunsAScheduleOnce(t *testing.T) {
 	}
 	if left, err := s.CountDue(t.Context()); err != nil || left != 1 {
 		t.Errorf("%d wait for the next call, %v", left, err)
+	}
+}
+
+func TestAJobThatIsTooLongForACallIsGivenUp(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	s := w.instance(func(ctx context.Context, _ *Run) error {
+		<-ctx.Done()
+		return context.Cause(ctx)
+	})
+	// The pauses of other failures would not fit before its next regular time.
+	id := w.schedule(Schedule{Frequency: Interval, IntervalMinutes: 5})
+	w.pass(id, "6 minutes")
+	for range 20 { // More than it needs, because a slow machine can find no time to begin in one.
+		working, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+		if _, err := s.WorkDue(working, working, Call{At: w.now()}); err != nil {
+			t.Error(err)
+		}
+		cancel()
+	}
+	if got := w.runs(id); got != "failed 5" {
+		t.Errorf("the runs are %s", got)
+	}
+}
+
+func TestWhatWasFoundInTimeIsSaved(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.exec("CREATE TABLE found (n int)")
+	tries := 0
+	s := w.instance(func(ctx context.Context, run *Run) error {
+		_, err := run.SaveLast(ctx, nil, func(ctx context.Context, tx pgx.Tx) error {
+			if tries++; tries == 1 {
+				<-ctx.Done() // As if somebody held a lock.
+				return ctx.Err()
+			}
+			_, err := tx.Exec(ctx, "INSERT INTO found VALUES (1)")
+			return err
+		})
+		return err
+	})
+	id := w.schedule(hourly)
+	w.pass(id, "61 minutes")
+	run, _, err := s.claimDue(t.Context(), &Call{At: w.now()})
+	if err != nil || run == nil {
+		t.Fatalf("nothing to claim: %v", err)
+	}
+	working, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	s.execute(working, t.Context(), run)
+	if got := get[int](w, "SELECT count(*) FROM found"); got != 1 || w.runs(id) != "succeeded 0" {
+		t.Errorf("saved %d times, and the runs are %s", got, w.runs(id))
+	}
+}
+
+func TestAJobThatDidNotBeginLosesNoAttempt(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	s := w.instance(func(context.Context, *Run) error {
+		t.Error("the job began")
+		return nil
+	})
+	id := w.schedule(hourly)
+	w.pass(id, "61 minutes")
+	run, _, err := s.claimDue(t.Context(), &Call{At: w.now()})
+	if err != nil || run == nil {
+		t.Fatalf("nothing to claim: %v", err)
+	}
+	over, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+	if status := s.execute(over, t.Context(), run); status != "interrupted" || w.runs(id) != "waiting 0" {
+		t.Errorf("it is %s, and the runs are %s", status, w.runs(id))
+	}
+}
+
+func TestAJobThatEndsBeforeItsWorkLosesNoAttempt(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		err  error
+		want string
+	}{{ErrNotBegun, "waiting 0"}, {errors.New("broken"), "waiting 1"}} {
+		w := newWorld(t)
+		s := w.instance(func(ctx context.Context, _ *Run) error {
+			<-ctx.Done()
+			return errors.Join(test.err, ctx.Err())
+		})
+		id := w.schedule(hourly)
+		w.pass(id, "61 minutes")
+		working, cancel := context.WithTimeout(t.Context(), time.Second)
+		if _, err := s.WorkDue(working, working, Call{At: w.now()}); err != nil {
+			t.Error(err)
+		}
+		cancel()
+		if got := w.runs(id); got != test.want {
+			t.Errorf("after %v, the runs are %s", test.err, got)
+		}
 	}
 }

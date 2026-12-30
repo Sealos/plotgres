@@ -1,0 +1,38 @@
+kind: question
+id: order-values
+name: What customers spend on an order
+folder: chart-examples
+connection: Shop
+definition:
+  source:
+    alias: orders
+    schema: public
+    table: orders
+  joins:
+    - type: inner
+      left_alias: orders
+      alias: customers
+      schema: public
+      table: customers
+      left_columns: [customer_id]
+      right_columns: [id]
+  columns: []
+  filters:
+    - alias: orders
+      column: status
+      operator: not_equals
+      operands: [cancelled]
+    - alias: customers
+      column: country
+      operator: equals
+      parameter: country
+  histogram:
+    alias: orders
+    column: total
+parameters:
+  - name: country
+    label: Country
+    type: text
+visualization:
+  type: histogram
+  number_prefix: €

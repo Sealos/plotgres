@@ -28,6 +28,8 @@ const (
 	Regions ChartType = "regions"
 
 	Histogram ChartType = "histogram"
+	Waterfall ChartType = "waterfall"
+	Treemap   ChartType = "treemap"
 )
 
 // ChartKind is what the server has to know of a ChartType. Everything that differs between them is here, and nothing
@@ -99,6 +101,7 @@ var chartKinds = []ChartKind{
 	{Type: Area, Places: true, Groups: true, Axes: true, Stacks: true, SecondAxis: true, InOrder: true, Series: drawnSeries, Report: ReportTrend, Picture: true},
 	{Type: Bar, Places: true, Groups: true, Axes: true, Stacks: true, Lines: true, SecondAxis: true, InOrder: true, Series: drawnSeries, Report: ReportBars, Picture: true},
 	{Type: Pie, Places: true, Series: 1, Report: ReportShares, Picture: true},
+	{Type: Treemap, Places: true, Groups: true, Series: 1, Report: ReportShares, Picture: true},
 	{Type: Scatter, Places: true, Groups: true, Axes: true, InOrder: true, Series: drawnSeries, Report: ReportRows},
 	{Type: KPI, Compares: true, Series: 1, Rows: 1, Report: ReportFigure, Small: true},
 	{Type: Pivot, Places: true, Groups: true, Shades: true, InOrder: true, Report: ReportRows},
@@ -108,6 +111,7 @@ var chartKinds = []ChartKind{
 	{Type: Gauge, Ranges: true, Series: 1, Rows: 1, Report: ReportFigure, Picture: true, Small: true},
 	{Type: Boxplot, Places: true, Whole: true, Reads: builder.BoxColumns(), Report: ReportRows, Picture: true},
 	{Type: Histogram, Reads: builder.BinColumns(), Report: ReportRows, Picture: true},
+	{Type: Waterfall, Places: true, InOrder: true, Series: 1, Report: ReportRows, Picture: true},
 	{Type: Regions, Places: true, Series: 1, Report: ReportBars, Picture: true},
 }
 

@@ -43,16 +43,16 @@ export async function stayBelow(browser: Browser, { request: requestsOfTests }: 
   const page = await context.newPage();
   const request = await requestsOfTests.newContext();
   const frames = Object.getPrototypeOf(page.mainFrame()) as Frame;
-  const { goto } = frames; // eslint-disable-line @typescript-eslint/unbound-method
+  const { goto } = frames; // oxlint-disable-line typescript/unbound-method
   frames.goto = function (address, options) { return goto.call(this, below(address), options); };
   const requests = Object.getPrototypeOf(request) as APIRequestContext;
-  const { fetch } = requests; // eslint-disable-line @typescript-eslint/unbound-method
+  const { fetch } = requests; // oxlint-disable-line typescript/unbound-method
   // The others, such as get, call it.
   requests.fetch = function (this: APIRequestContext, address: Parameters<typeof fetch>[0], options: Parameters<typeof fetch>[1]) {
     return fetch.call(this, typeof address === "string" ? below(address) : address, options);
   } as typeof fetch;
   const browsers = Object.getPrototypeOf(browser) as Browser;
-  const { newContext } = browsers; // eslint-disable-line @typescript-eslint/unbound-method
+  const { newContext } = browsers; // oxlint-disable-line typescript/unbound-method
   browsers.newContext = async function (options) {
     const made = await newContext.call(this, options);
     watch(made);

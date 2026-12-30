@@ -1,7 +1,8 @@
 import type { Parameter, Question, TableColumn } from "../api/types";
 import { columnNames, type Definition, type Field, fromSent, nameOfBoxes, newColumn, type SentDefinition } from "../builder/definition";
 import type { ChartPart } from "../charts/part";
-import { emptyBuilderDraft, type BuilderDraft, redefine, toDeclaration, withoutLists } from "../questions/draft";
+import { emptyBuilderDraft, type BuilderDraft, redefine, withoutLists } from "../questions/draft";
+import { toDeclaration } from "../questions/declaration";
 import { boxesOf, type NamedChartSpec, toChartSpec } from "../questions/visualization";
 import { isDate, type PeriodDays } from "../sql/periods";
 import { fromSentValue, type SentValue } from "../sql/several";
