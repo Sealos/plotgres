@@ -1,0 +1,5 @@
+# Commits that only changed the format, so "git blame" looks at what was before them. GitHub does so by itself, and git
+# after: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# chore: format the code (#331)
+16e18fd916c9099e7f39c71fc036200304f1370b

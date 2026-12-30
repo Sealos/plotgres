@@ -68,7 +68,7 @@ You can set these variables on the command line, for example `make dev PLOTGRES_
 
 ### Formatting
 
-`make format` formats Go with gofmt, and TypeScript, JavaScript, CSS, JSON and YAML in `web`, `node`, `e2e`, `website` and `scripts` with oxfmt. You can run it before you commit, but you don't have to: CI fails because of the format of Go, but not of the other files, and the workflow **Format**, which you start by hand, formats `master` and merges the result by itself. `.oxfmtrc.json` names what stays as it is, such as test data and generated files, and `.editorconfig` has the same rules for your editor.
+`make format` formats Go with gofmt, and TypeScript, JavaScript, CSS, JSON and YAML in `web`, `node`, `e2e`, `website` and `scripts` with oxfmt. You can run it before you commit, but you don't have to: CI fails because of the format of Go, but not of the other files, and the workflow **Format** formats `master` on weekdays and merges the result by itself. `.oxfmtrc.json` names what stays as it is, such as test data and generated files, and `.editorconfig` has the same rules for your editor. To skip the commit that formatted everything in `git blame`, run `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
 
 ## Layout
 
