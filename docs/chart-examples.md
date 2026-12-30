@@ -22,15 +22,18 @@ Use a line to see how a number develops, or to compare two periods.
 [Revenue against last year in the demo](https://plotgres.com/demo/?example=revenue-against-last-year)
 
 ```sql
-SELECT months.month::date,
-  sum(total) FILTER (WHERE ordered_at >= months.month) AS this_year,
-  sum(total) FILTER (WHERE ordered_at < months.month) AS year_before
+WITH monthly AS (
+  SELECT date_trunc('month', ordered_at) AS month, sum(total) AS revenue
+  FROM orders
+  JOIN customers ON customers.id = customer_id
+  WHERE status <> 'cancelled'
+    [[AND country = {{country}}]]
+  GROUP BY date_trunc('month', ordered_at)
+)
+SELECT months.month::date, coalesce(this_year.revenue, 0) AS this_year, coalesce(last_year.revenue, 0) AS year_before
 FROM generate_series(date_trunc('month', now()) - interval '12 months', date_trunc('month', now()) - interval '1 month', interval '1 month') AS months (month)
-JOIN orders ON date_trunc('month', ordered_at) IN (months.month, months.month - interval '1 year')
-JOIN customers ON customers.id = customer_id
-WHERE status <> 'cancelled'
-  [[AND country = {{country}}]]
-GROUP BY months.month
+LEFT JOIN monthly AS this_year ON this_year.month = months.month
+LEFT JOIN monthly AS last_year ON last_year.month = months.month - interval '1 year'
 ORDER BY months.month
 ```
 
@@ -138,16 +141,17 @@ Add a goal to see which months reached the target.
 [Revenue against the target in the demo](https://plotgres.com/demo/?example=revenue-against-target)
 
 ```sql
-SELECT targets.month, sum(total) AS revenue, targets.revenue AS target
+SELECT targets.month, coalesce(sum(total), 0) AS revenue, targets.revenue AS target
 FROM targets
-JOIN orders ON ordered_at >= targets.month AND ordered_at < targets.month + interval '1 month'
-WHERE status <> 'cancelled'
-  AND targets.month >= date_trunc('month', now()) - interval '12 months'
-GROUP BY targets.month
+LEFT JOIN orders ON status <> 'cancelled'
+  AND ordered_at >= targets.month AND ordered_at < targets.month + interval '1 month'
+WHERE targets.month >= date_trunc('month', now()) - interval '12 months'
+  AND targets.month < date_trunc('month', now())
+GROUP BY targets.month, targets.revenue
 ORDER BY targets.month
 ```
 
-Open **Goals and limits**, press **Add a goal** and set **Number of goal** to **From target**. The dashed line then follows the target of each month.
+Open **Goals and limits**, press **Add a goal** and set **Number of goal** to **From target**. The dashed line then follows the target of each month. The `LEFT JOIN` keeps months without any revenue.
 
 ### Lines for each group, with a limit
 
@@ -158,15 +162,17 @@ Open **Goals and limits**, press **Add a goal** and set **Number of goal** to **
 [Late parcels in the demo](https://plotgres.com/demo/?example=late-parcels)
 
 ```sql
-SELECT date_trunc('month', sent_at)::date AS month, carrier,
-  round(100.0 * count(*) FILTER (WHERE arrived_at >= promised_at) / count(*), 1) AS late
+SELECT date_trunc('month', promised_at)::date AS month, carrier,
+  round(100.0 * count(*) FILTER (WHERE arrived_at >= promised_at OR arrived_at IS NULL) / count(*), 1) AS late
 FROM deliveries
-WHERE sent_at >= date_trunc('month', now()) - interval '12 months'
-  AND sent_at < date_trunc('month', now())
+WHERE promised_at >= date_trunc('month', now()) - interval '12 months'
+  AND promised_at < date_trunc('month', now())
   [[AND carrier = {{carrier}}]]
 GROUP BY month, carrier
 ORDER BY month, carrier
 ```
+
+Each parcel counts in the month for which it was promised. Those that still have time are left out, and those that never arrived count as late.
 
 Choose `carrier` under **Group by**. Then open **Goals and limits**, press **Add a goal** and enter 10 as its value. A new [alert](daily-use.md#alerts) for this question suggests the same limit.
 
@@ -180,7 +186,7 @@ Use a second axis for two related numbers with different units, such as visits a
 
 ```sql
 SELECT date_trunc('month', day)::date AS month, sum(visits) AS visits,
-  round(100.0 * sum(payments) / sum(visits), 2) AS conversion
+  round(100.0 * sum(payments) / nullif(sum(visits), 0), 2) AS conversion
 FROM web_visits
 WHERE day < date_trunc('month', now())
   [[AND device = {{device}}]]
@@ -368,7 +374,7 @@ A gauge shows a number on a fixed scale with coloured ranges, such as too few, f
 ```sql
 SELECT round(100.0 * count(*) FILTER (WHERE arrived_at < promised_at) / nullif(count(*), 0), 1) AS on_time
 FROM deliveries
-WHERE arrived_at >= now() - interval '30 days'
+WHERE promised_at >= now() - interval '30 days' AND promised_at < now()
   [[AND carrier = {{carrier}}]]
 ```
 

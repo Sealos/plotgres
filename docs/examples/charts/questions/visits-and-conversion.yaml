@@ -6,7 +6,7 @@ folder: chart-examples
 connection: Shop
 sql: |
   SELECT date_trunc('month', day)::date AS month, sum(visits) AS visits,
-    round(100.0 * sum(payments) / sum(visits), 2) AS conversion
+    round(100.0 * sum(payments) / nullif(sum(visits), 0), 2) AS conversion
   FROM web_visits
   WHERE day < date_trunc('month', now())
     [[AND device = {{device}}]]

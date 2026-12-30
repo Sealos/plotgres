@@ -1,15 +1,15 @@
 kind: question
 id: late-parcels
 name: Late parcels
-description: Of 100 parcels that were sent in a month, how many came later than promised
+description: Of 100 parcels promised for a month, how many came later or not at all
 folder: chart-examples
 connection: Shop
 sql: |
-  SELECT date_trunc('month', sent_at)::date AS month, carrier,
-    round(100.0 * count(*) FILTER (WHERE arrived_at >= promised_at) / count(*), 1) AS late
+  SELECT date_trunc('month', promised_at)::date AS month, carrier,
+    round(100.0 * count(*) FILTER (WHERE arrived_at >= promised_at OR arrived_at IS NULL) / count(*), 1) AS late
   FROM deliveries
-  WHERE sent_at >= date_trunc('month', now()) - interval '12 months'
-    AND sent_at < date_trunc('month', now())
+  WHERE promised_at >= date_trunc('month', now()) - interval '12 months'
+    AND promised_at < date_trunc('month', now())
     [[AND carrier = {{carrier}}]]
   GROUP BY month, carrier
   ORDER BY month, carrier

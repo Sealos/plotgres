@@ -4,12 +4,13 @@ name: Revenue against the target
 folder: chart-examples
 connection: Shop
 sql: |
-  SELECT targets.month, sum(total) AS revenue, targets.revenue AS target
+  SELECT targets.month, coalesce(sum(total), 0) AS revenue, targets.revenue AS target
   FROM targets
-  JOIN orders ON ordered_at >= targets.month AND ordered_at < targets.month + interval '1 month'
-  WHERE status <> 'cancelled'
-    AND targets.month >= date_trunc('month', now()) - interval '12 months'
-  GROUP BY targets.month
+  LEFT JOIN orders ON status <> 'cancelled'
+    AND ordered_at >= targets.month AND ordered_at < targets.month + interval '1 month'
+  WHERE targets.month >= date_trunc('month', now()) - interval '12 months'
+    AND targets.month < date_trunc('month', now())
+  GROUP BY targets.month, targets.revenue
   ORDER BY targets.month
 visualization:
   type: bar

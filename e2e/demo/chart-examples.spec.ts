@@ -57,7 +57,7 @@ test("a link can open a question, and a wrong one opens the first dashboard", as
   await expect(page.getByRole("img", { name: /^Line chart/ })).toBeVisible();
   await open(page, "no-such-example");
   await expect(title(page, "Coffee and tea")).toBeVisible();
-  // The links find them by their names, which no other question of the demo may have.
+  // Two of the same name would confuse people.
   const names = await page.evaluate(async () => ((await (await fetch("/api/questions")).json()) as { questions: { name: string }[] }).questions.map(({ name }) => name));
   expect(names.filter((name, i) => names.indexOf(name) !== i)).toEqual([]);
 });
