@@ -3,7 +3,7 @@ import { latestRow, momentOf } from "../results/timeline";
 import { axisTitles, describeGoals, type Goal, goalLabel, type GoalSpec, isWholeGoal, placeSeries, type RightAxisSpec, textualGoal } from "./axes";
 import { assignColors, type ColorSlot, colorSlots, colorsInOrder } from "./colors";
 import { averageDigits, combineOf, type Combine, combineValues, compareNumbers, decimalsOf } from "./decimal";
-import { areDatesTooShort, areDays, browserLanguage, categoryLabels, createFormat, type Format, type FormatSpec, nullLabel, parseTime } from "./format";
+import { areDays, browserLanguage, categoryLabels, createFormat, type Format, type FormatSpec, nullLabel, parseTime, shortDateNotes } from "./format";
 import { type AxisDates, axisDates } from "./events";
 import { type FigureRow, figureOf, notOver, writeStart } from "./figureRow";
 import { type FunnelChart, prepareFunnel } from "./funnelModel";
@@ -15,6 +15,7 @@ import type { ChartPart } from "./part";
 import { missingPeriods, periodOf, periodToSummarize } from "./periods";
 import { type BoxPlot, prepareBoxes } from "./boxModel";
 import { prepareHistogram } from "./histogramModel";
+import { prepareTree, type TreeChart } from "./treeModel";
 import { fitsCohorts, hasCohorts, prepareCohorts, whyNotCohorts } from "./cohorts";
 import { type Cells, crossTable, type Heading, inOrder, nameOf, sharedCells } from "./table";
 
@@ -228,7 +229,7 @@ export type PreparedChart =
    * `unplaced` are the names that fit no country, besides those in the notes. Notes change how a number is read. Hints only
    * describe the drawing, so they are for whoever makes the chart.
    */
-  | { state: "ready"; unplaced?: readonly string[]; chart: Drawing | KpiCard | PivotTable | MapChart | FunnelChart | GaugeChart | BoxPlot; notes: readonly string[]; hints?: readonly string[]; advice?: Advice };
+  | { state: "ready"; unplaced?: readonly string[]; chart: Drawing | KpiCard | PivotTable | MapChart | FunnelChart | GaugeChart | BoxPlot | TreeChart; notes: readonly string[]; hints?: readonly string[]; advice?: Advice };
 
 /** What is wrong with the choice of columns, and what probably makes it right. */
 export interface Advice {
@@ -438,7 +439,7 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   if (first === undefined) {
     return incompatible("Choose at least one column with numbers to draw.");
   }
-  if (result.partial === true && (type === "pivot" || type === "regions" || type === "pie" || type === "funnel" || group !== undefined || result.rowCount === 0)) {
+  if (result.partial === true && (type === "pivot" || type === "regions" || type === "pie" || type === "funnel" || type === "treemap" || group !== undefined || result.rowCount === 0)) {
     return { state: "waiting" };
   }
   if (result.rowCount === 0 && result.truncated) {
@@ -479,6 +480,7 @@ const prepare: Record<Exclude<ChartType, "map" | "cohort" | "boxplot" | "histogr
   kpi: prepareKpi,
   pivot: preparePivot,
   funnel: prepareFunnel,
+  treemap: prepareTree,
   gauge: prepareGauge,
 };
 
@@ -499,10 +501,6 @@ function mostDecimals(result: ResultSet, series: readonly LocatedColumn[]): numb
   return most;
 }
 
-/** Says that the settings of dates were not followed, because different dates would look the same. */
-function shortDateNotes(texts: readonly Value[], type: string, format: Format): string[] {
-  return areDatesTooShort(texts, type, format) ? [`Several dates are in the same ${format.dates}, so they are written in full.`] : [];
-}
 const datesOf = (headings: readonly Heading[], column: LocatedColumn, format: Format) =>
   shortDateNotes(headings.map(({ value }) => value), column.type, format.forPeriod(column.period));
 

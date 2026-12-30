@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { alike } from "../charts/colors";
 import { mostShade } from "../charts/shades";
+import { tints } from "../charts/treeColors";
 import shell from "../shell/AppShell.module.css?raw";
 import { derive, fixed, type Mode, neutrals, variablesOf } from "../theme/derive";
 import { defaultTheme, readyThemes, type Theme } from "../theme/themes";
@@ -275,5 +276,17 @@ describe("themes", () => {
     const problems = chosen.flatMap((theme) => (["light", "dark"] as const).flatMap((mode) =>
       problemsOf(theme, mode).map((problem) => `${theme.accent} ${theme.ground} ${theme.rail} ${theme.contrast}, ${problem}`)));
     expect(problems).toEqual([]);
+  });
+});
+
+describe("the areas of treemaps", () => {
+  it.each(["light", "dark"] as const)("have texts that can be read on every level: %s", (mode) => {
+    for (const name of [...series, "chart-other"]) {
+      const color = original(name, mode);
+      expect([name, contrast(original(name.replace("chart-", "chart-on-"), mode), color) >= 4.5]).toEqual([name, true]);
+      for (const tint of tints.slice(1)) {
+        expect([name, tint, contrast(original("chart-ink", mode), mixed(color, original("chart-ground", mode), tint / 100)) >= 4.5]).toEqual([name, tint, true]);
+      }
+    }
   });
 });

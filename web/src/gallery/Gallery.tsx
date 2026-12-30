@@ -4,7 +4,7 @@ import { Link, Route, Routes, useNavigate, useSearchParams } from "react-router"
 import { Chart } from "../charts/Chart";
 import { boxColumns } from "../charts/kinds";
 import type { ChartSpec } from "../charts/model";
-import { resultFromColumns, type ResultSet } from "../results/resultSet";
+import { type ResultColumn, resultFromColumns, type ResultSet, type Value } from "../results/resultSet";
 import { type ConnectionTest, type ConnectionValues, newConnection } from "../connections/connection";
 import { ConnectionForm } from "../connections/ConnectionForm";
 import { SetupScreen } from "../screens/SetupScreen";
@@ -379,6 +379,20 @@ const bins = resultFromColumns(
     ["112", "684", "1290", "1544", "1371", "980", "702", "431", "270", "139", "77", "31", "12", "4", "58"],
   ],
 );
+const areaColumns = [{ name: "category", type: "text" }, { name: "product", type: "text" }, { name: "revenue", type: "numeric" }];
+const inColumns = (columns: readonly ResultColumn[], rows: readonly (readonly Value[])[]) => resultFromColumns(columns, columns.map((_, column) => rows.map((row) => row[column] ?? null)));
+const areas = inColumns(areaColumns, [
+  ["Bicycles", "City bikes", "48200"], ["Bicycles", "Racing bikes", "39100"], ["Bicycles", "Children's bikes", "17400"], ["Bicycles", "Folding bikes", "8200"],
+  ["Clothing", "Jackets", "21300"], ["Clothing", "Gloves", "9800"], ["Clothing", "Shoes", "8700"], ["Clothing", "Socks", "2100"],
+  ["Parts", "Tyres", "12800"], ["Parts", "Brakes", "7600"], ["Parts", "Chains", "4300"], ["Parts", "Saddles", "3900"], ["Parts", "Bells", "900"], ["Parts", "Valves", "60"], ["Parts", "Spokes", "40"],
+  ["Repairs", "Service once a year", "11200"], ["Repairs", "Flat tyres", "5100"],
+]);
+const cities = inColumns([{ name: "city", type: "text" }, { name: "orders", type: "integer" }], Array.from({ length: 60 }, (_, row) => [`City ${String(row + 1)}`, String(Math.round(4000 / (row + 2)))]));
+const awkwardAreas = inColumns(areaColumns, [
+  ["Everything that somebody ordered by telephone and paid for later", "One with a long name that never fits into a small area", "9000000"], ["Everything that somebody ordered by telephone and paid for later", null, "3000000"],
+  [null, "Hats", "2500000"], ["", "", "1200000"], ["Donaudampfschifffahrtsgesellschaft", "Kapitänsmützen", "800000"], ["Returns", "Hats", "-4000"], ["Samples", "Hats", "0"], ["Unknown", "Hats", null], ["Tiny", "Hats", "1"], ["Tinier", "Hats", "0.5"],
+]);
+const noAreas = inColumns(areaColumns, [["Returns", "Hats", "-4"], ["Samples", "Hats", "0"]]);
 const countryRows = resultFromColumns(
   [{ name: "country", type: "text" }, { name: "orders", type: "integer" }],
   [["DE", "France", "ITA", "Spain", "NL", "Austria", "Malta", "Norway", "Poland", "Atlantis"], ["420", "310", "280", "190", "160", "90", "12", "70", null, "5"]],
@@ -418,6 +432,10 @@ function chartExamples(): { title: string; result: ResultSet; spec: ChartSpec }[
     { title: "Gauge without ranges", result: score, spec: { type: "gauge", x: "", series: [{ column: "score" }] } },
     { title: "Box plot", result: boxes, spec: { type: "boxplot", x: "shop", series: [], format: { prefix: "€" } } },
     { title: "Histogram", result: bins, spec: { type: "histogram", x: "", series: [], format: { prefix: "€" } } },
+    { title: "Treemap", result: areas, spec: { type: "treemap", x: "category", group: "product", series: [{ column: "revenue" }], format: { prefix: "€", numbers: "compact" } } },
+    { title: "Treemap with one level", result: cities, spec: { type: "treemap", x: "city", series: [{ column: "orders" }] } },
+    { title: "Treemap with awkward values", result: awkwardAreas, spec: { type: "treemap", x: "category", group: "product", series: [{ column: "revenue" }] } },
+    { title: "Treemap of nothing", result: noAreas, spec: { type: "treemap", x: "category", series: [{ column: "revenue" }] } },
     { title: "Map of regions", result: countryRows, spec: { type: "regions", x: "country", series: [{ column: "orders" }] } },
     { title: "One row", result: daily(1), spec: { type: "line", x: "day", series: channels } },
     { title: "50,000 points, truncated", result: daily(50_000, true), spec: { type: "line", x: "day", series: channels } },

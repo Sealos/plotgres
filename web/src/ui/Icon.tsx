@@ -10,6 +10,7 @@ const paths = {
   "chart-bar": "M2 13.5h12M4 13.5V8M8 13.5V3.5M12 13.5V6",
   "chart-box": "M1.5 8H5M12 8h2.500M5 5h7v6H5zM8 5v6M1.500 6.500v3M14.500 6.500v3",
   "chart-histogram": "M2 14V9.5h3V14M5 9.5V5h3v9M8 5V2.5h3V14M11 7.5h3V14M1.5 14h13",
+  "chart-treemap": "M2 2.5h7v11H2zM10.5 2.5H14v6h-3.5zM10.5 10H14v3.5h-3.5z",
   "chart-funnel": "M2 2.5h12v3H2zM4 5.5h8v4H4zM6 9.5h4v4H6z",
   "chart-gauge": "M2 12a6 6 0 0 1 12 0M8 12l3-4",
   "chart-line": "M2 11.500 5.500 6.5l3 3L14 3.500",
