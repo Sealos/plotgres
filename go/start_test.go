@@ -78,11 +78,16 @@ func get(t *testing.T, url string, headers ...string) (status int, body string) 
 	return response.StatusCode, string(content)
 }
 
+// leftBehind has those whose test closed them while something hung, which Close says each time.
+var leftBehind sync.Map
+
 func closeAtEnd(t *testing.T, p *plotgres.Plotgres) {
 	t.Helper()
 	t.Cleanup(func() {
-		if err := p.Close(); err != nil {
-			t.Error(err)
+		if _, expected := leftBehind.Load(p); !expected {
+			if err := p.Close(); err != nil {
+				t.Error(err)
+			}
 		}
 	})
 }
