@@ -25,7 +25,7 @@ let canStart = true;
 /** The commits from before the workflow Pre-release, and the versions on npm. */
 let before = [];
 let onNpm = [];
-/** The commits of master, the oldest first, with the version in the manifest of each and the files that it changed. */
+/** The commits of master, the oldest first, with the version in the manifest of each and its message. */
 let history = [];
 /** The version of the release pull request, if there is one. */
 let proposed;
@@ -149,13 +149,12 @@ const routes = [
   ],
   [
     "GET",
-    /^\/repos\/Sealos\/plotgres\/compare\/(\w+)\.\.\.(\w+)/,
+    /^\/repos\/Sealos\/plotgres\/compare\/(\w+)\.\.\.(\w+)\?/,
     ([base, head]) => {
       const [from, to] = [base, head].map((sha) => history.indexOf(at(sha)));
-      const files = history.slice(from + 1, to + 1).flatMap((one) => one.files);
       return {
         status: from === to ? "identical" : from < to ? "ahead" : "behind",
-        files: files.slice(0, 300).map((filename) => ({ filename })),
+        commits: history.slice(from + 1, to + 1).map(({ message }) => ({ commit: { message } })),
       };
     },
   ],
@@ -418,15 +417,15 @@ try {
 
   // By itself, after each green run of master. 0.9.0 was given up: its draft is still there, and nobody got it.
   const sha = (number) => number.toString(16).padStart(40, "c");
-  const merge = (version, ...files) => {
-    history.push({ sha: sha(history.length), version, files });
+  const merge = (version, message) => {
+    history.push({ sha: sha(history.length), version, message });
     return history.at(-1).sha;
   };
   releases = [];
   tags = new Map();
   onNpm = ["0.0.0-stage", "0.8.0-beta.1", "0.8.0"];
   const release = (version, draft) => {
-    const merged = merge(version, "CHANGELOG.md", "charts/plotgres/Chart.yaml");
+    const merged = merge(version, `chore(master): release ${version}`);
     tags.set(`v${version}`, merged);
     add({ tag_name: `v${version}`, draft });
     return merged;
@@ -443,57 +442,63 @@ try {
 
   release("0.8.0", false);
   release("0.9.0", true);
-  merge("0.9.0", "internal/alerts/notify.go");
+  merge("0.9.0", "fix: one");
   const stable = release("0.9.1", false);
   await next("the commit of a release gets none", stable, "It is the release 0.9.1");
   await next("a commit that a release contains gets none", history[2].sha, "a release that was merged since");
-  const text = merge("0.9.1", "docs/writing.md", "e2e/tests/maps.spec.ts", "internal/auth/auth_test.go");
-  await next("documents and tests get none", text, `${none} Nothing that people get has changed since v0.9.1`);
+  const text = merge("0.9.1", "docs: two");
+  await next("documents get none", text, `${none} There is no fix or feature since v0.9.1`);
+  const library = merge("0.9.1", "chore: update a library");
+  await next("nor does a library", library, `${none} There is no fix or feature since v0.9.1`);
 
-  const library = merge("0.9.1", "go.sum");
-  await next("without a release pull request, it is the next patch", library, "becomes v0.9.2-beta.1");
-  proposed = "0.10.0";
-  const feature = merge("0.9.1", "web/src/app/App.tsx");
-  await next("it is the version of the release pull request", feature, "becomes v0.10.0-beta.1");
-  canStart = false;
-  green = [feature];
-  await prepare("if it stops halfway, there is a tag and a draft", ["v0.10.0-beta.1", feature], 1, "Run the job again");
-  await next("a second attempt has the same version", feature, "becomes v0.10.0-beta.1");
-  canStart = true;
-  const later = merge("0.9.1", "docs/writing.md");
-  await next("what nobody got yet is in the next one, whatever changed since", later, "becomes v0.10.0-beta.2");
-  await publishNext("v0.10.0-beta.1", feature);
-  check("its notes begin after the last release", releases.at(-1).body.endsWith("Changes since v0.9.1"));
-  await next("a published one is not made again", feature, `${none} It is published as v0.10.0-beta.1`);
-  await next(
-    "afterwards, documents get none",
-    later,
-    `${none} Nothing that people get has changed since v0.10.0-beta.1`,
+  const feature = merge("0.9.1", "feat: three");
+  await expect(
+    "without a release pull request, it fails",
+    [feature],
+    1,
+    "Did the workflow Release fail?",
+    commit,
+    "next-pre-release.mjs",
   );
-  await next("an older commit gets none", library, "v0.10.0-beta.1 is newer and contains it");
-  const fix = merge("0.9.1", "internal/auth/auth.go");
+  proposed = "0.10.0";
+  await next("a feature gets the version of the release pull request", feature, "becomes v0.10.0-beta.1");
+  const later = merge("0.9.1", "docs: four");
+  await next("documents bring the feature whose run was dropped", later, "becomes v0.10.0-beta.1");
+  canStart = false;
+  green = [later, feature];
+  await prepare("if it stops halfway, there is a tag and a draft", ["v0.10.0-beta.1", later], 1, "Run the job again");
+  await next("a second attempt has the same version", later, "becomes v0.10.0-beta.1");
+  canStart = true;
+  const afterwards = merge("0.9.1", "test: five");
+  await next("what nobody got yet is in the next one", afterwards, "becomes v0.10.0-beta.2");
+  await publishNext("v0.10.0-beta.1", later);
+  check("its notes begin after the last release", releases.at(-1).body.endsWith("Changes since v0.9.1"));
+  await next("a green run that is repeated makes no second one", later, `${none} It is published as v0.10.0-beta.1`);
+  await next("an older commit gets none", feature, "v0.10.0-beta.1 is newer and contains it");
+  await next("only a test since then gets none", afterwards, `${none} There is no fix or feature since v0.10.0-beta.1`);
+  const fix = merge("0.9.1", "fix(web): six");
   await next("the number goes up", fix, "becomes v0.10.0-beta.2");
   onNpm.push("0.10.0-beta.9"); // Published by hand, with only the packages.
   await next("it is higher than all on npm", fix, "becomes v0.10.0-beta.10");
-  const many = merge("0.9.1", ...Array.from({ length: 300 }, (_, i) => `docs/${i}.md`), "internal/last.go");
   await publishNext("v0.10.0-beta.10", fix);
-  await next("GitHub names at most 300 files", many, "becomes v0.10.0-beta.11");
 
-  const merged = merge("0.10.0", "CHANGELOG.md", "charts/plotgres/Chart.yaml");
+  const last = merge("0.9.1", "fix: seven");
+  const merged = merge("0.10.0", "chore(master): release 0.10.0");
   await next("a release without a tag yet gets none", merged, "It is the release 0.10.0");
-  await next("nor does the commit before it", many, "a release that was merged since");
+  await next("nor does the commit before it", last, "a release that was merged since");
   tags.set("v0.10.0", merged);
   proposed = undefined;
   add({ tag_name: "v0.10.0" });
-  await next("after a release, documents get none", merge("0.10.0", "README.md"), "changed since v0.10.0");
-  const after = merge("0.10.0", "node/packages/core/src/create.ts");
+  await next("after a release, documents get none", merge("0.10.0", "docs: eight"), "feature since v0.10.0");
+  proposed = "0.10.1";
+  const after = merge("0.10.0", "fix!: nine");
   await next("after a release, it is the version after that", after, "becomes v0.10.1-beta.1");
   await publishNext("v0.10.1-beta.1", after);
   check("notes have what a draft kept from people", releases.at(-1).body.endsWith("Changes since v0.10.0-beta.10"));
   onNpm = undefined;
   await expect(
     "without an answer of npm, it fails",
-    [merge("0.10.0", "go.mod")],
+    [merge("0.10.0", "fix: ten")],
     1,
     "npm answered",
     commit,

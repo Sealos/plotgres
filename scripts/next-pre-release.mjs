@@ -17,35 +17,21 @@ const repository = "repos/Sealos/plotgres";
 const manifest = ".github/release-please-manifest.json";
 
 /**
- * What a change can touch without a difference in the image, the programs, the packages, the chart or the Terraform module.
- * A file that fits nothing here counts as a difference, so that a new folder is not forgotten.
+ * Whether the message of a commit is one of a fix or a feature. Nothing else makes a pre-release: npm keeps every version for
+ * ever, and people would get an update without a difference.
  */
-const notShipped = [
-  /^(\.github|benchmark|docs|e2e|website)\//,
-  /^scripts\/(?!(build-(programs|packages|node-server)|go-licences)\.sh$)/, // The others run beside a build, not in it.
-  /^[^/]+\.md$/,
-  /^(Makefile|compose\.[^/]+|\.golangci[^/]*|\.oxfmtrc\.json|\.editorconfig|\.git[^/]*)$/,
-  /_test\.go$|\.test\.(ts|tsx|js|mjs)$|(^|\/)testdata\//,
-  /^node\/test\/|^web\/(demo|src\/test)\/|^charts\/plotgres\/ci\/|^terraform\/(tests|examples)\//,
-  /^(web|node)\/(oxlint\.config\.ts|oxlint\.rules\.js|layers\.js)$/,
-];
-
-/** Whether people would get something else if one of these files changed. */
-export const isShipped = (files) => files.some((file) => !notShipped.some((pattern) => pattern.test(file)));
+export const isForPeople = (message) => /^(fix|feat)(\([^)]*\))?!?: /.test(message);
 
 /**
- * The number after all that are known, without "v". released is the last release, proposed the version of the release pull
- * request, if there is one. It never goes back: if somebody named a higher pre-release, this goes on from there.
+ * The number after all that are known, without "v". released is the last release, and proposed the version of the release pull
+ * request. It never goes back: if somebody chose a higher pre-release, this goes on from there.
  */
 export function nextVersion(released, proposed, known) {
-  const [major, minor, patch] = released.split(".").map(Number);
-  // Without a release pull request, nothing since the release is for the changelog, but a library can be new.
-  const target = proposed ?? `${major}.${minor}.${patch + 1}`;
   const highest = known
     .filter((version) => /^\d+\.\d+\.\d+-(alpha|beta|rc)\.\d+$/.test(version) && compareVersions(version, released) > 0)
     .sort(compareVersions)
     .at(-1);
-  if (highest === undefined || compareVersions(highest, `${target}-beta.0`) < 0) return `${target}-beta.1`;
+  if (highest === undefined || compareVersions(highest, `${proposed}-beta.0`) < 0) return `${proposed}-beta.1`;
   const [, start, number] = /^(.+\.)(\d+)$/.exec(highest);
   return `${start}${Number(number) + 1}`;
 }
@@ -54,7 +40,11 @@ export function nextVersion(released, proposed, known) {
 function ask(path, ...options) {
   try {
     return JSON.parse(
-      execFileSync("gh", ["api", `${repository}/${path}`, ...options], { encoding: "utf8", stdio: "pipe" }),
+      execFileSync("gh", ["api", `${repository}/${path}`, ...options], {
+        encoding: "utf8",
+        maxBuffer: 2 ** 27, // The list of the releases has their notes.
+        stdio: "pipe",
+      }),
     );
   } catch (error) {
     if (/"status": ?"404"|HTTP 404/.test(`${error.stdout}${error.stderr}`)) return undefined;
@@ -101,14 +91,13 @@ async function decide(commit) {
     if (status !== "ahead") return none(`v${highest} is newer and contains it.`);
   }
 
-  // Compared with what people could get. A pre-release that was never published does not count, so its changes are not lost.
+  // All commits since what people could get, because GitHub drops the runs of some. A pre-release that was never published does
+  // not count, so its changes are not lost.
   const last = before.filter((version) => published.includes(version)).at(-1) ?? released;
-  const { files } = ask(`compare/${commitOf(last)}...${commit}`);
-  // GitHub names at most 300 files. More than that is a change.
-  const names = files.flatMap(({ filename, previous_filename: old }) =>
-    old === undefined ? [filename] : [filename, old],
-  );
-  if (files.length < 300 && !isShipped(names)) return none(`Nothing that people get has changed since v${last}.`);
+  const commits = askAll(`compare/${commitOf(last)}...${commit}?per_page=100`).flatMap((page) => page.commits);
+  if (!commits.some((one) => isForPeople(one.commit.message))) {
+    return none(`There is no fix or feature since v${last}.`);
+  }
 
   const [pull] = askAll("pulls?state=open&base=master&per_page=100").filter(
     ({ head, user }) =>
@@ -116,9 +105,12 @@ async function decide(commit) {
       head.repo?.full_name === "Sealos/plotgres" &&
       user.login === "github-actions[bot]",
   );
-  const proposed = pull && versionAt(pull.head.sha);
+  if (pull === undefined) {
+    throw new Error("There is a fix or a feature, but no release pull request. Did the workflow Release fail?");
+  }
+  const proposed = versionAt(pull.head.sha);
   const version = nextVersion(released, proposed, [...tags.keys(), ...(await onNpm())]);
-  return { version: `v${version}`, reason: `Something that people get has changed since v${last}.` };
+  return { version: `v${version}`, reason: `There is a fix or a feature since v${last}.` };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

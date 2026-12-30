@@ -1,7 +1,7 @@
 name: Pre-release
 
 # Publishes a version to try before a release, such as v1.2.0-beta.1, from a commit of master for which CI succeeded. It does
-# so by itself after each green run of master. For a version that somebody chooses:
+# so by itself after a green run of master, if there is a new fix or feature. For a version that somebody chooses:
 #
 #   gh workflow run pre-release.yml -f version=v1.2.0-beta.1
 #

@@ -1142,13 +1142,13 @@ Versions come only from the release pull request, and [pre-releases](#pre-releas
 
 ### Pre-releases
 
-A pre-release lets people try what is on `master` before it is released. After each green run of CI on `master`, the workflow **Pre-release** publishes that commit as the next one, such as `v1.2.0-beta.3`. When several pull requests are merged close together, GitHub drops the runs in between, so only the newest commit gets one.
+A pre-release lets people try what is on `master` before it is released. After a green run of CI on `master`, the workflow **Pre-release** publishes that commit as the next one, such as `v1.2.0-beta.3`, if there is a fix or a feature since the version before.
 
 `scripts/next-pre-release.mjs` decides, and its summary in the run gives the reason:
 
-- **The version** is that of the release pull request. Without one, it is the next patch. The number at the end goes up, and starts at 1 for a new version. If somebody chose a higher version, such as `v1.2.0-rc.1`, it goes on from there with `v1.2.0-rc.2`.
+- **A fix or a feature** is a commit whose title starts with `fix` or `feat`, also with a scope or `!`. Everything else gets no pre-release by itself, because npm keeps every version for ever. All commits count since the last version that was published. So if a feature and a document are merged close together, and GitHub drops the run of the feature, the commit of the document gets the pre-release.
+- **The version** is that of the release pull request. The number at the end goes up, and starts at 1 for a new version. If somebody chose a higher version, such as `v1.2.0-rc.1`, it goes on from there with `v1.2.0-rc.2`.
 - **A release** gets none, and neither does a commit that a release or a newer pre-release already contains.
-- **A change that nobody would notice** gets none, such as one of only documents, tests or CI. npm keeps every version for ever, so people would get an update without a difference. `notShipped` lists these files. What counts is everything since the last version that people could get, so a change is never lost. To publish these commits too, remove the line with `isShipped` in `decide`.
 
 To choose a version yourself, open **Pre-release** in **Actions**, choose **Run workflow** and enter it, or run:
 
