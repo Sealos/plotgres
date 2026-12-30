@@ -347,7 +347,7 @@ Alerts from an application notify only you, in Plotgres or at the email address 
 
 ### Before you connect an AI application
 
-The guide [A read-only MCP server for PostgreSQL](guides/postgresql-mcp-server.md) has the SQL for a safe database user, and some things to try.
+The guide [A read-only MCP server for PostgreSQL](guides/postgresql-mcp-server.md) covers the setup, a role that can only read, and the risks that remain.
 
 The data that an application reads leaves Plotgres. It goes to the application and to the company that runs its model, so give the token access only to data that may go there. For a team, you can use a service token with access to a few connections.
 

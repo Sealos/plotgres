@@ -50,7 +50,8 @@ The routes on this page don't accept access tokens, except the two for [Git sync
 | `POST /api/choices` | editor | `explore` for a column |
 | `POST /api/connections/identity-setup`, `POST /api/connections/ssh-host-key` | administrator | |
 | `POST /api/connections/test`, `POST /api/connections/{id}/test` | administrator | |
-| `GET /api/connections/{id}/rights` | administrator | |
+| `POST /api/connections/{id}/rights` | administrator | |
+| `PUT /api/connections/{id}/rights/hidden` | administrator | |
 | `GET /api/connections/{id}/grants`, `PUT` and `DELETE /api/connections/{id}/grants/{user_id}` | administrator | |
 | `POST /api/connections/{id}/run`, `POST /api/connections/{id}/export` | editor | `sql` |
 | `POST /api/connections/{id}/preview` | editor | `explore` |
@@ -327,7 +328,7 @@ Each administrator can test 20 connections a minute: 429 `too_many_tests`. Savin
 
 ### Rights of the role
 
-`GET /api/connections/{id}/rights` checks what the database role of the connection can do besides reading. It changes nothing.
+`POST /api/connections/{id}/rights` checks what the database role of the connection can do besides reading. It changes nothing in the database, and Plotgres stores a summary as `rights_check`.
 
 - `role` is the role of the connection.
 - `rights` has one entry for each kind of right:
@@ -340,6 +341,13 @@ Each administrator can test 20 connections a minute: 429 `too_many_tests`. Savin
   - `group_sql`: for a right from a group, the statement that takes it from everyone in the group instead. Otherwise null
 - `cut` is true if there are more than 2,000 privileges.
 - `refusal` says why Plotgres doesn't use the connection, or is null. `warnings` are the ones a test gives about Plotgres's own data.
+
+`GET /api/connections` and `GET /api/connections/{id}` return the summary of the [last check](security.md#check-what-the-role-can-do) to administrators, as `rights_check`:
+
+- `checked_at`: null until the database has responded once
+- `excess`: empty if the role can only read. Otherwise one entry for each `kind`, worst first: `controls_server`, `changes_data`, `creates_objects` or `other`. `hidden` is true if someone hid the warning. With `controls_server`, there are no other entries
+
+`PUT /api/connections/{id}/rights/hidden` takes the `kinds` to hide the warning for, and returns 204. Any other kind that was found shows the warning. An unknown kind returns 422 `invalid_kinds`.
 
 ### Signed user identity
 

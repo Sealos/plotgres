@@ -180,11 +180,12 @@ func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, p *Prepared) (s
 	return id, changed, err
 }
 
-// Forget ends the queries of connections that changed.
+// Forget ends the queries of connections that changed, and lets WatchRights look at them again.
 func (s *Service) Forget(ids ...string) {
 	for _, id := range ids {
 		s.queries.CloseConnection(id)
 	}
+	s.wakeRights()
 }
 
 // Grant gives somebody a level on a connection, or takes it away if there is none. The caller has checked the administrator.

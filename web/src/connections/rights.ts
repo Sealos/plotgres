@@ -1,3 +1,4 @@
+import type { ExcessKind, RightsCheck } from "../api/types";
 import type { ConnectionWarning } from "./connection";
 
 /** Something that the user of a connection may do besides reading. */
@@ -23,6 +24,18 @@ export interface RightsAnswer {
   refusal: string | null;
   warnings: readonly ConnectionWarning[];
 }
+
+/** What a user can do who has the worst of these rights, in a few words and in a sentence. */
+export const excessWords: Record<ExcessKind, { short: string; long: string }> = {
+  controls_server: { short: "Can control the server", long: "can control the database server" },
+  changes_data: { short: "Can change data", long: "can change data" },
+  creates_objects: { short: "Can create objects", long: "can create objects such as tables" },
+  other: { short: "Can do more than read", long: "has rights it does not need for reading" },
+};
+
+/** The worst right that is too much, or undefined if there is none or nobody wants a warning. */
+export const worstExcess = (check: RightsCheck | undefined): ExcessKind | undefined =>
+  check?.excess.some(({ hidden }) => !hidden) === true ? check.excess[0]?.kind : undefined;
 
 const attributes: Record<string, string> = {
   SUPERUSER: "Do everything on this server: read and change all data, and run programs",

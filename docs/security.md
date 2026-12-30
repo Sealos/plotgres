@@ -422,6 +422,10 @@ What helps depends on where the right comes from:
 
 Plotgres never runs this SQL. Read it, and give it to whoever administers the database. Then press **Look again**. The page cannot know what a function does.
 
+Plotgres also runs this check by itself, soon after you save a connection and then about once a day. If the role can do more than read, administrators see a warning in the list of connections and on the page of the connection until the rights are gone. With `PLOTGRES_DUE_WORK` set to `route` or `off`, the check runs only when the route is called or when Plotgres starts.
+
+Rights that PostgreSQL gives to every role, such as temporary tables, don't trigger the warning. Neither do rights that only read, such as `pg_read_all_data`, or functions that run as their owner. If the role is meant to have its rights, press **Hide warning**. The warning comes back when the role gets another kind of right.
+
 To check a role before you enter it, run the query below as an administrator, in the same database. It lists what the role may do besides reading, itself or through another role. It changes nothing:
 
 ```sql

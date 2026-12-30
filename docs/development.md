@@ -631,6 +631,7 @@ Databases and servers for tests:
 Security tests to extend:
 
 - `internal/query/rights.go` writes SQL that people run in their own databases. `TestTheSQLTakesTheRightAway` runs it and checks the result: add each new right there. Names in that SQL come from the database, so always quote them and never put them in a comment.
+- `internal/query/excess.go` decides which rights lead to a [warning](adr/0068-watching-database-users.md). If you add a right to `rights.go`, classify it there and add a case to `TestExcessOfRights`.
 - The SQL of `internal/query/identity.go` runs in the databases of others and has to withstand any SQL. Add each new idea for getting around it to `TestSignedIdentityCannotBeChanged`.
 
 Integration tests spend most of their time waiting, so avoid unnecessary waits:

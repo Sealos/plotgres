@@ -61,7 +61,7 @@ Press **Test connection**.
 
 - **The connection works**, without a warning below it: press **Save connection**.
 - **The connection does not work**: the message gives the reason and what usually helps. If the host is `localhost`, see [A database on the same machine](configuration.md#a-database-on-the-same-machine).
-- **This database user can do more than read**: you can still save the connection, but a read-only role is safer. The test finds the usual dangers, but not all of them. [This query](security.md#check-what-the-role-can-do) shows more.
+- **This database user can do more than read**: you can still save the connection, but a read-only role is safer. The test finds the usual dangers, but not all of them. After you save the connection, its **Database user** tab shows more, and Plotgres [keeps checking](security.md#check-what-the-role-can-do).
 
 Plotgres refuses a role that can control the database server or read Plotgres's own data. On the server that stores this data, it also refuses roles that can read the server's files. Use another role in these cases.
 

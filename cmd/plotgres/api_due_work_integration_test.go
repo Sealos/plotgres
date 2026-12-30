@@ -362,3 +362,27 @@ func TestNothingCanBeScheduledWhereNothingRuns(t *testing.T) {
 	admin.send("DELETE", "/api/questions/"+question+"/schedule", nil).want(http.StatusNoContent)
 	off.cron().send("GET", "/api/due-work", nil).wantError(http.StatusNotFound, "not_found")
 }
+
+// Where nothing runs by itself, the rights of database users are checked by a call, or at a start.
+func TestRightsAreCheckedWhereNothingRunsByItself(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(*config.Config){
+		"route": byRoute(30 * time.Second),
+		"off":   func(c *config.Config) { c.DueWork.Mode = config.DueNever },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a := newAPI(t, change)
+			a.execData("GRANT CREATE ON SCHEMA public TO " + a.reader)
+			connection := a.connection()
+			a.wantExcess(connection, "before", "unknown")
+			a.ownWork()
+			if name == "route" {
+				a.cron().send("POST", "/api/due-work", object{}).want(http.StatusOK)
+				a.wantExcess(connection, "after a call", "creates_objects")
+			} else {
+				a.await("the check at the start", func() bool { return a.excess(connection) == "creates_objects" })
+			}
+		})
+	}
+}
