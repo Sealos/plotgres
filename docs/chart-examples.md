@@ -272,6 +272,22 @@ ORDER BY orders DESC
 
 Plotgres works out the percentages, so the query only has to count. If there are more than eight slices, it draws the seven largest and adds up the others.
 
+### Treemap
+
+A treemap also shows what a total is made of, but has room for more parts than a pie, and for a second level. Here every category is a block with its products in it. The hand grinder alone brings in more than all the tea.
+
+![Treemap with a block for each category, divided into its products. Accessories are the largest block, and the hand grinder is the largest area in it. Coffee comes second and tea last.](images/charts/revenue-by-category-and-product-light.webp)
+
+[What our revenue is made of in the demo](https://plotgres.com/demo/?example=revenue-by-category-and-product)
+
+In the visual query builder:
+
+1. Follow the first three steps of the [stacked bar chart](#stacked-bar-chart), and add a filter: `ordered_at` is within the last 12 months.
+2. Under **For each**, choose `category` and then `name` of `products`.
+3. Choose **Treemap** as the chart, `category` under **Areas** and `name` under **Split by**.
+
+The order of the rows doesn't matter, because Plotgres sorts the areas by size.
+
 ### Pivot table
 
 A pivot table breaks a number down by two columns. With shading it becomes a heat map, which here shows the busiest times of the week.
@@ -541,7 +557,7 @@ Shows how revenue compares with last year and with the target, what cancellation
 
 [Products and stock in the demo](https://plotgres.com/demo/?example=products-and-stock)
 
-For whoever orders new stock. The KPI card shows how many products need ordering now, and the table lists them by urgency. **Category** filters all four cards. **Period** only changes the chart with the revenue by product.
+For whoever orders new stock. The KPI card shows how many products need ordering now, and the table lists them by urgency. **Category** filters every card. **Period** only changes the chart with the revenue by product.
 
 ### Customers and retention
 
