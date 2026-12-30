@@ -37,7 +37,7 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make site` | Builds the public website. See [Website](#website) |
 | `make site-check` | Builds the website and checks its links, anchors, examples and settings, and that it loads nothing from other hosts. Needs Docker Compose for its examples |
 | `make site-images` | Takes [the pictures of the website](#its-pictures) from a container |
-| `make packages VERSION=v1.2.3` | Builds [the npm packages](#npm-packages) into `bin/packages`. `make test-packages` tests them, and `make check-node` checks their JavaScript |
+| `make packages VERSION=v1.2.3` | Builds [the npm packages](#npm-packages) into `bin/packages`. `make test-packages` tests them, `make test-packages-systems` installs them on several systems, and `make check-node` checks their JavaScript |
 | `make demo` | Builds [the demo](#the-demo), which `make site` then includes |
 | `make scan-go`, `make scan-packages`, `make scan-image` | Look for [known vulnerabilities](#known-vulnerabilities) |
 | `make lint-chart` | Checks the Helm chart without a cluster. Needs Helm |
@@ -119,7 +119,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/testdb` | A database for each integration test |
 | `internal/store/storetest` | The same with every migration, for tests that need metadata |
 | `internal/demo`, `web/demo` | The demo in the browser. See [the demo](#the-demo) |
-| `node`, `internal/nodehost` | Plotgres in a Node process. See [the npm packages](#npm-packages) |
+| `node`, `internal/nodepipe`, `internal/nodehost` | Plotgres in a Node.js application, as a program and as WebAssembly. See [the npm packages](#npm-packages) |
 | `internal/afterwards` | Counts the work that goes on after an answer, for hosts that stop the process |
 | `internal/jshost` | Passes requests from JavaScript to the HTTP server. The demo and the npm packages use it |
 | `internal/sockets` | Opens every connection to the outside, with the operating system or with Node |
@@ -814,20 +814,23 @@ Each image comes with a list of its contents and a record of how it was built. I
 
 The image and the archives have `THIRD-PARTY-LICENSES.txt`, because whoever passes on a copy of other software has to pass on its licence. `scripts/go-licences.sh` writes the part of Go and of the modules that are in the program for that platform, and `web/licences.ts` that of the packages in the files of the web app. The demo uses both too. The build fails if something has no licence, or one that is not on the short list in these two files. They allow licences that ask only for their text and the file `NOTICE`, which is included. Before you add another, read what it asks for: MPL-2.0 also wants a way to the source.
 
-The job `programs` builds the archives, and `try-programs` starts those for Linux, each on its own kind of machine. It runs in a container without anything else, with PostgreSQL 14 and 18: setup, sign-in and one question. Nothing tries the program for macOS on GitHub, which can take hours to find such a machine. **So try it on your own Mac before a release**, with `scripts/test-program.sh`. The programs for macOS have no certificate of Apple and are not notarised, which costs an account at Apple. [Installation](installation.md#macos) says what that means.
+The job `programs` builds the archives, and three more programs that are only in [the npm packages](#npm-packages), and `try-programs` starts those for Linux, each on its own kind of machine. It runs in a container without anything else, with PostgreSQL 14 and 18: setup, sign-in and one question. Nothing tries the program for macOS on GitHub, which can take hours to find such a machine. **So try it on your own Mac before a release**, with `scripts/test-program.sh`. The programs for macOS have no certificate of Apple and are not notarised, which costs an account at Apple. [Installation](installation.md#macos) says what that means.
 
 ## npm packages
 
-[In a Node.js application](node.md), the server runs as WebAssembly in a worker thread. [ADR 64](adr/0064-in-a-node-process.md) says why and how. It is the same source, so new features reach it by themselves. Nothing publishes the packages yet.
+[In a Node.js application](node.md), the server runs as a Go program that the package starts, or as WebAssembly in a worker thread where that is not possible. [ADR 64](adr/0064-in-a-node-process.md) says why and how. Both have the same source, so new features reach them by themselves. Nothing publishes the packages yet.
 
-- `node/packages/core` has the server and the two forms of the handler: `node.ts` for the request and response of Node, and `web.ts` for those of the web standards. Both use `exchange.ts`. The other packages are adapters for one framework each. They have no dependency, and only what the framework needs.
-- **Every connection to the outside goes through `internal/sockets`**, because Go's `net` package connects only within the program there. Use a `pgdial.Dialer`, which does so. An `http.Client` without a dialer does not work in Node, which is better than one that nobody checks.
+- `node/packages/core` has the server and the two forms of the handler: `node.ts` for the request and response of Node, and `web.ts` for those of the web standards. Both use `exchange.ts`. `choice.ts` decides which version runs. `program.ts` starts the program, and `worker.ts` is the thread with the WebAssembly: both take the messages of `messages.ts`, so **a new kind of message needs both**, and also `internal/nodepipe` and `internal/nodehost`. The other packages are adapters for one framework each. They have no dependency, and only what the framework needs.
+- The packages with the programs, such as `@plotgres/linux-x64`, have no source here: `node/scripts/pack.ts` makes them from the archives of `scripts/build-programs.sh`. So they have the same programs as the release, byte for byte.
+- The program for the packages is the usual one with the command `in-node`, which is not in its usage. It speaks with Node through its standard input and output (`internal/nodepipe`), opens no port, and ends when Node does. **Nothing else in the server may write to the standard output.**
+- **Every connection to the outside goes through `internal/sockets`**, because Go's `net` package connects only within the program in WebAssembly. Use a `pgdial.Dialer`, which does so. An `http.Client` without a dialer does not work in WebAssembly, which is better than one that nobody checks.
 - The build tag `nodehost`, together with `GOOS=js`, chooses the files for Node: `node_js.go` in `cmd/plotgres` and `internal/sockets`. Without the tag, `GOOS=js` is the demo. A test checks that no other program has either.
 - A new setting belongs in `node/packages/core/src/settings.ts` too, or a test fails.
-- `scripts/build-packages.sh VERSION FOLDER` builds all of them with one version, that of Plotgres, each in a folder. `order.txt` names the folders in the order in which they can be published.
-- `make test-packages` installs the packed files into an empty folder with npm, and runs small applications there, one for each framework, with the same check (`node/test/check.ts`). `whole.test.ts` goes through everything that Plotgres connects to. `make test-packages TESTS=next.test.ts` and `nestjs.test.ts` are apart, because these two bring hundreds of packages. Add `TEST_PATH=` in front to test at the root of the host.
+- `scripts/build-packages.sh VERSION FOLDER` builds all of them with one version, that of Plotgres, each in a folder. Without folders of programs after these two, it builds those too. `order.txt` names the folders in the order in which they can be published.
+- `make test-packages` installs the packed files into an empty folder with npm, and runs small applications there, one for each framework, with the same check (`node/test/check.ts`). `whole.test.ts` goes through everything that Plotgres connects to. `make test-packages TESTS=next.test.ts` and `nestjs.test.ts` are apart, because these two bring hundreds of packages. Add `TEST_PATH=` in front to test at the root of the host, and `TEST_RUN_AS=webassembly` to test the WebAssembly in place of the program. `program.test.ts` is about the start and the end of the program, and what others on the machine can see of it.
+- `make test-packages-systems` installs the core in containers in the ways in which people do it, and in which it goes wrong: Alpine, pnpm, Yarn with Plug'n'Play, without optional dependencies, with `node_modules` of a Mac, and as another user. `PLATFORM=linux/amd64` in front chooses the processor.
 - `KEEP=1` leaves the folder with the installed packages, to look at something.
-- CI also starts the packages on Windows, with the PostgreSQL that the machine has. Nobody has tried them on a Windows desktop.
+- CI also starts the packages on Windows, with the PostgreSQL that the machine has. Nobody has tried them on a Windows desktop. The workflow `npm-on-mac.yml` does so on a Mac with Intel, once a week and when you start it by hand, for example for a branch.
 - `node node/test/measure.ts` compares them with the program.
 
 ## Releases

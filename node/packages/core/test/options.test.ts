@@ -78,6 +78,7 @@ test("a mistake at the init is an error at once", () => {
   assert.throws(wrong({ settings: { PLOTGRES_LISTEN_ADDRESS: ":80" } }), /Your application listens/);
   assert.throws(wrong({ settings: { PLOTGRES_SMTP_HOST: null } }), /PLOTGRES_SMTP_HOST must be a text/);
   assert.throws(wrong({ publicUrl: "example.com" }), /publicUrl, or PLOTGRES_PUBLIC_URL, must start with/);
+  assert.throws(wrong({ publicUrl: "https://someone:a-secret@example.com/analytics" }), /^TypeError: publicUrl, or PLOTGRES_PUBLIC_URL, must not have a user or a password$/);
   assert.throws(wrong({ memoryLimitMegabytes: 1 }), /from 50 to 4000/);
 });
 
@@ -85,6 +86,14 @@ test("the memory has a limit if somebody wants one", () => {
   assert.deepEqual(read(init, {}).data.runtime, {});
   assert.deepEqual(read(init, { PLOTGRES_MEMORY_LIMIT_MEGABYTES: "200" }).data.runtime, { GOMEMLIMIT: "200MiB" });
   assert.deepEqual(read({ ...init, memoryLimitMegabytes: 100 }, { PLOTGRES_MEMORY_LIMIT_MEGABYTES: "200" }).data.runtime, { GOMEMLIMIT: "100MiB" });
+});
+
+test("how it runs is no setting of the server", () => {
+  assert.equal(read(init, {}).runAs, "auto");
+  assert.equal(read(init, { PLOTGRES_RUN_AS: "program" }).runAs, "program");
+  const both = read({ ...init, runAs: "webassembly" }, { PLOTGRES_RUN_AS: "program" });
+  assert.deepEqual([both.runAs, Object.fromEntries(both.data.settings).PLOTGRES_RUN_AS], ["webassembly", undefined]);
+  assert.throws(() => read(init, { PLOTGRES_RUN_AS: "wasm" }), /runAs, or PLOTGRES_RUN_AS, must be auto or program or webassembly/);
 });
 
 test("the log can say where the data is, without the password", () => {
@@ -99,8 +108,8 @@ test("the names are those of the guide", () => {
   const guide = readFileSync(new URL("../../../../docs/configuration.md", import.meta.url), "utf8");
   const names = [...guide.matchAll(/^\| `(PLOTGRES_[A-Z0-9_]+)` \|/gm)].map(([, name]) => name);
   const known = [...settingNames, ...Object.keys(ownSettings)];
-  // These two are only for the packages, and docs/node.md has them.
-  assert.deepEqual(new Set(known), new Set([...names, "PLOTGRES_DATABASE_URL_FILE", "PLOTGRES_MEMORY_LIMIT_MEGABYTES"]));
+  // These are only for the packages, and docs/node.md has them.
+  assert.deepEqual(new Set(known), new Set([...names, "PLOTGRES_DATABASE_URL_FILE", "PLOTGRES_MEMORY_LIMIT_MEGABYTES", "PLOTGRES_RUN_AS"]));
 });
 
 test("two databases are two installations, also with addresses that URL does not read", () => {
