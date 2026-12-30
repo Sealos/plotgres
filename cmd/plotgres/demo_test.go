@@ -10,7 +10,7 @@ import (
 
 // The demo on the website is this program, compiled for a browser, and the npm package has it compiled for Node. What
 // only one of them needs must not be in any other build. Every build but the demo has what is too large for that, see
-// heavy.go.
+// internal/app/heavy.go.
 func TestOnlyBuildsForJavaScriptHaveTheirHosts(t *testing.T) {
 	t.Parallel()
 	for _, platform := range []struct {

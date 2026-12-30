@@ -6,20 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net"
 	"os"
 	"strings"
-	"sync/atomic"
 
-	"github.com/Sealos/plotgres/internal/auth"
+	"github.com/Sealos/plotgres/internal/app"
 	"github.com/Sealos/plotgres/internal/config"
-	"github.com/Sealos/plotgres/internal/delivery"
-	"github.com/Sealos/plotgres/internal/openid"
-	"github.com/Sealos/plotgres/internal/pgdial"
-	"github.com/Sealos/plotgres/internal/server"
-	"github.com/Sealos/plotgres/internal/store"
-	"github.com/Sealos/plotgres/web"
+	"github.com/Sealos/plotgres/internal/filecommands"
 )
 
 // version is set when a release is built, see Dockerfile.
@@ -50,7 +43,7 @@ func main() {
 func run(ctx context.Context, args []string, getenv func(string) string, output, logs io.Writer) error {
 	switch {
 	case len(args) == 0:
-		return serve(ctx, getenv, logs, surroundings{listen, whenAnswered})
+		return serve(ctx, getenv, logs, app.Surroundings{Open: listen, WhenAnswered: whenAnswered})
 	case len(args) == 1 && args[0] == inNode:
 		return serveInNode(ctx)
 	case len(args) == 1 && args[0] == "version":
@@ -60,20 +53,13 @@ func run(ctx context.Context, args []string, getenv func(string) string, output,
 		return healthcheck(ctx, getenv)
 	case len(args) == 2 && args[0] == "password-link":
 		return printPasswordLink(ctx, args[1], getenv, output)
-	case isFileCommand(args) && args[0] == "export":
-		return exportFiles(ctx, args[1:], getenv, output)
-	case isFileCommand(args):
-		return applyFiles(ctx, args[1:], getenv, os.Stdin, output)
+	case len(args) > 0 && args[0] == "export":
+		return filecommands.Export(ctx, args[1:], getenv, output)
+	case len(args) > 0 && args[0] == "apply":
+		return filecommands.Apply(ctx, args[1:], getenv, os.Stdin, output)
 	default:
 		return errors.New(usage)
 	}
-}
-
-// surroundings are what differs between an operating system and a Node process that has started this program.
-type surroundings struct {
-	open func(ctx context.Context, address string) (net.Listener, error)
-	// whenAnswered gets a function that waits until nothing goes on any more that an answer has left behind.
-	whenAnswered func(wait func(context.Context))
 }
 
 // listen opens a port.
@@ -81,90 +67,28 @@ func listen(ctx context.Context, address string) (net.Listener, error) {
 	return new(net.ListenConfig).Listen(ctx, "tcp", address)
 }
 
-func serve(ctx context.Context, getenv func(string) string, logs io.Writer, around surroundings) error {
+func serve(ctx context.Context, getenv func(string) string, logs io.Writer, around app.Surroundings) error {
+	cfg, err := configuration(getenv)
+	if err != nil {
+		return err
+	}
+	return app.Serve(ctx, cfg, logs, around)
+}
+
+func configuration(getenv func(string) string) (config.Config, error) {
 	cfg, err := config.Load(getenv)
 	if err != nil {
-		return fmt.Errorf("invalid configuration:\n%w", err)
+		return cfg, fmt.Errorf("invalid configuration:\n%w", err)
 	}
-	logger := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: cfg.LogLevel}))
-
-	metadata, err := store.Open(ctx, string(cfg.DatabaseURL.Reveal()), cfg.DatabaseSchema, store.Options{
-		Connections: int32(cfg.DatabaseConnections), CanBeSuspended: cfg.DueWork.Mode != config.DueInBackground, //nolint:gosec // It has a limit.
-	})
-	if err != nil {
-		return err
-	}
-	defer metadata.Close()
-
-	app, err := newModules(cfg, metadata, logger)
-	if err != nil {
-		return err
-	}
-	defer app.close()
-	around.whenAnswered(app.settle)
-	var started atomic.Bool
-	srv, err := server.New(server.Options{
-		Logger:         logger,
-		TrustedProxies: cfg.TrustedProxies,
-		PublicAddress:  cfg.PublicAddress,
-		Authenticate:   app.authentication.Authenticate,
-		EnterToken:     app.tokens.Enter,
-		Ready:          metadata.Ping,
-		Started:        started.Load,
-		Began:          app.requests.Begin,
-		WebApp:         web.Files(),
-		EmbedOrigins:   app.sharing.EmbedOrigins, SignedEmbedOrigins: app.sharing.SignedEmbedOrigins,
-		ImageOrigin: cfg.Maps.TilesOrigin,
-		Routes:      app.routes(),
-	})
-	if err != nil {
-		return err
-	}
-	listener, err := around.open(ctx, cfg.ListenAddress)
-	if err != nil {
-		return fmt.Errorf("listen: %w", err)
-	}
-	logger.Info("listening", "address", listener.Addr().String())
-	return serveWhileStarting(ctx, srv, listener, func(ctx context.Context) error {
-		if err := metadata.Migrate(ctx, logger); err != nil {
-			return err
-		}
-		if err := app.authentication.PrepareSetup(ctx); err != nil {
-			return err
-		}
-		app.samlProvider.Load(ctx)
-		// It has to know what the providers are called.
-		if err := app.authentication.ApplyGroupSettings(ctx); err != nil {
-			return err
-		}
-		app.authentication.WarnIfLockedOut(ctx)
-		app.tokens.WarnIfUnwatched(ctx)
-		started.Store(true)
-		return nil
-	}, app.background, app.close)
+	return cfg, nil
 }
 
 func printPasswordLink(ctx context.Context, email string, getenv func(string) string, output io.Writer) error {
-	cfg, err := config.Load(getenv)
-	if err != nil {
-		return fmt.Errorf("invalid configuration:\n%w", err)
-	}
-	metadata, err := store.Open(ctx, string(cfg.DatabaseURL.Reveal()), cfg.DatabaseSchema)
+	cfg, err := configuration(getenv)
 	if err != nil {
 		return err
 	}
-	defer metadata.Close()
-	logger := slog.New(slog.DiscardHandler)
-	// It has no channel, because this command sends nothing.
-	provider, err := newSAMLProvider(cfg, logger, metadata.Pool(), pgdial.NewDialer(cfg.AllowedHosts, cfg.AllowedNetworks))
-	if err != nil {
-		return err
-	}
-	provider.Load(ctx) // Only for its name, so it does not matter if it fails.
-	authentication := auth.New(metadata.Pool(), logger, cfg.PublicAddress, delivery.New(metadata.Pool(), logger), auth.Methods{
-		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: append(openid.Providers(cfg.SignIn.Providers).Methods(cfg.PublicAddress), provider.Methods()...),
-	})
-	recovery, err := authentication.RecoverAdministrator(ctx, email)
+	recovery, err := app.RecoverAdministrator(ctx, cfg, email)
 	if err != nil {
 		return err
 	}
@@ -181,42 +105,4 @@ func printPasswordLink(ctx context.Context, email string, getenv func(string) st
 		_, err = fmt.Fprintln(output, "Removed the second factor of the account. Set it up again after signing in.")
 	}
 	return err
-}
-
-// serveWhileStarting answers health checks during long migrations, so that an
-// orchestrator does not kill the server halfway. A failed start ends it. After a
-// successful one, background gets two contexts: the first ends when the server begins to
-// stop, and the second when the last request has ended. close then ends the queries of
-// people, before anything waits for the background.
-func serveWhileStarting(ctx context.Context, srv *server.Server, listener net.Listener,
-	start func(context.Context) error, background func(stopping, drained context.Context), close func()) error {
-	ctx, stop := context.WithCancel(ctx)
-	defer stop()
-	drained, finish := context.WithCancel(context.WithoutCancel(ctx))
-	defer finish()
-
-	startup := make(chan error, 1)
-	finished, done := context.WithCancel(context.Background())
-	go func() {
-		defer done()
-		err := start(ctx)
-		if err == nil {
-			defer background(ctx, drained)
-		}
-		if ctx.Err() != nil {
-			// The server is stopping anyway, which is not a failure of the start.
-			err = nil
-		}
-		if err != nil {
-			stop()
-		}
-		startup <- err
-	}()
-
-	served := srv.Serve(ctx, listener)
-	stop()
-	finish()
-	close()
-	<-finished.Done()
-	return errors.Join(<-startup, served)
 }

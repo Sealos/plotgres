@@ -4,7 +4,7 @@
 # usage: scripts/checks/go-tests.sh GROUP PART PARTS FILE [GO-TEST-ARGUMENT...]
 #        scripts/checks/go-tests.sh api 2 4 times.json -race
 #
-# GROUP is api, for the tests of cmd/plotgres, or packages, for all others. The times of the tests go to FILE. With
+# GROUP is api, for the tests of internal/app, or packages, for all others. The times of the tests go to FILE. With
 # PLOTGRES_TEST_DATABASE_SCHEMA, only those packages run that depend on the name of the schema and do not test several themselves.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -15,15 +15,15 @@ arguments=(-count=1 -parallel 8 -tags integration "$@")
 
 case $group in
 	api)
-		listed=$(go test "${arguments[@]}" -list . ./cmd/plotgres)
+		listed=$(go test "${arguments[@]}" -list . ./internal/app)
 		names=$(grep -E '^(Test|Fuzz|Example)' <<<"$listed")
 		;;
 	packages)
 		if [[ -n ${PLOTGRES_TEST_DATABASE_SCHEMA:-} ]]; then
-			names=$(printf './internal/%s\n' store auth openid saml jobs delivery)
+			names=$(printf './%s\n' cmd/plotgres internal/{store,auth,openid,saml,jobs,delivery})
 		else
 			module=$(go list -m)
-			names=$(go list -tags integration ./... | sed "s#^$module#.#" | grep --invert-match '^\./cmd/plotgres$')
+			names=$(go list -tags integration ./... | sed "s#^$module#.#" | grep --invert-match '^\./internal/app$')
 		fi
 		;;
 	*)
@@ -35,7 +35,7 @@ esac
 mapfile -t mine < <(node scripts/checks/parts.mjs "$group" "$part" "$parts" <<<"$names")
 ((${#mine[@]} > 0)) || exit 1
 if [[ $group == api ]]; then
-	arguments+=(-run "^($(IFS='|' && echo "${mine[*]}"))\$" ./cmd/plotgres)
+	arguments+=(-run "^($(IFS='|' && echo "${mine[*]}"))\$" ./internal/app)
 else
 	arguments+=("${mine[@]}")
 fi

@@ -4,7 +4,7 @@
 set -eu
 
 export GOOS=js GOARCH=wasm CGO_ENABLED=0
-go vet ./internal/demo ./cmd/plotgres
+go vet ./internal/demo ./internal/app ./cmd/plotgres
 # HTTP/2 needs TLS, which the demo has no use for. Without it the file is 5% smaller.
 # Without copies of small functions in their callers it is 16% smaller, compressed. The
 # runtime keeps them: it is the busiest, and has few.

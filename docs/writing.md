@@ -149,4 +149,4 @@ Change a term everywhere at once, so that people don't see two words for the sam
 3. Search `internal` and `cmd`: emails, errors, and what imports, exported files and the MCP server say. Some messages exist in both Go and TypeScript, and must stay the same in both.
 4. Leave what programs read: error codes, API fields, settings and names in the database.
 5. Update the guides in `docs` that quote it in bold, the website in `website/src`, the demo in `web/demo` and any screenshots that show it.
-6. Update the tests in `web/src`, `cmd/plotgres` and `e2e` that look for it.
+6. Update the tests in `web/src`, `internal/app` and `e2e` that look for it.

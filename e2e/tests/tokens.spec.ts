@@ -326,7 +326,7 @@ function runExample(
 test.describe("files", () => {
   test.use({ role: "administrator" });
 
-  // What the command `plotgres apply` sends. cmd/plotgres/api_files_integration_test.go has the command itself.
+  // What the command `plotgres apply` sends. internal/app/api_files_integration_test.go has the command itself.
   test("make a dashboard that says where it comes from", async ({ page, library }) => {
     test.slow(); // From a new token to the audit log, over seven pages.
     await library.send("PUT", "/api/api-settings", { enabled: true, mcp: false });

@@ -74,7 +74,9 @@ You can set these variables on the command line, for example `make dev PLOTGRES_
 
 | Path | Contents |
 |---|---|
-| `cmd/plotgres` | The program: reads the configuration, wires the packages together, runs the server or the health check |
+| `cmd/plotgres` | The program: its commands, signals and the way it runs inside Node.js |
+| `internal/app` | Wires the packages together and runs the server. Also has the tests of the whole API |
+| `internal/filecommands` | The commands `plotgres export` and `plotgres apply` |
 | `internal/auth` | Setup, sign-in, sessions and users |
 | `internal/signin` | What sign-in providers of every protocol share: sign-ins in progress, requests to the provider and the rule for email addresses |
 | `internal/oauth` | Applications that connect to the MCP server by letting people sign in: who they are and what they may request |
@@ -180,7 +182,7 @@ You can set these variables on the command line, for example `make dev PLOTGRES_
 | `web/src/runs` | Running a query and exporting it from the browser, and which query a result belongs to |
 | `website` | Public website. Its documentation is this folder, `docs` |
 
-Each product area gets its own package under `internal`, for example `internal/connections`. It may import `server`, `store` and the areas it builds on, but those must not import it. `newModules` in `cmd/plotgres/modules.go` connects them. There, `add` registers everything that belongs to an area right after creating it: its routes, job, background work, and how long its old records are kept.
+Each product area gets its own package under `internal`, for example `internal/connections`. It may import `server`, `store` and the areas it builds on, but those must not import it. `newModules` in `internal/app/modules.go` connects them. There, `add` registers everything that belongs to an area right after creating it: its routes, job, background work, and how long its old records are kept.
 
 ## Server configuration
 
@@ -203,7 +205,7 @@ server.Route{
 }
 ```
 
-Then add the route to the table in `cmd/plotgres/api_access_integration_test.go`, which tests it for every role and level and fails if a route is missing, and document it in [the API](api.md).
+Then add the route to the table in `internal/app/api_access_integration_test.go`, which tests it for every role and level and fails if a route is missing, and document it in [the API](api.md).
 
 ### Access to a route
 
@@ -250,7 +252,7 @@ While an administrator [sees Plotgres as another user](adr/0052-see-as-somebody-
 - PostgreSQL can use one plan of a prepared statement for all values of its parameters. That plan cannot use a partial index and is slow for rare values. Write constants, such as a status, into the SQL. `TestListsFindWhatIsRareWithAnIndex` checks the lists.
 - Statements that run for every card should be planned once per connection. An array parameter prevents that, so wrap it in `store.Array`. `TestCardIsPlannedOnce` finds statements that are planned repeatedly.
 - Record what administrators may want to look up later with `audit.Record`, in the transaction of the change. A new action needs a kind in `internal/audit/audit.go` and words in `web/src/activity/audit.ts`. Never pass it a value that could be a secret.
-- A table that only grows needs a `retention.Rule` among the `records` of its feature in `cmd/plotgres/modules.go`.
+- A table that only grows needs a `retention.Rule` among the `records` of its feature in `internal/app/modules.go`.
 
 ### Query data servers
 
@@ -300,7 +302,7 @@ A new setting also has to work in the version history. Background: [ADR 39](adr/
 1. Read it from the database into `questions.Question`, or into the card, filter or `content` of the package `dashboards`. `contentOf` in `versions.go` of each package creates the document of a version. If the setting is a new field of the question itself, add it there.
 2. For dashboards, `restoring.input` in `internal/dashboards/versions.go` decides what is restored, and `restoring.card` does so for a card. Filters and tabs are restored as a whole.
 3. If the setting refers to something that can be deleted, drop the reference in `readContents` or `forgetDeleted`, as the foreign key does. Never store the name of the referenced item: `nameLinks` or `show` adds it for people who may see the item now. If saving would refuse the reference, leave it out in `input.leaveOut` or `restoring`, and tell the user. If someone could restore a reference to an item that they may not see, handle it like the list of a filter.
-4. Use it in `everySetting` in `cmd/plotgres/api_versions_integration_test.go`, with a value that is not the default, and twice if it has an order. If a request that omits the setting keeps the existing value, clear it in `emptied`. `TestEveryColumnIsInTheVersions` fails until the setting is in the versions, and `TestEverythingComesBack` until it can be restored. If something does not belong in a version, add it to `notInVersions` with the reason.
+4. Use it in `everySetting` in `internal/app/api_versions_integration_test.go`, with a value that is not the default, and twice if it has an order. If a request that omits the setting keeps the existing value, clear it in `emptied`. `TestEveryColumnIsInTheVersions` fails until the setting is in the versions, and `TestEverythingComesBack` until it can be restored. If something does not belong in a version, add it to `notInVersions` with the reason.
 5. Add words for it in `web/src/versions/question.ts` or `dashboard.ts`. The types require them.
 
 If something else refers to a card, filter or tab and is deleted or stops along with it, add it to the comparison in `internal/dashboards/effects.go`. People see that before they restore a version.
@@ -312,7 +314,7 @@ Any other code that changes the row of a question or dashboard and its `version`
 `internal/jobs` runs scheduled work by the rules in [ADR 11](adr/0011-scheduled-jobs.md). See `internal/results/job.go`, `internal/alerts/job.go` and `internal/reports/job.go` for examples. To add a kind:
 
 1. Create a table for what the schedules are about, with `schedule_id uuid PRIMARY KEY REFERENCES plotgres.schedules ON DELETE CASCADE`.
-2. Implement `jobs.Kind`, and name it as the `job` of its feature in `cmd/plotgres/modules.go`.
+2. Implement `jobs.Kind`, and name it as the `job` of its feature in `internal/app/modules.go`.
 3. Call `jobs.Create`, `jobs.Change` and `jobs.Delete` in the transaction that changes your table. They validate the schedule, but you have to check who may do it.
 
 What to consider in the implementation:
@@ -329,7 +331,7 @@ What to consider in the implementation:
 - Return a `jobs.Failure` for errors that people should know about, with `Final` if another attempt is pointless. Its message is stored and shown, so it must not quote a PostgreSQL error, which can contain SQL and values. Do not wrap such texts in other errors either, because all errors are logged.
 - Test with several instances, as in `internal/jobs/jobs_integration_test.go`. Tests advance time with an `UPDATE` of `due_at` and `next_run_at`.
 
-Some hosts stop the process between requests. There, a [route](configuration.md#due-work) does the due work, as [ADR 65](adr/0065-due-work-by-a-route.md) explains. If a feature has regular work, add it in `cmd/plotgres/modules.go` twice: as `background`, a loop, and as `now`, which does the same once. Work that an instance does only for itself, such as reloading a provider's keys, goes into `own`. Count work that continues after a response with `Outbox.Afterwards`, otherwise the host may stop the process before it is done.
+Some hosts stop the process between requests. There, a [route](configuration.md#due-work) does the due work, as [ADR 65](adr/0065-due-work-by-a-route.md) explains. If a feature has regular work, add it in `internal/app/modules.go` twice: as `background`, a loop, and as `now`, which does the same once. Work that an instance does only for itself, such as reloading a provider's keys, goes into `own`. Count work that continues after a response with `Outbox.Afterwards`, otherwise the host may stop the process before it is done.
 
 ## Add a kind of visualization
 
@@ -458,7 +460,7 @@ Background: [ADR 41](adr/0041-import-from-other-products.md).
 - When Plotgres gains a feature, such as another chart type, update the function that converts it and remove its note. Content that was imported before is updated by the next import, because its hash changes.
 - Use `approximate` to report what is different after the import, and `skip` for what would silently give other numbers.
 - A plan must be identical each time it is created, or the import refuses it. Never let the order of a map decide something.
-- `testdata` has responses of real installations, with only the fields that Plotgres reads. The tests replay them, also in `cmd/plotgres/api_import_integration_test.go` and, in the browser, in `e2e/tests/import.spec.ts`. If a reader requests something new, record them again:
+- `testdata` has responses of real installations, with only the fields that Plotgres reads. The tests replay them, also in `internal/app/api_import_integration_test.go` and, in the browser, in `e2e/tests/import.spec.ts`. If a reader requests something new, record them again:
 
 ```sh
 make import-examples
@@ -473,7 +475,7 @@ This starts a sample database and then Metabase and Redash, one after the other.
 Background: [ADR 55](adr/0055-content-in-files.md).
 
 - `model.go` in `internal/files` has a type for each kind of file, and `yaml.go` writes and reads all of them by their fields. A new setting of a question or dashboard works without changes here if it is in the API types, and `TestEveryFieldSurvives` tries every field. There are two exceptions. If the usual value is not the zero value, add it to `usual`. If the setting refers to something by an identifier, both `export.go` and `apply_library.go` have to translate it.
-- Add new settings to `everything` in `cmd/plotgres/api_files_integration_test.go`, which exports, applies to an empty installation and exports again.
+- Add new settings to `everything` in `internal/app/api_files_integration_test.go`, which exports, applies to an empty installation and exports again.
 - A dry run is a real run that is rolled back at the end. Its report must be the same each time, so never let the order of a map decide something, and do not mention an identifier that was just created.
 - Errors that a person can correct are a `wrong` or a `server.APIError`, which `applying.try` puts into the report. Every other error ends the run.
 - Report something that the person may not know about as `absent`, exactly as if it did not exist.
@@ -484,7 +486,7 @@ Background: [ADR 55](adr/0055-content-in-files.md).
 
 Background: [ADR 23](adr/0023-public-api.md).
 
-`internal/publicapi` is a promise to users. You can add endpoints and fields, but never remove or rename one. To add an endpoint, add it to `endpoints` and to the table in `cmd/plotgres/api_tokens_integration_test.go`, then update the description with `go test ./internal/publicapi -update`.
+`internal/publicapi` is a promise to users. You can add endpoints and fields, but never remove or rename one. To add an endpoint, add it to `endpoints` and to the table in `internal/app/api_tokens_integration_test.go`, then update the description with `go test ./internal/publicapi -update`.
 
 ### Tokens
 
@@ -569,7 +571,7 @@ Background: [ADR 24](adr/0024-groups-of-providers.md).
 - If the provider did not confirm that the person left, end the memberships with `endUnconfirmed`. It makes sure that losing a group this way never gives anyone a higher role.
 - Every new way to sign in has to call `applyGroups` with `signsIn`, because each sign-in ends the memberships that it does not confirm.
 - `access.HasGroups` and `access.GroupsUntil` return who gets something from groups, and until when. Sessions and the pausing of tokens use them.
-- `internal/access` adds what groups grant to each level. `access.GroupAccess` is the only place that knows who gets something from a group, whether it comes from a provider or was [created in Plotgres](adr/0033-groups-of-people.md). No other code may use `connection_grants` or the tables of the groups to decide something. Tests about access from groups should cover both kinds, see `bothKinds` in `cmd/plotgres/api_groups_integration_test.go`.
+- `internal/access` adds what groups grant to each level. `access.GroupAccess` is the only place that knows who gets something from a group, whether it comes from a provider or was [created in Plotgres](adr/0033-groups-of-people.md). No other code may use `connection_grants` or the tables of the groups to decide something. Tests about access from groups should cover both kinds, see `bothKinds` in `internal/app/api_groups_integration_test.go`.
 - Dex sends groups for `greta@example.org`, with the scope `groups`. For Microsoft Graph and invalid claims, use the server in `internal/openid`.
 
 #### SAML
@@ -627,7 +629,7 @@ make test-integration PLOTGRES_TEST_PATH=/team/analytics
 
 ## Tests
 
-Files that need PostgreSQL start with `//go:build integration`. Call `testdb.New(t)` to get the URL of an empty database that is dropped when the test ends. These tests can use `t.Parallel()`. Tests of the whole API are in `cmd/plotgres/api_*_integration_test.go`: `newAPI(t)` starts everything behind a real HTTP server, with one database for the metadata and one to query.
+Files that need PostgreSQL start with `//go:build integration`. Call `testdb.New(t)` to get the URL of an empty database that is dropped when the test ends. These tests can use `t.Parallel()`. Tests of the whole API are in `internal/app/api_*_integration_test.go`: `newAPI(t)` starts everything behind a real HTTP server, with one database for the metadata and one to query.
 
 Databases and servers for tests:
 
@@ -856,7 +858,7 @@ A new commit in a pull request stops the runs for the previous commit. Every run
 |---|---|
 | Lint / Go, Lint / browser tests, Web app | Linting, types, the tests of the web app, and known vulnerabilities |
 | Unit tests | Go tests that need no database |
-| API tests | The tests of `cmd/plotgres`, with a real PostgreSQL |
+| API tests | The tests of `internal/app`, with a real PostgreSQL |
 | Package tests | The tests of all other packages, also with PostgreSQL |
 | Browser tests | The [end-to-end tests](#end-to-end-tests), and a few of them again with Plotgres below a path |
 | Images, Helm chart, Terraform module, Programs, npm packages | Build and try what people install |
@@ -944,7 +946,7 @@ The first command builds the demo and the website around it. The second tests it
 - What visitors created stays in their browser when a new version is published, and migrations run there as in any installation. If the SQL of the databases, `support.ts`, `example.ts`, `people.ts` or the major version of PostgreSQL in PGlite changes, their demo starts from scratch, because old questions or files may no longer fit. `storeMark` in `web/demo/vite.config.ts` decides this.
 - The first dashboard leads visitors through three steps. `demo.spec.ts` follows them with mouse, touch and keyboard, and `shop.test.ts` checks what the text says about the data.
 - `support.sql` generates tickets with patterns to find, such as a product that often breaks. A test recalculates the numbers of the questions from the individual tables.
-- The demo is built without a few large parts that visitors cannot reach, see `cmd/plotgres/heavy.go`. If you change what other code calls there, change `heavy_js.go` too. `make demo` prints the size of each file.
+- The demo is built without a few large parts that visitors cannot reach, see `internal/app/heavy.go`. If you change what other code calls there, change `heavy_js.go` too. `make demo` prints the size of each file.
 - At the end, `make demo` opens the demo in Chrome, or in the Chromium that `CHROME` names, and takes the pictures that visitors see while it loads. `website/scripts/demo-pictures.ts` waits for a figure and two charts of the first dashboard by name.
 - `renew.js` reloads the page if a visitor still has an old one whose files are gone. `e2e/demo/server.ts` can simulate that.
 - `web/demo/licences.ts` publishes the licences of everything in the demo as `licences.txt`, including the parts that it shares with [the program](#programs-without-docker). The build fails if a package has none, also for packages inside the JavaScript of PGlite. It cannot detect libraries inside PGlite's WebAssembly or copied into its source, so check the list `insidePGlite` when you update PGlite.
