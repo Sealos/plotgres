@@ -74,6 +74,11 @@ type moreKinds struct {
 		Total string
 		Parts []partCase
 	}
+	Waterfall []struct {
+		Name, Way     string
+		From, To      float64
+		Change, After string
+	}
 	Words   []string
 	Shades  [][]any
 	Regions [][]any
@@ -122,6 +127,16 @@ func (want moreKinds) check(t *testing.T, table *table) {
 		notes, same = said, whole.total == want.Tree.Total && slices.EqualFunc(want.Tree.Parts, whole.parts, partCase.is)
 		if !same {
 			t.Errorf("tree\n%+v, want\n%+v", whole, want.Tree)
+		}
+	case want.Waterfall != nil:
+		steps, said, _ := p.waterfall(table.columns, false)
+		notes, same = said, len(steps) == len(want.Waterfall)
+		for i := range min(len(steps), len(want.Waterfall)) {
+			got, w := steps[i], want.Waterfall[i]
+			same = same && got.name == w.Name && got.way == w.Way && got.from == w.From && got.to == w.To && got.change == w.Change && got.after == w.After
+		}
+		if !same {
+			t.Errorf("waterfall\n%+v, want\n%+v", steps, want.Waterfall)
 		}
 	case want.Boxes != nil:
 		s, said, _ := p.spreads(table.columns, table.count)

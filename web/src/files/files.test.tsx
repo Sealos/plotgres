@@ -34,7 +34,7 @@ it("says from which file something comes, and that a change does not last", asyn
   const note = await screen.findByRole("note");
   expect(note.textContent).toContain("This group comes from files.");
   expect(note.textContent).toContain("Change groups/sales.yaml of analytics.");
-  expect(note.textContent).toContain("is replaced when somebody applies the files again");
+  expect(note.textContent).toContain("are replaced the next time someone applies the files");
   expect(within(note).getByRole("link", { name: "analytics" }).getAttribute("href")).toBe(place.repository);
   // It is no lock.
   expect(screen.getByRole("button", { name: "Rename" }).getAttribute("aria-disabled")).toBeNull();

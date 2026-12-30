@@ -18,7 +18,7 @@ const (
 
 // legend puts the names of the series into lines. A single one is named by the title above the picture.
 func (d *drawing) legend() [][]entry {
-	if len(d.Series) < 2 {
+	if len(d.Series) < 2 || d.HideLegend {
 		return nil
 	}
 	lines := [][]entry{nil}
@@ -47,7 +47,7 @@ func (d *drawing) drawLegend(lines [][]entry) {
 		for _, e := range line {
 			s := d.Series[e.series]
 			if s.Form == Bar {
-				d.rect(textured(s.Color), box{e.left + 2, middle - 7, e.left + 18, middle + 7})
+				d.rect(s.fill(), box{e.left + 2, middle - 7, e.left + 18, middle + 7})
 			} else {
 				dashes := []float64(nil)
 				if s.Right && hasLeft {

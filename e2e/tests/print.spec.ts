@@ -38,6 +38,7 @@ const kinds = {
   boxplot: ["select 'Shop ' || n as shop, n as low, n * 10 as q1, n * 14 as median, n * 20 as q3, n * 30 as high, array[n * 40, n * 41] as outliers, 2 as outlier_count, 300 as value_count from generate_series(1, 4) as n", { visualization: { type: "boxplot", x_column: "shop", series: [] } }],
   histogram: ["select n * 10 as bin_from, n * 10 + 10 as bin_to, 40 - (n - 5) * (n - 5) as value_count from generate_series(0, 9) as n", { visualization: { type: "histogram", series: [] } }],
   treemap: ["select * from (values ('Bicycles', 'City bikes', 482), ('Bicycles', 'Racing bikes', 391), ('Clothing', 'Jackets', 213), ('Clothing', 'Gloves', 98), ('Clothing', 'Socks', 3)) as t (category, product, sold)", { visualization: { ...chart("treemap", "category", "sold").visualization, group_column: "product" } }],
+  waterfall: ["select * from (values ('Sales', 5200), ('Refunds', -800), ('Costs', -2900), ('Grants', 400)) as t (step, amount)", { visualization: { ...chart("waterfall", "step", "amount").visualization, show_totals: true } }],
   regions: ["select * from (values ('DE', 420), ('France', 310), ('Italy', 280), ('MT', 12)) as t (country, parcels)", chart("regions", "country", "parcels")],
   table: ["select 'Customer ' || lpad(n::text, 4, '0') as customer, 'Street ' || n as street, n * 7 as orders, 'secret ' || n as code from generate_series(1, 300) as n", {
     visualization: { type: "table", columns: [{ column: "code", hidden: true }].map((column) => ({ label: "", width: null, number_style: "auto", decimals: null, number_prefix: "", number_suffix: "", date_style: "auto", colors: [], link: null, ...column })) },
@@ -45,7 +46,7 @@ const kinds = {
 } as const;
 
 type Kind = keyof typeof kinds;
-const names: Record<Kind, string> = { kpi: "Revenue so far", figures: "Parcels", line: "Orders by month", bar: "Products", columns: "Depots", area: "Orders and returns", pie: "Countries", scatter: "Size and price", map: "Shops", pivot: "Amounts", cohort: "Retention (cohorts)", funnel: "Steps to buy", gauge: "How we do", boxplot: "Spread of totals", histogram: "How often", treemap: "What we sell", regions: "Where parcels go", table: "Customers" };
+const names: Record<Kind, string> = { kpi: "Revenue so far", figures: "Parcels", line: "Orders by month", bar: "Products", columns: "Depots", area: "Orders and returns", pie: "Countries", scatter: "Size and price", map: "Shops", pivot: "Amounts", cohort: "Retention (cohorts)", funnel: "Steps to buy", gauge: "How we do", boxplot: "Spread of totals", histogram: "How often", waterfall: "From sales to profit", treemap: "What we sell", regions: "Where parcels go", table: "Customers" };
 
 /** A dashboard with a card of every kind, in the places that people give them. */
 async function everyKind(library: Library, changes: object = {}) {
@@ -72,8 +73,9 @@ async function everyKind(library: Library, changes: object = {}) {
     await card("gauge", { x: 0, y: 39, width: 4, height: 5 }),
     await card("boxplot", { x: 4, y: 39, width: 8, height: 5 }),
     await card("histogram", { x: 0, y: 50, width: 12, height: 5 }),
-    await card("treemap", { x: 0, y: 55, width: 12, height: 6 }),
     await card("regions", { x: 0, y: 44, width: 12, height: 6 }),
+    await card("waterfall", { x: 0, y: 55, width: 12, height: 5 }),
+    await card("treemap", { x: 0, y: 60, width: 12, height: 6 }),
   ], changes);
 }
 
@@ -408,7 +410,7 @@ test.describe("as a viewer", () => {
       }, data);
       return { name: file.suggestedFilename(), ...seen };
     };
-    for (const kind of ["line", "bar", "pie", "scatter", "map", "kpi", "funnel", "gauge", "boxplot", "histogram", "treemap", "regions"] as const) {
+    for (const kind of ["line", "bar", "pie", "scatter", "map", "kpi", "funnel", "gauge", "boxplot", "histogram", "waterfall", "treemap", "regions"] as const) {
       const picture = await save(kind);
       expect(picture, kind).toMatchObject({ name: `${names[kind]}.png`, width: 1920 });
       expect(picture.ground, kind).toBeLessThan(80);

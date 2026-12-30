@@ -49,7 +49,7 @@ export function ConnectPage() {
   };
   if (query === "") {
     return (
-      <EntryLayout title={title} description="Nothing waits for your answer here. Start in the application that you want to connect.">
+      <EntryLayout title={title} description="There is no request to answer here. Start in the application that you want to connect.">
         <p><LinkButton to="/">Open Plotgres</LinkButton></p>
       </EntryLayout>
     );

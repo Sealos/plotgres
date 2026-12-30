@@ -126,8 +126,8 @@ export function DashboardsPage() {
             ) : (
               <EmptyState title="No dashboards yet" action={canEdit && create("Create a dashboard")}>
                 {canEdit
-                  ? "A dashboard shows the results of several questions together, with the data of this moment."
-                  : hasNoConnection ? "Nobody has made a dashboard yet." : "Nobody has made a dashboard yet. Until then, look at the questions."}
+                  ? "A dashboard shows the results of several questions together, with current data."
+                  : hasNoConnection ? "Nobody has created a dashboard yet." : "Nobody has created a dashboard yet. In the meantime, look at the questions."}
                 {hasNoConnection && <> <NoAccess /></>}
               </EmptyState>
             );

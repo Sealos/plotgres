@@ -26,7 +26,7 @@ export function ReportList<Item extends Report>({ reports, isWhole = false, onEd
   const [history, setHistory] = useState<Item>();
   const isAdministrator = user.role === "administrator";
   const { menu, dialogs } = useOwnedActions<Item>({
-    kind: "report", again: "is sent again.", lost: <p>Its history is deleted too, and nobody gets it any more. This cannot be undone.</p>, onChanged,
+    kind: "report", again: "is sent again.", lost: <p>Its history is deleted too, and it is no longer sent. This cannot be undone.</p>, onChanged,
   });
 
   const columns: ListColumn<Item>[] = [

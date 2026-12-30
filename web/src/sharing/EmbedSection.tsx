@@ -67,10 +67,10 @@ function Obstacle({ data: { enabled, private: isPrivate, filters, embed, embed_o
     return <p>This is turned off. {isAdministrator ? <>You can allow it in the <Link to="/settings#embedding">settings</Link>.</> : "An administrator can allow it in the settings."}</p>;
   }
   if (isPrivate) {
-    return <p>This dashboard is in a personal folder, so no other site can show it. Move it to a folder of the team first.</p>;
+    return <p>This dashboard is in a personal folder, so no other site can show it. Move it to a team folder first.</p>;
   }
   if (filters.length === 0 && embed === null) {
-    return <p>This dashboard has no filters. Add one for what decides whose rows somebody sees, such as the customer, and let it act on every card.</p>;
+    return <p>This dashboard has no filters. Add one that decides whose rows a visitor sees, such as the customer, and apply it to every card.</p>;
   }
   if (sites.length === 0) {
     return <p>No site may show it in a frame yet. {isAdministrator ? <>List the site in the <Link to="/settings#public-links">settings</Link>.</> : "An administrator can list the site in the settings."}</p>;
@@ -98,7 +98,7 @@ function Present({ dashboard, data, embed, onEdit, onChanged }: { dashboard: Das
       toast("success", "No other site shows it any more.");
       onChanged();
     } catch (error) {
-      toast("error", `It still can be shown. ${describeError(error)}`);
+      toast("error", `Other sites can still show it. ${describeError(error)}`);
     }
     setPending(false);
     setAsked(false);
@@ -112,8 +112,8 @@ function Present({ dashboard, data, embed, onEdit, onChanged }: { dashboard: Das
           <span>
             <strong>Visitors see nothing now.</strong>{" "}
             {lost.length > 0
-              ? `${lostNames.length === 0 ? "A filter" : `The filter ${list.format(lostNames)}`} was deleted, and it decided whose rows somebody sees. Choose the filters again.`
-              : `It runs with the access of ${embed.saved_by.name}, who is not active or no editor any more. Save it again to let it run with yours.`}
+              ? `${lostNames.length > 1 ? `The filters ${list.format(lostNames)} were deleted, and they` : `${lostNames.length === 0 ? "A filter" : `The filter ${list.format(lostNames)}`} was deleted, and it`} decided whose rows a visitor sees. Choose the filters again.`
+              : `It runs with the access of ${embed.saved_by.name}, who is deactivated or no longer an editor. Save it again to let it run with yours.`}
           </span>
         </p>
       )}
@@ -134,7 +134,7 @@ function Present({ dashboard, data, embed, onEdit, onChanged }: { dashboard: Das
         name="embed"
         label="Identifier for the token"
         value={embed.id}
-        hint="The other site puts it into each token as embed. It opens nothing by itself."
+        hint="The other site puts it into each token as embed. On its own, it gives no access."
         copy="Copy identifier"
         copied="The identifier was copied."
       />
@@ -152,7 +152,7 @@ function Present({ dashboard, data, embed, onEdit, onChanged }: { dashboard: Das
         onCancel={() => { setAsked(false); }}
         onConfirm={() => { void remove(); }}
       >
-        Every page that shows this dashboard with a token stops within a second. If you allow it again, it has another identifier, which the other site has to use.
+        Within a second, no page can load this dashboard with a token any more. A page that is already open keeps what it shows until it loads something again. If you allow it again, it gets a new identifier, which the other site has to use.
       </ConfirmDialog>
     </>
   );
@@ -234,7 +234,7 @@ function Choices({ dashboard, data: { filters, embed }, onSaved, onOutdated, onC
     <Form pending={pending} errors={errors} onSubmit={(values) => { void save(values); }}>
       <p>
         <strong>A signed filter has to act on every card.</strong> Plotgres does not show a card without it. It cannot check what the SQL of a question does
-        with the value, so try it with two customers before you give it to somebody.
+        with the value, so try it with two customers before you share it.
       </p>
       <FormFields saving={pending}>
         <div className={styles.choices}>
@@ -243,8 +243,8 @@ function Choices({ dashboard, data: { filters, embed }, onSaved, onOutdated, onC
         <EventsForVisitors choice={events} />
       </FormFields>
       <p>
-        It runs with your access and stops when you lose it. Of a table, visitors can read all columns. A list of values is shown only if it depends on every signed filter,
-        because it would have the names of others.
+        It runs with your access and stops when you lose it. In tables, visitors can read every column that is not hidden, and a hidden one if a visible link needs its value. They get a list of values only if it depends
+        on every signed filter. Otherwise it could show them values that belong to others.
       </p>
       <ShownTables
         resource={tables}

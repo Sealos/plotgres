@@ -133,7 +133,7 @@ function misestimate(estimated: number, actual: number, reads: Reading): PlanWar
   if (factor <= 1 / misestimateFactor) {
     return {
       kind: "misestimate",
-      message: `${formatCount(Math.round(1 / factor))} times more rows than estimated. The plan may not suit them. ANALYZE of the table updates its statistics.`,
+      message: `${formatCount(Math.round(1 / factor))} times more rows than estimated. The plan may not fit. ANALYZE of the table updates its statistics.`,
     };
   }
   // A step that is stopped early has not returned everything.

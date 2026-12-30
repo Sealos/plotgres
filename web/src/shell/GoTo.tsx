@@ -135,7 +135,7 @@ function Finder({ onClose, userId, create, pages }: Omit<GoToProps, "open">) {
           }}
         />
       </label>
-      {choices.length === 0 && <p className={styles.none}>{loading ? "Searching" : "Nothing has these words."}</p>}
+      {choices.length === 0 && <p className={styles.none}>{loading ? "Searching" : "Nothing matches."}</p>}
       <ul ref={list} id={`${id}-list`} role="listbox" aria-label="Found" className={styles.list}>
         {choices.map((choice, index) => (
           <li

@@ -57,7 +57,7 @@ function AddPeople({ known, onAdd }: { known: readonly string[]; onAdd: (address
       {others.length > 0 && (
         <Picker
           label="Search people"
-          empty="Everybody is there."
+          empty="Everyone is already there."
           groups={[{ label: "People of this Plotgres", options: others.map(({ name, email }) => ({ key: email, label: name, description: email })) }]}
           onChoose={onAdd}
           trigger={(props) => <Button {...props} icon="user">Add a person</Button>}

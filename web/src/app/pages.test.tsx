@@ -169,7 +169,7 @@ describe("a large library", () => {
     await act(() => router.navigate("/library?view=favourites"));
     await waitFor(() => { expect(names(screen.getByRole("table", { name: "Favourites" }))).toEqual(["Question 0800"]); });
     await act(() => router.navigate("/library?view=recent"));
-    expect(await screen.findByText("What you open in this browser is here.")).toBeDefined();
+    expect(await screen.findByText("What you open in this browser appears here.")).toBeDefined();
   });
 
   it("is found completely with Go to", async () => {

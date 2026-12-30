@@ -9,7 +9,7 @@ export const visitor = { email: "visitor@example.com", password: "also only in t
 
 /* The server checks what is sent, so these types only help to write it. docs/api.md has all of it. */
 interface Visualization {
-  type: "table" | "line" | "area" | "bar" | "pie" | "kpi" | "map" | "cohort" | "funnel" | "gauge" | "boxplot" | "histogram" | "treemap" | "regions";
+  type: "table" | "line" | "area" | "bar" | "pie" | "kpi" | "map" | "cohort" | "funnel" | "gauge" | "boxplot" | "histogram" | "treemap" | "waterfall" | "regions";
   x_column: string | null;
   group_column: string | null;
   latitude_column?: string;
@@ -26,6 +26,8 @@ interface Visualization {
   stacked: boolean;
   show_legend: boolean;
   show_labels: boolean;
+  show_totals?: boolean;
+  decimals?: number;
   series: { column: string; label: string; color: number | null }[];
 }
 
@@ -245,6 +247,31 @@ ORDER BY day`,
     },
     parameters: [country],
     visualization: chart("treemap", "Category", { Revenue: "" }, { group_column: "Product", number_prefix: "€" }),
+    tab: "Sales",
+    place: [0, 25, 12, 7],
+  },
+  {
+    name: "Where last month's revenue came from",
+    description: "Starts with the month before and adds the change in each country. The total is last month.",
+    sql: `WITH months AS (
+  SELECT country,
+    coalesce(sum(total) FILTER (WHERE ordered_at < date_trunc('month', now()) - interval '1 month'), 0) AS before,
+    coalesce(sum(total) FILTER (WHERE ordered_at >= date_trunc('month', now()) - interval '1 month'), 0) AS after
+  FROM orders
+  JOIN customers ON customers.id = customer_id
+  WHERE status <> 'cancelled'
+    AND ordered_at >= date_trunc('month', now()) - interval '2 months'
+    AND ordered_at < date_trunc('month', now())
+    AND ({{country}}::text IS NULL OR country = {{country}})
+  GROUP BY country
+)
+SELECT step, change FROM (
+  SELECT 0 AS place, 'Month before' AS step, sum(before) AS change FROM months
+  UNION ALL SELECT 1, country, after - before FROM months
+) AS steps
+ORDER BY place, change DESC`,
+    parameters: [country],
+    visualization: chart("waterfall", "step", { change: "Revenue" }, { show_legend: true, show_totals: true, decimals: 0, number_prefix: "€" }),
     tab: "Sales",
     place: [0, 19, 12, 6],
   },

@@ -83,7 +83,7 @@ function Settings({ settings, onChange }: { settings: SharingSettings; onChange:
           label="Allow public links"
           defaultChecked={settings.enabled}
           disabled={isFixed}
-          hint={explained("Without it, all links stop at once. They work again when you allow them again.", isFixed && "PLOTGRES_PUBLIC_LINKS")}
+          hint={explained("If you turn this off, all links stop immediately. They work again when you turn it back on.", isFixed && "PLOTGRES_PUBLIC_LINKS")}
         />
         <TextArea
           name="embed_origins"
@@ -95,7 +95,7 @@ function Settings({ settings, onChange }: { settings: SharingSettings; onChange:
           defaultValue={settings.embed_origins.join("\n")}
           disabled={areSitesFixed}
           placeholder="https://intranet.example.com"
-          hint={explained("One in each line, with https:// and without a path. Without any, no other site can show a dashboard.", areSitesFixed && "PLOTGRES_EMBED_ORIGINS")}
+          hint={explained("One per line, with https:// and without a path. If the list is empty, no other site can show a dashboard.", areSitesFixed && "PLOTGRES_EMBED_ORIGINS")}
         />
       </FormFields>
       {!(isFixed && areSitesFixed) && <div><Button type="submit" variant="primary" pending={pending}>Save</Button></div>}

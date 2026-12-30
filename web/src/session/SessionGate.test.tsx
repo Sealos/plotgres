@@ -516,7 +516,7 @@ describe("unsaved SQL that has no page any more", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Delete question" }));
     expect(await screen.findByText("No questions yet")).toBeDefined();
     expect(draft("q1")?.sql).toBe("select 2 as mine");
-    expect(await screen.findByText(/If it is in the archive, restore it to go on with it/)).toBeDefined();
+    expect(await screen.findByText(/If it is in the archive, restore it to continue/)).toBeDefined();
   });
 });
 

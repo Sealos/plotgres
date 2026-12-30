@@ -195,11 +195,11 @@ it("explains that the password was chosen meanwhile instead of removing it", asy
     "POST /api/users/2/password-link": Response.json({ error: { code: "password_changed", message: "Chosen meanwhile." } }, { status: 409 }),
   };
   const changes = openAt("/users/2", answers);
-  fireEvent.click(await screen.findByRole("button", { name: "Make a new link" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Create a new link" }));
   const before = fetch;
   vi.stubGlobal("fetch", vi.fn((address: string, options?: RequestInit) =>
     address === "/api/users" ? Promise.resolve(Response.json({ users: [bo] })) : before(address, options)));
-  fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Make link" }));
+  fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Create link" }));
   expect(await screen.findByText("Chosen meanwhile.")).toBeDefined();
   expect(changes).toEqual([["POST /api/users/2/password-link", { has_password: false }]]);
   // The question is now the one that fits.
@@ -413,10 +413,10 @@ it("looks again at the last message when a change can have cancelled it", async 
   await screen.findByText(/was not sent/);
   expect(looks()).toBe(1);
 
-  press("Make a new link");
+  press("Create a new link");
   const dialog = within(screen.getByRole("alertdialog"));
   fireEvent.click(await dialog.findByLabelText("Send the link by email"));
-  fireEvent.click(dialog.getByRole("button", { name: "Make link" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Create link" }));
   await screen.findByLabelText("Link");
   await waitFor(() => { expect(looks()).toBe(2); });
   press("Done");

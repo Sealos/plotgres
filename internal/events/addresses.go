@@ -131,7 +131,7 @@ type madeAddress struct {
 var (
 	errManyAddresses = &server.APIError{Status: http.StatusConflict, Code: "too_many_event_addresses",
 		Message: fmt.Sprintf("You have %d addresses for events already, which is the limit. Revoke one first.", maxAddresses)}
-	errPersonalFolder = server.Invalid("personal_folder", "Choose a folder of the team. Programs cannot send events into a personal one.")
+	errPersonalFolder = server.Invalid("personal_folder", "Choose a team folder. Programs cannot send events into a personal one.")
 	errOnlyOwner      = &server.APIError{Status: http.StatusForbidden, Code: "not_owner",
 		Message: "Only who made this address can have a new secret, because the program then writes for them. You can revoke it."}
 )

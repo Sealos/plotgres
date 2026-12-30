@@ -60,7 +60,7 @@ export function prepareFunnel(result: ResultSet, { spec, x, series: [{ column, l
     notes: [
       ...(spec.series.length > 1 ? [`A funnel shows one number. This one is "${label}".`] : []),
       ...(result.rowCount > mostSteps ? [`Showing the first ${String(mostSteps)} of ${result.rowCount.toLocaleString("en")} steps. The table has them all.`] : []),
-      ...(unknown > 0 ? [`${unknown === 1 ? "1 step has" : `${String(unknown)} steps have`} no number, so nobody knows how many are left there.`] : []),
+      ...(unknown > 0 ? [`${unknown === 1 ? "1 step has" : `${String(unknown)} steps have`} no number, so it is unknown how many are left there.`] : []),
       ...(grows ? ["A step has more than the one before it. The steps are in the order of the rows, so sort the question if that is wrong."] : []),
     ],
     chart: {

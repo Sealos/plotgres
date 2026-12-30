@@ -48,7 +48,7 @@ export function AuditLog() {
         more="Show older ones"
       >
         {(events) => events.length === 0 ? (
-          <EmptyState title="Nothing found">Nothing was recorded for this choice. Old entries are deleted after a while.</EmptyState>
+          <EmptyState title="Nothing found">No entries match. Old entries are deleted after a while.</EmptyState>
         ) : (
           <ListTable
             label="Audit log"

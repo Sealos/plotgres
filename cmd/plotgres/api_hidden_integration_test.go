@@ -338,6 +338,9 @@ func (p *person) read(path string) string {
 
 var zebra = regexp.MustCompile(`(?i)zebra|savanna|stripes`)
 
+// messageID is the header with random letters, which can spell any word.
+var messageID = regexp.MustCompile(`(?im)^message-id:.*$`)
+
 // named reports whether a text says something about secrets.
 func (s secrets) named(text string) bool {
 	for _, ids := range s {
@@ -520,7 +523,8 @@ func (a *api) whatBecomesPrivateIsQuiet(mail *testsmtp.Server, connection string
 		}
 	}
 	for _, message := range mail.Messages() {
-		if text := readable(t, message); !strings.Contains(message.To, "owner@") && private.named(text) {
+		text := messageID.ReplaceAllString(readable(t, message), "")
+		if !strings.Contains(message.To, "owner@") && private.named(text) {
 			t.Errorf("a message names what became private: %s", text)
 		}
 	}

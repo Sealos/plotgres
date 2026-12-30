@@ -171,7 +171,7 @@ function FolderPage({ view }: { view: LibraryView | undefined }) {
         <SearchField label="Search the library" value={search} onChange={setSearch} />
       </PageHeader>
       {!wide && <div className={styles.narrow}><PlaceSelect folders={folders} /><PhoneFilters offered={use(FacetsContext)} folders={folders} withFolder={false} /></div>}
-      {isPersonal && view === undefined && <p className={styles.note}>Only you and administrators can see what is here. Move something to a folder of the team to share it.</p>}
+      {isPersonal && view === undefined && <p className={styles.note}>Only you and administrators can see what is here. Move something to a team folder to share it.</p>}
       {path.length > 1 && view === undefined && (
         <nav aria-label="Folders above" className={styles.path}>
           {path.slice(0, -1).map((folder) => <FolderCrumb key={folder.id} folder={folder} canDrop={canEdit} />)}
@@ -199,8 +199,8 @@ function FolderPage({ view }: { view: LibraryView | undefined }) {
                   : isSearching
                   ? "Nothing here fits the search and the filters."
                   : canEdit
-                    ? "Save a question or a dashboard here, or move some with the menu at the end of their line."
-                    : "Nobody has put anything here that you may see."}
+                    ? "Save a question or a dashboard here, or move some here with the menu at the end of their row."
+                    : "There is nothing here that you can see."}
               </EmptyState>
             ) : (
               <>
@@ -221,9 +221,9 @@ function FolderPage({ view }: { view: LibraryView | undefined }) {
 }
 
 const emptyViews: Record<LibraryView, string> = {
-  favourites: "Add something with the menu at the end of its line. Only you see your favourites.",
+  favourites: "To add something, use the menu at the end of its row. Only you see your favourites.",
   mine: "Nothing that belongs to you fits.",
-  recent: "What you open in this browser is here.",
+  recent: "What you open in this browser appears here.",
   archive: "",
   others: "",
 };

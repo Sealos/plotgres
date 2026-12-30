@@ -48,7 +48,7 @@ test("an administrator sees what somebody else sees, and can only look", async (
     await page.getByRole("button", { name: "See as this user" }).click();
     await screenshot(page, "look-question", { fullPage: false });
     await page.getByRole("button", { name: "Start looking" }).click();
-    const bar = page.getByRole("region", { name: "Seeing as somebody else" });
+    const bar = page.getByRole("region", { name: "Viewing as someone else" });
     await expect(bar).toContainText(`You see Plotgres as ${person.name}, editor.`);
     await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link")).toHaveText(["Dashboards", "Questions", "Library"]);
 
@@ -75,7 +75,7 @@ test("an administrator sees what somebody else sees, and can only look", async (
     expect(await refused.text()).toContain("only_looking");
     // The other tab shows the same as soon as it asks for something.
     await old.getByRole("button", { name: "Refresh" }).click();
-    await expect(old.getByRole("region", { name: "Seeing as somebody else" })).toBeVisible();
+    await expect(old.getByRole("region", { name: "Viewing as someone else" })).toBeVisible();
     await expect(old.getByText("A chair")).toBeHidden();
     await old.close();
 
@@ -103,7 +103,7 @@ test("the pages of somebody who looks can be used by everyone", async ({ page, l
   await signIn(page.request, accounts.administrator);
   expect((await page.request.post("/api/look", { data: { user_id: person.id } })).status()).toBe(201);
   const ready = async () => {
-    await expect(page.getByRole("region", { name: "Seeing as somebody else" })).toContainText(person.name);
+    await expect(page.getByRole("region", { name: "Viewing as someone else" })).toContainText(person.name);
     await expect(page.getByRole("grid")).toBeVisible();
   };
   await page.goto(`/dashboards/${dashboard.id}`);
@@ -123,7 +123,7 @@ test("the page of a connection shows what its user may do too much", async ({ pa
   await page.getByRole("tab", { name: "Database user" }).click();
   const own = page.getByRole("region", { name: "More than reading" });
   await expect(own.getByRole("heading", { name: /add rows/i })).toBeVisible();
-  await own.getByText(/^SQL that takes it away/).first().click();
+  await own.getByText(/^SQL to revoke it/).first().click();
   await expect(own.getByLabel("SQL").first()).toHaveValue(/^REVOKE /);
   await screenshot(page, "database-user");
   await expectAccessible(page, async () => { await expect(own.getByRole("heading", { name: /add rows/i })).toBeVisible(); });

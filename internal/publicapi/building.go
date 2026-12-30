@@ -235,9 +235,9 @@ type gaugeRange struct {
 }
 
 type visualization struct {
-	Type questions.ChartType `json:"type" doc:"kpi is one large number, from the first row. cohort is for a definition with a cohort: its only series is percent or people. treemap shows parts of a whole as areas of these sizes, on one level or two, and rows with the same names are added up. funnel says how many are left after each step, in the order of the rows. gauge is one number between y_min and y_max, from the first row. boxplot draws a definition with a box, or SQL that returns the same columns, and has no series. histogram draws a definition with a histogram, or SQL that returns bin_from, bin_to and value_count, and has no x_column and no series. regions colours countries by a number: x_column has their ISO codes or names."`
+	Type questions.ChartType `json:"type" doc:"kpi is one large number, from the first row. cohort is for a definition with a cohort: its only series is percent or people. treemap shows parts of a whole as areas of these sizes, on one level or two, and rows with the same names are added up. funnel says how many are left after each step, in the order of the rows. gauge is one number between y_min and y_max, from the first row. boxplot draws a definition with a box, or SQL that returns the same columns, and has no series. histogram draws a definition with a histogram, or SQL that returns bin_from, bin_to and value_count, and has no x_column and no series. waterfall starts each bar where the one before ended: x_column has the names of the steps, in the order of the rows, and the only series has the changes, positive and negative. It adds up the total itself, so the result needs no row for it. regions colours countries by a number: x_column has their ISO codes or names."`
 	// The names of columns are those of the result, so nobody checks them when a question is saved.
-	XColumn         *string      `json:"x_column,omitempty" doc:"The column of the horizontal axis, of the names of a pie or of the areas of a treemap, of the steps of a funnel, of the countries of regions, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table, kpi, gauge, boxplot, histogram and cohort needs one, and a map can have a latitude and a longitude instead."`
+	XColumn         *string      `json:"x_column,omitempty" doc:"The column of the horizontal axis, of the names of a pie or of the areas of a treemap, of the steps of a funnel or a waterfall, of the countries of regions, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table, kpi, gauge, boxplot, histogram and cohort needs one, and a map can have a latitude and a longitude instead."`
 	GroupColumn     *string      `json:"group_column,omitempty" doc:"Splits the values into one series for each of its values. For a pivot, it has the columns, for a map the colours, and for a treemap the parts into which each area is divided."`
 	LatitudeColumn  *string      `json:"latitude_column,omitempty" doc:"Only for map, together with longitude_column, if no column has the whole place."`
 	LongitudeColumn *string      `json:"longitude_column,omitempty"`
@@ -247,7 +247,7 @@ type visualization struct {
 	Stacked         bool         `json:"stacked,omitempty" doc:"Only for area and bar."`
 	ShowLegend      *bool        `json:"show_legend,omitempty" doc:"True unless you say otherwise."`
 	ShowLabels      bool         `json:"show_labels,omitempty"`
-	ShowTotals      bool         `json:"show_totals,omitempty" doc:"Of a pivot."`
+	ShowTotals      *bool        `json:"show_totals,omitempty" doc:"The totals of a pivot, or the bar with the total at the end of a waterfall. Without it, a waterfall has one and a pivot has none."`
 	XTitle          string       `json:"x_title,omitempty"`
 	YTitle          string       `json:"y_title,omitempty"`
 	YMin            *float64     `json:"y_min,omitempty"`
@@ -334,9 +334,17 @@ func columnOf(c questions.Column) tableColumn {
 	return shown
 }
 
+// hasTotals fills in the setting if nobody chose.
+func hasTotals(kind questions.ChartType, chosen *bool) bool {
+	if chosen == nil {
+		return kind == questions.Waterfall
+	}
+	return *chosen
+}
+
 func (v visualization) internal() questions.Visualization {
 	drawn := questions.Visualization{Type: v.Type, XColumn: v.XColumn, GroupColumn: v.GroupColumn, CompareColumn: v.CompareColumn, Combine: v.Combine,
-		Stacked: v.Stacked, ShowLegend: v.ShowLegend == nil || *v.ShowLegend, ShowLabels: v.ShowLabels, ShowTotals: v.ShowTotals, XTitle: v.XTitle, YTitle: v.YTitle,
+		Stacked: v.Stacked, ShowLegend: v.ShowLegend == nil || *v.ShowLegend, ShowLabels: v.ShowLabels, ShowTotals: hasTotals(v.Type, v.ShowTotals), XTitle: v.XTitle, YTitle: v.YTitle,
 		YMin: v.YMin, YMax: v.YMax, NumberStyle: v.NumberStyle, Decimals: v.Decimals, NumberPrefix: v.NumberPrefix, NumberSuffix: v.NumberSuffix, DateStyle: v.DateStyle,
 		RightTitle: v.RightTitle, RightNumberStyle: v.RightNumberStyle, RightDecimals: v.RightDecimals, RightNumberPrefix: v.RightNumberPrefix, RightNumberSuffix: v.RightNumberSuffix,
 		ShowShading: v.ShowShading, LatitudeColumn: v.LatitudeColumn, LongitudeColumn: v.LongitudeColumn, SizeColumn: v.SizeColumn, HideEvents: v.HideEvents}
@@ -357,10 +365,13 @@ func (v visualization) internal() questions.Visualization {
 
 func visualizationOf(v questions.Visualization) visualization {
 	shown := visualization{Type: v.Type, XColumn: v.XColumn, GroupColumn: v.GroupColumn, CompareColumn: v.CompareColumn, Combine: v.Combine,
-		Stacked: v.Stacked, ShowLegend: &v.ShowLegend, ShowLabels: v.ShowLabels, ShowTotals: v.ShowTotals, XTitle: v.XTitle, YTitle: v.YTitle,
+		Stacked: v.Stacked, ShowLegend: &v.ShowLegend, ShowLabels: v.ShowLabels, XTitle: v.XTitle, YTitle: v.YTitle,
 		YMin: v.YMin, YMax: v.YMax, NumberStyle: v.NumberStyle, Decimals: v.Decimals, NumberPrefix: v.NumberPrefix, NumberSuffix: v.NumberSuffix, DateStyle: v.DateStyle,
 		RightTitle: v.RightTitle, RightNumberStyle: v.RightNumberStyle, RightDecimals: v.RightDecimals, RightNumberPrefix: v.RightNumberPrefix, RightNumberSuffix: v.RightNumberSuffix,
 		ShowShading: v.ShowShading, LatitudeColumn: v.LatitudeColumn, LongitudeColumn: v.LongitudeColumn, SizeColumn: v.SizeColumn, HideEvents: v.HideEvents}
+	if v.ShowTotals != hasTotals(v.Type, nil) {
+		shown.ShowTotals = &v.ShowTotals
+	}
 	for _, s := range v.Series {
 		shown.Series = append(shown.Series, series(s))
 	}

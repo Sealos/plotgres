@@ -28,6 +28,7 @@ const (
 	Regions ChartType = "regions"
 
 	Histogram ChartType = "histogram"
+	Waterfall ChartType = "waterfall"
 	Treemap   ChartType = "treemap"
 )
 
@@ -110,6 +111,7 @@ var chartKinds = []ChartKind{
 	{Type: Gauge, Ranges: true, Series: 1, Rows: 1, Report: ReportFigure, Picture: true, Small: true},
 	{Type: Boxplot, Places: true, Whole: true, Reads: builder.BoxColumns(), Report: ReportRows, Picture: true},
 	{Type: Histogram, Reads: builder.BinColumns(), Report: ReportRows, Picture: true},
+	{Type: Waterfall, Places: true, InOrder: true, Series: 1, Report: ReportRows, Picture: true},
 	{Type: Regions, Places: true, Series: 1, Report: ReportBars, Picture: true},
 }
 

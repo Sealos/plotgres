@@ -12,7 +12,7 @@ import saved from "./pictureCases.json";
 // shows another chart than the app. Dates are in one style, because the languages differ.
 interface Case {
   name: string;
-  visualization: Pick<Visualization, "type" | "x_column"> & {
+  visualization: Pick<Visualization, "type" | "x_column"> & Partial<Pick<Visualization, "show_totals">> & {
     series: readonly (string | { column: string; label?: string; color?: number; as_line?: boolean; right_axis?: boolean })[];
     goals?: readonly { label?: string; value?: number; column?: string }[];
     ranges?: Visualization["ranges"];
@@ -58,6 +58,9 @@ function seen(prepared: PreparedChart): unknown {
   }
   if (chart.type === "pie") {
     return { slices: chart.slices.map(({ label, value, text, color }) => ({ label, value, text, color: color === "other" ? 0 : color })) };
+  }
+  if (chart.type === "bar" && chart.waterfall !== undefined) {
+    return { notes, waterfall: chart.waterfall.map(({ way = "", from, to, change = "", after }, index) => ({ name: chart.xText(index), way, from, to, change, after })) };
   }
   if ("joined" in chart) {
     const { joined: { from, to }, series: [counts] } = chart;

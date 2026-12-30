@@ -142,7 +142,7 @@ test.describe("as a viewer", () => {
     browserErrors.expect(/status of 403/);
     const connection = await library.connection({ default_access: "sql" });
     await page.goto(`/connections/${connection.id}`);
-    await expect(page.getByText("Seeing its tables needs more access.")).toBeVisible();
+    await expect(page.getByText("To see its tables, you need more access.")).toBeVisible();
     expect((await page.request.post(`/api/connections/${connection.id}/preview`, { data: { schema: "public", table: "orders" } })).status()).toBe(403);
   });
 });

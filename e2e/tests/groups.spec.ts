@@ -143,7 +143,7 @@ test.describe("as an administrator", () => {
     await signIn(person.page.request, { name, email, password });
     expect(await connectionsOf(person.page)).not.toContainEqual(expect.objectContaining({ id: connection.id }));
     await person.page.goto("/account");
-    const reason = person.page.getByText("What your groups at Example SAML gave you has ended,");
+    const reason = person.page.getByText("You no longer have the access that your groups at Example SAML gave you,");
     await expect(reason).toBeVisible();
     await screenshot(person.page, "groups-account-ended");
 

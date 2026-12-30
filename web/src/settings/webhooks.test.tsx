@@ -65,7 +65,7 @@ it("tests, changes and removes an address of Teams", async () => {
   expect(server.sent("POST /api/webhooks/test")).toEqual([{ channel: "teams", name: "Sales" }, { channel: "teams", name: "Sales" }]);
 
   press("Change Sales");
-  expect(screen.queryByLabelText("Make a new signing secret")).toBeNull();
+  expect(screen.queryByLabelText("Create a new signing secret")).toBeNull();
   server.routes["PUT /api/webhooks/t1"] = () => Response.json({ id: "t1", name: "Sales", signing_secret: null });
   press("Save");
   await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });

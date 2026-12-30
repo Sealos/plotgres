@@ -112,6 +112,7 @@ To prepare the report, Plotgres makes the updates in a transaction and rolls it 
 | Funnels, gauges and maps of countries | [Funnels](daily-use.md#funnels), [gauges](daily-use.md#gauges) with the same ranges, and [maps of regions](daily-use.md#maps-of-regions) |
 | Treemaps | [Treemaps](daily-use.md#treemaps) with the same columns. Areas that were renamed or hidden in Metabase appear again under their original names |
 | Progress bars | A gauge from zero to the goal |
+| Waterfall charts | [Waterfall charts](daily-use.md#waterfall-charts), with or without the total as in Metabase. Colours are left out. Metabase sorts steps that are dates or numbers, while Plotgres keeps the order of the rows |
 | Box plots | [Box plots](daily-use.md#box-plots). PostgreSQL calculates the quartiles, in SQL that the import wraps around the question. The mean is left out |
 | Dashboards | Tabs, cards in the same positions, headings, texts, and filters with their connections to cards, including questions built without SQL |
 | Collections | Folders, up to 4 levels |
@@ -121,7 +122,6 @@ These are converted differently or left out:
 | In Metabase | What the import does |
 |---|---|
 | Sankey charts | A table |
-| Waterfall charts | Bars |
 | Charts that group numbers, such as a histogram | A bar chart with the groups that Metabase made. For a [histogram](daily-use.md#histograms), build the question again in the query builder |
 | Maps of states or custom regions | A table. Plotgres only has [maps of countries](daily-use.md#maps-of-regions) |
 | Region maps whose export does not name the regions | A map of countries if the column's semantic type in Metabase or its name shows that it holds countries, otherwise a table. The report tells you which |

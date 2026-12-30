@@ -121,11 +121,11 @@ export function TableSettings({ result, settings, onChange }: TableSettingsProps
       {gone.length > 0 && (
         <div className={styles.group}>
           <p className={styles.hint}>The result does not have these columns: {gone.map(({ column }) => column).join(", ")}</p>
-          <div><Button onClick={() => { onChange(toSave(names, { ...all, gone: [] })); }}>Forget their settings</Button></div>
+          <div><Button onClick={() => { onChange(toSave(names, { ...all, gone: [] })); }}>Remove their settings</Button></div>
         </div>
       )}
       {settings.length > 0 && <div><Button variant="quiet" onClick={() => { onChange([]); }}>Reset all columns</Button></div>}
-      <p className={styles.hint}>Hiding a column does not protect it: whoever may open the question can still read it. Visitors with a public link or of another site do not get it, unless a link needs it.</p>
+      <p className={styles.hint}>Hiding a column does not protect it: anyone who can open the question can still read it. Visitors of public links and other sites do not get it, unless a visible link needs its value.</p>
     </form>
   );
 }
@@ -286,12 +286,12 @@ function DashboardFields({ link, column, columns, names, onChange }: LinkFieldsP
         label="Dashboard"
         value={chosen ?? ""}
         options={[
-          ...(chosen === null ? [{ value: "", label: "Choose a dashboard" }] : isKnown ? [] : [{ value: chosen, label: link.dashboard_name ?? "One that is not there" }]),
+          ...(chosen === null ? [{ value: "", label: "Choose a dashboard" }] : isKnown ? [] : [{ value: chosen, label: link.dashboard_name ?? "One that is not available" }]),
           ...list.map(({ id, name }) => ({ value: id, label: name })),
         ]}
         onChange={(event) => { choose(list.find(({ id }) => id === event.target.value)); }}
       />}
-      {chosen !== null && link.dashboard_name === null && <p className={styles.hint}>This dashboard is in the archive, or others cannot open it. Until that changes, there is no link.</p>}
+      {chosen !== null && link.dashboard_name === null && <p className={styles.hint}>This dashboard is in the archive, or others cannot open it. There is no link until that changes.</p>}
       {target.error !== undefined && link.dashboard_name !== null && <p className={styles.hint}>Its filters could not be loaded. {target.error.message}</p>}
       {filters.map((filter) => {
         const { id, name, type } = filter;
@@ -315,10 +315,10 @@ function DashboardFields({ link, column, columns, names, onChange }: LinkFieldsP
           />
         );
       })}
-      {target.data !== undefined && filters.length === 0 && <p className={styles.hint}>This dashboard has no filter that a value can set, so every link opens it as it is.</p>}
+      {target.data !== undefined && filters.length === 0 && <p className={styles.hint}>This dashboard has no filter that can take a value, so every link opens it as it is.</p>}
       {lost.length > 0 && (
         <>
-          <p className={styles.hint}>A filter that this link sets was deleted, or is one for a period now. Until you remove it here, there is no link.</p>
+          <p className={styles.hint}>A filter that this link sets was deleted or is now a period filter. There is no link until you remove it here.</p>
           <div><Button onClick={() => { onChange({ ...link, filters: link.filters.filter((filter) => !isLost(filter)) }); }}>Remove it</Button></div>
         </>
       )}
@@ -331,13 +331,13 @@ function DashboardFields({ link, column, columns, names, onChange }: LinkFieldsP
 function DashboardPicker({ link, onChoose }: { link: TableLink; onChoose: (dashboard: DashboardSummary | undefined) => void }) {
   const [search, setSearch] = useState("");
   const { items: found, loading, onMore } = useSearched("dashboards", search);
-  const label = link.dashboard_id === null ? "Choose a dashboard" : (link.dashboard_name ?? "One that is not there");
+  const label = link.dashboard_id === null ? "Choose a dashboard" : (link.dashboard_name ?? "One that is not available");
   return (
     <div className={styles.picker}>
       <span aria-hidden="true">Dashboard</span>
       <Picker
         label="Search dashboards"
-        empty={found === undefined || loading ? "Loading the dashboards" : "No dashboard has these words."}
+        empty={found === undefined || loading ? "Loading the dashboards" : "No dashboard matches."}
         groups={[{ label: "Dashboards", options: found?.map(({ id, name }) => ({ key: id, label: name })) ?? [] }]}
         onSearch={setSearch}
         hasMore={onMore !== undefined}
@@ -398,7 +398,7 @@ function ColorFields({ rules, type, onChange }: { rules: readonly TableRule[]; t
           </div>
         );
       })}
-      {rules.length > 1 && <p className={styles.hint}>The first one that is true counts.</p>}
+      {rules.length > 1 && <p className={styles.hint}>The first condition that matches wins.</p>}
       {rules.length < 20 && <div><Button icon="plus" onClick={() => { onChange([...rules, { operator: isOrdered ? "less" : "equals", value: "", color: "red" }]); }}>Add a colour</Button></div>}
     </fieldset>
   );
