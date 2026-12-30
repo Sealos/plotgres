@@ -93,6 +93,12 @@ describe("a treemap", () => {
     expect(parts.map(({ label }) => label).slice(6)).toEqual(["Customer 6", "Other (593)"]);
   });
 
+  it("never puts a single part into the others", () => {
+    const rows = [["Large", "", "10000"], ...Array.from({ length: 7 }, (_, row) => [`Small ${String(row)}`, "", "1"])];
+    const { parts } = treeOf(resultOf(rows), { type: "treemap", x: "region", series: [{ column: "sales" }] });
+    expect(parts.map(({ label }) => label).at(-1)).toBe("Small 6");
+  });
+
   it("waits for all rows, and warns if some are missing", () => {
     expect(prepareChart({ ...sales, partial: true }, nested).state).toBe("waiting");
     expect(prepareChart({ ...sales, truncated: true }, nested)).toMatchObject({ notes: ["1 row is not shown because it has no value.", "Rows are missing, so the sums and shares are incomplete."] });

@@ -117,7 +117,9 @@ export function prepareTree(result: ResultSet, { spec, x, group, series: [{ colu
     }).sort(bySize);
     const most = limits.most[level] ?? 0;
     const small = sized.findIndex(({ size }) => size < limits.least);
-    const shown = Math.min(sized.length > most ? most - 1 : sized.length, small < 0 || small === sized.length - 1 ? sized.length : Math.max(small, limits.always));
+    const large = small < 0 ? sized.length : Math.max(small, limits.always);
+    // "Other (1)" would say less than the name.
+    const shown = Math.min(sized.length > most ? most - 1 : sized.length, large >= sized.length - 1 ? sized.length : large);
     const rest = sized.slice(shown);
     const colored = sized.slice(0, Math.min(shown, sized.length > colorSlots.length ? colorSlots.length - 1 : colorSlots.length));
     const colors = parent === undefined ? assignColors(colored.map(({ heading }) => nameOf(heading.value)), known) : [];

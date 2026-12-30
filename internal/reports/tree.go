@@ -195,7 +195,7 @@ func (d divider) divide(rows []int, level int, parent *treePart) []treePart {
 	if shown > d.most[level] {
 		shown = d.most[level] - 1
 	}
-	if small := slices.IndexFunc(sized, func(s sizedPart) bool { return s.size < leastPart }); small >= 0 && small < len(sized)-1 {
+	if small := slices.IndexFunc(sized, func(s sizedPart) bool { return s.size < leastPart }); small >= 0 && max(small, alwaysParts) < len(sized)-1 { // "Other (1)" would say less than the name.
 		shown = min(shown, max(small, alwaysParts))
 	}
 	var colors []int
