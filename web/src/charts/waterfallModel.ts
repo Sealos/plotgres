@@ -11,11 +11,11 @@ type Way = "up" | "down" | "total";
 
 /** A bar of a waterfall. Its texts are exact, and its numbers only say where it is drawn. */
 export interface WaterfallStep {
-  /** Undefined without a bar: the step has no value, is zero, or is too large to draw. */
+  /** Undefined without a bar: the step has no value or is zero. */
   way: Way | undefined;
-  /** Where the bar begins and ends. Null if that is too large for the axis. */
-  from: number | null;
-  to: number | null;
+  /** Where the bar begins and ends. */
+  from: number;
+  to: number;
   /** The change with its sign: "+1,200". Undefined for the total, and for a step without a number: NULL, NaN or Infinity. */
   change: string | undefined;
   /** The sum of all steps up to this one. */
@@ -37,7 +37,9 @@ const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en
 
 /** The same limits as in model.ts. */
 const [largestPosition, manySteps] = [1e300, 2000];
-const placeOf = (text: string) => (Math.abs(Number(text)) <= largestPosition ? Number(text) : null);
+/** Each step keeps its running total as a text, so a single number with many digits would fill the memory. internal/reports reads no longer ones either. */
+const mostDigits = 1000;
+const fits = (text: string) => text.length <= mostDigits && Math.abs(Number(text)) <= largestPosition;
 
 function signed(text: string, format: Format): string {
   const written = format.number(text);
@@ -55,33 +57,32 @@ export function prepareWaterfall(result: ResultSet, { spec, x, series: [{ column
   const names = categoryLabels(texts, x.type, format);
 
   let sum = "0";
-  let [missing, tooLarge] = [0, 0];
-  const steps = rows.map((row): WaterfallStep => {
+  let missing = 0;
+  const steps: WaterfallStep[] = [];
+  for (const row of rows) {
     const text = result.value(row, column);
-    const from = placeOf(sum);
+    const from = Number(sum);
     if (text === null || decimalsOf(text) === undefined) {
       missing += 1;
-      return { way: undefined, from, to: from, change: undefined, after: format.number(sum), isTotal: false };
+      steps.push({ way: undefined, from, to: from, change: undefined, after: format.number(sum), isTotal: false });
+      continue;
     }
     sum = combineValues([sum, text], "sum") ?? sum;
-    const to = placeOf(sum);
-    const fits = from !== null && to !== null;
-    tooLarge += fits ? 0 : 1;
+    if (!fits(text) || !fits(sum)) {
+      return { state: "incompatible", reason: "The values are too large to draw." };
+    }
     const direction = compareNumbers(text, "0");
-    return { way: !fits || direction === 0 ? undefined : direction > 0 ? "up" : "down", from, to, change: signed(text, format), after: format.number(sum), isTotal: false };
-  });
+    steps.push({ way: direction === 0 ? undefined : direction > 0 ? "up" : "down", from, to: Number(sum), change: signed(text, format), after: format.number(sum), isTotal: false });
+  }
   if (missing === count) {
     return { state: "incompatible", reason: "None of the steps has a value." };
-  }
-  if (missing + tooLarge === count) {
-    return { state: "incompatible", reason: "The values are too large to draw." };
   }
   const wantsTotal = spec.totals !== false;
   // Otherwise the sum of some rows would pass for the sum of all.
   const hasTotal = wantsTotal && !result.truncated && (result.limited !== true || result.singleRow === true);
   if (hasTotal) {
-    const to = placeOf(sum);
-    steps.push({ way: to === null || to === 0 ? undefined : "total", from: 0, to, change: undefined, after: format.number(sum), isTotal: true });
+    const to = Number(sum);
+    steps.push({ way: to === 0 ? undefined : "total", from: 0, to, change: undefined, after: format.number(sum), isTotal: true });
   }
 
   const xText = (index: number) => names[index] ?? "Total";
@@ -123,7 +124,6 @@ export function prepareWaterfall(result: ResultSet, { spec, x, series: [{ column
     notes: [
       ...(spec.series.length > 1 ? [`A waterfall chart shows one column, here "${label}".`] : []),
       ...(missing > 0 ? [`${plural(missing, "step without a value is", "steps without a value are")} not shown.`] : []),
-      ...(tooLarge > 0 ? [`${plural(tooLarge, "step is", "steps are")} too large to draw.`] : []),
       ...(wantsTotal && !hasTotal ? ["The total is left out because some rows may be missing."] : []),
       ...(count > manySteps ? [`${plural(count, "step is", "steps are")} too many to tell apart. Try summarizing them in the question.`] : []),
     ],

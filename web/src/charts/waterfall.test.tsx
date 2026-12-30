@@ -80,12 +80,14 @@ it("leaves out the total if rows can be missing", () => {
   expect(prepareChart({ ...profit, value: (row, column) => profit.value(row, column), partial: true }, spec).state).toBe("waiting");
 });
 
-it("does not draw what is too large, and goes on adding", () => {
+it("stops at a value or a running total that is too large, before many of them fill the memory", () => {
+  const tooLarge = { state: "incompatible", reason: "The values are too large to draw." };
   const huge = `1${"0".repeat(305)}`;
-  const chart = drawn(resultOf([["a", "5"], ["b", huge], ["c", `-${huge}`], ["d", "2"]]));
-  expect(chart.notes).toEqual(["2 steps are too large to draw."]);
-  expect(chart.waterfall.map(({ to }) => to)).toEqual([5, null, 5, 7, 7]);
-  expect(prepareChart(resultOf([["a", huge]]), spec)).toMatchObject({ state: "incompatible", reason: "The values are too large to draw." });
+  expect(prepareChart(resultOf([["a", "5"], ["b", huge], ["c", `-${huge}`]]), spec)).toMatchObject(tooLarge);
+  expect(prepareChart(resultOf([["a", "9e299"], ["b", "9e299"]]), spec)).toMatchObject(tooLarge);
+  expect(prepareChart(resultOf([["a", `1.${"1".repeat(1000)}`]]), spec)).toMatchObject(tooLarge);
+  const rows = Array.from({ length: 50_000 }, (_, row): [string, string] => [String(row), row === 0 ? `1${"0".repeat(100_000)}` : "1"]);
+  expect(prepareChart(resultOf(rows), spec)).toMatchObject(tooLarge);
 });
 
 it("explains its colours only if steps go both ways", () => {

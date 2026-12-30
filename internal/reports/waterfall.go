@@ -16,8 +16,7 @@ const (
 	wayTotal = "total"
 )
 
-// waterfallStep is a bar of a waterfall. Its texts are exact, and its numbers only say where it is drawn. They are NaN if they are too
-// large for that.
+// waterfallStep is a bar of a waterfall. Its texts are exact, and its numbers only say where it is drawn.
 type waterfallStep struct {
 	name, way     string
 	from, to      float64
@@ -31,7 +30,7 @@ type waterfallStep struct {
 func (p *plan) waterfall(columns []query.Column, mayLackRows bool) (steps []waterfallStep, notes []string, ok bool) {
 	values, style := p.kept[p.series[0].column], styleOf(p.v)
 	names := labelsOf(p.kept[p.x], columns[p.x], p.v.DateStyle)
-	sum, missing, tooLarge := "0", 0, 0
+	sum, missing := "0", 0
 	for i, value := range values {
 		step := waterfallStep{name: names[i], from: numberOf(&sum)}
 		if number, _ := read(valueOr(value, "")); number == nil {
@@ -42,13 +41,14 @@ func (p *plan) waterfall(columns []query.Column, mayLackRows bool) (steps []wate
 		}
 		sum = *combine([]*string{&sum, value}, "sum")
 		step.to, step.change, step.after = numberOf(&sum), style.write(*value), style.write(sum)
+		if len(sum) > maxDigits || math.IsNaN(numberOf(value)) || math.IsNaN(step.to) {
+			return nil, nil, false // Too large to draw. The web app says so.
+		}
 		direction := compareNumbers(*value, "0")
 		if direction > 0 && step.change != style.write("0") {
 			step.change = "+" + step.change
 		}
 		switch {
-		case math.IsNaN(step.from) || math.IsNaN(step.to):
-			tooLarge++
 		case direction > 0:
 			step.way = wayUp
 		case direction < 0:
@@ -58,12 +58,12 @@ func (p *plan) waterfall(columns []query.Column, mayLackRows bool) (steps []wate
 		}
 		steps = append(steps, step)
 	}
-	if missing+tooLarge == len(values) {
+	if missing == len(values) {
 		return nil, nil, false
 	}
 	if p.v.ShowTotals && !mayLackRows {
 		total := waterfallStep{name: "Total", to: numberOf(&sum), after: style.write(sum), isTotal: true}
-		if total.isZero = total.to == 0; !total.isZero && !math.IsNaN(total.to) {
+		if total.isZero = total.to == 0; !total.isZero {
 			total.way = wayTotal
 		}
 		steps = append(steps, total)
@@ -73,9 +73,6 @@ func (p *plan) waterfall(columns []query.Column, mayLackRows bool) (steps []wate
 	}
 	if missing > 0 {
 		notes = append(notes, plural(missing, "step without a value is", "steps without a value are")+" not shown.")
-	}
-	if tooLarge > 0 {
-		notes = append(notes, plural(tooLarge, "step is", "steps are")+" too large to draw.")
 	}
 	if p.v.ShowTotals && mayLackRows {
 		notes = append(notes, "The total is left out because some rows may be missing.")

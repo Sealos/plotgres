@@ -17,7 +17,7 @@ const labelOf = ({ change = "", after, isTotal }: WaterfallStep) => (isTotal ? a
 /** The numbers above the bars, or an empty text where one is wider than its step. */
 const labelsFor = (steps: readonly WaterfallStep[], width: number) => {
   const band = bandOf(steps, width);
-  return steps.map((step) => (step.to !== null && band > 14 && textWidth(labelOf(step)) * 0.9 <= band ? labelOf(step) : ""));
+  return steps.map((step) => (band > 14 && textWidth(labelOf(step)) * 0.9 <= band ? labelOf(step) : ""));
 };
 
 /** What of the drawing depends on its width, see layoutOf. */
@@ -41,7 +41,7 @@ export function drawWaterfall({ series: [series] }: SeriesChart, steps: readonly
   const bars = { ...quiet, type: "bar" as const, stack: "steps", barMaxWidth: 48, barCategoryGap: "28%" };
   const partOf = (use: (low: number, high: number) => number) =>
     steps.map(({ way, from, to }) => {
-      const size = way === undefined || from === null || to === null ? 0 : use(Math.min(from, to), Math.max(from, to));
+      const size = way === undefined ? 0 : use(Math.min(from, to), Math.max(from, to));
       return size === 0 || way === undefined ? { value: null } : { value: size, itemStyle: styles[way] };
     });
   const labels = labelsFor(steps, width);
@@ -69,7 +69,7 @@ export function drawWaterfall({ series: [series] }: SeriesChart, steps: readonly
       itemStyle: { opacity: 0 },
       label: { show: true, position: "top", distance: 3, fontSize: 11, color: colors.text, opacity: 1, formatter: ({ dataIndex }: { dataIndex: number }) => labels[dataIndex] ?? "" },
       labelLayout: { hideOverlap: true },
-      data: steps.map(({ from, to }, index) => (labels[index] === "" ? null : Math.max(from ?? 0, to ?? 0))),
+      data: steps.map(({ from, to }, index) => (labels[index] === "" ? null : Math.max(from, to))),
     },
   ];
 }
