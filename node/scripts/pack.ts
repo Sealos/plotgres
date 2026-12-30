@@ -28,16 +28,28 @@ const write = (name: string, manifest: Manifest) => { writeFileSync(`${folder}/$
 
 /** The systems as Go calls them, and as Node does. src/choice.ts in the core finds the packages by these names. */
 const systems = [
-  { archive: "linux_amd64", os: "linux", cpu: "x64" },
-  { archive: "linux_arm64", os: "linux", cpu: "arm64" },
-  { archive: "darwin_amd64", os: "darwin", cpu: "x64" },
-  { archive: "darwin_arm64", os: "darwin", cpu: "arm64" },
-  { archive: "windows_amd64", os: "win32", cpu: "x64" },
-  { archive: "windows_arm64", os: "win32", cpu: "arm64" },
+  { archive: "linux_amd64", os: "linux", title: "Linux", cpu: "x64" },
+  { archive: "linux_arm64", os: "linux", title: "Linux", cpu: "arm64" },
+  { archive: "darwin_amd64", os: "darwin", title: "macOS", cpu: "x64" },
+  { archive: "darwin_arm64", os: "darwin", title: "macOS", cpu: "arm64" },
+  { archive: "windows_amd64", os: "win32", title: "Windows", cpu: "x64" },
+  { archive: "windows_arm64", os: "win32", title: "Windows", cpu: "arm64" },
 ].map((system) => ({ ...system, name: `${system.os}-${system.cpu}` }));
 
+/** What npmjs.com shows for a package that only has the program. Without it, npm says that there is no README. */
+const readmeOf = (name: string, os: string, cpu: string) => `# @plotgres/${name}
+
+The native program of [Plotgres](https://plotgres.com), a BI tool for PostgreSQL, for Node.js on ${os} (${cpu}).
+
+You don't need to install this package yourself. It is an optional dependency of [@plotgres/core](https://www.npmjs.com/package/@plotgres/core), and your package manager picks the one for your system. If it is missing, Plotgres runs as WebAssembly instead, which is slower and needs more memory.
+
+To add Plotgres to your application, see the [guide for Node.js](https://plotgres.com/node/).
+
+Plotgres is source-available under the Apache License 2.0 with the Commons Clause. \`THIRD-PARTY-LICENSES.txt\` has the licences of the software inside.
+`;
+
 const { license, homepage, repository, publishConfig, engines } = read("core");
-for (const { archive, os, cpu, name } of systems) {
+for (const { archive, os, title, cpu, name } of systems) {
   const unpacked = mkdtempSync(`${tmpdir()}/plotgres-`);
   execFileSync("tar", ["-xzf", `${programs}/plotgres_${archive}.tar.gz`, "-C", unpacked]);
   const [from, to] = [`${unpacked}/plotgres_${archive}`, `${folder}/${name}`];
@@ -47,6 +59,7 @@ for (const { archive, os, cpu, name } of systems) {
   for (const text of ["LICENSE", "THIRD-PARTY-LICENSES.txt"]) {
     cpSync(`${from}/${text}`, `${to}/${text}`);
   }
+  writeFileSync(`${to}/README.md`, readmeOf(name, title, cpu));
   write(name, {
     name: `@plotgres/${name}`, version: published,
     description: `The program of Plotgres for ${os} on ${cpu}. @plotgres/core installs and starts it`,
