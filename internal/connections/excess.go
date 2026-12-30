@@ -104,8 +104,13 @@ func (s *Service) WatchRights(ctx context.Context) {
 	}
 }
 
-// CheckRights looks at the connections that are due now, one after the other. It is what WatchRights does regularly.
+// CheckRights looks at the connections that are due now, one after the other. It is what WatchRights does regularly. While it
+// runs already on this instance, another call does nothing.
 func (s *Service) CheckRights(ctx context.Context) {
+	if !s.checking.TryLock() {
+		return
+	}
+	defer s.checking.Unlock()
 	for {
 		var turn rightsTurn
 		err := store.InTx(ctx, s.db, func(tx pgx.Tx) (err error) {
@@ -125,13 +130,26 @@ func (s *Service) CheckRights(ctx context.Context) {
 	}
 }
 
-func (s *Service) checkRights(ctx context.Context, turn rightsTurn) {
-	ctx, cancel := context.WithTimeout(query.InBackground(ctx), rightsTimeout)
+func (s *Service) checkRights(caller context.Context, turn rightsTurn) {
+	ctx, cancel := context.WithTimeout(query.InBackground(caller), rightsTimeout)
 	defer cancel()
 	if _, err := s.rightsOf(ctx, turn); err != nil {
+		if caller.Err() != nil {
+			s.giveBackRights(caller, turn)
+		}
 		// Whoever uses the connection hears of it anyway. Nobody has to act because of this check.
 		s.logger.LogAttrs(ctx, slog.LevelDebug, "the rights of a database user were not checked",
 			slog.String("connection_id", turn.id), slog.Any("error", err))
+	}
+}
+
+// giveBackRights is for a look that was cut off because a call for due work ended, or the server stops. The connection is due
+// again, behind all others that are.
+func (s *Service) giveBackRights(ended context.Context, turn rightsTurn) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ended), time.Second)
+	defer cancel()
+	if _, err := s.db.Exec(ctx, "UPDATE plotgres.connections SET rights_due_at = now() WHERE id = $1 AND rights_due_at = $2", turn.id, turn.due); err != nil {
+		s.logger.LogAttrs(ctx, slog.LevelWarn, "a check of the rights of a database user could not be given back", slog.String("connection_id", turn.id), slog.Any("error", err))
 	}
 }
 

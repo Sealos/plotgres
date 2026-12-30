@@ -199,7 +199,15 @@ func TestOneInstanceLooksAtRights(t *testing.T) {
 	a := newAPI(t)
 	a.execData("GRANT CREATE ON SCHEMA public TO " + a.reader)
 	connection := a.connection()
+	a.connection("name", "Another on the same database")
 	release := a.holdCheck()
+	a.modules.connections.CheckRights(t.Context())
+	if got := a.waitingChecks(); got != 1 {
+		t.Errorf("one instance has %d checks at once", got)
+	}
+	if _, err := a.pool.Exec(t.Context(), "UPDATE plotgres.connections SET rights_due_at = now() + interval '1 day' WHERE name <> 'Shop'"); err != nil {
+		t.Fatal(err)
+	}
 	a.another().modules.connections.CheckRights(t.Context())
 	if got := a.waitingChecks(); got != 1 {
 		t.Errorf("%d checks at once", got)
@@ -225,6 +233,27 @@ func TestOneInstanceLooksAtRights(t *testing.T) {
 		t.Error("it waited for the other instance")
 	}
 	a.wantExcess(connection, "while another instance has it", "creates_objects")
+}
+
+// A call for due work can end in the middle. The next one goes on, and does not wait for hours.
+func TestAnInterruptedCheckOfRightsIsDueAgain(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.execData("GRANT CREATE ON SCHEMA public TO " + a.reader)
+	connection := a.connection()
+	a.execData("BEGIN; LOCK pg_inherits IN ACCESS EXCLUSIVE MODE")
+	ctx, end := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		a.modules.connections.CheckRights(ctx)
+	}()
+	a.await("the check to wait", func() bool { return a.waitingChecks() == 1 })
+	end()
+	<-done
+	a.execData("COMMIT")
+	a.modules.connections.CheckRights(t.Context())
+	a.wantExcess(connection, "after the next call", "creates_objects")
 }
 
 // A connection that was saved does not wait for its turn.

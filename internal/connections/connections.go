@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -47,6 +48,8 @@ type Service struct {
 	helps func(context.Context) (bool, error)
 	// saved wakes WatchRights.
 	saved chan struct{}
+	// checking is held by CheckRights.
+	checking sync.Mutex
 }
 
 // UseSQLHelp sets how to know whether a language model is set up. It is asked only for connections that allow it.
