@@ -88,3 +88,10 @@ it("writes borders of groups at round numbers, also where adding to a number lea
 it("refuses groups of which one is far wider than the others", () => {
   expect(reasonOf([["0", "10", "1"], ["10", "20", "1"], ["20", "0.03", "1"]])).toContain("same width");
 });
+
+it("writes different borders for groups that are far smaller than their numbers", () => {
+  const edges = (rows: readonly Row[]) => [0, 1].map((index) => drawn(rows).joined?.edge(index));
+  expect(edges([["1000000000000000", "1000000000000000.01", "1"]])).toEqual(["1,000,000,000,000,000", "1,000,000,000,000,000.01"]);
+  expect(new Set(edges([["1000000000000", "1000000000001", "1"]])).size).toBe(2);
+  expect(edgeTicks(2 ** 53 - 10, 2 ** 53 + 10, 20, 5).length).toBeLessThanOrEqual(5);
+});

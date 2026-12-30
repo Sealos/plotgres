@@ -136,7 +136,7 @@ function timeTicks({ x, format: { dates }, areDays }: SeriesChart, most: number)
 export function edgeTicks(from: number, to: number, groups: number, most: number): number[] {
   const every = [1, 2, 5, 10, 20, 50, 100].find((count) => groups / count <= most) ?? 200;
   const before = Math.round(from / ((to - from) / groups));
-  const first = Number.isSafeInteger(before) ? before : 0;
+  const first = Math.abs(before) < 2 ** 52 ? before : 0;
   return Array.from({ length: groups + 1 }, (_, index) => index).filter((index) => (first + index) % every === 0);
 }
 

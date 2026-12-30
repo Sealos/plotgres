@@ -1,7 +1,6 @@
 package reports
 
 import (
-	"cmp"
 	"context"
 	"math"
 	"math/big"
@@ -56,7 +55,14 @@ func (p *plan) histogram(columns []query.Column) (h histogram, notes []string, o
 	if len(bins) == 0 {
 		return h, nil, false
 	}
-	slices.SortStableFunc(bins, func(a, b bin) int { return cmp.Compare(a.start, b.start) })
+	exact := func(text *string) *big.Rat {
+		if number, _ := read(*text); number != nil {
+			return number
+		}
+		return new(big.Rat)
+	}
+	// Exactly, because large numbers next to each other can be the same as a float.
+	slices.SortStableFunc(bins, func(a, b bin) int { return exact(froms[a.row]).Cmp(exact(froms[b.row])) })
 	first, last := bins[0], bins[len(bins)-1]
 	// between is how far it is from one end to another one. The texts are exact, and large numbers next to each other can be the same.
 	between := func(a, b *string) float64 {
@@ -71,7 +77,7 @@ func (p *plan) histogram(columns []query.Column) (h histogram, notes []string, o
 	firstWidth := between(froms[first.row], tos[first.row])
 	isNear := func(a, b float64) bool { return math.Abs(a-b) <= firstWidth*1e-3 }
 	places := math.Round(between(froms[first.row], froms[last.row])/firstWidth) + 1
-	if !(firstWidth > 0) || !(places <= mostBins) {
+	if !(firstWidth > 0) || !(places >= 1 && places <= mostBins) {
 		return h, nil, false
 	}
 	width := between(froms[first.row], tos[last.row]) / places
@@ -80,15 +86,17 @@ func (p *plan) histogram(columns []query.Column) (h histogram, notes []string, o
 	written := func(place int) string {
 		start, digits := read(*froms[first.row])
 		end, more := read(*tos[first.row])
-		if column.Type == "double precision" || column.Type == "real" { // It is rounded anyway.
-			return style.writeFloat(toPrecision(first.start+float64(place)*width, 12))
+		digits = max(digits, more)
+		if column.Type == "double precision" || column.Type == "real" {
+			// 0.1 + 0.2 is 0.30000000000000004 there. A thousandth of a group is enough.
+			digits = max(3-int(math.Floor(math.Log10(width))), 0)
 		}
 		step := new(big.Rat).Sub(end, start)
-		return style.write(withoutZeros(step.Add(start, step.Mul(step, big.NewRat(int64(place), 1))).FloatString(max(digits, more))))
+		return withoutZeros(step.Add(start, step.Mul(step, big.NewRat(int64(place), 1))).FloatString(digits))
 	}
 	h.names, h.counts = make([]string, int(places)), make([]float64, int(places))
 	for i := range h.names {
-		h.names[i] = written(i) + " to " + written(i+1)
+		h.names[i] = style.write(written(i)) + " to " + style.write(written(i+1))
 	}
 	isThere := map[int]bool{}
 	for _, one := range bins {
@@ -100,7 +108,16 @@ func (p *plan) histogram(columns []query.Column) (h histogram, notes []string, o
 		isThere[place] = true
 		h.names[place], h.counts[place] = style.write(*froms[one.row])+" to "+style.write(*tos[one.row]), one.number
 	}
-	h.from, h.to, h.edge = first.start, first.start+places*width, written
+	h.from, h.to = first.start, first.start+places*width
+	largest := max(math.Abs(first.start), math.Abs(last.end))
+	isExact := math.Ldexp(largest, -50) < width*0.01 // Whether a float can tell the borders apart.
+	h.edge = func(place int) string {
+		text := written(place)
+		if number, err := strconv.ParseFloat(text, 64); err == nil && isExact {
+			return style.tick(number, width, largest)
+		}
+		return style.write(text)
+	}
 	if h.missing > 0 {
 		notes = append(notes, pluralOf(h.missing, "row without a value is", "rows without a value are")+" not shown.")
 	}
@@ -123,7 +140,7 @@ func (h histogram) edgeTicks() []pictures.Tick {
 		}
 	}
 	first := 0
-	if before := math.Round(h.from / ((h.to - h.from) / float64(groups))); math.Abs(before) < 1<<53 {
+	if before := math.Round(h.from / ((h.to - h.from) / float64(groups))); math.Abs(before) < 1<<52 {
 		first = int(before)
 	}
 	var ticks []pictures.Tick
