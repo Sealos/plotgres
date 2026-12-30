@@ -35,8 +35,8 @@ export function DatabaseUser({ connection: { id, rights_check: check }, onLooked
           <div className={styles.page}>
             <div className={styles.intro}>
               <p>
-                Plotgres only needs to read. Whatever else <strong>{role}</strong> may do, people who write SQL here can do too. Below is what it may do, with SQL that takes
-                it away. <strong>Plotgres never runs this SQL.</strong> Give it to whoever administers the database.
+                Plotgres only needs read access. Anyone who can write SQL on this connection could use whatever other rights <strong>{role}</strong> has. They are listed below
+                with the SQL to revoke them. Plotgres does not run it, so pass it on to whoever manages the database.
               </p>
               <div ref={region} tabIndex={-1} className={styles.actions}>
                 <Button pending={rights.loading} onClick={rights.reload}>Look again</Button>
