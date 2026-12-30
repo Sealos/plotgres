@@ -343,3 +343,117 @@ func TestADeletedWebhookLeavesNothingToItsSuccessor(t *testing.T) {
 		t.Errorf("the new webhook got %d messages of the old one", n-before)
 	}
 }
+
+// An alert that goes on tells a new webhook at the next check, whatever became of the messages to the old one with this
+// name, and however often it says the same again.
+func TestAnAlertTellsTheSuccessorOfADeletedWebhook(t *testing.T) {
+	t.Parallel()
+	const removed = "An administrator removed this address."
+	for name, test := range map[string]struct {
+		answer int // of the old webhook
+		// then is what happens between the two webhooks, or after the new one is there.
+		between, after func(a *api)
+		// kept is without another webhook.
+		kept bool
+		// reason is why the message to the old one was not sent, or empty if it was.
+		reason string
+	}{
+		"its message waits":       {answer: http.StatusServiceUnavailable, reason: removed},
+		"its message has expired": {answer: http.StatusServiceUnavailable, reason: removed, after: func(a *api) { a.modules.outbox.Wake("webhook"); a.awaitFailed(3) }},
+		"its message is on its way and fails": {
+			answer: http.StatusServiceUnavailable, reason: "status 503",
+			between: func(a *api) {
+				a.exec("UPDATE plotgres.deliveries SET sending = true, next_attempt_at = now() + interval '2 minutes' WHERE kind = 'alert'")
+			},
+			after: func(a *api) {
+				a.exec("UPDATE plotgres.deliveries SET sending = false, status = 'failed', finished_at = now(), error = 'It answered with the HTTP status 503.' WHERE kind = 'alert'")
+			},
+		},
+		"its message had failed":          {answer: http.StatusNotFound, reason: "status 404", between: func(a *api) { a.awaitFailed(3) }},
+		"its message was sent":            {answer: http.StatusOK},
+		"it stays after a failed message": {answer: http.StatusNotFound, reason: "status 404", between: func(a *api) { a.awaitFailed(3) }, kept: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			mail, fake := (&testsmtp.Server{}).Start(t), receivers(t)
+			a := newAPI(t, withMail(mail))
+			a.useWebhooks(fake)
+			id, _ := a.hook("Stock")
+			question := a.question(a.connection(), "SELECT 20 AS n")
+			alerts := map[string]string{}
+			for kind, repeat := range map[string]object{
+				"once": {"kind": "once"}, "every check": {"kind": "every_check"}, "after a pause": {"kind": "after_pause", "pause_minutes": 600},
+			} {
+				alerts[kind] = a.admin.alert(question, alertWhen(above10, "repeat", repeat, "destinations", []object{toNamed("webhook", "Stock")}))
+			}
+			fake.Say(&testslack.Answer{Status: test.answer})
+			a.post()
+			a.check(alerts["once"])
+			a.await("the attempts", func() bool {
+				return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.deliveries WHERE kind = 'alert' AND attempts = 1 AND NOT sending") == 3
+			})
+			if test.between != nil {
+				test.between(a)
+			}
+			if !test.kept {
+				a.admin.send("DELETE", "/api/webhooks/"+id, nil).want(http.StatusNoContent)
+				a.hook("Stock")
+			}
+			fake.Say(nil)
+			if test.after != nil {
+				test.after(a)
+			}
+			before := len(fake.Requests())
+			a.check(alerts["once"])
+			// Nothing is on its way any more, so whatever is missing does not come.
+			a.modules.outbox.Wake("webhook")
+			a.await("the end of all messages", func() bool {
+				return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.deliveries WHERE status = 'waiting'") == 0
+			})
+			told := map[string]int{}
+			for _, r := range fake.Requests()[before:] {
+				told[r.Message["alert"].(object)["id"].(string)]++
+			}
+			want := 1
+			if test.kept {
+				want = 0
+			}
+			for kind, alert := range alerts {
+				if told[alert] != want {
+					t.Errorf("%s: the webhook got %d messages, want %d", kind, told[alert], want)
+				}
+				history := a.admin.send("GET", "/api/alerts/"+alert+"/checks", nil).want(http.StatusOK).body
+				if test.reason != "" && !strings.Contains(history, test.reason) {
+					t.Errorf("%s: the history does not say %q: %s", kind, test.reason, history)
+				}
+			}
+			wantReports := 1 // One a day for a recipient.
+			if test.reason == "" || test.after != nil && test.between != nil {
+				wantReports = 0 // Nothing failed, or not through the outbox.
+			}
+			if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.deliveries WHERE kind = 'delivery_failed' AND status = 'sent'"); n != wantReports {
+				t.Errorf("the owner got %d reports, want %d", n, wantReports)
+			}
+			// Now it knows, so only the one that repeats itself each time says it again.
+			if test.kept {
+				return
+			}
+			before = len(fake.Requests())
+			a.check(alerts["once"])
+			a.await("the end of all messages", func() bool {
+				return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.deliveries WHERE status = 'waiting'") == 0
+			})
+			if got := fake.Requests()[before:]; len(got) != 1 || got[0].Message["alert"].(object)["id"] != alerts["every check"] {
+				t.Errorf("%d more messages, want one of the alert that tells every check", len(got))
+			}
+		})
+	}
+}
+
+// awaitFailed waits until this many messages of alerts have failed for good.
+func (a *api) awaitFailed(count int) {
+	a.t.Helper()
+	a.await("the failed messages", func() bool {
+		return scan[int](a.t, a.metadata, "SELECT count(*) FROM plotgres.deliveries WHERE kind = 'alert' AND status = 'failed'") == count
+	})
+}
