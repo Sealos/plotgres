@@ -31,6 +31,7 @@ const (
 	Sankey    ChartType = "sankey"
 	Waterfall ChartType = "waterfall"
 	Treemap   ChartType = "treemap"
+	Sunburst  ChartType = "sunburst"
 )
 
 // ChartKind is what the server has to know of a ChartType. Everything that differs between them is here, and nothing
@@ -47,8 +48,11 @@ type ChartKind struct {
 	Located bool `json:"located"`
 	// Groups is whether a group_column can split the values.
 	Groups bool `json:"groups"`
+	// Levels is how many columns can divide its values, each inside the parts of the one before: the x_column, the group_column and
+	// then the level_columns. It is 0 if its groups are something else.
+	Levels int `json:"levels"`
 	// Flows is whether its values go from its x_column to its group_column, so that it needs both.
-	Flows bool `json:"flows,omitempty"`
+	Flows bool `json:"flows"`
 	// Compares is whether it shows the number of a compare_column.
 	Compares bool `json:"compares"`
 	// Axes is whether the values are along a vertical axis, which can have goals.
@@ -104,7 +108,8 @@ var chartKinds = []ChartKind{
 	{Type: Area, Places: true, Groups: true, Axes: true, Stacks: true, SecondAxis: true, InOrder: true, Series: drawnSeries, Report: ReportTrend, Picture: true},
 	{Type: Bar, Places: true, Groups: true, Axes: true, Stacks: true, Lines: true, SecondAxis: true, InOrder: true, Series: drawnSeries, Report: ReportBars, Picture: true},
 	{Type: Pie, Places: true, Series: 1, Report: ReportShares, Picture: true},
-	{Type: Treemap, Places: true, Groups: true, Series: 1, Report: ReportShares, Picture: true},
+	{Type: Treemap, Places: true, Groups: true, Levels: 2, Series: 1, Report: ReportShares, Picture: true},
+	{Type: Sunburst, Places: true, Groups: true, Levels: 4, Series: 1, Report: ReportShares, Picture: true},
 	{Type: Scatter, Places: true, Groups: true, Axes: true, InOrder: true, Series: drawnSeries, Report: ReportRows},
 	{Type: KPI, Compares: true, Series: 1, Rows: 1, Report: ReportFigure, Small: true},
 	{Type: Pivot, Places: true, Groups: true, Shades: true, InOrder: true, Report: ReportRows},
@@ -118,6 +123,12 @@ var chartKinds = []ChartKind{
 	{Type: Waterfall, Places: true, InOrder: true, Series: 1, Report: ReportRows, Picture: true},
 	{Type: Regions, Places: true, Series: 1, Report: ReportBars, Picture: true},
 }
+
+// moreLevels is how many level_columns it can have.
+func (k ChartKind) moreLevels() int { return max(k.Levels-2, 0) }
+
+// Rings is whether it is only drawn with at least two levels.
+func (k ChartKind) Rings() bool { return k.moreLevels() > 0 }
 
 // ChartKinds returns all kinds.
 func ChartKinds() []ChartKind { return slices.Clone(chartKinds) }

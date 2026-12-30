@@ -179,7 +179,7 @@ Definitions are stored in typed columns and child tables. Only the [earlier vers
 | `list_columns` | list_id, position, name, type (`text`, `integer`, `number`, `date`, `timestamp` or `boolean`), is_unique |
 | `team_list_names` | connection_id, name. Every name that a team list has or had. Questions of the team can use only these names |
 | `question_lists` | question_id, name. The lookup tables that a question reads |
-| `visualizations` | question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels, show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style, right_title, right_number_style, right_decimals, right_number_prefix, right_number_suffix, show_shading, latitude_column, longitude_column, size_column, hide_events |
+| `visualizations` | question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels, show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style, right_title, right_number_style, right_decimals, right_number_prefix, right_number_suffix, show_shading, latitude_column, longitude_column, size_column, hide_events, level_columns |
 | `visualization_series` | question_id, position, column_name, label, color, as_line, right_axis |
 | `visualization_goals` | question_id, position, label, value or column_name, right_axis |
 | `visualization_ranges` | question_id, position, starts_at, label, color. The ranges of a gauge |
@@ -238,6 +238,7 @@ The code also enforces these rules, which the schema does not show.
 - A question has either columns or cohorts. Cohort results have fixed column names, so their visualization names only the column that it shows. See [ADR 51](adr/0051-cohorts.md).
 - For a distribution, the measured field is in `builder_sources`, and the question has at most one column, which forms the groups. The result has fixed column names, so a box plot names only the group column. See [ADR 57](adr/0057-funnels-gauges-boxes-and-regions.md).
 - A treemap has the names of its areas in `x_column`, and `group_column` can split each of them.
+- The rings of a sunburst are its `x_column`, its `group_column` and then up to two `level_columns`, from the middle outwards.
 - For a histogram, the measured field is in `builder_histograms`, and the question has no columns. The result has fixed column names, so the visualization names none. See [ADR 67](adr/0067-five-more-kinds-of-charts.md).
 - The flows of a Sankey diagram start at its `x_column` and end at its `group_column`, and it needs both.
 - The steps of a waterfall are its `x_column`, and `show_totals` says whether the total is drawn after them. The total is calculated when the chart is drawn and is not part of the result.

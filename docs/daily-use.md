@@ -633,6 +633,7 @@ You choose the type, the axis and the values beside the chart.
 | Line, area, bar | Values along an axis. Areas and bars can be stacked. Areas with values above and below zero are drawn as lines. [Bars and lines](#bars-and-lines-together-and-a-second-axis) can share a chart |
 | Pie | Parts of a whole. With more than eight slices, it shows the seven largest and the sum of the others |
 | Treemap | [Parts of a whole](#treemaps) as areas, on one or two levels. It has room for more parts than a pie |
+| Sunburst | [Parts of parts](#sunbursts) as rings, on two to four levels |
 | Scatter | A dot for each row, over numbers or dates |
 | KPI card | One number, from the [first row](#one-number-from-several-rows). **Compare with** shows the change since another column |
 | Map | [Places](#maps) as points, lines or areas |
@@ -769,6 +770,14 @@ Rows with the same names are added up. Only values above zero have an area, so r
 Point at an area to see its value and its share of the total and of its block. Areas that are too small for their name are left blank. On a phone, use the table button to see every name and value.
 
 A treemap shows up to 30 areas, or 8 blocks with 20 parts each. Beyond that, and for anything below 0.2% of the total, it adds up the smallest ones as "Other", which you can click like any other area. The seven largest are always shown. With a single level, only those seven have a colour of their own, and the rest are grey.
+
+### Sunbursts
+
+A sunburst shows how a total divides over several levels, for example visits by continent, country and device. The **First ring** is in the middle, and each part of it is divided further by the **Second ring** around it. You can add a third and a fourth ring. For a single ring, use a pie.
+
+The total is in the middle, and the legend lists the parts of the first ring with their values and shares. Point at an arc to see its value and its share of the total and of the part it belongs to. An arc has its name written on it if there is room.
+
+Values are added up and left out as in a [treemap](#treemaps). The first ring has up to 8 parts, and each part has up to 12 in the next ring. Beyond that, and for anything below 0.5% of the total, the smallest ones become "Other". The seven largest are always shown.
 
 ### Sankey diagrams
 
@@ -1070,13 +1079,14 @@ For questions in SQL, Plotgres doesn't guess which rows are behind a value. Crea
 | KPI card, gauge and large numbers | The number |
 | Funnel, box plot, histogram, waterfall | A step, a box or a bar. The total of a waterfall does nothing |
 | Treemap | An area, or the heading of a block for everything in it |
+| Sunburst | An arc, or a line of the legend |
 | Sankey diagram | A flow. A name too, if all its flows go in the same direction |
 | Table | A cell. If you chose one of the actions above, one press is enough. A link in a cell comes first |
 | Map, map of regions | The button in the details of a place |
 
 Clicking a goal or the legend doesn't start any of these actions. They are also off in full screen and while you edit the dashboard.
 
-With the keyboard, go to a chart with Tab. The arrow keys move through its parts and announce each one, and Enter does what a click does. In a treemap, down goes into a block and up goes back out. The events of a chart are the next stop of Tab. In a table, Enter runs the action, and the space bar opens the cell. On a phone, the menu opens at the bottom of the screen.
+With the keyboard, go to a chart with Tab. The arrow keys move through its parts and announce each one, and Enter does what a click does. In a treemap or a sunburst, down goes into a part and up goes back out. The events of a chart are the next stop of Tab. In a table, Enter runs the action, and the space bar opens the cell. On a phone, the menu opens at the bottom of the screen.
 
 Visitors of a [public link](sharing.md) or an embedded dashboard can only filter the page that they see.
 
@@ -1183,7 +1193,7 @@ Recipients see everything in the report, even if they have no access to Plotgres
 |---|---|
 | A KPI card, or a single row with up to 6 numbers | The numbers, large, with the change if the card compares two, and [which row](#one-number-from-several-rows) a KPI is from |
 | A gauge | The number, large, and a picture of the gauge |
-| A line, area, bar or pie chart, a treemap, a funnel, a box plot, a histogram, a waterfall, a Sankey diagram or a map of regions | A picture of the chart, and a table. A pie begins with its largest slice |
+| A line, area, bar or pie chart, a treemap, a sunburst, a funnel, a box plot, a histogram, a waterfall, a Sankey diagram or a map of regions | A picture of the chart, and a table. A pie begins with its largest slice |
 | Everything else | A table |
 | A text | The text |
 

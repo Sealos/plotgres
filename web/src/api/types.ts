@@ -384,6 +384,8 @@ export interface Visualization {
   type: VisualizationType;
   x_column: string | null;
   group_column: string | null;
+  /** The rings of a sunburst after the first two. */
+  level_columns: readonly string[];
   compare_column: string | null;
   latitude_column: string | null;
   longitude_column: string | null;

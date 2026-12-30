@@ -111,6 +111,8 @@ func (t *table) picture(ctx context.Context, title string, summary query.Summary
 		drawn, alt, notes, err = t.drawSankey(ctx)
 	case questions.Treemap:
 		drawn, alt, notes, err = t.drawTreemap(ctx)
+	case questions.Sunburst:
+		drawn, alt, notes, err = t.drawSunburst(ctx)
 	case questions.Waterfall:
 		drawn, alt, notes, err = t.drawWaterfall(ctx, summary.MayLackRows())
 	case questions.Regions:

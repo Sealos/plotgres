@@ -63,7 +63,7 @@ export function TreeFrame({ chart, children, below }: { chart: TreeChart; childr
   const currentKey = current?.join(".");
   // The tooltip follows the pointer, and there can be thousands of parts that stay as they are.
   const drawing = useMemo(() => (room === undefined ? null : children(room, currentKey)), [children, room, currentKey]);
-  const picture = <div role="img" aria-label={describeTree(chart)} className={styles.picture} style={paperHeight === undefined ? undefined : { height: paperHeight }}>{drawing}</div>;
+  const picture = <div role="img" aria-label={describeTree(chart)} className={styles.picture} style={paperHeight === undefined ? undefined : { height: "auto", minHeight: paperHeight }}>{drawing}</div>;
   if (paper !== undefined) {
     return <div ref={container} className={styles.paper} {...(room === undefined ? waitingMark : {})}>{picture}{room === undefined ? null : below?.(room)}</div>;
   }

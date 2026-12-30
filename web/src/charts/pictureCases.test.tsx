@@ -41,6 +41,7 @@ function seen(prepared: PreparedChart): unknown {
   switch (chart.type) {
     case "funnel":
       return { notes, steps: chart.steps.map(({ label, value, size, ofFirst = "", ofBefore = "" }) => ({ label, value, size, ofFirst, ofBefore })) };
+    case "sunburst":
     case "treemap":
       return { notes, tree: { total: chart.total, parts: treeOf(chart.parts) } };
     case "gauge": {

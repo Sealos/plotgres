@@ -30,7 +30,7 @@ export interface TreePart {
 
 /** Parts of a whole as areas, on one level or several. */
 export interface TreeChart {
-  type: "treemap";
+  type: "treemap" | "sunburst";
   /** What the areas mean. */
   label: string;
   /** What each level is called. */
@@ -51,7 +51,9 @@ interface Limits {
 }
 
 /** With one level, names tell the parts apart. With two, colours have to, and there are eight. internal/reports/tree.go has the same limits. */
-const limitsOf = (levels: number): Limits => ({ most: levels === 1 ? [30] : [colorSlots.length, 20], least: 0.002, always: 7 });
+const limitsOf = (type: TreeChart["type"], levels: number): Limits => (type === "sunburst"
+  ? { most: [colorSlots.length, 12, 12, 12], least: 0.005, always: 7 }
+  : { most: levels === 1 ? [30] : [colorSlots.length, 20], least: 0.002, always: 7 });
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
 
@@ -84,9 +86,10 @@ function skippedNote(values: readonly Value[]): string {
 const bySize = (a: { text: string; number: number }, b: { text: string; number: number }) => b.number - a.number || compareNumbers(b.text, a.text);
 
 /** Adds up the rows of a result by one column or several, each of which divides the parts of the one before. */
-export function prepareTree(result: ResultSet, { spec, x, group, series: [{ column, label }], format, known }: Located): PreparedChart {
-  const located = [x, ...(group === undefined ? [] : [group])];
-  const limits = limitsOf(located.length);
+export function prepareTree(result: ResultSet, { spec, x, group, levels: deeper, series: [{ column, label }], format, known }: Located): PreparedChart {
+  const type = spec.type === "sunburst" ? "sunburst" : "treemap";
+  const located = [x, ...(group === undefined ? [] : [group, ...deeper])];
+  const limits = limitsOf(type, located.length);
   const all = Array.from({ length: result.rowCount }, (_, row) => row);
   const values = all.map((row) => result.value(row, column));
   const isCounted = values.map((value) => value !== null && decimalsOf(value) !== undefined && compareNumbers(value, "0") > 0);
@@ -167,7 +170,7 @@ export function prepareTree(result: ResultSet, { spec, x, group, series: [{ colu
       ...(result.truncated ? ["Rows are missing, so the sums and shares are incomplete."] : []),
     ],
     ...(hints.length === 0 ? {} : { hints }),
-    chart: { type: "treemap", label, levels: located.map(({ name }) => name), total, parts: divide(all, 0, undefined), format },
+    chart: { type, label, levels: located.map(({ name }) => name), total, parts: divide(all, 0, undefined), format },
   };
 }
 
@@ -220,8 +223,8 @@ export const describePart = (chart: TreeChart, path: readonly number[]): string 
 };
 
 /** All of it in a sentence, with the largest parts. */
-export function describeTree({ label, levels, parts, total, format }: TreeChart): string {
+export function describeTree({ type, label, levels, parts, total, format }: TreeChart): string {
   const said = parts.slice(0, 10).map((part) => `${part.label} ${format.number(part.text)} (${part.ofWhole})`);
   const more = parts.length > said.length ? `, and ${String(parts.length - said.length)} more` : "";
-  return `Treemap of ${label} by ${levels.join(" and ")}, ${format.number(total)} in total: ${said.join(", ")}${more}.`;
+  return `${type === "sunburst" ? "Sunburst" : "Treemap"} of ${label} by ${[levels.slice(0, -1).join(", "), levels.at(-1) ?? ""].filter((name) => name !== "").join(" and ")}, ${format.number(total)} in total: ${said.join(", ")}${more}.`;
 }

@@ -23,6 +23,11 @@ export interface Kind {
   located: boolean;
   /** What the column is called that splits its values. Undefined if none can. */
   groups: string | undefined;
+  /**
+   * How many columns can divide its values, each inside the parts of the one before: `x`, `group` and then `levels` of a
+   * ChartSpec. It is 0 if its groups are something else.
+   */
+  levels: number;
   /** Whether its values go from an `x` to a group, so that it needs both. */
   flows: boolean;
   /** Whether it shows another number to compare with. */
@@ -65,7 +70,7 @@ export const binColumns = ["bin_from", "bin_to", "value_count"] as const;
 /** Those that can be told apart by their colour. */
 const drawnSeries = 8;
 
-const chart = { drawnAs: "chart", places: "Horizontal axis", whole: false, located: false, groups: "Group by", flows: false, compares: false, axes: true, fromZero: false, stacks: false, lines: false, secondAxis: false, shades: false, ranges: false, inOrder: true, combines: "grouped", totals: false, series: drawnSeries, rows: 0 } as const;
+const chart = { drawnAs: "chart", places: "Horizontal axis", whole: false, located: false, groups: "Group by", levels: 0, flows: false, compares: false, axes: true, fromZero: false, stacks: false, lines: false, secondAxis: false, shades: false, ranges: false, inOrder: true, combines: "grouped", totals: false, series: drawnSeries, rows: 0 } as const;
 
 /** In the order in which people choose them. */
 export const kinds = {
@@ -74,7 +79,8 @@ export const kinds = {
   area: { ...chart, name: "Area chart", short: "Area", icon: "chart-area", fromZero: true, stacks: true, secondAxis: true },
   bar: { ...chart, name: "Bar chart", short: "Bar", icon: "chart-bar", fromZero: true, stacks: true, lines: true, secondAxis: true },
   pie: { ...chart, name: "Pie chart", short: "Pie", icon: "chart-pie", places: "Slices", groups: undefined, axes: false, inOrder: false, combines: "never", series: 1 },
-  treemap: { ...chart, name: "Treemap", short: "Treemap", icon: "chart-treemap", drawnAs: "treemap", places: "Areas", groups: "Split by", axes: false, inOrder: false, combines: "never", series: 1 },
+  treemap: { ...chart, name: "Treemap", short: "Treemap", icon: "chart-treemap", drawnAs: "treemap", places: "Areas", groups: "Split by", levels: 2, axes: false, inOrder: false, combines: "never", series: 1 },
+  sunburst: { ...chart, name: "Sunburst", short: "Sunburst", icon: "chart-sunburst", drawnAs: "sunburst", places: "First ring", groups: "Second ring", levels: 4, axes: false, inOrder: false, combines: "never", series: 1 },
   scatter: { ...chart, name: "Scatter chart", short: "Scatter", icon: "chart-scatter", combines: "never" },
   kpi: { ...chart, name: "KPI card", short: "KPI", icon: "figure", drawnAs: "KPI card", places: undefined, groups: undefined, compares: true, axes: false, inOrder: false, combines: "never", series: 1, rows: 1 },
   pivot: { ...chart, name: "Pivot table", short: "Pivot", icon: "pivot", drawnAs: "pivot table", places: "Rows", groups: "Columns", axes: false, shades: true, combines: "always", totals: true, series: Infinity },
@@ -92,6 +98,9 @@ export const kinds = {
 export type VisualizationType = keyof typeof kinds;
 /** A table shows the result as it is. Everything else is a chart. */
 export type ChartType = Exclude<VisualizationType, "table">;
+
+/** How many levels it can have after `x` and `group`. */
+export const moreLevels = (type: VisualizationType) => Math.max(kindOf(type).levels - 2, 0);
 
 /** How many goals a kind can have. The same as in internal/questions/axes.go. */
 export const mostGoals = (type: VisualizationType) => (kindOf(type).axes ? 4 : kindOf(type).ranges ? 1 : 0);

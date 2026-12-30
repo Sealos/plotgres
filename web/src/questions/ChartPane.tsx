@@ -10,7 +10,7 @@ import { hasBoxes } from "../charts/boxModel";
 import { hasBins } from "../charts/histogramModel";
 import { drawsCohorts, hasCohorts, whyNotCohorts } from "../charts/cohorts";
 import { EventsContext } from "../charts/events";
-import { chartTypes, kindOf, mostGoals } from "../charts/kinds";
+import { chartTypes, kindOf, moreLevels, mostGoals } from "../charts/kinds";
 import { canCombine, hasOneSeries } from "../charts/model";
 import { ShownContext } from "../charts/shown";
 import { headingOf, isNumeric, isTemporal, type ResultColumn, type ResultSet } from "../results/resultSet";
@@ -130,6 +130,11 @@ const headingsOf = (columns: readonly ResultColumn[]) => {
   return (name: string) => headings.get(name) ?? name;
 };
 
+const levelNames = ["Third ring", "Fourth ring"];
+
+/** A column is on one level only: on another one, each part would have a single part, which is the same. */
+const withoutLevel = (spec: NamedChartSpec, name: string): NamedChartSpec => (spec.levels?.includes(name) === true ? { ...spec, levels: spec.levels.filter((other) => other !== name) } : spec);
+
 interface SettingsProps {
   result: ResultSet;
   spec: NamedChartSpec;
@@ -205,7 +210,8 @@ function Data({ result, spec, onChange }: SettingsProps) {
           onChange={(event) => {
             const x = event.target.value;
             // Flows need both ends, so they trade places.
-            onChange(withOptional({ ...spec, x }, "group", spec.group !== x ? spec.group : kind.flows && spec.x !== "" ? spec.x : undefined));
+            const group = spec.group !== x ? spec.group : kind.flows && spec.x !== "" ? spec.x : undefined;
+            onChange(withoutLevel(withOptional({ ...spec, x }, "group", group), x));
           }}
         />
       )}
@@ -214,10 +220,32 @@ function Data({ result, spec, onChange }: SettingsProps) {
           name="chart-group"
           label={kind.groups}
           value={spec.group ?? ""}
-          options={[...(!kind.flows ? [none] : spec.group === undefined ? [{ value: "", label: "Choose a column" }] : []), ...toOptions(having(spec.group, named.filter((name) => name !== spec.x)))]}
-          onChange={(event) => { choose("group", event.target.value); }}
+          options={[...(!kind.flows && moreLevels(type) === 0 ? [none] : spec.group === undefined ? [{ value: "", label: "Choose a column" }] : []), ...toOptions(having(spec.group, named.filter((name) => name !== spec.x)))]}
+          onChange={(event) => {
+            const group = event.target.value;
+            onChange(withoutHidden(withoutLevel(withOptional(spec, "group", group === "" ? undefined : group), group)));
+          }}
         />
       )}
+      {moreLevels(type) > 0 && spec.group !== undefined && !areCohorts && levelNames.slice(0, Math.min((spec.levels ?? []).length + 1, moreLevels(type))).map((label, index) => {
+        const levels = spec.levels ?? [];
+        const others = [spec.x, spec.group, ...levels.filter((_, place) => place !== index)];
+        return (
+          <Select
+            key={label}
+            name={`chart-level-${String(index + 3)}`}
+            label={label}
+            value={levels[index] ?? ""}
+            options={[none, ...toOptions(having(levels[index], named.filter((name) => !others.includes(name))))]}
+            onChange={(event) => {
+              const name = event.target.value;
+              // Without one of them, the next one moves to its place.
+              const next = [...levels.slice(0, index), ...(name === "" ? [] : [name]), ...levels.slice(index + 1)];
+              onChange(withOptional(spec, "levels", next.length === 0 ? undefined : next));
+            }}
+          />
+        );
+      })}
       {kind.located && !areCohorts && (
         <Select
           name="chart-size"
@@ -535,8 +563,8 @@ function Details({ result, spec, onChange }: SettingsProps) {
   /** Rows that are not combined have no total, except in a waterfall, where each one is a step. */
   const canTotal = kindOf(type).combines === "never" || combineOf(spec) !== "none";
   // Groups are named by their values, and everything that shows one series has one name.
-  const named = hasAxes(type) && spec.group !== undefined ? [] : kindOf(type).rows === 1 ? series.slice(0, 1) : type === "pie" || type === "treemap" || type === "cohort" || type === "boxplot" || type === "waterfall" || kindOf(type).flows || located ? [] : series;
-  const positions = [spec.x, ...(canGroup(type) && spec.group !== undefined ? [spec.group] : []), ...(located ? series.map(({ column }) => column) : [])];
+  const named = hasAxes(type) && spec.group !== undefined ? [] : kindOf(type).rows === 1 ? series.slice(0, 1) : type === "pie" || kindOf(type).levels > 0 || type === "cohort" || type === "boxplot" || type === "waterfall" || kindOf(type).flows || located ? [] : series;
+  const positions = [spec.x, ...(canGroup(type) && spec.group !== undefined ? [spec.group] : []), ...(moreLevels(type) > 0 ? (spec.levels ?? []) : []), ...(located ? series.map(({ column }) => column) : [])];
   const hasDates = kindOf(type).places !== undefined && columns.some(({ name, type: columnType }) => positions.includes(name) && isTemporal(columnType));
 
   return (

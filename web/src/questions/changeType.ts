@@ -1,5 +1,5 @@
 import { drawsCohorts, hasCohorts } from "../charts/cohorts";
-import { type ChartType, kindOf } from "../charts/kinds";
+import { type ChartType, kindOf, moreLevels } from "../charts/kinds";
 import { hasOneSeries } from "../charts/model";
 import { isNumeric, type ResultSet } from "../results/resultSet";
 import type { NamedChartSpec } from "./chartSpec";
@@ -43,6 +43,9 @@ function whole(result: ResultSet, spec: NamedChartSpec, before: NamedChartSpec |
 
 const isCountryName = (name: string) => /(^|[_ ])(country|countries|land|nation|iso2|iso3|iso_a[23]|country_code)($|[_ ])/i.test(name);
 
+/** The second ring of a sunburst if nobody chose one: another column with names. */
+const secondRing = (result: ResultSet, x: string) => namedColumns(result.columns).find((column) => column.name !== x && !isNumeric(column.type))?.name;
+
 /** Where flows start and end: what the names of the columns say, or else what was chosen and the next column with names. */
 function flowsFrom(result: ResultSet, { x, group }: NamedChartSpec): { x: string; group?: string } {
   const [from, to] = endsOfFlows(result) ?? [];
@@ -55,8 +58,11 @@ function flowsFrom(result: ResultSet, { x, group }: NamedChartSpec): { x: string
   return { x: start, ...(end === undefined ? {} : { group: end }) };
 }
 
-/** The chart with the columns that it had before it showed flows, unless a person chose others since. */
-function withoutFlows(result: ResultSet, spec: NamedChartSpec, before: NamedChartSpec | undefined): NamedChartSpec {
+/** The chart without the columns that a sunburst or a Sankey diagram got only because it needs them, unless a person chose others since. */
+function withoutAdded(result: ResultSet, spec: NamedChartSpec, before: NamedChartSpec | undefined): NamedChartSpec {
+  if (before !== undefined && moreLevels(spec.type) > 0) {
+    return before.group === undefined && spec.group === secondRing(result, spec.x) ? withOptional(spec, "group", undefined) : spec;
+  }
   if (before === undefined || !kindOf(spec.type).flows || kindOf(before.type).flows) {
     return spec;
   }
@@ -67,7 +73,7 @@ function withoutFlows(result: ResultSet, spec: NamedChartSpec, before: NamedChar
 /** changeType between two kinds that are no map. */
 function changeChart(result: ResultSet, spec: NamedChartSpec, type: ChartType): NamedChartSpec {
   const { formerly, ...now } = spec;
-  const full = whole(result, type === spec.type ? now : withoutFlows(result, now, formerly?.chart), formerly?.chart);
+  const full = whole(result, type === spec.type ? now : withoutAdded(result, now, formerly?.chart), formerly?.chart);
   const start = suggestSeries(result);
   // A card has no axis, so what comes after it needs one.
   // Countries most likely have a column of that name.
@@ -78,12 +84,15 @@ function changeChart(result: ResultSet, spec: NamedChartSpec, type: ChartType): 
   const shown = hasOneSeries(now) && hasOneSeries({ ...full, type }) ? now.series : full.series;
   // What is on the right among bars has to be a line.
   const series = kindOf(type).lines ? shown.map((item) => (item.rightAxis === true ? { ...item, asLine: true } : item)) : shown;
-  const next = withoutHidden({ ...full, ...ends, type, x, series, stacked: full.stacked === true && canStack(type) });
-  // A box plot, a histogram and a Sankey diagram need columns that few results have, and people try it all the same. Nothing of the chart before may be lost.
-  if (type !== "boxplot" && type !== "histogram" && !kindOf(type).flows && start !== undefined && start.x !== "" && fits(result, now) && !fits(result, next)) {
+  // A sunburst needs a second ring.
+  const group = ends !== undefined ? ends.group : full.group ?? (moreLevels(type) === 0 ? undefined : secondRing(result, x));
+  const next = withoutHidden({ ...withOptional(full, "group", group), type, x, series, stacked: full.stacked === true && canStack(type) });
+  // A box plot and a histogram read columns that few results have, and a Sankey diagram and a sunburst need one more. People try them all the same. Nothing of the chart before may be lost.
+  if (type !== "boxplot" && type !== "histogram" && !kindOf(type).flows && moreLevels(type) === 0 && start !== undefined && start.x !== "" && fits(result, now) && !fits(result, next)) {
     return { ...start, ...look(now), type }; // What comes to light belongs to columns that are gone.
   }
-  const isLess = (kindOf(type).flows && (next.x !== full.x || next.group !== full.group)) || next.stacked !== (full.stacked === true) ||
+  const isLess = (kindOf(type).flows && (next.x !== full.x || next.group !== full.group)) ||
+    (moreLevels(type) > 0 && group !== undefined && full.group === undefined) || next.stacked !== (full.stacked === true) ||
     full.series.some(({ asLine, rightAxis }, index) => next.series[index] === undefined || next.series[index].asLine !== asLine || next.series[index].rightAxis !== rightAxis);
   return isLess ? { ...next, formerly: { chart: full } } : next;
 }

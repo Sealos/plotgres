@@ -52,6 +52,17 @@ func TestTheDatabaseTakesEveryKind(t *testing.T) {
 	if takes("bar", "x", "show_shading", true) || !takes("pivot", "x", "show_shading", true) {
 		t.Error("only a pivot table can be shaded")
 	}
+	levels := func(kind ChartType, group any, columns ...any) bool {
+		_, err := db.Exec(t.Context(), `INSERT INTO plotgres.visualizations (question_id, type, x_column, group_column, stacked, show_legend, show_labels, level_columns)
+			VALUES (gen_random_uuid(), $1, 'x', $2, false, true, false, $3::text[])`, kind, group, append([]any{}, columns...))
+		return err == nil
+	}
+	if !levels(Sunburst, "g") || !levels(Sunburst, "g", "a", "b") {
+		t.Error("the database refuses the rings of a sunburst")
+	}
+	if levels(Sunburst, "g", "a", "b", "c") || levels(Sunburst, nil, "a") || levels(Sunburst, "g", nil) || levels(Sunburst, "g", "") || levels(Treemap, "g", "a") {
+		t.Error("the database takes rings that nobody can draw")
+	}
 	if takes("unknown", "x", "combine", "none") {
 		t.Error("the database takes an unknown kind")
 	}

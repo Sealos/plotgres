@@ -1297,6 +1297,7 @@ func (a *api) everySetting(connection string) (questions, dashboards []string) {
 		"right_title": "R", "right_number_style": "compact", "right_decimals": 1, "right_number_prefix": "$", "right_number_suffix": "k", "hide_events": true})
 	shades := a.question(connection, "SELECT 3", "visualization", object{"type": "pivot", "x_column": "a", "group_column": "b", "series": []object{{"column": "c", "label": ""}}, "show_shading": true})
 	located := a.question(connection, "SELECT 4", "visualization", object{"type": "map", "latitude_column": "lat", "longitude_column": "lon", "size_column": "n", "series": []object{{"column": "c", "label": ""}}})
+	rings := a.question(connection, "SELECT 5", "visualization", object{"type": "sunburst", "x_column": "a", "group_column": "b", "level_columns": []string{"c", "d"}, "series": []object{{"column": "n", "label": ""}}})
 	target := a.admin.send("POST", "/api/dashboards", object{"name": "Target", "cards": []any{}, "filters": []object{filter("order", "integer"), filter("land", "text")}}).want(http.StatusCreated).decode()
 	table := a.question(connection, "SELECT 5", "visualization", object{"type": "table", "columns": []object{
 		{"column": "id", "label": "Order", "width": 90, "number_style": "plain", "decimals": 0, "number_prefix": "#", "number_suffix": "!", "date_style": "iso",
@@ -1355,7 +1356,7 @@ func (a *api) everySetting(connection string) (questions, dashboards []string) {
 			with(cardFor(shades), "tab", "First", "y", 21, "click", object{"kind": "question", "question_id": written, "values": []object{{"column": "b", "parameter": "region"}, {"column": "a", "parameter": "country"}}}),
 			with(cardFor(located), "tab", "First", "y", 25, "click", object{"kind": "filter", "values": []object{{"column": "c", "filter": "city"}, {"column": "a", "filter": "days", "period": "month"}}}),
 		}}).want(http.StatusCreated).id()
-	for _, id := range []string{written, built, axes, shades, located, table, calculated, reader, listed, returning, gauge, spread, often, changes} {
+	for _, id := range []string{written, built, axes, shades, located, table, calculated, reader, listed, returning, gauge, spread, often, changes, rings} {
 		questions = append(questions, "/api/questions/"+id)
 	}
 	return questions, []string{"/api/dashboards/" + board}

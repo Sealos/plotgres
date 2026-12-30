@@ -226,6 +226,9 @@ func (q *mbQuestion) rename(columns []mbColumn) {
 			*name = &alias
 		}
 	}
+	for i, name := range v.LevelColumns {
+		v.LevelColumns[i] = cmp.Or(q.aliases[name], name)
+	}
 	for i := range v.Series {
 		if s := &v.Series[i]; q.aliases[s.Column] != "" {
 			s.Label, s.Column = cmp.Or(s.Label, headings[s.Column]), q.aliases[s.Column]

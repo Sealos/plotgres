@@ -196,6 +196,29 @@ test.describe("as an editor", () => {
     await expect(page.getByRole("dialog", { name: /^The rows behind / }).getByText(/^[\d,]+ rows/)).toBeVisible();
   });
 
+  test("shows what a total is made of in rings, and saves them", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "sql" });
+    const sql = "select * from (values ('Europe', 'Germany', 'Phone', 90), ('Europe', 'Germany', 'Computer', 60), ('Europe', 'Italy', 'Phone', 50), ('Asia', 'India', 'Phone', 25), ('Asia', 'Japan', null, 25)) as t (continent, country, device, visits)";
+    const question = await library.question(connection, sql, { name: unique("Visits"), ...chart("pie", "continent", "visits") });
+    await page.goto(`/questions/${question.id}`);
+    await page.getByRole("radio", { name: "Sunburst" }).check({ force: true });
+    await expect(page.getByRole("combobox", { name: "Second ring" })).toHaveValue("country");
+    await page.getByRole("combobox", { name: "Third ring" }).selectOption("device");
+    await expect(page.getByRole("img", { name: "Sunburst of visits by continent, country and device, 250 in total: Europe 200 (80%), Asia 50 (20%)." })).toBeVisible();
+    const parts = page.getByRole("application", { name: /^Parts of the chart/ });
+    await parts.press("End");
+    await parts.press("ArrowDown");
+    await parts.press("ArrowRight");
+    await parts.press("ArrowDown");
+    await expect(page.getByRole("status").filter({ hasText: "Asia, Japan, NULL: 25, 10% of the total, 100% of Japan" })).toBeAttached();
+    await screenshot(page, "sunburst");
+    await expectAccessible(page, async () => { await expect(page.getByRole("radio", { name: "Sunburst" }).or(page.getByRole("button", { name: "Chart settings" })).first()).toBeVisible(); });
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("Not saved")).toBeHidden();
+    await page.reload();
+    await expect(page.getByRole("img", { name: /^Sunburst of visits by continent, country and device/ })).toBeVisible();
+  });
+
   test("chooses the ranges of a gauge for SQL, and finds them again", async ({ page, library }) => {
     const question = await library.question(await library.connection({ default_access: "sql" }), "select 30 as score", { name: unique("Score"), visualization: { type: "kpi", series: [{ column: "score", label: "" }] } });
     await page.goto(`/questions/${question.id}`);

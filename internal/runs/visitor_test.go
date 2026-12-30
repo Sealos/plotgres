@@ -151,6 +151,7 @@ func TestVisitorsGetWhatThePageDraws(t *testing.T) {
 			Type    questions.ChartType `json:"type"`
 			X       string              `json:"x_column"`
 			Group   string              `json:"group_column"`
+			Levels  []string            `json:"level_columns"`
 			Compare string              `json:"compare_column"`
 			Series  []string            `json:"series"`
 			Goals   []string            `json:"goals"`
@@ -184,6 +185,7 @@ func TestVisitorsGetWhatThePageDraws(t *testing.T) {
 		}
 		all := drawn(v.Type, v.X, v.Group, v.Compare, v.Series...)
 		all.LatitudeColumn, all.LongitudeColumn, all.SizeColumn = v.Latitude, v.Longitude, v.Size
+		all.LevelColumns = v.Levels
 		out := &forVisitor{ndjson: ndjson{w: w, r: httptest.NewRequest("POST", "/", nil), batches: newBatches(w)}, visualization: withGoals(all, v.Goals)}
 		out.begin("")
 		err := (&result{described: true, columns: columns, rows: [][][]byte{row, row, row, row}}).sendTo(t.Context(), out)

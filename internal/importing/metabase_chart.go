@@ -13,7 +13,7 @@ import (
 
 // chart starts a visualization of a type, with what people expect to see.
 func chart(kind questions.ChartType) questions.Visualization {
-	return questions.Visualization{Type: kind, ShowLegend: true, Series: []questions.Series{}, Goals: []questions.Goal{}, Ranges: []questions.Range{}, Columns: []questions.Column{}}
+	return questions.Visualization{Type: kind, ShowLegend: true, LevelColumns: []string{}, Series: []questions.Series{}, Goals: []questions.Goal{}, Ranges: []questions.Range{}, Columns: []questions.Column{}}
 }
 
 // asTable is for what cannot be drawn. The numbers are there, and somebody can choose a chart.
@@ -61,7 +61,9 @@ func (c *mbCard) draw(q *foundQuestion) {
 		if len(slices) == 0 || value == "" {
 			dimensions, metrics := c.guess()
 			if len(dimensions) > 0 && len(metrics) > 0 {
-				slices, value = dimensions[:1], metrics[0]
+				if slices, value = dimensions[:1], metrics[0]; len(dimensions) > 1 {
+					q.approximate("Nobody chose the columns of its pie. Metabase can then draw several rings, depending on the rows. Here it has one.", "For more rings, choose the sunburst in the question.")
+				}
 			}
 		}
 		if len(slices) == 0 || value == "" {
@@ -69,7 +71,7 @@ func (c *mbCard) draw(q *foundQuestion) {
 			return
 		}
 		if len(slices) > 1 {
-			q.asTable("The pie has rings inside each other, which Plotgres does not have. It is a table here.", chooseChart)
+			c.convertRings(q, slices, value)
 			return
 		}
 		q.Visualization = chart(questions.Pie)

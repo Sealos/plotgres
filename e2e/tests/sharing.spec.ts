@@ -91,7 +91,7 @@ test.describe("as an administrator", () => {
 test.describe("as an editor", () => {
   test.use({ role: "editor" });
 
-  test("visitors and other sites get funnels, gauges, boxes, regions and treemaps, and no other columns", async ({ page, library }) => {
+  test("visitors and other sites get funnels, gauges, boxes, regions, treemaps and sunbursts, and no other columns", async ({ page, library }) => {
     let frame = "";
     const site = await otherSite(() => frame);
     try {
@@ -104,6 +104,7 @@ test.describe("as an editor", () => {
         { title: "Totals", question: await question("select 'Rome' as shop, 'secret' as note, 1 as low, 2 as q1, 3 as median, 4 as q3, 5 as high, array[9] as outliers, 1 as outlier_count, 70 as value_count", { type: "boxplot", x_column: "shop", series: [] }), y: 4, width: 6, height: 5 },
         { title: "Where", question: await question("select 'IT' as country, 5 as orders, 'secret' as note", chart("regions", "country", "orders").visualization), x: 6, y: 4, width: 6, height: 5 },
         { title: "Areas", question: await question("select 'North' as region, 'Hats' as product, 5 as orders, 'secret' as note", { ...chart("treemap", "region", "orders").visualization, group_column: "product" }), y: 9, width: 6, height: 5 },
+        { title: "Rings", question: await question("select 'North' as region, 'Hats' as product, 'Web' as channel, 5 as orders, 'secret' as note", { ...chart("sunburst", "region", "orders").visualization, group_column: "product", level_columns: ["channel"] }), x: 6, y: 9, width: 6, height: 5 },
       ], { name: unique("Kinds") });
       await page.goto(`/dashboards/${dashboard.id}`);
       await page.getByRole("button", { name: "Share" }).click();
@@ -117,10 +118,11 @@ test.describe("as an editor", () => {
       await expect(card(inside, "Totals").getByText("Half from 2 to 4, whiskers from 1 to 5, 1 outlier, 70 values")).toBeVisible();
       await expect(card(inside, "Where").getByRole("application", { name: /1 place/ })).toBeVisible();
       await expect(card(inside, "Areas").getByText("Hats")).toBeVisible();
+      await expect(card(inside, "Rings").getByRole("img", { name: "Sunburst of orders by region, product and channel, 5 in total: North 5 (100%)." })).toBeVisible();
       await screenshot(page, "shared-kinds");
       const headers = { "Plotgres-Link": address.split("#")[1] ?? "" };
       const { version, cards } = (await (await page.request.get("/api/public/dashboard", { headers })).json()) as { version: number; cards: { key: string }[] };
-      expect(cards).toHaveLength(5);
+      expect(cards).toHaveLength(6);
       for (const { key } of cards) {
         const rows = await (await page.request.post(`/api/public/cards/${key}/run`, { headers, data: { version, filters: {} } })).text();
         expect(rows).toContain("row_count");

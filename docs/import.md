@@ -108,6 +108,7 @@ If something relevant changes before you press **Import**, such as a new public 
 | Shading in a pivot table | **Shade by value** |
 | Funnels, gauges and maps of countries | [Funnels](daily-use.md#funnels), [gauges](daily-use.md#gauges) with the same ranges, and [maps of regions](daily-use.md#maps-of-regions) |
 | Treemaps | [Treemaps](daily-use.md#treemaps) with the same columns. Areas that were renamed or hidden in Metabase appear again under their original names |
+| Pies with several rings | [Sunbursts](daily-use.md#sunbursts) with the same rings |
 | Progress bars | A gauge from zero to the goal |
 | Sankey diagrams | [Sankey diagrams](daily-use.md#sankey-diagrams) with the same columns. Colours and the alignment of the names are left out |
 | Waterfall charts | [Waterfall charts](daily-use.md#waterfall-charts), with or without the total as in Metabase. Colours are left out. Metabase sorts steps that are dates or numbers, while Plotgres keeps the order of the rows |
@@ -164,7 +165,8 @@ These are converted differently or left out:
 |---|---|
 | A parameter that is part of the SQL itself, such as `ORDER BY {{ column }}` or a table name | The query is skipped. Write a question for each case, or use `CASE {{column}} WHEN 'total' THEN total END` |
 | Conditions in the SQL, such as `{{#name}} … {{/name}}` | The query is skipped. Use `[[ … ]]` in Plotgres |
-| Cohorts, sunburst charts, word clouds, heat maps | A table |
+| Cohorts, word clouds, heat maps | A table |
+| Sunbursts | A [sunburst](daily-use.md#sunbursts) if the SQL names its columns `stage1`, `stage2` and so on, and `value`. Rows with `sequence`, `stage` and `node` become a table. Where a path ends early, Redash leaves a gap and Plotgres shows `NULL` |
 | Sankey diagrams | A table, because Redash reads the steps from other columns. The guide has [SQL to convert the query](daily-use.md#sankey-diagrams-from-redash) |
 | A box plot whose query also provides the values of a list | A table, so that the list keeps working. If the query has another chart, the list uses the question made from that chart, and the box plot is kept |
 | Maps of US states or of Japan | A table. Plotgres only has [maps of countries](daily-use.md#maps-of-regions) |

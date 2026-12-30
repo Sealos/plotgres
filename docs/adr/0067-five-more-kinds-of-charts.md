@@ -55,6 +55,18 @@ We lay out the rectangles ourselves with the squarified algorithm, which is abou
 
 In a small card, values disappear first and then names. A name is written in full or not at all. On paper, where nobody can point at an area, the missing ones are listed below.
 
+### Sunbursts
+
+A sunburst uses the same tree as a treemap, with two to four levels. A single level would be a pie, so we ask for a second column. The first two rings are `x_column` and `group_column`, which every other kind with levels has too. For the outer two we added `level_columns`, an array of text on `visualizations`. A table with a row for each level would work as well, but it would need another query and another join for at most two names that have no settings of their own.
+
+The server has to know these columns wherever it asks what a chart uses. `Drawn` drops them for every other kind, so that a treemap that used to be a sunburst does not send an extra column to visitors of a public link. The kinds have a new fact for it, `Levels`.
+
+The limits are tighter than in a treemap, because an arc gets thin quickly: 8 parts in the first ring, 12 inside each part of the other rings, and at least 0.5% of the total, which is less than two degrees. The seven largest siblings always stay.
+
+Rings are drawn as SVG. A name stands on its arc only if all of it fits, level if possible and otherwise turned along the ring or towards the middle, but never upside down. The legend stands beside the rings, or below them in a narrow card. When there is little room, the names on the arcs disappear first, then lines of the legend, and in a very small card the whole legend.
+
+The pictures in emails have patterns on the first ring and in the list beside it, as pies do, so nobody has to compare colours. Names on a pattern are hard to read, so there the first ring has its names only in the list.
+
 ### Sankey diagrams
 
 A row is a flow: `x_column` has the name where it starts, `group_column` the one where it ends, and the only series its value. This is what a `GROUP BY` over two columns returns, and Metabase uses the same three columns. A kind has a new property, `flows`, for charts that cannot do without a group.
@@ -78,6 +90,7 @@ Below about 110 pixels for each step, the names no longer fit, and the diagram b
 - Rules from statistics that add groups as the table grows. The same question would then change its width every few weeks.
 - An open-ended last group such as "100 and more". Its bar would not show how wide it really is. A filter does the job.
 - A treemap that shows negative values with their absolute size, as Metabase does if all of them are negative. A loss would look like a gain.
+- Leaving the outer rings empty where a path has `NULL`, as Redash does. In other charts `NULL` is a value with a name, and a gap would not say how much is behind it.
 - Asking people to remove circles from their data, as other tools do. The error only says that there is one, and finding it takes a recursive query.
 
 ## Consequences

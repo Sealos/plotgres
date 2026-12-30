@@ -35,8 +35,10 @@ type Visualization struct {
 	// places of a map.
 	XColumn *string `json:"x_column"`
 	// GroupColumn splits the values into one series for each of its values. In a
-	// pivot table these are the columns, on a map the colours, and in a treemap the parts of each area.
+	// pivot table these are the columns, on a map the colours, and in a treemap or a sunburst the parts of each part.
 	GroupColumn *string `json:"group_column"`
+	// LevelColumns divide the parts of a sunburst further, after XColumn and GroupColumn.
+	LevelColumns []string `json:"level_columns"`
 	// CompareColumn has the number that a KPI card compares its own with.
 	CompareColumn *string `json:"compare_column"`
 	// LatitudeColumn and LongitudeColumn have the places of a map that has none in XColumn, and SizeColumn how
@@ -95,6 +97,10 @@ func (v Visualization) Drawn() Visualization {
 	if !kind.Groups {
 		v.GroupColumn = nil
 	}
+	if v.GroupColumn == nil {
+		v.LevelColumns = nil
+	}
+	v.LevelColumns = append([]string{}, v.LevelColumns[:min(kind.moreLevels(), len(v.LevelColumns))]...)
 	if !kind.Compares {
 		v.CompareColumn = nil
 	}
@@ -153,6 +159,7 @@ func (v Visualization) UsedColumns() []string {
 			names = append(names, *name)
 		}
 	}
+	names = append(names, v.LevelColumns...)
 	names = append(names, v.Type.Kind().Reads...)
 	for _, s := range v.Series {
 		names = append(names, s.Column)
@@ -180,14 +187,14 @@ type Series struct {
 const visualizationColumns = `v.type, v.x_column, v.group_column, v.compare_column, v.combine, v.stacked, v.show_legend, v.show_labels, v.show_totals,
 	v.x_title, v.y_title, v.y_min, v.y_max, v.number_style, v.decimals, v.number_prefix, v.number_suffix, v.date_style,
 	v.right_title, v.right_number_style, v.right_decimals, v.right_number_prefix, v.right_number_suffix, v.show_shading,
-	v.latitude_column, v.longitude_column, v.size_column, v.hide_events`
+	v.latitude_column, v.longitude_column, v.size_column, v.hide_events, v.level_columns`
 
 // fields are in the order of visualizationColumns.
 func (v *Visualization) fields() []any {
 	return []any{&v.Type, &v.XColumn, &v.GroupColumn, &v.CompareColumn, &v.Combine, &v.Stacked, &v.ShowLegend, &v.ShowLabels, &v.ShowTotals,
 		&v.XTitle, &v.YTitle, &v.YMin, &v.YMax, &v.NumberStyle, &v.Decimals, &v.NumberPrefix, &v.NumberSuffix, &v.DateStyle,
 		&v.RightTitle, &v.RightNumberStyle, &v.RightDecimals, &v.RightNumberPrefix, &v.RightNumberSuffix, &v.ShowShading,
-		&v.LatitudeColumn, &v.LongitudeColumn, &v.SizeColumn, &v.HideEvents}
+		&v.LatitudeColumn, &v.LongitudeColumn, &v.SizeColumn, &v.HideEvents, &v.LevelColumns}
 }
 
 func invalidVisualization(message string) error {
@@ -233,6 +240,8 @@ func (v *Visualization) checkColumns() error {
 		if len(v.Series) > 0 {
 			return invalidVisualization("A box plot has no series: it draws the columns " + strings.Join(kind.Reads, ", ") + ".")
 		}
+	case kind.Rings() && (v.XColumn == nil || v.GroupColumn == nil || len(v.Series) == 0):
+		return invalidVisualization("A sunburst needs a column for each of its first two rings, and one with the sizes.")
 	case kind.Flows && (v.XColumn == nil || v.GroupColumn == nil || len(v.Series) == 0):
 		return invalidVisualization("A Sankey diagram needs a column that says where its flows start, one that says where they end, and one with their values.")
 	case v.Type == Treemap && (v.XColumn == nil || len(v.Series) == 0):
@@ -244,7 +253,18 @@ func (v *Visualization) checkColumns() error {
 		return invalidVisualization("Only a map has a latitude, a longitude and a size.")
 	}
 	if v.GroupColumn != nil && !kind.Groups && v.Type != Pie { // A pie ignores them.
-		return invalidVisualization("Only lines, areas, bars, dots, treemaps, pivot tables, maps and Sankey diagrams have groups.")
+		return invalidVisualization("Only lines, areas, bars, dots, treemaps, sunbursts, pivot tables, maps and Sankey diagrams have groups.")
+	}
+	if v.LevelColumns == nil {
+		v.LevelColumns = []string{}
+	}
+	if len(v.LevelColumns) > kind.moreLevels() {
+		return invalidVisualization("Only a sunburst has level_columns, and at most two: with x_column and group_column, these are four rings.")
+	}
+	for _, column := range v.LevelColumns {
+		if err := server.CheckText("column", column, 1, maxColumnName); err != nil {
+			return err
+		}
 	}
 	if v.CompareColumn != nil && !kind.Compares {
 		return invalidVisualization("Only a KPI card compares its value with another one.")
@@ -328,12 +348,12 @@ func (v *Visualization) queue(batch *pgx.Batch, questionID string) {
 	batch.Queue(`INSERT INTO plotgres.visualizations (question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels,
 			show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style,
 			right_title, right_number_style, right_decimals, right_number_prefix, right_number_suffix, show_shading,
-			latitude_column, longitude_column, size_column, hide_events)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)`,
+			latitude_column, longitude_column, size_column, hide_events, level_columns)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30)`,
 		questionID, v.Type, v.XColumn, v.GroupColumn, v.CompareColumn, v.Combine, v.Stacked, v.ShowLegend, v.ShowLabels,
 		v.ShowTotals, v.XTitle, v.YTitle, v.YMin, v.YMax, v.NumberStyle, v.Decimals, v.NumberPrefix, v.NumberSuffix, v.DateStyle,
 		v.RightTitle, v.RightNumberStyle, v.RightDecimals, v.RightNumberPrefix, v.RightNumberSuffix, v.ShowShading,
-		v.LatitudeColumn, v.LongitudeColumn, v.SizeColumn, v.HideEvents)
+		v.LatitudeColumn, v.LongitudeColumn, v.SizeColumn, v.HideEvents, v.LevelColumns)
 	for i, series := range v.Series {
 		batch.Queue(`INSERT INTO plotgres.visualization_series (question_id, position, column_name, label, color, as_line, right_axis)
 			VALUES ($1, $2, $3, $4, $5, $6, $7)`, questionID, i+1, series.Column, series.Label, series.Color, series.AsLine, series.RightAxis)

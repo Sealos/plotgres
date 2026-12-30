@@ -288,6 +288,29 @@ In the visual query builder:
 
 The order of the rows doesn't matter, because Plotgres sorts the areas by size.
 
+### Sunburst
+
+A sunburst divides a total over two to four levels, from the middle outwards. Here the first ring has the sales channels, the second the countries in each channel, and the third what people there buy.
+
+![Sunburst with three rings: sales channels in the middle, then countries, then product categories. The web shop takes up more than half of the circle, and Italy and Germany are its largest countries.](images/charts/revenue-by-channel-and-country-light.webp)
+
+[Who buys what through which channel in the demo](https://plotgres.com/demo/?example=revenue-by-channel-and-country)
+
+```sql
+SELECT channel, country, category, sum(quantity * unit_price) AS revenue
+FROM order_lines
+JOIN orders ON orders.id = order_id
+JOIN products ON products.id = product_id
+JOIN customers ON customers.id = customer_id
+WHERE status <> 'cancelled'
+  AND ordered_at >= now() - interval '90 days'
+  [[AND country = {{country}}]]
+GROUP BY channel, country, category
+ORDER BY revenue DESC
+```
+
+Return a row for each combination, with a column for every ring. Then choose `channel` under **First ring**, `country` under **Second ring** and `category` under **Third ring**. The outer arcs get thin quickly, so choose columns with only a few different values. If you want to compare sizes rather than see the levels, use a [treemap](#treemap).
+
 ### Pivot table
 
 A pivot table breaks a number down by two columns. With shading it becomes a heat map, which here shows the busiest times of the week.
@@ -601,7 +624,7 @@ For whoever orders new stock. The KPI card shows how many products need ordering
 
 [Customers and retention in the demo](https://plotgres.com/demo/?example=customers-and-retention)
 
-Shows how many customers come back, what they buy next, and who spent a lot but hasn't ordered recently. Filter by **Country** to compare retention between countries.
+Shows how many customers come back, what they buy next, which channels they use, and who spent a lot but hasn't ordered recently. Filter by **Country** to compare retention between countries.
 
 ### Delivery
 

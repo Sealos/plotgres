@@ -61,6 +61,81 @@ func TestTreemaps(t *testing.T) {
 	}
 }
 
+func ringsOf(v questions.Visualization) string {
+	return strings.Join(append([]string{*v.XColumn, *v.GroupColumn}, v.LevelColumns...), " > ")
+}
+
+func TestPiesWithRings(t *testing.T) {
+	two := metabaseChart(t, "pie", `{"pie.dimension": ["region", "shop"], "pie.metric": "n", "column_settings": {"[\"name\",\"n\"]": {"prefix": "€"}}}`, "region", "shop", "n")
+	if v := two.Visualization; lines(v) != "sunburst, n" || ringsOf(v) != "region > shop" || v.NumberPrefix != "€" || len(two.Notes) > 0 {
+		t.Errorf("two rings: %+v, %+v", v, two.Notes)
+	}
+	three := metabaseChart(t, "pie", `{"pie.dimension": ["a", "b", "c"], "pie.metric": "n"}`, "a", "b", "c", "n").Visualization
+	if ringsOf(three) != "a > b > c" {
+		t.Errorf("three rings: %+v", three)
+	}
+	joined := &mbQuestion{foundQuestion: &foundQuestion{}}
+	joined.Visualization = three
+	joined.rename([]mbColumn{{Name: "b", Alias: "Shops__b"}, {Name: "c", Alias: "Kinds__c"}})
+	if rings := ringsOf(joined.Visualization); rings != "a > Shops__b > Kinds__c" {
+		t.Errorf("the rings of joined tables: %s", rings)
+	}
+	if one := metabaseChart(t, "pie", `{"pie.dimension": ["a"], "pie.metric": "n"}`, "a", "n").Visualization; lines(one) != "pie, n" || *one.XColumn != "a" {
+		t.Errorf("one ring: %+v", one)
+	}
+}
+
+func TestSunburstsOfRedash(t *testing.T) {
+	convert := func(sql string) *foundQuestion {
+		return drawn(t, func(q *foundQuestion) {
+			q.SQL = sql
+			rdVisualization{Type: "SUNBURST_SEQUENCE", Options: raw(t, `{}`)}.convert(q)
+		})
+	}
+	three := convert(`SELECT region AS stage1, shop as "stage2", kind AS Stage3, count(*) AS value FROM sales GROUP BY 1, 2, 3`)
+	if v := three.Visualization; lines(v) != "sunburst, value" || ringsOf(v) != "stage1 > stage2 > stage3" {
+		t.Errorf("three stages: %+v", v)
+	}
+	three.says(t, "here the outer rings say NULL")
+	for _, sql := range []string{"SELECT stage1, stage2, value FROM paths", `SELECT region stage1, shop "stage2", count(*) value FROM sales GROUP BY 1, 2`} {
+		if v := convert(sql).Visualization; lines(v) != "sunburst, value" || ringsOf(v) != "stage1 > stage2" {
+			t.Errorf("%s: %+v", sql, v)
+		}
+	}
+	for _, sql := range []string{
+		"SELECT stage1, stage2, value FROM paths WHERE stage3 IS NOT NULL",
+		"WITH steps AS (SELECT a AS stage1, b AS stage2, c AS stage3, n AS value FROM t) SELECT s.stage1, /* , stage3 */ s.stage2, sum(s.value) AS value FROM steps s GROUP BY 1, 2 -- stage3",
+		"SELECT coalesce(stage3, 'none') AS stage1, (SELECT max(stage3) FROM t) stage2, stage3 + 1, 5 AS value",
+	} {
+		if v := convert(sql).Visualization; lines(v) != "sunburst, value" || ringsOf(v) != "stage1 > stage2" {
+			t.Errorf("%s: %+v", sql, v)
+		}
+	}
+	// The chart is converted before the SQL is.
+	r := &rdReader{questions: map[int]*rdQuestion{}, lists: map[int]string{}, sources: map[int]rdSource{1: {ID: 1, Type: "pg"}}}
+	query := &rdQuery{ID: 5, SourceID: 1, Name: "Paths", Query: "SELECT a AS stage1, b AS stage2, n AS value FROM t WHERE a = '{{ a }}'", Visualizations: []rdVisualization{{ID: 1, Type: "SUNBURST_SEQUENCE"}}}
+	if q := r.convert(query, map[int]bool{})[0]; q.Visualization.Type != questions.Sunburst || !strings.HasSuffix(q.SQL, "a = {{a}}") {
+		t.Errorf("a query with a sunburst: %+v, %s", q.Visualization, q.SQL)
+	}
+	if five := convert("SELECT 1 AS stage1, 2 AS stage2, 3 AS stage3, 4 AS stage4, 5 AS stage5, 6 AS value"); ringsOf(five.Visualization) != "stage1 > stage2 > stage3 > stage4" {
+		t.Errorf("five stages: %+v", five.Visualization)
+	} else {
+		five.says(t, "the inner four")
+	}
+	for name, sql := range map[string]string{
+		"the other form": "SELECT id AS sequence, n AS stage, page AS node, count AS value FROM paths",
+		"other letters":  `SELECT a AS "Stage1", b AS "Stage2", c AS value FROM t`,
+		"only in texts":  "SELECT 'stage1', 'stage2' AS value FROM t -- stage1, stage2",
+		"one stage":      "SELECT a AS stage1, b AS value FROM t", "no value": "SELECT a AS stage1, b AS stage2 FROM t", "everything": "SELECT * FROM paths",
+		"only in a subquery": "WITH p AS (SELECT stage1, stage2, value FROM paths) SELECT * FROM p", "only a condition": "SELECT stage1, value FROM paths WHERE stage2 <> ''",
+	} {
+		q := convert(sql)
+		if q.says(t, "It is a table here"); q.Visualization.Type != questions.Table {
+			t.Errorf("%s: %+v", name, q.Visualization)
+		}
+	}
+}
+
 func TestWaterfalls(t *testing.T) {
 	const columns = `"graph.dimensions": ["step"], "graph.metrics": ["amount"]`
 	plain := metabaseChart(t, "waterfall", `{`+columns+`, "column_settings": {"[\"name\",\"amount\"]": {"prefix": "€"}}}`, "id", "step", "amount")

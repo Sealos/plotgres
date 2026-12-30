@@ -354,11 +354,16 @@ func drawnColumns(v questions.Visualization, columns []query.Column) (positions 
 	}
 	kind := v.Type.Kind()
 	hasPlaces := v.XColumn != nil || kind.Located && v.LatitudeColumn != nil && v.LongitudeColumn != nil
-	if kind.Places && !kind.Whole && !hasPlaces || kind.Flows && v.GroupColumn == nil || len(v.Series) == 0 && !kind.Located && len(kind.Reads) == 0 {
+	if kind.Places && !kind.Whole && !hasPlaces || (kind.Flows || kind.Rings()) && v.GroupColumn == nil || len(v.Series) == 0 && !kind.Located && len(kind.Reads) == 0 {
 		return nil, false
 	}
 	for _, column := range []*string{v.XColumn, v.GroupColumn} {
 		if column != nil && !add(*column, false) {
+			return nil, false
+		}
+	}
+	for _, column := range v.LevelColumns {
+		if !add(column, false) {
 			return nil, false
 		}
 	}

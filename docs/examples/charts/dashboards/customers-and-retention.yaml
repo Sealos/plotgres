@@ -61,3 +61,11 @@ cards:
     height: 7
     parameters:
       country: country
+  - id: revenue-by-channel-and-country
+    question: revenue-by-channel-and-country
+    x: 0
+    y: 25
+    width: 12
+    height: 7
+    parameters:
+      country: country

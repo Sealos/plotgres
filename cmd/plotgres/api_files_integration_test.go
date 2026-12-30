@@ -170,6 +170,7 @@ func everything(a *api) {
 		"visualization": object{"type": "boxplot", "series": []object{}},
 		"definition": object{"source": object{"alias": "o", "schema": "public", "table": "orders"}, "columns": []object{},
 			"formulas": []object{{"name": "taxed", "operands": []object{{"alias": "o", "column": "total"}, {"operator": "times", "number": "1.2"}}}}, "box": object{"formula": "taxed"}}})
+	a.question(connection, "SELECT 'North' AS region, 'Hats' AS product, 'Web' AS channel, 5 AS n", "name", "Rings", "visualization", object{"type": "sunburst", "x_column": "region", "group_column": "product", "level_columns": []string{"channel"}, "series": []object{{"column": "n", "label": ""}}})
 	send("/api/questions", object{"connection_id": connection, "name": "How often totals occur", "description": "", "kind": "builder", "parameters": []object{},
 		"visualization": object{"type": "histogram", "series": []object{}},
 		"definition": object{"source": object{"alias": "o", "schema": "public", "table": "orders"}, "columns": []object{},
@@ -212,11 +213,11 @@ func TestFilesKeepEverything(t *testing.T) {
 	from := first.admin.issue("Files", fileScopes...)
 	t.Log(from.must("export", directory))
 	files := contentsOf(t, directory)
-	if len(files) != 1+3+1+1+2+15+2+2 {
+	if len(files) != 1+3+1+1+2+16+2+2 {
 		t.Errorf("there are %d files: %v", len(files), files)
 	}
 	all := strings.Join(slicesOf(files), "")
-	for _, part := range []string{"  ranges:\n    - from: 0\n      label: Low\n      color: red\n    - from: 50.5\n      color: green\n", "  box:\n    alias: o\n    column: total\n", "  box:\n    formula: taxed\n", "  histogram:\n    alias: o\n    column: total\n    width: 2.5\n", "type: regions", "type: funnel", "type: treemap", "type: waterfall\n  x_column: step\n  show_totals: true\n"} {
+	for _, part := range []string{"  ranges:\n    - from: 0\n      label: Low\n      color: red\n    - from: 50.5\n      color: green\n", "  box:\n    alias: o\n    column: total\n", "  box:\n    formula: taxed\n", "  histogram:\n    alias: o\n    column: total\n    width: 2.5\n", "type: regions", "type: funnel", "type: treemap", "level_columns:\n    - channel\n", "type: waterfall\n  x_column: step\n  show_totals: true\n"} {
 		if !strings.Contains(all, part) {
 			t.Errorf("the files lack\n%s", part)
 		}
