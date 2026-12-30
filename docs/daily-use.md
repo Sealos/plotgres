@@ -1211,7 +1211,7 @@ Slack gets the numbers, tables with 10 rows and 5 columns, and a link, without f
 
 ### Pictures in emails
 
-Pictures show the whole chart, even if the table has only some of its rows. Only a Sankey diagram with too many steps for the width becomes bars, with the largest flows. They are part of the message, so nothing is loaded when someone opens it. People who can't see them, or whose mail program blocks them, get a description and the table. Events and [colour themes](#colour-themes) aren't in pictures.
+Pictures show the whole chart, even if the table has only some of its rows. Only a Sankey diagram without enough room for its names becomes bars, with the largest flows. They are part of the message, so nothing is loaded when someone opens it. People who can't see them, or whose mail program blocks them, get a description and the table. Events and [colour themes](#colour-themes) aren't in pictures.
 
 A box plot shows the first 40 boxes, and its table has the number of outliers without listing them. A map of regions has the numbers of the 10 largest countries below it.
 
