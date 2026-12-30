@@ -360,7 +360,10 @@ func (t *table) drawSankey(ctx context.Context) (drawn *pictures.Picture, alt st
 	alt = "Sankey diagram of " + inBrief(t.plan.series[0].label) + ", from " + inBrief(t.columns[t.plan.x].Heading()) + " to " + inBrief(t.columns[t.plan.group].Heading()) +
 		", with " + plural(len(s.nodes), "name", "names") + " and " + plural(len(s.flows), "flow", "flows") + ": " + listed(said, ", ") + "."
 	if drawn, err = picture.Draw(ctx); errors.Is(err, pictures.ErrRoom) {
-		// A long chain has no room for its names, so its flows are bars, as in the web app.
+		// A long chain has no room for its names, so its flows are bars, as in the web app. These are never dashed.
+		for i := range notes {
+			notes[i] = strings.NewReplacer(", so it is dashed", "", ", so they are dashed", "").Replace(notes[i])
+		}
 		if len(s.flows) > len(list.Rows) {
 			notes = append(notes, "The picture has the largest "+strconv.Itoa(len(list.Rows))+" of "+plural(len(s.flows), "flow", "flows")+".")
 		}

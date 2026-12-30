@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type PointerEvent, use, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { heightFor, orderNodes, placeFlows } from "./flowLayout";
+import { type FlowLayout, heightFor, orderNodes, placeFlows } from "./flowLayout";
 import { PaperContext } from "./paper";
 import { type ChartPart, PartContext, pointBelow, type ScreenPoint } from "./part";
 import styles from "./Sankey.module.css";
@@ -13,6 +13,8 @@ const nodeWidth = 10;
 const gap = 16;
 /** What a node needs on average, with the gap. */
 const nodeRoom = 28;
+/** Above and below everything, for the names of thin nodes. */
+const edge = 8;
 /** The last two layers have their names between them, so there is half as much room again. */
 const lastStep = 1.5;
 
@@ -82,32 +84,37 @@ function shapesOf(chart: SankeyChart, back: ReadonlySet<number>, layers: number[
   const lanes = Math.min(back.size * 6, 60);
   const below = back.size > 0 ? lanes + 12 : 0;
   const side = back.size > 0 ? 22 : 1;
-  const inner = Math.max(height - below - 2, heightFor(layers, nodeRoom));
-  const layout = placeFlows(chart.nodes.length, chart.flows, back, inner, gap, layers);
+  const inner = Math.max(height - below - 2 * edge, heightFor(layers, nodeRoom));
+  const placed = placeFlows(chart.nodes.length, chart.flows, back, inner, gap, layers);
+  const layout: FlowLayout = {
+    ...placed,
+    nodes: placed.nodes.map((node) => ({ ...node, top: node.top + edge })),
+    flows: placed.flows.map((flow) => ({ ...flow, fromTop: flow.fromTop + edge, toTop: flow.toTop + edge })),
+  };
   const room = width - 2 * side - nodeWidth;
   const step = room / (layers.length - 2 + lastStep);
   const last = layers.length - 1;
   const leftOf = (layer: number) => side + (layer === last ? room : step * layer);
   let lane = 0;
   const paths = chart.flows.map(({ from, to }, index) => {
-    const placed = layout.flows[index] ?? { fromTop: 0, toTop: 0, height: 0 };
+    const flow = layout.flows[index] ?? { fromTop: 0, toTop: 0, height: 0 };
     const [start, end] = [leftOf(layout.nodes[from]?.layer ?? 0) + nodeWidth, leftOf(layout.nodes[to]?.layer ?? 0)];
     // One that is thinner than a line would not be seen.
-    const thick = Math.max(placed.height, 1);
+    const thick = Math.max(flow.height, 1);
     if (!back.has(index)) {
       const middle = (start + end) / 2;
-      const [a, b] = [placed.fromTop, placed.toTop];
+      const [a, b] = [flow.fromTop, flow.toTop];
       return `M${coordinates(start, a)}C${coordinates(middle, a, middle, b, end, b)}V${coordinates(b + thick)}C${coordinates(middle, b + thick, middle, a + thick, start, a + thick)}Z`;
     }
-    const [a, b] = [placed.fromTop + placed.height / 2, placed.toTop + placed.height / 2];
+    const [a, b] = [flow.fromTop + flow.height / 2, flow.toTop + flow.height / 2];
     const [right, left] = [start + 9 + (lane % 4) * 3, end - 9 - (lane % 4) * 3];
-    const bottom = inner + 8 + (lanes / back.size) * (lane + 0.5);
+    const bottom = edge + inner + 8 + (lanes / back.size) * (lane + 0.5);
     lane += 1;
     return `M${coordinates(start, a)}H${coordinates(right - 4)}Q${coordinates(right, a, right, a + 4)}V${coordinates(bottom - 4)}Q${coordinates(right, bottom, right - 4, bottom)}` +
       `H${coordinates(left + 4)}Q${coordinates(left, bottom, left, bottom - 4)}V${coordinates(b + 4)}Q${coordinates(left, b, left + 4, b)}H${coordinates(end)}`;
   });
   const labelRoom = (layer: number) => (layer >= last - 1 ? (step * lastStep - nodeWidth) / 2 - 8 : step - nodeWidth - 12);
-  return { layout, paths, leftOf, labelRoom, last, height: inner + below + 2 };
+  return { layout, paths, leftOf, labelRoom, last, height: inner + below + 2 * edge };
 }
 
 const coordinates = (...numbers: readonly number[]) => numbers.map((number) => number.toFixed(2)).join(" ");

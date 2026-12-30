@@ -160,7 +160,7 @@ export function prepareSankey(result: ResultSet, { spec, known, x, group, series
   }
   const all = merged(rows, ({ from, to }) => [from, to]);
   if (all.length === 0) {
-    return { state: "incompatible", reason: "No row has a value above zero that goes from one name to another." };
+    return { state: "incompatible", reason: "No row goes from one name to another with a value above zero." };
   }
   const { flows, leftOut } = largest(all);
   const totals = totalsOf(flows);

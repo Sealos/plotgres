@@ -379,11 +379,27 @@ const bins = resultFromColumns(
     ["112", "684", "1290", "1544", "1371", "980", "702", "431", "270", "139", "77", "31", "12", "4", "58"],
   ],
 );
+const flowsOf = (rows: readonly (readonly [string | null, string | null, string | null])[]) =>
+  resultFromColumns([{ name: "source", type: "text", title: "Page" }, { name: "target", type: "text", title: "Next page" }, { name: "visits", type: "integer", title: "Visits" }], [0, 1, 2].map((column) => rows.map((row) => row[column] ?? null)));
+const visits = flowsOf([
+  ["Search engine", "Home", "4200"], ["Search engine", "Product", "3100"], ["Newsletter", "Product", "1900"], ["Newsletter", "Home", "400"], ["Direct", "Home", "1500"],
+  ["Home", "Product", "2900"], ["Home", "Left", "3200"], ["Product", "Basket", "3600"], ["Product", "Left", "4300"], ["Basket", "Paid", "2450"], ["Basket", "Left", "1150"],
+]);
+/** Many names of different sizes, always the same ones. */
+const manyFlows = flowsOf(Array.from({ length: 160 }, (_, index) => [`Warehouse ${String(1 + ((index * 7) % 23))}`, `Shop ${String(1 + ((index * 13) % 71))}`, String(5 + ((index * 7919) % 900))] as const));
+const oddFlows = flowsOf([
+  ["Cart", "Payment by a very long method that nobody can read in one line", "1200"], ["Payment by a very long method that nobody can read in one line", "Cart", "300"], [null, "Cart", "900"], ["Cart", "", "350"],
+  ["Payment by a very long method that nobody can read in one line", "Done", "800"], ["Done", "Cart", "120"], ["Cart", "Cart", "50"], ["Done", "Refund", "0"], ["Done", "Refund", "-5"], ["Done", "Refund", null], ["Done", "<b>Refund</b>", "1"],
+]);
+const noFlows = flowsOf([["Cart", "Cart", "5"], ["Cart", "Done", "0"]]);
+const longChain = flowsOf(Array.from({ length: 12 }, (_, index) => [`Step ${String(index + 1)}`, `Step ${String(index + 2)}`, String(1300 - index * 100)] as const));
 const countryRows = resultFromColumns(
   [{ name: "country", type: "text" }, { name: "orders", type: "integer" }],
   [["DE", "France", "ITA", "Spain", "NL", "Austria", "Malta", "Norway", "Poland", "Atlantis"], ["420", "310", "280", "190", "160", "90", "12", "70", null, "5"]],
 );
 const scoreRanges = [{ from: 0, label: "Too low", color: "red" }, { from: 50, label: "Fair", color: "orange" }, { from: 80, label: "Good", color: "green" }] as const;
+
+const flowSpec: ChartSpec = { type: "sankey", x: "source", group: "target", series: [{ column: "visits" }] };
 
 function chartExamples(): { title: string; result: ResultSet; spec: ChartSpec }[] {
   const year = daily(180);
@@ -418,6 +434,11 @@ function chartExamples(): { title: string; result: ResultSet; spec: ChartSpec }[
     { title: "Gauge without ranges", result: score, spec: { type: "gauge", x: "", series: [{ column: "score" }] } },
     { title: "Box plot", result: boxes, spec: { type: "boxplot", x: "shop", series: [], format: { prefix: "€" } } },
     { title: "Histogram", result: bins, spec: { type: "histogram", x: "", series: [], format: { prefix: "€" } } },
+    { title: "Sankey diagram", result: visits, spec: flowSpec },
+    { title: "Sankey diagram with many names", result: manyFlows, spec: flowSpec },
+    { title: "Sankey diagram with circles and long names", result: oddFlows, spec: flowSpec },
+    { title: "Sankey diagram with twelve steps", result: longChain, spec: flowSpec },
+    { title: "Sankey diagram of nothing", result: noFlows, spec: flowSpec },
     { title: "Map of regions", result: countryRows, spec: { type: "regions", x: "country", series: [{ column: "orders" }] } },
     { title: "One row", result: daily(1), spec: { type: "line", x: "day", series: channels } },
     { title: "50,000 points, truncated", result: daily(50_000, true), spec: { type: "line", x: "day", series: channels } },

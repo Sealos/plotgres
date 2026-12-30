@@ -3,6 +3,7 @@ import { type CSSProperties, type ReactNode, type Ref, useMemo, useState } from 
 import type { TableColumn } from "../api/types";
 import { type ChartEvents, EventsContext } from "../charts/events";
 import { mostBoxes } from "../charts/boxModel";
+import { mostNodes } from "../charts/sankeyModel";
 import { mostSteps } from "../charts/funnelModel";
 import { mostWords } from "../charts/mapParts";
 import { MapMemoryContext } from "../charts/mapMemory";
@@ -85,7 +86,16 @@ function widthOfPivot(result: ResultSet, { type, group, series }: ChartSpec): nu
   return type === "cohort" ? 190 + found.size * 46 : 120 + Math.max(found.size, 1) * series.length * 72;
 }
 
-type Shape = "text" | "kpi" | "figures" | "chart" | "table" | "pivot" | "funnel" | "gauge" | "boxplot";
+/** How many different values the two ends of a Sankey diagram have, whichever has more. */
+function namesOfFlows(result: ResultSet, { x, group }: ChartSpec): number {
+  const count = (reference: ChartSpec["group"]) => {
+    const column = typeof reference === "number" ? reference : result.columns.findIndex(({ name }) => name === reference);
+    return column < 0 ? 0 : new Set(Array.from({ length: result.rowCount }, (_, row) => result.value(row, column))).size;
+  };
+  return Math.min(Math.max(count(x), count(group)), mostNodes);
+}
+
+type Shape = "text" | "kpi" | "figures" | "chart" | "table" | "pivot" | "funnel" | "gauge" | "boxplot" | "sankey";
 
 function shapeOf({ content, shown }: PaperCard): Shape {
   if (content.kind !== "rows") {
@@ -98,7 +108,7 @@ function shapeOf({ content, shown }: PaperCard): Shape {
   if (shown?.read().asTable === true) {
     return "table";
   }
-  return spec.type === "kpi" || spec.type === "funnel" || spec.type === "gauge" || spec.type === "boxplot" ? spec.type : spec.type === "pivot" || spec.type === "cohort" ? "pivot" : "chart";
+  return spec.type === "kpi" || spec.type === "funnel" || spec.type === "gauge" || spec.type === "boxplot" || spec.type === "sankey" ? spec.type : spec.type === "pivot" || spec.type === "cohort" ? "pivot" : "chart";
 }
 
 /** What a card gets on paper, before it is known how many share a line with it. */
@@ -124,6 +134,9 @@ function measure(card: PaperCard): LaidCard & { shape: Shape; drawing: number; r
   } else if (content.kind === "rows" && shape === "boxplot") {
     needs = 5;
     height = around + 30 + Math.min(content.result.rowCount, mostBoxes) * 72; // Its name, its drawing, and two lines with its numbers.
+  } else if (content.kind === "rows" && content.spec !== undefined && shape === "sankey") {
+    needs = 8; // The names stand between the layers.
+    height = around + 40 + Math.max(drawing, namesOfFlows(content.result, content.spec) * 28);
   } else if (content.kind === "rows" && shape === "gauge") {
     // Its half circle, three lines, and its ranges, of which two fit beside each other.
     height = around + 170 + Math.ceil((content.spec?.ranges?.length ?? 0) / 2) * 20;

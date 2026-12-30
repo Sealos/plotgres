@@ -6,7 +6,6 @@
 .area {
   height: 100%;
   overflow: hidden auto;
-  border-radius: var(--radius-control);
 }
 
 .drawing {
