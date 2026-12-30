@@ -35,7 +35,7 @@ func (w *world) callTwice(s *Service) (total Ended) {
 	)
 	for range 2 {
 		wg.Go(func() {
-			ended, err := s.WorkDue(w.t.Context(), w.t.Context(), w.now())
+			ended, err := s.WorkDue(w.t.Context(), w.t.Context(), Call{At: w.now()})
 			if err != nil {
 				w.t.Error(err)
 			}
@@ -96,7 +96,7 @@ func TestACallRunsAScheduleOnce(t *testing.T) {
 	w.pass(id, "2 hours")
 	limited, cancel := context.WithTimeout(t.Context(), 5*time.Second) // Otherwise a mistake here never ends.
 	defer cancel()
-	ended, err := s.WorkDue(limited, t.Context(), w.now())
+	ended, err := s.WorkDue(limited, t.Context(), Call{At: w.now()})
 	if err != nil || ended.Succeeded != 1 {
 		t.Errorf("%+v, %v", ended, err)
 	}
@@ -105,5 +105,26 @@ func TestACallRunsAScheduleOnce(t *testing.T) {
 	}
 	if left, err := s.CountDue(t.Context()); err != nil || left != 1 {
 		t.Errorf("%d wait for the next call, %v", left, err)
+	}
+}
+
+func TestAJobThatIsTooLongForACallIsGivenUp(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	s := w.instance(func(ctx context.Context, _ *Run) error {
+		<-ctx.Done()
+		return context.Cause(ctx)
+	})
+	id := w.schedule(hourly)
+	w.pass(id, "61 minutes")
+	for range 20 { // More than it needs, because a slow machine can find no time to begin in one.
+		working, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+		if _, err := s.WorkDue(working, working, Call{At: w.now()}); err != nil {
+			t.Error(err)
+		}
+		cancel()
+	}
+	if got := w.runs(id); got != "failed 5" {
+		t.Errorf("the runs are %s", got)
 	}
 }

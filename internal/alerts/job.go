@@ -57,7 +57,12 @@ func (s *Service) Run(ctx context.Context, run *jobs.Run) error {
 	}
 	read, failure := s.check(ctx, run, a)
 	if ctx.Err() != nil {
-		return context.Cause(ctx) // It says nothing about the question.
+		cause := context.Cause(ctx)
+		if !errors.Is(cause, jobs.ErrOutOfTime) {
+			return cause // It says nothing about the question.
+		}
+		read, failure = failed("%s", jobs.ErrOutOfTime.Message), jobs.ErrOutOfTime
+		ctx = run.Late()
 	}
 	var (
 		channels []string
