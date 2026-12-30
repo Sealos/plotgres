@@ -2,6 +2,7 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { connect as connectSocket, createServer } from "node:net";
+import { afterEach } from "node:test";
 import { promisify } from "node:util";
 
 const { TEST_DATABASE_URL: databaseUrl = "", TEST_PSQL: psql = '["psql"]' } = process.env;
@@ -62,6 +63,21 @@ export interface Application {
   stop: () => Promise<number | null>;
 }
 
+/** Those that this file started and that have not ended yet. */
+const running = new Map<ChildProcess, () => string>();
+// Nothing that a test left behind may live longer than the tests, also if they were ended because one hangs.
+process.on("exit", () => { for (const child of running.keys()) { child.kill("SIGKILL"); } });
+// Why a test failed is often only in what the server wrote.
+afterEach((context) => {
+  if ("passed" in context && !context.passed) {
+    for (const [{ pid }, output] of running) {
+      console.error(`--- "${context.name}" failed. The application ${String(pid)} still runs, and wrote:\n${lastOf(output())}\n---`);
+    }
+  }
+});
+/** Without the lines about the tables of a new database, which there are always. */
+const lastOf = (output: string) => output.split("\n").filter((line) => !line.includes('"migration applied"')).join("\n").slice(-6000);
+
 /**
  * Starts a program that has Plotgres in it, in a process of its own. It listens on PORT and takes the settings from the
  * environment, which also has variables that must have no effect.
@@ -89,6 +105,8 @@ export async function startApplication(
   for (const stream of [child.stdout, child.stderr]) {
     stream?.setEncoding("utf8").on("data", (text: string) => { output += text; });
   }
+  running.set(child, () => output);
+  child.once("exit", () => { running.delete(child); });
   const isRunning = () => child.exitCode === null && child.signalCode === null;
   const stop = async () => {
     if (isRunning()) {
@@ -246,6 +264,29 @@ export function isAlive(pid: number): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+/** The name of the program with this number, as the operating system tells it. */
+async function nameOf(pid: number): Promise<string> {
+  const [command, ...parameters] = process.platform === "win32"
+    ? ["tasklist", "/FO", "CSV", "/NH", "/FI", `PID eq ${String(pid)}`] as const : ["ps", "-o", "command=", "-p", String(pid)] as const;
+  return promisify(execFile)(command, parameters).then(({ stdout }) => stdout.trim(), () => "");
+}
+
+/**
+ * Waits until the program of Plotgres with this number has ended. A number alone is not enough: Windows soon gives that of a
+ * program that ended to another one, which then seems to be it.
+ */
+export async function programEnds(pid: number): Promise<void> {
+  let name = "";
+  try {
+    await until("the program to end", async () => {
+      name = isAlive(pid) ? await nameOf(pid) : "";
+      return !/plotgres\.exe|in-node/.test(name);
+    });
+  } catch (error) {
+    throw new Error(`process ${String(pid)} still runs: ${name}`, { cause: error });
   }
 }
 

@@ -74,4 +74,4 @@ jobs:
           export TEST_PSQL="[\"$bin/psql\",\"--host\",\"127.0.0.1\",\"--port\",\"25432\",\"--username\",\"postgres\"]"
           node node/test/install.ts "$RUNNER_TEMP/packages" "$RUNNER_TEMP/installed" windows.test.ts program.test.ts
           cd "$RUNNER_TEMP/installed"
-          node --test --test-concurrency=1 windows.test.ts program.test.ts
+          node --test --test-concurrency=1 --test-timeout=180000 --test-force-exit windows.test.ts program.test.ts

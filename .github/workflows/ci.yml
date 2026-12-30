@@ -542,11 +542,13 @@ jobs:
           export TEST_PSQL='["psql", "--host", "localhost"]'
           node node/test/install.ts "$(cygpath --windows "$RUNNER_TEMP/packages")" "$(cygpath --windows "$RUNNER_TEMP/installed")" windows.test.ts program.test.ts
           cd "$RUNNER_TEMP/installed"
+          # As in scripts/test-node.sh.
+          limits=(--test-timeout=180000 --test-force-exit)
           for TEST_RUN_AS in program webassembly; do
             export TEST_RUN_AS
-            node --test windows.test.ts
+            node --test "${limits[@]}" windows.test.ts
           done
-          TEST_RUN_AS=program node --test program.test.ts
+          TEST_RUN_AS=program node --test "${limits[@]}" program.test.ts
 
   # On master, website.yml does it, which also publishes.
   website:

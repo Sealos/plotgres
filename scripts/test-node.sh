@@ -70,10 +70,12 @@ export TEST_CERTIFICATES="$work" TEST_OIDC_ISSUER="http://localhost:$oidc/dex" T
 export NODE_NO_WARNINGS=1
 node node/test/install.ts "$work/files" "$work/installed" "$@"
 cd "$work/installed"
+# A test that hangs ends after three minutes and says so, also if it leaves something open.
+limits=(--test-timeout=180000 --test-force-exit)
 # program.test.ts takes the program away for a moment, which the others need.
 together=()
 for test; do
 	if [[ $test != program.test.ts ]]; then together+=("$test"); fi
 done
-if [[ ${#together[@]} -gt 0 ]]; then node --test --test-concurrency=2 --test-timeout=180000 "${together[@]}"; fi
-if [[ ${#together[@]} -lt $# && $TEST_RUN_AS == program ]]; then node --test --test-timeout=180000 program.test.ts; fi
+if [[ ${#together[@]} -gt 0 ]]; then node --test --test-concurrency=2 "${limits[@]}" "${together[@]}"; fi
+if [[ ${#together[@]} -lt $# && $TEST_RUN_AS == program ]]; then node --test "${limits[@]}" program.test.ts; fi
