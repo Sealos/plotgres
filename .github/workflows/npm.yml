@@ -46,7 +46,7 @@ jobs:
             refs/tags/*)
               [[ $VERSION == "$GITHUB_REF_NAME" ]] || { echo "::error::This is the tag $GITHUB_REF_NAME."; exit 1; }
               [[ -n $RUN ]] || { echo "::error::A release needs the number of the CI run that published its images."; exit 1; } ;;
-            *) [[ $VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]+$ ]] || { echo "::error::Without a tag, only a version such as v1.2.0-beta.1 can be published."; exit 1; } ;;
+            *) [[ $VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+-(alpha|beta|rc)\.[0-9]+$ ]] || { echo "::error::Without a tag, only a version such as v1.2.0-beta.1 can be published."; exit 1; } ;;
           esac
           if [[ -n $RUN ]]; then
             built=$(gh run view "$RUN" --json headSha,workflowName --jq '.workflowName + " " + .headSha')
@@ -110,6 +110,14 @@ jobs:
         with:
           name: packages
           path: ${{ runner.temp }}/packed
+      # As late as possible, because the workflow Pre-release can take the number while the packages are built.
+      - if: github.ref == 'refs/heads/master'
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$VERSION" --jq "any(.[]; .ref == \"refs/tags/$VERSION\")")
+          [[ $tag == false ]] || { echo "::error::$VERSION has a tag, so CI publishes its packages. Choose another number."; exit 1; }
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
       - run: node scripts/publish-packages.mjs "$VERSION" "$RUNNER_TEMP/packed"
         env:
           VERSION: ${{ inputs.version }}

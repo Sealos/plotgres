@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Makes the tag and the draft of a pre-release, and starts CI for the tag, which publishes it as it does a release.
-# The workflow Pre-release runs this. See "Pre-releases" in docs/development.md.
+# The workflow Pre-release runs this, with a version from scripts/next-pre-release.mjs or from a person. See "Pre-releases" in docs/development.md.
 #
 # usage: scripts/pre-release.sh VERSION [COMMIT]
 #
@@ -31,7 +31,7 @@ tags=$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref
 stable=$({ grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } <<<"$tags" | sort --version-sort | tail -n 1)
 [[ $(printf '%s\n' "$stable" "$target" | sort --version-sort | tail -n 1) == "$target" && $stable != "$target" ]] ||
 	fail "$version would come before $stable, which is there already."
-earlier=$({ grep -E "^${target//./\\.}-(alpha|beta|rc)\.[0-9]+$" || true; } <<<"$tags" | { grep --invert-match --line-regexp --fixed-strings "$version" || true; } | sort --version-sort | tail -n 1)
+earlier=$({ grep -E "^v$number\.$number\.$number-(alpha|beta|rc)\.$number$" || true; } <<<"$tags" | { grep --invert-match --line-regexp --fixed-strings "$version" || true; } | sort --version-sort | tail -n 1)
 [[ -z $earlier || $(printf '%s\n' "$earlier" "$version" | sort --version-sort | tail -n 1) == "$version" ]] ||
 	fail "$earlier is there already, which comes after $version."
 
@@ -54,8 +54,13 @@ gh api "repos/$GH_REPO/contents/.github/workflows/pre-release.yml?ref=$commit" -
 	fail "$commit is older than the workflow Pre-release. Choose a newer commit, or wait until CI has succeeded for one."
 
 if [[ -z ${has_tag:-} ]]; then
-	# The workflow npm can publish a version of only the packages, which has no tag here.
-	status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "${NPM_REGISTRY:-https://registry.npmjs.org}/@plotgres%2fcore/${version#v}")
+	# A higher version with less in it would hide from people what they had already.
+	if [[ -n $earlier && $(gh api "repos/$GH_REPO/compare/refs/tags/$earlier...$commit?per_page=1" --jq .status) == behind ]]; then
+		fail "$commit is older than $earlier. Choose a newer commit."
+	fi
+	# The workflow npm can publish a version of only the packages, which has no tag here. This package is the first one, so it is
+	# there even if the others are missing.
+	status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "${NPM_REGISTRY:-https://registry.npmjs.org}/@plotgres%2flinux-x64/${version#v}")
 	case $status in
 		404) ;;
 		200) fail "$version is already on npm, from another build. Choose the next number." ;;
@@ -64,11 +69,14 @@ if [[ -z ${has_tag:-} ]]; then
 	gh api "repos/$GH_REPO/git/refs" --raw-field "ref=refs/tags/$version" --raw-field "sha=$commit" --silent
 fi
 if [[ $(jq length <<<"$releases") == 0 ]]; then
-	# The notes begin after the pre-release before this one that people could get, or after the last release.
-	previous=$(jq --raw-output --arg start "$target-" 'map(select((.draft | not) and (.tag_name | startswith($start))) | .tag_name)[]' <<<"$all" | sort --version-sort | tail -n 1)
+	# The notes begin after the version before this one that people could get. A release comes after its pre-releases, which
+	# sort would turn around without the "-z".
+	previous=$({ jq --raw-output 'map(select(.draft | not) | .tag_name)[]' <<<"$all"; echo "$version-this"; } |
+		sed -E 's/^(v[0-9.]+)$/\1-z/' | sort --version-sort | sed '/-this$/,$d' | tail -n 1)
+	previous=${previous%-z}
 	previous=${previous:-$stable}
 	changes=$(gh api "repos/$GH_REPO/releases/generate-notes" --raw-field "tag_name=$version" --raw-field "previous_tag_name=$previous" --jq .body)
-	notes="This version is for trying what comes in ${target#v}. It has passed the same checks as a release, but can still change. Nobody gets it without asking for it.
+	notes="This version is for trying what comes in ${target#v}. Its commit has passed the same checks as a release, but what is new can still change. Nobody gets it without asking for it.
 
 **Make a [backup](https://plotgres.com/installation/#back-up) first.** Plotgres updates its tables when it starts, and the only way back to an older version is to restore a backup.
 
