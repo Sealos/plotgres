@@ -29,9 +29,9 @@ export function ForgotPasswordPage() {
   if (asked !== undefined) {
     return (
       <EntryLayout
-        title="Look at your email"
+        title="Check your email"
         focusTitle
-        description={<>If there is an account for <strong>{asked}</strong>, a link to choose a new password is on its way. It works once and for one hour.</>}
+        description={<>If there is an account for <strong>{asked}</strong>, a link to choose a new password is on its way. It works once, within one hour.</>}
       >
         <p>Nothing arrived after a few minutes? Look in the spam folder, or ask an administrator for a link.</p>
         <p><LinkButton to="/">Go to the sign-in</LinkButton></p>
@@ -47,7 +47,7 @@ export function ForgotPasswordPage() {
         onSubmit={(values) => { void ask(textOf(values, "email").trim()); }}
       >
         <FormFields saving={pending}>
-          <TextField name="email" label="Email" type="email" autoComplete="username" hint="The one that you sign in with." />
+          <TextField name="email" label="Email" type="email" autoComplete="username" hint="The address you sign in with." />
         </FormFields>
         <div>
           <Button type="submit" variant="primary" pending={pending}>Send link</Button>{" "}

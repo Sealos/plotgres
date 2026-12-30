@@ -8,8 +8,10 @@ description: Mount Plotgres in your Express, Fastify, Koa, Hono, NestJS or Next.
 You can mount Plotgres in your Node.js application, for example at `https://example.com/analytics`. The npm packages contain the complete server and web app, so you don't need a container. You need Node.js 22 or later and a PostgreSQL database, version 14 or later, which can be the one your application already uses.
 
 ```sh
-npm install @plotgres/core @plotgres/express
+npm install @plotgres/core@next @plotgres/express@next
 ```
+
+The tag `next` installs the current beta. You need it until version 0.8.0 is out, because the packages without it are only placeholders.
 
 ```js
 import express from "express";
@@ -25,8 +27,6 @@ app.listen(3000);
 ```
 
 Set the [two env variables](#required-settings), start the application, open `http://localhost:3000/analytics` and [create the administrator](#create-the-administrator).
-
-The first stable version on npm will be 0.8.0. Until then, install the beta: `npm install @plotgres/core@next @plotgres/express@next`.
 
 ## Your framework
 
@@ -304,7 +304,9 @@ process.on("SIGTERM", async () => {
 
 `close()` gives running requests 8 seconds to finish, then cancels their queries and stops the background work. New requests get a 503. Plotgres doesn't handle signals itself, and an open instance keeps the Node.js process alive. If your process exits without `close()`, Plotgres exits too, but running requests and queries are cut off.
 
-If Plotgres can't start or stops unexpectedly, for example because it can't reach its database at startup, your application keeps running. Requests to Plotgres get a 503, the log has the reason, and `onError` is called. Plotgres doesn't restart itself. If a process manager restarts your application, exit in `onError` as above.
+`plotgres()` throws if a required setting is missing or an option is invalid, so you notice it at the first start. If Plotgres fails later, for example because it can't reach its database, your application keeps running. Requests to Plotgres get a 503, the log has the reason, and `onError` is called. Plotgres doesn't restart itself. If a process manager restarts your application, exit in `onError` as above.
+
+NestJS is different: it waits for Plotgres at startup, so your application doesn't start if Plotgres can't.
 
 You can run several processes with the same database, with `cluster` or on several machines. Schedules, alerts and reports still run only once. Each process has its own Plotgres, with its own memory and its own [database connections](configuration.md#connections-to-the-database-of-plotgres).
 

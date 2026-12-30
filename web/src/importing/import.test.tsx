@@ -128,8 +128,8 @@ it("knows an installation again, also at a new address", async () => {
 });
 
 it("says in words what happens", () => {
-  expect(describePlan(item("1", "a", { action: "unchanged", moves: true }))).toBe("Moved to a folder of the team");
-  expect(describePlan(item("1", "a", { action: "changed_here" }))).toMatch(/somebody changed it here/);
+  expect(describePlan(item("1", "a", { action: "unchanged", moves: true }))).toBe("Moved to a team folder");
+  expect(describePlan(item("1", "a", { action: "changed_here" }))).toMatch(/someone changed it here/);
   expect(summarize(report())).toEqual(["New: one question and one dashboard", "New connections: Shop there", "Not changed: one question", "Skipped: one question"]);
 });
 

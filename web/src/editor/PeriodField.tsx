@@ -60,7 +60,7 @@ export function PeriodField({ name, label, value, fallback = null, optional = fa
             {open && (
               <Choices
                 value={value === "" ? (fallback ?? "") : value}
-                clear={value === "" ? undefined : fallback === null ? "Take the value away" : `Default: ${describePeriod(fallback)}`}
+                clear={value === "" ? undefined : fallback === null ? "Clear the value" : `Default: ${describePeriod(fallback)}`}
                 onChoose={(next) => {
                   popover.current?.togglePopover(false);
                   onChange(next);

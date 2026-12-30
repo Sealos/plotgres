@@ -180,10 +180,10 @@ const namesOf = (questions: readonly Named[]) => questions.map(({ name }) => nam
 
 function GoesAlong({ preview, error, retry }: ReturnType<typeof useTransferPreview>) {
   if (error !== undefined) {
-    return <div role="alert"><p>It could not be found out what goes along. {error}</p><Button onClick={retry}>Try again</Button></div>;
+    return <div role="alert"><p>Plotgres could not find out what else moves to the new owner. {error}</p><Button onClick={retry}>Try again</Button></div>;
   }
   if (preview === undefined) {
-    return <LoadingState>Looking for what goes along</LoadingState>;
+    return <LoadingState>Checking what else moves to the new owner</LoadingState>;
   }
   const { moved, copied, reports, alerts, public_links: links, embeds = 0 } = preview;
   const staying = [
@@ -194,14 +194,14 @@ function GoesAlong({ preview, error, retry }: ReturnType<typeof useTransferPrevi
   ];
   return (
     <>
-      {moved.length > 0 && <p>{moved.length === 1 ? "This private question goes" : "These private questions go"} along: {namesOf(moved)}.</p>}
+      {moved.length > 0 && <p>{moved.length === 1 ? "This private question moves" : "These private questions move"} too: {namesOf(moved)}.</p>}
       {copied.length > 0 && (
         <p>
-          The new owner gets {copied.length === 1 ? "a copy of this private question" : "copies of these private questions"}, because another private dashboard, a schedule or an alert of the present owner
+          The new owner gets {copied.length === 1 ? "a copy of this private question" : "copies of these private questions"}, because another private dashboard, a schedule or an alert of the current owner
           needs {copied.length === 1 ? "it" : "them"}: {namesOf(copied)}.
         </p>
       )}
-      {staying.length > 0 && <p>These stay with the people who made them, and end when they cannot see it any more: {staying.join(", ")}.</p>}
+      {staying.length > 0 && <p>These stay with the people who created them, and stop when those people cannot see it any more: {staying.join(", ")}.</p>}
     </>
   );
 }

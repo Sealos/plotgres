@@ -270,7 +270,7 @@ func (a *applying) compare(ctx context.Context, w *wanted) (*change, error) {
 		c.note("It is in the archive here, and stays there. Restore it in Plotgres, or remove the file.")
 	case personal:
 		c.Action = stays
-		c.note("It is in your personal folder here, and stays there. Move it to a folder of the team in Plotgres, or remove the file.")
+		c.note("It is in your personal folder here, and stays there. Move it to a team folder in Plotgres, or remove the file.")
 	case closed:
 		c.Problem = "You may not change this question. That needs more access to its connection."
 	case there, sent: // Programs send only events.
@@ -725,7 +725,7 @@ func (a *applying) applyEvents(ctx context.Context) error {
 		}
 		if at == personal {
 			c.Action = stays
-			c.note("It is in your personal folder here, and stays there. Move it to a folder of the team in Plotgres, or remove the file.")
+			c.note("It is in your personal folder here, and stays there. Move it to a team folder in Plotgres, or remove the file.")
 			continue
 		}
 		if c.local != "" {

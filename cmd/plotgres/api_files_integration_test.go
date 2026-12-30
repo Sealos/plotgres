@@ -355,7 +355,7 @@ func TestFilesThatPeopleWrite(t *testing.T) {
 	// Deleted here, and in the archive here.
 	editor.send("DELETE", "/api/questions/"+question, nil).want(http.StatusNoContent)
 	editor.send("POST", "/api/library/delete", object{"items": []object{ref("question", question)}}).want(http.StatusNoContent)
-	wantLines(t, files.must("apply", directory, "-yes"), `+ question "First"`, "is made again", `~ dashboard "Board" (board.yaml): filters, cards`)
+	wantLines(t, files.must("apply", directory, "-yes"), `+ question "First"`, "is created again", `~ dashboard "Board" (board.yaml): filters, cards`)
 	if cards := cardsOf(editor.send("GET", "/api/dashboards/"+board, nil).want(http.StatusOK).decode()); len(cards) != 2 || cards[0]["status"] != "ready" {
 		t.Errorf("the dashboard after its question came again: %v", cards)
 	}
@@ -497,7 +497,7 @@ func TestFilesTellNothingOfPrivateThings(t *testing.T) {
 	for _, gone := range []string{"UPDATE plotgres.questions SET folder_id = NULL, owner_id = $2 WHERE id = $1", "DELETE FROM plotgres.questions WHERE id = $1 AND $2 <> ''"} {
 		a.exec("DELETE FROM plotgres.cards WHERE question_id = $1", question)
 		a.exec(gone, question, owner.id)
-		if output := files.must("apply", directory, "-dry-run"); !strings.Contains(output, "+ question \"Two\"") || !strings.Contains(output, "is made again") {
+		if output := files.must("apply", directory, "-dry-run"); !strings.Contains(output, "+ question \"Two\"") || !strings.Contains(output, "is created again") {
 			t.Errorf("%s:\n%s", gone, output)
 		}
 	}
@@ -739,7 +739,7 @@ func TestTwoRunsOfFiles(t *testing.T) {
 		}()
 	}
 	for range 2 {
-		if got := <-results; !strings.Contains(got, "Applied.") && !strings.Contains(got, "Something has changed since the dry run") && !strings.Contains(got, "Everything already matches the files.") {
+		if got := <-results; !strings.Contains(got, "Applied.") && !strings.Contains(got, "The files or Plotgres changed after the plan was shown") && !strings.Contains(got, "Everything already matches the files.") {
 			t.Errorf("a run says\n%s", got)
 		}
 	}

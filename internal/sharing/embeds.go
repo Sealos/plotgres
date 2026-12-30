@@ -177,7 +177,7 @@ var (
 	errEmbeddingOff = &server.APIError{Status: http.StatusForbidden, Code: "embedding_off",
 		Message: "Embedding with signed tokens is turned off. An administrator can turn it on in the settings."}
 	errEmbedPrivate = &server.APIError{Status: http.StatusConflict, Code: "private_dashboard",
-		Message: "This dashboard is private. Move it to a folder of the team before another site shows it."}
+		Message: "This dashboard is private. Move it to a team folder before another site shows it."}
 	errEmbedNoAccess = server.Invalid("share_no_access",
 		"You do not have access to every card of this dashboard. Only someone who has can let another site show it.")
 	errEmbedOfOthers = &server.APIError{Status: http.StatusForbidden, Code: "embed_of_others",

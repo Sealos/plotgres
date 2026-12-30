@@ -23,7 +23,7 @@ interface TokenTableProps {
 }
 
 const describeOwner = ({ user, role, created_by }: Token) =>
-  user !== null ? `Of ${user.name}` : `Service token, ${role === null ? "" : roleNames[role].toLowerCase()}, made by ${created_by?.name ?? "someone who is gone"}`;
+  user !== null ? `Of ${user.name}` : `Service token, ${role === null ? "" : roleNames[role].toLowerCase()}, created by ${created_by?.name ?? "someone who is gone"}`;
 
 const stateOf = ({ expired, paused, stopped }: Token, enabled: boolean) => {
   if (expired) {

@@ -148,7 +148,7 @@ function ChoosePassword({ token }: { token: string }) {
         <EntryLayout
           title="This link does not work"
           focusTitle
-          description="A link works once and for 24 hours, or for one hour if you asked for it at the sign-in. A newer one from an administrator replaces it. Check that you opened all of it, or ask for a new one."
+          description="A link works once, within 24 hours, or within one hour if you requested it on the sign-in page. A newer link from an administrator replaces it. Check that you opened the complete link, or ask for a new one."
         >
           <p><LinkButton to="/">Go to the sign-in</LinkButton></p>
         </EntryLayout>

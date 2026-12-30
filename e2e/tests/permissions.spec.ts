@@ -60,7 +60,7 @@ test.describe("what a viewer sees", () => {
     await screenshot(page, "question-viewer");
 
     await page.goto("/questions/new");
-    await expect(page.getByRole("heading", { name: "There is no database you can query" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "No database you can query" })).toBeVisible();
     await page.goto("/connections/new");
     await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
     // Hiding is only a courtesy: the server decides.

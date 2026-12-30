@@ -220,7 +220,7 @@ var (
 	errNothing = server.Invalid("share_nothing",
 		"There is nothing that this link could show. The connections of these cards do not allow public links, or their questions are gone.")
 	errPrivate = &server.APIError{Status: http.StatusConflict, Code: "private_dashboard",
-		Message: "This dashboard is private. Move it to a folder of the team before you make a public link."}
+		Message: "This dashboard is private. Move it to a team folder before you create a public link."}
 	errUnknownCard = server.Invalid("invalid_card", "Choose a card of this dashboard.")
 	errTooMany     = server.Invalid("too_many_links", fmt.Sprintf("A dashboard can have at most %d public links. Revoke one first.", maxLinks))
 	// The other two are for people who do not see all of the links.

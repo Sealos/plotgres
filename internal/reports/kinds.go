@@ -112,7 +112,7 @@ func (p *plan) funnel(columns []query.Column) (steps []funnelStep, notes []strin
 		notes = append(notes, "A funnel shows one number. This one is \""+p.series[0].label+"\".")
 	}
 	if unknown > 0 {
-		notes = append(notes, plural(unknown, "step has", "steps have")+" no number, so nobody knows how many are left there.")
+		notes = append(notes, plural(unknown, "step has", "steps have")+" no number, so it is unknown how many are left there.")
 	}
 	if grows {
 		notes = append(notes, "A step has more than the one before it. The steps are in the order of the rows, so sort the question if that is wrong.")

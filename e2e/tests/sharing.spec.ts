@@ -72,9 +72,9 @@ test.describe("as an administrator", () => {
     await page.goto(`/dashboards/${dashboard.id}`);
     await page.getByRole("button", { name: "Share" }).click();
     await expect(page.getByText("Public links are turned off.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Make public link" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Create public link" })).toHaveCount(0);
 
-    await page.getByRole("region", { name: "Everybody with a public link" }).getByRole("link", { name: "settings" }).click();
+    await page.getByRole("region", { name: "Anyone with a public link" }).getByRole("link", { name: "settings" }).click();
     const settings = page.getByRole("region", { name: "Public links" });
     await settings.getByLabel("Allow public links").check();
     await settings.getByLabel("Sites that may show dashboards in a frame").fill("https://intranet.example.com/path");
@@ -106,7 +106,7 @@ test.describe("as an editor", () => {
       ], { name: unique("Kinds") });
       await page.goto(`/dashboards/${dashboard.id}`);
       await page.getByRole("button", { name: "Share" }).click();
-      await page.getByRole("dialog").getByRole("button", { name: "Make public link" }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Create public link" }).click();
       const address = await page.getByRole("dialog").getByLabel("Public link", { exact: true }).inputValue();
       frame = `<iframe src="${address.replace("/shared#", "/embed#")}" title="Kinds" style="width: 100%; height: 900px"></iframe>`;
       await page.goto(site.origin);
@@ -137,7 +137,7 @@ test.describe("as an editor", () => {
     await page.getByRole("button", { name: "Share" }).click();
     const dialog = page.getByRole("dialog");
     await screenshot(page, "sharing-dialog-new");
-    await dialog.getByRole("button", { name: "Make public link" }).click();
+    await dialog.getByRole("button", { name: "Create public link" }).click();
     const address = await dialog.getByLabel("Public link", { exact: true }).inputValue();
     expect(address).toMatch(/\/shared#[\w-]{43}$/);
     await expect(dialog.getByLabel("Code for another site")).toHaveValue(/<iframe src=/);
@@ -197,9 +197,9 @@ test.describe("as an editor", () => {
     await page.getByRole("button", { name: "Share" }).click();
     const dialog = page.getByRole("dialog");
     const make = async () => {
-      await dialog.getByRole("button", { name: "Make public link" }).click();
+      await dialog.getByRole("button", { name: "Create public link" }).click();
       const address = await dialog.getByLabel("Public link", { exact: true }).inputValue();
-      await dialog.getByRole("button", { name: "Make another link" }).click();
+      await dialog.getByRole("button", { name: "Create another link" }).click();
       return address;
     };
     const plain = await make();
@@ -252,7 +252,7 @@ test.describe("as an editor", () => {
     await expect(dialog.getByText("Visitors cannot change this filter: Country.")).toBeVisible();
     await screenshot(page, "sharing-dialog-strict-list");
     const share = async () => {
-      await dialog.getByRole("button", { name: "Make public link" }).click();
+      await dialog.getByRole("button", { name: "Create public link" }).click();
       return dialog.getByLabel("Public link", { exact: true }).inputValue();
     };
     const context = await stranger(browser);
@@ -265,7 +265,7 @@ test.describe("as an editor", () => {
     await screenshot(visitor, "shared-fixed-filter");
     await expectAccessible(visitor, async () => { await expect(card(visitor, "Customers").getByRole("gridcell", { name: "IT", exact: true })).toBeVisible(); });
 
-    await dialog.getByRole("button", { name: "Make another link" }).click();
+    await dialog.getByRole("button", { name: "Create another link" }).click();
     await dialog.getByLabel("Visitors may see the lists of the filters").check();
     const open = await context.newPage();
     await open.goto(`${await share()}?country=FR`);
@@ -412,7 +412,7 @@ test.describe("as an editor", () => {
     const { dashboard } = await sales(library);
     await page.goto(`/dashboards/${dashboard.id}`);
     await page.getByRole("button", { name: "Share" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Make public link" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Create public link" }).click();
     const address = await page.getByLabel("Public link", { exact: true }).inputValue();
     const context = await stranger(browser);
     const visitor = await context.newPage();
@@ -481,7 +481,7 @@ test.describe("with an editor who explores the database", () => {
     await screenshot(page, "public-tables-dialog");
     await dialog.getByLabel("Show", { exact: true }).selectOption({ label: "Only Newest orders" });
     await expect(tables.getByRole("listitem")).toHaveText(["customers", "orders"]);
-    await dialog.getByRole("button", { name: "Make public link" }).click();
+    await dialog.getByRole("button", { name: "Create public link" }).click();
     await expect(dialog.getByLabel("Public link", { exact: true })).toBeVisible();
 
     await page.goto(`/questions/new?connection=${connection.id}`);
@@ -536,7 +536,7 @@ test.describe("with an editor who explores the database", () => {
     await dialog.getByLabel("Visitors may see the lists of the filters").check();
     await expect(tables).toHaveText(["orders", "products"]);
     await screenshot(page, "public-tables-lists");
-    await dialog.getByRole("button", { name: "Make public link" }).click();
+    await dialog.getByRole("button", { name: "Create public link" }).click();
     await expect(dialog.getByLabel("Public link", { exact: true })).toBeVisible();
     await page.goto(`/questions/new?connection=${connection.id}`);
     await page.getByRole("treeitem", { name: /^products\b.*, used by a public link/ }).click();

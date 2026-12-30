@@ -13,7 +13,7 @@ export function FilterReach({ label, reach: { filtered, others } }: { label: str
   const id = useId();
   const [open, setOpen] = useState(false);
   if (filtered.length === 0) {
-    return "Filters no cards here";
+    return "Does not filter any cards here";
   }
   const [first = ""] = others;
   if (others.length === 1 && first.length <= longestName) {

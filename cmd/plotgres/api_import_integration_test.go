@@ -574,7 +574,7 @@ func TestImportBringsNothingPrivateIntoWhatIsShared(t *testing.T) {
 	if itemOf(t, report, "questions", "Total")["publishes"] != true || itemOf(t, report, "questions", "Pivot")["publishes"] != false {
 		t.Error("the report does not say what an update would show to others")
 	}
-	// The same if somebody changed it here too.
+	// The same if someone changed it here too.
 	a.exec("UPDATE plotgres.questions SET version = version + 1 WHERE id = $1", id)
 	report = o.preview(a.admin, team)
 	if total := itemOf(t, report, "questions", "Total"); total["action"] != "changed_here" || total["publishes"] != true {

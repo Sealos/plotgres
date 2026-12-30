@@ -111,11 +111,11 @@ test("somebody makes a theme, and another person imports it", async ({ page, bro
   const wrong = testInfo.outputPath("wrong.json");
   await writeFile(wrong, (await readFile(file, "utf8")).replace("#0b3a42", "red"));
   await importing.getByLabel(/^File/).setInputFiles(wrong);
-  await importing.getByRole("button", { name: "Look at it" }).click();
+  await importing.getByRole("button", { name: "Preview" }).click();
   await expect(importing.getByText("The field “rail” must be a colour")).toBeVisible();
   await importing.getByLabel(/^File/).setInputFiles(file);
   await expect(importing.getByLabel("Theme as JSON")).toHaveValue(/#0b3a42/);
-  await importing.getByRole("button", { name: "Look at it" }).click();
+  await importing.getByRole("button", { name: "Preview" }).click();
   await expect(importing.getByRole("img", { name: /^Preview/ })).toBeVisible();
   await importing.getByRole("button", { name: "Save theme" }).click();
   await expect(themes(other.page).getByRole("button", { name, pressed: true })).toBeVisible();

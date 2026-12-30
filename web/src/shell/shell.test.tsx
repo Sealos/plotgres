@@ -312,7 +312,7 @@ describe("the search for everything", () => {
     search("pasted lists");
     expect(options()).toEqual(["Lookup tables"]);
     search("nothing like this");
-    expect(screen.getByText("Nothing has these words.")).toBeDefined();
+    expect(screen.getByText("Nothing matches.")).toBeDefined();
     search("activity");
     fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() => { expect(path()).toBe("/activity"); });

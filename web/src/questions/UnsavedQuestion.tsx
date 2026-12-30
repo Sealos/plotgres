@@ -15,8 +15,8 @@ import { useSession } from "../session/session";
 import { type Draft, isEmptyDraft, isNewDraft, newKindOf, parseDraft } from "./draft";
 
 const words: Record<QuestionKind, { title: string; text: string; mayNot: string }> = {
-  sql: { title: "Your unsaved SQL", text: "SQL", mayNot: "You may not write SQL on any connection now, so copy what you want to keep." },
-  builder: { title: "Your unsaved question", text: "What it asks", mayNot: "You may not build questions on any connection now." },
+  sql: { title: "Your unsaved SQL", text: "SQL", mayNot: "You cannot write SQL on any connection now, so copy what you want to keep." },
+  builder: { title: "Your unsaved question", text: "What it asks", mayNot: "You cannot build questions on any connection now." },
 };
 
 const textOf = (draft: Draft) =>
@@ -41,7 +41,7 @@ export function UnsavedQuestion({ name }: { name: string }) {
       title={draft.name === "" ? title : `${title} of ${draft.name}`}
       explanation={
         <>
-          {!isNewDraft(name) && "This question was deleted, or you may not change it any more. If it is in the archive, restore it to go on with it. "}
+          {!isNewDraft(name) && "This question was deleted, or you cannot change it any more. If it is in the archive, restore it to continue. "}
           {canContinue ? "You can save what you made as a new question." : mayNot}
         </>
       }

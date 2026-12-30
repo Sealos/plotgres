@@ -222,7 +222,7 @@ function Setup({ connection, other, onChecked }: { connection: ConnectionDetails
               spellCheck={false}
               autoCapitalize="none"
               placeholder={"public.orders\npublic.customers"}
-              hint="One in each line. A schema alone means all tables that it has when the SQL runs. As in SQL, names with capitals or dots need double quotes."
+              hint="One per line. A schema on its own means all tables that it has when the SQL runs. As in SQL, names with capitals or dots need double quotes."
             />
           ) : schema.catalog === undefined ? (
             schema.error === undefined ? <LoadingState>Reading the tables of the other database</LoadingState> : <p role="alert" className={styles.failed}>{schema.error}</p>
@@ -231,7 +231,7 @@ function Setup({ connection, other, onChecked }: { connection: ConnectionDetails
               <TableChoice name="tables" schemas={available} chosen={chosen} onChange={(next) => { setChosen(next); forget(); }} />
               {hidden.length > 0 && (
                 <p className={styles.place}>
-                  {`Not offered, because ${other.name} may read only some of their columns and the SQL would show all: ${hidden.slice(0, 10).join(", ")}${hidden.length > 10 ? ` and ${String(hidden.length - 10)} more` : ""}. Add a view with the columns that everybody may see instead.`}
+                  {`Not offered, because ${other.name} may read only some of their columns and the SQL would show all: ${hidden.slice(0, 10).join(", ")}${hidden.length > 10 ? ` and ${String(hidden.length - 10)} more` : ""}. Add a view with the columns that everyone can see instead.`}
                 </p>
               )}
               {schema.catalog.truncated === true && <p className={styles.place}>The schema of the other database is too large to show all of it, so some tables are missing here.</p>}
@@ -270,7 +270,7 @@ function Scripts({ connectionId, server, scripts, onChecked }: { connectionId: s
           <ul>{scripts.notices.map((notice) => <li key={notice}>{notice}</li>)}</ul>
         </div>
       )}
-      {script("there", "Part 1, for the other database", scripts.there, "Its administrator runs it there. PostgreSQL refuses it until somebody puts a password into it.")}
+      {script("there", "Part 1, for the other database", scripts.there, "Its administrator runs it there. PostgreSQL refuses it until someone replaces the password in it.")}
       {script("here", "Part 2, for this database", scripts.here, "Its administrator runs it here, with the same password. If anything fails, nothing is changed. The new tables get an owner of their own.")}
       <div className={styles.step}>
         <h3>Then check it</h3>

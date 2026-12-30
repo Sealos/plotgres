@@ -69,7 +69,7 @@ export function UnsavedDashboard({ id }: { id: string }) {
       title={`Your unsaved changes of ${draft.details.name}`}
       explanation={
         <>
-          This dashboard was deleted, or you may not change it any more. If it is in the archive, restore it to go on with it.{" "}
+          This dashboard was deleted, or you cannot change it any more. If it is in the archive, restore it to continue.{" "}
           {canEdit ? "You can save what you made as a new dashboard." : "Copy the texts that you want to keep."}
         </>
       }
