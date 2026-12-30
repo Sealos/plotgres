@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/Sealos/plotgres/internal/builder"
 	"github.com/Sealos/plotgres/internal/parameters"
@@ -17,6 +18,14 @@ func (s settings) first(key string, others []string) string {
 		return name
 	}
 	return others[0]
+}
+
+// firstOf is the same for a setting with a list of columns.
+func (s settings) firstOf(key string, others []string) string {
+	if names := append(s.texts(key), others...); len(names) > 0 {
+		return names[0]
+	}
+	return ""
 }
 
 func (c *mbCard) convertFunnel(q *foundQuestion) {
@@ -37,6 +46,42 @@ func (c *mbCard) convertFunnel(q *foundQuestion) {
 	// Metabase follows the order that somebody chose only as long as it is about the same column.
 	if s.has("funnel.rows") && s.text("funnel.order_dimension") == step {
 		q.approximate("Someone chose the order of its steps, or left some out. Plotgres shows all of them in the order of the rows.", "Sort and filter the steps in the SQL.")
+	}
+}
+
+// isSorted reports whether a column has dates, times or numbers.
+func isSorted(baseType string) bool {
+	return slices.ContainsFunc([]string{"Date", "Time", "Integer", "Decimal", "Float", "Number"}, func(part string) bool { return strings.Contains(baseType, part) })
+}
+
+func (c *mbCard) convertWaterfall(q *foundQuestion) {
+	s := c.Settings
+	dimensions, metrics := c.guess()
+	step, value := s.firstOf("graph.dimensions", dimensions), s.firstOf("graph.metrics", metrics)
+	if step == "" || value == "" {
+		q.asTable("It is not known which columns the waterfall chart shows. It is a table here.", chooseChart)
+		return
+	}
+	v := chart(questions.Waterfall)
+	v.XColumn, v.Series = &step, []questions.Series{{Column: value, Label: cut(oneLine(s.under("series_settings").under(value).text("title")), 200)}}
+	v.ShowTotals = true // Metabase stores it only if somebody changed it.
+	s.into("waterfall.show_total", &v.ShowTotals)
+	q.Visualization = v
+	c.convertNumbers(q, value)
+	if s.has("waterfall.increase_color") || s.has("waterfall.decrease_color") || s.has("waterfall.total_color") {
+		q.approximate("Its colours are left out. Plotgres has its own for up, down and the total.", "")
+	}
+	if s.flag("graph.show_goal") {
+		q.approximate("Its goal line is left out, because a waterfall chart has none in Plotgres.", "")
+	}
+	automatic := true
+	s.into("graph.y_axis.auto_range", &automatic)
+	if !automatic || s.text("graph.x_axis.title_text") != "" || s.text("graph.y_axis.title_text") != "" {
+		q.approximate("The titles and the fixed range of its axes are left out.", "")
+	}
+	// Metabase sorts dates and numbers before it adds them up, whatever the order of the rows is.
+	if s.text("graph.x_axis.scale") != "ordinal" && slices.ContainsFunc(c.Columns, func(column mbColumn) bool { return column.Name == step && isSorted(column.BaseType) }) {
+		q.approximate("Metabase sorts its steps by date or number. Plotgres shows them in the order of the rows.", "If the order is wrong, sort the steps in the question.")
 	}
 }
 

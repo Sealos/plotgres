@@ -639,6 +639,7 @@ You choose the type, the axis and the values beside the chart.
 | Funnel | [How many are left](#funnels) after each step |
 | Gauge | [One number](#gauges) between a lowest and a highest value |
 | Histogram | [How often values occur](#histograms), in groups of equal width |
+| Waterfall | [How changes add up](#waterfall-charts), step by step, to a total |
 | Box plot | [How numbers spread](#box-plots): the middle half, the median and outliers |
 | Pivot table | The values of one column as rows, and those of another as columns. **Shade by value** colours the cells like a heat map |
 | Cohorts | [Retention](#retention-cohorts): who comes back. Only for a result that has its columns |
@@ -773,6 +774,22 @@ FROM orders GROUP BY 1, 2 ORDER BY 1
 ```
 
 Plotgres won't build a histogram from a plain list of values.
+
+### Waterfall charts
+
+A waterfall chart shows how a series of increases and decreases leads to a total, such as from sales through refunds and costs to profit. Each bar starts where the previous one ended. You need one column with the names of the steps and one with the changes, where decreases are negative:
+
+```sql
+SELECT step, amount FROM (
+  SELECT 1 AS place, 'Sales' AS step, sum(total) AS amount FROM orders
+  UNION ALL SELECT 2, 'Refunds', -sum(amount) FROM refunds
+  UNION ALL SELECT 3, 'Costs', -sum(amount) FROM costs
+) AS steps ORDER BY place
+```
+
+The steps appear in the order of the rows. Don't return a row for the total, because Plotgres calculates it and draws it as the last bar. You can turn that off with **Total at the end** in the chart settings.
+
+Point at a bar, or use the arrow keys, to see the change and the running total after it. Steps without a value get no bar. If the row limit may have cut off some steps, the total is left out.
 
 ### Box plots
 
@@ -1012,7 +1029,7 @@ For questions in SQL, Plotgres doesn't guess which rows are behind a value. Crea
 | Pivot table | A cell. Totals and headings do nothing |
 | Cohorts | Nothing |
 | KPI card, gauge and large numbers | The number |
-| Funnel, box plot, histogram | A step, a box or a bar |
+| Funnel, box plot, histogram, waterfall | A step, a box or a bar. The total of a waterfall does nothing |
 | Table | A cell. If you chose one of the actions above, one press is enough. A link in a cell comes first |
 | Map, map of regions | The button in the details of a place |
 
@@ -1125,7 +1142,7 @@ Recipients see everything in the report, even if they have no access to Plotgres
 |---|---|
 | A KPI card, or a single row with up to 6 numbers | The numbers, large, with the change if the card compares two, and [which row](#one-number-from-several-rows) a KPI is from |
 | A gauge | The number, large, and a picture of the gauge |
-| A line, area, bar or pie chart, a funnel, a box plot, a histogram or a map of regions | A picture of the chart, and a table. A pie begins with its largest slice |
+| A line, area, bar or pie chart, a funnel, a box plot, a histogram, a waterfall or a map of regions | A picture of the chart, and a table. A pie begins with its largest slice |
 | Everything else | A table |
 | A text | The text |
 

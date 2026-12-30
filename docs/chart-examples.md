@@ -220,6 +220,38 @@ ORDER BY revenue DESC
 
 The bars have the order of the rows, so sort the query. `{{period.start}}` and `{{period.end}}` are the two ends of a single [period parameter](daily-use.md#periods), which people set to something like "last 90 days".
 
+### Waterfall chart
+
+A waterfall shows how a total comes about, with everything that adds to it and everything that takes away from it. This one starts with what people ordered in each category, and subtracts cancelled and returned orders.
+
+![Waterfall chart that goes up in three steps for accessories, coffee and tea, and down in two small, striped steps for cancelled and returned orders. The last bar is what the shop keeps.](images/charts/sales-after-returns-light.webp)
+
+[Sales after cancellations and returns in the demo](https://plotgres.com/demo/?example=sales-after-returns)
+
+```sql
+WITH sold AS (
+  SELECT category, status, quantity * unit_price AS value
+  FROM order_lines
+  JOIN orders ON orders.id = order_id
+  JOIN products ON products.id = product_id
+  JOIN customers ON customers.id = customer_id
+  WHERE ordered_at >= date_trunc('month', now()) - interval '3 months'
+    AND ordered_at < date_trunc('month', now())
+    [[AND country = {{country}}]]
+)
+SELECT step, amount
+FROM (
+  SELECT 1 AS place, category AS step, sum(value) AS amount FROM sold GROUP BY category
+  UNION ALL
+  SELECT 2, 'Cancelled', -sum(value) FROM sold WHERE status = 'cancelled'
+  UNION ALL
+  SELECT 3, 'Returned', -sum(value) FROM sold WHERE status = 'returned'
+) AS steps
+ORDER BY place, amount DESC
+```
+
+Each row is a step, and a negative number goes down. The steps have the order of the rows. Leave out a row for the total: with **Total at the end** ticked, Plotgres adds up the steps and draws the last bar. The other examples still count returned orders as revenue, so their numbers are higher.
+
 ### Pie chart
 
 A pie shows the shares of a few parts. With more than five or six, bars are easier to read.
@@ -501,7 +533,7 @@ These dashboards combine the charts above and add filters.
 
 [Sales overview in the demo](https://plotgres.com/demo/?example=sales-overview)
 
-Shows how revenue compares with last year and with the target, which channels the orders come from, when people order, and where they leave the web shop. **Country** filters most of the charts about orders, and **Device** those about visits.
+Shows how revenue compares with last year and with the target, what cancellations and returns cost, which channels the orders come from, when people order, and where they leave the web shop. **Country** filters most of the charts about orders, and **Device** those about visits.
 
 ### Products and stock
 

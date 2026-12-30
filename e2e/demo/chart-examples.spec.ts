@@ -29,6 +29,10 @@ function drawn(card: Locator, type = ""): Locator {
     case "map":
     case "regions":
       return card.getByRole("application", { name: /places/ });
+    case "histogram":
+      return card.getByRole("img", { name: /^Histogram of total, with \d+ groups from €0 to / });
+    case "waterfall":
+      return card.getByRole("img", { name: /^Waterfall chart of Sales by step, with \d+ steps\. Accessories: \+€.*Cancelled: [-−]€/ });
     default:
       return card.getByRole("img").or(card.getByRole("list")).or(card.getByRole("application")).or(card.getByRole("table"));
   }

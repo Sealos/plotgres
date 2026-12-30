@@ -4,6 +4,7 @@
  */
 import type { Drawing, SeriesChart } from "./model";
 import type { ChartPart } from "./part";
+import { describeStep } from "./waterfallModel";
 
 /** A slice, or what a series has at a position. */
 export interface PartPlace {
@@ -21,6 +22,10 @@ export function describePlace(chart: Drawing, { index, series: at }: PartPlace):
   if (chart.type === "pie") {
     const slice = chart.slices[index];
     return slice === undefined ? "" : `${slice.label}: ${chart.format.number(slice.text)}`;
+  }
+  const step = chart.waterfall?.[index];
+  if (step !== undefined) {
+    return describeStep(step, chart.xText(index));
   }
   const series = chart.series[at];
   const value = series?.valueAt(index);
@@ -87,7 +92,7 @@ export function nextPlace(chart: Drawing, hidden: ReadonlySet<string>, from: Par
   const isPie = chart.type === "pie";
   const series = isPie ? [0] : visibleSeries(chart, hidden);
   const count = isPie ? chart.slices.length : chart.x.length;
-  const isShown = (place: PartPlace) => (!isPie || !hidden.has(chart.slices[place.index]?.key ?? "")) && partOfPlace(chart, place) !== undefined;
+  const isShown = (place: PartPlace) => (!isPie || !hidden.has(chart.slices[place.index]?.key ?? "")) && (partOfPlace(chart, place) !== undefined || (chart.type !== "pie" && chart.waterfall?.[place.index]?.isTotal === true));
   /** The next position in a direction where any series has something, the same one first. */
   const along = (start: number, step: -1 | 1, own: number | undefined) => {
     for (let index = start; index >= 0 && index < count; index += step) {

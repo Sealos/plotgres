@@ -16,6 +16,7 @@ import { missingPeriods, periodOf, periodToSummarize } from "./periods";
 import { type BoxPlot, prepareBoxes } from "./boxModel";
 import { prepareHistogram } from "./histogramModel";
 import { fitsCohorts, hasCohorts, prepareCohorts, whyNotCohorts } from "./cohorts";
+import { describeWaterfall, prepareWaterfall, type WaterfallStep } from "./waterfallModel";
 import { type Cells, crossTable, type Heading, inOrder, nameOf, sharedCells } from "./table";
 
 export type { ChartType } from "./kinds";
@@ -59,7 +60,7 @@ export interface ChartSpec {
   stacked?: boolean;
   /** What becomes of several rows for one place, if there are groups. See combineOf. */
   combine?: Combine;
-  /** Those of a pivot table, shown unless it is false. */
+  /** Those of a pivot table, or the bar at the end of a waterfall. Shown unless it is false. */
   totals?: boolean;
   /** Shown unless it is false. */
   legend?: boolean;
@@ -119,6 +120,8 @@ export interface Slice {
 
 export interface SeriesChart {
   type: "line" | "area" | "bar" | "scatter";
+  /** There if each bar begins where the one before ended. The numbers of the only series are then where the bars end. */
+  waterfall?: readonly WaterfallStep[];
   /** There if the bars are groups of equal width, which touch each other: where the first one starts and the last one ends, and how the border before a group is written. */
   joined?: { from: number; to: number; edge: (index: number) => string };
   stacked: boolean;
@@ -436,7 +439,7 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   if (first === undefined) {
     return incompatible("Choose at least one column with numbers to draw.");
   }
-  if (result.partial === true && (type === "pivot" || type === "regions" || type === "pie" || type === "funnel" || group !== undefined || result.rowCount === 0)) {
+  if (result.partial === true && (type === "pivot" || type === "regions" || type === "pie" || type === "funnel" || type === "waterfall" || group !== undefined || result.rowCount === 0)) {
     return { state: "waiting" };
   }
   if (result.rowCount === 0 && result.truncated) {
@@ -478,6 +481,7 @@ const prepare: Record<Exclude<ChartType, "map" | "cohort" | "boxplot" | "histogr
   pivot: preparePivot,
   funnel: prepareFunnel,
   gauge: prepareGauge,
+  waterfall: prepareWaterfall,
 };
 
 /** Whether several rows can end up in one place. */
@@ -1352,6 +1356,9 @@ export function describeChart(chart: Drawing, hidden: ReadonlySet<string>): stri
     const details = [...(overBars ? ["a line"] : []), ...(right ? ["on the right axis"] : [])];
     return details.length === 0 ? label : `${label} (${details.join(" ")})`;
   });
+  if (chart.waterfall !== undefined) {
+    return `${describeWaterfall(chart, chart.waterfall)}${chart.goingOn === undefined ? "" : ` ${goingOnNote(chart)}`}`;
+  }
   if (chart.joined !== undefined) {
     return `Histogram of ${chart.xLabel}, with ${plural(chart.x.length, "group", "groups")} from ${chart.xText(0)}, up to ${chart.xText(chart.x.length - 1)}.`;
   }

@@ -55,6 +55,11 @@ type moreKinds struct {
 		Counts   []float64
 		From, To float64
 	}
+	Waterfall []struct {
+		Name, Way     string
+		From, To      float64
+		Change, After string
+	}
 	Words   []string
 	Shades  [][]any
 	Regions [][]any
@@ -97,6 +102,16 @@ func (want moreKinds) check(t *testing.T, table *table) {
 		notes, same = said, slices.Equal(h.names, w.Names) && slices.Equal(h.counts, w.Counts) && isClose(h.from, w.From) && isClose(h.to, w.To)
 		if !same {
 			t.Errorf("histogram\n%+v, want\n%+v", h, w)
+		}
+	case want.Waterfall != nil:
+		steps, said, _ := p.waterfall(table.columns, false)
+		notes, same = said, len(steps) == len(want.Waterfall)
+		for i := range min(len(steps), len(want.Waterfall)) {
+			got, w := steps[i], want.Waterfall[i]
+			same = same && got.name == w.Name && got.way == w.Way && got.from == w.From && got.to == w.To && got.change == w.Change && got.after == w.After
+		}
+		if !same {
+			t.Errorf("waterfall\n%+v, want\n%+v", steps, want.Waterfall)
 		}
 	case want.Boxes != nil:
 		s, said, _ := p.spreads(table.columns, table.count)

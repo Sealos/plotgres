@@ -22,6 +22,7 @@ const partOf: Partial<Record<VisualizationType, () => Promise<unknown>>> = {
   boxplot: loadBoxes,
   funnel: loadFunnel,
   histogram: loadCanvas,
+  waterfall: loadCanvas,
   gauge: loadGauge,
 };
 

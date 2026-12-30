@@ -20,7 +20,7 @@ const none: ReadonlySet<string> = new Set();
  * If there are too many for the height they lie and scroll, rather than stand without their names.
  */
 export function areLying(chart: Drawing, width: number, height: number): chart is SeriesChart {
-  if (chart.type !== "bar" || chart.goals.length > 0 || areInSequence(chart) || chart.series.length !== 1 || chart.series[0]?.overBars === true || chart.x.length > mostBars) {
+  if (chart.type !== "bar" || chart.waterfall !== undefined || chart.goals.length > 0 || areInSequence(chart) || chart.series.length !== 1 || chart.series[0]?.overBars === true || chart.x.length > mostBars) {
     return false;
   }
   const { limits, titles, x } = chart;

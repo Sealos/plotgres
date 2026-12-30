@@ -46,6 +46,11 @@ type Series struct {
 	Stacks bool // on those before it that stack too
 	Right  bool // whether it belongs to the second axis
 	Values []float64
+	// From is where each bar begins, for bars that begin where another one ends. Values are then where they end. All such series share
+	// the width of a place, because at most one of them has a bar there.
+	From []float64
+	// Striped sets a series with From apart from the others, which are plain.
+	Striped bool
 	// Labels are written beside the marks, if there are any.
 	Labels []string
 }
@@ -73,6 +78,8 @@ type Across struct {
 	// and between which others can be guessed.
 	Names     []string
 	KeepWhole bool
+	// KeepLast is whether the last name is written even if others have to make room.
+	KeepLast bool
 	// At are the positions on an axis of numbers or times, from the least on. Then Ticks has its marks, and there are no Names.
 	At    []float64
 	Ticks []Tick
@@ -104,6 +111,10 @@ type Chart struct {
 	Goals       []Goal
 	// FromZero is whether the vertical axis has to have zero, because lengths or areas are compared.
 	FromZero bool
+	// Levels are joined by thin lines behind the bars, from each place to the next one. NaN is none.
+	Levels []float64
+	// HideLegend leaves out the names of several series.
+	HideLegend bool
 	// GoingOn is the place of the period that is not over yet, or -1. Its marks are dashed.
 	GoingOn int
 }
@@ -172,6 +183,7 @@ func (c Chart) Draw(ctx context.Context) (*Picture, error) {
 	d.text(p, muted, p.fit(c.Across.Title, d.plot.width()), point{(d.plot.left + d.plot.right) / 2, height - margin - 3}, centered)
 
 	d.clip = box{d.plot.left - 7, d.plot.top - 7, d.plot.right + 7, d.plot.bottom}
+	d.drawLevels()
 	d.drawBars()
 	d.drawAreas()
 	if c.Left.Least == nil { // What is below an end that a person chose stays out of sight.
@@ -228,6 +240,9 @@ func (d *drawing) scaleAxes() {
 // zero in both directions.
 func (d *drawing) ends(series int) (begin, end []float64) {
 	s := d.Series[series]
+	if s.From != nil {
+		return s.From, s.Values
+	}
 	begin = make([]float64, len(s.Values))
 	if !s.Stacks {
 		return begin, s.Values
@@ -329,6 +344,26 @@ func (d *drawing) drawZero() {
 	}
 }
 
+// fill is how the bars of a series look beside those of others, without relying on colours.
+func (s Series) fill() image.Image {
+	switch {
+	case s.Striped:
+		return patterned(palette[slot(s.Color)], 2)
+	case s.From != nil:
+		return colorOf(s.Color)
+	}
+	return textured(s.Color)
+}
+
+func (d *drawing) drawLevels() {
+	for i := 1; i < len(d.Levels); i++ {
+		if level := d.Levels[i-1]; !math.IsNaN(level) {
+			y := d.y(level, false)
+			d.rect(muted, box{d.x(i - 1), y - 0.5, d.x(i), y + 0.5})
+		}
+	}
+}
+
 // drawBars draws the bars of each place beside each other, or on each other.
 func (d *drawing) drawBars() {
 	var bars []int
@@ -340,16 +375,16 @@ func (d *drawing) drawBars() {
 	if len(bars) == 0 {
 		return
 	}
-	left, width, beside := d.barPlaces(len(bars), d.Series[bars[0]].Stacks)
+	left, width, beside := d.barPlaces(len(bars), d.Series[bars[0]].Stacks || d.Series[bars[0]].From != nil)
 	for n, i := range bars {
 		s := d.Series[i]
 		begin, end := d.ends(i)
 		full := colorOf(s.Color)
-		if len(bars) > 1 {
-			full = textured(s.Color)
+		if len(bars) > 1 || s.Striped {
+			full = s.fill()
 		}
 		for place, value := range s.Values {
-			if math.IsNaN(value) || value == 0 {
+			if math.IsNaN(value) || begin[place] == end[place] {
 				continue
 			}
 			from := d.x(place) + left + float64(n)*beside
@@ -628,7 +663,7 @@ func (d *drawing) drawLabels() {
 		begin, end := d.ends(i)
 		shift, width := 0.0, 0.0
 		if n := slices.Index(bars, i); n >= 0 {
-			left, wide, beside := d.barPlaces(len(bars), s.Stacks)
+			left, wide, beside := d.barPlaces(len(bars), s.Stacks || s.From != nil)
 			shift, width = left+float64(n)*beside+wide/2, wide
 		}
 		for place, label := range s.Labels {
@@ -637,7 +672,12 @@ func (d *drawing) drawLabels() {
 			}
 			size := d.width(label)
 			at := point{d.x(place) + shift, d.y(end[place], s.Right) - 6}
-			if s.Form == Bar && s.Stacks {
+			if s.From != nil { // Always above the bar, where the next one never is.
+				if size > d.plot.width()/float64(d.Across.places())-2 {
+					continue
+				}
+				at.y = d.y(max(begin[place], end[place]), s.Right) - 5
+			} else if s.Form == Bar && s.Stacks {
 				from, to := d.y(begin[place], s.Right), d.y(end[place], s.Right)
 				if at.y = (from+to)/2 + ascent/2; math.Abs(from-to) < ascent+6 || size > width-4 {
 					continue // It does not fit into its part.

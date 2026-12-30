@@ -22,6 +22,7 @@ import { Pivot } from "./Pivot";
 import { ShownContext, type ShownMemory } from "./shown";
 import { Unplaced } from "./Unplaced";
 import { useCountries } from "./useCountries";
+import { areStriped, waterfallLegend } from "./waterfallModel";
 import { type Size, sizeOf, watchSize } from "./watchSize";
 
 const ChartCanvas = lazy(loadCanvas);
@@ -185,6 +186,8 @@ export function Chart({ result, spec, label, columns, onGroup, isEdited = false 
     content = <ChartCanvas chart={drawing} hidden={hidden} averaged={averaged} events={showsEvents ? (pageEvents?.events ?? noEvents) : noEvents} />;
   }
 
+  /** What its colours stand for. It cannot be switched off: without a step, the running total would be wrong. */
+  const ways = drawing === undefined || drawing.type === "pie" || !drawing.legend || drawing.waterfall === undefined ? [] : waterfallLegend(drawing.waterfall);
   const visible = entries.filter(({ key }) => !hidden.has(key)).length;
   /** A pivot table and cohorts are tables. */
   const canPicture = givesFiles && !asTable && prepared.state === "ready" && prepared.chart.type !== "pivot";
@@ -245,6 +248,16 @@ export function Chart({ result, spec, label, columns, onGroup, isEdited = false 
               </button>
             </li>
           )))}
+        </ul>
+      )}
+      {ways.length > 0 && (
+        <ul className={styles.legend} aria-label="Colours">
+          {ways.map(({ way, name, color }) => (
+            <li key={way} className={styles.meaning}>
+              <span className={styles.key} data-mark={way === "down" && (width === 0 || areStriped(drawing?.type === "pie" ? [] : (drawing?.waterfall ?? []), width)) ? "striped" : "bar"} style={{ color: `var(--chart-${String(color)})` }} />
+              {name}
+            </li>
+          ))}
         </ul>
       )}
       <div className={styles.body} data-figure={(chart?.type === "kpi" || chart?.type === "gauge") && !asTable && paper === undefined ? "" : undefined}>
