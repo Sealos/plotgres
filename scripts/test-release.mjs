@@ -21,6 +21,9 @@ let tags = new Map([[tag, commit]]);
 let green = [];
 let started = [];
 let canStart = true;
+/** The commits from before the workflow Pre-release, and the versions on npm. */
+let before = [];
+let onNpm = [];
 /** Called with each file that arrives, to damage it. */
 let whileUploading = (content) => content;
 
@@ -72,6 +75,8 @@ const routes = [
     const isRight = asked.get("branch") === "master" && asked.get("event") === "push" && asked.get("status") === "success";
     return isRight && { workflow_runs: green.filter((sha) => sha === (asked.get("head_sha") ?? sha)).map((sha) => ({ head_sha: sha })) };
   }],
+  ["GET", /^\/repos\/Sealos\/plotgres\/contents\/\.github\/workflows\/pre-release\.yml\?ref=(.+)$/, ([sha]) => !before.includes(sha) && {}],
+  ["GET", /^\/@plotgres%2fcore\/(.+)$/, ([version]) => onNpm.includes(version) && {}],
   ["POST", /^\/repos\/Sealos\/plotgres\/releases\/generate-notes$/, (_, body) => ({ body: `Changes since ${JSON.parse(body).previous_tag_name}` })],
   ["POST", /^\/repos\/Sealos\/plotgres\/releases$/, (_, body) => {
     const { target_commitish, ...values } = JSON.parse(body);
@@ -123,7 +128,7 @@ const run = (command, sha = commit, script = "release.sh") => new Promise((resol
   const child = spawn(fileURLToPath(new URL(script, import.meta.url)), command, {
     env: {
       PATH: process.env.PATH, HOME: folder, GH_CONFIG_DIR: folder, GH_HOST: "github.localhost", GH_TOKEN: "made-up", GITHUB_SHA: sha,
-      http_proxy: `http://127.0.0.1:${port}`, GH_NO_UPDATE_NOTIFIER: "1",
+      http_proxy: `http://127.0.0.1:${port}`, GH_NO_UPDATE_NOTIFIER: "1", NPM_REGISTRY: "http://npm.localhost",
     },
   });
   let output = "";
@@ -204,12 +209,19 @@ try {
   await prepare("one of an older version is refused", ["v1.9.1-rc.1"], 1, "would come before v1.10.0");
   await prepare("a short commit is refused", ["v1.11.0-beta.1", "2222222"], 1, "all 40 characters");
   await prepare("a commit without a green run is refused", ["v1.11.0-beta.1", newest], 1, `has not succeeded for ${newest}`);
+  before = [old];
+  await prepare("a commit from before the workflow is refused", ["v1.11.0-beta.1", old], 1, "is older than the workflow");
+  onNpm = ["1.11.0-beta.1"];
+  await prepare("a version that is only on npm is refused", ["v1.11.0-beta.1"], 1, "is already on npm");
+  onNpm = [];
   check("nothing was made", tags.size === 2 && releases.length === 0 && started.length === 0);
 
+  before = [];
   canStart = false;
   await prepare("if CI does not start, it says so", ["v1.11.0-beta.1"], 1, "Run the job again");
   green = [newest, newer, old];
   canStart = true;
+  onNpm = ["1.11.0-beta.1"]; // From this attempt.
   await prepare("a second attempt goes on", ["v1.11.0-beta.1"], 0, `is the tag of ${newer}`);
   const [first] = releases;
   check("the tag stays at its commit, with one draft", tags.get("v1.11.0-beta.1") === newer && releases.length === 1 && started.join() === "v1.11.0-beta.1");
@@ -221,10 +233,10 @@ try {
   await expect("it is published", ["publish", "v1.11.0-beta.1"], 0, "is published", newer);
   check("it is a pre-release and never the latest", first.prerelease === true && first.make_latest === "false");
   await prepare("a published one is refused", ["v1.11.0-beta.1"], 1, "already published");
-  tags.set("v1.11.0-beta.9", newer);
+  tags.set("v1.11.0-beta.9", newer); // Given up, so nobody got it.
   await prepare("one before another is refused", ["v1.11.0-beta.2"], 1, "v1.11.0-beta.9 is there already");
   await prepare("a chosen commit is taken", ["v1.11.0-beta.10", old], 0, `is the tag of ${old}`);
-  check("its notes begin after the pre-release before", releases.at(-1).body.endsWith("Changes since v1.11.0-beta.9"));
+  check("its notes begin after the pre-release before", releases.at(-1).body.endsWith("Changes since v1.11.0-beta.1"));
   tags.set("v1.11.0", newest);
   await prepare("after the release there are no more", ["v1.11.0-rc.1"], 1, "would come before v1.11.0");
 } finally {

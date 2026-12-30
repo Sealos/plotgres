@@ -5,7 +5,7 @@
 # usage: scripts/pre-release.sh VERSION [COMMIT]
 #
 # VERSION is such as v1.2.0-beta.1, before a version that is not released yet. COMMIT is one of master for which CI
-# succeeded, and otherwise the newest of those. It can run again after it failed. Needs the GitHub CLI and jq.
+# succeeded, and otherwise the newest of those. It can run again after it failed. Needs the GitHub CLI, curl and jq.
 set -euo pipefail
 
 if [[ $# -lt 1 || $# -gt 2 ]]; then
@@ -31,13 +31,12 @@ tags=$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref
 stable=$({ grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } <<<"$tags" | sort --version-sort | tail -n 1)
 [[ $(printf '%s\n' "$stable" "$target" | sort --version-sort | tail -n 1) == "$target" && $stable != "$target" ]] ||
 	fail "$version would come before $stable, which is there already."
-# What the notes begin after: the pre-release before this one, or the last release.
 earlier=$({ grep -E "^${target//./\\.}-(alpha|beta|rc)\.[0-9]+$" || true; } <<<"$tags" | { grep --invert-match --line-regexp --fixed-strings "$version" || true; } | sort --version-sort | tail -n 1)
 [[ -z $earlier || $(printf '%s\n' "$earlier" "$version" | sort --version-sort | tail -n 1) == "$version" ]] ||
 	fail "$earlier is there already, which comes after $version."
-previous=${earlier:-$stable}
 
-releases=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" | jq --slurp --arg tag "$version" 'add | map(select(.tag_name == $tag))')
+all=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" | jq --slurp add)
+releases=$(jq --arg tag "$version" 'map(select(.tag_name == $tag))' <<<"$all")
 [[ $(jq 'map(select(.draft | not)) | length' <<<"$releases") == 0 ]] || fail "$version is already published. Choose the next number."
 
 # A tag that is there comes from an attempt before, and never moves.
@@ -50,11 +49,24 @@ fi
 green=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?branch=master&event=push&status=success&per_page=1${commit:+&head_sha=$commit}" --jq '.workflow_runs[0].head_sha // empty')
 [[ -n $green ]] || fail "CI has not succeeded for ${commit:-any commit} on master."
 commit=$green
+# CI for a tag uses the workflows of its commit, and older ones cannot publish a pre-release.
+gh api "repos/$GH_REPO/contents/.github/workflows/pre-release.yml?ref=$commit" --silent 2>/dev/null ||
+	fail "$commit is older than the workflow Pre-release. Choose a newer commit, or wait until CI has succeeded for one."
 
 if [[ -z ${has_tag:-} ]]; then
+	# The workflow npm can publish a version of only the packages, which has no tag here.
+	status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "${NPM_REGISTRY:-https://registry.npmjs.org}/@plotgres%2fcore/${version#v}")
+	case $status in
+		404) ;;
+		200) fail "$version is already on npm, from another build. Choose the next number." ;;
+		*) fail "npm answered $status, so nobody knows whether it has $version already. Run the job again." ;;
+	esac
 	gh api "repos/$GH_REPO/git/refs" --raw-field "ref=refs/tags/$version" --raw-field "sha=$commit" --silent
 fi
 if [[ $(jq length <<<"$releases") == 0 ]]; then
+	# The notes begin after the pre-release before this one that people could get, or after the last release.
+	previous=$(jq --raw-output --arg start "$target-" 'map(select((.draft | not) and (.tag_name | startswith($start))) | .tag_name)[]' <<<"$all" | sort --version-sort | tail -n 1)
+	previous=${previous:-$stable}
 	changes=$(gh api "repos/$GH_REPO/releases/generate-notes" --raw-field "tag_name=$version" --raw-field "previous_tag_name=$previous" --jq .body)
 	notes="This version is for trying what comes in ${target#v}. It has passed the same checks as a release, but can still change. Nobody gets it without asking for it.
 

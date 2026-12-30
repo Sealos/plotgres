@@ -19,9 +19,9 @@ on:
 
 permissions: {}
 
-# Together with release.yml, so that nobody releases a version while its pre-release is made.
+# Not that of release.yml: there, a run that waits is dropped for the next one, and a release must not be.
 concurrency:
-  group: release
+  group: pre-release
 
 jobs:
   pre-release:

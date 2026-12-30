@@ -1108,9 +1108,9 @@ A pre-release lets people try what is on `master` before it is released. In **Ac
 gh workflow run pre-release.yml -f version=v1.2.0-beta.1
 ```
 
-It takes the newest commit of `master` for which CI succeeded. To choose another one, add `-f commit=` with all 40 characters. The version ends in `-alpha.1`, `-beta.1` or `-rc.1`, and the part before that is the version you expect to release next: see the release pull request.
+It takes the newest commit of `master` for which CI succeeded. To choose another one, add `-f commit=` with all 40 characters. It must already contain this workflow. The version ends in `-alpha.1`, `-beta.1` or `-rc.1`, and the part before that is the version you expect to release next: see the release pull request.
 
-`scripts/pre-release.sh` creates the tag and a draft marked as a pre-release, with a list of the pull requests since the previous pre-release or release. It then starts CI for the tag, which does the same as [for a release](#what-happens-when-a-version-is-released): signed programs, images, the Helm chart and the npm packages. If the workflow fails, run its job again. If CI fails, see the table above. The next attempt after a mistake on `master` needs a new number.
+`scripts/pre-release.sh` creates the tag and a draft marked as a pre-release, with a list of the pull requests since the previous pre-release or release. It then starts CI for the tag, which does the same as [for a release](#what-happens-when-a-version-is-released): signed programs, images, the Helm chart and the npm packages. If the workflow fails, run its job again. If CI fails, see the table above. The next attempt after a mistake on `master` needs a new number. So does a version that `npm.yml` has already published for the packages alone.
 
 People get a pre-release only if they ask for it:
 
