@@ -19,6 +19,10 @@ type stored struct {
 	address, signing  secret.Encrypted
 }
 
+func (w *stored) destination() delivery.Destination {
+	return delivery.Destination{Channel: w.channel, Recipient: w.name}
+}
+
 type querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
