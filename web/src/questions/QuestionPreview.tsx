@@ -9,7 +9,7 @@ import { stepsOf } from "../builder/words";
 import { SqlText } from "../editor/SqlText";
 import { labelOf } from "../sql/parameters";
 import { Icon } from "../ui";
-import { toDeclaration } from "./draft";
+import { toDeclaration } from "./declaration";
 import styles from "./QuestionPreview.module.css";
 
 /** What a question is and how it is asked, without running it. */

@@ -214,21 +214,6 @@
   padding-right: var(--space-2);
 }
 
-.answer {
-  height: 100%;
-}
-
-/* Rows of the run before, until the new ones are there. */
-.answer[data-earlier] {
-  animation: dim 200ms 150ms forwards;
-}
-
-@keyframes dim {
-  to {
-    opacity: 0.45;
-  }
-}
-
 /* In a line of its own, see Tabs. */
 .status {
   padding: var(--space-1) var(--space-3);
@@ -266,11 +251,6 @@
     inset: -0.5rem 0;
     content: "";
   }
-}
-
-.message {
-  display: block;
-  overflow-wrap: anywhere;
 }
 
 .outlinedPane {

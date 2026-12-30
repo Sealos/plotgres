@@ -5,7 +5,7 @@ import { useRun } from "../runs/useRun";
 import { type CatalogTable, kindNames } from "../sql/catalog";
 import { Button, Dialog, EmptyState, LoadingState } from "../ui";
 import type { Execution } from "../workspace/execution";
-import { Answer } from "../workspace/QuestionWorkspace";
+import { Answer } from "../workspace/Answer";
 import styles from "./TablePreview.module.css";
 
 const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
