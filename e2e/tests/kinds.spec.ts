@@ -46,9 +46,8 @@ test.describe("as an editor", () => {
     const connection = await library.connection({ default_access: "sql" });
     const sql = "select * from (values ('Sales', 1200.10), ('Refunds', -1500.00), ('Unknown', null), ('Grant', 500.20)) as t (step, amount)";
     const question = await library.question(connection, sql, { name: unique("Profit"), ...chart("bar", "step", "amount") });
-    await page.goto(`/questions/${question.id}/edit`);
-    await page.getByRole("button", { name: "Run", exact: true }).click();
-    await page.getByRole("radio", { name: "Waterfall chart" }).check({ force: true });
+    await page.goto(`/questions/${question.id}`);
+    await page.getByRole("form", { name: "Chart settings" }).getByRole("radio", { name: "Waterfall chart" }).check({ force: true });
     const drawing = page.getByRole("img", { name: "Waterfall chart of amount by step, with 4 steps. Sales: +1,200.10, running total 1,200.10. Refunds: -1,500.00, running total -299.90. Unknown: no value, running total -299.90. Grant: +500.20, running total 200.30. Total: 200.30." });
     await expect(drawing).toBeVisible();
     await expect(page.getByRole("list", { name: "Colours" }).getByRole("listitem")).toHaveText(["Up", "Down", "Total"]);

@@ -402,6 +402,7 @@
 
 /* In pixels, see print/sizes.module.css. */
 .chart[data-paper] .legend button,
+.chart[data-paper] .legend .meaning,
 .chart[data-paper] .scale {
   min-height: 24px;
   line-height: 24px;
@@ -414,6 +415,11 @@
 .chart[data-paper] .key {
   width: 8px;
   height: 8px;
+}
+
+.chart[data-paper] .key[data-mark="striped"] {
+  width: 12px;
+  height: 12px;
 }
 
 .chart[data-paper] .key:is([data-mark="line"], [data-mark="dotted"]) {
