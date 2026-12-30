@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -162,5 +163,20 @@ func TestStoppingWaitsForTheBackground(t *testing.T) {
 	}, func() { close(closed) })
 	if err != nil || !finished {
 		t.Errorf("finished = %t, error = %v", finished, err)
+	}
+}
+
+// Only a Node process can use it, so nobody else learns that it is there, and nothing starts without a pipe.
+func TestInNodeNeedsAPipe(t *testing.T) {
+	t.Parallel()
+	if about, err := os.Stdin.Stat(); err != nil || about.Mode()&os.ModeCharDevice == 0 {
+		t.Skip("the standard input of the tests is not /dev/null")
+	}
+	err := run(t.Context(), []string{inNode}, func(string) string { return "" }, io.Discard, io.Discard)
+	if err == nil || err.Error() != usage {
+		t.Errorf("the error is %v", err)
+	}
+	if strings.Contains(usage, inNode) {
+		t.Error("it is in the usage")
 	}
 }

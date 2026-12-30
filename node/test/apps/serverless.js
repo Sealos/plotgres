@@ -7,11 +7,21 @@ import { plotgres } from "@plotgres/core";
 
 let busy = 1; // Until the test knows that it has started, because it cannot ask a process that stands still.
 let isKnown = false;
-const begin = () => { busy++; };
+/** The program of Plotgres, if there is one: the host stops the whole machine. */
+let program;
+const begin = () => {
+  busy++;
+  if (program !== undefined && process.env.FREEZE === "true") {
+    process.kill(program, "SIGCONT");
+  }
+};
 const end = () => {
   if (--busy === 0 && process.env.FREEZE === "true") {
     setImmediate(() => {
       if (busy === 0) {
+        if (program !== undefined) {
+          process.kill(program, "SIGSTOP");
+        }
         process.kill(process.pid, "SIGSTOP");
       }
     });
@@ -21,7 +31,11 @@ const until = (work) => {
   begin();
   work.finally(end);
 };
-const analytics = plotgres({ waitUntil: until });
+const log = (entry) => {
+  program = entry.pid ?? program;
+  console.error(entry.setup_token === undefined ? JSON.stringify(entry) : `Create one with this token: ${entry.setup_token}`);
+};
+const analytics = plotgres({ waitUntil: until, log });
 
 createServer((request, response) => {
   begin();
