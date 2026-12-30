@@ -492,7 +492,7 @@ The `visualization` of a question refers to columns of its result by name. Wheth
 - `treemap` takes the names of its areas from `x_column` and their sizes from its one series. `group_column` splits each area again. Rows with the same names are added up, and only values above zero are drawn.
 - `sunburst` shows the same as rings around each other. `x_column` is the inner ring and `group_column` the second, which it needs too. `level_columns` is a list of up to two more columns for the outer rings.
 - `histogram` draws a result with the columns `bin_from`, `bin_to` and `value_count`, one row per group. You don't name them, `series` is empty, and there is no `x_column`. All groups need the same width, and empty ones can be left out.
-- `waterfall` has its steps in `x_column`, in the order of the rows, and the change of each step in its only series. `show_totals` adds a bar with the sum of all steps, so don't return a row for it.
+- `waterfall` has its steps in `x_column`, in the order of the rows, and the change of each step in its only series. `show_totals` adds a bar with the sum of all steps, so don't return a row for it. In the public API and in files for Git sync, that bar is there unless you turn it off.
 - `sankey` shows how much goes from the names in `x_column` to those in `group_column`. It needs both, and one series. Several rows for the same two names are always added up.
 - `regions`: `x_column` has countries, by ISO code or name. It has one series, and `combine` applies if a country has several rows.
 - `cohort` draws a result with the columns `cohort`, `people_in_cohort`, `periods_later`, `people`, `percent` and `is_over`. You don't name them, except for the only series, which is `percent` or `people`.

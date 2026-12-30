@@ -789,7 +789,7 @@ UNION ALL
 SELECT category, product, sum(total) FROM sales GROUP BY 1, 2
 ```
 
-The height of a name is what comes in or what goes out, whichever is more. Point at a flow to see its value and its share of the name where it starts. With the keyboard, up and down go through the names, and left and right follow their flows. On a phone, in a small card, or when there are too many steps for the width, you get a list of the flows with the largest first.
+The height of a name is what comes in or what goes out, whichever is more. Point at a flow to see its value and its share of the name where it starts. With the keyboard, up and down go through the names, and left and right follow their flows. If the card is too small for the number of steps, as on a phone, you get a list of the flows with the largest first.
 
 Several rows for the same flow are added up. Rows that cannot be drawn, because their value is missing, zero or negative or because they start and end at the same name, are counted in a note below the diagram. Flows that lead back to an earlier name are drawn as dashed lines around the bottom.
 
@@ -1211,7 +1211,7 @@ Slack gets the numbers, tables with 10 rows and 5 columns, and a link, without f
 
 ### Pictures in emails
 
-Pictures show the whole chart, even if the table has only some of its rows. They are part of the message, so nothing is loaded when someone opens it. People who can't see them, or whose mail program blocks them, get a description and the table. Events and [colour themes](#colour-themes) aren't in pictures.
+Pictures show the whole chart, even if the table has only some of its rows. Only a Sankey diagram without enough room for its names becomes bars, with the largest flows. They are part of the message, so nothing is loaded when someone opens it. People who can't see them, or whose mail program blocks them, get a description and the table. Events and [colour themes](#colour-themes) aren't in pictures.
 
 A box plot shows the first 40 boxes, and its table has the number of outliers without listing them. A map of regions has the numbers of the 10 largest countries below it.
 
