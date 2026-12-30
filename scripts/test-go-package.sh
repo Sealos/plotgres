@@ -41,6 +41,11 @@ docker run --detach --init --name "$name-go" --network "$name" --volume "$work:/
 	--volume "$prefix-go-mod:/downloads" --volume "$prefix-go-build:/root/.cache/go-build" --env CGO_ENABLED=0 \
 	--env "PLOTGRES_TEST_DATABASE_URL=postgres://postgres:made-up@$name-postgres:5432/postgres?sslmode=disable" \
 	"$image" sleep 3600 >/dev/null
+# Over TCP, because the temporary server of the first start has only a socket.
+for _ in $(seq 240); do
+	if docker exec "$name-postgres" pg_isready --quiet --host 127.0.0.1 --username postgres; then break; fi
+	sleep 0.5
+done
 within() { docker exec "$name-go" sh -euc "$1"; }
 
 within "apk add --quiet bash git
