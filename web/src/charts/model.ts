@@ -119,10 +119,8 @@ export interface Slice {
 
 export interface SeriesChart {
   type: "line" | "area" | "bar" | "scatter";
-  /** Where the axis below starts and ends if the bars are groups of equal width, which touch each other. */
-  joined?: { from: number; to: number };
-  /** How the ends of these groups are written. The numbers of the bars are counts. */
-  edges?: Format;
+  /** There if the bars are groups of equal width, which touch each other: where the first one starts and the last one ends, and how the border before a group is written. */
+  joined?: { from: number; to: number; edge: (index: number) => string };
   stacked: boolean;
   xAxis: "category" | "time" | "number";
   xLabel: string;

@@ -108,7 +108,15 @@ export function prepareHistogram(result: ResultSet, { format: formats, labels }:
   const largest = bins.reduce((most, { count }) => Math.max(most, count), 0);
   const chart: SeriesChart = {
     type: "bar",
-    joined: { from: first.start, to: first.start + places * width },
+    joined: {
+      from: first.start,
+      to: first.start + places * width,
+      edge: (index) => {
+        const text = endAt(index);
+        // The short form of a number that JavaScript would round could be wrong.
+        return Math.abs(Number(text)) <= Number.MAX_SAFE_INTEGER ? format.tick(Number(text), width, Math.max(Math.abs(first.start), Math.abs(last.end))) : format.number(text);
+      },
+    },
     stacked: false,
     goingOn: undefined,
     periodText: rangeOf,
@@ -138,7 +146,6 @@ export function prepareHistogram(result: ResultSet, { format: formats, labels }:
     titles: { x: what, y: "", right: "" },
     limits: { min: undefined, max: undefined },
     format: amounts,
-    edges: format,
   };
   return {
     state: "ready",

@@ -23,6 +23,8 @@ type histogram struct {
 	counts   []float64
 	from, to float64
 	missing  float64
+	// edge writes the border before a group.
+	edge func(place int) string
 }
 
 func (p *plan) histogram(columns []query.Column) (h histogram, notes []string, ok bool) {
@@ -92,13 +94,13 @@ func (p *plan) histogram(columns []query.Column) (h histogram, notes []string, o
 	for _, one := range bins {
 		distance := between(froms[first.row], froms[one.row])
 		place := int(math.Round(distance / width))
-		if isThere[place] || !isNear(between(froms[one.row], tos[one.row]), firstWidth) || !isNear(float64(place)*width, distance) {
+		if place < 0 || place >= len(h.names) || isThere[place] || !isNear(between(froms[one.row], tos[one.row]), firstWidth) || !isNear(float64(place)*width, distance) {
 			return h, nil, false
 		}
 		isThere[place] = true
 		h.names[place], h.counts[place] = style.write(*froms[one.row])+" to "+style.write(*tos[one.row]), one.number
 	}
-	h.from, h.to = first.start, first.start+places*width
+	h.from, h.to, h.edge = first.start, first.start+places*width, written
 	if h.missing > 0 {
 		notes = append(notes, pluralOf(h.missing, "row without a value is", "rows without a value are")+" not shown.")
 	}
@@ -109,22 +111,26 @@ func (p *plan) histogram(columns []query.Column) (h histogram, notes []string, o
 	return h, notes, true
 }
 
-// edgeTicks are the ends of groups that are written: every one, or every second, fifth, tenth and so on. It is edgeTicks in
+// edgeTicks are the borders of groups that are written: every one, or every second, fifth, tenth and so on, at round numbers. They
+// are counted from the first border, because adding to a large number can leave it as it was. It is edgeTicks in
 // web/src/charts/options.ts.
-func edgeTicks(h histogram, style numberStyle) []pictures.Tick {
-	groups := float64(len(h.counts))
-	every := 200.0
-	for _, count := range []float64{100, 50, 20, 10, 5, 2, 1} {
-		if groups/count <= mostTicks {
+func (h histogram) edgeTicks() []pictures.Tick {
+	groups := len(h.counts)
+	every := 200
+	for _, count := range []int{100, 50, 20, 10, 5, 2, 1} {
+		if float64(groups)/float64(count) <= mostTicks {
 			every = count
 		}
 	}
-	width := (h.to - h.from) / groups
-	step := width * every
+	first := 0
+	if before := math.Round(h.from / ((h.to - h.from) / float64(groups))); math.Abs(before) < 1<<53 {
+		first = int(before)
+	}
 	var ticks []pictures.Tick
-	for i := math.Ceil(h.from/step - 1e-9); i*step <= h.to+step*1e-9; i++ {
-		at := toPrecision(i*step, 12) + 0
-		ticks = append(ticks, pictures.Tick{At: at, Text: style.tick(at, width, max(math.Abs(h.from), math.Abs(h.to)))})
+	for i := range groups + 1 {
+		if (first+i)%every == 0 {
+			ticks = append(ticks, pictures.Tick{At: float64(i), Text: h.edge(i)})
+		}
 	}
 	return ticks
 }
@@ -147,10 +153,10 @@ func (t *table) drawHistogram(ctx context.Context) (drawn *pictures.Picture, alt
 	}
 	edges := make([]float64, len(h.counts)+1)
 	for i := range edges {
-		edges[i] = h.from + (h.to-h.from)*(float64(i)/float64(len(h.counts)))
+		edges[i] = float64(i)
 	}
 	chart := pictures.Chart{
-		Across:   pictures.Across{At: edges, Ticks: edgeTicks(h, styleOf(t.plan.v)), Joined: true},
+		Across:   pictures.Across{At: edges, Ticks: h.edgeTicks(), Joined: true},
 		Left:     pictures.Up{Write: numberStyle{}.tick},
 		Series:   []pictures.Series{series},
 		FromZero: true, GoingOn: -1,

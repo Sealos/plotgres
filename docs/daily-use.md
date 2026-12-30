@@ -716,7 +716,7 @@ A single value far away from the rest makes every group very wide. Filter it out
 In a SQL query you do the counting yourself and return the columns `bin_from`, `bin_to` and `value_count`, with one row per group. Empty groups can be left out. This query uses a width of 10:
 
 ```sql
-SELECT floor(total / 10) * 10 AS bin_from, floor(total / 10) * 10 + 10 AS bin_to, count(*) AS value_count
+SELECT floor(total / 10.0) * 10 AS bin_from, floor(total / 10.0) * 10 + 10 AS bin_to, count(*) AS value_count
 FROM orders GROUP BY 1, 2 ORDER BY 1
 ```
 

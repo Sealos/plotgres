@@ -81,7 +81,7 @@ func (b *compiler) histogram(query *Query, from []string) (*Query, error) {
 		query.joined = strings.Join(from, line)
 	}
 	query.Columns = BinColumns()
-	query.end = h.steps(integerBits[of.t.name] != 0, outer)
+	query.end = h.steps(outer)
 
 	query.types = map[uint32]catalog.Type{}
 	for i, name := range BinColumns() {
@@ -108,7 +108,7 @@ func exactly(of expression) string {
 
 // steps is the SQL after the rows with their value. The remainder of a numeric is exact, and a quotient is rounded, so the start of
 // a group is worked out without one. NaN is above infinity.
-func (h Histogram) steps(isWhole bool, line string) string {
+func (h Histogram) steps(line string) string {
 	step := fmt.Sprintf(`
 ), step AS (
   SELECT %s::numeric AS width`, strconv.FormatFloat(h.Width, 'f', -1, 64))
@@ -118,19 +118,16 @@ func (h Histogram) steps(isWhole bool, line string) string {
 			groups = usualGroups
 		}
 		width := "CASE WHEN size <= power THEN 1 WHEN size <= 2 * power THEN 2 WHEN size <= 5 * power THEN 5 ELSE 10 END * power"
-		if isWhole {
-			width = "greatest(" + width + ", 1)"
-		}
 		step = fmt.Sprintf(`
 ), sizes AS (
-  SELECT (max(value) - min(value)) / %d AS size
+  SELECT (max(value) - min(value)) / %d AS size, bool_and(value = trunc(value)) AS is_whole
   FROM numbers
   WHERE value > '-Infinity' AND value < 'Infinity'
 ), powers AS (
-  SELECT size, CASE WHEN size > 0 THEN 10::numeric ^ floor(log(size)) END AS power
+  SELECT size, is_whole, CASE WHEN size > 0 THEN 10::numeric ^ floor(log(size)) END AS power
   FROM sizes
 ), step AS (
-  SELECT coalesce(%s, 1) AS width
+  SELECT coalesce(greatest(%s, CASE WHEN is_whole THEN 1 END), 1) AS width
   FROM powers`, groups, width)
 	}
 	return strings.ReplaceAll(step+`
@@ -171,7 +168,7 @@ func (h Histogram) ends(b *compiler, part Part) (from, to string, isEmpty, ok bo
 		found[g.Column] = &g
 	}
 	if found[0] == nil || found[1] == nil || found[0].Empty != found[1].Empty {
-		b.fail("behind.groups", "must have both ends of a group")
+		b.fail("behind", "must have both borders of a group")
 		return "", "", false, false
 	}
 	if found[0].Empty {
