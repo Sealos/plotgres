@@ -6,24 +6,64 @@ import { chart, type Library, unique } from "../library.ts";
 
 const card = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 const orders = { alias: "orders", schema: "public", table: "orders" };
-const customers = { type: "inner", left_alias: "orders", alias: "customers", schema: "public", table: "customers", left_columns: ["customer_id"], right_columns: ["id"] };
-const monthly = { source: orders, columns: [{ alias: "orders", column: "ordered_at", time_bucket: "month" }, { aggregate: "count" }], sorts: [{ column: 0 }] };
+const customers = {
+  type: "inner",
+  left_alias: "orders",
+  alias: "customers",
+  schema: "public",
+  table: "customers",
+  left_columns: ["customer_id"],
+  right_columns: ["id"],
+};
+const monthly = {
+  source: orders,
+  columns: [{ alias: "orders", column: "ordered_at", time_bucket: "month" }, { aggregate: "count" }],
+  sorts: [{ column: 0 }],
+};
 const byCountry = {
-  source: orders, joins: [customers], columns: [{ alias: "customers", column: "country" }, { aggregate: "count" }], sorts: [{ column: 1, descending: true }], row_limit: 6,
+  source: orders,
+  joins: [customers],
+  columns: [{ alias: "customers", column: "country" }, { aggregate: "count" }],
+  sorts: [{ column: 1, descending: true }],
+  row_limit: 6,
   filters: [{ alias: "customers", column: "country", operator: "in", parameter: "countries" }],
 };
-const countries = { name: "countries", label: "Countries", type: "text", default_value: null, multiple: true, required: false };
+const countries = {
+  name: "countries",
+  label: "Countries",
+  type: "text",
+  default_value: null,
+  multiple: true,
+  required: false,
+};
 const land = { name: "land", label: "Country", type: "text", default_value: null, multiple: true };
 
 /** Two cards: orders by month, which do what every card does, and by country, which filter the page. */
 async function sales(library: Library, changes: object = {}) {
   const connection = await library.connection({ default_access: "explore" });
-  const months = await library.built(connection, monthly, { name: "Orders by month", ...chart("line", "ordered_at_month", "count") });
-  const lands = await library.built(connection, byCountry, { name: "Orders by country", parameters: [countries], ...chart("bar", "country", "count") });
-  const dashboard = await library.dashboard([
-    { question: months, width: 7, height: 6 },
-    { question: lands, x: 7, width: 5, height: 6, mappings: [{ parameter: "countries", filter: "land" }], click: { kind: "filter", values: [{ column: "country", filter: "land" }] } },
-  ], { name: unique("Shop"), filters: [land], ...changes });
+  const months = await library.built(connection, monthly, {
+    name: "Orders by month",
+    ...chart("line", "ordered_at_month", "count"),
+  });
+  const lands = await library.built(connection, byCountry, {
+    name: "Orders by country",
+    parameters: [countries],
+    ...chart("bar", "country", "count"),
+  });
+  const dashboard = await library.dashboard(
+    [
+      { question: months, width: 7, height: 6 },
+      {
+        question: lands,
+        x: 7,
+        width: 5,
+        height: 6,
+        mappings: [{ parameter: "countries", filter: "land" }],
+        click: { kind: "filter", values: [{ column: "country", filter: "land" }] },
+      },
+    ],
+    { name: unique("Shop"), filters: [land], ...changes },
+  );
   return { connection, months, lands, dashboard };
 }
 
@@ -66,17 +106,41 @@ test.describe("as an editor", () => {
     await screenshot(page, "click-next-steps");
 
     const name = await menu.getAttribute("aria-label");
-    const month = new Date(`${name?.replace("Drill down into ", "") ?? ""} 1 UTC`.replace(/^(\w+) (\d+) 1/, "$1 1 $2")).toISOString().slice(0, 10);
-    const [, expected = ""] = (await library.export(connection, `select count(*) from orders where ordered_at >= '${month}' and ordered_at < '${month}'::date + interval '1 month'`)).trim().split("\n");
+    const month = new Date(`${name?.replace("Drill down into ", "") ?? ""} 1 UTC`.replace(/^(\w+) (\d+) 1/, "$1 1 $2"))
+      .toISOString()
+      .slice(0, 10);
+    const [, expected = ""] = (
+      await library.export(
+        connection,
+        `select count(*) from orders where ordered_at >= '${month}' and ordered_at < '${month}'::date + interval '1 month'`,
+      )
+    )
+      .trim()
+      .split("\n");
     await menu.getByRole("menuitem", { name: "Show the rows behind it" }).click();
     const rows = page.getByRole("dialog", { name: /^The rows behind / });
-    await expect(rows.getByText(new RegExp(`^${Number(expected) > 1000 ? "1,000" : Number(expected).toLocaleString("en")} rows, 7 columns`))).toBeVisible();
+    await expect(
+      rows.getByText(
+        new RegExp(`^${Number(expected) > 1000 ? "1,000" : Number(expected).toLocaleString("en")} rows, 7 columns`),
+      ),
+    ).toBeVisible();
     await screenshot(page, "click-rows");
     // On a phone, the wide table scrolls by itself, and what is around it stays in view.
     const size = page.viewportSize();
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect.poll(() => rows.evaluate((dialog) => [...dialog.querySelectorAll("*")].filter((part) =>
-      part.scrollWidth > part.clientWidth + 1 && ["auto", "scroll"].includes(getComputedStyle(part).overflowX) && part.querySelector("p, h2") !== null).length)).toBe(0);
+    await expect
+      .poll(() =>
+        rows.evaluate(
+          (dialog) =>
+            [...dialog.querySelectorAll("*")].filter(
+              (part) =>
+                part.scrollWidth > part.clientWidth + 1 &&
+                ["auto", "scroll"].includes(getComputedStyle(part).overflowX) &&
+                part.querySelector("p, h2") !== null,
+            ).length,
+        ),
+      )
+      .toBe(0);
     await page.setViewportSize(size ?? { width: 1280, height: 800 });
     await rows.getByRole("button", { name: "Close" }).last().click();
 
@@ -106,7 +170,9 @@ test.describe("as an editor", () => {
     await expect(menu.getByRole("menuitem", { name: "What changed?" })).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(menu.getByRole("menuitem", { name: "Show by day" })).toBeFocused();
-    await expectAccessible(page, async () => { await expect(card(page, "Orders by month").getByRole("img")).toBeVisible(); });
+    await expectAccessible(page, async () => {
+      await expect(card(page, "Orders by month").getByRole("img")).toBeVisible();
+    });
     await page.reload();
     await parts.focus();
     await page.keyboard.press("ArrowRight");
@@ -129,9 +195,14 @@ test.describe("as an editor", () => {
     await italy.click();
     await expect(page).toHaveURL(new RegExp(`${dashboard.id}$`));
 
-    const written = await library.question(connection, "select country, count(*) as people from customers where country = {{country}} group by 1", {
-      name: unique("People of a country"), parameters: [{ name: "country", label: "Country", type: "text", default_value: null, required: true }],
-    });
+    const written = await library.question(
+      connection,
+      "select country, count(*) as people from customers where country = {{country}} group by 1",
+      {
+        name: unique("People of a country"),
+        parameters: [{ name: "country", label: "Country", type: "text", default_value: null, required: true }],
+      },
+    );
     await page.getByRole("link", { name: "Edit", exact: true }).click();
     await page.getByRole("button", { name: "More for Orders by country" }).click();
     await page.getByRole("menuitem", { name: "What a click does" }).click();
@@ -151,7 +222,10 @@ test.describe("as an editor", () => {
 
   test("the area below a line and the line itself can be pressed", async ({ page, library }) => {
     const connection = await library.connection({ default_access: "explore" });
-    const area = await library.built(connection, monthly, { name: "Area", ...chart("area", "ordered_at_month", "count") });
+    const area = await library.built(connection, monthly, {
+      name: "Area",
+      ...chart("area", "ordered_at_month", "count"),
+    });
     const dashboard = await library.dashboard([{ question: area, width: 8, height: 6 }]);
     await page.goto(`/dashboards/${dashboard.id}`);
     const canvas = card(page, "Area").getByRole("img");
@@ -160,7 +234,12 @@ test.describe("as an editor", () => {
     // From far above the line to deep inside of the area, in small steps that cross the line.
     for (const part of [0.1, 0.3, 0.35, 0.4, 0.45, 0.6, 0.85]) {
       await canvas.click({ position: { x: (box?.width ?? 0) / 2, y: (box?.height ?? 0) * part } });
-      await expect(page.getByRole("menu", { name: /^Drill down into / }).getByRole("menuitem").first()).toBeFocused();
+      await expect(
+        page
+          .getByRole("menu", { name: /^Drill down into / })
+          .getByRole("menuitem")
+          .first(),
+      ).toBeFocused();
       await page.keyboard.press("Escape");
       await expect(page.getByRole("menu", { name: /^Drill down into / })).toHaveCount(0);
     }
@@ -168,9 +247,32 @@ test.describe("as an editor", () => {
 
   test("a cell of a table and of a pivot table lead further on the page of a question", async ({ page, library }) => {
     const connection = await library.connection({ default_access: "explore" });
-    const definition = { source: orders, joins: [customers], columns: [{ alias: "customers", column: "country" }, { alias: "orders", column: "status" }, { aggregate: "count" }] };
-    const pivot = await library.built(connection, definition, { name: unique("Orders by status"), visualization: { type: "pivot", x_column: "country", group_column: "status", series: [{ column: "count", label: "" }] } });
-    const [, expected = ""] = (await library.export(connection, "select count(*) from orders join customers on customers.id = customer_id where country = 'IT' and status = 'returned'")).trim().split("\n");
+    const definition = {
+      source: orders,
+      joins: [customers],
+      columns: [
+        { alias: "customers", column: "country" },
+        { alias: "orders", column: "status" },
+        { aggregate: "count" },
+      ],
+    };
+    const pivot = await library.built(connection, definition, {
+      name: unique("Orders by status"),
+      visualization: {
+        type: "pivot",
+        x_column: "country",
+        group_column: "status",
+        series: [{ column: "count", label: "" }],
+      },
+    });
+    const [, expected = ""] = (
+      await library.export(
+        connection,
+        "select count(*) from orders join customers on customers.id = customer_id where country = 'IT' and status = 'returned'",
+      )
+    )
+      .trim()
+      .split("\n");
     await page.goto(`/questions/${pivot.id}`);
     await page.getByRole("button", { name: `IT, returned: ${expected}. Drill down` }).click();
     const menu = page.getByRole("menu", { name: "Drill down into IT, returned" });
@@ -201,14 +303,20 @@ test.describe("as an editor", () => {
     await pressMiddle(canvas);
     const menu = page.getByRole("menu", { name: /^Drill down into / });
     await expect(menu.getByRole("menuitem", { name: "Split by status" })).toBeVisible();
-    await expect(async () => { // It moves there.
+    await expect(async () => {
+      // It moves there.
       const box = await menu.boundingBox();
       expect(box?.width).toBe(390);
       expect(Math.round((box?.y ?? 0) + (box?.height ?? 0))).toBe(844);
     }).toPass();
     await screenshot(page, "click-phone");
     await menu.getByRole("menuitem", { name: "Show the rows behind it" }).click();
-    await expect(page.getByRole("dialog", { name: /^The rows behind / }).getByRole("gridcell").first()).toBeVisible();
+    await expect(
+      page
+        .getByRole("dialog", { name: /^The rows behind / })
+        .getByRole("gridcell")
+        .first(),
+    ).toBeVisible();
     await screenshot(page, "click-phone-rows");
   });
 });
@@ -216,28 +324,53 @@ test.describe("as an editor", () => {
 test.describe("with a finger", () => {
   test.use({ role: "editor", viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("a tap opens the menu of a bar, a slice and a line, and a scroll or a pinch does not", async ({ page, library }) => {
+  test("a tap opens the menu of a bar, a slice and a line, and a scroll or a pinch does not", async ({
+    page,
+    library,
+  }) => {
     const connection = await library.connection({ default_access: "explore" });
-    const bars = await library.built(connection, monthly, { name: "Bars", ...chart("bar", "ordered_at_month", "count") });
-    const slices = await library.built(connection, byCountry, { name: "Slices", parameters: [countries], ...chart("pie", "country", "count") });
-    const lines = await library.built(connection, monthly, { name: "Lines", ...chart("line", "ordered_at_month", "count") });
-    const dashboard = await library.dashboard([
-      { question: bars, width: 12, height: 6 },
-      { question: slices, y: 6, width: 12, height: 6 },
-      { question: lines, y: 12, width: 12, height: 6 },
-    ], { name: unique("Shop") });
+    const bars = await library.built(connection, monthly, {
+      name: "Bars",
+      ...chart("bar", "ordered_at_month", "count"),
+    });
+    const slices = await library.built(connection, byCountry, {
+      name: "Slices",
+      parameters: [countries],
+      ...chart("pie", "country", "count"),
+    });
+    const lines = await library.built(connection, monthly, {
+      name: "Lines",
+      ...chart("line", "ordered_at_month", "count"),
+    });
+    const dashboard = await library.dashboard(
+      [
+        { question: bars, width: 12, height: 6 },
+        { question: slices, y: 6, width: 12, height: 6 },
+        { question: lines, y: 12, width: 12, height: 6 },
+      ],
+      { name: unique("Shop") },
+    );
     await page.goto(`/dashboards/${dashboard.id}`);
     const menu = page.getByRole("menu", { name: /^Drill down/ });
     /** A place of a chart in the window, in parts of its width and height. */
     const placeOn = async (name: string, across: number, down: number) => {
       const drawing = card(page, name).getByRole("img");
       await expect(drawing).toBeVisible();
-      await drawing.evaluate((element) => { element.scrollIntoView({ block: "center" }); });
+      await drawing.evaluate((element) => {
+        element.scrollIntoView({ block: "center" });
+      });
       const box = await drawing.boundingBox();
-      return { x: Math.round((box?.x ?? 0) + (box?.width ?? 0) * across), y: Math.round((box?.y ?? 0) + (box?.height ?? 0) * down) };
+      return {
+        x: Math.round((box?.x ?? 0) + (box?.width ?? 0) * across),
+        y: Math.round((box?.y ?? 0) + (box?.height ?? 0) * down),
+      };
     };
 
-    for (const [name, across, down] of [["Bars", 0.6, 0.7], ["Slices", 0.5, 0.5], ["Lines", 0.5, 0.5]] as const) {
+    for (const [name, across, down] of [
+      ["Bars", 0.6, 0.7],
+      ["Slices", 0.5, 0.5],
+      ["Lines", 0.5, 0.5],
+    ] as const) {
       const { x, y } = await placeOn(name, across, down);
       if (name === "Slices") {
         // Somewhere on the way out from the middle of the ring.
@@ -262,17 +395,23 @@ test.describe("with a finger", () => {
     }
 
     // Beside the ring there is nothing to open, so a tap is what it is anywhere else: it takes the focus from a field.
-    await page.evaluate(() => { document.body.append(Object.assign(document.createElement("input"), { ariaLabel: "Field" })); });
+    await page.evaluate(() => {
+      document.body.append(Object.assign(document.createElement("input"), { ariaLabel: "Field" }));
+    });
     const beside = await placeOn("Slices", 0.02, 0.02);
     const field = page.getByRole("textbox", { name: "Field" });
-    await field.evaluate((element) => { element.focus({ preventScroll: true }); });
+    await field.evaluate((element) => {
+      element.focus({ preventScroll: true });
+    });
     await page.touchscreen.tap(beside.x, beside.y);
     await expect(field).not.toBeFocused();
     await expect(menu).toHaveCount(0);
     // A part that opens something takes it too, or the keyboard of the phone would cover the menu.
     const part = await placeOn("Bars", 0.6, 0.7);
     await expect(async () => {
-      await field.evaluate((element) => { element.focus({ preventScroll: true }); });
+      await field.evaluate((element) => {
+        element.focus({ preventScroll: true });
+      });
       await page.touchscreen.tap(part.x, part.y);
       await expect(menu).toBeVisible({ timeout: 2000 });
     }).toPass();
@@ -288,15 +427,28 @@ test.describe("with a finger", () => {
       await moveFingers(page, steps, (part) => [{ x, y: y - 200 * part }]);
       await expect.poll(scrolled).toBeGreaterThan(before + 100);
       await expect(menu).toHaveCount(0);
-      await expect(async () => { // After a fast one, the page rolls on for a while.
+      await expect(async () => {
+        // After a fast one, the page rolls on for a while.
         const top = await scrolled();
-        await page.evaluate(() => new Promise((resolve) => { requestAnimationFrame(() => { requestAnimationFrame(resolve); }); }));
+        await page.evaluate(
+          () =>
+            new Promise((resolve) => {
+              requestAnimationFrame(() => {
+                requestAnimationFrame(resolve);
+              });
+            }),
+        );
         expect(await scrolled()).toBe(top);
       }).toPass();
-      await page.evaluate((top) => { window.scrollTo(0, top); }, before);
+      await page.evaluate((top) => {
+        window.scrollTo(0, top);
+      }, before);
       await expect.poll(scrolled).toBe(before);
     }
-    await moveFingers(page, 20, (part) => [{ x: x - 20 - 60 * part, y }, { x: x + 20 + 60 * part, y }]);
+    await moveFingers(page, 20, (part) => [
+      { x: x - 20 - 60 * part, y },
+      { x: x + 20 + 60 * part, y },
+    ]);
     await expect.poll(() => page.evaluate(() => window.visualViewport?.scale)).toBeGreaterThan(1.5);
     await expect(menu).toHaveCount(0);
   });

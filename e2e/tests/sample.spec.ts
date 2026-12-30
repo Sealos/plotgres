@@ -18,8 +18,12 @@ test("the sample database has the data that other tests need", async () => {
   expect(await value("SELECT sum(revenue) AS value FROM monthly_sales")).toBe("8956547.49");
   expect(await value("SELECT max(ordered_at)::date::text AS value FROM orders")).toBe("2026-06-30");
   expect(await value(`SELECT count("希望日")::int AS value FROM "Kundenwünsche 2025"`)).toBe(80);
-  expect(await value("SELECT count(*)::int AS value FROM pg_constraint WHERE contype = 'f' AND cardinality(conkey) > 1")).toBe(1);
-  expect(await value("SELECT count(*)::int AS value FROM pg_constraint WHERE contype = 'f' AND conrelid = confrelid")).toBe(1);
+  expect(
+    await value("SELECT count(*)::int AS value FROM pg_constraint WHERE contype = 'f' AND cardinality(conkey) > 1"),
+  ).toBe(1);
+  expect(
+    await value("SELECT count(*)::int AS value FROM pg_constraint WHERE contype = 'f' AND conrelid = confrelid"),
+  ).toBe(1);
 });
 
 test("the reader cannot write or read everything", async () => {

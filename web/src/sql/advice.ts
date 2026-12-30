@@ -8,13 +8,30 @@ export interface Advice {
 }
 
 /** What cannot follow WHERE: it needs a condition first. */
-const endsCondition = new Set(["and", "group", "order", "having", "limit", "offset", "fetch", "for", "window", "union", "intersect", "except", "returning"]);
+const endsCondition = new Set([
+  "and",
+  "group",
+  "order",
+  "having",
+  "limit",
+  "offset",
+  "fetch",
+  "for",
+  "window",
+  "union",
+  "intersect",
+  "except",
+  "returning",
+]);
 
 const isWord = (token: Token | undefined, word: string) => token?.kind === "word" && token.text.toLowerCase() === word;
 
 /** Whether a condition ends before this token, or goes on with AND. */
 const isEnd = (token: Token | undefined) =>
-  token === undefined || token.text === ")" || token.text === ";" || (token.kind === "word" && endsCondition.has(token.text.toLowerCase()));
+  token === undefined ||
+  token.text === ")" ||
+  token.text === ";" ||
+  (token.kind === "word" && endsCondition.has(token.text.toLowerCase()));
 
 /** The changes that give every WHERE a condition of its own if it has only optional parts. */
 function lonelyWheres(tokens: readonly Token[]): readonly { from: number; to: number; text: string }[] {
@@ -37,7 +54,9 @@ function lonelyWheres(tokens: readonly Token[]): readonly { from: number; to: nu
       if (part === undefined) {
         break;
       }
-      const inside = tokens.filter(({ from, to }) => from >= part.from && to <= part.to).filter((other) => !brackets.has(other));
+      const inside = tokens
+        .filter(({ from, to }) => from >= part.from && to <= part.to)
+        .filter((other) => !brackets.has(other));
       const [first] = inside;
       const last = inside.at(-1);
       if (isEnd(first) && !isWord(first, "and")) {
@@ -45,7 +64,14 @@ function lonelyWheres(tokens: readonly Token[]): readonly { from: number; to: nu
         break;
       }
       // Its author joins it to what follows, or a comment or an OR makes it unclear what it means.
-      if (first === undefined || last === undefined || inside.some(({ kind }) => kind === "comment") || isWord(first, "or") || isWord(last, "or") || isWord(last, "and")) {
+      if (
+        first === undefined ||
+        last === undefined ||
+        inside.some(({ kind }) => kind === "comment") ||
+        isWord(first, "or") ||
+        isWord(last, "or") ||
+        isWord(last, "and")
+      ) {
         return [];
       }
       const several = inside.some((other) => isWord(other, "or"));
@@ -77,7 +103,9 @@ export function adviceFor(sql: string): Advice | undefined {
     return undefined;
   }
   const tokens = tokenize(sql);
-  const equals = tokens.filter(({ kind, text }) => kind === "operator" && text === "==").map(({ from, to }) => ({ from, to, text: "=" }));
+  const equals = tokens
+    .filter(({ kind, text }) => kind === "operator" && text === "==")
+    .map(({ from, to }) => ({ from, to, text: "=" }));
   const wheres = lonelyWheres(tokens);
   const changes = [...equals, ...wheres].sort((a, b) => a.from - b.from);
   if (changes.length === 0) {
@@ -91,7 +119,9 @@ export function adviceFor(sql: string): Advice | undefined {
   }
   return {
     message: [
-      ...(wheres.length > 0 ? ["Without a value, nothing is left after WHERE. Begin with a condition that is always true, such as true."] : []),
+      ...(wheres.length > 0
+        ? ["Without a value, nothing is left after WHERE. Begin with a condition that is always true, such as true."]
+        : []),
       ...(equals.length > 0 ? ["PostgreSQL compares with a single =."] : []),
     ].join(" "),
     sql: fixed + sql.slice(end),

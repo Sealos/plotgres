@@ -41,7 +41,12 @@ function Loaded({ questionId, ...props }: Omit<ScheduleDialogProps, "open">) {
   );
 }
 
-function ScheduleForm({ questionId, current, onClose, onChanged }: Omit<ScheduleDialogProps, "open"> & { current: QuestionSchedule }) {
+function ScheduleForm({
+  questionId,
+  current,
+  onClose,
+  onChanged,
+}: Omit<ScheduleDialogProps, "open"> & { current: QuestionSchedule }) {
   const { api, user } = useSession();
   const toast = useToast();
   const requests = useLatest();
@@ -54,10 +59,16 @@ function ScheduleForm({ questionId, current, onClose, onChanged }: Omit<Schedule
     const signal = requests.begin();
     setPending(action);
     try {
-      const next = action === "save"
-        ? await api.request<QuestionSchedule>(schedulePath(questionId), { method: "PUT", body: timing.times })
-        : await api.request(schedulePath(questionId), { method: "DELETE" }).then((): QuestionSchedule => ({ ...current, schedule: null, result: null }));
-      toast("success", action === "save" ? "The schedule was saved." : "The schedule and its stored result were removed.");
+      const next =
+        action === "save"
+          ? await api.request<QuestionSchedule>(schedulePath(questionId), { method: "PUT", body: timing.times })
+          : await api
+              .request(schedulePath(questionId), { method: "DELETE" })
+              .then((): QuestionSchedule => ({ ...current, schedule: null, result: null }));
+      toast(
+        "success",
+        action === "save" ? "The schedule was saved." : "The schedule and its stored result were removed.",
+      );
       onChanged(next);
       if (!signal.aborted) {
         onClose();
@@ -73,13 +84,23 @@ function ScheduleForm({ questionId, current, onClose, onChanged }: Omit<Schedule
   }
 
   const remove = saved !== null && (
-    <Button variant="quiet" pending={pending === "remove"} onClick={() => { void send("remove"); }}>Remove schedule</Button>
+    <Button
+      variant="quiet"
+      pending={pending === "remove"}
+      onClick={() => {
+        void send("remove");
+      }}
+    >
+      Remove schedule
+    </Button>
   );
   if (refusal !== null) {
     return (
       <>
         <p>{refusal}</p>
-        <div>{remove} <Button onClick={onClose}>Close</Button></div>
+        <div>
+          {remove} <Button onClick={onClose}>Close</Button>
+        </div>
       </>
     );
   }
@@ -88,33 +109,56 @@ function ScheduleForm({ questionId, current, onClose, onChanged }: Omit<Schedule
       pending={pending !== undefined}
       errors={errors}
       validate={timing.problems}
-      onSubmit={() => { void send("save"); }}
+      onSubmit={() => {
+        void send("save");
+      }}
     >
       <p>
-        The question runs with your access, and its result is stored, encrypted. Everyone who can open the question sees it at once, also on dashboards.
-        {" "}Only the default values of its parameters are used.
+        The question runs with your access, and its result is stored, encrypted. Everyone who can open the question sees
+        it at once, also on dashboards. Only the default values of its parameters are used.
       </p>
       {saved !== null && <ScheduleFacts schedule={current} />}
       <FormFields saving={pending !== undefined}>
         <TimingFields timing={timing} autoFocus />
       </FormFields>
       <TimingWords timing={timing} />
-      {owner !== null && owner.id !== user.id && <p>{`${owner.name} owns this schedule. If you save it, it runs with your access and belongs to you.`}</p>}
+      {owner !== null && owner.id !== user.id && (
+        <p>{`${owner.name} owns this schedule. If you save it, it runs with your access and belongs to you.`}</p>
+      )}
       <div>
-        <Button type="submit" variant="primary" pending={pending === "save"}>Save schedule</Button>{" "}
+        <Button type="submit" variant="primary" pending={pending === "save"}>
+          Save schedule
+        </Button>{" "}
         {remove}{" "}
-        <Button variant="quiet" onClick={onClose}>Cancel</Button>
+        <Button variant="quiet" onClick={onClose}>
+          Cancel
+        </Button>
       </div>
     </Form>
   );
 }
 
-function ScheduleFacts({ schedule: { schedule, owner, next_run_at, paused, last_run } }: { schedule: QuestionSchedule }) {
+function ScheduleFacts({
+  schedule: { schedule, owner, next_run_at, paused, last_run },
+}: {
+  schedule: QuestionSchedule;
+}) {
   return (
     <ul className={styles.facts}>
-      {owner !== null && <li>{`Runs with the access of ${owner.name}${owner.active ? "" : ", who was deactivated, so it is paused"}`}</li>}
-      {paused !== null ? <li>{`Paused. ${paused.reason}`}</li> : schedule !== null && next_run_at !== null && <li>{describeNextRun(next_run_at, schedule)}</li>}
-      {last_run !== null && <li>{describeLastRun(last_run)}{last_run.error !== null && `: ${last_run.error}`}</li>}
+      {owner !== null && (
+        <li>{`Runs with the access of ${owner.name}${owner.active ? "" : ", who was deactivated, so it is paused"}`}</li>
+      )}
+      {paused !== null ? (
+        <li>{`Paused. ${paused.reason}`}</li>
+      ) : (
+        schedule !== null && next_run_at !== null && <li>{describeNextRun(next_run_at, schedule)}</li>
+      )}
+      {last_run !== null && (
+        <li>
+          {describeLastRun(last_run)}
+          {last_run.error !== null && `: ${last_run.error}`}
+        </li>
+      )}
     </ul>
   );
 }

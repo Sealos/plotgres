@@ -8,11 +8,25 @@ import type { ChartSpec } from "./model";
 import { PaperContext } from "./paper";
 
 const monthly: ResultSet = {
-  ...resultFromColumns([{ name: "month", type: "date", period: "month" }, { name: "orders", type: "bigint" }], [["2026-10-01", "2026-11-01"], ["851", "812"]]),
-  timeZone: "UTC", askedAt: Date.parse("2026-12-23T12:00:00Z"),
+  ...resultFromColumns(
+    [
+      { name: "month", type: "date", period: "month" },
+      { name: "orders", type: "bigint" },
+    ],
+    [
+      ["2026-10-01", "2026-11-01"],
+      ["851", "812"],
+    ],
+  ),
+  timeZone: "UTC",
+  askedAt: Date.parse("2026-12-23T12:00:00Z"),
 };
 const kpi: ChartSpec = { type: "kpi", x: "", series: [{ column: "orders" }] };
-const chosen: ResultSet = { ...resultFromColumns([{ name: "amount", type: "integer" }], [["5"]]), limited: true, unsorted: true };
+const chosen: ResultSet = {
+  ...resultFromColumns([{ name: "amount", type: "integer" }], [["5"]]),
+  limited: true,
+  unsorted: true,
+};
 
 /** Every element has this size, as jsdom draws nothing. */
 function sized(width: number, height: number) {
@@ -30,13 +44,18 @@ it("a small key figure has a short note, and all of it for whoever asks", () => 
   render(<CardResult result={monthly} spec={kpi} title="Orders" />);
   expect(screen.getByText("851")).toBeDefined();
   const note = screen.getByRole("button", { name: "Oldest" });
-  expect(document.getElementById(note.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Oct 2026, the oldest of 2 months");
+  expect(document.getElementById(note.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+    "Oct 2026, the oldest of 2 months",
+  );
   expect(note.closest("p")?.dataset.warning).toBe("true");
 });
 
 it("the name of a number is there as a whole or only for screen readers, and a long number stays one text", () => {
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(18);
-  const long: ResultSet = { ...monthly, value: (row, column) => (column === 1 ? "1234567890.12" : monthly.value(row, column)) };
+  const long: ResultSet = {
+    ...monthly,
+    value: (row, column) => (column === 1 ? "1234567890.12" : monthly.value(row, column)),
+  };
   sized(80, 53);
   const { unmount } = render(<CardResult result={long} spec={kpi} title="Orders" />);
   expect(screen.getByText("orders").closest("p")?.className).toContain("visually-hidden");
@@ -60,7 +79,13 @@ it("a gauge gives up its drawing before the note", async () => {
 
 it("visitors read neither a date nor how many there are, also in the short form", () => {
   sized(110, 60);
-  const { container } = render(<CardResult result={{ ...resultFromColumns([{ name: "orders", type: "bigint" }], [["851"]]), firstRow: { place: "oldest" } }} spec={kpi} title="Orders" />);
+  const { container } = render(
+    <CardResult
+      result={{ ...resultFromColumns([{ name: "orders", type: "bigint" }], [["851"]]), firstRow: { place: "oldest" } }}
+      spec={kpi}
+      title="Orders"
+    />,
+  );
   expect(container.textContent).toMatch(/oldest/i);
   expect(container.textContent).not.toMatch(/20\d\d|of \d/);
 });
@@ -73,19 +98,40 @@ it("large numbers have a short warning on a small card, and keep the names for s
   // Where even their names have no room, nothing that nobody sees can get the focus.
   sized(80, 40);
   render(<CardResult result={{ ...chosen }} spec={undefined} title="Another amount" />);
-  expect(screen.getAllByText("amount").map((name) => name.className === "visually-hidden" && name.tagName)).toEqual([false, "DT"]);
+  expect(screen.getAllByText("amount").map((name) => name.className === "visually-hidden" && name.tagName)).toEqual([
+    false,
+    "DT",
+  ]);
 });
 
 it("numbers get smaller before their names go, and several never lose them", () => {
-  const two: ResultSet = { ...resultFromColumns([{ name: "amount", type: "integer" }, { name: "tax", type: "integer" }], [["5"], ["1"]]), limited: true, unsorted: true };
+  const two: ResultSet = {
+    ...resultFromColumns(
+      [
+        { name: "amount", type: "integer" },
+        { name: "tax", type: "integer" },
+      ],
+      [["5"], ["1"]],
+    ),
+    limited: true,
+    unsorted: true,
+  };
   sized(300, 65);
   const { container, unmount } = render(<CardResult result={two} spec={undefined} title="Amounts" />);
   expect(container.querySelectorAll("dt.visually-hidden")).toHaveLength(0);
   // Beside a name of 18 pixels, 15 are left for the number.
-  expect(Number.parseFloat(container.querySelector<HTMLElement>("[style*='--most']")?.style.getPropertyValue("--most") ?? "")).toBeCloseTo(15, 0);
+  expect(
+    Number.parseFloat(
+      container.querySelector<HTMLElement>("[style*='--most']")?.style.getPropertyValue("--most") ?? "",
+    ),
+  ).toBeCloseTo(15, 0);
   unmount();
   sized(300, 30);
-  expect(render(<CardResult result={{ ...two }} spec={undefined} title="Amounts" />).container.querySelectorAll("dt.visually-hidden")).toHaveLength(0);
+  expect(
+    render(<CardResult result={{ ...two }} spec={undefined} title="Amounts" />).container.querySelectorAll(
+      "dt.visually-hidden",
+    ),
+  ).toHaveLength(0);
 });
 
 it("the whole sentence stands where there is room, on paper, and on a phone, whose cards are as high as they need", () => {
@@ -96,7 +142,11 @@ it("the whole sentence stands where there is room, on paper, and on a phone, who
   expect(screen.getByText(whole)).toBeDefined();
   unmount();
   sized(100, 50);
-  const paper = render(<PaperContext value={{ kind: "paper", height: 100, rows: 10 }}><CardResult result={chosen} spec={undefined} title="Amount" /></PaperContext>);
+  const paper = render(
+    <PaperContext value={{ kind: "paper", height: 100, rows: 10 }}>
+      <CardResult result={chosen} spec={undefined} title="Amount" />
+    </PaperContext>,
+  );
   expect(screen.queryByRole("button")).toBeNull();
   expect(screen.getByText(whole)).toBeDefined();
   paper.unmount();

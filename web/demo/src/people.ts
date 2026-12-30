@@ -3,7 +3,10 @@ import { demoPeople } from "../../src/demo";
 import type { Call } from "./example";
 
 type Request = (method: string, path: string, body?: object) => Promise<{ id: string }>;
-interface Account { email: string; password: string }
+interface Account {
+  email: string;
+  password: string;
+}
 
 const names = demoPeople.map(({ name }) => `**See as ${name}**`).join(" or ");
 const text = `Everyone who opens this dashboard sees only their own visits: a policy in the database decides it. The connection "Visits" tells the database who asks.
@@ -14,22 +17,63 @@ export async function addPeople(request: Request, connection: object) {
   for (const { name, email } of demoPeople) {
     await request("POST", "/api/users", { name, email, role: "viewer", password: "nobody signs in with it" });
   }
-  const { id: connectionId } = await request("POST", "/api/connections", { ...connection, name: "Visits", default_access: "view", expose_user_identity: true });
-  const looks = { x_column: null, group_column: null, stacked: false, show_legend: false, show_labels: false, series: [] as object[] };
+  const { id: connectionId } = await request("POST", "/api/connections", {
+    ...connection,
+    name: "Visits",
+    default_access: "view",
+    expose_user_identity: true,
+  });
+  const looks = {
+    x_column: null,
+    group_column: null,
+    stacked: false,
+    show_legend: false,
+    show_labels: false,
+    series: [] as object[],
+  };
   const { id: visits } = await request("POST", "/api/questions", {
-    connection_id: connectionId, name: "My next visits", description: "Only your own", kind: "sql", parameters: [],
+    connection_id: connectionId,
+    name: "My next visits",
+    description: "Only your own",
+    kind: "sql",
+    parameters: [],
     sql: "SELECT planned_on AS day, customer, country, expected\nFROM visits\nORDER BY planned_on",
     visualization: { ...looks, type: "table" },
   });
   const { id: expected } = await request("POST", "/api/questions", {
-    connection_id: connectionId, name: "Expected orders by country", description: "", kind: "sql", parameters: [],
+    connection_id: connectionId,
+    name: "Expected orders by country",
+    description: "",
+    kind: "sql",
+    parameters: [],
     sql: "SELECT country, sum(expected) AS expected\nFROM visits\nGROUP BY country\nORDER BY expected DESC",
-    visualization: { ...looks, type: "bar", x_column: "country", show_labels: true, series: [{ column: "expected", label: "Expected", color: null }] },
+    visualization: {
+      ...looks,
+      type: "bar",
+      x_column: "country",
+      show_labels: true,
+      series: [{ column: "expected", label: "Expected", color: null }],
+    },
   });
-  const card = (question_id: string, x: number, width: number) => ({ kind: "question", question_id, title: "", x, y: 2, width, height: 6 });
+  const card = (question_id: string, x: number, width: number) => ({
+    kind: "question",
+    question_id,
+    title: "",
+    x,
+    y: 2,
+    width,
+    height: 6,
+  });
   const { id } = await request("POST", "/api/dashboards", {
-    name: "My visits", description: "Each person sees their own rows", refresh_seconds: null, filters: [],
-    cards: [{ kind: "text", title: "", body: text, x: 0, y: 0, width: 12, height: 2 }, card(visits, 0, 7), card(expected, 7, 5)],
+    name: "My visits",
+    description: "Each person sees their own rows",
+    refresh_seconds: null,
+    filters: [],
+    cards: [
+      { kind: "text", title: "", body: text, x: 0, y: 0, width: 12, height: 2 },
+      card(visits, 0, 7),
+      card(expected, 7, 5),
+    ],
   });
   return id;
 }
@@ -55,7 +99,9 @@ export function createLooks(call: Call, operator: Account, visitor: Account) {
     if (answer.status >= 300) {
       await end();
     } else {
-      timer = setTimeout(() => { void end(); }, lookTime);
+      timer = setTimeout(() => {
+        void end();
+      }, lookTime);
     }
     return answer;
   };

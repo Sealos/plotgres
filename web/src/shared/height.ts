@@ -36,6 +36,8 @@ export function useReportedHeight(content: RefObject<HTMLElement | null>, allowe
       }
     });
     observer.observe(element);
-    return () => { observer.disconnect(); };
+    return () => {
+      observer.disconnect();
+    };
   }, [content, allowed]);
 }

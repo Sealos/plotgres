@@ -21,7 +21,14 @@ export function FilterReach({ label, reach: { filtered, others } }: { label: str
   }
   return (
     <>
-      <button type="button" popoverTarget={id} aria-expanded={open} aria-controls={id} className={styles.button} style={{ anchorName: `--reach-${id}` }}>
+      <button
+        type="button"
+        popoverTarget={id}
+        aria-expanded={open}
+        aria-controls={id}
+        className={styles.button}
+        style={{ anchorName: `--reach-${id}` }}
+      >
         {`Filters ${String(filtered.length)} of ${String(filtered.length + others.length)} cards`}
       </button>
       <div
@@ -31,7 +38,9 @@ export function FilterReach({ label, reach: { filtered, others } }: { label: str
         aria-label={`Cards and ${label}`}
         className={cx(popoverStyles.popover, styles.cards)}
         style={{ positionAnchor: `--reach-${id}` }}
-        onToggle={(event) => { setOpen(event.newState === "open"); }}
+        onToggle={(event) => {
+          setOpen(event.newState === "open");
+        }}
       >
         {open && (
           <>
@@ -46,4 +55,10 @@ export function FilterReach({ label, reach: { filtered, others } }: { label: str
   );
 }
 
-const Names = ({ names }: { names: readonly string[] }) => <ul>{names.map((name, index) => <li key={index}>{name}</li>)}</ul>;
+const Names = ({ names }: { names: readonly string[] }) => (
+  <ul>
+    {names.map((name, index) => (
+      <li key={index}>{name}</li>
+    ))}
+  </ul>
+);

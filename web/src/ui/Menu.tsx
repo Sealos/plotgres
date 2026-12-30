@@ -75,7 +75,9 @@ export function Menu({ label, trigger, children }: MenuProps) {
   const close = () => {
     menu()?.togglePopover(false);
   };
-  const move = (event: KeyboardEvent) => { moveInMenu(event, menu(), close); };
+  const move = (event: KeyboardEvent) => {
+    moveInMenu(event, menu(), close);
+  };
   useLayoutEffect(() => {
     const element = document.getElementById(id);
     const button = document.querySelector(`[popovertarget="${id}"]`);
@@ -129,7 +131,9 @@ interface MenuAtProps {
 /** A menu without a button, for what was pressed on a drawing. It opens at once, and the browser returns the focus. */
 export function MenuAt({ label, at, onClose, children }: MenuAtProps) {
   const menu = useRef<HTMLDivElement>(null);
-  const close = () => { menu.current?.togglePopover(false); };
+  const close = () => {
+    menu.current?.togglePopover(false);
+  };
   useEffect(() => {
     const element = menu.current;
     if (element === null) {
@@ -137,14 +141,19 @@ export function MenuAt({ label, at, onClose, children }: MenuAtProps) {
     }
     element.togglePopover(true);
     const place = () => {
-      setCorner(element, { x: fit(at.x, element.offsetWidth, window.innerWidth), y: fit(at.y + 4, element.offsetHeight, window.innerHeight) });
+      setCorner(element, {
+        x: fit(at.x, element.offsetWidth, window.innerWidth),
+        y: fit(at.y + 4, element.offsetHeight, window.innerHeight),
+      });
     };
     place();
     // Its items can come later.
     const observer = new ResizeObserver(place);
     observer.observe(element);
     element.focus();
-    return () => { observer.disconnect(); };
+    return () => {
+      observer.disconnect();
+    };
   }, [at]);
   // Until there is an item, the menu itself has the focus.
   useEffect(() => {
@@ -160,7 +169,9 @@ export function MenuAt({ label, at, onClose, children }: MenuAtProps) {
       popover="auto"
       tabIndex={-1}
       className={cx(styles.menu, styles.at)}
-      onKeyDown={(event) => { moveInMenu(event, menu.current, close); }}
+      onKeyDown={(event) => {
+        moveInMenu(event, menu.current, close);
+      }}
       onToggle={(event) => {
         if (event.newState === "closed") {
           onClose();

@@ -42,7 +42,9 @@ export function ImportTheme({ onClose, onRead }: { onClose: () => void; onRead: 
     <Dialog open title="Import a theme" onClose={onClose}>
       <Form
         errors={errors}
-        validate={(values): Record<string, string> => (textOf(values, "document").trim() === "" ? { document: "Choose a file, or paste the text of a theme." } : {})}
+        validate={(values): Record<string, string> =>
+          textOf(values, "document").trim() === "" ? { document: "Choose a file, or paste the text of a theme." } : {}
+        }
         onSubmit={() => {
           try {
             onRead(readDocument(text));
@@ -54,10 +56,33 @@ export function ImportTheme({ onClose, onRead }: { onClose: () => void; onRead: 
           }
         }}
       >
-        <TextField name="file" label="File" optional type="file" data-autofocus accept=".json,application/json" onChange={({ target }) => { void load(target.files?.[0]); }} />
-        <TextArea name="document" label="Theme as JSON" code rows={9} spellCheck={false} value={text} onChange={({ target }) => { setText(target.value); }} hint="You get a preview before it is saved." />
+        <TextField
+          name="file"
+          label="File"
+          optional
+          type="file"
+          data-autofocus
+          accept=".json,application/json"
+          onChange={({ target }) => {
+            void load(target.files?.[0]);
+          }}
+        />
+        <TextArea
+          name="document"
+          label="Theme as JSON"
+          code
+          rows={9}
+          spellCheck={false}
+          value={text}
+          onChange={({ target }) => {
+            setText(target.value);
+          }}
+          hint="You get a preview before it is saved."
+        />
         <div className={styles.actions}>
-          <Button type="submit" variant="primary">Preview</Button>
+          <Button type="submit" variant="primary">
+            Preview
+          </Button>
           <Button onClick={onClose}>Cancel</Button>
         </div>
       </Form>

@@ -25,13 +25,22 @@ export type PlotgresRoutes = Record<Method, RouteHandler> & Pick<Plotgres, "read
 export function plotgres({ clientAddress, waitUntil = afterAnswer, ...options }: PlotgresOptions = {}): PlotgresRoutes {
   let started: Plotgres | undefined;
   const get = () => (started ??= start({ ...options, waitUntil }));
-  const answer: RouteHandler = (request) => get().fetch(request, { clientAddress: clientAddress?.(request), uncompressed: true });
+  const answer: RouteHandler = (request) =>
+    get().fetch(request, { clientAddress: clientAddress?.(request), uncompressed: true });
   return {
-    GET: answer, HEAD: answer, POST: answer, PUT: answer, PATCH: answer, DELETE: answer, OPTIONS: answer,
+    GET: answer,
+    HEAD: answer,
+    POST: answer,
+    PUT: answer,
+    PATCH: answer,
+    DELETE: answer,
+    OPTIONS: answer,
     ready: async () => get().ready(),
     close: async () => started?.close(),
   };
 }
 
 /** Next.js tells it to the host, such as Vercel, which then does not stop the process before. */
-const afterAnswer = (work: Promise<unknown>) => { after(() => work); };
+const afterAnswer = (work: Promise<unknown>) => {
+  after(() => work);
+};

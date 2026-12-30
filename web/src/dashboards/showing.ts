@@ -37,7 +37,10 @@ export function noteDismissed(userId: string) {
  * What the server knows for an administrator, and whether that is settled: also for everybody else, who does not ask, and
  * if the server could not say it.
  */
-export function useShowing({ role, look }: Session["user"], isWanted: boolean): { showing: Showing | undefined; isSettled: boolean } {
+export function useShowing(
+  { role, look }: Session["user"],
+  isWanted: boolean,
+): { showing: Showing | undefined; isSettled: boolean } {
   const isAsked = isWanted && role === "administrator" && look === undefined;
   const { data, error } = useResource<Showing>(isAsked ? "/api/first-steps" : undefined);
   return { showing: data, isSettled: !isAsked || data !== undefined || error !== undefined };

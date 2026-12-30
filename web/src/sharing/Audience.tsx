@@ -31,7 +31,11 @@ export function Audience({ dashboard }: { dashboard: Dashboard }) {
   const [asking, setAsking] = useState<{ connection: Named; people: readonly Named[] }>();
   const { data } = audience;
   if (data === undefined) {
-    return audience.error === undefined ? null : <p className={styles.muted}>{`Plotgres could not find out who can see all cards. ${describeError(audience.error)}`}</p>;
+    return audience.error === undefined ? null : (
+      <p
+        className={styles.muted}
+      >{`Plotgres could not find out who can see all cards. ${describeError(audience.error)}`}</p>
+    );
   }
   if (data.connections.length === 0) {
     return null;
@@ -42,12 +46,21 @@ export function Audience({ dashboard }: { dashboard: Dashboard }) {
     let given = 0;
     try {
       for (const { id } of people) {
-        await api.request(`/api/connections/${connection.id}/grants/${id}`, { method: "PUT", body: { access: "view" } });
+        await api.request(`/api/connections/${connection.id}/grants/${id}`, {
+          method: "PUT",
+          body: { access: "view" },
+        });
         given++;
       }
-      toast("success", `${people.length === 1 ? (people[0]?.name ?? "") : `${String(people.length)} people`} can see the data of ${connection.name} now.`);
+      toast(
+        "success",
+        `${people.length === 1 ? (people[0]?.name ?? "") : `${String(people.length)} people`} can see the data of ${connection.name} now.`,
+      );
     } catch (error) {
-      toast("error", `${given === 0 ? "Access was not changed." : `Only ${String(given)} of ${String(people.length)} people got access.`} ${describeError(error)}`);
+      toast(
+        "error",
+        `${given === 0 ? "Access was not changed." : `Only ${String(given)} of ${String(people.length)} people got access.`} ${describeError(error)}`,
+      );
     }
     setPending(undefined);
     audience.reload();
@@ -62,11 +75,14 @@ export function Audience({ dashboard }: { dashboard: Dashboard }) {
     const why = ` with an account ${count === 1 ? "has" : "have"} no access to ${connection.name}, so they do not`;
     const lists = dashboard.filters.filter(({ id }) => id !== undefined && filters.includes(id));
     const named = lists.map(({ name, label }) => (label.trim() === "" ? name : label)).join(", ");
-    const only = lists.some(({ choices }) => choices?.only === true) ? " Where only values of the list are accepted, they have only the default." : " They can still type a value.";
+    const only = lists.some(({ choices }) => choices?.only === true)
+      ? " Where only values of the list are accepted, they have only the default."
+      : " They can still type a value.";
     if (cards.length === 0) {
       return `${why} get the values to choose from in ${named}.${only}`;
     }
-    const names = cards.slice(0, 3).map(titleOf).join(", ") + (cards.length > 3 ? ` and ${String(cards.length - 3)} more` : "");
+    const names =
+      cards.slice(0, 3).map(titleOf).join(", ") + (cards.length > 3 ? ` and ${String(cards.length - 3)} more` : "");
     return `${why} see the data of ${names}.${lists.length === 0 ? "" : ` They also do not get the values to choose from in ${named}.${only}`}`;
   };
   return (
@@ -75,53 +91,85 @@ export function Audience({ dashboard }: { dashboard: Dashboard }) {
         {data.connections.map((blind) => {
           const { connection, count, people = [] } = blind;
           return (
-          <li key={connection.id}>
-            <p>
-              <Icon name="warning" size={14} />
-              <span>
-                <strong>{count === 1 ? "1 person" : `${count.toLocaleString("en")} people`}</strong>{missing(blind)}
-                {user.role !== "administrator" && " An administrator can give them access."}
-              </span>
-            </p>
-            {people.length > 0 && (
-              <ul>
-                {people.slice(0, mostShown).map((person) => (
-                  <li key={person.id}>
-                    <span>{person.name}</span>
-                    <Button aria-label={`Give ${person.name} access to ${connection.name}`} pending={pending === `${connection.id} ${person.id}`} onClick={() => { void give(connection, [person]); }}>
-                      Give access
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {people.length > 1 && people.length === count && (
-              <Button pending={pending === `${connection.id} `} onClick={() => { setAsking({ connection, people }); }}>{`Give all ${String(count)} access`}</Button>
-            )}
-            {people.length > 0 && <p className={styles.muted}>They can then open every question on {connection.name} that is not private. <Link to={`/connections/${connection.id}/access`}>See all access</Link></p>}
-          </li>
+            <li key={connection.id}>
+              <p>
+                <Icon name="warning" size={14} />
+                <span>
+                  <strong>{count === 1 ? "1 person" : `${count.toLocaleString("en")} people`}</strong>
+                  {missing(blind)}
+                  {user.role !== "administrator" && " An administrator can give them access."}
+                </span>
+              </p>
+              {people.length > 0 && (
+                <ul>
+                  {people.slice(0, mostShown).map((person) => (
+                    <li key={person.id}>
+                      <span>{person.name}</span>
+                      <Button
+                        aria-label={`Give ${person.name} access to ${connection.name}`}
+                        pending={pending === `${connection.id} ${person.id}`}
+                        onClick={() => {
+                          void give(connection, [person]);
+                        }}
+                      >
+                        Give access
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {people.length > 1 && people.length === count && (
+                <Button
+                  pending={pending === `${connection.id} `}
+                  onClick={() => {
+                    setAsking({ connection, people });
+                  }}
+                >{`Give all ${String(count)} access`}</Button>
+              )}
+              {people.length > 0 && (
+                <p className={styles.muted}>
+                  They can then open every question on {connection.name} that is not private.{" "}
+                  <Link to={`/connections/${connection.id}/access`}>See all access</Link>
+                </p>
+              )}
+            </li>
           );
         })}
       </ul>
       <Dialog
         open={asking !== undefined}
         title={`Give ${String(asking?.people.length ?? 0)} people access to ${asking?.connection.name ?? ""}?`}
-        onClose={() => { setAsking(undefined); }}
+        onClose={() => {
+          setAsking(undefined);
+        }}
         actions={
           <>
-            <Button onClick={() => { setAsking(undefined); }}>Cancel</Button>
-            <Button variant="primary" onClick={() => {
-              if (asking !== undefined) {
-                void give(asking.connection, asking.people);
-              }
-              setAsking(undefined);
-            }}>Give access</Button>
+            <Button
+              onClick={() => {
+                setAsking(undefined);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                if (asking !== undefined) {
+                  void give(asking.connection, asking.people);
+                }
+                setAsking(undefined);
+              }}
+            >
+              Give access
+            </Button>
           </>
         }
       >
         <p>{`They can then open every question on ${asking?.connection.name ?? ""} that is not private, and not only this dashboard:`}</p>
         <ul className={styles.names} aria-label="Who gets access">
-          {asking?.people.map(({ id, name }) => <li key={id}>{name}</li>)}
+          {asking?.people.map(({ id, name }) => (
+            <li key={id}>{name}</li>
+          ))}
         </ul>
       </Dialog>
     </>

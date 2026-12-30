@@ -25,9 +25,11 @@ const patience = 10_000;
 /** When a note says that somebody has to wait. */
 const noticeable = 500;
 
-const without = (all: Notes, names: readonly string[]): Notes => Object.fromEntries(Object.entries(all).filter(([name]) => !names.includes(name)));
+const without = (all: Notes, names: readonly string[]): Notes =>
+  Object.fromEntries(Object.entries(all).filter(([name]) => !names.includes(name)));
 
-const listed = (values: readonly string[]) => values.slice(0, 3).join(", ") + (values.length > 3 ? ` and ${String(values.length - 3)} more` : "");
+const listed = (values: readonly string[]) =>
+  values.slice(0, 3).join(", ") + (values.length > 3 ? ` and ${String(values.length - 3)} more` : "");
 
 const sameInput = (a: ParameterInput, b: ParameterInput) =>
   [...new Set([...Object.keys(a), ...Object.keys(b)])].every((name) => (a[name] ?? "") === (b[name] ?? ""));
@@ -43,8 +45,15 @@ export function useDependents(props: Dependents) {
   /** The fields in which somebody types, with the values that count until they are done. */
   const [typing, setTyping] = useState<ParameterInput>({});
   const latest = useRef({ ...props, typing });
-  useLayoutEffect(() => { latest.current = { ...props, typing }; });
-  const check = useRef<{ controller: AbortController; changed: readonly string[]; chosen: ParameterInput; submits: boolean }>(undefined);
+  useLayoutEffect(() => {
+    latest.current = { ...props, typing };
+  });
+  const check = useRef<{
+    controller: AbortController;
+    changed: readonly string[];
+    chosen: ParameterInput;
+    submits: boolean;
+  }>(undefined);
 
   /** Those who wait for the check, to run with what is left. */
   const waiting = useRef<((settled: Settled) => void)[]>([]);
@@ -59,7 +68,9 @@ export function useDependents(props: Dependents) {
   const drop = useCallback(() => {
     stop();
     doubts.current = {};
-    waiting.current.splice(0).forEach((tell) => { tell({ isDropped: true }); });
+    waiting.current.splice(0).forEach((tell) => {
+      tell({ isDropped: true });
+    });
   }, [stop]);
   useEffect(() => drop, [drop]);
 
@@ -90,14 +101,26 @@ export function useDependents(props: Dependents) {
   const counted = (): ParameterInput => ({ ...latest.current.values, ...latest.current.typing });
   const settled = (): Settled => {
     const [problem] = Object.values(doubts.current);
-    return { values: counted(), ...(problem === undefined ? {} : { problem, accept: () => { doubts.current = {}; } }) };
+    return {
+      values: counted(),
+      ...(problem === undefined
+        ? {}
+        : {
+            problem,
+            accept: () => {
+              doubts.current = {};
+            },
+          }),
+    };
   };
   const finish = (submits: boolean) => {
     check.current = undefined;
     // Before the submit, which can accept a doubt for itself. Nobody has accepted it for the others.
     const now = settled();
     (submits ? latest.current.onSubmit : latest.current.onCount)?.(counted());
-    waiting.current.splice(0).forEach((tell) => { tell(now); });
+    waiting.current.splice(0).forEach((tell) => {
+      tell(now);
+    });
   };
 
   /** `chosen` has the value that one had before somebody chose another one. */
@@ -118,8 +141,12 @@ export function useDependents(props: Dependents) {
     // So only what they had before is checked.
     const chosenSince = { ...chosen, ...without(before?.chosen ?? {}, later) };
     const dependents = dependentsInOrder(changed, parameters);
-    const valueOf = (all: ParameterInput, { name }: ParameterDeclaration) => (Object.hasOwn(all, name) ? (all[name] ?? "") : "");
-    if (loadList === undefined || !dependents.some((each) => valueOf(counted(), each) !== "" || each.defaultValue !== null)) {
+    const valueOf = (all: ParameterInput, { name }: ParameterDeclaration) =>
+      Object.hasOwn(all, name) ? (all[name] ?? "") : "";
+    if (
+      loadList === undefined ||
+      !dependents.some((each) => valueOf(counted(), each) !== "" || each.defaultValue !== null)
+    ) {
       finish(willSubmit);
       return;
     }
@@ -140,16 +167,27 @@ export function useDependents(props: Dependents) {
         const { name, multiple = false, defaultValue } = dependent;
         const source = sourceFor(dependent, parameters, next, loadList);
         const text = valueOf(next, dependent);
-        const read = (value: string | null) => (value === null || value === "" ? [] : multiple ? readList(value) : [value]);
+        const read = (value: string | null) =>
+          value === null || value === "" ? [] : multiple ? readList(value) : [value];
         const [chosen, usual] = [read(text), read(defaultValue)];
-        const old = Object.hasOwn(chosenSince, name) ? chosen.filter((value) => read(chosenSince[name] ?? "").includes(value)) : chosen;
+        const old = Object.hasOwn(chosenSince, name)
+          ? chosen.filter((value) => read(chosenSince[name] ?? "").includes(value))
+          : chosen;
         const asked = [...new Set([...old, ...usual])];
-        if (source === undefined || asked.length === 0 || dependent.choices?.depends_on?.some(({ on }) => moved.has(on)) !== true) {
+        if (
+          source === undefined ||
+          asked.length === 0 ||
+          dependent.choices?.depends_on?.some(({ on }) => moved.has(on)) !== true
+        ) {
           continue;
         }
-        const waiting = setTimeout(() => { setNotes((all) => ({ ...all, [name]: "Checking whether the list still has it." })); }, noticeable);
+        const waiting = setTimeout(() => {
+          setNotes((all) => ({ ...all, [name]: "Checking whether the list still has it." }));
+        }, noticeable);
         const slow = new AbortController();
-        const limit = setTimeout(() => { slow.abort(); }, patience);
+        const limit = setTimeout(() => {
+          slow.abort();
+        }, patience);
         try {
           const found = await stillOffered(source, asked, AbortSignal.any([signal, slow.signal]));
           if (signal.aborted) {
@@ -163,7 +201,11 @@ export function useDependents(props: Dependents) {
           const parts = [
             missing.length === 0 ? "" : `Taken away, because the list does not have it any more: ${listed(missing)}.`,
             // The answer can be about much more than before.
-            missing.length === 0 || kept.length > 0 ? "" : defaultValue === null ? "It has no value now." : "It has its default now.",
+            missing.length === 0 || kept.length > 0
+              ? ""
+              : defaultValue === null
+                ? "It has no value now."
+                : "It has its default now.",
             lost.length === 0 ? "" : `The list does not have the default for this choice: ${listed(lost)}.`,
             unknown.length === 0 ? "" : `The list is too long to check whether it still has ${listed(unknown)}.`,
           ].filter((part) => part !== "");
@@ -191,10 +233,22 @@ export function useDependents(props: Dependents) {
           clearTimeout(limit);
         }
       }
-      doubts.current = { ...without(doubts.current, dependents.map(({ name }) => name)), ...doubtful };
+      doubts.current = {
+        ...without(
+          doubts.current,
+          dependents.map(({ name }) => name),
+        ),
+        ...doubtful,
+      };
       // Now, so that whoever runs with these values has them.
       flushSync(() => {
-        setNotes((all) => ({ ...without(all, dependents.map(({ name }) => name)), ...said }));
+        setNotes((all) => ({
+          ...without(
+            all,
+            dependents.map(({ name }) => name),
+          ),
+          ...said,
+        }));
         if (Object.keys(gone).length > 0) {
           tell({ ...latest.current.values, ...gone });
         }
@@ -218,10 +272,16 @@ export function useDependents(props: Dependents) {
     if (names.length > 0) {
       count(names, false);
     }
-    return check.current === undefined ? settled() : new Promise((resolve) => { waiting.current.push(resolve); });
+    return check.current === undefined
+      ? settled()
+      : new Promise((resolve) => {
+          waiting.current.push(resolve);
+        });
   };
   const latestSettle = useRef(settle);
-  useLayoutEffect(() => { latestSettle.current = settle; });
+  useLayoutEffect(() => {
+    latestSettle.current = settle;
+  });
   useEffect(() => settling?.addParameters((takes) => latestSettle.current(takes)), [settling]);
 
   return {
@@ -247,6 +307,8 @@ export function useDependents(props: Dependents) {
         count(names, false);
       }
     },
-    submit: () => { count(typed(), true); },
+    submit: () => {
+      count(typed(), true);
+    },
   };
 }

@@ -12,7 +12,9 @@ const keyOf = (userId: string, name: string) => `${prefix}${userId}.${name}`;
 
 /** What the browser did not store, by its key. */
 const unstored = new Map<string, string>();
-const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+const warn = (event: BeforeUnloadEvent) => {
+  event.preventDefault();
+};
 
 function hold(key: string, text: string | undefined) {
   if (text === undefined) {
@@ -93,7 +95,9 @@ export const hasDrafts = () => draftKeys().length > 0;
 /** The names of the drafts of a user. */
 export function draftNames(userId: string): string[] {
   const start = keyOf(userId, "");
-  return draftKeys().filter((key) => key.startsWith(start)).map((key) => key.slice(start.length));
+  return draftKeys()
+    .filter((key) => key.startsWith(start))
+    .map((key) => key.slice(start.length));
 }
 
 /** Forgets every draft, except those of one user. */

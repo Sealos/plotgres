@@ -24,7 +24,10 @@ export interface Room {
  * its parts with `data-rest` need, the space between them included. `content` changes when they do. On the dashboard of a phone, a card can
  * be as high as its content: with `growsOnPhones`, there is no limit then.
  */
-export function useRoom(element: RefObject<HTMLElement | null>, { content = "", growsOnPhones = false }: { content?: string; growsOnPhones?: boolean } = {}): Room | undefined {
+export function useRoom(
+  element: RefObject<HTMLElement | null>,
+  { content = "", growsOnPhones = false }: { content?: string; growsOnPhones?: boolean } = {},
+): Room | undefined {
   const isPaper = use(PaperContext) !== undefined;
   const [room, setRoom] = useState<Room>();
   useLayoutEffect(() => {
@@ -39,17 +42,25 @@ export function useRoom(element: RefObject<HTMLElement | null>, { content = "", 
       const next: Room = {
         width,
         height: grows ? Infinity : clientHeight,
-        rest: [...current.querySelectorAll<HTMLElement>("[data-rest]")].map(({ offsetHeight }) => offsetHeight + between),
+        rest: [...current.querySelectorAll<HTMLElement>("[data-rest]")].map(
+          ({ offsetHeight }) => offsetHeight + between,
+        ),
         letters: inRem * (Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16),
       };
-      const isSame = (before: Room | undefined) => before?.width === next.width && before.height === next.height && before.rest.join() === next.rest.join() && before.letters === next.letters;
+      const isSame = (before: Room | undefined) =>
+        before?.width === next.width &&
+        before.height === next.height &&
+        before.rest.join() === next.rest.join() &&
+        before.letters === next.letters;
       // Without a size, nothing is on the screen yet.
       setRoom((before) => (width === 0 || clientHeight === 0 ? undefined : isSame(before) ? before : next));
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(current);
-    return () => { observer.disconnect(); };
+    return () => {
+      observer.disconnect();
+    };
   }, [element, isPaper, content, growsOnPhones]);
   return room;
 }
@@ -69,7 +80,8 @@ export function linesOf(text: string, width: number, letters: number, weight = 6
   if (ruler) {
     ruler.font = `${String(weight)} ${String(letters)}px ${getComputedStyle(document.body).fontFamily}`;
   }
-  const widthOf = (words: string) => (ruler ? Math.ceil(ruler.measureText(words).width) : (textWidth(words) * letters) / 12);
+  const widthOf = (words: string) =>
+    ruler ? Math.ceil(ruler.measureText(words).width) : (textWidth(words) * letters) / 12;
   let [lines, last] = [1, ""];
   for (const word of text.split(" ")) {
     const next = last === "" ? word : `${last} ${word}`;
@@ -100,7 +112,13 @@ export function linesOfNumber(text: string, width: number, digit: number, size: 
 }
 
 /** How high a number is that is as large as its width allows, but no larger than is comfortable to read. */
-export function heightOfNumber(text: string, width: number, digit: number, lineHeight: number, letters: number): number {
+export function heightOfNumber(
+  text: string,
+  width: number,
+  digit: number,
+  lineHeight: number,
+  letters: number,
+): number {
   const size = Math.min(Math.max(width / (text.length * digit), letters), letters * comfortable);
   return size * lineHeight * linesOfNumber(text, width, digit, size);
 }
@@ -109,7 +127,11 @@ export function heightOfNumber(text: string, width: number, digit: number, lineH
  * Which form of a note leaves room for the number: the whole sentence, or a shorter one. One is there in any case, because a
  * number that needs a warning is worse without it than smaller. `texts` begin with the whole sentence.
  */
-export function fitNote(texts: readonly string[], room: Room | undefined, number: number): { form: number; height: number } {
+export function fitNote(
+  texts: readonly string[],
+  room: Room | undefined,
+  number: number,
+): { form: number; height: number } {
   if (room === undefined) {
     return { form: 0, height: 0 };
   }
@@ -125,7 +147,12 @@ export function fitNote(texts: readonly string[], room: Room | undefined, number
  * The note of a large number, how large the number is beside it, as a value of CSS, and how many of the parts below them fit as a whole.
  * `digit` is how wide a digit is, for its height.
  */
-export function sizeWithNote(texts: readonly string[], text: string, room: Room | undefined, digit: number): { form: number; size: string; shown: number } {
+export function sizeWithNote(
+  texts: readonly string[],
+  text: string,
+  room: Room | undefined,
+  digit: number,
+): { form: number; size: string; shown: number } {
   const number = room === undefined ? 0 : heightOfNumber(text, room.width, digit, lineOfNumber, room.letters);
   const { form, height } = fitNote(texts, room, between + number);
   const fitting = `${(100 / (Math.max(text.length, 6) * digit)).toFixed(1)}cqi`;
@@ -135,6 +162,12 @@ export function sizeWithNote(texts: readonly string[], text: string, room: Room 
   const shown = room === undefined ? Infinity : sums.filter((sum) => sum <= left - number).length;
   const isWhole = shown >= rest.length;
   // It grows only into room that nothing else needs. The number and its note come first, and then what is below them, from the top.
-  const size = isWhole ? (left - (sums.at(-1) ?? 0)) / lineOfNumber : Math.min(comfortable * letters, left / lineOfNumber);
-  return { form, shown, size: `clamp(0.75rem, min(${fitting}, ${isWhole ? "45cqb, " : ""}${size.toFixed(1)}px), 5rem)` };
+  const size = isWhole
+    ? (left - (sums.at(-1) ?? 0)) / lineOfNumber
+    : Math.min(comfortable * letters, left / lineOfNumber);
+  return {
+    form,
+    shown,
+    size: `clamp(0.75rem, min(${fitting}, ${isWhole ? "45cqb, " : ""}${size.toFixed(1)}px), 5rem)`,
+  };
 }

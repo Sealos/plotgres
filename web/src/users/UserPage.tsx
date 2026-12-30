@@ -33,13 +33,16 @@ function User({ id, section }: { id: string; section: "settings" | "access" }) {
   usePageTitle(user?.name ?? "User");
   const { fail, reload } = users;
   /** Someone who may not change the user may not see them any more. Otherwise the page can be old. */
-  const onRefused = useCallback((error: ApiError) => {
-    if (error.status === 403 || error.status === 404) {
-      fail(error);
-    } else if (error.status === 409) {
-      reload();
-    }
-  }, [fail, reload]);
+  const onRefused = useCallback(
+    (error: ApiError) => {
+      if (error.status === 403 || error.status === 404) {
+        fail(error);
+      } else if (error.status === 409) {
+        reload();
+      }
+    },
+    [fail, reload],
+  );
   return (
     <ResourceView resource={users} loading="Loading the user" failed="The user could not be loaded" back={startPage}>
       {({ users: all }) =>
@@ -47,11 +50,17 @@ function User({ id, section }: { id: string; section: "settings" | "access" }) {
           <NotFoundPage />
         ) : (
           <>
-            <PageHeader title={user.name} description={user.email} actions={user.active && user.role !== "administrator" && <LookButton key={id} user={user} />} />
+            <PageHeader
+              title={user.name}
+              description={user.email}
+              actions={user.active && user.role !== "administrator" && <LookButton key={id} user={user} />}
+            />
             <Tabs
               label="User"
               selected={section}
-              onSelect={(next) => { void navigate(next === "settings" ? `/users/${id}` : `/users/${id}/${next}`); }}
+              onSelect={(next) => {
+                void navigate(next === "settings" ? `/users/${id}` : `/users/${id}/${next}`);
+              }}
               tabs={[
                 {
                   id: "settings",

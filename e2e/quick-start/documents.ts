@@ -57,7 +57,9 @@ export class Document {
 
   /** A command inside of a sentence. */
   inline(path: string, start: string): string {
-    const found = [...this.find(path).text.matchAll(/`([^`]+)`/g)].map(([, code = ""]) => code).find((code) => code.startsWith(start));
+    const found = [...this.find(path).text.matchAll(/`([^`]+)`/g)]
+      .map(([, code = ""]) => code)
+      .find((code) => code.startsWith(start));
     if (found === undefined) {
       throw new Error(`docs/${this.name}: "${path}" has no command that starts with "${start}"`);
     }
@@ -75,13 +77,27 @@ export class Document {
 
   /** The table of a section with two columns, by the first one. */
   table(path: string): Record<string, string> {
-    const rows = this.find(path).text.split("\n").filter((line) => line.startsWith("| ")).slice(1);
-    return Object.fromEntries(rows.map((row) => row.split("|").slice(1, 3).map((cell) => cell.trim().replaceAll("`", ""))) as [string, string][]);
+    const rows = this.find(path)
+      .text.split("\n")
+      .filter((line) => line.startsWith("| "))
+      .slice(1);
+    return Object.fromEntries(
+      rows.map((row) =>
+        row
+          .split("|")
+          .slice(1, 3)
+          .map((cell) => cell.trim().replaceAll("`", "")),
+      ) as [string, string][],
+    );
   }
 
   /** The examples that nobody followed. */
   unused(): string[] {
-    return this.sections.flatMap(({ path, blocks }) => blocks.filter(({ used }) => !used).map(({ code }) => `docs/${this.name}, "${path}": ${code.split("\n")[0] ?? ""}`));
+    return this.sections.flatMap(({ path, blocks }) =>
+      blocks
+        .filter(({ used }) => !used)
+        .map(({ code }) => `docs/${this.name}, "${path}": ${code.split("\n")[0] ?? ""}`),
+    );
   }
 
   private find(path: string): Section {

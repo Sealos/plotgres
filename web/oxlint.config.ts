@@ -3,7 +3,12 @@ import { defineConfig } from "oxlint";
 import { rules } from "./oxlint.rules.js";
 
 export default defineConfig({
-  options: { typeAware: true, denyWarnings: true, reportUnusedDisableDirectives: "error", respectEslintDisableDirectives: false },
+  options: {
+    typeAware: true,
+    denyWarnings: true,
+    reportUnusedDisableDirectives: "error",
+    respectEslintDisableDirectives: false,
+  },
   // Only the rules below, so that a new version of oxlint brings no others.
   categories: { correctness: "off" },
   plugins: ["typescript", "react"],

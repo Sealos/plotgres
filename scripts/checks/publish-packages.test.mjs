@@ -10,7 +10,18 @@ import { compareVersions, packages, tagFor } from "../publish-packages.mjs";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
 test("versions are in the order of npm", () => {
-  const inOrder = ["0.0.1", "0.8.0-alpha", "0.8.0-beta", "0.8.0-beta.2", "0.8.0-beta.10", "0.8.0-rc.1", "0.8.0", "0.8.1", "0.10.0", "1.0.0"];
+  const inOrder = [
+    "0.0.1",
+    "0.8.0-alpha",
+    "0.8.0-beta",
+    "0.8.0-beta.2",
+    "0.8.0-beta.10",
+    "0.8.0-rc.1",
+    "0.8.0",
+    "0.8.1",
+    "0.10.0",
+    "1.0.0",
+  ];
   assert.deepEqual(inOrder.toReversed().sort(compareVersions), inOrder);
   assert.equal(compareVersions("1.2.3-beta.1", "1.2.3-beta.1"), 0);
   assert.throws(() => compareVersions("1.2", "1.2.3"));
@@ -37,7 +48,9 @@ test("the packages are those that are built, in their order", () => {
 test("nothing is published if a package is missing", () => {
   const folder = mkdtempSync(`${tmpdir()}/plotgres-`);
   writeFileSync(`${folder}/plotgres-core-1.2.3.tgz`, "");
-  const { status, stderr } = spawnSync(process.execPath, [`${root}scripts/publish-packages.mjs`, "v1.2.3", folder], { encoding: "utf8" });
+  const { status, stderr } = spawnSync(process.execPath, [`${root}scripts/publish-packages.mjs`, "v1.2.3", folder], {
+    encoding: "utf8",
+  });
   assert.notEqual(status, 0);
   assert.match(stderr, /must have these files and no others/);
 });

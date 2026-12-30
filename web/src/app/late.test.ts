@@ -8,7 +8,9 @@ it("counts only the last thing that was started, and nothing on a page that is g
   const first = result.current.begin();
   const second = result.current.begin();
   expect([first.aborted, second.aborted]).toEqual([true, false]);
-  act(() => { result.current.stop(); });
+  act(() => {
+    result.current.stop();
+  });
   expect(second.aborted).toBe(true);
   const third = result.current.begin();
   unmount();
@@ -17,5 +19,9 @@ it("counts only the last thing that was started, and nothing on a page that is g
 
 it("keeps what was changed after it was sent", () => {
   const sent = { name: " A ", description: "old", version: 1 };
-  expect(settle({ ...sent, description: "newer" }, sent, { name: "A", description: "old" })).toEqual({ name: "A", description: "newer", version: 1 });
+  expect(settle({ ...sent, description: "newer" }, sent, { name: "A", description: "old" })).toEqual({
+    name: "A",
+    description: "newer",
+    version: 1,
+  });
 });

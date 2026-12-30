@@ -10,7 +10,21 @@ import { readdirSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 /** The programs come before the core, which needs them, and the core before the frameworks. */
-export const packages = ["linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64", "win32-x64", "win32-arm64", "core", "express", "fastify", "hono", "koa", "nestjs", "next"];
+export const packages = [
+  "linux-x64",
+  "linux-arm64",
+  "darwin-x64",
+  "darwin-arm64",
+  "win32-x64",
+  "win32-arm64",
+  "core",
+  "express",
+  "fastify",
+  "hono",
+  "koa",
+  "nestjs",
+  "next",
+];
 
 const versionPattern = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
 
@@ -65,7 +79,9 @@ export function tagFor(version, published) {
 async function look(name) {
   for (let attempt = 1; ; attempt++) {
     try {
-      const response = await fetch(`https://registry.npmjs.org/@plotgres%2f${name}`, { signal: AbortSignal.timeout(20_000) });
+      const response = await fetch(`https://registry.npmjs.org/@plotgres%2f${name}`, {
+        signal: AbortSignal.timeout(20_000),
+      });
       if (!response.ok) {
         throw new Error(`npm answered ${response.status} for @plotgres/${name}`);
       }
@@ -74,7 +90,9 @@ async function look(name) {
       if (attempt === 5) {
         throw error;
       }
-      await new Promise((resolve) => { setTimeout(resolve, attempt * 2000); });
+      await new Promise((resolve) => {
+        setTimeout(resolve, attempt * 2000);
+      });
     }
   }
 }
@@ -87,7 +105,9 @@ async function publish(tag, folder, options) {
   const files = packages.map((name) => `plotgres-${name}-${version}.tgz`);
   const found = readdirSync(folder).filter((file) => file.endsWith(".tgz"));
   if (found.length !== files.length || files.some((file) => !found.includes(file))) {
-    throw new Error(`${folder} must have these files and no others:\n${files.join("\n")}\nIt has:\n${found.join("\n")}`);
+    throw new Error(
+      `${folder} must have these files and no others:\n${files.join("\n")}\nIt has:\n${found.join("\n")}`,
+    );
   }
   // All are compared before the first one is published. Each has the commit in it, so those of another commit differ.
   const plan = [];
@@ -95,8 +115,13 @@ async function publish(tag, folder, options) {
     const file = `${folder}/${files[i]}`;
     const known = await look(name);
     const there = known[version];
-    if (there !== undefined && there.dist.integrity !== `sha512-${createHash("sha512").update(readFileSync(file)).digest("base64")}`) {
-      throw new Error(`@plotgres/${name} ${version} is already there, from another build. Run the failed job of that build again, or publish a new version.`);
+    if (
+      there !== undefined &&
+      there.dist.integrity !== `sha512-${createHash("sha512").update(readFileSync(file)).digest("base64")}`
+    ) {
+      throw new Error(
+        `@plotgres/${name} ${version} is already there, from another build. Run the failed job of that build again, or publish a new version.`,
+      );
     }
     plan.push({ name, file, isThere: there !== undefined });
   }

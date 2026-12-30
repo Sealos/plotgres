@@ -73,7 +73,9 @@ test("from a database to a dashboard with live data", async ({ page, browserErro
     await page.getByLabel("Search questions").fill(question);
     await page.getByRole("dialog").getByRole("checkbox", { name: question }).check();
     await page.getByRole("button", { name: "Add 1 question" }).click();
-    await expect(page.getByRole("region", { name: question }).getByRole("img", { name: /with 24 points/ })).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: question }).getByRole("img", { name: /with 24 points/ }),
+    ).toBeVisible();
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("button", { name: "Refresh" })).toBeVisible();
   });
@@ -94,7 +96,9 @@ test.describe("signed in", () => {
     await page.goto(`/questions/new?connection=${connection.id}`);
     const editor = page.getByRole("textbox", { name: "SQL of New question" });
     await expect(editor).toBeFocused();
-    await page.keyboard.insertText("select date '2026-01-01' + id::int as day, customer_id * 2 as doubled from orders where id <= {{most}} order by id");
+    await page.keyboard.insertText(
+      "select date '2026-01-01' + id::int as day, customer_id * 2 as doubled from orders where id <= {{most}} order by id",
+    );
     await page.getByRole("button", { name: "Parameters" }).click();
     await page.getByLabel("Type").selectOption("Whole number");
     await page.getByLabel("Default").fill("5");
@@ -124,6 +128,8 @@ test.describe("signed in", () => {
     await expect(page.getByRole("button", { name: "Refresh" })).toBeVisible();
     await page.reload();
     // Nobody gave a value here, so it is the default.
-    await expect(page.getByRole("region", { name: question }).getByRole("img", { name: /with 5 points/ })).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: question }).getByRole("img", { name: /with 5 points/ }),
+    ).toBeVisible();
   });
 });

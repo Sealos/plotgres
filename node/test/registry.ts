@@ -23,14 +23,22 @@ function manifestOf(packed: Buffer): { name: string; version: string } {
   throw new Error("There is no package.json in the package.");
 }
 
-export async function startRegistry(folder: string, port = 0, host = "127.0.0.1"): Promise<{ server: Server; port: number; versions: Map<string, string> }> {
+export async function startRegistry(
+  folder: string,
+  port = 0,
+  host = "127.0.0.1",
+): Promise<{ server: Server; port: number; versions: Map<string, string> }> {
   const files = new Map<string, Buffer>();
   const manifests = new Map<string, { name: string; version: string; file: string; integrity: string }>();
   for (const file of readdirSync(folder).filter((name) => name.endsWith(".tgz"))) {
     const packed = readFileSync(join(folder, file));
     files.set(file, packed);
     const manifest = manifestOf(packed);
-    manifests.set(manifest.name, { ...manifest, file, integrity: `sha512-${createHash("sha512").update(packed).digest("base64")}` });
+    manifests.set(manifest.name, {
+      ...manifest,
+      file,
+      integrity: `sha512-${createHash("sha512").update(packed).digest("base64")}`,
+    });
   }
   const server = createServer((request, response) => {
     const path = decodeURIComponent(request.url ?? "").slice(1);
@@ -46,14 +54,26 @@ export async function startRegistry(folder: string, port = 0, host = "127.0.0.1"
     }
     const { file: name, integrity, ...manifest } = found;
     response.setHeader("Content-Type", "application/json");
-    response.end(JSON.stringify({
-      name: manifest.name, "dist-tags": { latest: manifest.version },
-      time: { [manifest.version]: "2020-01-01T00:00:00.000Z" }, // Package managers refuse what is new.
-      versions: { [manifest.version]: { ...manifest, dist: { tarball: `http://${request.headers.host ?? ""}/${name}`, integrity } } },
-    }));
+    response.end(
+      JSON.stringify({
+        name: manifest.name,
+        "dist-tags": { latest: manifest.version },
+        time: { [manifest.version]: "2020-01-01T00:00:00.000Z" }, // Package managers refuse what is new.
+        versions: {
+          [manifest.version]: {
+            ...manifest,
+            dist: { tarball: `http://${request.headers.host ?? ""}/${name}`, integrity },
+          },
+        },
+      }),
+    );
   }).listen(port, host);
   await once(server, "listening");
-  return { server, port: (server.address() as { port: number }).port, versions: new Map([...manifests].map(([name, { version }]) => [name, version])) };
+  return {
+    server,
+    port: (server.address() as { port: number }).port,
+    versions: new Map([...manifests].map(([name, { version }]) => [name, version])),
+  };
 }
 
 if (import.meta.main) {

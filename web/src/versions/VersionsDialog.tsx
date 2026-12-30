@@ -36,7 +36,11 @@ interface Restored extends Partial<RestoreEffects> {
 }
 
 /** Every saved version of a question or a dashboard, to compare and restore them. */
-export function VersionsDialog<Content, Saved extends Restored>({ open, onClose, ...props }: VersionsProps<Content, Saved> & { open: boolean; onClose: () => void }) {
+export function VersionsDialog<Content, Saved extends Restored>({
+  open,
+  onClose,
+  ...props
+}: VersionsProps<Content, Saved> & { open: boolean; onClose: () => void }) {
   return (
     <Dialog open={open} wide loses={false} title={`Version history of ${props.name}`} onClose={onClose}>
       <Versions {...props} />
@@ -44,12 +48,22 @@ export function VersionsDialog<Content, Saved extends Restored>({ open, onClose,
   );
 }
 
-function Versions<Content, Saved extends Restored>({ path, kind, blocked, warning, onRestored }: VersionsProps<Content, Saved>) {
+function Versions<Content, Saved extends Restored>({
+  path,
+  kind,
+  blocked,
+  warning,
+  onRestored,
+}: VersionsProps<Content, Saved>) {
   const { api } = useSession();
   const toast = useToast();
   const [chosen, setChosen] = useState<number>();
   /** The effects are there once the server said what would happen. Until then nobody can confirm it. */
-  const [restoring, setRestoring] = useState<{ version: Version<Content>; now: Version<Content>; effects?: RestoreEffects }>();
+  const [restoring, setRestoring] = useState<{
+    version: Version<Content>;
+    now: Version<Content>;
+    effects?: RestoreEffects;
+  }>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   /** Loads the list again when it goes up. */
@@ -68,7 +82,10 @@ function Versions<Content, Saved extends Restored>({ path, kind, blocked, warnin
   }, [round]);
 
   const send = <Answer,>(version: number, current: number, preview: boolean) =>
-    api.request<Answer>(`${path}/versions/${String(version)}/restore`, { method: "POST", body: { version: current, ...(preview && { preview }) } });
+    api.request<Answer>(`${path}/versions/${String(version)}/restore`, {
+      method: "POST",
+      body: { version: current, ...(preview && { preview }) },
+    });
 
   function fail(failure: unknown) {
     if (toApiError(failure).code === "version_conflict") {
@@ -120,7 +137,9 @@ function Versions<Content, Saved extends Restored>({ path, kind, blocked, warnin
   return (
     <>
       <div ref={status} role="status" tabIndex={-1} className={styles.status}>
-        {round > 0 && lost.length === 0 && ends.length === 0 && <span className="visually-hidden">The list is up to date.</span>}
+        {round > 0 && lost.length === 0 && ends.length === 0 && (
+          <span className="visually-hidden">The list is up to date.</span>
+        )}
         {lost.length + ends.length > 0 && (
           <div className={styles.lost}>
             <Sentences title="Restored, but without this:" all={lost} />
@@ -161,12 +180,23 @@ function Versions<Content, Saved extends Restored>({ path, kind, blocked, warnin
                             }
                           }}
                           variant="quiet"
-                          onClick={() => { setChosen(each.version); }} aria-label={`Compare version ${String(each.version)}`}
+                          onClick={() => {
+                            setChosen(each.version);
+                          }}
+                          aria-label={`Compare version ${String(each.version)}`}
                         >
                           Compare
                         </Button>
                         {index > 0 && blocked === undefined && (
-                          <Button variant="quiet" onClick={() => { void start(each, now); }} aria-label={`Restore version ${String(each.version)}`}>Restore</Button>
+                          <Button
+                            variant="quiet"
+                            onClick={() => {
+                              void start(each, now);
+                            }}
+                            aria-label={`Restore version ${String(each.version)}`}
+                          >
+                            Restore
+                          </Button>
                         )}
                       </span>
                     </li>
@@ -178,11 +208,24 @@ function Versions<Content, Saved extends Restored>({ path, kind, blocked, warnin
                   kind={kind}
                   version={version}
                   all={all}
-                  onBack={() => { returnTo.current = version.version; setChosen(undefined); }}
-                  onRestore={at > 0 && blocked === undefined ? () => { void start(version, now); } : undefined}
+                  onBack={() => {
+                    returnTo.current = version.version;
+                    setChosen(undefined);
+                  }}
+                  onRestore={
+                    at > 0 && blocked === undefined
+                      ? () => {
+                          void start(version, now);
+                        }
+                      : undefined
+                  }
                 />
               )}
-              {complete && version === undefined && now.hidden && <p className={styles.note}>There are other versions that you cannot see, because of where they were or what they asked.</p>}
+              {complete && version === undefined && now.hidden && (
+                <p className={styles.note}>
+                  There are other versions that you cannot see, because of where they were or what they asked.
+                </p>
+              )}
             </>
           );
         }}
@@ -194,14 +237,17 @@ function Versions<Content, Saved extends Restored>({ path, kind, blocked, warnin
         pending={pending || (isUnknown && error === undefined)}
         error={error}
         onCancel={() => {
-          if (!pending) { // What is being saved cannot be called off, and its answer must not meet another question.
+          if (!pending) {
+            // What is being saved cannot be called off, and its answer must not meet another question.
             latest.current = undefined;
             setRestoring(undefined);
           }
         }}
         onConfirm={() => {
           if (restoring !== undefined) {
-            void (isUnknown ? start(restoring.version, restoring.now) : restore(restoring.version.version, restoring.now.version));
+            void (isUnknown
+              ? start(restoring.version, restoring.now)
+              : restore(restoring.version.version, restoring.now.version));
           }
         }}
       >
@@ -209,7 +255,9 @@ function Versions<Content, Saved extends Restored>({ path, kind, blocked, warnin
           <>
             <p>This saves it as a new version. The current one stays in this list.</p>
             {warning}
-            {restoring.effects === undefined ? error === undefined && <p>Looking at what this changes…</p> : (
+            {restoring.effects === undefined ? (
+              error === undefined && <p>Looking at what this changes…</p>
+            ) : (
               <>
                 <Effects {...restoring.effects} />
                 <Sentences title="This does not come back:" all={restoring.effects.left_out} />
@@ -223,7 +271,12 @@ function Versions<Content, Saved extends Restored>({ path, kind, blocked, warnin
 }
 
 /** What a version changed, or a sentence about why nobody can say it. */
-function changesOf<Content>(kind: VersionedKind<Content>, version: Version<Content>, before: Version<Content> | undefined, complete: boolean): readonly string[] {
+function changesOf<Content>(
+  kind: VersionedKind<Content>,
+  version: Version<Content>,
+  before: Version<Content> | undefined,
+  complete: boolean,
+): readonly string[] {
   if (before === undefined) {
     return version.version === 1 ? ["Created"] : complete ? ["There is no earlier version to compare with"] : [];
   }
@@ -235,7 +288,13 @@ function changesOf<Content>(kind: VersionedKind<Content>, version: Version<Conte
   return before.version === version.version - 1 ? changes : [`Since version ${String(before.version)}:`, ...changes];
 }
 
-function Heading({ version: { version, saved_at, saved_by, saved_with_token, restored_from }, isNow }: { version: Version<unknown>; isNow: boolean }) {
+function Heading({
+  version: { version, saved_at, saved_by, saved_with_token, restored_from },
+  isNow,
+}: {
+  version: Version<unknown>;
+  isNow: boolean;
+}) {
   return (
     <div className={styles.heading}>
       <strong>{`Version ${String(version)}`}</strong>
@@ -255,7 +314,9 @@ function Changes({ changes, most = changes.length }: { changes: readonly string[
   const others = changes.length - shown.length;
   return changes.length === 0 ? null : (
     <ul className={styles.changes}>
-      {shown.map((change, index) => <li key={index}>{change}</li>)}
+      {shown.map((change, index) => (
+        <li key={index}>{change}</li>
+      ))}
       {others > 0 && <li>{`and ${String(others)} more`}</li>}
     </ul>
   );
@@ -278,14 +339,23 @@ function Comparison<Content>({ kind, version, all, onBack, onRestore }: Comparis
   const other = all.find((each) => each.version === otherNumber);
   const headingId = useId();
   const back = useRef<HTMLButtonElement>(null);
-  useEffect(() => { back.current?.focus(); }, []);
+  useEffect(() => {
+    back.current?.focus();
+  }, []);
   const [older, newer] = other === undefined || other.version > version.version ? [version, other] : [other, version];
-  const changes = useMemo(() => (newer === undefined ? [] : kind.differences(older.content, newer.content)), [kind, older, newer]);
+  const changes = useMemo(
+    () => (newer === undefined ? [] : kind.differences(older.content, newer.content)),
+    [kind, older, newer],
+  );
   const [before, after] = [older, newer].map((each) => (each === undefined ? undefined : kind.textOf?.(each.content)));
   return (
     <section aria-labelledby={headingId} className={styles.comparison}>
-      <Button variant="quiet" className={styles.back ?? ""} onClick={onBack} ref={back}>All versions</Button>
-      <div id={headingId}><Heading version={version} isNow={version.version === now?.version} /></div>
+      <Button variant="quiet" className={styles.back ?? ""} onClick={onBack} ref={back}>
+        All versions
+      </Button>
+      <div id={headingId}>
+        <Heading version={version} isNow={version.version === now?.version} />
+      </div>
       {other === undefined ? (
         <p>There is no other version to compare it with.</p>
       ) : (
@@ -294,17 +364,32 @@ function Comparison<Content>({ kind, version, all, onBack, onRestore }: Comparis
             name="other-version"
             label="Compare with"
             value={String(other.version)}
-            options={all.filter((each) => each !== version).map((each) => ({ value: String(each.version), label: `Version ${String(each.version)}${each === now ? ", as it is now" : each === previous ? ", the one before" : ""}` }))}
-            onChange={(event) => { setOther(Number(event.target.value)); }}
+            options={all
+              .filter((each) => each !== version)
+              .map((each) => ({
+                value: String(each.version),
+                label: `Version ${String(each.version)}${each === now ? ", as it is now" : each === previous ? ", the one before" : ""}`,
+              }))}
+            onChange={(event) => {
+              setOther(Number(event.target.value));
+            }}
           />
           <div aria-live="polite">
-            <h3 className={styles.title}>{`From version ${String(older.version)} to version ${String(newer?.version ?? "")}`}</h3>
+            <h3
+              className={styles.title}
+            >{`From version ${String(older.version)} to version ${String(newer?.version ?? "")}`}</h3>
             {changes.length === 0 ? <p>They are the same.</p> : <Changes changes={changes} />}
           </div>
-          {before !== undefined && after !== undefined && before.text !== after.text && <ChangedLines name={after.name} before={before.text} after={after.text} />}
+          {before !== undefined && after !== undefined && before.text !== after.text && (
+            <ChangedLines name={after.name} before={before.text} after={after.text} />
+          )}
         </>
       )}
-      {onRestore !== undefined && <div><Button variant="primary" onClick={onRestore}>{`Restore version ${String(version.version)}`}</Button></div>}
+      {onRestore !== undefined && (
+        <div>
+          <Button variant="primary" onClick={onRestore}>{`Restore version ${String(version.version)}`}</Button>
+        </div>
+      )}
     </section>
   );
 }

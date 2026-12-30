@@ -39,7 +39,15 @@ function OpenDialog({ onClose, ...props }: Omit<AlertsDialogProps, "open">) {
   const [changed, setChanged] = useState(false);
   const { ask, dialog } = useUnsavedChanges(changed);
   return (
-    <Dialog open wide title={props.isNew === true ? "New alert" : props.alert === undefined ? "Alerts" : "Edit alert"} loses={false} onClose={() => { ask(onClose); }}>
+    <Dialog
+      open
+      wide
+      title={props.isNew === true ? "New alert" : props.alert === undefined ? "Alerts" : "Edit alert"}
+      loses={false}
+      onClose={() => {
+        ask(onClose);
+      }}
+    >
       <Content {...props} onClose={onClose} onChanged={setChanged} ask={ask} />
       {dialog}
     </Dialog>
@@ -52,7 +60,19 @@ interface ContentProps extends Omit<AlertsDialogProps, "open"> {
   ask: (action: () => void) => void;
 }
 
-function Content({ questionId, questionName, isNew = false, alert, result, axis, isQuestionChanged = false, onClose, onSaved, onChanged, ask }: ContentProps) {
+function Content({
+  questionId,
+  questionName,
+  isNew = false,
+  alert,
+  result,
+  axis,
+  isQuestionChanged = false,
+  onClose,
+  onSaved,
+  onChanged,
+  ask,
+}: ContentProps) {
   const alerts = useResource<QuestionAlerts>(alertsPath(questionId));
   const { channels, loading } = useChannels();
   const [editing, setEditing] = useState<Alert | "new" | undefined>(isNew ? "new" : alert);
@@ -65,32 +85,49 @@ function Content({ questionId, questionName, isNew = false, alert, result, axis,
   };
   return (
     <ResourceView resource={alerts} loading="Loading the alerts" failed="The alerts could not be loaded">
-      {(data) => editing === "new" && data.refusal !== null ? <p>{data.refusal}</p> : editing !== undefined ? loading ? <LoadingState>Loading the channels</LoadingState> : (
-        <AlertForm
-          questionId={questionId}
-          questionName={questionName}
-          alert={editing === "new" ? undefined : editing}
-          settings={data}
-          channels={channels}
-          result={result}
-          axis={axis}
-          isQuestionChanged={isQuestionChanged}
-          onChanged={onChanged}
-          onCancel={() => { ask(leave); }}
-          onSaved={() => {
-            alerts.reload();
-            onSaved?.();
-            leave();
-          }}
-        />
-      ) : (
-        <>
-          {data.alerts.length === 0
-            ? <p>An alert runs this question regularly, and tells people when its result needs attention.</p>
-            : <AlertList alerts={data.alerts} onEdit={setEditing} onChanged={alerts.reload} />}
-          <NewAlert refusal={data.refusal} onNew={() => { setEditing("new"); }} />
-        </>
-      )}
+      {(data) =>
+        editing === "new" && data.refusal !== null ? (
+          <p>{data.refusal}</p>
+        ) : editing !== undefined ? (
+          loading ? (
+            <LoadingState>Loading the channels</LoadingState>
+          ) : (
+            <AlertForm
+              questionId={questionId}
+              questionName={questionName}
+              alert={editing === "new" ? undefined : editing}
+              settings={data}
+              channels={channels}
+              result={result}
+              axis={axis}
+              isQuestionChanged={isQuestionChanged}
+              onChanged={onChanged}
+              onCancel={() => {
+                ask(leave);
+              }}
+              onSaved={() => {
+                alerts.reload();
+                onSaved?.();
+                leave();
+              }}
+            />
+          )
+        ) : (
+          <>
+            {data.alerts.length === 0 ? (
+              <p>An alert runs this question regularly, and tells people when its result needs attention.</p>
+            ) : (
+              <AlertList alerts={data.alerts} onEdit={setEditing} onChanged={alerts.reload} />
+            )}
+            <NewAlert
+              refusal={data.refusal}
+              onNew={() => {
+                setEditing("new");
+              }}
+            />
+          </>
+        )
+      }
     </ResourceView>
   );
 }

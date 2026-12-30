@@ -21,14 +21,16 @@ export function squarify(sizes: readonly number[], box: Box): Box[] {
   for (let start = 0; start < sizes.length;) {
     const side = Math.min(width, height);
     // The furthest from a square of a strip with these areas.
-    const worst = (sum: number, largest: number, smallest: number) => Math.max((side * side * largest) / (sum * sum), (sum * sum) / (side * side * smallest));
+    const worst = (sum: number, largest: number, smallest: number) =>
+      Math.max((side * side * largest) / (sum * sum), (sum * sum) / (side * side * smallest));
     let sum = (sizes[start] ?? 0) * scale;
     let [largest, smallest] = [sum, sum];
     let end = start + 1;
     for (; end < sizes.length; end++) {
       const next = (sizes[end] ?? 0) * scale;
       const [most, least] = [Math.max(largest, next), Math.min(smallest, next)];
-      if (worst(sum + next, most, least) > worst(sum, largest, smallest) * (1 + 1e-9)) { // Rounding decides nothing.
+      if (worst(sum + next, most, least) > worst(sum, largest, smallest) * (1 + 1e-9)) {
+        // Rounding decides nothing.
         break;
       }
       sum += next;
@@ -39,7 +41,9 @@ export function squarify(sizes: readonly number[], box: Box): Box[] {
     let at = isTall ? top : left;
     for (const size of sizes.slice(start, end)) {
       const length = sum > 0 ? (side * size * scale) / sum : 0;
-      boxes.push(isTall ? { left, top: at, width: depth, height: length } : { left: at, top, width: length, height: depth });
+      boxes.push(
+        isTall ? { left, top: at, width: depth, height: length } : { left: at, top, width: length, height: depth },
+      );
       at += length;
     }
     if (isTall) {
@@ -93,10 +97,18 @@ export function wrapped(name: string, width: number, most: number, measure: Meas
 /** Leaves a gap between neighbours, and none at the edge of the drawing. An area smaller than the gap still gets a pixel inside. */
 function divided(parts: readonly TreePart[], { left, top, width, height }: Box, between: number): Box[] {
   const half = between / 2;
-  return squarify(parts.map(({ size }) => size), { left: left - half, top: top - half, width: width + between, height: height + between }).map((box) => {
+  return squarify(
+    parts.map(({ size }) => size),
+    { left: left - half, top: top - half, width: width + between, height: height + between },
+  ).map((box) => {
     const x = Math.max(Math.min(Math.round(box.left + half), Math.floor(left + width) - 1), left);
     const y = Math.max(Math.min(Math.round(box.top + half), Math.floor(top + height) - 1), top);
-    return { left: x, top: y, width: Math.max(Math.round(box.left + box.width - half) - x, 1), height: Math.max(Math.round(box.top + box.height - half) - y, 1) };
+    return {
+      left: x,
+      top: y,
+      width: Math.max(Math.round(box.left + box.width - half) - x, 1),
+      height: Math.max(Math.round(box.top + box.height - half) - y, 1),
+    };
   });
 }
 
@@ -104,11 +116,25 @@ function divided(parts: readonly TreePart[], { left, top, width, height }: Box, 
  * Where everything is in a drawing of this size. In a small one, the values go first and then the names. A
  * block keeps its heading as long as there is room for a part below it.
  */
-export function layoutTreemap({ parts, levels, format }: TreeChart, width: number, height: number, measure: Measure = textWidth): DrawnPart[] {
+export function layoutTreemap(
+  { parts, levels, format }: TreeChart,
+  width: number,
+  height: number,
+  measure: Measure = textWidth,
+): DrawnPart[] {
   const leaf = (part: TreePart, path: readonly number[], box: Box): DrawnPart => {
     const [across, down] = [box.width - 2 * padding, box.height - 2 * padding];
     const lines = wrapped(part.label, across, Math.floor(down / lineHeight), measure);
-    return { part, path, box, isHeading: false, lines, isNamed: lines.length > 0, hasValue: lines.length > 0 && (lines.length + 1) * lineHeight <= down && measure(format.number(part.text)) <= across };
+    return {
+      part,
+      path,
+      box,
+      isHeading: false,
+      lines,
+      isNamed: lines.length > 0,
+      hasValue:
+        lines.length > 0 && (lines.length + 1) * lineHeight <= down && measure(format.number(part.text)) <= across,
+    };
   };
   const isNested = levels.length > 1;
   const boxes = divided(parts, { left: 0, top: 0, width, height }, isNested ? 2 * gap : gap);
@@ -118,14 +144,24 @@ export function layoutTreemap({ parts, levels, format }: TreeChart, width: numbe
       return [leaf(part, [index], box)];
     }
     const hasHeading = box.height >= 2 * headingHeight && box.width >= 36;
-    const inner = hasHeading ? { ...box, top: box.top + headingHeight + gap, height: box.height - headingHeight - gap } : box;
+    const inner = hasHeading
+      ? { ...box, top: box.top + headingHeight + gap, height: box.height - headingHeight - gap }
+      : box;
     const inside = divided(part.children, inner, gap);
     return [
-      ...(hasHeading ? [{
-        part, path: [index], box: { ...box, height: headingHeight }, isHeading: true, lines: [part.label],
-        isNamed: measure(part.label) + 2 * padding <= box.width,
-        hasValue: measure(`${part.label} ${format.number(part.text)}`) + 2 * padding + 8 <= box.width,
-      }] : []),
+      ...(hasHeading
+        ? [
+            {
+              part,
+              path: [index],
+              box: { ...box, height: headingHeight },
+              isHeading: true,
+              lines: [part.label],
+              isNamed: measure(part.label) + 2 * padding <= box.width,
+              hasValue: measure(`${part.label} ${format.number(part.text)}`) + 2 * padding + 8 <= box.width,
+            },
+          ]
+        : []),
       ...part.children.map((child, at) => leaf(child, [index, at], inside[at] ?? inner)),
     ];
   });

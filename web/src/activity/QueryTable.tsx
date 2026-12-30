@@ -22,12 +22,19 @@ const ofVisitor = ({ question, question_version, embedded }: HistoryEntry) => {
 };
 
 const ofRefresh = ({ question, question_version }: HistoryEntry) =>
-  `A dashboard ran it because it refreshes by itself. ${question === null || typeof question_version !== "number"
-    ? "The history does not keep the SQL of these."
-    : `The history does not keep the SQL of these: it is that of version ${String(question_version)} of the question.`}`;
+  `A dashboard ran it because it refreshes by itself. ${
+    question === null || typeof question_version !== "number"
+      ? "The history does not keep the SQL of these."
+      : `The history does not keep the SQL of these: it is that of version ${String(question_version)} of the question.`
+  }`;
 
 /** Who ran a query. A service token is no person. */
-export const whoRan = ({ user, token, looked_as }: HistoryEntry) => (user === null ? `the service token ${token?.name ?? ""}` : looked_as == null ? user.name : `${user.name}, who saw Plotgres as ${looked_as.name}`);
+export const whoRan = ({ user, token, looked_as }: HistoryEntry) =>
+  user === null
+    ? `the service token ${token?.name ?? ""}`
+    : looked_as == null
+      ? user.name
+      : `${user.name}, who saw Plotgres as ${looked_as.name}`;
 
 interface QueryTableProps {
   label: string;
@@ -52,30 +59,82 @@ export function QueryTable({ label, entries, columns, empty }: QueryTableProps) 
   }, [shown]);
   return (
     <div ref={region} tabIndex={-1} className={styles.region}>
-      {entries.length === 0 ? empty : <ListTable
-        label={label}
-        items={entries}
-        keyOf={({ id }) => id}
-        columns={[
-          { header: "Query", cell: (entry) => <QueryCell entry={entry} onOpen={() => { setShown(entry); }} /> },
-          { header: "Person", cell: ({ user }) => user?.name ?? "Service token", wideOnly: true },
-          { header: "Connection", cell: ({ connection }) => connection?.name ?? "Deleted", wideOnly: true },
-          ...columns,
-        ]}
-      />}
-      <Dialog open={shown !== undefined} wide title="Query" onClose={() => { setShown(undefined); }}>
+      {entries.length === 0 ? (
+        empty
+      ) : (
+        <ListTable
+          label={label}
+          items={entries}
+          keyOf={({ id }) => id}
+          columns={[
+            {
+              header: "Query",
+              cell: (entry) => (
+                <QueryCell
+                  entry={entry}
+                  onOpen={() => {
+                    setShown(entry);
+                  }}
+                />
+              ),
+            },
+            { header: "Person", cell: ({ user }) => user?.name ?? "Service token", wideOnly: true },
+            { header: "Connection", cell: ({ connection }) => connection?.name ?? "Deleted", wideOnly: true },
+            ...columns,
+          ]}
+        />
+      )}
+      <Dialog
+        open={shown !== undefined}
+        wide
+        title="Query"
+        onClose={() => {
+          setShown(undefined);
+        }}
+      >
         {shown !== undefined && <Details entry={shown} />}
       </Dialog>
     </div>
   );
 }
 
-function QueryCell({ entry: { sql, user, token, connection, question, started_at, scheduled, public: isPublic, embedded, for_list: isForList, refreshed, looked_as: lookedAs }, onOpen }: { entry: HistoryEntry; onOpen: () => void }) {
+function QueryCell({
+  entry: {
+    sql,
+    user,
+    token,
+    connection,
+    question,
+    started_at,
+    scheduled,
+    public: isPublic,
+    embedded,
+    for_list: isForList,
+    refreshed,
+    looked_as: lookedAs,
+  },
+  onOpen,
+}: {
+  entry: HistoryEntry;
+  onOpen: () => void;
+}) {
   const query = sql === null ? undefined : withoutExplain(sql);
   return (
     <>
       <button type="button" className={styles.query} aria-haspopup="dialog" onClick={onOpen}>
-        {query === undefined ? (isPublic === true ? "Query of a visitor" : refreshed === true ? "Refresh of a dashboard" : "SQL hidden") : <code><SqlText text={query.sql} /></code>}
+        {query === undefined ? (
+          isPublic === true ? (
+            "Query of a visitor"
+          ) : refreshed === true ? (
+            "Refresh of a dashboard"
+          ) : (
+            "SQL hidden"
+          )
+        ) : (
+          <code>
+            <SqlText text={query.sql} />
+          </code>
+        )}
       </button>
       {query?.explained === true && <Badge>Plan</Badge>}
       {scheduled === true && <Badge>Scheduled</Badge>}
@@ -94,13 +153,23 @@ function QueryCell({ entry: { sql, user, token, connection, question, started_at
 }
 
 function Details({ entry }: { entry: HistoryEntry }) {
-  const { sql, sql_cut, user, token, connection, question, status, sqlstate, started_at, duration_ms, row_count } = entry;
+  const { sql, sql_cut, user, token, connection, question, status, sqlstate, started_at, duration_ms, row_count } =
+    entry;
   const facts: [string, ReactNode][] = [
     ["Person", user?.name ?? "None"],
     ...(token == null ? [] : [["Token", token.name] satisfies [string, ReactNode]]),
     ...(entry.looked_as == null ? [] : [["Saw Plotgres as", entry.looked_as.name] satisfies [string, ReactNode]]),
     ["Connection", connection?.name ?? "Deleted"],
-    ...(question === null ? [] : [["Question", <Link key="question" to={`/questions/${question.id}`}>{question.name}</Link>] satisfies [string, ReactNode]]),
+    ...(question === null
+      ? []
+      : [
+          [
+            "Question",
+            <Link key="question" to={`/questions/${question.id}`}>
+              {question.name}
+            </Link>,
+          ] satisfies [string, ReactNode],
+        ]),
     ["Status", sqlstate === null ? statusNames[status] : `${statusNames[status]}, SQLSTATE ${sqlstate}`],
     ["Started", exactTime(started_at)],
     ...(duration_ms === null ? [] : [["Duration", formatDuration(duration_ms)] satisfies [string, ReactNode]]),
@@ -109,10 +178,23 @@ function Details({ entry }: { entry: HistoryEntry }) {
   return (
     <>
       <dl className={styles.facts}>
-        {facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
+        {facts.map(([name, value]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
       </dl>
-      {sql === null ? <p>{entry.public === true ? ofVisitor(entry) : entry.refreshed === true ? ofRefresh(entry) : hidden}</p> : <pre className={styles.sql} tabIndex={0} role="region" aria-label="SQL"><SqlText text={withoutExplain(sql).sql} /></pre>}
-      {entry.for_list === true && <p>It read the values of a list from which people choose. They do not find it among their own queries.</p>}
+      {sql === null ? (
+        <p>{entry.public === true ? ofVisitor(entry) : entry.refreshed === true ? ofRefresh(entry) : hidden}</p>
+      ) : (
+        <pre className={styles.sql} tabIndex={0} role="region" aria-label="SQL">
+          <SqlText text={withoutExplain(sql).sql} />
+        </pre>
+      )}
+      {entry.for_list === true && (
+        <p>It read the values of a list from which people choose. They do not find it among their own queries.</p>
+      )}
       {sql_cut && <p>This is only the beginning of the SQL.</p>}
     </>
   );

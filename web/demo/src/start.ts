@@ -48,16 +48,22 @@ function giveUpWith(message: string, why: string, action: { label: string; run: 
   actions.hidden = false;
 }
 
-const reload = () => { window.location.reload(); };
+const reload = () => {
+  window.location.reload();
+};
 
 /** Nothing runs any more. If only files of an older demo are missing, the new one takes over. */
 async function doesNotWork(reason: string) {
   console.error(reason);
   leaves = true;
-  if (await window.renewDemo?.() !== true) {
+  if ((await window.renewDemo?.()) !== true) {
     leaves = false;
-    giveUpWith("The demo does not work here", `Check your connection and try again. The demo needs a current Chrome, Firefox or Safari, and about 1.1 GB of free memory. (${reason})`,
-      { label: "Try again", run: reload }, true);
+    giveUpWith(
+      "The demo does not work here",
+      `Check your connection and try again. The demo needs a current Chrome, Firefox or Safari, and about 1.1 GB of free memory. (${reason})`,
+      { label: "Try again", run: reload },
+      true,
+    );
   }
 }
 
@@ -93,15 +99,16 @@ function restoreAddress() {
   }
 }
 
-const isSupported = () =>
-  "WebAssembly" in window && "DecompressionStream" in window && "locks" in navigator;
+const isSupported = () => "WebAssembly" in window && "DecompressionStream" in window && "locks" in navigator;
 
 /** Whether the browser lets this page keep something. Some do not in private windows. */
 const canStore = () =>
   new Promise<boolean>((resolve) => {
     const name = "plotgres-demo-check";
     const request = indexedDB.open(name);
-    request.onerror = () => { resolve(false); };
+    request.onerror = () => {
+      resolve(false);
+    };
     request.onsuccess = () => {
       request.result.close();
       indexedDB.deleteDatabase(name);
@@ -125,7 +132,14 @@ window.addEventListener("beforeunload", (event) => {
 function startAgain() {
   stop?.();
   leaves = true;
-  forget().then(() => { window.location.replace(base); }, (error: unknown) => { window.alert(reasonOf(error)); });
+  forget().then(
+    () => {
+      window.location.replace(base);
+    },
+    (error: unknown) => {
+      window.alert(reasonOf(error));
+    },
+  );
 }
 
 function showLoading({ loaded, total }: { loaded: number; total: number }) {
@@ -151,7 +165,9 @@ function keptTimeZone(): string {
 /** Runs the demo until this tab has to give it up. */
 async function run() {
   let givenUp = false;
-  stop = () => { givenUp = true; };
+  stop = () => {
+    givenUp = true;
+  };
   let persistent = await canStore();
   if (givenUp as boolean) {
     return; // Another tab took over meanwhile.
@@ -172,7 +188,9 @@ async function run() {
       void doesNotWork(reason);
     }
   };
-  server.onerror = (event) => { fail(event.message || "The server could not be loaded."); };
+  server.onerror = (event) => {
+    fail(event.message || "The server could not be loaded.");
+  };
   server.addEventListener("message", ({ data }: MessageEvent<FromServer>) => {
     if (data.type === "loading") {
       showLoading(data);
@@ -188,7 +206,9 @@ async function run() {
       fail(data.reason);
     } else if (data.type === "ready") {
       ({ updated } = data);
-      open(data.home).catch((error: unknown) => { fail(reasonOf(error)); });
+      open(data.home).catch((error: unknown) => {
+        fail(reasonOf(error));
+      });
     }
   });
   const open = async (home: string | undefined) => {
@@ -253,7 +273,11 @@ async function askFirst() {
   reset.hidden = true;
   show(true);
   retry.focus();
-  await new Promise<void>((resolve) => { retry.onclick = () => { resolve(); }; });
+  await new Promise<void>((resolve) => {
+    retry.onclick = () => {
+      resolve();
+    };
+  });
   title.focus(); // Before the button goes away.
   show(false);
   retry.removeAttribute("aria-describedby");
@@ -288,19 +312,28 @@ function takeLock(options: LockOptions) {
 }
 
 function inOtherTab(message: string) {
-  giveUpWith(message, "It can be open in one tab at a time.", {
-    label: "Use it here",
-    run: () => {
-      storageOf("sessionStorage")?.setItem("plotgres.demo.take", "");
-      reload();
+  giveUpWith(
+    message,
+    "It can be open in one tab at a time.",
+    {
+      label: "Use it here",
+      run: () => {
+        storageOf("sessionStorage")?.setItem("plotgres.demo.take", "");
+        reload();
+      },
     },
-  }, false);
+    false,
+  );
 }
 
 restoreAddress();
 // Offered only when the demo does not work, and a file can be the reason. From the note, the files stay.
-reset.onclick = () => { void deleteFiles().then(startAgain); };
-element("demo-again", HTMLButtonElement).onclick = () => { dialog.showModal(); };
+reset.onclick = () => {
+  void deleteFiles().then(startAgain);
+};
+element("demo-again", HTMLButtonElement).onclick = () => {
+  dialog.showModal();
+};
 dialog.onclose = () => {
   if (dialog.returnValue === "yes") {
     startAgain();
@@ -314,5 +347,10 @@ if (isSupported()) {
     takeLock(steal ? { steal } : { signal: AbortSignal.timeout(2000) });
   });
 } else {
-  giveUpWith("This browser cannot run the demo", "It needs a current Chrome, Firefox or Safari.", { label: "Try again", run: reload }, false);
+  giveUpWith(
+    "This browser cannot run the demo",
+    "It needs a current Chrome, Firefox or Safari.",
+    { label: "Try again", run: reload },
+    false,
+  );
 }

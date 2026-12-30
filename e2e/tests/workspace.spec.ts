@@ -51,7 +51,14 @@ test("the values of a column are suggested while its string is written", async (
   // An enum keeps its order, and nobody has to ask for the list.
   await editor.click();
   await page.keyboard.type("select count(*) from orders where status = '");
-  await expect(list.getByRole("option")).toHaveText(["pending", "paid", "shipped", "delivered", "returned", "cancelled"]);
+  await expect(list.getByRole("option")).toHaveText([
+    "pending",
+    "paid",
+    "shipped",
+    "delivered",
+    "returned",
+    "cancelled",
+  ]);
   await expect(page.getByText("Allowed by the type public.order_status")).toBeVisible();
   await screenshot(page, "workspace-values");
   await page.keyboard.type("ret");
@@ -76,7 +83,11 @@ test("the values of a column are suggested while its string is written", async (
 });
 
 test("the message after saving covers neither the chart nor the buttons, and goes away", async ({ page, library }) => {
-  const question = await library.question(await library.connection(), "select 'n' || n as name, n from generate_series(1, 5) as n", chart("bar", "name", "n"));
+  const question = await library.question(
+    await library.connection(),
+    "select 'n' || n as name, n from generate_series(1, 5) as n",
+    chart("bar", "name", "n"),
+  );
   await page.goto(`/questions/${question.id}`);
   const drawing = page.getByRole("list", { name: /^Bar chart/ });
   await expect(drawing).toBeVisible();
@@ -123,10 +134,15 @@ test("cancelling a query stops it in PostgreSQL", async ({ page, library }) => {
   await expect.poll(active).toBe(0);
 
   // PostgreSQL can be done a moment before the history has the outcome.
-  await expect.poll(async () => {
-    const { executions } = await library.send<{ executions: { sql: string | null; status: string }[] }>("GET", "/api/executions");
-    return executions.find(({ sql }) => sql?.includes(marker))?.status;
-  }).toBe("canceled");
+  await expect
+    .poll(async () => {
+      const { executions } = await library.send<{ executions: { sql: string | null; status: string }[] }>(
+        "GET",
+        "/api/executions",
+      );
+      return executions.find(({ sql }) => sql?.includes(marker))?.status;
+    })
+    .toBe("canceled");
   await page.getByRole("button", { name: "Recent queries", exact: true }).click();
   await expect(page.getByRole("listitem").filter({ hasText: marker })).toContainText("Cancelled");
 });
@@ -175,7 +191,13 @@ test("parameters, the plan and the export belong to the same query", async ({ pa
   await page.getByRole("button", { name: "Export as CSV" }).click();
   const download = await downloading;
   expect(download.suggestedFilename()).toBe("result.csv");
-  expect((await readFile(await download.path(), "utf8")).split("\r\n").map((line) => line.split(",")[0])).toEqual(["id", "1", "2", "3", ""]);
+  expect((await readFile(await download.path(), "utf8")).split("\r\n").map((line) => line.split(",")[0])).toEqual([
+    "id",
+    "1",
+    "2",
+    "3",
+    "",
+  ]);
 });
 
 test("rows are marked or gone once the screen is about something else", async ({ page, library }) => {
@@ -205,7 +227,11 @@ test("ANALYZE cannot change data, even if the role may", async ({ page, library 
   await expect(page.getByRole("region", { name: "Result" })).toContainText("read-only transaction");
 });
 
-test("unsaved SQL survives a reload, and saving over someone else's version is a choice", async ({ page, library, browserErrors }) => {
+test("unsaved SQL survives a reload, and saving over someone else's version is a choice", async ({
+  page,
+  library,
+  browserErrors,
+}) => {
   browserErrors.expect(/status of 409/);
   const connection = await library.connection();
   const question = await library.question(connection, "select 1 as first");
@@ -218,8 +244,14 @@ test("unsaved SQL survives a reload, and saving over someone else's version is a
 
   const stored = await library.send<{ version: number }>("GET", `/api/questions/${question.id}`);
   await library.send("PUT", `/api/questions/${question.id}`, {
-    connection_id: connection.id, name: question.name, description: "", kind: "sql", sql: "select 3 as theirs",
-    parameters: [], visualization: { type: "table" }, version: stored.version,
+    connection_id: connection.id,
+    name: question.name,
+    description: "",
+    kind: "sql",
+    sql: "select 3 as theirs",
+    parameters: [],
+    visualization: { type: "table" },
+    version: stored.version,
   });
   await page.getByRole("button", { name: "Save", exact: true }).click();
   const dialog = page.getByRole("alertdialog", { name: "Someone else saved a newer version" });
@@ -239,7 +271,11 @@ test("unsaved SQL survives a reload, and saving over someone else's version is a
   await expect(page.getByRole("link", { name: question.name, exact: true })).toHaveCount(0);
 });
 
-test("unsaved SQL of a question that someone deleted becomes a new question", async ({ page, library, browserErrors }) => {
+test("unsaved SQL of a question that someone deleted becomes a new question", async ({
+  page,
+  library,
+  browserErrors,
+}) => {
   browserErrors.expect(/status of 404/);
   const question = await library.question(await library.connection(), "select 1 as first");
   await page.goto(`/questions/${question.id}`);
@@ -251,13 +287,17 @@ test("unsaved SQL of a question that someone deleted becomes a new question", as
   await expect(page.getByRole("heading", { name: "Not found" })).toBeVisible();
   await screenshot(page, "question-deleted");
   await page.getByRole("link", { name: "Questions", exact: true }).click();
-  await page.getByRole("region", { name: `Your unsaved SQL of ${question.name}` })
-    .getByRole("link", { name: "Continue as a new question" }).click();
+  await page
+    .getByRole("region", { name: `Your unsaved SQL of ${question.name}` })
+    .getByRole("link", { name: "Continue as a new question" })
+    .click();
   await expect(editorOf(page)).toContainText("select 2 as mine");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("button", { name: "Save question" }).click();
   await expect(page).toHaveURL(/\/questions\/[\da-f-]{36}$/);
-  expect(await page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith("plotgres.draft")))).toEqual([]);
+  expect(
+    await page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith("plotgres.draft"))),
+  ).toEqual([]);
 });
 
 test.describe("with reduced motion", () => {

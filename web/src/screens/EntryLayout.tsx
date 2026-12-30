@@ -25,7 +25,9 @@ export function EntryLayout({ title, description, focusTitle = false, children }
         <Logo size={28} />
       </header>
       <main className={styles.main}>
-        <h1 ref={heading} tabIndex={focusTitle ? -1 : undefined}>{title}</h1>
+        <h1 ref={heading} tabIndex={focusTitle ? -1 : undefined}>
+          {title}
+        </h1>
         {description !== undefined && <p className={styles.description}>{description}</p>}
         {children}
       </main>

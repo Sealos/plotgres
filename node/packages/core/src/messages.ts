@@ -14,7 +14,14 @@ export interface WorkerData {
 
 export type ToWorker =
   /** `body` is what an application has read already, `true` if it comes in parts, and `null` if there is none. */
-  | { type: "request"; id: number; method: string; url: string; headers: Headers; body: Uint8Array<ArrayBuffer> | boolean }
+  | {
+      type: "request";
+      id: number;
+      method: string;
+      url: string;
+      headers: Headers;
+      body: Uint8Array<ArrayBuffer> | boolean;
+    }
   /** The next part of a body, after `more`. `null` is the end. */
   | { type: "body"; id: number; bytes: Uint8Array<ArrayBuffer> | null }
   /** The client took this many bytes. */
@@ -43,4 +50,3 @@ export type FromWorker =
 /** Passed on without a copy. Everything else is so small that copying it takes less time. */
 export const transferred = (message: ToWorker | FromWorker): ArrayBuffer[] =>
   "bytes" in message && message.bytes !== null ? [message.bytes.buffer] : [];
-

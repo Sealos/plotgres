@@ -67,21 +67,54 @@ class Collector {
 
   add(object: unknown, depth = 0) {
     const { type, coordinates, geometries, geometry, features } = object as Record<string, unknown>;
-    const each = (values: unknown, use: (value: unknown) => void) => { (values as unknown[]).forEach(use); };
+    const each = (values: unknown, use: (value: unknown) => void) => {
+      (values as unknown[]).forEach(use);
+    };
     if (depth > 10) {
       throw new TypeError("Too deep");
     }
     switch (type) {
-      case "Point": this.point(coordinates); break;
-      case "MultiPoint": each(coordinates, (value) => { this.point(value); }); break;
-      case "LineString": this.line(coordinates); break;
-      case "MultiLineString": each(coordinates, (value) => { this.line(value); }); break;
-      case "Polygon": this.#area(coordinates); break;
-      case "MultiPolygon": each(coordinates, (value) => { this.#area(value); }); break;
-      case "GeometryCollection": each(geometries, (value) => { this.add(value, depth + 1); }); break;
-      case "Feature": if (geometry !== null) { this.add(geometry, depth + 1); } break;
-      case "FeatureCollection": each(features, (value) => { this.add(value, depth + 1); }); break;
-      default: throw new TypeError("Not GeoJSON");
+      case "Point":
+        this.point(coordinates);
+        break;
+      case "MultiPoint":
+        each(coordinates, (value) => {
+          this.point(value);
+        });
+        break;
+      case "LineString":
+        this.line(coordinates);
+        break;
+      case "MultiLineString":
+        each(coordinates, (value) => {
+          this.line(value);
+        });
+        break;
+      case "Polygon":
+        this.#area(coordinates);
+        break;
+      case "MultiPolygon":
+        each(coordinates, (value) => {
+          this.#area(value);
+        });
+        break;
+      case "GeometryCollection":
+        each(geometries, (value) => {
+          this.add(value, depth + 1);
+        });
+        break;
+      case "Feature":
+        if (geometry !== null) {
+          this.add(geometry, depth + 1);
+        }
+        break;
+      case "FeatureCollection":
+        each(features, (value) => {
+          this.add(value, depth + 1);
+        });
+        break;
+      default:
+        throw new TypeError("Not GeoJSON");
     }
   }
 }
@@ -93,7 +126,9 @@ function collect(fill: (collector: Collector) => void, simplified = false): Read
   } catch (error) {
     return { state: error instanceof Outside ? "outside" : "unknown" };
   }
-  return collector.positions === 0 ? { state: "empty" } : { state: "place", shapes: collector.shapes, positions: collector.positions, simplified };
+  return collector.positions === 0
+    ? { state: "empty" }
+    : { state: "place", shapes: collector.shapes, positions: collector.positions, simplified };
 }
 
 /**
@@ -132,12 +167,22 @@ export function decodePolyline(text: string, decimals = 5): Position[] | undefin
 export function readPlace(value: string): ReadPlace {
   // A polyline can begin with a brace too, but has no quotes.
   if (/^\s*\{\s*["}]/.test(value)) {
-    return collect((collector) => { collector.add(JSON.parse(value)); }, value.startsWith('{"points":'));
+    return collect((collector) => {
+      collector.add(JSON.parse(value));
+    }, value.startsWith('{"points":'));
   }
   const line = value === "" ? undefined : decodePolyline(value);
-  return line === undefined ? { state: "unknown" } : collect((collector) => { collector.line(line.map(([latitude, longitude]) => [longitude, latitude])); });
+  return line === undefined
+    ? { state: "unknown" }
+    : collect((collector) => {
+        collector.line(line.map(([latitude, longitude]) => [longitude, latitude]));
+      });
 }
 
 /** Reads two numbers of PostgreSQL. */
 export const readPosition = (latitude: string, longitude: string): ReadPlace =>
-  (latitude === "" || longitude === "" ? { state: "unknown" } : collect((collector) => { collector.point([Number(longitude), Number(latitude)]); }));
+  latitude === "" || longitude === ""
+    ? { state: "unknown" }
+    : collect((collector) => {
+        collector.point([Number(longitude), Number(latitude)]);
+      });

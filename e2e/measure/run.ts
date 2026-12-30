@@ -28,8 +28,14 @@ const browser = variable("BROWSER_PATH", "");
 const password = "made-up password";
 const key = randomBytes(32).toString("base64");
 
-const docker = (...args: string[]) => execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-const psql = (database: string, sql: string) => execFileSync("docker", ["exec", "-i", `${prefix}-postgres`, "psql", "-qAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", database], { encoding: "utf8", input: sql });
+const docker = (...args: string[]) =>
+  execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const psql = (database: string, sql: string) =>
+  execFileSync(
+    "docker",
+    ["exec", "-i", `${prefix}-postgres`, "psql", "-qAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", database],
+    { encoding: "utf8", input: sql },
+  );
 
 const median = (values: readonly number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? NaN;
 
@@ -39,14 +45,17 @@ async function until(what: string, done: () => boolean | Promise<boolean>) {
       if (await done()) {
         return;
       }
-    } catch { /* Not yet. */ }
+    } catch {
+      /* Not yet. */
+    }
     await setTimeout(200);
   }
   throw new Error(`${what} is not ready`);
 }
 
 /** The counting proxy, see proxy.ts. */
-const proxy = async (path: string, method = "GET") => (await fetch(`http://127.0.0.1:${String(port + 2)}${path}`, { method })).json() as Promise<Record<string, number>>;
+const proxy = async (path: string, method = "GET") =>
+  (await fetch(`http://127.0.0.1:${String(port + 2)}${path}`, { method })).json() as Promise<Record<string, number>>;
 
 class Version {
   readonly name: string;
@@ -59,11 +68,21 @@ class Version {
   dashboard = { id: "", version: 0, cards: [] as { id: string }[] };
 
   constructor(name: string, image: string, index: number) {
-    [this.name, this.image, this.url, this.counted, this.container] = [name, image, `http://localhost:${String(port + index)}`, String(6001 + index), `${prefix}-${name}`];
+    [this.name, this.image, this.url, this.counted, this.container] = [
+      name,
+      image,
+      `http://localhost:${String(port + index)}`,
+      String(6001 + index),
+      `${prefix}-${name}`,
+    ];
   }
 
   async send(method: string, path: string, body?: object, cookie = this.cookie): Promise<Response> {
-    return fetch(this.url + path, { method, headers: { "Content-Type": "application/json", Cookie: cookie }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return fetch(this.url + path, {
+      method,
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
   }
 
   async read<T>(method: string, path: string, body?: object): Promise<T> {
@@ -71,7 +90,7 @@ class Version {
     if (!response.ok) {
       throw new Error(`${this.name}: ${method} ${path}: ${await response.text()}`);
     }
-    return await response.json() as T;
+    return (await response.json()) as T;
   }
 
   async signIn(email: string): Promise<string> {
@@ -83,25 +102,70 @@ class Version {
     psql("postgres", `CREATE DATABASE ${this.name}`);
     const database = `postgres://postgres:made-up@${prefix}-proxy:${this.counted}/${this.name}?sslmode=disable`;
     // One processor, as a small server has. A limit of the time alone would not hide the others.
-    docker("run", "--detach", "--name", this.container, "--network", prefix, "--cpuset-cpus", "0", "--memory", "1g", "--publish", `127.0.0.1:${new URL(this.url).port}:8080`,
-      "--env", `PLOTGRES_DATABASE_URL=${database}`, "--env", `DATABASE_URL=${database}`, // Up to 0.7.0 it was the second one.
-      "--env", `PLOTGRES_ENCRYPTION_KEY=${key}`, "--env", `PLOTGRES_PUBLIC_URL=${this.url}`, this.image);
+    docker(
+      "run",
+      "--detach",
+      "--name",
+      this.container,
+      "--network",
+      prefix,
+      "--cpuset-cpus",
+      "0",
+      "--memory",
+      "1g",
+      "--publish",
+      `127.0.0.1:${new URL(this.url).port}:8080`,
+      "--env",
+      `PLOTGRES_DATABASE_URL=${database}`,
+      "--env",
+      `DATABASE_URL=${database}`, // Up to 0.7.0 it was the second one.
+      "--env",
+      `PLOTGRES_ENCRYPTION_KEY=${key}`,
+      "--env",
+      `PLOTGRES_PUBLIC_URL=${this.url}`,
+      this.image,
+    );
     await until(this.name, async () => (await fetch(`${this.url}/readyz`)).ok);
-    const token = /"setup_token":"([^"]+)"/.exec(execFileSync("sh", ["-c", `docker logs ${this.container} 2>&1`], { encoding: "utf8" }))?.[1];
-    const setup = await this.send("POST", "/api/setup", { token, name: "Ada Admin", email: "admin@example.com", password });
+    const token = /"setup_token":"([^"]+)"/.exec(
+      execFileSync("sh", ["-c", `docker logs ${this.container} 2>&1`], { encoding: "utf8" }),
+    )?.[1];
+    const setup = await this.send("POST", "/api/setup", {
+      token,
+      name: "Ada Admin",
+      email: "admin@example.com",
+      password,
+    });
     this.cookie = setup.headers.get("Set-Cookie")?.split(";")[0] ?? "";
     ({ id: this.connectionId } = await this.read<{ id: string }>("POST", "/api/connections", {
-      name: "Shop", host: `${prefix}-postgres`, port: 5432, database: "shop", username: "reader", password: "reader", tls_mode: "disable", ca_certificate: "", max_connections: 8,
-      statement_timeout_seconds: 60, row_limit: 10_000, byte_limit_megabytes: 50, time_zone: "UTC", default_access: "sql", expose_user_identity: false,
+      name: "Shop",
+      host: `${prefix}-postgres`,
+      port: 5432,
+      database: "shop",
+      username: "reader",
+      password: "reader",
+      tls_mode: "disable",
+      ca_certificate: "",
+      max_connections: 8,
+      statement_timeout_seconds: 60,
+      row_limit: 10_000,
+      byte_limit_megabytes: 50,
+      time_zone: "UTC",
+      default_access: "sql",
+      expose_user_identity: false,
     }));
     psql(this.name, seed);
-    this.dashboard = await this.read("GET", `/api/dashboards/${psql(this.name, "SELECT id FROM plotgres.dashboards WHERE name = 'Board 1'").trim()}`);
+    this.dashboard = await this.read(
+      "GET",
+      `/api/dashboards/${psql(this.name, "SELECT id FROM plotgres.dashboards WHERE name = 'Board 1'").trim()}`,
+    );
   }
 
   /** Runs a card and returns its last line. */
   async runCard(index: number, cookie = this.cookie): Promise<string> {
     const { id, version, cards: all } = this.dashboard;
-    return (await this.send("POST", `/api/dashboards/${id}/cards/${all[index]?.id ?? ""}/run`, { version }, cookie)).text();
+    return (
+      await this.send("POST", `/api/dashboards/${id}/cards/${all[index]?.id ?? ""}/run`, { version }, cookie)
+    ).text();
   }
 
   /** Opens the dashboard as the browser does, with three cards at a time. Returns how many were refused. */
@@ -109,16 +173,21 @@ class Version {
     await (await this.send("GET", `/api/dashboards/${this.dashboard.id}`, undefined, cookie)).arrayBuffer();
     const left = this.dashboard.cards.map((_, index) => index);
     let refused = 0;
-    await Promise.all([1, 2, 3].map(async () => {
-      for (let next = left.shift(); next !== undefined; next = left.shift()) {
-        refused += (await this.runCard(next, cookie)).includes('"error":{') ? 1 : 0;
-      }
-    }));
+    await Promise.all(
+      [1, 2, 3].map(async () => {
+        for (let next = left.shift(); next !== undefined; next = left.shift()) {
+          refused += (await this.runCard(next, cookie)).includes('"error":{') ? 1 : 0;
+        }
+      }),
+    );
     return refused;
   }
 }
 
-const versions = [new Version("before", variable("BEFORE", "ghcr.io/sealos/plotgres:latest"), 0), new Version("after", variable("AFTER", "plotgres:dev"), 1)];
+const versions = [
+  new Version("before", variable("BEFORE", "ghcr.io/sealos/plotgres:latest"), 0),
+  new Version("after", variable("AFTER", "plotgres:dev"), 1),
+];
 
 const rows: Record<string, Record<string, string | number>> = {};
 const note = (what: string, version: Version, value: string | number) => {
@@ -129,12 +198,15 @@ const note = (what: string, version: Version, value: string | number) => {
 /** The median of a figure, and how far its values are apart if they differ. */
 const noteSpread = (what: string, version: Version, values: readonly number[]) => {
   const [least, middle, most] = [Math.min(...values), median(values), Math.max(...values)].map(Math.round);
-  note(what, version, least === most ? middle ?? NaN : `${String(middle)} (${String(least)} to ${String(most)})`);
+  note(what, version, least === most ? (middle ?? NaN) : `${String(middle)} (${String(least)} to ${String(most)})`);
 };
 
 /** From the log of PostgreSQL, which has every query on the shop while the browser is measured. */
 const queries = () => {
-  const log = execFileSync("sh", ["-c", `docker logs ${prefix}-postgres 2>&1`], { encoding: "utf8", maxBuffer: 2 ** 28 });
+  const log = execFileSync("sh", ["-c", `docker logs ${prefix}-postgres 2>&1`], {
+    encoding: "utf8",
+    maxBuffer: 2 ** 28,
+  });
   /** The processes of PostgreSQL that run one. What is cancelled while a query is only prepared counts for nothing. */
   const running = new Set<string>();
   const found = { begun: 0, cancelled: 0 };
@@ -169,7 +241,9 @@ async function measurePages(version: Version) {
   await session.send("Network.enable");
   let [bytes, last] = [0, 0];
   const paths = new Map<string, string>();
-  session.on("Network.responseReceived", ({ requestId, response }) => { paths.set(requestId, new URL(response.url).pathname); });
+  session.on("Network.responseReceived", ({ requestId, response }) => {
+    paths.set(requestId, new URL(response.url).pathname);
+  });
   session.on("Network.loadingFinished", ({ requestId, encodedDataLength }) => {
     last = performance.now();
     if (paths.get(requestId)?.startsWith("/api/") === true) {
@@ -187,16 +261,24 @@ async function measurePages(version: Version) {
   };
   await visit("Open the questions", "/questions", () => page.goto(`${version.url}/questions`));
   await page.getByRole("table", { name: "Questions" }).waitFor();
-  note("Open the questions: elements of the page", version, await page.evaluate(() => document.querySelectorAll("*").length));
+  note(
+    "Open the questions: elements of the page",
+    version,
+    await page.evaluate(() => document.querySelectorAll("*").length),
+  );
   await visit("Go on to the settings", "/settings", () => page.getByRole("link", { name: "Settings" }).first().click());
   await page.goto("about:blank");
-  await visit("Open a dashboard", `/dashboards/${version.dashboard.id}`, () => page.goto(`${version.url}/dashboards/${version.dashboard.id}`));
+  await visit("Open a dashboard", `/dashboards/${version.dashboard.id}`, () =>
+    page.goto(`${version.url}/dashboards/${version.dashboard.id}`),
+  );
   await context.close();
   const fresh = await opened.newContext();
   await fresh.addCookies([{ name, value, url: version.url }]);
   const first = await fresh.newPage();
   let loaded = 0;
-  first.on("response", (response) => { loaded += new URL(response.url()).pathname.startsWith("/api/") ? 0 : 1; });
+  first.on("response", (response) => {
+    loaded += new URL(response.url()).pathname.startsWith("/api/") ? 0 : 1;
+  });
   await first.goto(`${version.url}/dashboards/${version.dashboard.id}`);
   await first.waitForLoadState("networkidle");
   note("Open a dashboard: files", version, loaded);
@@ -213,7 +295,11 @@ async function measureCards(version: Version) {
     single.push(await roundTrips(version, () => version.runCard(index)));
   }
   note("Run a card: round trips", version, median(single));
-  note(`Open a dashboard with ${String(cards)} cards: round trips`, version, await roundTrips(version, () => version.open(version.cookie)));
+  note(
+    `Open a dashboard with ${String(cards)} cards: round trips`,
+    version,
+    await roundTrips(version, () => version.open(version.cookie)),
+  );
 }
 
 /** Everybody opens the same dashboard at the same moment, and each round trip takes 5 ms longer. */
@@ -238,18 +324,48 @@ async function measureCrowd() {
   }
   await proxy("/fast", "POST");
   for (const version of versions) {
-    note(`${String(people)} people open it at once: refused cards of ${String(people * cards)}, median`, version, median(refused.get(version) ?? []));
-    note(`${String(people)} people open it at once: seconds, median`, version, median(seconds.get(version) ?? []).toFixed(1));
+    note(
+      `${String(people)} people open it at once: refused cards of ${String(people * cards)}, median`,
+      version,
+      median(refused.get(version) ?? []),
+    );
+    note(
+      `${String(people)} people open it at once: seconds, median`,
+      version,
+      median(seconds.get(version) ?? []).toFixed(1),
+    );
   }
 }
 
 /** Three people ask for eight slow queries each, and then somebody new asks for one. */
 async function measureTurns(version: Version) {
-  const [first = "", second = "", third = "", newcomer = ""] = await Promise.all([1, 2, 3, 4].map((person) => version.signIn(`person${String(person)}@example.com`)));
-  const run = async (cookie: string, n: number) => (await version.send("POST", `/api/connections/${version.connectionId}/run`, { sql: `SELECT ${String(n)} FROM pg_sleep(1)` }, cookie)).text();
+  const [first = "", second = "", third = "", newcomer = ""] = await Promise.all(
+    [1, 2, 3, 4].map((person) => version.signIn(`person${String(person)}@example.com`)),
+  );
+  const run = async (cookie: string, n: number) =>
+    (
+      await version.send(
+        "POST",
+        `/api/connections/${version.connectionId}/run`,
+        { sql: `SELECT ${String(n)} FROM pg_sleep(1)` },
+        cookie,
+      )
+    ).text();
   let before = 0;
-  const others = [first, second, third].flatMap((cookie, person) => Array.from({ length: 8 }, (_, n) => run(cookie, person * 10 + n).then(() => { before++; })));
-  await until("The queue", () => Number(psql("shop", "SELECT count(*) FROM pg_stat_activity WHERE state = 'active' AND query LIKE '%pg_sleep(1)'")) >= 8);
+  const others = [first, second, third].flatMap((cookie, person) =>
+    Array.from({ length: 8 }, (_, n) =>
+      run(cookie, person * 10 + n).then(() => {
+        before++;
+      }),
+    ),
+  );
+  await until(
+    "The queue",
+    () =>
+      Number(
+        psql("shop", "SELECT count(*) FROM pg_stat_activity WHERE state = 'active' AND query LIKE '%pg_sleep(1)'"),
+      ) >= 8,
+  );
   await setTimeout(300);
   const ended = await run(newcomer, 100).then(() => before);
   await Promise.all(others);
@@ -272,10 +388,42 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 remove();
 try {
   docker("network", "create", prefix);
-  docker("run", "--detach", "--name", `${prefix}-postgres`, "--network", prefix, "--env", "POSTGRES_PASSWORD=made-up", "postgres:18-alpine", "-c", "max_connections=300");
-  docker("run", "--detach", "--name", `${prefix}-proxy`, "--network", prefix, "--publish", `127.0.0.1:${String(port + 2)}:9999`, "--volume", `${import.meta.dirname}:/measure:ro`,
-    "--env", `LISTEN=6001:${prefix}-postgres:5432,6002:${prefix}-postgres:5432`, "node:24-alpine", "node", "/measure/proxy.ts");
-  await until("PostgreSQL", () => psql("postgres", "SELECT 1").trim() === "1" && docker("exec", `${prefix}-postgres`, "pg_isready", "--host", "127.0.0.1", "--username", "postgres") !== "");
+  docker(
+    "run",
+    "--detach",
+    "--name",
+    `${prefix}-postgres`,
+    "--network",
+    prefix,
+    "--env",
+    "POSTGRES_PASSWORD=made-up",
+    "postgres:18-alpine",
+    "-c",
+    "max_connections=300",
+  );
+  docker(
+    "run",
+    "--detach",
+    "--name",
+    `${prefix}-proxy`,
+    "--network",
+    prefix,
+    "--publish",
+    `127.0.0.1:${String(port + 2)}:9999`,
+    "--volume",
+    `${import.meta.dirname}:/measure:ro`,
+    "--env",
+    `LISTEN=6001:${prefix}-postgres:5432,6002:${prefix}-postgres:5432`,
+    "node:24-alpine",
+    "node",
+    "/measure/proxy.ts",
+  );
+  await until(
+    "PostgreSQL",
+    () =>
+      psql("postgres", "SELECT 1").trim() === "1" &&
+      docker("exec", `${prefix}-postgres`, "pg_isready", "--host", "127.0.0.1", "--username", "postgres") !== "",
+  );
   psql("postgres", "CREATE ROLE reader LOGIN PASSWORD 'reader'");
   psql("postgres", "CREATE DATABASE shop");
   for (const version of versions) {
@@ -298,7 +446,15 @@ try {
   }
   if (browserParts.some((part) => parts.includes(part))) {
     psql("postgres", "ALTER DATABASE shop SET log_statement = 'all'");
-    await measureBrowser({ versions, parts, repeats, browserPath: browser, host: `${prefix}-postgres`, queries, note: noteSpread });
+    await measureBrowser({
+      versions,
+      parts,
+      repeats,
+      browserPath: browser,
+      host: `${prefix}-postgres`,
+      queries,
+      note: noteSpread,
+    });
   }
   console.table(rows);
 } finally {

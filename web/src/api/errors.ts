@@ -7,11 +7,7 @@ export class ApiError extends Error {
   /** Finds the request in the server log. */
   readonly requestId: string | undefined;
 
-  constructor(
-    code: string,
-    message: string,
-    details: { status?: number; requestId?: string; cause?: unknown } = {},
-  ) {
+  constructor(code: string, message: string, details: { status?: number; requestId?: string; cause?: unknown } = {}) {
     super(message, { cause: details.cause });
     this.code = code;
     this.status = details.status;
@@ -28,9 +24,7 @@ export function isAborted(error: unknown, signal?: AbortSignal): boolean {
 }
 
 function field(value: unknown, name: string): unknown {
-  return typeof value === "object" && value !== null
-    ? (value as Record<string, unknown>)[name]
-    : undefined;
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>)[name] : undefined;
 }
 
 /** Reads `{"error": {"code", "message", "request_id"}}`, the shape of every API error. */

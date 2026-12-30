@@ -28,7 +28,10 @@ const isFramed = () => window.parent !== window;
  * Prints a sheet of its own in place of the page, so that nothing on the screen changes. `print` waits for the answers that are
  * on their way, and Ctrl+P does the same. The menu of the browser does not let a page wait: it gets what is there.
  */
-export function usePrinting({ pending, sheet, hidesAddress = false }: Printable): { print: (() => void) | undefined; element: ReactNode } {
+export function usePrinting({ pending, sheet, hidesAddress = false }: Printable): {
+  print: (() => void) | undefined;
+  element: ReactNode;
+} {
   const [phase, setPhase] = useState<"waiting" | "drawing" | "printing">();
   const [content, setContent] = useState<ReactNode>();
   const paper = useRef<HTMLDivElement>(null);
@@ -37,7 +40,9 @@ export function usePrinting({ pending, sheet, hidesAddress = false }: Printable)
   /** Each sheet is drawn from nothing, also in the place of another one. */
   const count = useRef(0);
   const latest = useRef({ pending, sheet });
-  useLayoutEffect(() => { latest.current = { pending, sheet }; });
+  useLayoutEffect(() => {
+    latest.current = { pending, sheet };
+  });
 
   const [address] = useState(createHiddenAddress);
   const remove = useCallback(() => {
@@ -67,7 +72,9 @@ export function usePrinting({ pending, sheet, hidesAddress = false }: Printable)
       }
       wasReady = isReady;
     }, looks);
-    return () => { window.clearInterval(timer); };
+    return () => {
+      window.clearInterval(timer);
+    };
   }, [phase, begin]);
 
   useEffect(() => {
@@ -81,7 +88,9 @@ export function usePrinting({ pending, sheet, hidesAddress = false }: Printable)
       if (!isGone && hidesAddress) {
         address.hide();
         // Another process of the browser writes the address on the paper, and learns of this a moment later.
-        await new Promise((resolve) => { setTimeout(resolve, 60); });
+        await new Promise((resolve) => {
+          setTimeout(resolve, 60);
+        });
       }
       if (!isGone) {
         isPrepared.current = true;
@@ -90,7 +99,9 @@ export function usePrinting({ pending, sheet, hidesAddress = false }: Printable)
       }
     };
     void prepare();
-    return () => { isGone = true; };
+    return () => {
+      isGone = true;
+    };
   }, [phase, hidesAddress, address]);
 
   // Some browsers return from print() at once and read the page later, also again for another size of paper. While their dialog is
@@ -139,14 +150,21 @@ export function usePrinting({ pending, sheet, hidesAddress = false }: Printable)
   }, [hidesAddress, address]);
 
   const canPrint = sheet !== undefined;
-  const print = useCallback(() => { setPhase("waiting"); }, []);
+  const print = useCallback(() => {
+    setPhase("waiting");
+  }, []);
   useEffect(() => {
     if (!canPrint) {
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
       const isOther = event.shiftKey || event.altKey || (isMac ? event.ctrlKey : event.metaKey);
-      if (event.key.toLowerCase() === "p" && (isMac ? event.metaKey : event.ctrlKey) && !isOther && !event.defaultPrevented) {
+      if (
+        event.key.toLowerCase() === "p" &&
+        (isMac ? event.metaKey : event.ctrlKey) &&
+        !isOther &&
+        !event.defaultPrevented
+      ) {
         event.preventDefault();
         if (!event.repeat) {
           print();
@@ -154,7 +172,9 @@ export function usePrinting({ pending, sheet, hidesAddress = false }: Printable)
       }
     };
     document.addEventListener("keydown", onKeyDown);
-    return () => { document.removeEventListener("keydown", onKeyDown); };
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, [canPrint, print]);
 
   // The style sheet of this module hides the rest of the page then, but only on paper.
@@ -165,7 +185,9 @@ export function usePrinting({ pending, sheet, hidesAddress = false }: Printable)
     }
     const root = document.documentElement;
     root.classList.add(styles.printing ?? "");
-    return () => { root.classList.remove(styles.printing ?? ""); };
+    return () => {
+      root.classList.remove(styles.printing ?? "");
+    };
   }, [isThere]);
 
   const awaited = phase === "waiting" ? pending() : 0;
@@ -173,9 +195,15 @@ export function usePrinting({ pending, sheet, hidesAddress = false }: Printable)
     <>
       {awaited > 0 && (
         <div role="status" className={styles.waiting}>
-          <span>{awaited === 1 ? "Waiting for 1 result before printing." : `Waiting for ${String(awaited)} results before printing.`}</span>
+          <span>
+            {awaited === 1
+              ? "Waiting for 1 result before printing."
+              : `Waiting for ${String(awaited)} results before printing.`}
+          </span>
           <Button onClick={begin}>{awaited === 1 ? "Print without it" : "Print without them"}</Button>
-          <Button variant="quiet" onClick={remove}>Cancel</Button>
+          <Button variant="quiet" onClick={remove}>
+            Cancel
+          </Button>
         </div>
       )}
       {isThere && createPortal(<Sheet ref={paper}>{content}</Sheet>, document.body)}

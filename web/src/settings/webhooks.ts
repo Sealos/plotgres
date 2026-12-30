@@ -8,11 +8,14 @@ export interface Webhook {
 }
 
 /** The addresses of both channels, by their names. The addresses themselves are never here. */
-export type WebhooksAnswer = Record<WebhookChannel, {
-  /** An administrator can only change what was entered in the app. */
-  source: "environment" | "app";
-  webhooks: readonly Webhook[];
-}>;
+export type WebhooksAnswer = Record<
+  WebhookChannel,
+  {
+    /** An administrator can only change what was entered in the app. */
+    source: "environment" | "app";
+    webhooks: readonly Webhook[];
+  }
+>;
 
 export interface SavedWebhook {
   id: string;

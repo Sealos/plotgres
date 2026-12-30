@@ -1,4 +1,15 @@
-import { type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, use, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+  use,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import chartStyles from "./Chart.module.css";
 import { type Measure, measureIn } from "./measure";
@@ -11,7 +22,9 @@ import { type Size, sizeOf, watchSize } from "./watchSize";
 const keys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"];
 
 /** What the drawing has to fit into. */
-export interface Room extends Size { measure: Measure }
+export interface Room extends Size {
+  measure: Measure;
+}
 
 /** The attribute that says which part an element is. */
 export const pathMark = (path: readonly number[]) => ({ "data-path": path.join(".") });
@@ -23,7 +36,15 @@ const pathOf = (element: Element | null) => element?.getAttribute("data-path")?.
  * What a treemap and a sunburst have in common: the arrow keys, the tooltip, and what a press does. `children` draws the parts
  * for a room, and marks each with pathMark. `current` is the part that the keyboard has reached, and `below` what only paper has.
  */
-export function TreeFrame({ chart, children, below }: { chart: TreeChart; children: (room: Room, current: string | undefined) => ReactNode; below?: (room: Room) => ReactNode }) {
+export function TreeFrame({
+  chart,
+  children,
+  below,
+}: {
+  chart: TreeChart;
+  children: (room: Room, current: string | undefined) => ReactNode;
+  below?: (room: Room) => ReactNode;
+}) {
   const paper = use(PaperContext);
   const handler = use(PartContext);
   const container = useRef<HTMLDivElement>(null);
@@ -40,7 +61,9 @@ export function TreeFrame({ chart, children, below }: { chart: TreeChart; childr
       setSize({ width: element.clientWidth, height: paperHeight });
       return;
     }
-    const measure = () => { setSize((before) => sizeOf(element, before)); };
+    const measure = () => {
+      setSize((before) => sizeOf(element, before));
+    };
     measure();
     return watchSize(element, measure);
   }, [paperHeight]);
@@ -54,18 +77,39 @@ export function TreeFrame({ chart, children, below }: { chart: TreeChart; childr
     if (!isPointed) {
       return;
     }
-    const close = () => { setPointed(undefined); };
+    const close = () => {
+      setPointed(undefined);
+    };
     window.addEventListener("scroll", close, { capture: true, passive: true });
-    return () => { window.removeEventListener("scroll", close, { capture: true }); };
+    return () => {
+      window.removeEventListener("scroll", close, { capture: true });
+    };
   }, [isPointed]);
   const current = reached?.chart === chart ? reached.path : undefined;
-  const room = useMemo(() => (size === undefined || measure === undefined ? undefined : { ...size, measure }), [size, measure]);
+  const room = useMemo(
+    () => (size === undefined || measure === undefined ? undefined : { ...size, measure }),
+    [size, measure],
+  );
   const currentKey = current?.join(".");
   // The tooltip follows the pointer, and there can be thousands of parts that stay as they are.
   const drawing = useMemo(() => (room === undefined ? null : children(room, currentKey)), [children, room, currentKey]);
-  const picture = <div role="img" aria-label={describeTree(chart)} className={styles.picture} style={paperHeight === undefined ? undefined : { height: "auto", minHeight: paperHeight }}>{drawing}</div>;
+  const picture = (
+    <div
+      role="img"
+      aria-label={describeTree(chart)}
+      className={styles.picture}
+      style={paperHeight === undefined ? undefined : { height: "auto", minHeight: paperHeight }}
+    >
+      {drawing}
+    </div>
+  );
   if (paper !== undefined) {
-    return <div ref={container} className={styles.paper} {...(room === undefined ? waitingMark : {})}>{picture}{room === undefined ? null : below?.(room)}</div>;
+    return (
+      <div ref={container} className={styles.paper} {...(room === undefined ? waitingMark : {})}>
+        {picture}
+        {room === undefined ? null : below?.(room)}
+      </div>
+    );
   }
 
   const elementAt = (path: readonly number[]) => container.current?.querySelector(`[data-path="${path.join(".")}"]`);
@@ -98,7 +142,8 @@ export function TreeFrame({ chart, children, below }: { chart: TreeChart; childr
     }
   };
   const onPointerMove = (event: PointerEvent) => {
-    if (event.pointerType === "touch") { // It scrolls the page. A tap is a click.
+    if (event.pointerType === "touch") {
+      // It scrolls the page. A tap is a click.
       return;
     }
     const path = pathOf(elementOf(event.target));
@@ -109,7 +154,8 @@ export function TreeFrame({ chart, children, below }: { chart: TreeChart; childr
     if (path === undefined) {
       return;
     }
-    if (handler === undefined) { // A finger cannot point, so a tap says what the part is.
+    if (handler === undefined) {
+      // A finger cannot point, so a tap says what the part is.
       setPointed({ chart, path, at: { x: event.clientX, y: event.clientY } });
     } else {
       choose(path, { x: event.clientX, y: event.clientY });
@@ -125,7 +171,10 @@ export function TreeFrame({ chart, children, below }: { chart: TreeChart; childr
       aria-label={`Parts of the chart. The left and right arrow keys go through them${chart.levels.length > 1 ? ", and down and up go into a part and back" : ""}.${handler === undefined ? "" : ` Enter does this: ${handler.action}.`}`}
       tabIndex={0}
       onKeyDown={onKeyDown}
-      onBlur={() => { setPointed(undefined); setReached(undefined); }}
+      onBlur={() => {
+        setPointed(undefined);
+        setReached(undefined);
+      }}
       onPointerMove={onPointerMove}
       onPointerLeave={(event) => {
         if (event.pointerType !== "touch") {
@@ -135,7 +184,9 @@ export function TreeFrame({ chart, children, below }: { chart: TreeChart; childr
       onClick={onClick}
     >
       {picture}
-      <span className="visually-hidden" role="status">{current === undefined ? "" : describePart(chart, current)}</span>
+      <span className="visually-hidden" role="status">
+        {current === undefined ? "" : describePart(chart, current)}
+      </span>
       {pointed?.chart === chart && <Tooltip chart={chart} path={pointed.path} at={pointed.at} />}
     </div>
   );
@@ -154,7 +205,8 @@ function Tooltip({ chart, path, at }: { chart: TreeChart; path: readonly number[
       tip.showPopover();
     }
     const { width, height } = tip.getBoundingClientRect();
-    const beside = (place: number, own: number, room: number) => Math.max(place + 12 + own <= room ? place + 12 : place - 12 - own, 4);
+    const beside = (place: number, own: number, room: number) =>
+      Math.max(place + 12 + own <= room ? place + 12 : place - 12 - own, 4);
     tip.style.left = `${String(beside(at.x, width, window.innerWidth))}px`;
     tip.style.top = `${String(beside(at.y, height, window.innerHeight))}px`;
   });
@@ -171,7 +223,11 @@ function Tooltip({ chart, path, at }: { chart: TreeChart; path: readonly number[
           <span className={chartStyles.tooltipLabel}>{chart.label}</span>
           <strong>{chart.format.number(found.text)}</strong>
         </div>
-        {sharesOf(found, partAtPath(chart, path.slice(0, -1))).map((share) => <div key={share} className={chartStyles.tooltipNote}>{share}</div>)}
+        {sharesOf(found, partAtPath(chart, path.slice(0, -1))).map((share) => (
+          <div key={share} className={chartStyles.tooltipNote}>
+            {share}
+          </div>
+        ))}
       </div>
     </div>
   );

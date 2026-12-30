@@ -8,10 +8,26 @@ import { testSession } from "../test/api";
 import { ToastProvider } from "../ui";
 import { HistoryDialog } from "./HistoryDialog";
 
-const connections = [{ id: "c1", name: "Shop", access: "sql" as const }, { id: "c2", name: "Support", access: "sql" as const }];
+const connections = [
+  { id: "c1", name: "Shop", access: "sql" as const },
+  { id: "c2", name: "Support", access: "sql" as const },
+];
 const entry = (id: string, sql: string | null): HistoryEntry => ({
-  id, sql, sql_cut: false, user: { id: "u1", name: "Ada" }, status: "succeeded", sqlstate: null, started_at: "2026-01-31T12:00:00Z", duration_ms: 5, row_count: 1,
-  kind: "sql", connection: { id: "c1", name: "Shop" }, question: null, question_version: null, scheduled: false, public: false,
+  id,
+  sql,
+  sql_cut: false,
+  user: { id: "u1", name: "Ada" },
+  status: "succeeded",
+  sqlstate: null,
+  started_at: "2026-01-31T12:00:00Z",
+  duration_ms: 5,
+  row_count: 1,
+  kind: "sql",
+  connection: { id: "c1", name: "Shop" },
+  question: null,
+  question_version: null,
+  scheduled: false,
+  public: false,
 });
 
 const asked: string[] = [];
@@ -21,25 +37,44 @@ beforeEach(() => {
   vi.useFakeTimers();
   asked.length = 0;
   answers = { "/api/executions": { executions: [entry("1", "select 1"), entry("2", null)], next_before: null } };
-  vi.stubGlobal("fetch", vi.fn((path: string) => {
-    asked.push(path);
-    return Promise.resolve(Response.json(answers[path] ?? { executions: [], next_before: null }));
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) => {
+      asked.push(path);
+      return Promise.resolve(Response.json(answers[path] ?? { executions: [], next_before: null }));
+    }),
+  );
 });
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
-const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(400); });
-const type = (text: string) => { fireEvent.change(screen.getByRole("searchbox", { name: "Search SQL and questions" }), { target: { value: text } }); };
+const settle = () =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(400);
+  });
+const type = (text: string) => {
+  fireEvent.change(screen.getByRole("searchbox", { name: "Search SQL and questions" }), { target: { value: text } });
+};
 
 async function open(items = connections) {
-  const resource = { data: { connections: items }, error: undefined, loading: false, reload: vi.fn(), replace: vi.fn(), fail: vi.fn() };
+  const resource = {
+    data: { connections: items },
+    error: undefined,
+    loading: false,
+    reload: vi.fn(),
+    replace: vi.fn(),
+    fail: vi.fn(),
+  };
   const onClose = vi.fn();
   render(
     <ToastProvider>
-      <SessionContext value={testSession()}><ConnectionsContext value={resource}><HistoryDialog open onClose={onClose} onChoose={vi.fn()} /></ConnectionsContext></SessionContext>
+      <SessionContext value={testSession()}>
+        <ConnectionsContext value={resource}>
+          <HistoryDialog open onClose={onClose} onChoose={vi.fn()} />
+        </ConnectionsContext>
+      </SessionContext>
     </ToastProvider>,
   );
   await settle();

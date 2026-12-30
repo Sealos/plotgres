@@ -6,7 +6,11 @@ import { TimeZoneField } from "./TimeZoneField";
 
 function Example({ initial }: { initial: string }) {
   const [zone, setZone] = useState(initial);
-  return <form aria-label="Example"><TimeZoneField value={zone} onChange={setZone} /></form>;
+  return (
+    <form aria-label="Example">
+      <TimeZoneField value={zone} onChange={setZone} />
+    </form>
+  );
 }
 const chosen = () => new FormData(screen.getByRole<HTMLFormElement>("form")).get("timeZone");
 it.each([

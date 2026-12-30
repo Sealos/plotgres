@@ -21,7 +21,8 @@ describe("combined values", () => {
   });
 
   it("round averages only once, when they are written", () => {
-    const write = (values: string[], spec: FormatSpec = {}) => createFormat(spec, "en", averageDigits).number(combineValues(values, "average") ?? "");
+    const write = (values: string[], spec: FormatSpec = {}) =>
+      createFormat(spec, "en", averageDigits).number(combineValues(values, "average") ?? "");
     expect(write(["1", "1", "2"])).toBe("1.3333");
     expect(write(["-1", "-1", "-3"])).toBe("-1.6667");
     expect(write(["1", "2"])).toBe("1.5");
@@ -79,7 +80,13 @@ describe("numbers", () => {
   });
 
   it("are rounded and divided exactly", () => {
-    expect([rounded("-0.05", 1), rounded("0.04", 1), rounded("7", 2), rounded("0.5", 0, 2), rounded("0.12345", 1, 2)]).toEqual(["-0.1", "0.0", "7.00", "50", "12.3"]);
+    expect([
+      rounded("-0.05", 1),
+      rounded("0.04", 1),
+      rounded("7", 2),
+      rounded("0.5", 0, 2),
+      rounded("0.12345", 1, 2),
+    ]).toEqual(["-0.1", "0.0", "7.00", "50", "12.3"]);
     expect(Number(shareOf("1e308", "-2e308"))).toBe(0.5);
     expect(shareOf("1", "0")).toBeUndefined();
   });
@@ -115,17 +122,36 @@ describe("dates", () => {
   });
 
   it("never have the same name for two different values", () => {
-    const names = (texts: (string | null)[], dates: FormatSpec["dates"] = "auto", type = "timestamp with time zone") => categoryLabels(texts, type, createFormat({ dates }, "en-GB"));
+    const names = (texts: (string | null)[], dates: FormatSpec["dates"] = "auto", type = "timestamp with time zone") =>
+      categoryLabels(texts, type, createFormat({ dates }, "en-GB"));
     // Clocks show this hour twice.
-    expect(names(["2026-10-25 02:30:00+02", "2026-10-25 02:30:00+01", null, "2026-10-25 03:30:00+01"])).toEqual(["25 Oct 2026, 02:30 (+02)", "25 Oct 2026, 02:30 (+01)", "NULL", "25 Oct 2026, 03:30"]);
-    expect(names(["2026-01-01 10:00:00.0001", "2026-01-01 10:00:00.0002"], "auto", "timestamp without time zone")).toEqual(["2026-01-01 10:00:00.0001", "2026-01-01 10:00:00.0002"]);
+    expect(names(["2026-10-25 02:30:00+02", "2026-10-25 02:30:00+01", null, "2026-10-25 03:30:00+01"])).toEqual([
+      "25 Oct 2026, 02:30 (+02)",
+      "25 Oct 2026, 02:30 (+01)",
+      "NULL",
+      "25 Oct 2026, 03:30",
+    ]);
+    expect(
+      names(["2026-01-01 10:00:00.0001", "2026-01-01 10:00:00.0002"], "auto", "timestamp without time zone"),
+    ).toEqual(["2026-01-01 10:00:00.0001", "2026-01-01 10:00:00.0002"]);
     expect(names(["2026-01-01", "2026-01-02"], "month", "date")).toEqual(["1 Jan 2026", "2 Jan 2026"]);
     expect(names(["2026-01-01", "2026-02-01"], "year", "date")).toEqual(["1 Jan 2026", "1 Feb 2026"]);
-    expect(names(["2026-01-01", "2026-02-01", "2026-01-01"], "month", "date")).toEqual(["Jan 2026", "Feb 2026", "Jan 2026"]);
+    expect(names(["2026-01-01", "2026-02-01", "2026-01-01"], "month", "date")).toEqual([
+      "Jan 2026",
+      "Feb 2026",
+      "Jan 2026",
+    ]);
   });
 
   it("tell texts apart that look like NULL, or like one that is quoted", () => {
-    expect(categoryLabels([null, "NULL", '"NULL"', "", "(empty)", "null"], "text", createFormat({}, "en"))).toEqual(["NULL", '"NULL"', '""NULL""', "(empty)", '"(empty)"', "null"]);
+    expect(categoryLabels([null, "NULL", '"NULL"', "", "(empty)", "null"], "text", createFormat({}, "en"))).toEqual([
+      "NULL",
+      '"NULL"',
+      '""NULL""',
+      "(empty)",
+      '"(empty)"',
+      "null",
+    ]);
   });
 
   it("are right before 1970, also just before midnight", () => {
@@ -135,9 +161,17 @@ describe("dates", () => {
 
   it("have ticks that say what is new", () => {
     const format = createFormat({}, "en-GB");
-    expect([Date.UTC(2026, 0, 1), Date.UTC(2026, 1, 1), Date.UTC(2026, 1, 3), Date.UTC(2026, 1, 3, 9, 30)].map((clock) => format.timeTick(clock))).toEqual(["2026", "Feb", "3 Feb", "09:30"]);
+    expect(
+      [Date.UTC(2026, 0, 1), Date.UTC(2026, 1, 1), Date.UTC(2026, 1, 3), Date.UTC(2026, 1, 3, 9, 30)].map((clock) =>
+        format.timeTick(clock),
+      ),
+    ).toEqual(["2026", "Feb", "3 Feb", "09:30"]);
     const years = createFormat({ dates: "year" }, "en-GB");
-    expect([years.timeTick(Date.UTC(2026, 2, 1), true), years.timeTick(Date.UTC(2026, 6, 1)), years.timeTick(Date.UTC(2027, 0, 1))]).toEqual(["2026", "", "2027"]);
+    expect([
+      years.timeTick(Date.UTC(2026, 2, 1), true),
+      years.timeTick(Date.UTC(2026, 6, 1)),
+      years.timeTick(Date.UTC(2027, 0, 1)),
+    ]).toEqual(["2026", "", "2027"]);
   });
 });
 
@@ -157,13 +191,19 @@ describe("the colours of names", () => {
   });
 
   it("can be told apart with every colour vision: all of four, and neighbours of more", () => {
-    const lookAlike = (a?: ColorSlot, b?: ColorSlot) => alike.some((pair) => a !== undefined && b !== undefined && a !== b && pair.includes(a) && pair.includes(b));
+    const lookAlike = (a?: ColorSlot, b?: ColorSlot) =>
+      alike.some((pair) => a !== undefined && b !== undefined && a !== b && pair.includes(a) && pair.includes(b));
     for (let round = 0; round < 300; round++) {
-      const slots = assignColors(Array.from({ length: (round % 8) + 1 }, (_, index) => `name ${String(round * 7 + index)}`));
+      const slots = assignColors(
+        Array.from({ length: (round % 8) + 1 }, (_, index) => `name ${String(round * 7 + index)}`),
+      );
       expect(new Set(slots).size).toBe(slots.length);
       for (const [index, slot] of slots.entries()) {
         const others = slots.length <= 4 ? slots.slice(index + 1) : [slots[index + 1]];
-        expect(others.some((other) => lookAlike(slot, other)), slots.join(" ")).toBe(false);
+        expect(
+          others.some((other) => lookAlike(slot, other)),
+          slots.join(" "),
+        ).toBe(false);
       }
     }
   });

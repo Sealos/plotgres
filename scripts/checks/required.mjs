@@ -9,7 +9,11 @@ import { fileURLToPath } from "node:url";
 export function judge(needs, planned) {
   return Object.entries(needs).map(([job, { result }]) => {
     const skipped = planned !== null && job !== "plan" && !planned.includes(job);
-    return { job, result: skipped && result === "skipped" ? "not needed" : result, good: result === "success" || (skipped && result === "skipped") };
+    return {
+      job,
+      result: skipped && result === "skipped" ? "not needed" : result,
+      good: result === "success" || (skipped && result === "skipped"),
+    };
   });
 }
 

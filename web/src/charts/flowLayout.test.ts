@@ -37,7 +37,10 @@ function broken(count: number, flows: readonly Flow[]): string[] {
     if (!back.has(index) && start.layer >= end.layer) {
       problems.push(`flow ${String(index)} does not lead to a later layer`);
     }
-    for (const [top, node] of [[flow.fromTop, start], [flow.toTop, end]] as const) {
+    for (const [top, node] of [
+      [flow.fromTop, start],
+      [flow.toTop, end],
+    ] as const) {
       if (!(top >= node.top - near && top + flow.height <= node.top + node.height + near)) {
         problems.push(`flow ${String(index)} is not within its node`);
       }
@@ -63,21 +66,37 @@ function randomly(seed: number) {
 }
 
 const chain = Array.from({ length: 999 }, (_, index): Flow => ({ from: index, to: index + 1, value: 1 + (index % 7) }));
-const complete = Array.from({ length: 14 * 14 }, (_, index): Flow => ({ from: Math.floor(index / 14), to: index % 14, value: 1 + index })).filter(({ from, to }) => from !== to);
+const complete = Array.from({ length: 14 * 14 }, (_, index): Flow => ({
+  from: Math.floor(index / 14),
+  to: index % 14,
+  value: 1 + index,
+})).filter(({ from, to }) => from !== to);
 
 it("places one flow, two that lead to each other, and one that leads to itself", () => {
   expect(broken(2, [{ from: 0, to: 1, value: 5 }])).toEqual([]);
-  const mutual = [{ from: 0, to: 1, value: 5 }, { from: 1, to: 0, value: 2 }];
+  const mutual = [
+    { from: 0, to: 1, value: 5 },
+    { from: 1, to: 0, value: 2 },
+  ];
   expect([...flowsBack(2, mutual)]).toEqual([1]);
   expect(broken(2, mutual)).toEqual([]);
-  const self = [{ from: 0, to: 0, value: 1 }, { from: 0, to: 1, value: 1 }];
+  const self = [
+    { from: 0, to: 0, value: 1 },
+    { from: 0, to: 1, value: 1 },
+  ];
   expect([...flowsBack(2, self)]).toEqual([0]);
   expect(broken(2, self)).toEqual([]);
 });
 
 it("places flows that are almost nothing, and enormous ones", () => {
   for (const size of [1e-310, 1e308]) {
-    expect(broken(3, [{ from: 0, to: 1, value: size }, { from: 1, to: 2, value: size }, { from: 0, to: 2, value: size }])).toEqual([]);
+    expect(
+      broken(3, [
+        { from: 0, to: 1, value: size },
+        { from: 1, to: 2, value: size },
+        { from: 0, to: 2, value: size },
+      ]),
+    ).toEqual([]);
   }
 });
 
@@ -97,13 +116,23 @@ it("places a graph in which everything is connected with everything", () => {
 it("places 1,000 random flows, always in the same way", () => {
   for (let seed = 1; seed <= 20; seed++) {
     const next = randomly(seed);
-    const flows = Array.from({ length: 1000 }, (): Flow => ({ from: Math.floor(next() * 80), to: Math.floor(next() * 80), value: next() * 1000 + 0.001 }));
+    const flows = Array.from({ length: 1000 }, (): Flow => ({
+      from: Math.floor(next() * 80),
+      to: Math.floor(next() * 80),
+      value: next() * 1000 + 0.001,
+    }));
     expect(broken(80, flows)).toEqual([]);
     expect(orderNodes(80, flows, flowsBack(80, flows))).toEqual(orderNodes(80, flows, flowsBack(80, flows)));
   }
 });
 
 it("orders the nodes so that flows do not cross if they need not", () => {
-  const flows = [{ from: 0, to: 3, value: 3 }, { from: 1, to: 2, value: 2 }];
-  expect(orderNodes(4, flows, new Set())).toEqual([[0, 1], [3, 2]]);
+  const flows = [
+    { from: 0, to: 3, value: 3 },
+    { from: 1, to: 2, value: 2 },
+  ];
+  expect(orderNodes(4, flows, new Set())).toEqual([
+    [0, 1],
+    [3, 2],
+  ]);
 });

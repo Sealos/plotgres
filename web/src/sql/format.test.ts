@@ -41,12 +41,20 @@ describe("formatSql", () => {
     expect(await format(`select ${text} from t`)).toContain(text);
   });
 
-  it.each(["select (1", "select 'abc", "select * from t where )", "select {{a.b}}"])("refuses %j with a reason", async (sql) => {
-    expect(await formatSql(sql)).toMatchObject({ ok: false, message: expect.stringContaining("Not formatted") as string });
-  });
+  it.each(["select (1", "select 'abc", "select * from t where )", "select {{a.b}}"])(
+    "refuses %j with a reason",
+    async (sql) => {
+      expect(await formatSql(sql)).toMatchObject({
+        ok: false,
+        message: expect.stringContaining("Not formatted") as string,
+      });
+    },
+  );
 
   it("lays out what is in an optional part like the rest", async () => {
-    expect(await format("select id from orders where paid [[ and total>{{minimum}} ]] order by id")).toMatch(/^select\n {2}id\nfrom\n {2}orders\nwhere\n {2}paid\s+\[\[\s+and total > \{\{minimum\}\}\s+\]\]\s+order by\n {2}id$/);
+    expect(await format("select id from orders where paid [[ and total>{{minimum}} ]] order by id")).toMatch(
+      /^select\n {2}id\nfrom\n {2}orders\nwhere\n {2}paid\s+\[\[\s+and total > \{\{minimum\}\}\s+\]\]\s+order by\n {2}id$/,
+    );
   });
 
   it("does not take a comment for an optional part", async () => {
@@ -58,13 +66,18 @@ describe("formatSql", () => {
   });
 
   it("says so if the formatter cannot be loaded", async () => {
-    onTestFinished(() => { vi.doUnmock("./formatter"); });
+    onTestFinished(() => {
+      vi.doUnmock("./formatter");
+    });
     vi.resetModules();
     vi.doMock("./formatter", () => {
       throw new Error("Failed to fetch dynamically imported module");
     });
     const { formatSql: formatOffline } = await import("./format");
-    expect(await formatOffline("select 1")).toMatchObject({ ok: false, message: expect.stringContaining("could not be loaded") as string });
+    expect(await formatOffline("select 1")).toMatchObject({
+      ok: false,
+      message: expect.stringContaining("could not be loaded") as string,
+    });
   });
 
   it("never changes the parameters of a query", async () => {

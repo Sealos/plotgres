@@ -73,7 +73,7 @@ test.describe("someone who may explore but not write SQL", () => {
     for (const width of [820, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       const uncover = page.getByRole("button", { name: "Result", exact: true });
-      if (width < 768 && await uncover.isVisible()) {
+      if (width < 768 && (await uncover.isVisible())) {
         await uncover.click(); // The panel covers it on a phone.
       }
       await expect(note).toBeInViewport({ ratio: 1 });
@@ -122,9 +122,15 @@ test.describe("someone who may explore but not write SQL", () => {
       await add(page, "Add a group", "ordered_at");
       await page.getByRole("combobox", { name: "Each", exact: true }).selectOption("quarter");
       await expect(page.getByText(/^8 rows in/)).toBeVisible();
-      expect(await exported(page)).toEqual(await written(library, connection, `
+      expect(await exported(page)).toEqual(
+        await written(
+          library,
+          connection,
+          `
         select date_trunc('quarter', o.ordered_at), sum(l.quantity) from order_lines l join orders o on o.id = l.order_id
-        where o.status in ('shipped', 'delivered') group by 1 order by 1`));
+        where o.status in ('shipped', 'delivered') group by 1 order by 1`,
+        ),
+      );
     });
 
     await test.step("look at the SQL, which cannot be changed", async () => {
@@ -135,7 +141,9 @@ test.describe("someone who may explore but not write SQL", () => {
 
     await test.step("draw and save it", async () => {
       await page.getByRole("tab", { name: "Chart" }).click();
-      await expect(page.getByRole("img", { name: /^Line chart of Sum of quantity by Quarter of ordered at, with 8 points/ })).toBeVisible();
+      await expect(
+        page.getByRole("img", { name: /^Line chart of Sum of quantity by Quarter of ordered at, with 8 points/ }),
+      ).toBeVisible();
       await screenshot(page, "builder-chart");
       await save(page, name);
       await expect(page).toHaveTitle(`${name} - Plotgres`);
@@ -219,8 +227,12 @@ test.describe("someone who may write SQL", () => {
     // Not with an open list: a picture of the whole page can change its size, which closes it.
     await screenshot(page, "builder-period");
     await add(page, "Add a group", "status");
-    const expected = await written(library, connection, `select status, count(*) from orders
-      where ordered_at >= date_trunc('year', current_date) and ordered_at < date_trunc('year', current_date) + interval '1 year' and customer_id in (1, 2) group by 1 order by 2 desc, 1`);
+    const expected = await written(
+      library,
+      connection,
+      `select status, count(*) from orders
+      where ordered_at >= date_trunc('year', current_date) and ordered_at < date_trunc('year', current_date) + interval '1 year' and customer_id in (1, 2) group by 1 order by 2 desc, 1`,
+    );
     await expect(page.getByText(new RegExp(`^${String(expected.length - 1)} rows? in`))).toBeVisible();
     const sorted = (rows: unknown[]) => rows.map((row) => JSON.stringify(row)).sort();
     expect(sorted(await exported(page))).toEqual(sorted(expected));
@@ -237,7 +249,11 @@ test.describe("someone who may write SQL", () => {
     await values.getByRole("checkbox", { name: "Damaged" }).check();
     await values.getByRole("checkbox", { name: "Wrong size" }).check();
     await screenshot(page, "builder-check-values");
-    const [count = ""] = await written(library, connection, "select count(*) from warehouse.returns where reason in ('Damaged', 'Wrong size')");
+    const [count = ""] = await written(
+      library,
+      connection,
+      "select count(*) from warehouse.returns where reason in ('Damaged', 'Wrong size')",
+    );
     await expect(page.getByText(new RegExp(`^${count} rows in`))).toBeVisible();
   });
 
@@ -253,7 +269,11 @@ test.describe("someone who may write SQL", () => {
     await add(page, "Add a group", "status");
     await expect(page.getByText(/^6 rows in/)).toBeVisible();
     const expected = (since: string) =>
-      written(library, connection, `select status, count(*) from orders where ordered_at >= '${since}' group by 1 order by 2 desc`);
+      written(
+        library,
+        connection,
+        `select status, count(*) from orders where ordered_at >= '${since}' group by 1 order by 2 desc`,
+      );
     expect(await exported(page)).toEqual(await expected("2026-01-01"));
     await page.getByLabel(/^Since/).fill("2026-06-01");
     await page.getByLabel(/^Since/).press("Enter");
@@ -280,7 +300,9 @@ test.describe("someone who may write SQL", () => {
     await page.goto(pathname);
     await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
     await expect(panel(page).getByRole("button", { name: "Add a filter" })).toBeVisible();
-    expect(await page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith("plotgres.draft")))).toEqual([]);
+    expect(
+      await page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith("plotgres.draft"))),
+    ).toEqual([]);
   });
 
   test("is warned where a join repeats rows, and can count each only once", async ({ page, library }) => {
@@ -289,7 +311,11 @@ test.describe("someone who may write SQL", () => {
     await add(page, "Add a table", "order_lines can be several");
     await expect(panel(page).getByText(/Several rows can match each row of orders/)).toBeVisible();
     await add(page, "Add a calculation", "Number of rows");
-    await expect(panel(page).getByRole("listitem").getByText(/Rows of orders can count more than once/)).toBeVisible();
+    await expect(
+      panel(page)
+        .getByRole("listitem")
+        .getByText(/Rows of orders can count more than once/),
+    ).toBeVisible();
     await expect(page.getByRole("gridcell", { name: "20000" })).toBeHidden();
     await screenshot(page, "builder-warning");
     await page.getByRole("button", { name: "Count each row of orders once" }).click();
@@ -311,9 +337,13 @@ test.describe("someone who may write SQL", () => {
     await page.getByLabel("Show it as").selectOption("Running total");
     await expect(page.getByText(/^3 rows in/)).toBeVisible();
     await expect(page.getByRole("columnheader", { name: /Number of rows, running total/ })).toBeVisible();
-    const expected = await written(library, connection, `
+    const expected = await written(
+      library,
+      connection,
+      `
       select date_trunc('year', created_at), sum(count(*)) over (order by date_trunc('year', created_at))
-      from customers where preferences ->> 'language' = 'de' group by 1 order by 1`);
+      from customers where preferences ->> 'language' = 'de' group by 1 order by 1`,
+    );
     expect(await exported(page)).toEqual(expected);
     await screenshot(page, "builder-json");
     await page.reload();
@@ -328,20 +358,29 @@ test.describe("someone who may write SQL", () => {
     await page.getByLabel("Condition").selectOption("is");
     await page.getByRole("button", { name: "Value: No value" }).click();
     await page.getByRole("combobox", { name: /for Value$/ }).fill("20");
-    await page.getByRole("dialog", { name: "Value" }).getByRole("option", { name: /^20(\.0+)?$/ }).click();
+    await page
+      .getByRole("dialog", { name: "Value" })
+      .getByRole("option", { name: /^20(\.0+)?$/ })
+      .click();
     await add(page, "Add a filter", "customer_id");
     await page.getByLabel("Condition").selectOption("is less than");
     await page.getByRole("textbox", { name: "Value", exact: true }).fill("30");
     await add(page, "Add a group", "ordered_at");
     await page.getByRole("button", { name: "Number of rows" }).first().click();
     await page.getByLabel("Show it as").selectOption("Change since the period before");
-    await expect(page.getByText("Compares with the month right before. A month without rows counts as 0.")).toBeVisible();
-    const months = await written(library, connection, `
+    await expect(
+      page.getByText("Compares with the month right before. A month without rows counts as 0."),
+    ).toBeVisible();
+    const months = await written(
+      library,
+      connection,
+      `
       with counts as (
         select m, (select count(*) from orders where discount_percent = 20 and customer_id < 30 and date_trunc('month', ordered_at) = m) as n
         from (select min(date_trunc('month', ordered_at)) as a, max(date_trunc('month', ordered_at)) as b from orders
           where discount_percent = 20 and customer_id < 30) s, generate_series(a, b, interval '1 month') m)
-      select m, n - lag(n) over (order by m) from counts order by m`);
+      select m, n - lag(n) over (order by m) from counts order by m`,
+    );
     await expect(page.getByText(new RegExp(`^${String(months.length - 1)} rows in`))).toBeVisible();
     expect(await exported(page)).toEqual(months);
     await screenshot(page, "builder-periods");
@@ -353,8 +392,15 @@ test.describe("someone who may write SQL", () => {
     await add(page, "Add a group", "interests");
     await expect(page.getByLabel("A group for")).toHaveValue("each");
     await expect(page.getByRole("columnheader", { name: /^interests/ })).toBeVisible();
-    expect((await exported(page)).toSorted()).toEqual((await written(library, connection,
-      "select interest, count(*) from customers cross join unnest(interests) interest group by 1")).toSorted());
+    expect((await exported(page)).toSorted()).toEqual(
+      (
+        await written(
+          library,
+          connection,
+          "select interest, count(*) from customers cross join unnest(interests) interest group by 1",
+        )
+      ).toSorted(),
+    );
     await screenshot(page, "builder-list");
   });
 
@@ -426,9 +472,15 @@ test.describe("someone who may write SQL", () => {
       await database.client.query(`ALTER TABLE ${schema}.visits RENAME pages TO page_count`);
 
       await page.reload();
-      await expect(result(page).getByText('The column "visits.pages" does not exist, or the connection cannot read it.')).toBeVisible();
+      await expect(
+        result(page).getByText('The column "visits.pages" does not exist, or the connection cannot read it.'),
+      ).toBeVisible();
       // Nobody has to know that the tables are read again.
-      await expect(panel(page).getByRole("listitem").getByText('The column "visits.pages" does not exist, or the connection cannot read it.')).toBeVisible();
+      await expect(
+        panel(page)
+          .getByRole("listitem")
+          .getByText('The column "visits.pages" does not exist, or the connection cannot read it.'),
+      ).toBeVisible();
       await page.getByRole("button", { name: /^Sum of pages/ }).click();
       await screenshot(page, "builder-missing-column");
       await page.getByLabel("Use another column").selectOption("page_count");
@@ -440,7 +492,9 @@ test.describe("someone who may write SQL", () => {
       browserErrors.expect(/status of 422/);
       const card = await library.dashboard([{ question }]);
       await page.goto(`/dashboards/${card.id}`);
-      await expect(page.getByText(`The table "${schema}.visits" does not exist, or the connection cannot read it.`)).toBeVisible();
+      await expect(
+        page.getByText(`The table "${schema}.visits" does not exist, or the connection cannot read it.`),
+      ).toBeVisible();
     } finally {
       await database.client.query(`DROP SCHEMA ${schema} CASCADE`);
     }
@@ -471,7 +525,10 @@ test.describe("on a phone", () => {
     const connection = await library.connection({ default_access: "explore" });
     const question = await library.built(connection, {
       source: { alias: "orders", schema: "public", table: "orders" },
-      columns: [{ alias: "orders", column: "ordered_at", time_bucket: "month" }, { aggregate: "count", window_function: "change_percent" }],
+      columns: [
+        { alias: "orders", column: "ordered_at", time_bucket: "month" },
+        { aggregate: "count", window_function: "change_percent" },
+      ],
       sorts: [{ column: 0 }],
       fill_periods: true,
     });

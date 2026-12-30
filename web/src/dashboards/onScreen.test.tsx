@@ -15,7 +15,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const job = (key: string, connection = "c"): CardJob => ({ key, path: `/${key}`, body: {}, question: testQuestion({ connection: { id: connection, name: connection } }) });
+const job = (key: string, connection = "c"): CardJob => ({
+  key,
+  path: `/${key}`,
+  body: {},
+  question: testQuestion({ connection: { id: connection, name: connection } }),
+});
 
 describe("the next card", () => {
   /** The order in which cards run, if each one ends before the next begins. */
@@ -33,11 +38,22 @@ describe("the next card", () => {
   });
 
   it("is on the screen before any connection gets its share, and never more than that", () => {
-    const distances = new Map([["a1", 0], ["a2", 0], ["a3", 0], ["a4", 0], ["b1", 500], ["b2", 100]]);
+    const distances = new Map([
+      ["a1", 0],
+      ["a2", 0],
+      ["a3", 0],
+      ["a4", 0],
+      ["b1", 500],
+      ["b2", 100],
+    ]);
     const queue = [job("b1", "b"), job("b2", "b"), ...["a1", "a2", "a3", "a4"].map((key) => job(key, "a"))];
     const active = new Set<CardJob>();
     const taken: string[] = [];
-    for (let next = takeNext(queue, active, () => distances); next !== undefined; next = takeNext(queue, active, () => distances)) {
+    for (
+      let next = takeNext(queue, active, () => distances);
+      next !== undefined;
+      next = takeNext(queue, active, () => distances)
+    ) {
       active.add(next);
       taken.push(next.key);
     }
@@ -50,7 +66,9 @@ describe("the next card", () => {
     const look = vi.fn(() => new Map<string, number>());
     const some = (...keys: string[]) => keys.map((key) => job(key));
     // No place at all, none on this connection, nobody waits, only one waits, and only one of two has a place.
-    expect(takeNext(some("f", "g"), new Set(["a", "b", "c", "d", "e"].map((key) => job(key, key))), look)).toBeUndefined();
+    expect(
+      takeNext(some("f", "g"), new Set(["a", "b", "c", "d", "e"].map((key) => job(key, key))), look),
+    ).toBeUndefined();
     expect(takeNext(some("d", "e"), new Set(some("a", "b", "c")), look)).toBeUndefined();
     expect(takeNext([], new Set<CardJob>(), look)).toBeUndefined();
     expect(takeNext(some("a"), new Set<CardJob>(), look)?.key).toBe("a");
@@ -65,16 +83,34 @@ describe("the next card", () => {
 
 describe("a dashboard that is longer than the screen", () => {
   const keys = ["a", "b", "c", "d", "e", "f", "g", "h"];
-  const cards = keys.map((id, index): Card => ({ id, kind: "question", status: "ready", title: id, question: testQuestion(), x: 0, y: index, width: 12, height: 1 }));
+  const cards = keys.map((id, index): Card => ({
+    id,
+    kind: "question",
+    status: "ready",
+    title: id,
+    question: testQuestion(),
+    x: 0,
+    y: index,
+    width: 12,
+    height: 1,
+  }));
   let answers = new Map<string, () => void>();
   let asked: string[] = [];
   beforeEach(() => {
     answers = new Map();
     asked = [];
-    vi.stubGlobal("fetch", vi.fn((path: string) => new Promise<Response>((resolve) => {
-      asked.push(path.slice(1));
-      answers.set(path.slice(1), () => { resolve(ndjson([columnsLine(["n", "integer"]), ["1"], lastLine])); });
-    })));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (path: string) =>
+          new Promise<Response>((resolve) => {
+            asked.push(path.slice(1));
+            answers.set(path.slice(1), () => {
+              resolve(ndjson([columnsLine(["n", "integer"]), ["1"], lastLine]));
+            });
+          }),
+      ),
+    );
   });
 
   const started: { current?: ReturnType<typeof useCardRuns> } = {};
@@ -89,15 +125,25 @@ describe("a dashboard that is longer than the screen", () => {
       answers.get(key)?.();
       await Promise.resolve();
     });
-    await waitFor(() => { expect(started.current?.runs.get(key)?.refreshing).toBe(false); });
+    await waitFor(() => {
+      expect(started.current?.runs.get(key)?.refreshing).toBe(false);
+    });
     return asked.slice(count);
   };
 
   it("runs what somebody scrolls to before the rest, and all in the end", async () => {
     const scrollTo = placeCards(keys);
-    render(<MemoryRouter><SessionContext value={testSession()}><Page /></SessionContext></MemoryRouter>);
+    render(
+      <MemoryRouter>
+        <SessionContext value={testSession()}>
+          <Page />
+        </SessionContext>
+      </MemoryRouter>,
+    );
     expect(distancesFromScreen().get("c")).toBe(768);
-    act(() => { started.current?.start(keys.map((key) => job(key))); });
+    act(() => {
+      started.current?.start(keys.map((key) => job(key)));
+    });
     expect(asked).toEqual(["a", "b", "c"]);
     scrollTo("g");
     expect(await answer("a")).toEqual(["g"]);
@@ -116,9 +162,19 @@ describe("a dashboard that is longer than the screen", () => {
 
   it("runs what waits for a tab that was left after the open one", async () => {
     placeCards(keys);
-    render(<MemoryRouter><SessionContext value={testSession()}><Page /></SessionContext></MemoryRouter>);
-    act(() => { started.current?.start(["old1", "old2", "old3", "old4", "old5"].map((key) => job(key))); });
-    act(() => { started.current?.start([job("h"), job("a")]); });
+    render(
+      <MemoryRouter>
+        <SessionContext value={testSession()}>
+          <Page />
+        </SessionContext>
+      </MemoryRouter>,
+    );
+    act(() => {
+      started.current?.start(["old1", "old2", "old3", "old4", "old5"].map((key) => job(key)));
+    });
+    act(() => {
+      started.current?.start([job("h"), job("a")]);
+    });
     expect(asked).toEqual(["old1", "old2", "old3"]);
     expect(await answer("old1")).toEqual(["a"]);
     expect(await answer("old2")).toEqual(["h"]);
@@ -127,9 +183,17 @@ describe("a dashboard that is longer than the screen", () => {
 
   it("begins with the cards on the screen when all of them run again", () => {
     const scrollTo = placeCards(keys);
-    render(<MemoryRouter><SessionContext value={testSession()}><Page /></SessionContext></MemoryRouter>);
+    render(
+      <MemoryRouter>
+        <SessionContext value={testSession()}>
+          <Page />
+        </SessionContext>
+      </MemoryRouter>,
+    );
     scrollTo("e");
-    act(() => { started.current?.start(keys.map((key) => job(key))); });
+    act(() => {
+      started.current?.start(keys.map((key) => job(key)));
+    });
     expect(asked).toEqual(["e", "d", "f"]);
   });
 });

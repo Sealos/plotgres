@@ -26,18 +26,79 @@ export interface ApiSettings {
   needs_code?: boolean;
 }
 
-export type Scope = "library:read" | "library:write" | "schema:read" | "sql:run" | "schedule:write" | "files:write" | "admin:read" | "admin:write";
+export type Scope =
+  | "library:read"
+  | "library:write"
+  | "schema:read"
+  | "sql:run"
+  | "schedule:write"
+  | "files:write"
+  | "admin:read"
+  | "admin:write";
 
 /** What a token may be used for, in words, with whether a viewer can have it. What is only for people is useless for a service token. */
-export const scopes: readonly { value: Scope; label: string; hint: string; forViewers: boolean; onlyForPeople?: true; onlyForAdministrators?: true }[] = [
-  { value: "library:read", label: "Open and run questions and dashboards", hint: "Reads their results too, also as files.", forViewers: true },
-  { value: "library:write", label: "Change questions and dashboards", hint: "Also cards, filters and folders, and new dashboards. To create a question or change what it asks, it needs Run SQL too.", forViewers: false },
-  { value: "schema:read", label: "Read tables and columns", hint: "Their names, types and comments, and not what is in them.", forViewers: false },
-  { value: "sql:run", label: "Run SQL", hint: "Reads everything that the database user of a connection can read. Making questions in the query builder needs it too.", forViewers: false },
-  { value: "schedule:write", label: "Schedule questions and create alerts", hint: "They go on when the token has ended. Alerts that a token makes tell only you.", forViewers: false, onlyForPeople: true },
-  { value: "files:write", label: "Apply files with questions and dashboards", hint: "For the command plotgres apply. It also changes what people outside see through public links. A dry run needs only the first choice.", forViewers: false, onlyForPeople: true },
-  { value: "admin:read", label: "Export connections, groups and people to files", hint: "For the commands plotgres export and plotgres apply --dry-run. It changes nothing.", forViewers: false, onlyForPeople: true, onlyForAdministrators: true },
-  { value: "admin:write", label: "Apply files with connections, groups and people", hint: "Anyone who has the token decides who can see which data. It cannot create administrators or end accounts.", forViewers: false, onlyForPeople: true, onlyForAdministrators: true },
+export const scopes: readonly {
+  value: Scope;
+  label: string;
+  hint: string;
+  forViewers: boolean;
+  onlyForPeople?: true;
+  onlyForAdministrators?: true;
+}[] = [
+  {
+    value: "library:read",
+    label: "Open and run questions and dashboards",
+    hint: "Reads their results too, also as files.",
+    forViewers: true,
+  },
+  {
+    value: "library:write",
+    label: "Change questions and dashboards",
+    hint: "Also cards, filters and folders, and new dashboards. To create a question or change what it asks, it needs Run SQL too.",
+    forViewers: false,
+  },
+  {
+    value: "schema:read",
+    label: "Read tables and columns",
+    hint: "Their names, types and comments, and not what is in them.",
+    forViewers: false,
+  },
+  {
+    value: "sql:run",
+    label: "Run SQL",
+    hint: "Reads everything that the database user of a connection can read. Making questions in the query builder needs it too.",
+    forViewers: false,
+  },
+  {
+    value: "schedule:write",
+    label: "Schedule questions and create alerts",
+    hint: "They go on when the token has ended. Alerts that a token makes tell only you.",
+    forViewers: false,
+    onlyForPeople: true,
+  },
+  {
+    value: "files:write",
+    label: "Apply files with questions and dashboards",
+    hint: "For the command plotgres apply. It also changes what people outside see through public links. A dry run needs only the first choice.",
+    forViewers: false,
+    onlyForPeople: true,
+  },
+  {
+    value: "admin:read",
+    label: "Export connections, groups and people to files",
+    hint: "For the commands plotgres export and plotgres apply --dry-run. It changes nothing.",
+    forViewers: false,
+    onlyForPeople: true,
+    onlyForAdministrators: true,
+  },
+  {
+    value: "admin:write",
+    label: "Apply files with connections, groups and people",
+    hint: "Anyone who has the token decides who can see which data. It cannot create administrators or end accounts.",
+    forViewers: false,
+    onlyForPeople: true,
+    onlyForAdministrators: true,
+  },
 ];
 
 export const scopeName = (scope: string) => scopes.find(({ value }) => value === scope)?.label ?? scope;
@@ -92,7 +153,8 @@ export interface CreatedToken {
 }
 
 /** For people who can sign in again in two ways. */
-export const throughProvider = "Do it through your provider: a password ends what your groups give you, also for your tokens.";
+export const throughProvider =
+  "Do it through your provider: a password ends what your groups give you, also for your tokens.";
 
 /** What an application asks a person for, and who it is. */
 export interface AskedAccess {
@@ -122,11 +184,15 @@ export const allTokensPath = "/api/tokens";
 /** How long a token can work, up to what an administrator allows. */
 export function endsWithin(maxDays: number): { value: string; label: string }[] {
   const days = [7, 30, 90, 180, 365].filter((choice) => choice < maxDays);
-  return [...days, maxDays].map((choice) => ({ value: String(choice), label: `After ${String(choice)} ${choice === 1 ? "day" : "days"}` }));
+  return [...days, maxDays].map((choice) => ({
+    value: String(choice),
+    label: `After ${String(choice)} ${choice === 1 ? "day" : "days"}`,
+  }));
 }
 
 /** The one that is chosen at first: a month, or less if that is not allowed. */
 export const usualEnd = (maxDays: number) => String(Math.min(30, maxDays));
 
 /** Whether a token pauses before it ends. If it ends first, a date for the pause only confuses. */
-export const willPause = ({ expired, expires_at, pauses_at }: Token) => !expired && pauses_at !== null && Date.parse(pauses_at) < Date.parse(expires_at);
+export const willPause = ({ expired, expires_at, pauses_at }: Token) =>
+  !expired && pauses_at !== null && Date.parse(pauses_at) < Date.parse(expires_at);

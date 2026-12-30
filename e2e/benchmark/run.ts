@@ -16,7 +16,18 @@ import { median, quantile, type Round } from "./metrics.ts";
 import { Plotgres } from "./plotgres.ts";
 import { Redash } from "./redash.ts";
 import { report, type Results } from "./report.ts";
-import { docker, groups, machines, otherProcessors, prefix, prepareMachine, psql, removeAll, startData, type Product } from "./stack.ts";
+import {
+  docker,
+  groups,
+  machines,
+  otherProcessors,
+  prefix,
+  prepareMachine,
+  psql,
+  removeAll,
+  startData,
+  type Product,
+} from "./stack.ts";
 import { cards, large, work } from "./work.ts";
 
 const variable = (name: string, fallback: string) => {
@@ -37,13 +48,16 @@ const people = 10;
 /** Seconds. A Java program needs longer until it is quiet and quick, and then all products get that time. */
 const seconds = isTrial
   ? { settle: 3, idle: 3, warmUp: 3, team: 8, full: 4, after: 2 }
-  : set === "versions" ? { settle: 20, idle: 20, warmUp: 10, team: 30, full: 15, after: 10 } : { settle: 90, idle: 30, warmUp: 30, team: 40, full: 20, after: 10 };
+  : set === "versions"
+    ? { settle: 20, idle: 20, warmUp: 10, team: 30, full: 15, after: 10 }
+    : { settle: 90, idle: 30, warmUp: 30, team: 40, full: 20, after: 10 };
 const downloads = isTrial ? 1 : 3;
 const orders = isTrial ? 100_000 : 1_000_000;
 
-const products: Product[] = set === "versions"
-  ? [new Plotgres("before", before, machine), new Plotgres("plotgres", after, machine)]
-  : [new Plotgres("plotgres", after, machine), new Metabase(machine), new Redash(machine)];
+const products: Product[] =
+  set === "versions"
+    ? [new Plotgres("before", before, machine), new Plotgres("plotgres", after, machine)]
+    : [new Plotgres("plotgres", after, machine), new Metabase(machine), new Redash(machine)];
 
 /** The bytes of all files of an image, and of the same compressed. Counted here, because Docker counts differently with each of its storage drivers. */
 async function sizes(image: string): Promise<{ disk: number; download: number }> {
@@ -52,7 +66,9 @@ async function sizes(image: string): Promise<{ disk: number; download: number }>
     let [disk, download] = [0, 0];
     const files = spawn("docker", ["export", container], { stdio: ["ignore", "pipe", "inherit"] });
     const zipped = createGzip({ level: 6 });
-    files.stdout.on("data", (data: Buffer) => { disk += data.length; });
+    files.stdout.on("data", (data: Buffer) => {
+      disk += data.length;
+    });
     files.stdout.pipe(zipped);
     for await (const data of zipped as AsyncIterable<Buffer>) {
       download += data.length;
@@ -65,7 +81,9 @@ async function sizes(image: string): Promise<{ disk: number; download: number }>
 
 /** The sum over the application, or over everything else that a product needs. */
 const sum = (product: Product, usage: Record<string, Usage>, isApplication: boolean, value: (usage: Usage) => number) =>
-  product.containers.filter(({ role }) => (role === "application") === isApplication).reduce((total, { name }) => total + (usage[name] === undefined ? 0 : value(usage[name])), 0);
+  product.containers
+    .filter(({ role }) => (role === "application") === isApplication)
+    .reduce((total, { name }) => total + (usage[name] === undefined ? 0 : value(usage[name])), 0);
 
 /** How a product used the machine while something happened. */
 async function observe<T>(product: Product, act: () => Promise<T>) {
@@ -73,12 +91,25 @@ async function observe<T>(product: Product, act: () => Promise<T>) {
   const [first, started] = [await product.usage(), performance.now()];
   const result = await act();
   const [last, elapsed] = [await product.usage(), (performance.now() - started) / 1000];
-  const processor = (isApplication: boolean) => sum(product, last, isApplication, (usage) => usage.processor) - sum(product, first, isApplication, (usage) => usage.processor);
+  const processor = (isApplication: boolean) =>
+    sum(product, last, isApplication, (usage) => usage.processor) -
+    sum(product, first, isApplication, (usage) => usage.processor);
   const memory = (isApplication: boolean) => sum(product, last, isApplication, (usage) => usage.highestMemory) / 1e6;
-  return { result, last, processor: processor(true), otherProcessor: processor(false), elapsed, memory: memory(true), otherMemory: memory(false) };
+  return {
+    result,
+    last,
+    processor: processor(true),
+    otherProcessor: processor(false),
+    elapsed,
+    memory: memory(true),
+    otherMemory: memory(false),
+  };
 }
 
-const asked = () => Number(psql("data", "shop", "SELECT coalesce(sum(calls), 0) FROM pg_stat_statements WHERE query LIKE '%FROM orders o%'"));
+const asked = () =>
+  Number(
+    psql("data", "shop", "SELECT coalesce(sum(calls), 0) FROM pg_stat_statements WHERE query LIKE '%FROM orders o%'"),
+  );
 
 async function measure(product: Product, round: number, log: Entry["log"]): Promise<Round> {
   const [person = {}] = product.people;
@@ -98,10 +129,10 @@ async function measure(product: Product, round: number, log: Entry["log"]): Prom
   await setTimeout(seconds.settle * 1000);
   const quiet = await observe(product, () => setTimeout(seconds.idle * 1000));
   values.idleMemory = sum(product, quiet.last, true, ({ memory }) => memory) / 1e6;
-  values.idleResident = await product.resident() / 1e6;
+  values.idleResident = (await product.resident()) / 1e6;
   values.idleOtherMemory = sum(product, quiet.last, false, ({ memory }) => memory) / 1e6;
-  values.idleProcessor = 100 * quiet.processor / quiet.elapsed;
-  values.idleOtherProcessor = 100 * quiet.otherProcessor / quiet.elapsed;
+  values.idleProcessor = (100 * quiet.processor) / quiet.elapsed;
+  values.idleOtherProcessor = (100 * quiet.otherProcessor) / quiet.elapsed;
   log.idle = Object.fromEntries(Object.entries(quiet.last).map(([name, { memory }]) => [name, memory / 1e6]));
 
   const warmUp = await work(product, seconds.warmUp, true, 100 + round);
@@ -109,8 +140,8 @@ async function measure(product: Product, round: number, log: Entry["log"]): Prom
   const team = await observe(product, () => work(product, seconds.team, true, round));
   values.workMemory = team.memory;
   values.workOtherMemory = team.otherMemory;
-  values.workProcessor = 100 * team.processor / team.elapsed;
-  values.workOtherProcessor = 100 * team.otherProcessor / team.elapsed;
+  values.workProcessor = (100 * team.processor) / team.elapsed;
+  values.workOtherProcessor = (100 * team.otherProcessor) / team.elapsed;
   values.card = median(team.result.cards);
   values.slowCard = quantile(team.result.cards, 0.95);
   values.dashboard = median(team.result.dashboards);
@@ -121,7 +152,7 @@ async function measure(product: Product, round: number, log: Entry["log"]): Prom
   const answers = full.result.cards.length + full.result.questions.length;
   values.throughput = answers / full.result.seconds;
   values.throughputMemory = full.memory;
-  values.processorPerCard = 1000 * full.processor / answers;
+  values.processorPerCard = (1000 * full.processor) / answers;
 
   try {
     const files = await observe(product, async () => {
@@ -154,7 +185,12 @@ async function measure(product: Product, round: number, log: Entry["log"]): Prom
 }
 
 async function host(): Promise<string> {
-  const { NCPU: processors, ServerVersion: version, OperatingSystem: system, KernelVersion: kernel } = JSON.parse(await docker("info", "--format", "{{json .}}")) as Record<string, string | number>;
+  const {
+    NCPU: processors,
+    ServerVersion: version,
+    OperatingSystem: system,
+    KernelVersion: kernel,
+  } = JSON.parse(await docker("info", "--format", "{{json .}}")) as Record<string, string | number>;
   return `${cpus()[0]?.model.trim() ?? "an unknown processor"} with ${String(processors)} processors and ${(totalmem() / 2 ** 30).toFixed(0)} GB, ${String(system)}, Linux ${String(kernel)}, Docker ${String(version)}`;
 }
 
@@ -166,28 +202,47 @@ interface Entry {
   isBroken: boolean;
 }
 
-const logOf = ({ name, image, containers }: Product): Results["products"][number] =>
-  ({ name, image, containers: containers.map(({ name: container, role, image: from }) => ({ name: container, role, image: from })), rounds: [], problems: [] });
+const logOf = ({ name, image, containers }: Product): Results["products"][number] => ({
+  name,
+  image,
+  containers: containers.map(({ name: container, role, image: from }) => ({ name: container, role, image: from })),
+  rounds: [],
+  problems: [],
+});
 
 let isEnding = false;
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     isEnding = true;
     // What is being created right now is there a moment later.
-    void removeAll().then(() => setTimeout(1000)).then(removeAll).finally(() => process.exit(1));
+    void removeAll()
+      .then(() => setTimeout(1000))
+      .then(removeAll)
+      .finally(() => process.exit(1));
   });
 }
 await removeAll();
 try {
   if (process.platform === "linux") {
     // The requests must not take time from what is measured.
-    execFileSync("taskset", ["--all-tasks", "--cpu-list", "--pid", otherProcessors, String(process.pid)], { stdio: "ignore" });
+    execFileSync("taskset", ["--all-tasks", "--cpu-list", "--pid", otherProcessors, String(process.pid)], {
+      stdio: "ignore",
+    });
   }
   await prepareMachine();
   const entries = products.map((product): Entry => ({ product, log: logOf(product), first: {}, isBroken: false }));
   const results: Results = {
-    set, machine: machineName, description: machine.description, host: await host(), started: new Date().toISOString(), commit: variable("GITHUB_SHA", ""), ref: variable("GITHUB_REF_NAME", ""), isTrial,
-    checksum: await startData(readFileSync(new URL("data.sql", import.meta.url), "utf8").replaceAll(":orders", String(orders))),
+    set,
+    machine: machineName,
+    description: machine.description,
+    host: await host(),
+    started: new Date().toISOString(),
+    commit: variable("GITHUB_SHA", ""),
+    ref: variable("GITHUB_REF_NAME", ""),
+    isTrial,
+    checksum: await startData(
+      readFileSync(new URL("data.sql", import.meta.url), "utf8").replaceAll(":orders", String(orders)),
+    ),
     products: entries.map(({ log }) => log),
   };
 
@@ -202,7 +257,9 @@ try {
       await act();
     } catch (error) {
       const stopped = await product.stopped().catch(() => []);
-      entry.log.problems.push(`${product.name}, ${what}: ${[error instanceof Error ? error.message : String(error), ...stopped].join("; ")}`);
+      entry.log.problems.push(
+        `${product.name}, ${what}: ${[error instanceof Error ? error.message : String(error), ...stopped].join("; ")}`,
+      );
       entry.isBroken = true;
       console.log(entry.log.problems.at(-1), `\n${await product.logs().catch(() => "")}`);
     }
@@ -212,17 +269,24 @@ try {
   for (const entry of entries) {
     await attempt(entry, "install", async () => {
       const { product } = entry;
-      const images = (isApplication: boolean) => [...new Set(product.containers.filter(({ role }) => (role === "application") === isApplication).map(({ image }) => image))];
+      const images = (isApplication: boolean) => [
+        ...new Set(
+          product.containers.filter(({ role }) => (role === "application") === isApplication).map(({ image }) => image),
+        ),
+      ];
       const add = async (all: string[]) => {
         const each = [];
         for (const image of all) {
           each.push(await sizes(image));
         }
-        return { disk: each.reduce((total, { disk }) => total + disk, 0), download: each.reduce((total, { download }) => total + download, 0) };
+        return {
+          disk: each.reduce((total, { disk }) => total + disk, 0),
+          download: each.reduce((total, { download }) => total + download, 0),
+        };
       };
       const own = await add(images(true));
       const other = await add(images(false));
-      const firstStart = await product.install() + await product.startApplication();
+      const firstStart = (await product.install()) + (await product.startApplication());
       entry.first = { ...own, otherDisk: other.disk, firstStart };
       await product.setUp(people, cards);
       await work(product, 1, false, 0);
@@ -235,9 +299,15 @@ try {
         await attempt(entry, `round ${String(round)} of ${String(rounds)}`, async () => {
           const values = await measure(entry.product, round, entry.log);
           const stopped = await entry.product.stopped();
-          entry.log.problems.push(...stopped.map((problem) => `${entry.product.name}, round ${String(round)}: ${problem}`));
+          entry.log.problems.push(
+            ...stopped.map((problem) => `${entry.product.name}, round ${String(round)}: ${problem}`),
+          );
           // Where nothing was answered, there is no median either.
-          entry.log.rounds.push(Object.fromEntries(Object.entries({ ...entry.first, ...values }).filter(([, value]) => Number.isFinite(value))));
+          entry.log.rounds.push(
+            Object.fromEntries(
+              Object.entries({ ...entry.first, ...values }).filter(([, value]) => Number.isFinite(value)),
+            ),
+          );
         });
       }
     }

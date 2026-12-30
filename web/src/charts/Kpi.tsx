@@ -29,29 +29,71 @@ export function Kpi({ chart: { value, label, row, compare, format, part } }: { c
     <div ref={element} className={styles.kpi}>
       <p
         className={value === null ? styles.null : styles.value}
-        style={{ fontSize: onPaper === undefined ? (row === undefined ? `clamp(1.25rem, min(${width.toFixed(1)}cqi, 45cqb), 5rem)` : size) : `${Math.max(Math.min((onPaper * width * 0.7) / 100, onPaper > 600 ? 80 : 36), 12).toFixed(1)}px` }}
+        style={{
+          fontSize:
+            onPaper === undefined
+              ? row === undefined
+                ? `clamp(1.25rem, min(${width.toFixed(1)}cqi, 45cqb), 5rem)`
+                : size
+              : `${Math.max(Math.min((onPaper * width * 0.7) / 100, onPaper > 600 ? 80 : 36), 12).toFixed(1)}px`,
+        }}
       >
-        {handler === undefined ? <LongNumber>{text}</LongNumber> : (
-          <button type="button" className={styles.part} aria-label={`${text}. ${handler.action}`} onClick={(event) => { handler.choose(part, pointBelow(event.currentTarget)); }}><LongNumber>{text}</LongNumber></button>
+        {handler === undefined ? (
+          <LongNumber>{text}</LongNumber>
+        ) : (
+          <button
+            type="button"
+            className={styles.part}
+            aria-label={`${text}. ${handler.action}`}
+            onClick={(event) => {
+              handler.choose(part, pointBelow(event.currentTarget));
+            }}
+          >
+            <LongNumber>{text}</LongNumber>
+          </button>
         )}
       </p>
       {row !== undefined && <FigureNote texts={notes} form={form} isWarning={row.isOldest} />}
-      <Rest className={styles.label} hidden={row !== undefined && shown < 1}>{label}</Rest>
-      {compare !== undefined && <Rest className={styles.comparison} hidden={row !== undefined && shown < 2}><Comparison value={value} {...compare} format={format} /></Rest>}
+      <Rest className={styles.label} hidden={row !== undefined && shown < 1}>
+        {label}
+      </Rest>
+      {compare !== undefined && (
+        <Rest className={styles.comparison} hidden={row !== undefined && shown < 2}>
+          <Comparison value={value} {...compare} format={format} />
+        </Rest>
+      )}
     </div>
   );
 }
 
 /** What is below the number and its note. On a card without room for all of it, only screen readers get it, and it can still be measured. */
-function Rest({ className, hidden, children }: { className: string | undefined; hidden: boolean; children: ReactNode }) {
-  return <p className={cx(className, hidden && "visually-hidden")}><span data-rest className={hidden ? styles.unseen : styles.whole}>{children}</span></p>;
+function Rest({
+  className,
+  hidden,
+  children,
+}: {
+  className: string | undefined;
+  hidden: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <p className={cx(className, hidden && "visually-hidden")}>
+      <span data-rest className={hidden ? styles.unseen : styles.whole}>
+        {children}
+      </span>
+    </p>
+  );
 }
 
 /** The change since the other number. It has no colour, because only people know whether more is better. */
 function Comparison({ value, before, label, format }: { value: Value; before: Value; label: string; format: Format }) {
   const change = value === null || before === null ? undefined : difference(value, before);
   if (change === undefined || before === null) {
-    return <>{label}: {before === null ? nullLabel : format.number(before)}</>;
+    return (
+      <>
+        {label}: {before === null ? nullLabel : format.number(before)}
+      </>
+    );
   }
   const direction = compareNumbers(change, "0");
   // Exact, because the numbers can be larger than those of JavaScript.
@@ -59,14 +101,18 @@ function Comparison({ value, before, label, format }: { value: Value; before: Va
   const isKnown = share !== undefined && Number.isFinite(Number(share));
   // Half of the last digit that is written.
   const isTiny = isKnown && direction !== 0 && Math.abs(Number(share)) < 0.0005;
-  const percent = new Intl.NumberFormat(browserLanguage(), { style: "percent", maximumFractionDigits: 1, signDisplay: "exceptZero" });
+  const percent = new Intl.NumberFormat(browserLanguage(), {
+    style: "percent",
+    maximumFractionDigits: 1,
+    signDisplay: "exceptZero",
+  });
   return (
     <>
       <span className={styles.change}>
-        <span aria-hidden="true">{direction > 0 ? "▲" : direction < 0 ? "▼" : "="}</span>{" "}
-        {direction > 0 ? "+" : ""}
+        <span aria-hidden="true">{direction > 0 ? "▲" : direction < 0 ? "▼" : "="}</span> {direction > 0 ? "+" : ""}
         {direction === 0 ? format.number(change) : format.notZero(change)}
-        {isKnown && ` (${isTiny ? `less than ${percent.format(0.001).replace("+", "")}` : percent.format(share as Intl.StringNumericLiteral)})`}
+        {isKnown &&
+          ` (${isTiny ? `less than ${percent.format(0.001).replace("+", "")}` : percent.format(share as Intl.StringNumericLiteral)})`}
       </span>{" "}
       from {format.number(before)}, {label}
     </>

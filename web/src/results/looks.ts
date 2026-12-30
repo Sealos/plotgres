@@ -27,11 +27,16 @@ const uniqueIndex = (names: readonly string[], name: string) => {
  * before it in the result.
  */
 export function inTableOrder(names: readonly string[], settings: readonly TableColumn[]): Placed[] {
-  const order: Placed[] = settings.map((each) => ({ position: uniqueIndex(names, each.column), settings: each })).filter(({ position }) => position >= 0);
+  const order: Placed[] = settings
+    .map((each) => ({ position: uniqueIndex(names, each.column), settings: each }))
+    .filter(({ position }) => position >= 0);
   const known = new Set(order.map(({ position }) => position));
   for (const position of names.keys()) {
     if (!known.has(position)) {
-      order.splice(order.findIndex((other) => other.position === position - 1) + 1, 0, { position, settings: undefined });
+      order.splice(order.findIndex((other) => other.position === position - 1) + 1, 0, {
+        position,
+        settings: undefined,
+      });
     }
   }
   return order;
@@ -90,7 +95,11 @@ function encoded(text: string): string | undefined {
  * Where a value leads: an address with http or https, or a path inside of Plotgres. Undefined if there is no link. A
  * value never decides about the protocol or the host, unless it is the whole address, which people then read.
  */
-export function addressOf(link: TableLink | null | undefined, own: Cell, valueOf: (column: string) => Cell | undefined): string | undefined {
+export function addressOf(
+  link: TableLink | null | undefined,
+  own: Cell,
+  valueOf: (column: string) => Cell | undefined,
+): string | undefined {
   if (link == null || own.text === null) {
     return undefined;
   }
@@ -138,7 +147,12 @@ function compare(text: string, rule: string, type: string): number | undefined {
   if (isNumeric(type)) {
     return isNumber(text) && isNumber(rule) ? compareNumbers(text, rule) : undefined;
   }
-  if (!isTemporal(type) || !/^\d{4}-\d\d-\d\d( \d\d:\d\d(:\d\d)?)?$/.test(rule) || !/^\d{4}-\d\d-\d\d( |$)/.test(text) || text.endsWith(" BC")) {
+  if (
+    !isTemporal(type) ||
+    !/^\d{4}-\d\d-\d\d( \d\d:\d\d(:\d\d)?)?$/.test(rule) ||
+    !/^\d{4}-\d\d-\d\d( |$)/.test(text) ||
+    text.endsWith(" BC")
+  ) {
     return undefined;
   }
   const moment = rule.length === 16 ? `${rule}:00` : rule;
@@ -172,16 +186,26 @@ function matches({ operator, value: wanted }: TableRule, { text, type }: Cell): 
 }
 
 /** The colour of a value. The first rule that is true decides. */
-export const colorOf = (settings: TableColumn | undefined, cell: Cell) => settings?.colors.find((rule) => matches(rule, cell))?.color;
+export const colorOf = (settings: TableColumn | undefined, cell: Cell) =>
+  settings?.colors.find((rule) => matches(rule, cell))?.color;
 
-export const formatOf = ({ number_style: numbers, decimals, number_prefix: prefix, number_suffix: suffix, date_style: dates }: TableColumn): FormatSpec =>
-  ({ numbers, ...(decimals === null ? {} : { decimals }), prefix, suffix, dates });
+export const formatOf = ({
+  number_style: numbers,
+  decimals,
+  number_prefix: prefix,
+  number_suffix: suffix,
+  date_style: dates,
+}: TableColumn): FormatSpec => ({ numbers, ...(decimals === null ? {} : { decimals }), prefix, suffix, dates });
 
 const hasNumberFormat = ({ number_style, decimals, number_prefix, number_suffix }: TableColumn) =>
   number_style !== "auto" || decimals !== null || number_prefix !== "" || number_suffix !== "";
 
 /** How the values of a column are written, in the language of the browser. */
-export function writerFor({ name, type, period }: ResultColumn, settings: TableColumn | undefined, inTable: boolean): (text: string) => string {
+export function writerFor(
+  { name, type, period }: ResultColumn,
+  settings: TableColumn | undefined,
+  inTable: boolean,
+): (text: string) => string {
   if (isNumeric(type)) {
     if (settings === undefined || !hasNumberFormat(settings)) {
       return numberWriter(name, inTable);
@@ -212,15 +236,24 @@ export function arrangement(columns: readonly ResultColumn[], settings: readonly
   const placed = arrange(names, settings);
   const shown = placed.flatMap(({ position, settings: own }) => {
     const column = columns[position];
-    return column === undefined ? [] : [own === undefined || own.label === "" ? column : { ...column, title: own.label }];
+    return column === undefined
+      ? []
+      : [own === undefined || own.label === "" ? column : { ...column, title: own.label }];
   });
   return { placed, columns: settings.length === 0 ? columns : shown, find: (name: string) => uniqueIndex(names, name) };
 }
 
 /** A result as a table shows it. A sort is about a column of the result. */
-export function viewOf(result: ResultSet, { placed, columns, find } = arrangement(result.columns), sort?: TableSort): View {
+export function viewOf(
+  result: ResultSet,
+  { placed, columns, find } = arrangement(result.columns),
+  sort?: TableSort,
+): View {
   const rows = sort === undefined ? result : sorted(result, sort);
-  const cell = (row: number, position: number): Cell => ({ text: rows.value(row, position), type: result.columns[position]?.type ?? "" });
+  const cell = (row: number, position: number): Cell => ({
+    text: rows.value(row, position),
+    type: result.columns[position]?.type ?? "",
+  });
   return {
     ...rows,
     columns,

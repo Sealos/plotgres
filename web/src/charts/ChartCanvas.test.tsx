@@ -8,13 +8,24 @@ import { PartContext } from "./part";
 
 // Nothing has a size here, which is how each chart begins: it is drawn once the browser has measured its place.
 it("can be used with the keyboard before it is drawn", () => {
-  const result = resultFromColumns([{ name: "month", type: "date" }, { name: "sold", type: "integer" }], [["2026-05-01", "2026-06-01"], ["5", "7"]]);
+  const result = resultFromColumns(
+    [
+      { name: "month", type: "date" },
+      { name: "sold", type: "integer" },
+    ],
+    [
+      ["2026-05-01", "2026-06-01"],
+      ["5", "7"],
+    ],
+  );
   const prepared = prepareChart(result, { type: "line", x: "month", series: [{ column: "sold" }] });
   if (prepared.state !== "ready" || prepared.chart.type !== "line") {
     throw new Error("cannot be drawn");
   }
   const choose = vi.fn();
-  const failed = vi.fn((event: Event) => { event.preventDefault(); });
+  const failed = vi.fn((event: Event) => {
+    event.preventDefault();
+  });
   window.addEventListener("error", failed);
   render(
     <PartContext value={{ choose, action: "Drill down", isChosen: false }}>
@@ -30,7 +41,16 @@ it("can be used with the keyboard before it is drawn", () => {
 });
 
 it("tells its values to the keyboard also where a part leads nowhere", () => {
-  const result = resultFromColumns([{ name: "month", type: "date" }, { name: "sold", type: "integer" }], [["2026-05-01", "2026-06-02"], ["5", "7"]]);
+  const result = resultFromColumns(
+    [
+      { name: "month", type: "date" },
+      { name: "sold", type: "integer" },
+    ],
+    [
+      ["2026-05-01", "2026-06-02"],
+      ["5", "7"],
+    ],
+  );
   const prepared = prepareChart(result, { type: "line", x: "month", series: [{ column: "sold" }] });
   if (prepared.state !== "ready" || prepared.chart.type !== "line") {
     throw new Error("cannot be drawn");
@@ -46,13 +66,30 @@ it("tells its values to the keyboard also where a part leads nowhere", () => {
 });
 
 it("tells nothing of a series that the legend has switched off", () => {
-  const result = resultFromColumns([{ name: "month", type: "date" }, { name: "sold", type: "integer" }, { name: "returned", type: "integer" }], [["2026-05-01", "2026-06-02"], ["5", "7"], ["1", "2"]]);
-  const prepared = prepareChart(result, { type: "line", x: "month", series: [{ column: "sold" }, { column: "returned" }] });
+  const result = resultFromColumns(
+    [
+      { name: "month", type: "date" },
+      { name: "sold", type: "integer" },
+      { name: "returned", type: "integer" },
+    ],
+    [
+      ["2026-05-01", "2026-06-02"],
+      ["5", "7"],
+      ["1", "2"],
+    ],
+  );
+  const prepared = prepareChart(result, {
+    type: "line",
+    x: "month",
+    series: [{ column: "sold" }, { column: "returned" }],
+  });
   if (prepared.state !== "ready" || prepared.chart.type !== "line") {
     throw new Error("cannot be drawn");
   }
   const { chart } = prepared;
-  const canvas = (hidden: ReadonlySet<string>) => <ChartCanvas chart={chart} hidden={hidden} averaged={new Set()} events={[]} />;
+  const canvas = (hidden: ReadonlySet<string>) => (
+    <ChartCanvas chart={chart} hidden={hidden} averaged={new Set()} events={[]} />
+  );
   const { rerender } = render(canvas(new Set()));
   const parts = screen.getByRole("application");
   const said = () => screen.getByRole("status").textContent;

@@ -42,9 +42,25 @@ type Neutral = keyof typeof neutrals;
 /** What a theme changes, by the names of tokens.css without `--color-`. */
 export type Palette = Record<
   | Neutral
-  | "rail" | "rail-hover" | "rail-text" | "on-rail" | "rail-accent" | "on-rail-accent"
-  | "accent" | "accent-hover" | "accent-edge" | "accent-line" | "accent-soft" | "on-accent"
-  | "link" | "emphasis" | "selected-mark" | "accent-outline" | "selection" | "on-selection" | "selected-code",
+  | "rail"
+  | "rail-hover"
+  | "rail-text"
+  | "on-rail"
+  | "rail-accent"
+  | "on-rail-accent"
+  | "accent"
+  | "accent-hover"
+  | "accent-edge"
+  | "accent-line"
+  | "accent-soft"
+  | "on-accent"
+  | "link"
+  | "emphasis"
+  | "selected-mark"
+  | "accent-outline"
+  | "selection"
+  | "on-selection"
+  | "selected-code",
   string
 >;
 
@@ -63,7 +79,8 @@ function until({ l, c, h }: Lch, step: number, fits: (hex: string) => boolean): 
 }
 
 const blackOrWhite = (on: string) => (contrast("#000000", on) >= contrast("#ffffff", on) ? "#000000" : "#ffffff");
-const standsOut = (from: readonly string[], least: number) => (hex: string) => from.every((other) => contrast(hex, other) >= least);
+const standsOut = (from: readonly string[], least: number) => (hex: string) =>
+  from.every((other) => contrast(hex, other) >= least);
 
 /** Works out the colours of a theme. Whatever its three colours are, every text can be read. */
 export function derive(theme: Theme, mode: Mode): Palette {
@@ -85,31 +102,71 @@ export function derive(theme: Theme, mode: Mode): Palette {
   /** Never nearer to the text than in Butter, so that what is the same in every theme can be read on it too. */
   const groundOf = (name: Neutral) => {
     const before = luminance(neutrals[name][at]);
-    return until(tinted(name), dark ? -0.001 : 0.001, (hex) => (dark ? luminance(hex) <= before : luminance(hex) >= before));
+    return until(tinted(name), dark ? -0.001 : 0.001, (hex) =>
+      dark ? luminance(hex) <= before : luminance(hex) >= before,
+    );
   };
 
   const sheets = {
-    frame: groundOf("frame"), sunken: groundOf("sunken"), surface: groundOf("surface"), background: groundOf("background"), raised: groundOf("raised"),
+    frame: groundOf("frame"),
+    sunken: groundOf("sunken"),
+    surface: groundOf("surface"),
+    background: groundOf("background"),
+    raised: groundOf("raised"),
   };
   const others = {
-    hover: groundOf("hover"), field: groundOf("field"), "frame-hover": groundOf("frame-hover"),
-    control: groundOf("control"), "control-hover": groundOf("control-hover"), track: groundOf("track"),
+    hover: groundOf("hover"),
+    field: groundOf("field"),
+    "frame-hover": groundOf("frame-hover"),
+    control: groundOf("control"),
+    "control-hover": groundOf("control-hover"),
+    track: groundOf("track"),
   };
   const accentSoft = until(
-    { l: dark ? 0.34 : 0.945, c: Math.min(dark ? 0.05 : 0.07, accent.c * (dark ? 0.42 : 0.6)), h: accent.h }, -away,
-    standsOut([fixed.success, fixed.warning, fixed.danger, fixed["syntax-keyword"], fixed["syntax-string"], fixed["syntax-number"], fixed["syntax-type"]].map((pair) => pair[at]), readable),
+    { l: dark ? 0.34 : 0.945, c: Math.min(dark ? 0.05 : 0.07, accent.c * (dark ? 0.42 : 0.6)), h: accent.h },
+    -away,
+    standsOut(
+      [
+        fixed.success,
+        fixed.warning,
+        fixed.danger,
+        fixed["syntax-keyword"],
+        fixed["syntax-string"],
+        fixed["syntax-number"],
+        fixed["syntax-type"],
+      ].map((pair) => pair[at]),
+      readable,
+    ),
   );
   const onSheets = standsOut(Object.values(sheets), visible);
-  const softs = [fixed["success-soft"], fixed["warning-soft"], fixed["danger-soft"], fixed["info-soft"]].map((pair) => pair[at]);
-  const texts = [...Object.values(sheets), others.hover, others.field, others["frame-hover"], others.control, accentSoft, ...softs];
+  const softs = [fixed["success-soft"], fixed["warning-soft"], fixed["danger-soft"], fixed["info-soft"]].map(
+    (pair) => pair[at],
+  );
+  const texts = [
+    ...Object.values(sheets),
+    others.hover,
+    others.field,
+    others["frame-hover"],
+    others.control,
+    accentSoft,
+    ...softs,
+  ];
 
-  const text = high ? (dark ? "#ffffff" : "#000000") : until(tinted("text"), away, standsOut([...texts, others["control-hover"]], readable));
+  const text = high
+    ? dark
+      ? "#ffffff"
+      : "#000000"
+    : until(tinted("text"), away, standsOut([...texts, others["control-hover"]], readable));
   const muted = high ? { l: dark ? 0.86 : 0.36, c: 0.01 * Math.min(1, tint), h: ground.h } : tinted("text-muted");
   const border = high ? toHex({ l: dark ? 0.5 : 0.72, c: 0, h: 0 }) : toHex(tinted("border"));
   const controlBorder = high ? { l: dark ? 0.8 : 0.4, c: 0, h: 0 } : tinted("control-border");
 
   // Always dark, so that the bar is a frame in light and dark.
-  const railGround = toHex({ l: Math.min(dark ? 0.17 : 0.36, rail.l), c: Math.min(0.09, rail.c) * (dark ? 0.7 : 1), h: rail.h });
+  const railGround = toHex({
+    l: Math.min(dark ? 0.17 : 0.36, rail.l),
+    c: Math.min(0.09, rail.c) * (dark ? 0.7 : 1),
+    h: rail.h,
+  });
   const railHover = toHex({ l: toLch(railGround).l + 0.09, c: Math.min(0.09, rail.c), h: rail.h });
   const onRail = standsOut([railGround, railHover], readable);
   const railText = until({ l: 0.74, c: Math.min(0.03, rail.c), h: rail.h }, 0.012, onRail);
@@ -118,15 +175,21 @@ export function derive(theme: Theme, mode: Mode): Palette {
   const onAccent = readsInk ? inkOfAccent : blackOrWhite(theme.accent);
   const hasInk = onAccent !== "#ffffff";
   const accentHover = until(
-    { l: accent.l + (hasInk && dark ? 0.04 : hasInk ? -0.045 : -0.05), c: accent.c * 1.12, h: accent.h }, hasInk ? 0.01 : -0.01,
+    { l: accent.l + (hasInk && dark ? 0.04 : hasInk ? -0.045 : -0.05), c: accent.c * 1.12, h: accent.h },
+    hasInk ? 0.01 : -0.01,
     standsOut([onAccent], readable),
   );
   // It also differs from the other icons, which have no other colour in a theme without hues.
-  const onRailBrighter = (hex: string) => onRail(hex) && luminance(hex) > luminance(railText) && contrast(hex, railText) >= 1.25;
+  const onRailBrighter = (hex: string) =>
+    onRail(hex) && luminance(hex) > luminance(railText) && contrast(hex, railText) >= 1.25;
   const brighter = until(accent, 0.012, onRailBrighter);
   const railAccent = onRailBrighter(brighter) ? brighter : "#ffffff";
 
-  const accentEdge = until({ l: dark ? Math.max(0.75, accent.l) : 0.55, c: Math.min(0.12, accent.c * 1.1), h: accent.h }, away, onSheets);
+  const accentEdge = until(
+    { l: dark ? Math.max(0.75, accent.l) : 0.55, c: Math.min(0.12, accent.c * 1.1), h: accent.h },
+    away,
+    onSheets,
+  );
   /** Whether what is filled with the accent looks like the sheet around it. Pastel yellow on white has 1.28, which is enough. */
   const isHidden = [sheets.surface, sheets.raised].some((sheet) => contrast(theme.accent, sheet) < 1.2);
   /** Whether the accent is no more than another grey, so that its ground does not say that something is selected. */
@@ -147,12 +210,21 @@ export function derive(theme: Theme, mode: Mode): Palette {
     accent: theme.accent,
     "accent-hover": accentHover,
     "accent-edge": accentEdge,
-    "accent-line": toHex({ l: dark ? Math.max(0.75, accent.l) : Math.min(accent.l - 0.09, 0.8), c: accent.c * 1.05, h: accent.h }),
+    "accent-line": toHex({
+      l: dark ? Math.max(0.75, accent.l) : Math.min(accent.l - 0.09, 0.8),
+      c: accent.c * 1.05,
+      h: accent.h,
+    }),
     "accent-soft": accentSoft,
     "on-accent": onAccent,
     link: until(
-      { l: dark ? Math.max(0.8, Math.min(accent.l, 0.92)) : 0.46, c: dark ? accent.c : accent.c < 0.02 ? 0 : Math.max(0.05, Math.min(0.13, accent.c * 1.2)), h: accent.h },
-      away, standsOut(texts, readable),
+      {
+        l: dark ? Math.max(0.8, Math.min(accent.l, 0.92)) : 0.46,
+        c: dark ? accent.c : accent.c < 0.02 ? 0 : Math.max(0.05, Math.min(0.13, accent.c * 1.2)),
+        h: accent.h,
+      },
+      away,
+      standsOut(texts, readable),
     ),
     emphasis: dark ? accentEdge : inkOfAccent,
     "selected-mark": isGrey ? accentEdge : "transparent",
@@ -169,5 +241,10 @@ export const looksLikeWarning = (accent: string) => fixed.warning.some((warning)
 /** The variables of a theme for a style, each with its light and its dark value. */
 export function variablesOf(theme: Theme): Record<string, string> {
   const [light, dark] = [derive(theme, "light"), derive(theme, "dark")];
-  return Object.fromEntries(Object.entries(light).map(([name, value]) => [`--color-${name}`, `light-dark(${value}, ${dark[name as keyof Palette]})`]));
+  return Object.fromEntries(
+    Object.entries(light).map(([name, value]) => [
+      `--color-${name}`,
+      `light-dark(${value}, ${dark[name as keyof Palette]})`,
+    ]),
+  );
 }

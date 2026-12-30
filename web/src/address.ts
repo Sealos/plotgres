@@ -25,7 +25,8 @@ export const onServer = (route: string): string => path + route;
 export const fromElsewhere = (route = ""): string => window.location.origin + path + route;
 
 /** The path of the present page or of another address on this host, as the routes of the app have it. */
-export const withoutPath = (address: string): string => (address.startsWith(`${path}/`) ? address.slice(path.length) : address);
+export const withoutPath = (address: string): string =>
+  address.startsWith(`${path}/`) ? address.slice(path.length) : address;
 
 /** The name of something in the storage of the browser. Two Plotgres on one host share the storage, but not their names. */
 export const storageName = (name: string): string => (path === "" ? `plotgres.${name}` : `plotgres:${path}:${name}`);

@@ -16,8 +16,14 @@ import { findParameters } from "../sql/parameters";
 import type { LoadValues, SqlProblem } from "./SqlEditor";
 
 const parameterMark = Decoration.mark({ class: "cm-parameter" });
-const listMark = Decoration.mark({ class: "cm-parameter cm-list", attributes: { title: "A lookup table, which is read like a table of the database" } });
-const optionalMark = Decoration.mark({ class: "cm-optional", attributes: { title: "Left out while a parameter in it has no value" } });
+const listMark = Decoration.mark({
+  class: "cm-parameter cm-list",
+  attributes: { title: "A lookup table, which is read like a table of the database" },
+});
+const optionalMark = Decoration.mark({
+  class: "cm-optional",
+  attributes: { title: "Left out while a parameter in it has no value" },
+});
 
 function markParameters(state: EditorState): DecorationSet {
   const sql = state.doc.toString();
@@ -102,13 +108,18 @@ export const problemField = StateField.define<PlacedProblem | undefined>({
       const { from, to, message } = problem;
       return Decoration.set([
         ...(to > from ? [Decoration.mark({ class: "cm-problem" }).range(from, to)] : []),
-        Decoration.widget({ widget: new ProblemMessage(message), block: true, side: 1 }).range(state.doc.lineAt(from).to),
+        Decoration.widget({ widget: new ProblemMessage(message), block: true, side: 1 }).range(
+          state.doc.lineAt(from).to,
+        ),
       ]);
     }),
 });
 
 /** The word, name or sign at a character that is counted from 1, by code points as in PostgreSQL. */
-export function placeProblem(text: string, { message, position, from = 0, sql }: SqlProblem): PlacedProblem | undefined {
+export function placeProblem(
+  text: string,
+  { message, position, from = 0, sql }: SqlProblem,
+): PlacedProblem | undefined {
   if (position === undefined || position < 1 || (sql !== undefined && !text.startsWith(sql, from))) {
     return undefined;
   }
@@ -118,7 +129,8 @@ export function placeProblem(text: string, { message, position, from = 0, sql }:
   for (let left = position - 1; left > 0 && start < ran.length; left--) {
     start += (ran.codePointAt(start) ?? 0) > 0xffff ? 2 : 1;
   }
-  const length = /^(?:"(?:[^"]|"")*"|'(?:[^']|'')*'|\{\{[^}\n]*\}\}|[\p{L}\p{N}_$]+|\S)/u.exec(ran.slice(start))?.[0].length ?? 0;
+  const length =
+    /^(?:"(?:[^"]|"")*"|'(?:[^']|'')*'|\{\{[^}\n]*\}\}|[\p{L}\p{N}_$]+|\S)/u.exec(ran.slice(start))?.[0].length ?? 0;
   const end = ran.trimEnd().length;
   if (length === 0 && end > 0 && start >= end) {
     // "At end of input": the last character is what can be seen.
@@ -176,7 +188,15 @@ interface CompletionInput {
  * the values that the server has to look for, so that nothing else waits for them.
  */
 export function completionSources(current: () => CompletionInput) {
-  let last: { state: EditorState; pos: number; catalog: Catalog | undefined; parameters: readonly string[]; found: Suggestions | undefined } | undefined;
+  let last:
+    | {
+        state: EditorState;
+        pos: number;
+        catalog: Catalog | undefined;
+        parameters: readonly string[];
+        found: Suggestions | undefined;
+      }
+    | undefined;
   const find = ({ state, pos }: CompletionContext) => {
     const { catalog, parameters } = current();
     if (last?.state !== state || last.pos !== pos || last.catalog !== catalog || last.parameters !== parameters) {
@@ -192,7 +212,12 @@ export function completionSources(current: () => CompletionInput) {
       return null;
     }
     // Without being asked, only where a name or a value is being written or must follow.
-    if (!explicit && found.inString !== true && pos === found.from && !/(?:\.|\{\{\s*(?:list:\s*)?|\b(?:from|join|on)\s)$/i.test(state.sliceDoc(Math.max(0, pos - 12), pos))) {
+    if (
+      !explicit &&
+      found.inString !== true &&
+      pos === found.from &&
+      !/(?:\.|\{\{\s*(?:list:\s*)?|\b(?:from|join|on)\s)$/i.test(state.sliceDoc(Math.max(0, pos - 12), pos))
+    ) {
       return null;
     }
     return resultOf(found, state.sliceDoc(found.from, pos));
@@ -202,11 +227,20 @@ export function completionSources(current: () => CompletionInput) {
     const found = find(context);
     const { catalog, loadValues } = current();
     // In front of a quote, somebody rather writes the name of a column.
-    if (found?.unknown === undefined || catalog === undefined || loadValues === undefined || !(context.explicit || found.inString === true)) {
+    if (
+      found?.unknown === undefined ||
+      catalog === undefined ||
+      loadValues === undefined ||
+      !(context.explicit || found.inString === true)
+    ) {
       return null;
     }
     const { relation, column } = found.unknown.origin;
-    const common = suggestCommon(found, await loadValues({ schema: relation.schema, table: relation.table.name, column: column.name }), catalog);
+    const common = suggestCommon(
+      found,
+      await loadValues({ schema: relation.schema, table: relation.table.name, column: column.name }),
+      catalog,
+    );
     return common === undefined ? null : resultOf(common, context.state.sliceDoc(common.from, context.pos));
   };
   return [names, values];

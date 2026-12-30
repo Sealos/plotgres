@@ -7,7 +7,17 @@ import type { DashboardSummary, Folder, LibraryFacets, QuestionSummary } from ".
 import { type Resource, useResource } from "../api/useResource";
 import { useSession } from "../session/session";
 import { useLatest } from "./late";
-import { type Facets, facetsOf, fits, isQuestion, type LibraryItem, type LibraryKind, useDashboards, useLibrary, useQuestions } from "./library";
+import {
+  type Facets,
+  facetsOf,
+  fits,
+  isQuestion,
+  type LibraryItem,
+  type LibraryKind,
+  useDashboards,
+  useLibrary,
+  useQuestions,
+} from "./library";
 import type { ItemReference } from "./moving";
 import { groupByRecent, type Recent, recentKey } from "./recent";
 import { matches } from "./search";
@@ -42,7 +52,17 @@ interface Page {
 }
 
 /** The first page of a list. */
-export function addressOf({ kind, items, tags = [], search = "", inside, own, favourite, limit, ...rest }: ItemQuery): string {
+export function addressOf({
+  kind,
+  items,
+  tags = [],
+  search = "",
+  inside,
+  own,
+  favourite,
+  limit,
+  ...rest
+}: ItemQuery): string {
   const query = new URLSearchParams();
   const given = { kind, ...rest, inside, own, favourite, limit, q: search.trim().slice(0, longest) };
   for (const [name, value] of Object.entries(given)) {
@@ -50,8 +70,12 @@ export function addressOf({ kind, items, tags = [], search = "", inside, own, fa
       query.set(name, String(value));
     }
   }
-  tags.forEach((tag) => { query.append("tag", tag); });
-  items?.forEach((item) => { query.append("item", `${item.kind}/${item.id}`); });
+  tags.forEach((tag) => {
+    query.append("tag", tag);
+  });
+  items?.forEach((item) => {
+    query.append("item", `${item.kind}/${item.id}`);
+  });
   return `/api/library/items?${query.toString()}`;
 }
 
@@ -91,7 +115,11 @@ export interface Pages<Item = LibraryItem> {
 
 /** The pages of a list, one after the other. Without a query it waits. */
 export function usePages(query: ItemQuery | undefined): Pages {
-  const { api, renewals, user: { role } } = useSession();
+  const {
+    api,
+    renewals,
+    user: { role },
+  } = useSession();
   const library = useLibrary();
   // After a change, everything is asked for again: one that was made here, or that the first page tells of.
   const changes = library?.changes;
@@ -103,7 +131,13 @@ export function usePages(query: ItemQuery | undefined): Pages {
   const key = `${role} ${address ?? ""}`;
   /** The same for each search in it. */
   const place = query && `${role} ${addressOf({ ...query, search: "" })}`;
-  const [state, setState] = useState<{ key: string; place: string | undefined; pages?: readonly Page[]; error?: ApiError; isOld?: boolean }>();
+  const [state, setState] = useState<{
+    key: string;
+    place: string | undefined;
+    pages?: readonly Page[];
+    error?: ApiError;
+    isOld?: boolean;
+  }>();
   const [reloads, setReloads] = useState(0);
   const [busy, setBusy] = useState(false);
   const loads = useLatest();
@@ -120,7 +154,10 @@ export function usePages(query: ItemQuery | undefined): Pages {
       try {
         let after: string | null = "";
         for (let index = 0; after !== null && index < Math.max(1, known.length); index++) {
-          const page: Page = await api.request<Page>(after === "" ? address : `${address}&after=${encodeURIComponent(after)}`, { signal, known: known[index] });
+          const page: Page = await api.request<Page>(
+            after === "" ? address : `${address}&after=${encodeURIComponent(after)}`,
+            { signal, known: known[index] },
+          );
           pages.push(page);
           after = page.next_after;
         }
@@ -147,7 +184,11 @@ export function usePages(query: ItemQuery | undefined): Pages {
   }, [api, loads, address, place, key, renewals, changes, dashboards, questions, reloads]);
 
   const current = state?.key === key ? state : undefined;
-  const pages = current?.pages ?? (current?.error !== undefined || address === undefined ? undefined : seen.get(api)?.get(key) ?? (state?.place === place ? state?.pages : undefined));
+  const pages =
+    current?.pages ??
+    (current?.error !== undefined || address === undefined
+      ? undefined
+      : (seen.get(api)?.get(key) ?? (state?.place === place ? state?.pages : undefined)));
   const next = current?.pages?.at(-1)?.next_after ?? null;
   const onMore = useCallback(() => {
     if (busy || current?.pages === undefined || next === null || address === undefined) {
@@ -156,19 +197,22 @@ export function usePages(query: ItemQuery | undefined): Pages {
     const before = current.pages;
     const signal = loads.begin();
     setBusy(true);
-    api.request<Page>(`${address}&after=${encodeURIComponent(next)}`, { signal }).then((page) => {
-      if (!signal.aborted) {
-        const all = [...before, page];
-        keep(api, key, all);
-        setState({ key, place, pages: all });
-        setBusy(false);
-      }
-    }, (error: unknown) => {
-      if (!isAborted(error, signal)) {
-        setState({ key, place, pages: before, error: toApiError(error) });
-        setBusy(false);
-      }
-    });
+    api.request<Page>(`${address}&after=${encodeURIComponent(next)}`, { signal }).then(
+      (page) => {
+        if (!signal.aborted) {
+          const all = [...before, page];
+          keep(api, key, all);
+          setState({ key, place, pages: all });
+          setBusy(false);
+        }
+      },
+      (error: unknown) => {
+        if (!isAborted(error, signal)) {
+          setState({ key, place, pages: before, error: toApiError(error) });
+          setBusy(false);
+        }
+      },
+    );
   }, [api, loads, busy, current, next, address, key, place]);
 
   /** Whether the pages answer what is asked now. Until then, only what fits it counts, or Enter would open something else. */
@@ -176,19 +220,34 @@ export function usePages(query: ItemQuery | undefined): Pages {
   return {
     items: useMemo(() => {
       const items = pages?.flatMap((page) => page.items);
-      const fitting = isAnswer ? items : items?.filter((item) => matches(text ?? "", item.name, item.description, "connection" in item ? item.connection.name : "", ...item.tags));
+      const fitting = isAnswer
+        ? items
+        : items?.filter((item) =>
+            matches(
+              text ?? "",
+              item.name,
+              item.description,
+              "connection" in item ? item.connection.name : "",
+              ...item.tags,
+            ),
+          );
       return !isAnswer && fitting?.length === 0 ? undefined : fitting;
     }, [pages, isAnswer, text]),
     onMore: next === null || current?.isOld === true ? undefined : onMore,
     onEnd: next === null || current?.error !== undefined ? undefined : onMore,
     loading: address !== undefined && (busy || current === undefined || search !== (text ?? "")),
     error: current?.error,
-    reload: useCallback(() => { setReloads((count) => count + 1); }, []),
+    reload: useCallback(() => {
+      setReloads((count) => count + 1);
+    }, []),
   };
 }
 
 /** The item with a key of recent.ts. */
-const referenceOf = (key: string): ItemReference => ({ kind: key.startsWith("dashboards/") ? "dashboard" : "question", id: key.replace(/^\w+\//, "") });
+const referenceOf = (key: string): ItemReference => ({
+  kind: key.startsWith("dashboards/") ? "dashboard" : "question",
+  id: key.replace(/^\w+\//, ""),
+});
 
 /** The server refuses anything else, with all that is asked for beside it. An address can have it by mistake, and a draft has other names. */
 const canExist = (key: string) => /^\w+\/[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(key);
@@ -206,15 +265,22 @@ interface First<Item> {
   isComplete: boolean;
 }
 
-function firstOf<Item>(data: ({ total?: number; more?: boolean }) | undefined, items: readonly Item[] | undefined): First<Item> {
+function firstOf<Item>(
+  data: { total?: number; more?: boolean } | undefined,
+  items: readonly Item[] | undefined,
+): First<Item> {
   return { items, total: data?.total ?? items?.length ?? 0, isComplete: data !== undefined && data.more !== true };
 }
 
 /** The first items of one kind. */
-export function useFirst<Kind extends LibraryKind>(kind: Kind): First<Kinds[Kind]> & { resource: Omit<Resource<unknown>, "replace"> } {
+export function useFirst<Kind extends LibraryKind>(
+  kind: Kind,
+): First<Kinds[Kind]> & { resource: Omit<Resource<unknown>, "replace"> } {
   const dashboards = useDashboards();
   const questions = useQuestions();
-  const items = (kind === "dashboards" ? dashboards.data?.dashboards : questions.data?.questions) as readonly Kinds[Kind][] | undefined;
+  const items = (kind === "dashboards" ? dashboards.data?.dashboards : questions.data?.questions) as
+    | readonly Kinds[Kind][]
+    | undefined;
   const resource = kind === "dashboards" ? dashboards : questions;
   return { ...firstOf(resource.data, items), resource };
 }
@@ -223,18 +289,30 @@ export function useFirst<Kind extends LibraryKind>(kind: Kind): First<Kinds[Kind
 function useShelf() {
   const library = useLibrary();
   const [dashboards, questions] = [library?.dashboards.data, library?.questions.data];
-  return { dashboards: firstOf(dashboards, dashboards?.dashboards), questions: firstOf(questions, questions?.questions), changes: library?.changes };
+  return {
+    dashboards: firstOf(dashboards, dashboards?.dashboards),
+    questions: firstOf(questions, questions?.questions),
+    changes: library?.changes,
+  };
 }
 
 /** By what a list can be narrowed: those of one kind, or both. undefined while it is loaded. */
 export function useFacets(kind: LibraryKind | "library" | undefined): LibraryFacets | undefined {
   const { dashboards, questions, changes } = useShelf();
-  const lists: First<LibraryItem>[] = [...(kind === "questions" ? [] : [dashboards]), ...(kind === "dashboards" ? [] : [questions])];
+  const lists: First<LibraryItem>[] = [
+    ...(kind === "questions" ? [] : [dashboards]),
+    ...(kind === "dashboards" ? [] : [questions]),
+  ];
   const isLoaded = kind !== undefined && lists.every(({ items }) => items !== undefined);
   const isComplete = lists.every((list) => list.isComplete);
-  const { data, reload } = useResource<LibraryFacets>(!isLoaded || isComplete ? undefined : `/api/library/facets${kind === "library" ? "" : `?kind=${kindOfList[kind]}`}`);
+  const { data, reload } = useResource<LibraryFacets>(
+    !isLoaded || isComplete ? undefined : `/api/library/facets${kind === "library" ? "" : `?kind=${kindOfList[kind]}`}`,
+  );
   // What was changed here, or by somebody else.
-  const [first, second] = [kind === "questions" ? undefined : dashboards.items, kind === "dashboards" ? undefined : questions.items];
+  const [first, second] = [
+    kind === "questions" ? undefined : dashboards.items,
+    kind === "dashboards" ? undefined : questions.items,
+  ];
   const last = useRef({ first, second, changes });
   useEffect(() => {
     const before = last.current;
@@ -243,7 +321,10 @@ export function useFacets(kind: LibraryKind | "library" | undefined): LibraryFac
       reload();
     }
   }, [first, second, changes, reload]);
-  const own = useMemo(() => (isLoaded && isComplete ? facetsOf([...(first ?? []), ...(second ?? [])]) : undefined), [isLoaded, isComplete, first, second]);
+  const own = useMemo(
+    () => (isLoaded && isComplete ? facetsOf([...(first ?? []), ...(second ?? [])]) : undefined),
+    [isLoaded, isComplete, first, second],
+  );
   return isComplete ? own : data;
 }
 
@@ -259,30 +340,56 @@ interface Filtered<Item> extends Pages<Item> {
 }
 
 /** What the list of one kind shows for a search and filters, once its first items are there. */
-export function useFiltered<Kind extends LibraryKind>(kind: Kind, facets: Facets, folders: readonly Folder[], search: string, recent: Recent): Filtered<Kinds[Kind]> {
-  const { items, isComplete, resource: { reload } } = useFirst(kind);
+export function useFiltered<Kind extends LibraryKind>(
+  kind: Kind,
+  facets: Facets,
+  folders: readonly Folder[],
+  search: string,
+  recent: Recent,
+): Filtered<Kinds[Kind]> {
+  const {
+    items,
+    isComplete,
+    resource: { reload },
+  } = useFirst(kind);
   const byServer = useFound(isComplete ? search : "");
-  const query: ItemQuery | undefined = isComplete || items === undefined ? undefined : { ...facets, kind: kindOfList[kind], inside: facets.folder !== undefined, search };
+  const query: ItemQuery | undefined =
+    isComplete || items === undefined
+      ? undefined
+      : { ...facets, kind: kindOfList[kind], inside: facets.folder !== undefined, search };
   const pages = usePages(query);
   const last = referencesOf(recent.filter((key) => key.startsWith(`${kind}/`)));
   const opened = usePages(query === undefined || last.length === 0 ? undefined : { ...query, items: last });
   if (!isComplete) {
     const listed = pages.items as readonly Kinds[Kind][] | undefined; // The query names the kind.
     return {
-      ...pages, items: listed,
+      ...pages,
+      items: listed,
       groups: listed && groupByRecent(listed, kind, recent, (opened.items ?? []) as readonly Kinds[Kind][]),
     };
   }
-  const found = items?.filter((item) =>
-    fits(item, facets, folders) && (matches(search, item.name, item.description, ...item.tags, "connection" in item ? item.connection.name : "") || byServer.has(item.id)));
-  return { items: found, loading: false, error: undefined, reload, groups: found && groupByRecent(found, kind, recent) };
+  const found = items?.filter(
+    (item) =>
+      fits(item, facets, folders) &&
+      (matches(search, item.name, item.description, ...item.tags, "connection" in item ? item.connection.name : "") ||
+        byServer.has(item.id)),
+  );
+  return {
+    items: found,
+    loading: false,
+    error: undefined,
+    reload,
+    groups: found && groupByRecent(found, kind, recent),
+  };
 }
 
 /** Asks once for the questions as they are now, for a dialog in which somebody chooses from them. Another tab can have saved one. */
 export function useFreshQuestions() {
   const { reload } = useQuestions();
   const ask = useEffectEvent(reload);
-  useEffect(() => { ask(); }, []);
+  useEffect(() => {
+    ask();
+  }, []);
 }
 
 /** What a search finds among those of one kind, for choosing from it. */
@@ -299,12 +406,18 @@ const noRecent: Recent = [];
  * and undefined for what is not known yet.
  */
 export function useNamed(keys: readonly string[]): (key: string) => LibraryItem | null | undefined {
-  const { api, user: { role } } = useSession();
+  const {
+    api,
+    user: { role },
+  } = useSession();
   const { changes, ...lists } = useShelf();
   const [found, setFound] = useState<{ of: string; items: ReadonlyMap<string, LibraryItem | null> }>();
   const loads = useLatest();
-  const first = useMemo(() => new Map([...(lists.dashboards.items ?? []), ...(lists.questions.items ?? [])].map((item) => [keyOf(item), item])),
-    [lists.dashboards.items, lists.questions.items]);
+  const first = useMemo(
+    () =>
+      new Map([...(lists.dashboards.items ?? []), ...(lists.questions.items ?? [])].map((item) => [keyOf(item), item])),
+    [lists.dashboards.items, lists.questions.items],
+  );
   const missing = keys.filter((key) => {
     const list = lists[key.startsWith("dashboards/") ? "dashboards" : "questions"];
     return list.items !== undefined && !list.isComplete && !first.has(key) && canExist(key);
@@ -318,12 +431,15 @@ export function useNamed(keys: readonly string[]): (key: string) => LibraryItem 
     }
     const signal = loads.begin();
     const asked = wanted.split(" ");
-    api.request<Page>(addressOf({ items: referencesOf(asked), limit: 200 }), { signal }).then((page) => {
-      if (!signal.aborted) {
-        const answers = new Map(page.items.map((item) => [keyOf(item), item]));
-        setFound({ of, items: new Map(asked.map((key) => [key, answers.get(key) ?? null])) });
-      }
-    }, () => undefined); // They stay without a name, and the next change asks again.
+    api.request<Page>(addressOf({ items: referencesOf(asked), limit: 200 }), { signal }).then(
+      (page) => {
+        if (!signal.aborted) {
+          const answers = new Map(page.items.map((item) => [keyOf(item), item]));
+          setFound({ of, items: new Map(asked.map((key) => [key, answers.get(key) ?? null])) });
+        }
+      },
+      () => undefined,
+    ); // They stay without a name, and the next change asks again.
     return loads.stop;
   }, [api, loads, wanted, of, first]);
   return (key) => {

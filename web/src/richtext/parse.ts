@@ -131,7 +131,12 @@ function spansOf(s: string, style: Style): Span[] {
       const count = runOf(s, i);
       const next = s[i + count];
       if (next !== undefined && !isSpace(next)) {
-        const kind = (count === 2 || count === 3) && style.bold !== true ? "bold" : count === 1 && style.italic !== true ? "italic" : undefined;
+        const kind =
+          (count === 2 || count === 3) && style.bold !== true
+            ? "bold"
+            : count === 1 && style.italic !== true
+              ? "italic"
+              : undefined;
         if (kind !== undefined && !missing[kind]) {
           const size = kind === "bold" ? 2 : 1;
           const end = endOf(s, i + count, size);
@@ -216,4 +221,6 @@ function linkAt(s: string, start: number): { label: string; address: string; end
  */
 export const isAddress = (address: string): boolean =>
   !/[\x00-\x20\x7f\\<>"`]/.test(address) &&
-  (/^https?:\/\/[^/?#@]+(?:[/?#][^]*)?$/i.test(address) || /^mailto:[^@?]+@[^@?]+(?:\?[^]*)?$/i.test(address) || /^\/(?:[^/][^]*)?$/.test(address));
+  (/^https?:\/\/[^/?#@]+(?:[/?#][^]*)?$/i.test(address) ||
+    /^mailto:[^@?]+@[^@?]+(?:\?[^]*)?$/i.test(address) ||
+    /^\/(?:[^/][^]*)?$/.test(address));

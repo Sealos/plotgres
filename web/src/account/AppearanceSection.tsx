@@ -27,17 +27,33 @@ export function AppearanceSection() {
   const choice = useThemeChoice();
   const section = useRef<HTMLElement>(null);
   return (
-    <PageSection ref={section} id="appearance" title="Appearance" description="Only you see this, in every browser you sign in with. Charts, warnings and public links look the same for everyone.">
+    <PageSection
+      ref={section}
+      id="appearance"
+      title="Appearance"
+      description="Only you see this, in every browser you sign in with. Charts, warnings and public links look the same for everyone."
+    >
       <Select
         name="mode"
         label="Light or dark"
         hint="In this browser."
         options={themeChoices}
         value={choice}
-        onChange={({ target }) => { setTheme(target.value as ThemeChoice); }}
+        onChange={({ target }) => {
+          setTheme(target.value as ThemeChoice);
+        }}
       />
       <ResourceView resource={themes} loading="Loading your themes" failed="Your themes could not be loaded">
-        {(data) => <Themes data={data} onChanged={themes.replace} onOutdated={themes.reload} focusSection={() => { section.current?.focus(); }} />}
+        {(data) => (
+          <Themes
+            data={data}
+            onChanged={themes.replace}
+            onOutdated={themes.reload}
+            focusSection={() => {
+              section.current?.focus();
+            }}
+          />
+        )}
       </ResourceView>
     </PageSection>
   );
@@ -102,7 +118,9 @@ function Themes({ data: { chosen: listed, themes, most }, onChanged, onOutdated,
     setPending(true);
     try {
       const after = await api.request<OwnThemes>(`${path}/${id}`, { method: "DELETE" });
-      finish(after, () => { setDeleting(undefined); });
+      finish(after, () => {
+        setDeleting(undefined);
+      });
       toast("success", `${name} was deleted.`);
     } catch (error) {
       setFailure(refused(error));
@@ -120,11 +138,27 @@ function Themes({ data: { chosen: listed, themes, most }, onChanged, onOutdated,
   const save = (theme: Theme) => {
     saveFile(new Blob([writeDocument(theme)], { type: "application/json" }), fileName(theme.name));
   };
-  const startFrom = (theme: Theme) => { setDraft({ title: "New theme", theme: { ...theme, name: "" } }); };
+  const startFrom = (theme: Theme) => {
+    setDraft({ title: "New theme", theme: { ...theme, name: "" } });
+  };
   const share = (theme: Theme) => (
     <>
-      <MenuItem icon="copy" onSelect={() => { void copy(theme); }}>Copy as JSON</MenuItem>
-      <MenuItem icon="download" onSelect={() => { save(theme); }}>Save as file</MenuItem>
+      <MenuItem
+        icon="copy"
+        onSelect={() => {
+          void copy(theme);
+        }}
+      >
+        Copy as JSON
+      </MenuItem>
+      <MenuItem
+        icon="download"
+        onSelect={() => {
+          save(theme);
+        }}
+      >
+        Save as file
+      </MenuItem>
     </>
   );
 
@@ -133,16 +167,56 @@ function Themes({ data: { chosen: listed, themes, most }, onChanged, onOutdated,
       {!canChangeColors() && <p>This browser is too old for other colours, so it shows Butter.</p>}
       <ul aria-label="Themes" className={styles.themes}>
         {Object.entries(readyThemes).map(([ready, theme]) => (
-          <ThemeCard key={ready} theme={theme} isChosen={isReady(chosen, ready)} pending={pending} onChoose={() => { void choose({ ready }); }}>
-            {!isFull && <MenuItem icon="plus" onSelect={() => { startFrom(theme); }}>New theme from this</MenuItem>}
+          <ThemeCard
+            key={ready}
+            theme={theme}
+            isChosen={isReady(chosen, ready)}
+            pending={pending}
+            onChoose={() => {
+              void choose({ ready });
+            }}
+          >
+            {!isFull && (
+              <MenuItem
+                icon="plus"
+                onSelect={() => {
+                  startFrom(theme);
+                }}
+              >
+                New theme from this
+              </MenuItem>
+            )}
             {share(theme)}
           </ThemeCard>
         ))}
         {themes.map((theme) => (
-          <ThemeCard key={theme.id} theme={theme} isChosen={chosen.own?.id === theme.id} pending={pending} onChoose={() => { void choose({ id: theme.id }); }}>
-            <MenuItem icon="format" onSelect={() => { setDraft({ title: `Change ${theme.name}`, id: theme.id, theme }); }}>Change</MenuItem>
+          <ThemeCard
+            key={theme.id}
+            theme={theme}
+            isChosen={chosen.own?.id === theme.id}
+            pending={pending}
+            onChoose={() => {
+              void choose({ id: theme.id });
+            }}
+          >
+            <MenuItem
+              icon="format"
+              onSelect={() => {
+                setDraft({ title: `Change ${theme.name}`, id: theme.id, theme });
+              }}
+            >
+              Change
+            </MenuItem>
             {share(theme)}
-            <MenuItem danger onSelect={() => { setFailure(undefined); setDeleting(theme); }}>Delete</MenuItem>
+            <MenuItem
+              danger
+              onSelect={() => {
+                setFailure(undefined);
+                setDeleting(theme);
+              }}
+            >
+              Delete
+            </MenuItem>
           </ThemeCard>
         ))}
       </ul>
@@ -150,13 +224,28 @@ function Themes({ data: { chosen: listed, themes, most }, onChanged, onOutdated,
         <p>You have {most} themes of your own, which is the most. Delete one to make another.</p>
       ) : (
         <div className={styles.actions}>
-          <Button icon="plus" onClick={() => { startFrom(themeOf(chosen)); }}>New theme</Button>
-          <Button onClick={() => { setImporting(true); }}>Import</Button>
+          <Button
+            icon="plus"
+            onClick={() => {
+              startFrom(themeOf(chosen));
+            }}
+          >
+            New theme
+          </Button>
+          <Button
+            onClick={() => {
+              setImporting(true);
+            }}
+          >
+            Import
+          </Button>
         </div>
       )}
       {importing && (
         <ImportTheme
-          onClose={() => { setImporting(false); }}
+          onClose={() => {
+            setImporting(false);
+          }}
           onRead={(theme) => {
             setImporting(false);
             setDraft({ title: "Import a theme", theme });
@@ -166,9 +255,13 @@ function Themes({ data: { chosen: listed, themes, most }, onChanged, onOutdated,
       {draft !== undefined && (
         <ThemeEditor
           draft={draft}
-          onClose={() => { setDraft(undefined); }}
+          onClose={() => {
+            setDraft(undefined);
+          }}
           onSaved={(after, name) => {
-            finish(after, () => { setDraft(undefined); });
+            finish(after, () => {
+              setDraft(undefined);
+            });
             toast("success", `${name} was saved.`);
           }}
         />
@@ -180,7 +273,9 @@ function Themes({ data: { chosen: listed, themes, most }, onChanged, onOutdated,
         confirmLabel="Delete theme"
         pending={pending}
         error={failure}
-        onCancel={() => { setDeleting(undefined); }}
+        onCancel={() => {
+          setDeleting(undefined);
+        }}
         onConfirm={() => {
           if (deleting !== undefined) {
             void remove(deleting);
@@ -195,11 +290,15 @@ function Themes({ data: { chosen: listed, themes, most }, onChanged, onOutdated,
 }
 
 /** A name that this version does not know looks like the default, see themeOf. */
-const isReady = (chosen: ChosenTheme, ready: string) => chosen.own === undefined && themeOf(chosen) === readyThemes[ready as keyof typeof readyThemes];
+const isReady = (chosen: ChosenTheme, ready: string) =>
+  chosen.own === undefined && themeOf(chosen) === readyThemes[ready as keyof typeof readyThemes];
 
 /** Letters and digits only, whatever the theme is called. */
 function fileName(name: string): string {
-  const plain = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
+  const plain = name
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-|-$/g, "");
   return `${plain === "" ? "theme" : plain}.plotgres-theme.json`;
 }
 
@@ -215,7 +314,17 @@ interface ThemeCardProps {
 function ThemeCard({ theme, isChosen, pending, onChoose, children }: ThemeCardProps) {
   return (
     <li className={styles.theme}>
-      <button type="button" aria-pressed={isChosen} aria-disabled={pending} className={styles.choice} onClick={() => { if (!pending && !isChosen) { onChoose(); } }}>
+      <button
+        type="button"
+        aria-pressed={isChosen}
+        aria-disabled={pending}
+        className={styles.choice}
+        onClick={() => {
+          if (!pending && !isChosen) {
+            onChoose();
+          }
+        }}
+      >
         <ThemeThumbnail theme={theme} />
         <span className={styles.name}>
           <span className={styles.slot}>{isChosen && <Icon name="check" />}</span>
@@ -223,7 +332,10 @@ function ThemeCard({ theme, isChosen, pending, onChoose, children }: ThemeCardPr
         </span>
       </button>
       <div className={styles.more}>
-        <Menu label={theme.name} trigger={(props) => <IconButton {...props} icon="more" label={`More about ${theme.name}`} />}>
+        <Menu
+          label={theme.name}
+          trigger={(props) => <IconButton {...props} icon="more" label={`More about ${theme.name}`} />}
+        >
           {children}
         </Menu>
       </div>

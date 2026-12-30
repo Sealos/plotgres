@@ -7,7 +7,15 @@ import { type ChartColors, layoutOf, pieOption, seriesOption } from "./options";
 import { sizeOf, watchSize } from "./watchSize";
 
 const none = new Set<string>();
-const colors: ChartColors = { series: { 1: "a", 2: "b", 3: "c", 4: "d", 5: "e", 6: "f", 7: "g", 8: "h", other: "o" }, surface: "", text: "", muted: "", line: "", axis: "", font: "" };
+const colors: ChartColors = {
+  series: { 1: "a", 2: "b", 3: "c", 4: "d", 5: "e", 6: "f", 7: "g", 8: "h", other: "o" },
+  surface: "",
+  text: "",
+  muted: "",
+  line: "",
+  axis: "",
+  font: "",
+};
 const chartOf = (spec: ChartSpec, result = daily(60)) => {
   const prepared = prepareChart(result, spec);
   if (prepared.state !== "ready") {
@@ -16,11 +24,32 @@ const chartOf = (spec: ChartSpec, result = daily(60)) => {
   return prepared.chart as Drawing;
 };
 const online = [{ column: "Online" }];
-const names = resultFromColumns([{ name: "name", type: "text" }, { name: "n", type: "integer" }], [["A shop with a long name", "A shop with another long name", "Third"], ["1", "2", "3"]]);
+const names = resultFromColumns(
+  [
+    { name: "name", type: "text" },
+    { name: "n", type: "integer" },
+  ],
+  [
+    ["A shop with a long name", "A shop with another long name", "Third"],
+    ["1", "2", "3"],
+  ],
+);
 
 /** All that is in an option, with what its functions write for some values. */
-const written = (option: unknown) => JSON.stringify(option, (key, value: unknown) =>
-  (typeof value !== "function" ? value : key === "formatter" ? [0, 1, 2].map((index) => { try { return String((value as (...given: unknown[]) => unknown)("name", index)); } catch { return ""; } }) : "function"));
+const written = (option: unknown) =>
+  JSON.stringify(option, (key, value: unknown) =>
+    typeof value !== "function"
+      ? value
+      : key === "formatter"
+        ? [0, 1, 2].map((index) => {
+            try {
+              return String((value as (...given: unknown[]) => unknown)("name", index));
+            } catch {
+              return "";
+            }
+          })
+        : "function",
+  );
 
 it.each<[string, Drawing]>([
   ["dates", chartOf({ type: "line", x: "day", series: online })],
@@ -28,12 +57,22 @@ it.each<[string, Drawing]>([
   ["names that are cut", chartOf({ type: "bar", x: "name", series: [{ column: "n" }] }, names)],
   ["titles", chartOf({ type: "line", x: "day", series: online, yTitle: "Orders of the shop" })],
   ["a goal", chartOf({ type: "line", x: "day", series: online, goals: [{ value: 5, label: "Goal" }] })],
-  ["two axes", chartOf({ type: "bar", x: "day", series: [...online, { column: "Partners", asLine: true, rightAxis: true }] })],
+  [
+    "two axes",
+    chartOf({ type: "bar", x: "day", series: [...online, { column: "Partners", asLine: true, rightAxis: true }] }),
+  ],
   ["a pie", chartOf({ type: "pie", x: "name", series: [{ column: "n" }] }, names)],
 ])("makes the options of %s again if the size changes them, and not otherwise", (_, chart) => {
-  const optionAt = (width: number, height: number) => written(chart.type === "pie" ? pieOption(chart, none, colors, false) : seriesOption(chart, none, colors, width, false, height));
+  const optionAt = (width: number, height: number) =>
+    written(
+      chart.type === "pie"
+        ? pieOption(chart, none, colors, false)
+        : seriesOption(chart, none, colors, width, false, height),
+    );
   const byLayout = new Map<string, string>();
-  const sizes = [120, 200, 279, 280, 281, 340, 400, 403, 640, 900, 1200].flatMap((width) => [90, 150, 200, 300, 301].map((height) => [width, height] as const));
+  const sizes = [120, 200, 279, 280, 281, 340, 400, 403, 640, 900, 1200].flatMap((width) =>
+    [90, 150, 200, 300, 301].map((height) => [width, height] as const),
+  );
   for (const [width, height] of sizes) {
     const layout = layoutOf(chart, width, height, none);
     const option = optionAt(width, height);
@@ -51,7 +90,20 @@ it("has the same options while a usual chart gets a little wider", () => {
 it("tells of a size at once, and then at most once for each picture of the screen", () => {
   let changed: () => void = () => undefined;
   const frames: (() => void)[] = [];
-  vi.stubGlobal("ResizeObserver", class { constructor(callback: () => void) { changed = callback; } observe() { changed(); } disconnect() { changed = () => undefined; } });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: () => void) {
+        changed = callback;
+      }
+      observe() {
+        changed();
+      }
+      disconnect() {
+        changed = () => undefined;
+      }
+    },
+  );
   vi.stubGlobal("requestAnimationFrame", (draw: () => void) => frames.push(draw));
   const cancel = vi.fn();
   vi.stubGlobal("cancelAnimationFrame", cancel);

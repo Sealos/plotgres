@@ -11,7 +11,10 @@ const nothingLasts = 30_000;
  * Asks the server for the values of columns, for suggestions. It keeps none: the server has them in memory,
  * and knows whether they may still be shown. If a request fails there are no suggestions: nobody asked for them.
  */
-export function useColumnValues(connectionId: string | undefined, catalog: Catalog | undefined): LoadValues | undefined {
+export function useColumnValues(
+  connectionId: string | undefined,
+  catalog: Catalog | undefined,
+): LoadValues | undefined {
   const { api } = useSession();
   return useMemo(() => {
     if (connectionId === undefined || catalog === undefined) {
@@ -26,11 +29,19 @@ export function useColumnValues(connectionId: string | undefined, catalog: Catal
         return last.values;
       }
       const values = api
-        .request<{ values: readonly string[] }>(`/api/connections/${connectionId}/column-values`, { method: "POST", body: column })
-        .then((answer) => answer.values, () => []);
+        .request<{ values: readonly string[] }>(`/api/connections/${connectionId}/column-values`, {
+          method: "POST",
+          body: column,
+        })
+        .then(
+          (answer) => answer.values,
+          () => [],
+        );
       const asked = { values, until: Infinity };
       known.set(key, asked);
-      void values.then(({ length }) => { asked.until = length === 0 ? Date.now() + nothingLasts : 0; });
+      void values.then(({ length }) => {
+        asked.until = length === 0 ? Date.now() + nothingLasts : 0;
+      });
       return values;
     };
   }, [api, connectionId, catalog]);

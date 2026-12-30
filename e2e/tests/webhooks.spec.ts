@@ -5,7 +5,11 @@ test.use({ role: "administrator" });
 
 // Nothing here leaves the computer: the address is one that Plotgres always refuses. The
 // integration tests send messages to a server of their own.
-test("an administrator adds a webhook, which people can choose for an alert", async ({ page, library, browserErrors }) => {
+test("an administrator adds a webhook, which people can choose for an alert", async ({
+  page,
+  library,
+  browserErrors,
+}) => {
   browserErrors.expect(/status of 422/);
   const name = unique("Stock");
   const section = page.getByRole("region", { name: "Webhooks", exact: true });

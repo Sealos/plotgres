@@ -70,7 +70,9 @@ export function readPdf(file: Buffer): PdfPage[] {
     const fonts = new Map<string, Map<string, string>>();
     let letters = new Map<string, string>();
     let text = "";
-    for (const [, font, form, shown] of (content?.toString("latin1") ?? "").matchAll(/\/(\w+) [\d.-]+ Tf|\/(\w+) Do|(\[[^\]]*\]\s*TJ|<\w+>\s*Tj)/g)) {
+    for (const [, font, form, shown] of (content?.toString("latin1") ?? "").matchAll(
+      /\/(\w+) [\d.-]+ Tf|\/(\w+) Do|(\[[^\]]*\]\s*TJ|<\w+>\s*Tj)/g,
+    )) {
       if (font !== undefined) {
         letters = fonts.get(font) ?? lettersOf(follow(follow(resources, font)?.dictionary ?? "", "ToUnicode"));
         fonts.set(font, letters);
@@ -92,6 +94,10 @@ export function readPdf(file: Buffer): PdfPage[] {
   const pages = [...entries.values()].filter(({ dictionary }) => /\/Type\s*\/Page\b(?!s)/.test(dictionary));
   return pages.map(({ dictionary }) => {
     const [, width = "", height = ""] = /\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/.exec(dictionary) ?? [];
-    return { width: Number(width), height: Number(height), text: squeezed(textOf(dictionary, follow(dictionary, "Contents")?.stream)) };
+    return {
+      width: Number(width),
+      height: Number(height),
+      text: squeezed(textOf(dictionary, follow(dictionary, "Contents")?.stream)),
+    };
   });
 }

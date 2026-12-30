@@ -22,7 +22,9 @@ export function usePaperWidth(element: RefObject<HTMLElement | null>): number | 
   const isPaper = use(PaperContext) !== undefined;
   const [width, setWidth] = useState<number>();
   useLayoutEffect(() => {
-    const measure = () => { setWidth(element.current?.clientWidth); };
+    const measure = () => {
+      setWidth(element.current?.clientWidth);
+    };
     if (isPaper) {
       measure();
     }
@@ -44,7 +46,10 @@ export interface ColumnShares {
 
 /** The style of a table whose columns have shares. */
 export const fixedTable = (shares: ColumnShares | undefined): CSSProperties | undefined =>
-  shares && (shares.columns.length === 0 ? undefined : { tableLayout: "fixed", minWidth: 0, width: `${shares.table.toFixed(3)}%` });
+  shares &&
+  (shares.columns.length === 0
+    ? undefined
+    : { tableLayout: "fixed", minWidth: 0, width: `${shares.table.toFixed(3)}%` });
 
 /**
  * Finds out how many columns of a table fit into its frame. The headings of those that can go have `data-fits`, in their
@@ -56,7 +61,12 @@ export const fixedTable = (shares: ColumnShares | undefined): CSSProperties | un
 export function useFittingColumns(count: number, lines = Infinity) {
   const isPaper = use(PaperContext) !== undefined;
   const frame = useRef<HTMLDivElement>(null);
-  const [{ shown, isCut, shares, rows }, setFitting] = useState<{ shown: number; isCut: boolean; shares?: ColumnShares; rows?: number }>({ shown: Math.min(count, mostPaperColumns), isCut: false });
+  const [{ shown, isCut, shares, rows }, setFitting] = useState<{
+    shown: number;
+    isCut: boolean;
+    shares?: ColumnShares;
+    rows?: number;
+  }>({ shown: Math.min(count, mostPaperColumns), isCut: false });
   useLayoutEffect(() => {
     const element = frame.current;
     const table = element?.querySelector("table");
@@ -66,7 +76,9 @@ export function useFittingColumns(count: number, lines = Infinity) {
     if (shares !== undefined) {
       // Only now, because a wider column needs fewer lines.
       const top = table.querySelector("tbody")?.getBoundingClientRect().top ?? 0;
-      const fitting = [...table.querySelectorAll("tbody tr")].filter((row) => row.getBoundingClientRect().bottom - top <= (lines + 0.5) * paperLine).length;
+      const fitting = [...table.querySelectorAll("tbody tr")].filter(
+        (row) => row.getBoundingClientRect().bottom - top <= (lines + 0.5) * paperLine,
+      ).length;
       setFitting({ shown, isCut, shares, rows: Math.max(fitting, 1) });
       return;
     }
@@ -85,8 +97,12 @@ export function useFittingColumns(count: number, lines = Infinity) {
     } else if (width > 0) {
       const cells = [...(table.querySelector("tbody tr")?.children ?? [])];
       setFitting({
-        shown, isCut: over > 1,
-        shares: { table: Math.min((100 * width) / element.clientWidth, 100), columns: cells.map((cell) => (100 * cell.getBoundingClientRect().width) / width) },
+        shown,
+        isCut: over > 1,
+        shares: {
+          table: Math.min((100 * width) / element.clientWidth, 100),
+          columns: cells.map((cell) => (100 * cell.getBoundingClientRect().width) / width),
+        },
       });
     }
   }, [isPaper, shown, isCut, shares, rows, lines]);
@@ -96,8 +112,23 @@ export function useFittingColumns(count: number, lines = Infinity) {
 const count = (n: number) => n.toLocaleString("en");
 
 /** Says which rows and columns of a table are missing, or is an empty text. `more` is whether the result itself goes on. */
-export function missingFrom({ rows, allRows, more = false, columns, allColumns, isCut = false }: { rows: number; allRows: number; more?: boolean; columns: number; allColumns: number; isCut?: boolean }): string {
-  const ofRows = rows < allRows || more ? `the first ${count(rows)} of ${more ? "more than " : ""}${count(allRows)} rows` : "";
+export function missingFrom({
+  rows,
+  allRows,
+  more = false,
+  columns,
+  allColumns,
+  isCut = false,
+}: {
+  rows: number;
+  allRows: number;
+  more?: boolean;
+  columns: number;
+  allColumns: number;
+  isCut?: boolean;
+}): string {
+  const ofRows =
+    rows < allRows || more ? `the first ${count(rows)} of ${more ? "more than " : ""}${count(allRows)} rows` : "";
   const ofColumns = columns < allColumns ? `the first ${count(columns)} of ${count(allColumns)} columns` : "";
   const parts = [ofRows, ofColumns].filter((part) => part !== "");
   return [

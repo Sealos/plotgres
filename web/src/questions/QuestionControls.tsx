@@ -31,7 +31,13 @@ import type { QuestionDraft } from "./useQuestionDraft";
 import { type NamedChartSpec, toAxis } from "./visualization";
 
 /** Which database is asked. */
-export function QuestionSubtitle<D extends Draft>({ editing, onChange }: { editing: QuestionDraft<D>; onChange: (id: string) => void }) {
+export function QuestionSubtitle<D extends Draft>({
+  editing,
+  onChange,
+}: {
+  editing: QuestionDraft<D>;
+  onChange: (id: string) => void;
+}) {
   const { connection, connections } = editing;
   return (
     <span className={styles.subtitle}>
@@ -40,10 +46,20 @@ export function QuestionSubtitle<D extends Draft>({ editing, onChange }: { editi
         className={styles.connection}
         value={connection?.id ?? ""}
         aria-invalid={connection === undefined}
-        onChange={(event) => { onChange(event.target.value); }}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
       >
-        {connection === undefined && <option value="" disabled>Choose a connection</option>}
-        {connections.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+        {connection === undefined && (
+          <option value="" disabled>
+            Choose a connection
+          </option>
+        )}
+        {connections.map(({ id, name }) => (
+          <option key={id} value={id}>
+            {name}
+          </option>
+        ))}
       </select>
       <Icon name="chevron-down" size={12} />
     </span>
@@ -51,23 +67,47 @@ export function QuestionSubtitle<D extends Draft>({ editing, onChange }: { editi
 }
 
 /** What stands above the answer about the files that it comes from, its schedule, its alerts and the dashboards that a change concerns, or undefined without any. */
-export function noticeOf<D extends Draft>({ saved, managed, schedule, alerts, usedOn, readBy, setDialog }: QuestionDraft<D>, stored: StoredInfo | undefined): ReactNode {
+export function noticeOf<D extends Draft>(
+  { saved, managed, schedule, alerts, usedOn, readBy, setDialog }: QuestionDraft<D>,
+  stored: StoredInfo | undefined,
+): ReactNode {
   const isScheduled = saved?.scheduled === true;
   return managed !== undefined || isScheduled || alerts.length > 0 || usedOn.length > 0 || readBy.length > 0 ? (
     <>
       {managed !== undefined && <FromFiles kind="question" place={managed} />}
       {usedOn.length > 0 && (
         <p role="status" className={styles.used}>
-          {`${usedOn.length === 1 ? "1 dashboard shows" : `${String(usedOn.length)} dashboards show`} this question, and what you change once you save it: ${usedOn.slice(0, 3).map(({ name }) => name).join(", ")}${usedOn.length > 3 ? " and others" : ""}.`}
+          {`${usedOn.length === 1 ? "1 dashboard shows" : `${String(usedOn.length)} dashboards show`} this question, and what you change once you save it: ${usedOn
+            .slice(0, 3)
+            .map(({ name }) => name)
+            .join(", ")}${usedOn.length > 3 ? " and others" : ""}.`}
         </p>
       )}
       {readBy.length > 0 && (
         <p role="status" className={styles.used}>
-          {`${readBy.length === 1 ? "1 question reads" : `${String(readBy.length)} questions read`} the result of this one, by the names of its columns: ${readBy.slice(0, 3).map(({ name }) => name).join(", ")}${readBy.length > 3 ? " and others" : ""}.`}
+          {`${readBy.length === 1 ? "1 question reads" : `${String(readBy.length)} questions read`} the result of this one, by the names of its columns: ${readBy
+            .slice(0, 3)
+            .map(({ name }) => name)
+            .join(", ")}${readBy.length > 3 ? " and others" : ""}.`}
         </p>
       )}
-      {isScheduled && <ScheduleStrip schedule={schedule} stored={stored} onChange={() => { setDialog("schedule"); }} />}
-      {alerts.length > 0 && <AlertStrip alerts={alerts} onOpen={() => { setDialog("alerts"); }} />}
+      {isScheduled && (
+        <ScheduleStrip
+          schedule={schedule}
+          stored={stored}
+          onChange={() => {
+            setDialog("schedule");
+          }}
+        />
+      )}
+      {alerts.length > 0 && (
+        <AlertStrip
+          alerts={alerts}
+          onOpen={() => {
+            setDialog("alerts");
+          }}
+        />
+      )}
     </>
   ) : undefined;
 }
@@ -76,11 +116,21 @@ export function noticeOf<D extends Draft>({ saved, managed, schedule, alerts, us
 function UsedOn({ questionId }: { questionId: string }) {
   const { data } = useResource<QuestionUsage>(`/api/questions/${questionId}/usage`);
   const count = data?.dashboards.length ?? 0;
-  return count === 0 ? null : <p>{count === 1 ? "1 dashboard shows this question, so it changes too." : `${String(count)} dashboards show this question, so they change too.`}</p>;
+  return count === 0 ? null : (
+    <p>
+      {count === 1
+        ? "1 dashboard shows this question, so it changes too."
+        : `${String(count)} dashboards show this question, so they change too.`}
+    </p>
+  );
 }
 
 /** What is done rarely with a question as a whole. */
-export function QuestionMenu<D extends Draft>({ editing, onStartAgain, children }: {
+export function QuestionMenu<D extends Draft>({
+  editing,
+  onStartAgain,
+  children,
+}: {
   editing: QuestionDraft<D>;
   /** Called when a new question was given up, to forget what belonged to it. */
   onStartAgain: () => void;
@@ -93,26 +143,136 @@ export function QuestionMenu<D extends Draft>({ editing, onStartAgain, children 
   const [adding, setAdding] = useState(false);
   return (
     <>
-    {saved !== undefined && wide && <Button icon="dashboards" onClick={() => { setAdding(true); }}>Add to dashboard</Button>}
-    {saved !== undefined && wide && <IconButton icon="bell" label="Alerts" onClick={() => { setDialog("alerts"); }} />}
-    <Menu label="Question" trigger={(props) => <IconButton {...props} icon="more" label="More for this question" />}>
-      {saved !== undefined && <MenuItem onSelect={() => { onConnection(() => { setDialog("save"); }); }}>Name and description</MenuItem>}
-      {saved !== undefined && <MenuItem onSelect={() => { onConnection(() => { setDialog("copy"); }); }}>Save as a new question</MenuItem>}
-      {saved !== undefined && <FilingItems item={{ kind: "question", id: saved.id, name: saved.name, owner: saved.owner, folder_id: saved.folder_id }} canChange onAct={act} />}
-      {saved !== undefined && !wide && <MenuItem onSelect={() => { setAdding(true); }}>Add to dashboard</MenuItem>}
-      {saved !== undefined && <MenuItem onSelect={() => { setDialog("schedule"); }}>Schedule</MenuItem>}
-      {saved !== undefined && <MenuItem onSelect={() => { setDialog("alerts"); }}>Alerts</MenuItem>}
-      {saved !== undefined && <MenuItem onSelect={() => { setDialog("versions"); }}>Version history</MenuItem>}
-      <PrintItem />
-      {children}
-      {changed && (saved === undefined
-        ? <MenuItem onSelect={() => { discard(); onStartAgain(); }}>Start again</MenuItem>
-        : <MenuItem onSelect={discard}>Discard changes</MenuItem>)}
-      <MenuItem onSelect={() => { void navigate("/questions"); }}>All questions</MenuItem>
-      {saved !== undefined && <MenuItem danger onSelect={() => { setDialog("delete"); }}>Delete</MenuItem>}
-    </Menu>
-    {dialogs}
-    {saved !== undefined && <AddToDashboard open={adding} question={saved} isChanged={changed} onClose={() => { setAdding(false); }} onMoved={editing.refile} />}
+      {saved !== undefined && wide && (
+        <Button
+          icon="dashboards"
+          onClick={() => {
+            setAdding(true);
+          }}
+        >
+          Add to dashboard
+        </Button>
+      )}
+      {saved !== undefined && wide && (
+        <IconButton
+          icon="bell"
+          label="Alerts"
+          onClick={() => {
+            setDialog("alerts");
+          }}
+        />
+      )}
+      <Menu label="Question" trigger={(props) => <IconButton {...props} icon="more" label="More for this question" />}>
+        {saved !== undefined && (
+          <MenuItem
+            onSelect={() => {
+              onConnection(() => {
+                setDialog("save");
+              });
+            }}
+          >
+            Name and description
+          </MenuItem>
+        )}
+        {saved !== undefined && (
+          <MenuItem
+            onSelect={() => {
+              onConnection(() => {
+                setDialog("copy");
+              });
+            }}
+          >
+            Save as a new question
+          </MenuItem>
+        )}
+        {saved !== undefined && (
+          <FilingItems
+            item={{ kind: "question", id: saved.id, name: saved.name, owner: saved.owner, folder_id: saved.folder_id }}
+            canChange
+            onAct={act}
+          />
+        )}
+        {saved !== undefined && !wide && (
+          <MenuItem
+            onSelect={() => {
+              setAdding(true);
+            }}
+          >
+            Add to dashboard
+          </MenuItem>
+        )}
+        {saved !== undefined && (
+          <MenuItem
+            onSelect={() => {
+              setDialog("schedule");
+            }}
+          >
+            Schedule
+          </MenuItem>
+        )}
+        {saved !== undefined && (
+          <MenuItem
+            onSelect={() => {
+              setDialog("alerts");
+            }}
+          >
+            Alerts
+          </MenuItem>
+        )}
+        {saved !== undefined && (
+          <MenuItem
+            onSelect={() => {
+              setDialog("versions");
+            }}
+          >
+            Version history
+          </MenuItem>
+        )}
+        <PrintItem />
+        {children}
+        {changed &&
+          (saved === undefined ? (
+            <MenuItem
+              onSelect={() => {
+                discard();
+                onStartAgain();
+              }}
+            >
+              Start again
+            </MenuItem>
+          ) : (
+            <MenuItem onSelect={discard}>Discard changes</MenuItem>
+          ))}
+        <MenuItem
+          onSelect={() => {
+            void navigate("/questions");
+          }}
+        >
+          All questions
+        </MenuItem>
+        {saved !== undefined && (
+          <MenuItem
+            danger
+            onSelect={() => {
+              setDialog("delete");
+            }}
+          >
+            Delete
+          </MenuItem>
+        )}
+      </Menu>
+      {dialogs}
+      {saved !== undefined && (
+        <AddToDashboard
+          open={adding}
+          question={saved}
+          isChanged={changed}
+          onClose={() => {
+            setAdding(false);
+          }}
+          onMoved={editing.refile}
+        />
+      )}
     </>
   );
 }
@@ -132,10 +292,19 @@ interface QuestionDialogsProps<D extends Draft> {
 }
 
 /** Saving, conflicts with other people and deleting. */
-export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, result, onLoad, onScheduled }: QuestionDialogsProps<D>) {
+export function QuestionDialogs<D extends Draft>({
+  editing,
+  view,
+  suggestion,
+  result,
+  onLoad,
+  onScheduled,
+}: QuestionDialogsProps<D>) {
   const { saved, draft, dialog, setDialog, conflict, setConflict, saving, write, saveOver } = editing;
   const undo = useUndoDelete();
-  const close = () => { setDialog(undefined); };
+  const close = () => {
+    setDialog(undefined);
+  };
   return (
     <>
       <QuestionDialog
@@ -161,10 +330,14 @@ export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, re
       <ConflictDialog
         questionId={saved?.id}
         mine={conflict}
-        onClose={() => { setConflict(undefined); }}
+        onClose={() => {
+          setConflict(undefined);
+        }}
         onLoad={onLoad}
         onOverwrite={(next) => write(next, saved?.id)}
-        onSaveCopy={(next, folderId) => write({ ...next, folderId, name: `${next.name} (copy)`, version: undefined }, undefined)}
+        onSaveCopy={(next, folderId) =>
+          write({ ...next, folderId, name: `${next.name} (copy)`, version: undefined }, undefined)
+        }
       />
       {saved !== undefined && (
         <ScheduleDialog
@@ -188,7 +361,10 @@ export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, re
           result={editing.changed ? undefined : result}
           axis={toAxis(saved.visualization)}
           isQuestionChanged={editing.changed}
-          onClose={() => { close(); editing.reloadAlerts(); }}
+          onClose={() => {
+            close();
+            editing.reloadAlerts();
+          }}
         />
       )}
       {saved !== undefined && (
@@ -200,13 +376,20 @@ export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, re
           blocked={editing.changed ? "Save or discard your changes before you restore a version." : undefined}
           warning={<UsedOn questionId={saved.id} />}
           onClose={close}
-          onRestored={(restored) => { editing.reloadLists(); onLoad(restored); }}
+          onRestored={(restored) => {
+            editing.reloadLists();
+            onLoad(restored);
+          }}
         />
       )}
       <DeleteDialog
         kind="question"
         done="is in the archive now."
-        item={dialog === "delete" && saved !== undefined ? { path: `/api/questions/${saved.id}`, name: saved.name } : undefined}
+        item={
+          dialog === "delete" && saved !== undefined
+            ? { path: `/api/questions/${saved.id}`, name: saved.name }
+            : undefined
+        }
         onClose={close}
         onDeleted={editing.leaveDeleted}
         onUndo={() => {
@@ -216,7 +399,9 @@ export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, re
         }}
       >
         <ArchiveNote questions={1} dashboards={0} />
-        {dialog === "delete" && saved !== undefined && <Dependents items={[{ kind: "question", id: saved.id, name: saved.name }]} />}
+        {dialog === "delete" && saved !== undefined && (
+          <Dependents items={[{ kind: "question", id: saved.id, name: saved.name }]} />
+        )}
       </DeleteDialog>
     </>
   );

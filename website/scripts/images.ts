@@ -69,7 +69,15 @@ const questions = [
   },
 ];
 
-const table = { type: "table", x_column: null, group_column: null, stacked: false, show_legend: true, show_labels: false, series: [] };
+const table = {
+  type: "table",
+  x_column: null,
+  group_column: null,
+  stacked: false,
+  show_legend: true,
+  show_labels: false,
+  series: [],
+};
 
 /** Enters a value in a field, in the page. React notices only a change that is made without its own setter. */
 const fill = `(field, value) => {
@@ -81,8 +89,16 @@ const fill = `(field, value) => {
 /** Sends requests from the page, which has the session. */
 const client =
   (page: Page) =>
-  async <T extends object = { id: string }>(path: string, body: object, method = "POST", accessToken?: string): Promise<T> => {
-    const headers = { "Content-Type": "application/json", ...(accessToken === undefined ? {} : { Authorization: `Bearer ${accessToken}` }) };
+  async <T extends object = { id: string }>(
+    path: string,
+    body: object,
+    method = "POST",
+    accessToken?: string,
+  ): Promise<T> => {
+    const headers = {
+      "Content-Type": "application/json",
+      ...(accessToken === undefined ? {} : { Authorization: `Bearer ${accessToken}` }),
+    };
     const request = { method, headers, ...(method === "GET" ? {} : { body: JSON.stringify(body) }) };
     const { status, text } = await page.evaluate<{ status: number; text: string }>(
       `fetch(${JSON.stringify(path)}, ${JSON.stringify(request)}).then(async (answer) => ({ status: answer.status, text: await answer.text() }))`,
@@ -112,7 +128,9 @@ await withPage(async (page) => {
     const deadline = Date.now() + 30_000;
     while (!(await page.evaluate<boolean>(`Boolean(${ready})`))) {
       if (Date.now() > deadline) {
-        throw new Error(`There is no ${what}. The page says:\n${await page.evaluate<string>("document.body.innerText")}`);
+        throw new Error(
+          `There is no ${what}. The page says:\n${await page.evaluate<string>("document.body.innerText")}`,
+        );
       }
       await setTimeout(200);
     }
@@ -120,14 +138,20 @@ await withPage(async (page) => {
   /** The workflow of the website lists the names. Takes a picture once the page has everything, so that none shows something that is loading or went wrong. With a selector for a part, of that part alone. */
   const take = async (name: string, has: { charts?: string[]; text: string }, part?: string) => {
     for (const chart of has.charts ?? []) {
-      await waitFor(`${chart} on ${name}`, `document.querySelector(${JSON.stringify(`:is([role=img], [role=application])[aria-label*="${chart}"]`)})`);
+      await waitFor(
+        `${chart} on ${name}`,
+        `document.querySelector(${JSON.stringify(`:is([role=img], [role=application])[aria-label*="${chart}"]`)})`,
+      );
     }
     await waitFor(`"${has.text}" on ${name}`, `document.body.innerText.includes(${JSON.stringify(has.text)})`);
     await page.evaluate("document.fonts.ready.then(() => undefined)");
     await setTimeout(1000); // For what is drawn on a canvas.
-    const clip = part === undefined ? undefined : await page.evaluate<object>(
-      `(({ x, y, width, height }) => ({ x, y, width, height, scale: 1 }))(document.querySelector(${JSON.stringify(part)}).getBoundingClientRect())`,
-    );
+    const clip =
+      part === undefined
+        ? undefined
+        : await page.evaluate<object>(
+            `(({ x, y, width, height }) => ({ x, y, width, height, scale: 1 }))(document.querySelector(${JSON.stringify(part)}).getBoundingClientRect())`,
+          );
     const { data } = await page.send<{ data: string }>("Page.captureScreenshot", { format: "webp", quality: 80, clip });
     writeFileSync(`${docsRoot}images/${name}.webp`, Buffer.from(data, "base64"));
     console.log(name, `${Math.round((data.length * 3) / 4096)} KiB`);
@@ -167,7 +191,12 @@ await withPage(async (page) => {
     refresh_seconds: null,
     cards,
   });
-  const grace = await send("/api/users", { email: "grace@example.com", name: "Grace", role: "viewer", password: password() });
+  const grace = await send("/api/users", {
+    email: "grace@example.com",
+    name: "Grace",
+    role: "viewer",
+    password: password(),
+  });
   await send(`/api/connections/${connectionId}/grants/${grace.id}`, { access: "view" }, "PUT");
   // The SQL of the guide is short, so the answer gets more room.
   await page.evaluate(`localStorage.setItem("plotgres.workspace", JSON.stringify({ browser: 220, editor: 26 }))`);
@@ -199,7 +228,9 @@ await withPage(async (page) => {
   }`);
   await waitFor("result of the test", `document.body.innerText.includes("The connection works")`);
   // As high as the form is, whatever fields it has by now.
-  const end = await page.evaluate<number>(`Math.max(...[...document.querySelectorAll("main button")].map((button) => button.getBoundingClientRect().bottom))`);
+  const end = await page.evaluate<number>(
+    `Math.max(...[...document.querySelectorAll("main button")].map((button) => button.getBoundingClientRect().bottom))`,
+  );
   await page.resize(1000, Math.ceil(end) + 40, 2);
   await take("connection", { text: "The connection works" });
 

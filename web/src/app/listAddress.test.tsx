@@ -11,23 +11,38 @@ import { useListSearch } from "./useListSearch";
 
 // React renders by its own clock here, as in a browser. With act(), nothing could be pressed in the middle of it.
 const before = { ...getConfig() };
-beforeAll(() => { configure({ eventWrapper: (send) => { send(); } }); });
-afterAll(() => { configure(before); });
+beforeAll(() => {
+  configure({
+    eventWrapper: (send) => {
+      send();
+    },
+  });
+});
+afterAll(() => {
+  configure(before);
+});
 
 // jsdom leaves it to Node, and the types of the web app do not have it. React uses it here to go on after a pause.
 const { setImmediate } = globalThis as unknown as { setImmediate: (act: () => void) => void };
 
 /** Longer than the pause after which the address has what was typed. */
-const settled = () => new Promise((resolve) => { setTimeout(resolve, 700); });
+const settled = () =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 700);
+  });
 
 function stayBusy(milliseconds: number) {
   const end = performance.now() + milliseconds;
-  while (performance.now() < end) { /* As a long list on a slow computer. */ }
+  while (performance.now() < end) {
+    /* As a long list on a slow computer. */
+  }
 }
 
 /** What happens when the page first begins to draw an address, by that address. */
 const whenDrawn = new Map<string, () => void>();
-beforeEach(() => { whenDrawn.clear(); });
+beforeEach(() => {
+  whenDrawn.clear();
+});
 
 function Busy({ address }: { address: string }) {
   const act = whenDrawn.get(address);
@@ -36,7 +51,18 @@ function Busy({ address }: { address: string }) {
   return <output>{address}</output>;
 }
 
-const offered = { ...facetsOf([]), total: 2, tags: [{ id: "rare", name: "rare", count: 1 }, { id: "common", name: "common", count: 1 }], authors: [{ id: "u1", name: "Ada", count: 1 }, { id: "u2", name: "Grace", count: 1 }] };
+const offered = {
+  ...facetsOf([]),
+  total: 2,
+  tags: [
+    { id: "rare", name: "rare", count: 1 },
+    { id: "common", name: "common", count: 1 },
+  ],
+  authors: [
+    { id: "u1", name: "Ada", count: 1 },
+    { id: "u2", name: "Grace", count: 1 },
+  ],
+};
 
 function Page() {
   const [params] = useSearchParams();
@@ -49,27 +75,47 @@ function Page() {
       <SideFilters kind="questions" offered={offered} folders={[]} facets={facets} canDrop={false} />
       <ActiveFilters facets={facets} folders={[]} offered={offered} />
       <PhoneFilters offered={offered} folders={[]} />
-      <section aria-label="Rows"><Tags tags={["in-row"]} /></section>
+      <section aria-label="Rows">
+        <Tags tags={["in-row"]} />
+      </section>
     </>
   );
 }
 
 function open(address: string, basename = "/") {
-  let arrive = () => { /* Set below. */ };
-  const loaded = new Promise<void>((resolve) => { arrive = resolve; });
-  const router = createMemoryRouter([
-    { path: "/questions", element: <Page /> },
-    { path: "/slow", lazy: async () => { await loaded; return { element: <p>Another page</p> }; } },
-  ], { initialEntries: [address], basename });
+  let arrive = () => {
+    /* Set below. */
+  };
+  const loaded = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  const router = createMemoryRouter(
+    [
+      { path: "/questions", element: <Page /> },
+      {
+        path: "/slow",
+        lazy: async () => {
+          await loaded;
+          return { element: <p>Another page</p> };
+        },
+      },
+    ],
+    { initialEntries: [address], basename },
+  );
   render(<RouterProvider router={router} />);
   const field = screen.getByRole<HTMLInputElement>("searchbox", { name: "Search" });
   return {
     router,
     field,
     arrive,
-    type: (value: string) => { fireEvent.change(field, { target: { value } }); },
+    type: (value: string) => {
+      fireEvent.change(field, { target: { value } });
+    },
     address: () => router.state.location.pathname + router.state.location.search,
-    drawn: (search: string) => waitFor(() => { expect(screen.getByRole("status").textContent).toBe(search); }),
+    drawn: (search: string) =>
+      waitFor(() => {
+        expect(screen.getByRole("status").textContent).toBe(search);
+      }),
   };
 }
 const link = (name: string | RegExp) => screen.getByRole<HTMLAnchorElement>("link", { name });
@@ -98,7 +144,9 @@ it("keeps a filter, and the search that was cleared just before, when the pause 
   const { field, type, address, drawn } = open("/questions?search=old");
   // The second one is where the link led before it knew what was typed.
   for (const pressed of ["tag=rare", "search=old&tag=rare"]) {
-    whenDrawn.set(pressed, () => { stayBusy(400); });
+    whenDrawn.set(pressed, () => {
+      stayBusy(400);
+    });
   }
   type("");
   fireEvent.click(filter());
@@ -143,7 +191,9 @@ it("has the other filters of the column beside the page on a phone too", async (
   expect(screen.queryByRole("combobox", { name: "Connection" })).toBeNull();
   fireEvent.change(screen.getByLabelText("Author"), { target: { value: "u2" } });
   expect(address()).toBe("/questions?search=old&author=u2");
-  await waitFor(() => { expect(link("Remove the filter Grace")).toBeDefined(); });
+  await waitFor(() => {
+    expect(link("Remove the filter Grace")).toBeDefined();
+  });
   fireEvent.change(screen.getByLabelText("Author"), { target: { value: "" } });
   expect(address()).toBe("/questions?search=old");
 });
@@ -159,19 +209,30 @@ it("has the search as it is typed in the address of a link, also for a new tab",
   for (const held of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { button: 1 }]) {
     // True: it is left to the browser, which opens the address of the link.
     let left = false;
-    window.addEventListener("click", (event) => { left = !event.defaultPrevented; event.preventDefault(); }, { once: true });
+    window.addEventListener(
+      "click",
+      (event) => {
+        left = !event.defaultPrevented;
+        event.preventDefault();
+      },
+      { once: true },
+    );
     fireEvent.click(filter(), held);
     expect(left).toBe(true);
   }
   expect(router.state.location).toBe(start);
-  await waitFor(() => { expect(address()).toBe("/base/questions?search=new"); });
+  await waitFor(() => {
+    expect(address()).toBe("/base/questions?search=new");
+  });
 });
 
 it("keeps what was typed in the field until the page shows another address that is opened", async () => {
   const { router, field, type, drawn } = open("/questions?search=old");
   const seen: string[] = [];
   whenDrawn.set("search=third", () => {
-    setImmediate(() => { seen.push(screen.getByRole("status").textContent, field.value); });
+    setImmediate(() => {
+      seen.push(screen.getByRole("status").textContent, field.value);
+    });
     stayBusy(60);
   });
   type("new");

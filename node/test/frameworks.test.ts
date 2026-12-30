@@ -19,10 +19,21 @@ for (const { name, command, environment } of [
 
 /** The address that Plotgres sees when a proxy on this machine sends these. */
 async function seen(environment: Record<string, string>, forwarded: string, app = "express"): Promise<unknown> {
-  const application = await startApplication([`apps/${app}.js`], { PLOTGRES_DATABASE_URL: (await newDatabase()).url, ...environment }, { path });
+  const application = await startApplication(
+    [`apps/${app}.js`],
+    { PLOTGRES_DATABASE_URL: (await newDatabase()).url, ...environment },
+    { path },
+  );
   try {
-    await new Person(application.origin + path, { "X-Forwarded-For": forwarded }).ask("POST", "/api/session", { email: "a@example.com", password: "wrong" });
-    return (await until("the line in the log", () => logOf(application).findLast(({ route }) => route === "POST /api/session"))).client_ip;
+    await new Person(application.origin + path, { "X-Forwarded-For": forwarded }).ask("POST", "/api/session", {
+      email: "a@example.com",
+      password: "wrong",
+    });
+    return (
+      await until("the line in the log", () =>
+        logOf(application).findLast(({ route }) => route === "POST /api/session"),
+      )
+    ).client_ip;
   } finally {
     await application.stop();
   }
@@ -37,7 +48,11 @@ test("a framework that believes everybody does not decide about the address", as
 });
 
 test("a path that is not that of publicUrl is an error that names both", async () => {
-  const application = startApplication(["apps/express.js"], { PLOTGRES_DATABASE_URL: (await newDatabase()).url, MOUNT: "/other" }, { path, isAnswer: async (origin) => (await fetch(`${origin}/other/readyz`)).status === 500 });
+  const application = startApplication(
+    ["apps/express.js"],
+    { PLOTGRES_DATABASE_URL: (await newDatabase()).url, MOUNT: "/other" },
+    { path, isAnswer: async (origin) => (await fetch(`${origin}/other/readyz`)).status === 500 },
+  );
   const { origin, stop } = await application;
   const answer = await fetch(`${origin}/other/`);
   assert.equal(answer.status, 500);
@@ -46,12 +61,20 @@ test("a path that is not that of publicUrl is an error that names both", async (
 });
 
 test("DEBUG=plotgres shows what is passed on, and the program does not get it", async () => {
-  const application = await startApplication(["apps/express.js"], { PLOTGRES_DATABASE_URL: (await newDatabase()).url, DEBUG: "express:none,plotgres" }, { path });
+  const application = await startApplication(
+    ["apps/express.js"],
+    { PLOTGRES_DATABASE_URL: (await newDatabase()).url, DEBUG: "express:none,plotgres" },
+    { path },
+  );
   try {
     await fetch(`${application.origin + path}/api/incoming-events/a-secret?b=a-secret`, { method: "POST" });
     const lines = await until("lines of the package and of the server", () => {
       const all = logOf(application).filter(({ level }) => level === "DEBUG");
-      return all.some(({ path: at }) => at === `${path}/api/incoming-events/...`) && all.some(({ route }) => route !== undefined) && all;
+      return (
+        all.some(({ path: at }) => at === `${path}/api/incoming-events/...`) &&
+        all.some(({ route }) => route !== undefined) &&
+        all
+      );
     });
     assert.ok(lines.some(({ path: at }) => at === (path || "/")));
     assert.doesNotMatch(application.output(), /a-secret/);

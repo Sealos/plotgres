@@ -25,7 +25,9 @@ interface CardResultProps {
 
 /** The settings come anew each time that the dashboard is loaded, most often the same ones. */
 const isSame = (before: CardResultProps, now: CardResultProps) =>
-  before.result === now.result && before.spec === now.spec && before.title === now.title &&
+  before.result === now.result &&
+  before.spec === now.spec &&
+  before.title === now.title &&
   (before.columns === now.columns || JSON.stringify(before.columns) === JSON.stringify(now.columns));
 
 /**
@@ -46,7 +48,11 @@ export const CardResult = memo(function CardResult({ result, spec, columns = noC
   const view = viewOf(result, arranged);
   if (isFigures(view) && result.hasGaps !== true) {
     const warning = warningOfFigures(result);
-    return warning === undefined ? <Figures result={view} /> : <FiguresWithWarning result={result} view={view} warning={warning} />;
+    return warning === undefined ? (
+      <Figures result={view} />
+    ) : (
+      <FiguresWithWarning result={result} view={view} warning={warning} />
+    );
   }
   if (paper !== undefined) {
     return <PaperTable result={result} label={title} settings={columns} />;

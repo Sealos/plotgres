@@ -15,10 +15,21 @@ export function useRestore() {
   const reload = useReloadLibrary();
   const toast = useToast();
   return async (items: readonly NamedReference[], choice?: PrivateChoice) => {
-    await api.request("/api/library/restore", { method: "POST", body: { items: items.map(referTo), ...(choice === undefined ? {} : { private_questions: choice }) } });
+    await api.request("/api/library/restore", {
+      method: "POST",
+      body: { items: items.map(referTo), ...(choice === undefined ? {} : { private_questions: choice }) },
+    });
     const [first] = items;
     toast("success", `${nameOf(items)} ${items.length === 1 ? "is" : "are"} back.`, {
-      action: first !== undefined && items.length === 1 ? { label: "Open", onSelect: () => { void navigate(`/${first.kind}s/${first.id}`); } } : undefined,
+      action:
+        first !== undefined && items.length === 1
+          ? {
+              label: "Open",
+              onSelect: () => {
+                void navigate(`/${first.kind}s/${first.id}`);
+              },
+            }
+          : undefined,
     });
     reload();
   };

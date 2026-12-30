@@ -34,9 +34,13 @@ export function findProgram(system = `${process.platform}-${process.arch}`): { f
   try {
     const file = find();
     const [found, own] = [versionOf(`${name}/package.json`), versionOf("../package.json")];
-    return found === own ? { file } : { reason: `the package ${name} has the version ${found}, and @plotgres/core has ${own}` };
+    return found === own
+      ? { file }
+      : { reason: `the package ${name} has the version ${found}, and @plotgres/core has ${own}` };
   } catch {
-    return { reason: `the package ${name} is not installed. It is an optional dependency, which npm leaves out with --omit=optional, or if node_modules comes from another system` };
+    return {
+      reason: `the package ${name} is not installed. It is an optional dependency, which npm leaves out with --omit=optional, or if node_modules comes from another system`,
+    };
   }
 }
 
@@ -44,7 +48,10 @@ export function findProgram(system = `${process.platform}-${process.arch}`): { f
  * Starts one of the two and passes everything on. There is never a second attempt once the program has started: if it
  * fails then, the reason is a setting or the database, and WebAssembly would only fail in the same way.
  */
-export class Choice extends EventEmitter<{ message: [FromWorker]; error: [unknown]; exit: [number] }> implements Thread {
+export class Choice
+  extends EventEmitter<{ message: [FromWorker]; error: [unknown]; exit: [number] }>
+  implements Thread
+{
   readonly #data: WorkerData;
   readonly #runAs: RunAs;
   readonly #startWorker: (data: WorkerData) => Thread;
@@ -71,8 +78,12 @@ export class Choice extends EventEmitter<{ message: [FromWorker]; error: [unknow
     try {
       const program = new Program(found.file, data);
       this.#trying = program;
-      program.once("started", () => { this.#use(program, { type: "runs", as: "program", pid: program.pid }); });
-      program.once("refused", (reason) => { this.#doWithout(`${found.file} cannot be started: ${reason}`); });
+      program.once("started", () => {
+        this.#use(program, { type: "runs", as: "program", pid: program.pid });
+      });
+      program.once("refused", (reason) => {
+        this.#doWithout(`${found.file} cannot be started: ${reason}`);
+      });
     } catch (error) {
       this.#doWithout(`${found.file} cannot be started: ${(error as Error).message}`);
     }
@@ -104,7 +115,9 @@ export class Choice extends EventEmitter<{ message: [FromWorker]; error: [unknow
     } else if (this.#runAs === "program") {
       this.#giveUp();
       // Not at once, because nobody listens yet.
-      setImmediate(() => { this.emit("error", new Error(`it should run as a program, but ${reason}`)); });
+      setImmediate(() => {
+        this.emit("error", new Error(`it should run as a program, but ${reason}`));
+      });
     } else {
       this.#useWorker(reason);
     }
@@ -120,9 +133,12 @@ export class Choice extends EventEmitter<{ message: [FromWorker]; error: [unknow
     let worker: Thread;
     try {
       worker = this.#startWorker(this.#data);
-    } catch (error) { // Often nobody could catch it, because a program was tried first.
+    } catch (error) {
+      // Often nobody could catch it, because a program was tried first.
       this.#giveUp();
-      setImmediate(() => { this.emit("error", error); });
+      setImmediate(() => {
+        this.emit("error", error);
+      });
       return;
     }
     this.#use(worker, { type: "runs", as: "webassembly", reason, isWanted: this.#runAs === "webassembly" });
@@ -130,10 +146,18 @@ export class Choice extends EventEmitter<{ message: [FromWorker]; error: [unknow
 
   #use(thread: Thread, message: FromWorker) {
     this.#thread = thread;
-    thread.on("message", (one) => { this.emit("message", one); });
-    thread.on("error", (error) => { this.emit("error", error); });
-    thread.on("exit", (code) => { this.emit("exit", code); });
-    setImmediate(() => { this.emit("message", message); });
+    thread.on("message", (one) => {
+      this.emit("message", one);
+    });
+    thread.on("error", (error) => {
+      this.emit("error", error);
+    });
+    thread.on("exit", (code) => {
+      this.emit("exit", code);
+    });
+    setImmediate(() => {
+      this.emit("message", message);
+    });
     for (const [one, transfer] of this.#early) {
       thread.postMessage(one, transfer);
     }

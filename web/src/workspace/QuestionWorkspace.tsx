@@ -208,7 +208,11 @@ export function QuestionWorkspace({
     }
   }
   // At once, because the caller may then move the focus to the editor.
-  const reveal = () => { flushSync(() => { setWrites(true); }); };
+  const reveal = () => {
+    flushSync(() => {
+      setWrites(true);
+    });
+  };
   const showsEditor = hasEditor && (wide || writes);
   const showsResult = !hasEditor || wide || !writes;
   const setBrowserOpen = (open: boolean) => {
@@ -231,64 +235,111 @@ export function QuestionWorkspace({
   };
 
   useShortcuts({
-    "mod+enter": running ? undefined : () => { ask(); },
-    "mod+s": onSave === undefined ? undefined : () => {
-      if (!saving) {
-        onSave();
-      }
+    "mod+enter": running
+      ? undefined
+      : () => {
+          ask();
+        },
+    "mod+s":
+      onSave === undefined
+        ? undefined
+        : () => {
+            if (!saving) {
+              onSave();
+            }
+          },
+    t: () => {
+      show("table");
     },
-    t: () => { show("table"); },
-    v: () => { show("chart"); },
-    b: browser === undefined && !hasList ? undefined : () => { setBrowserOpen(!browserOpen); },
+    v: () => {
+      show("chart");
+    },
+    b:
+      browser === undefined && !hasList
+        ? undefined
+        : () => {
+            setBrowserOpen(!browserOpen);
+          },
   });
 
   const shown = (view === "plan" && plan === undefined) || (view === "sql" && sql === undefined) ? "table" : view;
   // Rows of another connection never stay on the screen.
-  const keeps = (fits: (earlier: ResultSet) => boolean) => (earlier: ResultSet) => outdated !== "connection" && fits(earlier);
-  const answer = (draw: (result: ResultSet) => ReactNode, shape: "rows" | "bars" = "rows", fits: (earlier: ResultSet) => boolean = () => true) => (
-    <Answer keeps={keeps(fits)} shape={shape} execution={execution} idle={idle} errorAction={errorAction?.(reveal)} draw={draw} />
+  const keeps = (fits: (earlier: ResultSet) => boolean) => (earlier: ResultSet) =>
+    outdated !== "connection" && fits(earlier);
+  const answer = (
+    draw: (result: ResultSet) => ReactNode,
+    shape: "rows" | "bars" = "rows",
+    fits: (earlier: ResultSet) => boolean = () => true,
+  ) => (
+    <Answer
+      keeps={keeps(fits)}
+      shape={shape}
+      execution={execution}
+      idle={idle}
+      errorAction={errorAction?.(reveal)}
+      draw={draw}
+    />
   );
 
   const [memory] = useState(() => rememberShown()(""));
   const rows = resultOf(execution);
   const givesFiles = use(GivesFilesContext);
-  const isPrintable = givesFiles && (shown === "table" || shown === "chart") && execution.state !== "idle" && execution.state !== "cancelled" && execution.state !== "failed" && outdated !== "connection";
+  const isPrintable =
+    givesFiles &&
+    (shown === "table" || shown === "chart") &&
+    execution.state !== "idle" &&
+    execution.state !== "cancelled" &&
+    execution.state !== "failed" &&
+    outdated !== "connection";
   const printing = usePrinting({
     pending: () => (running || (shown === "chart" && memory.read().content?.events?.loading === true) ? 1 : 0),
-    sheet: !isPrintable ? undefined : () => {
-      // Written by the pane that shows the rows, with the settings that hide some of the columns.
-      const { content } = memory.read();
-      const isThere = !running && content !== undefined && content.result === rows;
-      return (
-        <QuestionSheet
-          title={title}
-          description={noteOf("Rows", outdated) ?? ""}
-          filters={given}
-          notes={isThere ? missingEvents(content.events) : []}
-          at={stored === undefined ? (rows?.askedAt ?? Date.now()) : Date.parse(stored.at)}
-          shown={memory}
-          content={isThere ? { kind: "rows", ...content } : { kind: "note", text: "This question had no result yet when it was printed." }}
-        />
-      );
-    },
+    sheet: !isPrintable
+      ? undefined
+      : () => {
+          // Written by the pane that shows the rows, with the settings that hide some of the columns.
+          const { content } = memory.read();
+          const isThere = !running && content !== undefined && content.result === rows;
+          return (
+            <QuestionSheet
+              title={title}
+              description={noteOf("Rows", outdated) ?? ""}
+              filters={given}
+              notes={isThere ? missingEvents(content.events) : []}
+              at={stored === undefined ? (rows?.askedAt ?? Date.now()) : Date.parse(stored.at)}
+              shown={memory}
+              content={
+                isThere
+                  ? { kind: "rows", ...content }
+                  : { kind: "note", text: "This question had no result yet when it was printed." }
+              }
+            />
+          );
+        },
   });
 
-  const toggle = (browser !== undefined || hasList) && (
-    wide || browserKind === "browser" ? (
+  const toggle =
+    (browser !== undefined || hasList) &&
+    (wide || browserKind === "browser" ? (
       <IconButton
         icon="panel"
         label={`${browserOpen ? "Hide" : "Show"} the ${browser === undefined ? "questions" : pane.name}`}
         keys="B"
         aria-expanded={browserOpen}
-        onClick={() => { setBrowserOpen(!browserOpen); }}
+        onClick={() => {
+          setBrowserOpen(!browserOpen);
+        }}
       />
     ) : (
       // A phone shows one of the two, so this is how a question is changed there.
-      <Button icon={browserOpen ? "table" : "administration"} onClick={() => { setBrowserOpen(!browserOpen); }}>
+      <Button
+        icon={browserOpen ? "table" : "administration"}
+        onClick={() => {
+          setBrowserOpen(!browserOpen);
+        }}
+      >
         {browserOpen ? "Result" : "Change"}
       </Button>
-    )
-  );
+    ));
   // One button, so that the focus stays while it changes.
   const run = (
     <Button
@@ -312,7 +363,14 @@ export function QuestionWorkspace({
   );
   /** On a phone, the query and its answer take turns. */
   const turn = hasEditor && !wide && (
-    <Button icon={writes ? "table" : "format"} onClick={() => { setWrites(!writes); }}>{writes ? "Result" : "SQL"}</Button>
+    <Button
+      icon={writes ? "table" : "format"}
+      onClick={() => {
+        setWrites(!writes);
+      }}
+    >
+      {writes ? "Result" : "SQL"}
+    </Button>
   );
   /** What is about the question as a whole. It ends the line of tabs. */
   const own = (
@@ -323,7 +381,11 @@ export function QuestionWorkspace({
       {!hasEditor && wide && subtitle !== undefined && <span className={styles.subtitle}>{subtitle}</span>}
       {changed && <Badge tone="accent">Not saved</Badge>}
       {!hasEditor && wide && tools}
-      {onSave !== undefined && <Button {...takesTyped} keys="Mod+S" pending={saving} onClick={onSave}>Save</Button>}
+      {onSave !== undefined && (
+        <Button {...takesTyped} keys="Mod+S" pending={saving} onClick={onSave}>
+          Save
+        </Button>
+      )}
       {actions}
       {!hasEditor && wide && run}
     </>
@@ -334,7 +396,12 @@ export function QuestionWorkspace({
         {hasList && browser === undefined && <h2 className={styles.heading}>Questions</h2>}
         {hasList && browser !== undefined && (
           <div role="group" aria-label="What is shown here" className={styles.choice}>
-            {([["list", "Questions"], ["own", browserKind === "browser" ? "Schema" : "Builder"]] as const).map(([id, label]) => (
+            {(
+              [
+                ["list", "Questions"],
+                ["own", browserKind === "browser" ? "Schema" : "Builder"],
+              ] as const
+            ).map(([id, label]) => (
               <button
                 key={id}
                 type="button"
@@ -353,12 +420,12 @@ export function QuestionWorkspace({
           {showsList
             ? list
             : browser?.(() => {
-              // At once, because the caller may then move the focus to the editor.
-              flushSync(() => {
-                setCoversOnPhone(false);
-                setWrites(true);
-              });
-            })}
+                // At once, because the caller may then move the focus to the editor.
+                flushSync(() => {
+                  setCoversOnPhone(false);
+                  setWrites(true);
+                });
+              })}
         </div>
       </div>
       <div className={styles.browserSplitter}>
@@ -369,8 +436,12 @@ export function QuestionWorkspace({
           min={pane.min}
           max={pane.max}
           step={20}
-          onChange={(width) => { setSizes({ [browserKind]: width }); }}
-          onReset={() => { setSizes({ [browserKind]: defaultSizes[browserKind] }); }}
+          onChange={(width) => {
+            setSizes({ [browserKind]: width });
+          }}
+          onReset={() => {
+            setSizes({ [browserKind]: defaultSizes[browserKind] });
+          }}
         />
       </div>
     </>
@@ -378,120 +449,171 @@ export function QuestionWorkspace({
 
   return (
     <PrintContext value={printing.print}>
-    <ShownContext value={memory}>
-    <MapMemoryContext value={memory.map}>
-    <div className={styles.workspace}>
-      {printing.element}
-      {/* Without the shell, everything stands above the question. */}
-      {frame === undefined ? (
-        <header className={styles.toolbar}>
-          {toggle}
-          {own}
-        </header>
-      ) : (
-        <>
-          {frame.start !== null && (hasEditor || wide) && createPortal(toggle, frame.start)}
-          {frame.end !== null && createPortal(own, frame.end)}
-        </>
-      )}
-      {!hasEditor && !wide && (
-        <div className={styles.runBar}>
-          {run}
-          {frame !== undefined && toggle}
-          {subtitle}
-          {tools}
-        </div>
-      )}
-      <div className={styles.panes}>
-        {/* In the column of the shell, which goes from top to bottom. A phone has none. */}
-        {wide && frame !== undefined ? frame.side !== null && createPortal(sidePane && <aside aria-label="List and tools" className={styles.column}>{sidePane}</aside>, frame.side) : sidePane}
-        <div className={styles.main} inert={browserOpen && !wide}>
-          {turn && (
-            <div className={styles.runBar}>
-              {run}
-              {turn}
-              {subtitle}
-            </div>
-          )}
-          {editor !== undefined && (
-            <>
-              {/* Not removed, so that what was undone or selected stays. */}
-              <div className={styles.editor} hidden={!showsEditor} style={wide ? { height: `${String(sizes.editor)}%` } : undefined}>
-                <div className={styles.text}>{editor}</div>
-                <div className={styles.runBar}>
-                  {wide && run}
-                  {wide && subtitle}
-                  <div className={styles.tools}>{tools}</div>
-                </div>
+      <ShownContext value={memory}>
+        <MapMemoryContext value={memory.map}>
+          <div className={styles.workspace}>
+            {printing.element}
+            {/* Without the shell, everything stands above the question. */}
+            {frame === undefined ? (
+              <header className={styles.toolbar}>
+                {toggle}
+                {own}
+              </header>
+            ) : (
+              <>
+                {frame.start !== null && (hasEditor || wide) && createPortal(toggle, frame.start)}
+                {frame.end !== null && createPortal(own, frame.end)}
+              </>
+            )}
+            {!hasEditor && !wide && (
+              <div className={styles.runBar}>
+                {run}
+                {frame !== undefined && toggle}
+                {subtitle}
+                {tools}
               </div>
-              {wide && (
-                <Splitter
-                  label="Height of the editor"
-                  orientation="horizontal"
-                  value={sizes.editor}
-                  min={15}
-                  max={80}
-                  step={5}
-                  onChange={(height) => { setSizes({ editor: height }); }}
-                  onReset={() => { setSizes({ editor: defaultSizes.editor }); }}
-                  unitsPerPixel={(separator) => 100 / Math.max(separator.parentElement?.clientHeight ?? 0, 1)}
-                />
-              )}
-            </>
-          )}
-          {notice !== undefined && <div className={styles.notice}>{notice}</div>}
-          {parameters !== undefined && <div className={styles.parameters}>{parameters}</div>}
-          {showsResult && Boolean(explanation) && <div className={styles.explanation}>{explanation}</div>}
-          <section aria-label="Result" hidden={!showsResult} className={styles.result}>
-            <Tabs
-              fill
-              label="Result"
-              selected={shown}
-              onSelect={onViewChange}
-              note={(
-                <Status execution={execution} rowLimit={shown === "plan" ? undefined : rowLimit} stored={shown === "plan" ? undefined : stored} note={shown === "plan" ? noteOf("Plan", planOutdated) : "result" in execution && noteOf("Rows", outdated)} />
-              )}
-              aside={<div className={styles.about}>{resultActions}</div>}
-              tabs={[
-                {
-                  id: "table",
-                  label: "Table",
-                  content: answer(table ?? ((result) => (
-                    <Suspense fallback={<LoadingState>Loading the table</LoadingState>}>
-                      <div className={styles.table}>
-                        <ResultsTable result={result} label={`Result of ${title}`} />
+            )}
+            <div className={styles.panes}>
+              {/* In the column of the shell, which goes from top to bottom. A phone has none. */}
+              {wide && frame !== undefined
+                ? frame.side !== null &&
+                  createPortal(
+                    sidePane && (
+                      <aside aria-label="List and tools" className={styles.column}>
+                        {sidePane}
+                      </aside>
+                    ),
+                    frame.side,
+                  )
+                : sidePane}
+              <div className={styles.main} inert={browserOpen && !wide}>
+                {turn && (
+                  <div className={styles.runBar}>
+                    {run}
+                    {turn}
+                    {subtitle}
+                  </div>
+                )}
+                {editor !== undefined && (
+                  <>
+                    {/* Not removed, so that what was undone or selected stays. */}
+                    <div
+                      className={styles.editor}
+                      hidden={!showsEditor}
+                      style={wide ? { height: `${String(sizes.editor)}%` } : undefined}
+                    >
+                      <div className={styles.text}>{editor}</div>
+                      <div className={styles.runBar}>
+                        {wide && run}
+                        {wide && subtitle}
+                        <div className={styles.tools}>{tools}</div>
                       </div>
-                    </Suspense>
-                  ))),
-                },
-                {
-                  id: "chart",
-                  label: "Chart",
-                  content: answer((result) => <div className={styles.chart}>{chart(result)}</div>, "bars", keepsChart),
-                },
-                ...(plan === undefined ? [] : [{ id: "plan" as const, label: "Plan", content: plan }]),
-                ...(sql === undefined ? [] : [{ id: "sql" as const, label: "SQL", content: sql }]),
-              ]}
-            />
-          </section>
-        </div>
-      </div>
-    </div>
-    </MapMemoryContext>
-    </ShownContext>
+                    </div>
+                    {wide && (
+                      <Splitter
+                        label="Height of the editor"
+                        orientation="horizontal"
+                        value={sizes.editor}
+                        min={15}
+                        max={80}
+                        step={5}
+                        onChange={(height) => {
+                          setSizes({ editor: height });
+                        }}
+                        onReset={() => {
+                          setSizes({ editor: defaultSizes.editor });
+                        }}
+                        unitsPerPixel={(separator) => 100 / Math.max(separator.parentElement?.clientHeight ?? 0, 1)}
+                      />
+                    )}
+                  </>
+                )}
+                {notice !== undefined && <div className={styles.notice}>{notice}</div>}
+                {parameters !== undefined && <div className={styles.parameters}>{parameters}</div>}
+                {showsResult && Boolean(explanation) && <div className={styles.explanation}>{explanation}</div>}
+                <section aria-label="Result" hidden={!showsResult} className={styles.result}>
+                  <Tabs
+                    fill
+                    label="Result"
+                    selected={shown}
+                    onSelect={onViewChange}
+                    note={
+                      <Status
+                        execution={execution}
+                        rowLimit={shown === "plan" ? undefined : rowLimit}
+                        stored={shown === "plan" ? undefined : stored}
+                        note={
+                          shown === "plan"
+                            ? noteOf("Plan", planOutdated)
+                            : "result" in execution && noteOf("Rows", outdated)
+                        }
+                      />
+                    }
+                    aside={<div className={styles.about}>{resultActions}</div>}
+                    tabs={[
+                      {
+                        id: "table",
+                        label: "Table",
+                        content: answer(
+                          table ??
+                            ((result) => (
+                              <Suspense fallback={<LoadingState>Loading the table</LoadingState>}>
+                                <div className={styles.table}>
+                                  <ResultsTable result={result} label={`Result of ${title}`} />
+                                </div>
+                              </Suspense>
+                            )),
+                        ),
+                      },
+                      {
+                        id: "chart",
+                        label: "Chart",
+                        content: answer(
+                          (result) => <div className={styles.chart}>{chart(result)}</div>,
+                          "bars",
+                          keepsChart,
+                        ),
+                      },
+                      ...(plan === undefined ? [] : [{ id: "plan" as const, label: "Plan", content: plan }]),
+                      ...(sql === undefined ? [] : [{ id: "sql" as const, label: "SQL", content: sql }]),
+                    ]}
+                  />
+                </section>
+              </div>
+            </div>
+          </div>
+        </MapMemoryContext>
+      </ShownContext>
     </PrintContext>
   );
 }
 
-const earlier: Record<Outdated, string> = { values: "earlier values", query: "an earlier query", connection: "another connection" };
+const earlier: Record<Outdated, string> = {
+  values: "earlier values",
+  query: "an earlier query",
+  connection: "another connection",
+};
 const noteOf = (what: string, outdated: Outdated | undefined) => outdated && `${what} of ${earlier[outdated]}`;
 
-function Status({ execution, rowLimit, stored, note }: { execution: Execution; rowLimit: { onOpen?: () => void } | undefined; stored: StoredInfo | undefined; note: string | false | undefined }) {
+function Status({
+  execution,
+  rowLimit,
+  stored,
+  note,
+}: {
+  execution: Execution;
+  rowLimit: { onOpen?: () => void } | undefined;
+  stored: StoredInfo | undefined;
+  note: string | false | undefined;
+}) {
   // A phone has room for the number of rows only. Their age is above, with the schedule.
   const wide = useWide();
   const hasRowLimit = rowLimit !== undefined;
   const missing = execution.state === "succeeded" ? missingRowsText(execution.result, hasRowLimit) : undefined;
-  const tone = execution.state === "succeeded" && (execution.result.truncated || execution.result.unsorted === true) ? "warning" : "neutral";
+  const tone =
+    execution.state === "succeeded" && (execution.result.truncated || execution.result.unsorted === true)
+      ? "warning"
+      : "neutral";
   let text = "";
   if (execution.state === "succeeded") {
     const rows = rowsText(execution.result, hasRowLimit);
@@ -507,19 +629,41 @@ function Status({ execution, rowLimit, stored, note }: { execution: Execution; r
       {execution.state === "running" && (
         <>
           {execution.result !== undefined && `${rowsText(execution.result)}, `}
-          <Elapsed key={execution.startedAt} startedAt={execution.startedAt} what={execution.waiting === undefined ? "running" : "waiting"} />
+          <Elapsed
+            key={execution.startedAt}
+            startedAt={execution.startedAt}
+            what={execution.waiting === undefined ? "running" : "waiting"}
+          />
         </>
       )}
       <span role="status">
         {execution.state === "running" ? <span className="visually-hidden">{runningText(execution)}</span> : text}
-        {execution.state === "succeeded" && stored !== undefined && wide && <>, <StoredAge stored={stored} continues /></>}
-        {missing !== undefined && <> {
-          // Another limit than its own is not in the question.
-          rowLimit?.onOpen === undefined || (execution.state === "succeeded" && execution.result.truncated)
-            ? <Badge tone={tone}>{missing}</Badge>
-            : <button type="button" className={styles.limit} title="Change the row limit" onClick={rowLimit.onOpen}><Badge tone={tone}>{missing}</Badge></button>
-        }</>}
-        {typeof note === "string" && <> <Badge tone="warning">{note}</Badge></>}
+        {execution.state === "succeeded" && stored !== undefined && wide && (
+          <>
+            , <StoredAge stored={stored} continues />
+          </>
+        )}
+        {missing !== undefined && (
+          <>
+            {" "}
+            {
+              // Another limit than its own is not in the question.
+              rowLimit?.onOpen === undefined || (execution.state === "succeeded" && execution.result.truncated) ? (
+                <Badge tone={tone}>{missing}</Badge>
+              ) : (
+                <button type="button" className={styles.limit} title="Change the row limit" onClick={rowLimit.onOpen}>
+                  <Badge tone={tone}>{missing}</Badge>
+                </button>
+              )
+            }
+          </>
+        )}
+        {typeof note === "string" && (
+          <>
+            {" "}
+            <Badge tone="warning">{note}</Badge>
+          </>
+        )}
       </span>
     </div>
   );
@@ -537,5 +681,9 @@ function Elapsed({ startedAt, what }: { startedAt: number; what: "running" | "wa
     };
   }, [startedAt]);
   // Tenths are enough while it moves.
-  return <span aria-hidden="true">{what} for {elapsed < 60_000 ? `${(elapsed / 1000).toFixed(1)} s` : formatDuration(elapsed)}</span>;
+  return (
+    <span aria-hidden="true">
+      {what} for {elapsed < 60_000 ? `${(elapsed / 1000).toFixed(1)} s` : formatDuration(elapsed)}
+    </span>
+  );
 }

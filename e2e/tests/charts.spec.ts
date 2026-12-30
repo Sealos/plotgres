@@ -47,9 +47,16 @@ test.describe("as an editor", () => {
     await expect(settings(page).getByLabel("Vertical title")).toHaveValue("Revenue in euros");
   });
 
-  test("a chart keeps its room in a narrow window, and is suggested again when its columns are gone", async ({ page, library }) => {
+  test("a chart keeps its room in a narrow window, and is suggested again when its columns are gone", async ({
+    page,
+    library,
+  }) => {
     const connection = await library.connection({ default_access: "sql" });
-    const question = await library.question(connection, `select month, category as product, revenue as gone from (${sales}) s`, visualization("line", "month", "revenue"));
+    const question = await library.question(
+      connection,
+      `select month, category as product, revenue as gone from (${sales}) s`,
+      visualization("line", "month", "revenue"),
+    );
     await page.goto(`/questions/${question.id}`);
     // The result has other columns than the chart, so it opens as a table.
     await expect(page.getByRole("grid")).toBeVisible();
@@ -81,10 +88,23 @@ test.describe("as an editor", () => {
 
   test("bars have a line on a second axis and goals", async ({ page, library }) => {
     const connection = await library.connection({ default_access: "sql" });
-    const question = await library.question(connection, `select month, sum(revenue) as revenue, round(sum(revenue) / sum(sum(revenue)) over (), 3) as share, 100000 as plan
-      from monthly_sales where month >= '2026-01-01' group by month order by month`, {
-      name: unique("Shares"), visualization: { type: "bar", x_column: "month", show_legend: true, series: [{ column: "revenue", label: "" }, { column: "share", label: "" }] },
-    });
+    const question = await library.question(
+      connection,
+      `select month, sum(revenue) as revenue, round(sum(revenue) / sum(sum(revenue)) over (), 3) as share, 100000 as plan
+      from monthly_sales where month >= '2026-01-01' group by month order by month`,
+      {
+        name: unique("Shares"),
+        visualization: {
+          type: "bar",
+          x_column: "month",
+          show_legend: true,
+          series: [
+            { column: "revenue", label: "" },
+            { column: "share", label: "" },
+          ],
+        },
+      },
+    );
     await page.goto(`/questions/${question.id}`);
     await settings(page).getByText("Lines and second axis", { exact: true }).click();
     await settings(page).getByLabel("Draw share as").selectOption("right");
@@ -97,7 +117,8 @@ test.describe("as an editor", () => {
     await settings(page).getByLabel("Value of goal").fill("150000");
     await settings(page).getByRole("button", { name: "Add another goal" }).click();
     await settings(page).getByLabel("Number of goal 2").selectOption("plan");
-    const name = /^Bar chart of revenue, share \(a line on the right axis\) by month, with 6 points\..* Target: 150,000\. plan: 100,000\.$/;
+    const name =
+      /^Bar chart of revenue, share \(a line on the right axis\) by month, with 6 points\..* Target: 150,000\. plan: 100,000\.$/;
     await expect(page.getByRole("img", { name })).toBeVisible();
     await screenshot(page, "second-axis-settings");
     await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -106,7 +127,10 @@ test.describe("as an editor", () => {
     await expect(page.getByRole("img", { name })).toBeVisible();
     await expect(settings(page).getByLabel("Title of the right axis")).toBeVisible();
 
-    const dashboard = await library.dashboard([{ question, width: 6, height: 5 }, { question, title: "Small", x: 6, width: 3, height: 3 }]);
+    const dashboard = await library.dashboard([
+      { question, width: 6, height: 5 },
+      { question, title: "Small", x: 6, width: 3, height: 3 },
+    ]);
     await page.goto(`/dashboards/${dashboard.id}`);
     await expect(page.getByRole("img", { name })).toHaveCount(2);
     await screenshot(page, "second-axis-cards");
@@ -119,7 +143,11 @@ test.describe("as an editor", () => {
     const connection = await library.connection({ default_access: "explore" });
     const definition = {
       source: { alias: "sales", schema: "public", table: "monthly_sales" },
-      columns: [{ alias: "sales", column: "month" }, { alias: "sales", column: "category" }, { alias: "sales", column: "revenue", aggregate: "sum", label: "Revenue" }],
+      columns: [
+        { alias: "sales", column: "month" },
+        { alias: "sales", column: "category" },
+        { alias: "sales", column: "revenue", aggregate: "sum", label: "Revenue" },
+      ],
     };
     const question = await library.built(connection, definition, visualization("line", "month", "Revenue"));
     await page.goto(`/questions/${question.id}`);
@@ -139,7 +167,11 @@ test.describe("as an editor", () => {
   });
 
   test("a number alone starts as a card", async ({ page, library }) => {
-    const question = await library.question(await library.connection({ default_access: "sql" }), "select sum(revenue) as revenue from monthly_sales", { name: unique("Revenue") });
+    const question = await library.question(
+      await library.connection({ default_access: "sql" }),
+      "select sum(revenue) as revenue from monthly_sales",
+      { name: unique("Revenue") },
+    );
     await page.goto(`/questions/${question.id}`);
     await page.getByRole("tab", { name: "Chart" }).click();
     await expect(settings(page).getByRole("radio", { name: "KPI card" })).toBeChecked();
@@ -161,22 +193,42 @@ test.describe("as a viewer", () => {
     const connection = await library.connection();
     // The sums are those of PostgreSQL, so that the browser has to agree.
     const [total, pivot] = [
-      await library.question(connection, "select count(distinct session_id) as sessions, 9007199254740993 as before from events", {
-        name: unique("Sessions"),
-        ...visualization("kpi", null, "before", { compare_column: "sessions" }),
-      }),
-      await library.question(connection, "select kind, session_id % 2 as half, session_id from events order by id limit 1000", {
-        name: unique("Pivot"),
-        ...visualization("pivot", "kind", "session_id", { group_column: "half", combine: "sum", show_totals: true }),
-      }),
+      await library.question(
+        connection,
+        "select count(distinct session_id) as sessions, 9007199254740993 as before from events",
+        {
+          name: unique("Sessions"),
+          ...visualization("kpi", null, "before", { compare_column: "sessions" }),
+        },
+      ),
+      await library.question(
+        connection,
+        "select kind, session_id % 2 as half, session_id from events order by id limit 1000",
+        {
+          name: unique("Pivot"),
+          ...visualization("pivot", "kind", "session_id", { group_column: "half", combine: "sum", show_totals: true }),
+        },
+      ),
     ];
-    const sum = await library.question(connection, "select sum(session_id)::text as total from (select session_id from events order by id limit 1000) as first", { name: unique("Sum") });
-    const dashboard = await library.dashboard([{ question: total }, { question: pivot, x: 6 }, { question: sum, y: 4 }]);
+    const sum = await library.question(
+      connection,
+      "select sum(session_id)::text as total from (select session_id from events order by id limit 1000) as first",
+      { name: unique("Sum") },
+    );
+    const dashboard = await library.dashboard([
+      { question: total },
+      { question: pivot, x: 6 },
+      { question: sum, y: 4 },
+    ]);
     const scripts: string[] = [];
-    page.on("request", (request) => { scripts.push(request.url()); });
+    page.on("request", (request) => {
+      scripts.push(request.url());
+    });
     await page.goto(`/dashboards/${dashboard.id}`);
     await expect(card(page, total.name).getByText("9,007,199,254,740,993", { exact: true })).toBeVisible();
-    const expected = BigInt((await card(page, sum.name).getByRole("gridcell").first().textContent()) ?? "").toLocaleString("en-US");
+    const expected = BigInt(
+      (await card(page, sum.name).getByRole("gridcell").first().textContent()) ?? "",
+    ).toLocaleString("en-US");
     await expect(card(page, pivot.name).getByRole("row").last().getByRole("cell").last()).toHaveText(expected);
     expect(scripts.filter((url) => url.includes("ChartCanvas"))).toEqual([]);
 
@@ -203,15 +255,38 @@ test.describe("as a viewer", () => {
   test("every new kind of card fits a dashboard", async ({ page, library }) => {
     const connection = await library.connection();
     const grouped = { group_column: "category", combine: "sum", date_style: "month" };
-    const add = (name: string, sql: string, changes: object) => library.question(connection, sql, { name: unique(name), ...changes });
+    const add = (name: string, sql: string, changes: object) =>
+      library.question(connection, sql, { name: unique(name), ...changes });
     const compared = `select sum(revenue) filter (where month = '2026-06-01') as june, sum(revenue) filter (where month = '2026-05-01') as may from monthly_sales`;
     const questions = [
-      await add("June", compared, visualization("kpi", null, "june", { compare_column: "may", number_prefix: "€", decimals: 0 })),
+      await add(
+        "June",
+        compared,
+        visualization("kpi", null, "june", { compare_column: "may", number_prefix: "€", decimals: 0 }),
+      ),
       await add("Lines", sales, visualization("line", "month", "revenue", { ...grouped, number_prefix: "€" })),
-      await add("Bars", sales, visualization("bar", "month", "revenue", { ...grouped, stacked: true, show_labels: true, number_style: "compact" })),
-      await add("Pivot", sales, visualization("pivot", "month", "revenue", { ...grouped, show_totals: true, decimals: 0 })),
+      await add(
+        "Bars",
+        sales,
+        visualization("bar", "month", "revenue", {
+          ...grouped,
+          stacked: true,
+          show_labels: true,
+          number_style: "compact",
+        }),
+      ),
+      await add(
+        "Pivot",
+        sales,
+        visualization("pivot", "month", "revenue", { ...grouped, show_totals: true, decimals: 0 }),
+      ),
     ];
-    const places = [{ width: 3, height: 5 }, { x: 3, width: 9, height: 5 }, { y: 5, width: 6, height: 6 }, { x: 6, y: 5, width: 6, height: 6 }];
+    const places = [
+      { width: 3, height: 5 },
+      { x: 3, width: 9, height: 5 },
+      { y: 5, width: 6, height: 6 },
+      { x: 6, y: 5, width: 6, height: 6 },
+    ];
     const dashboard = await library.dashboard(questions.map((question, index) => ({ question, ...places[index] })));
     await page.goto(`/dashboards/${dashboard.id}`);
     for (const { name } of questions) {
@@ -225,10 +300,14 @@ test.describe("as a viewer", () => {
     test.use({ locale: "de-DE" });
 
     test("numbers and dates are written the German way", async ({ page, library }) => {
-      const question = await library.question(await library.connection(), "select date '2026-03-01' as day, 1234567.5 as total", {
-        name: unique("German"),
-        ...visualization("pivot", "day", "total"),
-      });
+      const question = await library.question(
+        await library.connection(),
+        "select date '2026-03-01' as day, 1234567.5 as total",
+        {
+          name: unique("German"),
+          ...visualization("pivot", "day", "total"),
+        },
+      );
       await page.goto(`/questions/${question.id}`);
       await expect(page.getByRole("rowheader", { name: "1. März 2026" })).toBeVisible();
       await expect(page.getByRole("cell", { name: "1.234.567,5" })).toBeVisible();

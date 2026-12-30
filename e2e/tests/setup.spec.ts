@@ -24,12 +24,17 @@ test.describe("the settings", () => {
     await expect(email.getByRole("heading")).toBeInViewport();
     await list.getByRole("link", { name: "Public links" }).press("Enter");
     await expect(page.getByRole("region", { name: "Public links" })).toBeFocused();
-    await expect(page.getByRole("region", { name: "Public links" }).getByRole("heading").first()).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("region", { name: "Public links" }).getByRole("heading").first()).toBeInViewport({
+      ratio: 1,
+    });
     await expect(page).toHaveURL(/#public-links$/);
     await expect(list).toBeInViewport({ ratio: 1 });
     await screenshot(page, "settings-sections");
     // With a key, only the new tab goes there.
-    const [tab] = await Promise.all([page.context().waitForEvent("page"), list.getByRole("link", { name: "Email" }).click({ modifiers: ["ControlOrMeta"] })]);
+    const [tab] = await Promise.all([
+      page.context().waitForEvent("page"),
+      list.getByRole("link", { name: "Email" }).click({ modifiers: ["ControlOrMeta"] }),
+    ]);
     await tab.close();
     await expect(page).toHaveURL(/#public-links$/);
     await expect(email).not.toBeFocused();

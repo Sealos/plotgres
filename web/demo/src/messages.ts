@@ -9,7 +9,14 @@ export type Headers = readonly (readonly [name: string, value: string])[];
 export type ToServer =
   /** `example` is the identifier of a question or a dashboard in docs/examples/charts that opens first. */
   | { type: "start"; persistent: boolean; timeZone: string; example: string | undefined }
-  | { type: "request"; id: number; method: string; path: string; headers: Headers; body: Uint8Array<ArrayBuffer> | null }
+  | {
+      type: "request";
+      id: number;
+      method: string;
+      path: string;
+      headers: Headers;
+      body: Uint8Array<ArrayBuffer> | null;
+    }
   | { type: "cancel"; id: number };
 
 export type FromServer =
@@ -88,4 +95,5 @@ export interface WorkerScope<Received, Sent> {
   postMessage(message: Sent, transfer?: Transferable[]): void;
 }
 
-export const reasonOf = (error: unknown) => (error instanceof Error ? `${error.name}: ${error.message}` : String(error));
+export const reasonOf = (error: unknown) =>
+  error instanceof Error ? `${error.name}: ${error.message}` : String(error);

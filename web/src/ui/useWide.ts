@@ -4,7 +4,9 @@ function watch(query: string) {
   const media = window.matchMedia(query);
   const subscribe = (listener: () => void) => {
     media.addEventListener("change", listener);
-    return () => { media.removeEventListener("change", listener); };
+    return () => {
+      media.removeEventListener("change", listener);
+    };
   };
   return () => useSyncExternalStore(subscribe, () => media.matches);
 }

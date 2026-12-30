@@ -20,8 +20,13 @@ export function QuestionPreview({ question }: { question: QuestionSummary }) {
   return (
     <article aria-label={name} className={styles.preview}>
       <header>
-        <p className={styles.type}><Icon name={visualizationIcons[type]} />{visualizationNames[type]}</p>
-        <LinkButton to={`/questions/${id}`} icon="expand">Open question</LinkButton>
+        <p className={styles.type}>
+          <Icon name={visualizationIcons[type]} />
+          {visualizationNames[type]}
+        </p>
+        <LinkButton to={`/questions/${id}`} icon="expand">
+          Open question
+        </LinkButton>
       </header>
       <h2>{name}</h2>
       {description !== "" && <p className={styles.description}>{description}</p>}
@@ -31,7 +36,9 @@ export function QuestionPreview({ question }: { question: QuestionSummary }) {
         <dt>Author</dt>
         <dd>{author.name}</dd>
         <dt>Last change</dt>
-        <dd><LastChange item={question} /></dd>
+        <dd>
+          <LastChange item={question} />
+        </dd>
       </dl>
       <ResourceView resource={whole} loading="Loading the question" failed="The question could not be loaded">
         {({ sql, definition, parameters }) => (
@@ -54,11 +61,15 @@ export function QuestionPreview({ question }: { question: QuestionSummary }) {
                   ))}
                 </dl>
               </section>
-            ) : sql !== undefined && (
-              <section>
-                <h3>SQL</h3>
-                <pre tabIndex={0} aria-label="SQL" className={styles.sql}><SqlText text={sql} /></pre>
-              </section>
+            ) : (
+              sql !== undefined && (
+                <section>
+                  <h3>SQL</h3>
+                  <pre tabIndex={0} aria-label="SQL" className={styles.sql}>
+                    <SqlText text={sql} />
+                  </pre>
+                </section>
+              )
             )}
           </>
         )}

@@ -29,8 +29,12 @@ export function SqlPreview({ sql, onContinue, hasParameters, isCurrent }: SqlPre
               return;
             }
             navigator.clipboard.writeText(sql).then(
-              () => { toast("success", "The SQL was copied."); },
-              () => { toast("error", "Your browser did not allow copying. Select the text instead."); },
+              () => {
+                toast("success", "The SQL was copied.");
+              },
+              () => {
+                toast("error", "Your browser did not allow copying. Select the text instead.");
+              },
             );
           }}
         >
@@ -38,14 +42,18 @@ export function SqlPreview({ sql, onContinue, hasParameters, isCurrent }: SqlPre
         </Button>
         {onContinue !== undefined && <Button onClick={onContinue}>Continue in SQL</Button>}
         <p>
-          {!isCurrent
-            ? <Badge tone="warning">SQL of an earlier question</Badge>
-            : onContinue === undefined
-            ? "This is what Plotgres asks the database."
-            : `This makes a new question, and this one stays as it is.${hasParameters ? " In SQL, every value that is asked for is required." : ""}`}
+          {!isCurrent ? (
+            <Badge tone="warning">SQL of an earlier question</Badge>
+          ) : onContinue === undefined ? (
+            "This is what Plotgres asks the database."
+          ) : (
+            `This makes a new question, and this one stays as it is.${hasParameters ? " In SQL, every value that is asked for is required." : ""}`
+          )}
         </p>
       </div>
-      <pre tabIndex={0} role="group" aria-label="SQL"><SqlText text={sql} /></pre>
+      <pre tabIndex={0} role="group" aria-label="SQL">
+        <SqlText text={sql} />
+      </pre>
     </div>
   );
 }

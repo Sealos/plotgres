@@ -13,7 +13,11 @@ const goals = "Kunde\tZiel\tSeit\tPLZ\n1\t1.234,50\t24.12.2025\t01067\n2\t900\t1
 test.describe("as an editor", () => {
   test.use({ role: "editor" });
 
-  test("cells of a spreadsheet are used like a table, with and without SQL", async ({ page, library, browserErrors }) => {
+  test("cells of a spreadsheet are used like a table, with and without SQL", async ({
+    page,
+    library,
+    browserErrors,
+  }) => {
     const connection = await library.connection({ default_access: "sql" });
     const name = newName("goals");
     await page.goto("/lists");
@@ -49,7 +53,7 @@ test.describe("as an editor", () => {
     await expect(page.getByRole("option", { name: `${name}}}` })).toBeVisible();
     await screenshot(page, "lists-suggested", { fullPage: false });
     await page.keyboard.press("Enter");
-    await page.keyboard.type(" g join customers c on c.id = g.\"Kunde\" order by g.\"Kunde\"");
+    await page.keyboard.type(' g join customers c on c.id = g."Kunde" order by g."Kunde"');
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: /^Run/ }).click();
     await expect(page.getByText(/^3 rows in/)).toBeVisible();
@@ -103,7 +107,9 @@ test.describe("as an editor", () => {
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete lookup table" }).click();
     await expect(page.getByRole("alertdialog")).toBeHidden();
     await page.goto(address);
-    await expect(page.getByText(new RegExp(`The list ${name} does not exist on this connection`)).first()).toBeVisible();
+    await expect(
+      page.getByText(new RegExp(`The list ${name} does not exist on this connection`)).first(),
+    ).toBeVisible();
   });
 
   test("what does not fit is named, and a value that can mean two things is asked about", async ({ page, library }) => {
@@ -126,7 +132,11 @@ test.describe("as an editor", () => {
     const name = newName("cities");
     await page.goto("/lists");
     await page.getByRole("button", { name: "New lookup table" }).click();
-    await page.getByLabel("CSV file").setInputFiles({ name: "Städte.csv", mimeType: "text/csv", buffer: Buffer.from("Stadt;Ziel\nKöln;1,5\n\"Bad; Ems\";2,5\n", "latin1") });
+    await page.getByLabel("CSV file").setInputFiles({
+      name: "Städte.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from('Stadt;Ziel\nKöln;1,5\n"Bad; Ems";2,5\n', "latin1"),
+    });
     await expect(page.getByRole("region", { name: "Preview" })).toContainText("Bad; Ems");
     await expect(page.getByLabel("Name", { exact: true })).toHaveValue("stadte");
     await page.getByLabel("Name", { exact: true }).fill(name);
@@ -150,7 +160,10 @@ test.describe("as a viewer", () => {
     const connection = await library.connection({ default_access: "view" });
     const name = newName("chosen");
     await library.send("POST", "/api/lists", { connection_id: connection.id, name, text: "id\n1\n2" });
-    const question = await library.question(connection, `select id from customers where id in (select id from {{list:${name}}}) order by id`);
+    const question = await library.question(
+      connection,
+      `select id from customers where id in (select id from {{list:${name}}}) order by id`,
+    );
     await page.goto(`/questions/${question.id}`);
     await expect(page.getByText(/^2 rows/)).toBeVisible();
     await expect(page.getByRole("link", { name: "Lookup tables" })).toHaveCount(0);

@@ -39,7 +39,8 @@ test("one question combines two databases", async ({ page, library }) => {
     await page.getByRole("button", { name: "Write the SQL" }).click();
 
     // The administrators of the databases run it, with a password that Plotgres never sees.
-    const script = async (label: string) => (await page.getByLabel(label).inputValue()).replaceAll("<password>", `'made-up ${id}'`);
+    const script = async (label: string) =>
+      (await page.getByLabel(label).inputValue()).replaceAll("<password>", `'made-up ${id}'`);
     const first = await script("Part 1, for the other database");
     const role = /GRANT SELECT ON "public"\."tickets" TO "(plotgres_crm_[a-z0-9_]+)"/.exec(first)?.[1] ?? "";
     expect(role).toContain(`_support_${id}_`);
@@ -88,12 +89,17 @@ test("one question combines two databases", async ({ page, library }) => {
     await crm.client.query(undo[0] ?? "");
     await support.client.query(undo[1] ?? "");
     // Neither the user there nor the owner of the tables here is left.
-    const { rows } = await server.client.query("SELECT FROM pg_roles WHERE rolname LIKE $1", [`plotgres_%support_${id}%`]);
+    const { rows } = await server.client.query("SELECT FROM pg_roles WHERE rolname LIKE $1", [
+      `plotgres_%support_${id}%`,
+    ]);
     expect(rows).toHaveLength(0);
   } finally {
     await server.client.query(`DROP DATABASE ${here} WITH (FORCE)`);
     await server.client.query(`DROP DATABASE ${there} WITH (FORCE)`);
-    const { rows } = await server.client.query<{ rolname: string }>("SELECT rolname FROM pg_roles WHERE rolname LIKE $1", [`plotgres_%support_${id}%`]);
+    const { rows } = await server.client.query<{ rolname: string }>(
+      "SELECT rolname FROM pg_roles WHERE rolname LIKE $1",
+      [`plotgres_%support_${id}%`],
+    );
     for (const { rolname } of rows) {
       await server.client.query(`DROP ROLE ${rolname}`);
     }

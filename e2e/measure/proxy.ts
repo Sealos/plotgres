@@ -10,7 +10,9 @@ const counts = new Map<string, number>();
 const delay = 5;
 let isSlow = false;
 
-for (const [port = "", host = "", target = ""] of (process.env.LISTEN ?? "").split(",").map((entry) => entry.split(":"))) {
+for (const [port = "", host = "", target = ""] of (process.env.LISTEN ?? "")
+  .split(",")
+  .map((entry) => entry.split(":"))) {
   createServer((client) => {
     const server = connect(Number(target), host);
     /** Whether the server spoke last. Everything that is sent until it answers is one round trip. */
@@ -22,7 +24,9 @@ for (const [port = "", host = "", target = ""] of (process.env.LISTEN ?? "").spl
         counts.set(port, (counts.get(port) ?? 0) + 1);
       }
       if (isSlow) {
-        setTimeout(() => { server.write(data); }, delay);
+        setTimeout(() => {
+          server.write(data);
+        }, delay);
       } else {
         server.write(data);
       }
@@ -31,9 +35,16 @@ for (const [port = "", host = "", target = ""] of (process.env.LISTEN ?? "").spl
       isAnswered = true;
       client.write(data);
     });
-    for (const [one, other] of [[client, server], [server, client]] as const) {
-      one.on("error", () => { other.destroy(); });
-      one.on("close", () => { other.destroy(); });
+    for (const [one, other] of [
+      [client, server],
+      [server, client],
+    ] as const) {
+      one.on("error", () => {
+        other.destroy();
+      });
+      one.on("close", () => {
+        other.destroy();
+      });
       one.setNoDelay(true);
     }
   }).listen(Number(port));

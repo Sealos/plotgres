@@ -26,23 +26,74 @@ export const maxOperands = 10;
 /** Enough to see what is in a table, without reading all of it. */
 export const firstRows = 1000;
 
-export const emptyField: Field = { alias: "", column: "", json_path: [], json_type: "", json_lenient: false, formula: "" };
+export const emptyField: Field = {
+  alias: "",
+  column: "",
+  json_path: [],
+  json_type: "",
+  json_lenient: false,
+  formula: "",
+};
 const emptyOperand: FormulaOperand = { ...emptyField, operator: "", number: "", empty_as_zero: false };
-const emptyFilter: Filter = { ...emptyField, operator: "is_not_empty", operands: [], parameter: "", list: "", list_column: "", group: 0 };
-const emptyColumn: Column = { ...emptyField, time_bucket: "", aggregate: "", window_function: "", label: "", each_element: false };
+const emptyFilter: Filter = {
+  ...emptyField,
+  operator: "is_not_empty",
+  operands: [],
+  parameter: "",
+  list: "",
+  list_column: "",
+  group: 0,
+};
+const emptyColumn: Column = {
+  ...emptyField,
+  time_bucket: "",
+  aggregate: "",
+  window_function: "",
+  label: "",
+  each_element: false,
+};
 
 /* Both have their parts in one order, whatever that of the changes is, because definitions are compared as text. */
 export const newColumn = (changes: Partial<Column>): Column => ({ ...emptyColumn, ...changes });
-export const newFilter = (changes: Partial<Filter> & Pick<Filter, "operator">): Filter => ({ ...emptyFilter, ...changes });
+export const newFilter = (changes: Partial<Filter> & Pick<Filter, "operator">): Filter => ({
+  ...emptyFilter,
+  ...changes,
+});
 export const newOperand = (changes: Partial<FormulaOperand>): FormulaOperand => ({ ...emptyOperand, ...changes });
 
 /** The same for a whole definition, which can also be one of the API. */
 
-export function fromSent({ source, joins = [], formulas = [], columns = [], filters = [], match_any = false, sorts = [], row_limit = 0, fill_periods = false, cohort, box, histogram }: SentDefinition): Definition {
+export function fromSent({
+  source,
+  joins = [],
+  formulas = [],
+  columns = [],
+  filters = [],
+  match_any = false,
+  sorts = [],
+  row_limit = 0,
+  fill_periods = false,
+  cohort,
+  box,
+  histogram,
+}: SentDefinition): Definition {
   return {
-    source: { alias: source.alias, schema: source.schema ?? "", table: source.table ?? "", question_id: source.question_id ?? "" },
-    joins: joins.map(({ alias, schema, table, type, left_alias, left_columns, right_columns, list = "" }) =>
-      ({ alias, schema, table, type, left_alias, left_columns, right_columns, ...(list === "" ? {} : { list }) })),
+    source: {
+      alias: source.alias,
+      schema: source.schema ?? "",
+      table: source.table ?? "",
+      question_id: source.question_id ?? "",
+    },
+    joins: joins.map(({ alias, schema, table, type, left_alias, left_columns, right_columns, list = "" }) => ({
+      alias,
+      schema,
+      table,
+      type,
+      left_alias,
+      left_columns,
+      right_columns,
+      ...(list === "" ? {} : { list }),
+    })),
     formulas: formulas.map(({ name, operands }) => ({ name, operands: operands.map(newOperand) })),
     columns: columns.map((column) => newColumn(column)),
     filters: filters.map((filter) => newFilter(filter)),
@@ -50,16 +101,32 @@ export function fromSent({ source, joins = [], formulas = [], columns = [], filt
     sorts: sorts.map(({ column, descending = false }) => ({ column, descending })),
     row_limit,
     fill_periods,
-    ...(cohort === undefined ? {} : { cohort: {
-      who: { alias: cohort.who.alias, column: cohort.who.column }, time: { alias: cohort.time.alias, column: cohort.time.column }, period: cohort.period, periods: cohort.periods,
-    } }),
+    ...(cohort === undefined
+      ? {}
+      : {
+          cohort: {
+            who: { alias: cohort.who.alias, column: cohort.who.column },
+            time: { alias: cohort.time.alias, column: cohort.time.column },
+            period: cohort.period,
+            periods: cohort.periods,
+          },
+        }),
     ...(box === undefined ? {} : { box: plainField(box) }),
-    ...(histogram === undefined ? {} : { histogram: { ...plainField(histogram), groups: histogram.groups ?? 0, width: histogram.width ?? 0 } }),
+    ...(histogram === undefined
+      ? {}
+      : { histogram: { ...plainField(histogram), groups: histogram.groups ?? 0, width: histogram.width ?? 0 } }),
   };
 }
 
 /** Of anything that has a field, only that. */
-export const plainField = ({ alias = "", column = "", json_path = [], json_type = "", json_lenient = false, formula = "" }: Partial<Field>): Field => ({ alias, column, json_path, json_type, json_lenient, formula });
+export const plainField = ({
+  alias = "",
+  column = "",
+  json_path = [],
+  json_type = "",
+  json_lenient = false,
+  formula = "",
+}: Partial<Field>): Field => ({ alias, column, json_path, json_type, json_lenient, formula });
 
 /** Whether something has the shape of a definition, in which what is empty can be missing. It can come from the storage of the browser. */
 export function isDefinition(value: unknown): value is SentDefinition {
@@ -70,20 +137,23 @@ export function isDefinition(value: unknown): value is SentDefinition {
   return (
     typeof source?.alias === "string" &&
     (typeof source.table === "string" || typeof source.question_id === "string") &&
-    [joins, columns, filters, sorts].every((parts: unknown) =>
-      Array.isArray(parts) && parts.every((part) => typeof part === "object" && part !== null)) &&
+    [joins, columns, filters, sorts].every(
+      (parts: unknown) => Array.isArray(parts) && parts.every((part) => typeof part === "object" && part !== null),
+    ) &&
     typeof row_limit === "number"
   );
 }
 
 /** Whether it summarizes rows, and does not list them. */
-export const isSummary = ({ columns, box, histogram }: Pick<Definition, "columns" | "box" | "histogram">) => box !== undefined || histogram !== undefined || columns.some(({ aggregate }) => aggregate !== "");
+export const isSummary = ({ columns, box, histogram }: Pick<Definition, "columns" | "box" | "histogram">) =>
+  box !== undefined || histogram !== undefined || columns.some(({ aggregate }) => aggregate !== "");
 
 /** Whether it has exactly one group of periods, which is what missing periods and comparisons need. */
 export const hasPeriods = (definition: Pick<Definition, "columns">) =>
   isSummary(definition) && definition.columns.filter(({ time_bucket }) => time_bucket !== "").length === 1;
 
-const isChange = ({ window_function }: Pick<Column, "window_function">) => window_function === "change" || window_function === "change_percent";
+const isChange = ({ window_function }: Pick<Column, "window_function">) =>
+  window_function === "change" || window_function === "change_percent";
 
 /**
  * Shows the periods without rows if a change needs them: without them it would compare with
@@ -96,9 +166,12 @@ export const withPeriods = (definition: Definition): Definition =>
 const listSchema = "\0lists";
 
 /** Every use of a table, the first one first. A question is one without a schema, which has its identifier as the name. */
-export const usesOf = ({ source, joins }: Pick<Definition, "source" | "joins">): readonly TableUse[] =>
-  [source.question_id === "" ? source : { alias: source.alias, schema: "", table: source.question_id },
-    ...joins.map((join) => (join.list === undefined ? join : { alias: join.alias, schema: listSchema, table: join.list }))];
+export const usesOf = ({ source, joins }: Pick<Definition, "source" | "joins">): readonly TableUse[] => [
+  source.question_id === "" ? source : { alias: source.alias, schema: "", table: source.question_id },
+  ...joins.map((join) =>
+    join.list === undefined ? join : { alias: join.alias, schema: listSchema, table: join.list },
+  ),
+];
 
 /** The parameters that filters use. */
 export const parametersOf = ({ filters }: Pick<Definition, "filters">): ReadonlySet<string> =>
@@ -108,14 +181,29 @@ export const parametersOf = ({ filters }: Pick<Definition, "filters">): Readonly
  * Whether a filter still waits for a value. Only the person who builds the question has such
  * ones: they are left out of what is asked.
  */
-export const isUnfinished = ({ operator, operands, parameter, list, list_column: column }: Filter) => (list !== "" ? column === "" :
-  operator !== "is_empty" && operator !== "is_not_empty" && parameter === "" &&
-  (operands.length === 0 || (operator === "between" && (operands.length < 2 || operands.includes("")))));
+export const isUnfinished = ({ operator, operands, parameter, list, list_column: column }: Filter) =>
+  list !== ""
+    ? column === ""
+    : operator !== "is_empty" &&
+      operator !== "is_not_empty" &&
+      parameter === "" &&
+      (operands.length === 0 || (operator === "between" && (operands.length < 2 || operands.includes(""))));
 
 /** What an unfinished filter needs. */
-export const missingIn = ({ operator, list }: Pick<Filter, "operator" | "list">) => (list !== "" ? "a column of the list" : operator === "between" ? "both values" : operator === "in_period" ? "a period" : "a value");
+export const missingIn = ({ operator, list }: Pick<Filter, "operator" | "list">) =>
+  list !== ""
+    ? "a column of the list"
+    : operator === "between"
+      ? "both values"
+      : operator === "in_period"
+        ? "a period"
+        : "a value";
 
-const isSameField = (a: Filter, b: Filter) => a.formula === b.formula && a.alias === b.alias && a.column === b.column && JSON.stringify(a.json_path) === JSON.stringify(b.json_path);
+const isSameField = (a: Filter, b: Filter) =>
+  a.formula === b.formula &&
+  a.alias === b.alias &&
+  a.column === b.column &&
+  JSON.stringify(a.json_path) === JSON.stringify(b.json_path);
 
 /**
  * Whether a filter waits for a value now that the shown rows were filtered by. Then they stay until it has one:
@@ -123,19 +211,25 @@ const isSameField = (a: Filter, b: Filter) => a.formula === b.formula && a.alias
  * definition to which the rows belonged, with the filters that waited then: those have nothing to do with it.
  */
 export function waitsAgain({ filters }: Pick<Definition, "filters">, before: Pick<Definition, "filters">): boolean {
-  const split = (all: readonly Filter[]) => ({ waiting: all.filter(isUnfinished), applied: all.filter((filter) => !isUnfinished(filter)) });
+  const split = (all: readonly Filter[]) => ({
+    waiting: all.filter(isUnfinished),
+    applied: all.filter((filter) => !isUnfinished(filter)),
+  });
   const without = (all: readonly Filter[], known: readonly Filter[]) => {
     const texts = new Set(known.map((filter) => JSON.stringify(filter)));
     return all.filter((filter) => !texts.has(JSON.stringify(filter)));
   };
   const [now, then] = [split(filters), split(before.filters)];
   const lost = without(then.applied, now.applied);
-  return (now.waiting.length > then.waiting.length && now.applied.length < then.applied.length) ||
-    without(now.waiting, then.waiting).some((filter) => lost.some((other) => isSameField(filter, other)));
+  return (
+    (now.waiting.length > then.waiting.length && now.applied.length < then.applied.length) ||
+    without(now.waiting, then.waiting).some((filter) => lost.some((other) => isSameField(filter, other)))
+  );
 }
 
 /** Whether two definitions ask with the same filters. */
-export const filtersAlike = (a: Definition, b: Definition) => JSON.stringify([asAsked(a).filters, a.match_any]) === JSON.stringify([asAsked(b).filters, b.match_any]);
+export const filtersAlike = (a: Definition, b: Definition) =>
+  JSON.stringify([asAsked(a).filters, a.match_any]) === JSON.stringify([asAsked(b).filters, b.match_any]);
 
 /** The question without the filters that wait for a value. It is the same one if there are none. */
 export function asAsked(definition: Definition): Definition {
@@ -144,11 +238,17 @@ export function asAsked(definition: Definition): Definition {
 }
 
 /** What the server says about asAsked, at the places of the definition itself. */
-export function placedIn<T extends { part: string }>(notices: readonly T[], { filters }: Pick<Definition, "filters">): readonly T[] {
+export function placedIn<T extends { part: string }>(
+  notices: readonly T[],
+  { filters }: Pick<Definition, "filters">,
+): readonly T[] {
   const places = [...filters.keys()].filter((index) => !isUnfinished(filters[index] ?? emptyFilter));
   return notices.map((notice) => ({
     ...notice,
-    part: notice.part.replace(/^filters\[(\d+)\]/, (_, index: string) => `filters[${String(places[Number(index)] ?? index)}]`),
+    part: notice.part.replace(
+      /^filters\[(\d+)\]/,
+      (_, index: string) => `filters[${String(places[Number(index)] ?? index)}]`,
+    ),
   }));
 }
 
@@ -165,7 +265,10 @@ export interface Tables {
   values: (field: Field) => readonly string[];
 }
 
-export function findTable(catalog: Catalog | undefined, { schema, table }: Pick<TableUse, "schema" | "table">): CatalogTable | undefined {
+export function findTable(
+  catalog: Catalog | undefined,
+  { schema, table }: Pick<TableUse, "schema" | "table">,
+): CatalogTable | undefined {
   return catalog?.schemas.find(({ name }) => name === schema)?.tables.find(({ name }) => name === table);
 }
 
@@ -178,7 +281,8 @@ export function tablesOf(catalog: Catalog | undefined, definition: Pick<Definiti
     return known && catalog?.types?.[String(known.type_oid)];
   };
   const category: Tables["category"] = (field) => {
-    if (field.column === "") { // The number of rows, or that of a formula.
+    if (field.column === "") {
+      // The number of rows, or that of a formula.
       return "number";
     }
     return field.json_type === "" ? (type(field)?.category ?? "other") : field.json_type;
@@ -188,7 +292,8 @@ export function tablesOf(catalog: Catalog | undefined, definition: Pick<Definiti
     column,
     category,
     element: (field) => (field.json_type === "" ? type(field)?.element : undefined) ?? category(field),
-    values: (field) => (field.json_type === "" ? (column(field)?.allowed ?? type(field)?.allowed ?? type(field)?.values ?? []) : []),
+    values: (field) =>
+      field.json_type === "" ? (column(field)?.allowed ?? type(field)?.allowed ?? type(field)?.values ?? []) : [],
   };
 }
 
@@ -204,20 +309,27 @@ export interface SourceQuestion {
 }
 
 /** The catalog with that question in it, where usesOf looks for it. */
-export const withSource = (catalog: Catalog | undefined, question: SourceQuestion | null | undefined): Catalog | undefined =>
-  catalog === undefined || question == null ? catalog : {
-    ...catalog,
-    schemas: [...catalog.schemas, { name: "", tables: [question.table] }],
-    types: { ...catalog.types, ...question.types },
-  };
+export const withSource = (
+  catalog: Catalog | undefined,
+  question: SourceQuestion | null | undefined,
+): Catalog | undefined =>
+  catalog === undefined || question == null
+    ? catalog
+    : {
+        ...catalog,
+        schemas: [...catalog.schemas, { name: "", tables: [question.table] }],
+        types: { ...catalog.types, ...question.types },
+      };
 
 /** The same for the pasted lists that this person may use. */
 export const withLists = (catalog: Catalog | undefined, lists: readonly SourceQuestion[] = []): Catalog | undefined =>
-  catalog === undefined || lists.length === 0 ? catalog : {
-    ...catalog,
-    schemas: [...catalog.schemas, { name: listSchema, tables: lists.map(({ table }) => table) }],
-    types: Object.assign({}, ...lists.map(({ types }) => types), catalog.types) as NonNullable<Catalog["types"]>,
-  };
+  catalog === undefined || lists.length === 0
+    ? catalog
+    : {
+        ...catalog,
+        schemas: [...catalog.schemas, { name: listSchema, tables: lists.map(({ table }) => table) }],
+        types: Object.assign({}, ...lists.map(({ types }) => types), catalog.types) as NonNullable<Catalog["types"]>,
+      };
 
 /** The columns of a list whose values can be compared with those of a category. */
 export const comparableColumns = ({ table, types }: SourceQuestion, category: TypeCategory): readonly string[] =>
@@ -228,7 +340,13 @@ const sourceOf = (schema: string, table: CatalogTable, question?: string): Sourc
   if (question === undefined) {
     return { alias: table.name, schema, table: table.name, question_id: "" };
   }
-  const alias = cutName(question.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "")) || "question";
+  const alias =
+    cutName(
+      question
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu, "_")
+        .replace(/^_+|_+$/g, ""),
+    ) || "question";
   return { alias, schema: "", table: "", question_id: table.name };
 };
 
@@ -252,7 +370,13 @@ export function startWith(schema: string, table: CatalogTable, question?: string
 function listRows(definition: Definition, tables: Tables): Definition {
   const { alias } = definition.source;
   const columns = rowColumns(alias, tables.table(alias)?.columns ?? []).slice(0, maxColumns);
-  return { ...definition, columns, sorts: [], row_limit: definition.row_limit === 0 ? firstRows : definition.row_limit, fill_periods: false };
+  return {
+    ...definition,
+    columns,
+    sorts: [],
+    row_limit: definition.row_limit === 0 ? firstRows : definition.row_limit,
+    fill_periods: false,
+  };
 }
 
 /** Whether the rows are those of tables, one by one, or worked out from several. Undefined if nobody knows, as of what another question returns. */
@@ -262,7 +386,11 @@ export function rowKindOf(definition: Definition | undefined): RowKind | undefin
   if (definition === undefined) {
     return undefined;
   }
-  return isSummary(definition) || definition.cohort !== undefined ? "summarized" : definition.source.question_id === "" ? "listed" : undefined;
+  return isSummary(definition) || definition.cohort !== undefined
+    ? "summarized"
+    : definition.source.question_id === ""
+      ? "listed"
+      : undefined;
 }
 
 /** What can be done with a field, as far as cohorts need it. */
@@ -272,20 +400,38 @@ const personName = /(customer|client|user|account|member|person|visitor|patient|
 
 /** The columns that most likely say who came and when. Undefined if no table has a time. */
 export function guessCohort(definition: Definition, tables: Tables, optionsFor: CohortOptions): Cohort | undefined {
-  const fields = usesOf(definition).flatMap(({ alias }) => (tables.table(alias)?.columns ?? []).map(({ name }) => ({ ...emptyField, alias, column: name })));
+  const fields = usesOf(definition).flatMap(({ alias }) =>
+    (tables.table(alias)?.columns ?? []).map(({ name }) => ({ ...emptyField, alias, column: name })),
+  );
   const times = fields.filter((field) => optionsFor(field)?.time_buckets?.includes("month") === true);
   const others = fields.filter((field) => optionsFor(field)?.sortable === true && !times.includes(field));
-  const isKey = ({ alias, column }: Field) => tables.table(alias)?.foreign_keys?.some(({ columns }) => columns.length === 1 && columns[0] === column) === true;
-  const who = others.find((field) => personName.test(field.column) && (isKey(field) || /_?id$/i.test(field.column))) ??
-    others.find(({ column }) => personName.test(column) || /e?mail/i.test(column)) ?? others.find(isKey) ?? others[0];
+  const isKey = ({ alias, column }: Field) =>
+    tables.table(alias)?.foreign_keys?.some(({ columns }) => columns.length === 1 && columns[0] === column) === true;
+  const who =
+    others.find((field) => personName.test(field.column) && (isKey(field) || /_?id$/i.test(field.column))) ??
+    others.find(({ column }) => personName.test(column) || /e?mail/i.test(column)) ??
+    others.find(isKey) ??
+    others[0];
   const [time] = times;
-  return who === undefined || time === undefined ? undefined : {
-    who: { alias: who.alias, column: who.column }, time: { alias: time.alias, column: time.column }, period: "month", periods: 12,
-  };
+  return who === undefined || time === undefined
+    ? undefined
+    : {
+        who: { alias: who.alias, column: who.column },
+        time: { alias: time.alias, column: time.column },
+        period: "month",
+        periods: 12,
+      };
 }
 
 /** Asks who comes back, of the same rows. */
-export const startCohort = (definition: Definition, cohort: Cohort): Definition => ({ ...definition, columns: [], sorts: [], row_limit: 0, fill_periods: false, cohort });
+export const startCohort = (definition: Definition, cohort: Cohort): Definition => ({
+  ...definition,
+  columns: [],
+  sorts: [],
+  row_limit: 0,
+  fill_periods: false,
+  cohort,
+});
 
 /** Lists the rows again. */
 export function stopCohort(definition: Definition, tables: Tables): Definition {
@@ -295,19 +441,37 @@ export function stopCohort(definition: Definition, tables: Tables): Definition {
 }
 
 /** What can be done with a field, as far as boxes need it. */
-type BoxOptions = (field: Field) => { aggregates: readonly { aggregate: string }[]; sortable?: boolean; time_buckets?: readonly TimeBucket[] } | undefined;
+type BoxOptions = (
+  field: Field,
+) =>
+  | { aggregates: readonly { aggregate: string }[]; sortable?: boolean; time_buckets?: readonly TimeBucket[] }
+  | undefined;
 
-const isNumberField = (field: Field, optionsFor: BoxOptions) => optionsFor(field)?.aggregates.some(({ aggregate }) => aggregate === "sum") === true;
+const isNumberField = (field: Field, optionsFor: BoxOptions) =>
+  optionsFor(field)?.aggregates.some(({ aggregate }) => aggregate === "sum") === true;
 
 /** The number that most likely says something, and what it could be split by. A formula only if no table has an amount. */
-export function guessBox(definition: Definition, tables: Tables, optionsFor: BoxOptions): { box: Box; by: Column | undefined } | undefined {
+export function guessBox(
+  definition: Definition,
+  tables: Tables,
+  optionsFor: BoxOptions,
+): { box: Box; by: Column | undefined } | undefined {
   const isName = ({ alias, column }: Field) => {
     const table = tables.table(alias);
-    return table?.primary_key?.includes(column) === true || table?.foreign_keys?.some(({ columns }) => columns.includes(column)) === true || /(^|_)id$/i.test(column);
+    return (
+      table?.primary_key?.includes(column) === true ||
+      table?.foreign_keys?.some(({ columns }) => columns.includes(column)) === true ||
+      /(^|_)id$/i.test(column)
+    );
   };
-  const fields = usesOf(definition).flatMap(({ alias }) => (tables.table(alias)?.columns ?? []).map(({ name }) => ({ ...emptyField, alias, column: name })));
-  const box = fields.find((field) => tables.category(field) === "number" && !isName(field) && isNumberField(field, optionsFor))
-    ?? definition.formulas.map(({ name }) => ({ ...emptyField, formula: name })).find((field) => isNumberField(field, optionsFor));
+  const fields = usesOf(definition).flatMap(({ alias }) =>
+    (tables.table(alias)?.columns ?? []).map(({ name }) => ({ ...emptyField, alias, column: name })),
+  );
+  const box =
+    fields.find((field) => tables.category(field) === "number" && !isName(field) && isNumberField(field, optionsFor)) ??
+    definition.formulas
+      .map(({ name }) => ({ ...emptyField, formula: name }))
+      .find((field) => isNumberField(field, optionsFor));
   if (box === undefined) {
     return undefined;
   }
@@ -317,8 +481,14 @@ export function guessBox(definition: Definition, tables: Tables, optionsFor: Box
 }
 
 /** Asks how numbers spread, of the same rows. */
-export const startBox = (definition: Definition, box: Box, by: Column | undefined): Definition =>
-  ({ ...definition, columns: by === undefined ? [] : [by], sorts: [], row_limit: 0, fill_periods: false, box });
+export const startBox = (definition: Definition, box: Box, by: Column | undefined): Definition => ({
+  ...definition,
+  columns: by === undefined ? [] : [by],
+  sorts: [],
+  row_limit: 0,
+  fill_periods: false,
+  box,
+});
 
 /** Lists the rows again. */
 export function stopBox(definition: Definition, tables: Tables): Definition {
@@ -327,8 +497,14 @@ export function stopBox(definition: Definition, tables: Tables): Definition {
 }
 
 /** Asks how often numbers occur, of the same rows. */
-export const startHistogram = (definition: Definition, field: Field): Definition =>
-  ({ ...definition, columns: [], sorts: [], row_limit: 0, fill_periods: false, histogram: { ...field, groups: 0, width: 0 } });
+export const startHistogram = (definition: Definition, field: Field): Definition => ({
+  ...definition,
+  columns: [],
+  sorts: [],
+  row_limit: 0,
+  fill_periods: false,
+  histogram: { ...field, groups: 0, width: 0 },
+});
 
 /** Lists the rows again. */
 export function stopHistogram(definition: Definition, tables: Tables): Definition {
@@ -355,7 +531,10 @@ function insertColumn(definition: Definition, at: number, column: Column): Defin
 }
 
 export function changeColumn(definition: Definition, at: number, changes: Partial<Column>): Definition {
-  return { ...definition, columns: definition.columns.map((column, index) => (index === at ? { ...column, ...changes } : column)) };
+  return {
+    ...definition,
+    columns: definition.columns.map((column, index) => (index === at ? { ...column, ...changes } : column)),
+  };
 }
 
 /**
@@ -368,14 +547,23 @@ export function withWindow(definition: Definition, at: number, chosen: Column["w
 }
 
 /** Adds a column to a list of rows. */
-export const addColumn = (definition: Definition, column: Column) => insertColumn(definition, definition.columns.length, column);
+export const addColumn = (definition: Definition, column: Column) =>
+  insertColumn(definition, definition.columns.length, column);
 
-export function removeColumns(definition: Definition, isRemoved: (column: Column, index: number) => boolean, tables: Tables): Definition {
+export function removeColumns(
+  definition: Definition,
+  isRemoved: (column: Column, index: number) => boolean,
+  tables: Tables,
+): Definition {
   const kept = positions(definition.columns.length).filter((index) => {
     const column = definition.columns[index];
     return column !== undefined && !isRemoved(column, index);
   });
-  const next = withColumns(definition, definition.columns.filter((_, index) => kept.includes(index)), kept);
+  const next = withColumns(
+    definition,
+    definition.columns.filter((_, index) => kept.includes(index)),
+    kept,
+  );
   return isSummary(definition) && !isSummary(next) ? listRows(next, tables) : next;
 }
 
@@ -387,7 +575,9 @@ export function setAllColumns(definition: Definition, alias: string, tables: Tab
   }
   const present = new Set(definition.columns.filter(isPlain).map(({ column }) => column));
   const missing = (tables.table(alias)?.columns ?? []).filter(({ name }) => !present.has(name));
-  return rowColumns(alias, missing).slice(0, maxColumns - definition.columns.length).reduce(addColumn, definition);
+  return rowColumns(alias, missing)
+    .slice(0, maxColumns - definition.columns.length)
+    .reduce(addColumn, definition);
 }
 
 /** Moves a column one place among those of its kind: groups stay before calculations. */
@@ -398,19 +588,30 @@ export function moveColumn(definition: Definition, at: number, step: -1 | 1): De
     return definition;
   }
   const swap = <T>(items: readonly T[], a: T, b: T) => items.with(at, b).with(to, a);
-  return withColumns(definition, swap(definition.columns, moved, other), swap(positions(definition.columns.length), at, to));
+  return withColumns(
+    definition,
+    swap(definition.columns, moved, other),
+    swap(positions(definition.columns.length), at, to),
+  );
 }
 
 /** Sorts by a column first, and then by the others as before. */
-export const sortFirst = (definition: Definition, column: number, descending: boolean): Definition =>
-  ({ ...definition, sorts: [{ column, descending }, ...definition.sorts.filter((sort) => sort.column !== column)] });
+export const sortFirst = (definition: Definition, column: number, descending: boolean): Definition => ({
+  ...definition,
+  sorts: [{ column, descending }, ...definition.sorts.filter((sort) => sort.column !== column)],
+});
 
 /** Adds a calculation. The first one replaces the rows. */
 export function addSummary(definition: Definition, column: Column): Definition {
   if (isSummary(definition)) {
     return addColumn(definition, column);
   }
-  return { ...definition, columns: [column], sorts: [], row_limit: definition.row_limit === firstRows ? 0 : definition.row_limit };
+  return {
+    ...definition,
+    columns: [column],
+    sorts: [],
+    row_limit: definition.row_limit === firstRows ? 0 : definition.row_limit,
+  };
 }
 
 /** Adds a group, after counting rows if nothing is calculated yet, and an order that makes sense if there is none. */
@@ -423,7 +624,10 @@ export function addGroup(definition: Definition, group: Column): Definition {
     return next;
   }
   // Time goes on, and of anything else the most come first.
-  return { ...next, sorts: [group.time_bucket === "" ? { column: at + 1, descending: true } : { column: at, descending: false }] };
+  return {
+    ...next,
+    sorts: [group.time_bucket === "" ? { column: at + 1, descending: true } : { column: at, descending: false }],
+  };
 }
 
 /** The name, with a number if it is used already, and so that PostgreSQL does not cut it. */
@@ -441,7 +645,14 @@ export const freeAlias = (definition: Pick<Definition, "source" | "joins">, tabl
   freeName(table, new Set(usesOf(definition).map(({ alias }) => alias)));
 
 /** What a column is called without a heading. */
-function plainName({ column, formula, json_path: path, time_bucket: bucket, aggregate, window_function: window }: Column): string {
+function plainName({
+  column,
+  formula,
+  json_path: path,
+  time_bucket: bucket,
+  aggregate,
+  window_function: window,
+}: Column): string {
   if (column === "" && formula === "") {
     return [aggregate, window].filter((part) => part !== "").join("_");
   }
@@ -472,7 +683,9 @@ export function columnNames(columns: readonly Column[], taken: readonly string[]
       headings.set(index, label);
     }
   });
-  return columns.map((column, index) => headings.get(index) ?? take(column.label === "" ? plainName(column) : column.label));
+  return columns.map(
+    (column, index) => headings.get(index) ?? take(column.label === "" ? plainName(column) : column.label),
+  );
 }
 
 /**
@@ -484,7 +697,10 @@ export function newPlaces(before: readonly Column[], after: readonly Column[]): 
   if (before === after) {
     return positions(before.length);
   }
-  const [from, to] = [before, after].map((columns) => columns.map((column) => JSON.stringify(column))) as [string[], string[]];
+  const [from, to] = [before, after].map((columns) => columns.map((column) => JSON.stringify(column))) as [
+    string[],
+    string[],
+  ];
   const free = new Set(positions(to.length));
   const places = from.map((text, index) => (text === to[index] && free.delete(index) ? index : -1));
   const fill = (find: (index: number) => number | undefined) => {
@@ -521,30 +737,51 @@ function isRenaming(before: readonly Column[], after: readonly Column[], places:
  * columns "id" say nothing, so without a better guess they are empty and a person chooses.
  */
 export function guessPair(left: CatalogTable, right: CatalogTable): [left: string, right: string] {
-  const keyOf = ({ primary_key: key, columns }: CatalogTable) => (key?.length === 1 ? key[0] : columns.find(({ name }) => name === "id")?.name);
+  const keyOf = ({ primary_key: key, columns }: CatalogTable) =>
+    key?.length === 1 ? key[0] : columns.find(({ name }) => name === "id")?.name;
   const refersTo = (from: CatalogTable, to: CatalogTable) =>
-    from.columns.find(({ name }) => [to.name, to.name.replace(/s$/, ""), to.name.replace(/ies$/, "y")].some((word) => name === `${word}_id`))?.name;
-  const [toRight, toLeft, rightKey, leftKey] = [refersTo(left, right), refersTo(right, left), keyOf(right), keyOf(left)];
+    from.columns.find(({ name }) =>
+      [to.name, to.name.replace(/s$/, ""), to.name.replace(/ies$/, "y")].some((word) => name === `${word}_id`),
+    )?.name;
+  const [toRight, toLeft, rightKey, leftKey] = [
+    refersTo(left, right),
+    refersTo(right, left),
+    keyOf(right),
+    keyOf(left),
+  ];
   if (toRight !== undefined && rightKey !== undefined) {
     return [toRight, rightKey];
   }
   if (toLeft !== undefined && leftKey !== undefined) {
     return [leftKey, toLeft];
   }
-  const same = left.columns.find(({ name, type }) => /._id$/.test(name) && right.columns.some((other) => other.name === name && other.type === type));
+  const same = left.columns.find(
+    ({ name, type }) => /._id$/.test(name) && right.columns.some((other) => other.name === name && other.type === type),
+  );
   return same === undefined ? ["", ""] : [same.name, same.name];
 }
 
 const noNames: readonly string[] = [];
 /** The names that the result has besides those of the columns. A box has some, so a column that is called like one of them gets a number. */
-export const namesBesides = (definition: Pick<Definition, "box"> | undefined): readonly string[] => (definition?.box === undefined ? noNames : boxColumns);
+export const namesBesides = (definition: Pick<Definition, "box"> | undefined): readonly string[] =>
+  definition?.box === undefined ? noNames : boxColumns;
 
 /** The names of the columns of the result. */
-export const resultNames = ({ cohort, box, histogram, columns }: Pick<Definition, "cohort" | "box" | "histogram" | "columns">): readonly string[] =>
-  (cohort !== undefined ? cohortColumns : histogram !== undefined ? binColumns : [...columnNames(columns, namesBesides({ box })), ...namesBesides({ box })]);
+export const resultNames = ({
+  cohort,
+  box,
+  histogram,
+  columns,
+}: Pick<Definition, "cohort" | "box" | "histogram" | "columns">): readonly string[] =>
+  cohort !== undefined
+    ? cohortColumns
+    : histogram !== undefined
+      ? binColumns
+      : [...columnNames(columns, namesBesides({ box })), ...namesBesides({ box })];
 
 /** What the column is called that names the boxes, if there is one. */
-export const nameOfBoxes = ({ columns }: Pick<Definition, "columns">): string | undefined => columnNames(columns, boxColumns)[0];
+export const nameOfBoxes = ({ columns }: Pick<Definition, "columns">): string | undefined =>
+  columnNames(columns, boxColumns)[0];
 
 /** Adds a table. A list of rows also gets its columns, except those that repeat the other side. */
 export function addJoin(definition: Definition, join: Join, table: CatalogTable | undefined): Definition {
@@ -553,7 +790,10 @@ export function addJoin(definition: Definition, join: Join, table: CatalogTable 
     return next;
   }
   const names = new Set(columnNames(definition.columns));
-  const added = rowColumns(join.alias, table.columns.filter(({ name }) => !join.right_columns.includes(name)));
+  const added = rowColumns(
+    join.alias,
+    table.columns.filter(({ name }) => !join.right_columns.includes(name)),
+  );
   const used = new Set([...names, ...added.map(({ column }) => column)]);
   const told = added.map((column) => {
     if (!names.has(column.column)) {
@@ -586,7 +826,11 @@ export function removeJoin(definition: Definition, at: number, tables: Tables): 
     }
     return true;
   });
-  const next = withoutFormulas({ ...definition, joins }, ({ operands }) => operands.some(({ alias }) => gone.has(alias)), tables);
+  const next = withoutFormulas(
+    { ...definition, joins },
+    ({ operands }) => operands.some(({ alias }) => gone.has(alias)),
+    tables,
+  );
   const filters = tidyGroups(next.filters.filter(({ alias }) => !gone.has(alias)));
   const rest = removeColumns({ ...next, filters }, ({ alias }) => gone.has(alias), tables);
   // Without who or when, there is no question about who comes back.
@@ -600,14 +844,30 @@ export function removeJoin(definition: Definition, at: number, tables: Tables): 
 }
 
 export function changeJoin(definition: Definition, at: number, changes: Partial<Join>): Definition {
-  return { ...definition, joins: definition.joins.map((join, index) => (index === at ? { ...join, ...changes } : join)) };
+  return {
+    ...definition,
+    joins: definition.joins.map((join, index) => (index === at ? { ...join, ...changes } : join)),
+  };
 }
 
 /** How much of what the definition uses of an alias is also in another table, from 0 to 1. */
-export function fit({ joins, formulas, columns, filters, cohort, box, histogram }: Definition, alias: string, table: CatalogTable): number {
+export function fit(
+  { joins, formulas, columns, filters, cohort, box, histogram }: Definition,
+  alias: string,
+  table: CatalogTable,
+): number {
   const has = new Set(table.columns.map(({ name }) => name));
   const used = [
-    ...[...(cohort === undefined ? [] : [cohort.who, cohort.time]), ...(box === undefined ? [] : [box]), ...(histogram === undefined ? [] : [histogram]), ...columns, ...filters, ...formulas.flatMap(({ operands }) => operands)].filter((field) => field.alias === alias && field.column !== "").map(({ column }) => column),
+    ...[
+      ...(cohort === undefined ? [] : [cohort.who, cohort.time]),
+      ...(box === undefined ? [] : [box]),
+      ...(histogram === undefined ? [] : [histogram]),
+      ...columns,
+      ...filters,
+      ...formulas.flatMap(({ operands }) => operands),
+    ]
+      .filter((field) => field.alias === alias && field.column !== "")
+      .map(({ column }) => column),
     ...joins.flatMap((join) => [
       ...(join.left_alias === alias ? join.left_columns : []),
       ...(join.alias === alias ? join.right_columns : []),
@@ -621,8 +881,23 @@ export function fit({ joins, formulas, columns, filters, cohort, box, histogram 
  * earlier table is gone and this one is much like it, because that repairs a question.
  * Otherwise it starts again. The alias follows the table, because people read it.
  */
-export function changeSource(definition: Definition, schema: string, table: CatalogTable, tables: Tables, question?: string): Definition {
-  const { source: { alias: before }, joins, formulas, columns, filters, cohort, box, histogram } = definition;
+export function changeSource(
+  definition: Definition,
+  schema: string,
+  table: CatalogTable,
+  tables: Tables,
+  question?: string,
+): Definition {
+  const {
+    source: { alias: before },
+    joins,
+    formulas,
+    columns,
+    filters,
+    cohort,
+    box,
+    histogram,
+  } = definition;
   if (fit(definition, before, table) < (tables.table(before) === undefined ? 0.5 : 1)) {
     return startWith(schema, table, question);
   }
@@ -630,7 +905,8 @@ export function changeSource(definition: Definition, schema: string, table: Cata
   if (joins.some(({ alias }) => alias === source.alias)) {
     source.alias = freeAlias({ source, joins }, source.alias);
   }
-  const renamed = <T extends { alias: string }>(field: T): T => (field.alias === before ? { ...field, alias: source.alias } : field);
+  const renamed = <T extends { alias: string }>(field: T): T =>
+    field.alias === before ? { ...field, alias: source.alias } : field;
   return {
     ...definition,
     source,
@@ -645,7 +921,10 @@ export function changeSource(definition: Definition, schema: string, table: Cata
 }
 
 export function changeFilter(definition: Definition, at: number, changes: Partial<Filter>): Definition {
-  return { ...definition, filters: definition.filters.map((filter, index) => (index === at ? { ...filter, ...changes } : filter)) };
+  return {
+    ...definition,
+    filters: definition.filters.map((filter, index) => (index === at ? { ...filter, ...changes } : filter)),
+  };
 }
 
 /** The positions of the filters that count as one, in the order in which the first of each comes. */
@@ -668,11 +947,17 @@ function tidyGroups(filters: readonly Filter[]): readonly Filter[] {
   });
 }
 
-export const removeFilter = (definition: Definition, at: number): Definition =>
-  ({ ...definition, filters: tidyGroups(definition.filters.toSpliced(at, 1)) });
+export const removeFilter = (definition: Definition, at: number): Definition => ({
+  ...definition,
+  filters: tidyGroups(definition.filters.toSpliced(at, 1)),
+});
 
 /** Adds a filter that counts together with the one at a position, or on its own. It returns where the new one is. */
-export function addFilter(definition: Definition, filter: Filter, beside?: number): { definition: Definition; at: number } {
+export function addFilter(
+  definition: Definition,
+  filter: Filter,
+  beside?: number,
+): { definition: Definition; at: number } {
   const { filters } = definition;
   const other = beside === undefined ? undefined : filters[beside];
   if (other === undefined || beside === undefined) {
@@ -685,7 +970,11 @@ export function addFilter(definition: Definition, filter: Filter, beside?: numbe
 }
 
 /** Moves a filter to another one, with which it then counts together, or takes it out of its group. */
-export function joinFilter(definition: Definition, at: number, beside?: number): { definition: Definition; at: number } {
+export function joinFilter(
+  definition: Definition,
+  at: number,
+  beside?: number,
+): { definition: Definition; at: number } {
   const filter = definition.filters[at];
   if (filter === undefined || at === beside) {
     return { definition, at };
@@ -694,7 +983,10 @@ export function joinFilter(definition: Definition, at: number, beside?: number):
   const last = definition.filters.findLastIndex(({ group }) => group === filter.group);
   const rest = definition.filters.toSpliced(at, 1);
   if (beside === undefined) {
-    return { definition: { ...definition, filters: tidyGroups(rest.toSpliced(last, 0, { ...filter, group: 0 })) }, at: last };
+    return {
+      definition: { ...definition, filters: tidyGroups(rest.toSpliced(last, 0, { ...filter, group: 0 })) },
+      at: last,
+    };
   }
   return addFilter({ ...definition, filters: rest }, { ...filter, group: 0 }, beside > at ? beside - 1 : beside);
 }
@@ -707,7 +999,13 @@ function formulaName(operands: readonly FormulaOperand[], used: ReadonlySet<stri
     ...(operator === "" ? [] : [arithmeticNames[operator]]),
     path.at(-1) ?? (formula !== "" ? formula : column !== "" ? column : number.replace("-", "minus ")),
   ]);
-  return freeName(words.join(" ").replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "") || "formula", used);
+  return freeName(
+    words
+      .join(" ")
+      .replace(/[^\p{L}\p{N}]+/gu, "_")
+      .replace(/^_+|_+$/g, "") || "formula",
+    used,
+  );
 }
 
 const formulaNames = ({ formulas }: Pick<Definition, "formulas">, except = -1) =>
@@ -717,9 +1015,17 @@ const formulaNames = ({ formulas }: Pick<Definition, "formulas">, except = -1) =
 export function addFormula(definition: Definition, tables: Tables): { definition: Definition; name: string } {
   const found = usesOf(definition).flatMap(({ alias }) => {
     const table = tables.table(alias);
-    const keys = new Set([...(table?.primary_key ?? []), ...(table?.foreign_keys ?? []).flatMap(({ columns }) => columns)]);
+    const keys = new Set([
+      ...(table?.primary_key ?? []),
+      ...(table?.foreign_keys ?? []).flatMap(({ columns }) => columns),
+    ]);
     return (table?.columns ?? [])
-      .filter(({ name }) => !keys.has(name) && !/(^|_)id$/i.test(name) && tables.category({ ...emptyField, alias, column: name }) === "number")
+      .filter(
+        ({ name }) =>
+          !keys.has(name) &&
+          !/(^|_)id$/i.test(name) &&
+          tables.category({ ...emptyField, alias, column: name }) === "number",
+      )
       .map(({ name }) => newOperand({ alias, column: name }));
   });
   const [first = newOperand({ number: "1" }), second = newOperand({ number: "1" })] = found;
@@ -739,10 +1045,13 @@ export function changeFormula(definition: Definition, at: number, changes: Parti
   if (changes.name === undefined && formula.name === formulaName(formula.operands, others)) {
     next.name = formulaName(next.operands, others);
   }
-  const renamed = <T extends Field>(field: T): T => (field.formula !== "" && field.formula === formula.name ? { ...field, formula: next.name } : field);
+  const renamed = <T extends Field>(field: T): T =>
+    field.formula !== "" && field.formula === formula.name ? { ...field, formula: next.name } : field;
   return {
     ...definition,
-    formulas: definition.formulas.map((each, index) => (index === at ? next : { ...each, operands: each.operands.map(renamed) })),
+    formulas: definition.formulas.map((each, index) =>
+      index === at ? next : { ...each, operands: each.operands.map(renamed) },
+    ),
     columns: definition.columns.map(renamed),
     filters: definition.filters.map(renamed),
     ...(definition.box === undefined ? {} : { box: renamed(definition.box) }),
@@ -751,7 +1060,11 @@ export function changeFormula(definition: Definition, at: number, changes: Parti
 }
 
 /** Removes formulas and all that needs them. */
-function withoutFormulas(definition: Definition, isGone: (formula: Formula, index: number) => boolean, tables: Tables): Definition {
+function withoutFormulas(
+  definition: Definition,
+  isGone: (formula: Formula, index: number) => boolean,
+  tables: Tables,
+): Definition {
   const gone = new Set<string>();
   const formulas = definition.formulas.filter((formula, index) => {
     if (isGone(formula, index) || formula.operands.some((operand) => gone.has(operand.formula))) {
@@ -776,7 +1089,12 @@ export const removeFormula = (definition: Definition, at: number, tables: Tables
 
 /** A name for a parameter that its column suggests and that is not used yet. */
 export function parameterName(column: string, used: ReadonlySet<string>): string {
-  const plain = column.normalize("NFD").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase().slice(0, 50);
+  const plain = column
+    .normalize("NFD")
+    .replace(/[^A-Za-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .toLowerCase()
+    .slice(0, 50);
   const base = plain === "" ? "value" : /^\d/.test(plain) ? `_${plain}` : plain;
   let name = base;
   for (let count = 2; used.has(name); count++) {

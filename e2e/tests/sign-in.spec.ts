@@ -15,7 +15,10 @@ async function signInAtProvider(page: Page, email: string) {
   await page.getByRole("button", { name: "Login" }).click();
 }
 
-test("someone new signs in through a provider, and gets to the page that they wanted", async ({ page, browserErrors }) => {
+test("someone new signs in through a provider, and gets to the page that they wanted", async ({
+  page,
+  browserErrors,
+}) => {
   browserErrors.expect(/status of 401/);
   await page.goto("/questions?search=orders");
   const button = page.getByRole("button", { name: "Sign in with Example Inc." });
@@ -26,7 +29,9 @@ test("someone new signs in through a provider, and gets to the page that they wa
   await expect(page.getByRole("heading", { name: "Questions", exact: true, level: 1 })).toBeVisible();
   await expect(page).toHaveURL(`${url}/questions?search=orders`);
   expect(await (await page.request.get("/api/account")).json()).toMatchObject({
-    email: "nele@example.org", name: "Nele Newcomer", role: "viewer",
+    email: "nele@example.org",
+    name: "Nele Newcomer",
+    role: "viewer",
   });
 
   await page.goto("/account");
@@ -54,7 +59,11 @@ for (const [email, reason] of [
   });
 }
 
-test("a person connects a provider, uses it after their session ended, and disconnects it", async ({ page, library, browserErrors }) => {
+test("a person connects a provider, uses it after their session ended, and disconnects it", async ({
+  page,
+  library,
+  browserErrors,
+}) => {
   browserErrors.expect(/status of 40[13]/);
   const person = await library.user("editor");
   const connection = await library.connection({ default_access: "sql" });
@@ -90,7 +99,9 @@ test("a person connects a provider, uses it after their session ended, and disco
   await signInAtProvider(other, "lina@example.org");
   await expect(other.getByRole("button", { name: person.name })).toBeVisible();
   await other.close();
-  await page.evaluate(() => { window.dispatchEvent(new Event("focus")); });
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
   await expect(dialog).toBeHidden();
   await expect(editor).toContainText("select 42 as answer");
 
@@ -135,9 +146,15 @@ test.describe("as an administrator", () => {
     // The address from before leads to all settings.
     await expect(page).toHaveURL(`${url}/settings`);
     await expect(page.getByRole("heading", { name: "Sign-in with Example Inc." })).toBeVisible();
-    await page.getByRole("region", { name: "Email", exact: true }).getByText("Values from environment variables").click();
+    await page
+      .getByRole("region", { name: "Email", exact: true })
+      .getByText("Values from environment variables")
+      .click();
     await expect(page.getByText("mail, port 1025")).toBeVisible();
-    await page.getByRole("region", { name: "Sign-in with Example Inc." }).getByText("Values from environment variables").click();
+    await page
+      .getByRole("region", { name: "Sign-in with Example Inc." })
+      .getByText("Values from environment variables")
+      .click();
     const settings = page.getByRole("table", { name: "Settings of Example Inc." });
     await expect(settings.getByRole("row", { name: /PLOTGRES_OIDC_CLIENT_SECRET/ })).toContainText("Set");
     await expect(page.getByText("made-up-client-secret")).toHaveCount(0);
@@ -191,7 +208,10 @@ test.describe("on a phone", () => {
 
     test("the settings fit", async ({ page }) => {
       await page.goto("/settings");
-      await page.getByRole("region", { name: "Sign-in with Microsoft" }).getByText("Values from environment variables").click();
+      await page
+        .getByRole("region", { name: "Sign-in with Microsoft" })
+        .getByText("Values from environment variables")
+        .click();
       await expect(page.getByRole("table", { name: "Settings of Microsoft" })).toBeVisible();
       expect(await fits(page)).toBe(true);
       await screenshot(page, "phone-sign-in-settings");

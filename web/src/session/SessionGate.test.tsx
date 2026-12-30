@@ -10,12 +10,31 @@ import { columnsLine, lastLine, ndjson, testQuestion } from "../test/api";
 import { type Handler, serve, signInRequired } from "../test/server";
 
 const connection: ConnectionDetails = {
-  id: "c1", name: "Shop", access: "sql", host: "db.internal", port: 5432, database: "shop", username: "reader",
-  tls_mode: "require", ca_certificate: "", max_connections: 5, statement_timeout_seconds: 60, row_limit: 1000,
-  byte_limit_megabytes: 50, time_zone: "UTC", default_access: "sql", expose_user_identity: false, forbid_stored_results: false, allow_server_programs: false, has_password: true,
+  id: "c1",
+  name: "Shop",
+  access: "sql",
+  host: "db.internal",
+  port: 5432,
+  database: "shop",
+  username: "reader",
+  tls_mode: "require",
+  ca_certificate: "",
+  max_connections: 5,
+  statement_timeout_seconds: 60,
+  row_limit: 1000,
+  byte_limit_megabytes: 50,
+  time_zone: "UTC",
+  default_access: "sql",
+  expose_user_identity: false,
+  forbid_stored_results: false,
+  allow_server_programs: false,
+  has_password: true,
 };
 const summary = ({ access, created_by, ...question }: Question): QuestionSummary => ({
-  ...question, access, created_by, visualization_type: "table",
+  ...question,
+  access,
+  created_by,
+  visualization_type: "table",
 });
 
 /** Answers by the current role, which can change while a page is open. */
@@ -30,7 +49,10 @@ function start(path: string, role: Role, more: Record<string, Handler> = {}) {
     const { sql, ...rest } = { ...question, access: access() } as const;
     return state.role === "viewer" ? rest : { ...rest, sql };
   };
-  const signedIn = (answer: () => unknown): Handler => () => (state.signedIn ? Response.json(answer()) : signInRequired());
+  const signedIn =
+    (answer: () => unknown): Handler =>
+    () =>
+      state.signedIn ? Response.json(answer()) : signInRequired();
   const missing = () => Response.json({ error: { code: "not_found", message: "Nothing here." } }, { status: 404 });
   const server = serve({
     "GET /api/setup": () => Response.json({ needed: false }),
@@ -38,7 +60,9 @@ function start(path: string, role: Role, more: Record<string, Handler> = {}) {
     "GET /api/connections": signedIn(() => ({ connections: [connectionFor()] })),
     "GET /api/connections/c1": signedIn(connectionFor),
     "GET /api/connections/c1/schema": signedIn(() => ({ loaded_at: "", schemas: [] })),
-    "GET /api/questions": signedIn(() => ({ questions: state.questions.map((question) => summary(questionFor(question) as Question)) })),
+    "GET /api/questions": signedIn(() => ({
+      questions: state.questions.map((question) => summary(questionFor(question) as Question)),
+    })),
     "GET /api/questions/q1": () => {
       const [question] = state.questions;
       return question === undefined ? missing() : signedIn(() => questionFor(question))(undefined, new Headers());
@@ -52,17 +76,22 @@ function start(path: string, role: Role, more: Record<string, Handler> = {}) {
   const router = createMemoryRouter(pages, { initialEntries: [path] });
   render(<RouterProvider router={router} />);
   /** Coming back to this tab, until it has the effect that is expected. */
-  const comeBack = (expectation: () => void) => waitFor(() => {
-    fireEvent.focus(window);
-    expectation();
-  });
+  const comeBack = (expectation: () => void) =>
+    waitFor(() => {
+      fireEvent.focus(window);
+      expectation();
+    });
   return { state, router, comeBack, ...server };
 }
 
 const keep = (name: string, sql: string) => {
-  sessionStorage.setItem(`plotgres.draft.u1.${name}`, JSON.stringify({ connectionId: "c1", name: "Mine", sql, version: 3 }));
+  sessionStorage.setItem(
+    `plotgres.draft.u1.${name}`,
+    JSON.stringify({ connectionId: "c1", name: "Mine", sql, version: 3 }),
+  );
 };
-const draft = (name: string) => JSON.parse(sessionStorage.getItem(`plotgres.draft.u1.${name}`) ?? "null") as { sql: string } | null;
+const draft = (name: string) =>
+  JSON.parse(sessionStorage.getItem(`plotgres.draft.u1.${name}`) ?? "null") as { sql: string } | null;
 
 beforeEach(() => {
   sessionStorage.clear();
@@ -74,17 +103,23 @@ describe("when the role changes", () => {
     const { state, comeBack } = start("/connections/c1", "editor");
     await screen.findByRole("heading", { name: "Shop" });
     state.role = "administrator";
-    await comeBack(() => { expect(screen.getByLabelText<HTMLInputElement>("Host").value).toBe("db.internal"); });
+    await comeBack(() => {
+      expect(screen.getByLabelText<HTMLInputElement>("Host").value).toBe("db.internal");
+    });
   });
 
   it("lists connections without gaps for a new administrator", async () => {
     const { state, comeBack } = start("/connections", "editor");
     await screen.findByRole("link", { name: "Shop" });
     const seen = new Set<string>();
-    const observer = new MutationObserver(() => { seen.add(document.body.textContent); });
+    const observer = new MutationObserver(() => {
+      seen.add(document.body.textContent);
+    });
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
     state.role = "administrator";
-    await comeBack(() => { expect(screen.getByText("db.internal:5432/shop")).toBeDefined(); });
+    await comeBack(() => {
+      expect(screen.getByText("db.internal:5432/shop")).toBeDefined();
+    });
     observer.disconnect();
     expect([...seen].filter((text) => text.includes("undefined"))).toEqual([]);
   });
@@ -95,7 +130,9 @@ describe("when the role changes", () => {
     await screen.findByLabelText("Connection");
     state.role = "viewer";
     routes["GET /api/questions/q1"] = () => new Promise(() => undefined);
-    await comeBack(() => { expect(screen.queryByLabelText("Connection")).toBeNull(); });
+    await comeBack(() => {
+      expect(screen.queryByLabelText("Connection")).toBeNull();
+    });
     expect(screen.queryByRole("textbox", { name: /^SQL of/ })).toBeNull();
     expect(draft("q1")?.sql).toBe("select 2 as mine");
   });
@@ -108,7 +145,9 @@ describe("when the role changes", () => {
     await screen.findByLabelText("Connection");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     fireEvent.click(await screen.findByRole("button", { name: "Save question" }));
-    await waitFor(() => { expect(draft("new")).toBeNull(); });
+    await waitFor(() => {
+      expect(draft("new")).toBeNull();
+    });
     const editor = await screen.findByRole("textbox", { name: "SQL of Mine" });
     fireEvent.keyDown(editor, { key: "Tab", ["keyCode"]: 9 });
     await screen.findByText("Not saved");
@@ -120,7 +159,9 @@ describe("when the role changes", () => {
       loaded = true;
       return load?.(body, headers) ?? Response.error();
     };
-    await comeBack(() => { expect(loaded).toBe(true); });
+    await comeBack(() => {
+      expect(loaded).toBe(true);
+    });
     await screen.findByText("Not saved");
     expect((await screen.findByRole("textbox", { name: /^SQL of/ })).textContent).toContain("  select 1 as n");
   });
@@ -133,20 +174,26 @@ it("goes on after signing in again in another tab, and loads what failed", async
   await router.navigate("/dashboards");
   await screen.findByRole("dialog", { name: "Your session has ended" });
   state.signedIn = true;
-  await comeBack(() => { expect(screen.queryByRole("dialog", { name: "Your session has ended" })).toBeNull(); });
+  await comeBack(() => {
+    expect(screen.queryByRole("dialog", { name: "Your session has ended" })).toBeNull();
+  });
   expect(await screen.findByText("First steps")).toBeDefined();
 });
 
 /** Answers a route only when it is told to, in any order. */
 function hold(routes: Record<string, Handler>, route: string) {
   const waiting: ((response: Response) => void)[] = [];
-  routes[route] = () => new Promise((resolve) => { waiting.push(resolve); });
+  routes[route] = () =>
+    new Promise((resolve) => {
+      waiting.push(resolve);
+    });
   return {
     waiting,
-    answer: (index: number, response: Response) => act(async () => {
-      waiting[index]?.(response);
-      await new Promise((resolve) => setTimeout(resolve));
-    }),
+    answer: (index: number, response: Response) =>
+      act(async () => {
+        waiting[index]?.(response);
+        await new Promise((resolve) => setTimeout(resolve));
+      }),
   };
 }
 const ada = { id: "u1", name: "Ada", email: "ada@example.com", role: "editor" };
@@ -159,7 +206,9 @@ describe("answers about the session that arrive late", () => {
     const account = hold(routes, "GET /api/account");
     fireEvent.focus(window);
     fireEvent.focus(window);
-    await waitFor(() => { expect(account.waiting).toHaveLength(2); });
+    await waitFor(() => {
+      expect(account.waiting).toHaveLength(2);
+    });
     await account.answer(1, signInRequired());
     expect(screen.getByRole("dialog", ended)).toBeDefined();
     await account.answer(0, Response.json(ada));
@@ -171,14 +220,18 @@ describe("answers about the session that arrive late", () => {
     await screen.findByRole("link", { name: "Orders" });
     const dashboards = hold(routes, "GET /api/dashboards");
     await router.navigate("/dashboards");
-    await waitFor(() => { expect(dashboards.waiting).toHaveLength(1); });
+    await waitFor(() => {
+      expect(dashboards.waiting).toHaveLength(1);
+    });
     const old = dashboards.waiting[0];
     routes["GET /api/account"] = signInRequired;
     fireEvent.focus(window);
     const dialog = await screen.findByRole("dialog", ended);
     fireEvent.input(screen.getByLabelText("Password"), { target: { value: "made-up password" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    await waitFor(() => { expect(dialog.hasAttribute("open")).toBe(false); });
+    await waitFor(() => {
+      expect(dialog.hasAttribute("open")).toBe(false);
+    });
     await act(async () => {
       old?.(signInRequired());
       await new Promise((resolve) => setTimeout(resolve));
@@ -195,18 +248,24 @@ describe("another account in another tab", () => {
     await screen.findByRole("link", { name: "Orders" });
     const dashboards = hold(routes, "GET /api/dashboards");
     await router.navigate("/dashboards");
-    await waitFor(() => { expect(dashboards.waiting).toHaveLength(1); });
+    await waitFor(() => {
+      expect(dashboards.waiting).toHaveLength(1);
+    });
     const old = dashboards.waiting[0];
     routes["GET /api/account"] = signInRequired;
     fireEvent.focus(window);
     await screen.findByRole("dialog", ended);
     fireEvent.input(screen.getByLabelText("Password"), { target: { value: "made-up password" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    await waitFor(() => { expect(screen.queryByRole("dialog", ended)).toBeNull(); });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", ended)).toBeNull();
+    });
 
     const account = hold(routes, "GET /api/account");
     fireEvent.focus(window);
-    await waitFor(() => { expect(account.waiting).toHaveLength(1); });
+    await waitFor(() => {
+      expect(account.waiting).toHaveLength(1);
+    });
     await act(async () => {
       old?.(signInRequired());
       await new Promise((resolve) => setTimeout(resolve));
@@ -217,12 +276,26 @@ describe("another account in another tab", () => {
 
   it("gets nothing that was started before, and is shown", async () => {
     let signedIn = ada;
-    const otherUser = () => Response.json({ error: { code: "other_user", message: "Someone else has signed in." } }, { status: 409 });
+    const otherUser = () =>
+      Response.json({ error: { code: "other_user", message: "Someone else has signed in." } }, { status: 409 });
     const created: string[] = [];
     const details = { name: "Mine", description: "", refresh_seconds: null };
-    sessionStorage.setItem("plotgres.draft.u1.dashboard.gone", JSON.stringify({
-      details, cards: [{ key: "a", kind: "question", status: "ready", place: { x: 0, y: 0, width: 6, height: 5 }, question: testQuestion() }], version: 1,
-    }));
+    sessionStorage.setItem(
+      "plotgres.draft.u1.dashboard.gone",
+      JSON.stringify({
+        details,
+        cards: [
+          {
+            key: "a",
+            kind: "question",
+            status: "ready",
+            place: { x: 0, y: 0, width: 6, height: 5 },
+            question: testQuestion(),
+          },
+        ],
+        version: 1,
+      }),
+    );
     const { routes } = start("/dashboards", "editor", {
       "GET /api/account": () => Response.json(signedIn),
       "POST /api/dashboards": (_, headers) => {
@@ -237,7 +310,9 @@ describe("another account in another tab", () => {
     const offer = await screen.findByRole("button", { name: "Save as a new dashboard" });
     const questions = hold(routes, "GET /api/library/items?limit=200&item=question%2Fq1");
     fireEvent.click(offer);
-    await waitFor(() => { expect(questions.waiting).toHaveLength(1); });
+    await waitFor(() => {
+      expect(questions.waiting).toHaveLength(1);
+    });
     signedIn = bob;
     // Also if this tab knows it before the request goes on.
     fireEvent.focus(window);
@@ -252,7 +327,9 @@ describe("another account in another tab", () => {
       "GET /api/account": () => Response.json(signedIn),
       "PATCH /api/account": () => Response.json(ada),
     });
-    const save = async () => { fireEvent.click(await screen.findByRole("button", { name: "Save name" })); };
+    const save = async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Save name" }));
+    };
     await save();
     expect(await screen.findAllByText("Your name was saved.")).not.toHaveLength(0);
     const late = hold(routes, "PATCH /api/account");
@@ -273,9 +350,10 @@ describe("another account in another tab", () => {
     const { routes, router } = start("/questions", "editor", { "GET /api/account": () => Response.json(signedIn) });
     await screen.findByRole("link", { name: "Orders" });
     signedIn = bob;
-    routes["GET /api/dashboards"] = (_, headers) => headers.get("Plotgres-User-Id") === "u2"
-      ? Response.json({ dashboards: [] })
-      : Response.json({ error: { code: "other_user", message: "Someone else has signed in." } }, { status: 409 });
+    routes["GET /api/dashboards"] = (_, headers) =>
+      headers.get("Plotgres-User-Id") === "u2"
+        ? Response.json({ dashboards: [] })
+        : Response.json({ error: { code: "other_user", message: "Someone else has signed in." } }, { status: 409 });
     await router.navigate("/dashboards");
     expect(await screen.findByRole("button", { name: /Bob/ })).toBeDefined();
     expect(await screen.findByText("First steps")).toBeDefined();
@@ -283,8 +361,12 @@ describe("another account in another tab", () => {
 });
 
 describe("signing out in another tab", () => {
-  const signOutElsewhere = () => { localStorage.setItem("plotgres.sign-out", `${String(Date.now())}.5`); };
-  const tellThisTab = () => { fireEvent(window, new StorageEvent("storage", { key: "plotgres.sign-out" })); };
+  const signOutElsewhere = () => {
+    localStorage.setItem("plotgres.sign-out", `${String(Date.now())}.5`);
+  };
+  const tellThisTab = () => {
+    fireEvent(window, new StorageEvent("storage", { key: "plotgres.sign-out" }));
+  };
   const openUnsaved = async () => {
     keep("q1", "select 2 as mine");
     const page = start("/questions/q1", "editor");
@@ -306,7 +388,9 @@ describe("signing out in another tab", () => {
   it("is noticed later by a tab that slept, although someone is signed in again", async () => {
     const { comeBack } = await openUnsaved();
     signOutElsewhere();
-    await comeBack(() => { expect(draft("q1")).toBeNull(); });
+    await comeBack(() => {
+      expect(draft("q1")).toBeNull();
+    });
     expect(await screen.findByText("First steps")).toBeDefined();
   });
 
@@ -314,7 +398,9 @@ describe("signing out in another tab", () => {
     const { state, router } = await openUnsaved();
     state.signedIn = false;
     signOutElsewhere();
-    act(() => { fireEvent.focus(window); });
+    act(() => {
+      fireEvent.focus(window);
+    });
     expect(await screen.findByLabelText("Password")).toBeDefined();
     expect([draft("q1"), router.state.location.pathname]).toEqual([null, "/dashboards"]);
   });
@@ -323,14 +409,21 @@ describe("signing out in another tab", () => {
     const { routes } = await openUnsaved();
     hold(routes, "GET /api/account");
     signOutElsewhere();
-    act(() => { fireEvent.focus(window); });
+    act(() => {
+      fireEvent.focus(window);
+    });
     expect(draft("q1")).toBeNull();
     expect(screen.queryByRole("textbox", { name: /^SQL of/ })).toBeNull();
   });
 
   it("does not take what is newer, if it happens while this tab opens", async () => {
     let answer: (response: Response) => void = () => undefined;
-    const { routes, comeBack } = start("/questions/q1", "editor", { "GET /api/account": () => new Promise((resolve) => { answer = resolve; }) });
+    const { routes, comeBack } = start("/questions/q1", "editor", {
+      "GET /api/account": () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    });
     signOutElsewhere();
     routes["GET /api/account"] = () => Response.json(ada); // Signed in again.
     await act(async () => {
@@ -340,7 +433,9 @@ describe("signing out in another tab", () => {
     await screen.findByRole("textbox", { name: /^SQL of/ });
     keep("new", "select 3");
     routes["GET /api/account"] = signInRequired;
-    await comeBack(() => { expect(screen.getByRole("dialog", ended)).toBeDefined(); });
+    await comeBack(() => {
+      expect(screen.getByRole("dialog", ended)).toBeDefined();
+    });
     expect(draft("new")?.sql).toBe("select 3");
   });
 
@@ -350,10 +445,14 @@ describe("signing out in another tab", () => {
     const askedAt = Date.now() - 1;
     const account = routes["GET /api/account"];
     routes["GET /api/account"] = signInRequired;
-    await comeBack(() => { expect(screen.getByRole("dialog", ended)).toBeDefined(); });
+    await comeBack(() => {
+      expect(screen.getByRole("dialog", ended)).toBeDefined();
+    });
     fireEvent.input(screen.getByLabelText("Password"), { target: { value: "made-up password" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    await waitFor(() => { expect(screen.queryByRole("dialog", ended)).toBeNull(); });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", ended)).toBeNull();
+    });
     routes["GET /api/account"] = account ?? signInRequired;
     keep("new", "select 3");
     localStorage.setItem("plotgres.sign-out", `${String(askedAt)}.5`);
@@ -364,16 +463,28 @@ describe("signing out in another tab", () => {
 
   it.each([
     ["was opened since", undefined],
-    ["saw another person since", async ({ routes, comeBack }: ReturnType<typeof start>) => {
-      routes["GET /api/account"] = () => Response.json({ ...ada, id: "u2", name: "Bob" });
-      await comeBack(() => { expect(screen.getByRole("button", { name: /Bob/ })).toBeDefined(); });
-    }],
-    ["saw the session end and another one since", async ({ routes, comeBack }: ReturnType<typeof start>) => {
-      routes["GET /api/account"] = signInRequired;
-      await comeBack(() => { expect(screen.getByRole("dialog", ended)).toBeDefined(); });
-      routes["GET /api/account"] = () => Response.json(ada);
-      await comeBack(() => { expect(screen.queryByRole("dialog", ended)).toBeNull(); });
-    }],
+    [
+      "saw another person since",
+      async ({ routes, comeBack }: ReturnType<typeof start>) => {
+        routes["GET /api/account"] = () => Response.json({ ...ada, id: "u2", name: "Bob" });
+        await comeBack(() => {
+          expect(screen.getByRole("button", { name: /Bob/ })).toBeDefined();
+        });
+      },
+    ],
+    [
+      "saw the session end and another one since",
+      async ({ routes, comeBack }: ReturnType<typeof start>) => {
+        routes["GET /api/account"] = signInRequired;
+        await comeBack(() => {
+          expect(screen.getByRole("dialog", ended)).toBeDefined();
+        });
+        routes["GET /api/account"] = () => Response.json(ada);
+        await comeBack(() => {
+          expect(screen.queryByRole("dialog", ended)).toBeNull();
+        });
+      },
+    ],
   ])("told late takes nothing from a tab that %s", async (_, meanwhile) => {
     let askedAt = Date.now() - 1;
     const page = start("/questions/q1", "editor");
@@ -400,7 +511,9 @@ describe("signing out in another tab", () => {
     // What is written from now on stays when the session only expires.
     keep("new", "select 3");
     state.signedIn = false;
-    await comeBack(() => { expect(screen.getByRole("dialog", ended)).toBeDefined(); });
+    await comeBack(() => {
+      expect(screen.getByRole("dialog", ended)).toBeDefined();
+    });
     expect(draft("new")?.sql).toBe("select 3");
   });
 });
@@ -432,16 +545,29 @@ it("says so when signing out failed", async () => {
 });
 
 describe("a schema that is read again", () => {
-  const table = { name: "orders", kind: "table", comment: "", estimated_rows: 1, columns: [], primary_key: [], unique_keys: [], foreign_keys: [] };
+  const table = {
+    name: "orders",
+    kind: "table",
+    comment: "",
+    estimated_rows: 1,
+    columns: [],
+    primary_key: [],
+    unique_keys: [],
+    foreign_keys: [],
+  };
   const open = async () => {
     const page = start("/connections/c1", "editor", {
-      "GET /api/connections/c1/schema": () => Response.json({ loaded_at: "", types: {}, schemas: [{ name: "public", comment: "", tables: [table] }] }),
+      "GET /api/connections/c1/schema": () =>
+        Response.json({ loaded_at: "", types: {}, schemas: [{ name: "public", comment: "", tables: [table] }] }),
     });
     await screen.findByRole("tree");
     return page;
   };
-  const refuse = (status: number) => () => Response.json({ error: { code: "no", message: "It did not work." } }, { status });
-  const refresh = () => { fireEvent.click(screen.getByRole("button", { name: "Refresh schema" })); };
+  const refuse = (status: number) => () =>
+    Response.json({ error: { code: "no", message: "It did not work." } }, { status });
+  const refresh = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Refresh schema" }));
+  };
 
   it.each([403, 404])("goes away with the access to it (%i)", async (status) => {
     const { routes } = await open();
@@ -476,7 +602,9 @@ describe("unsaved SQL that has no page any more", () => {
     expect((await screen.findByRole("textbox", { name: "SQL of Mine" })).textContent).toBe("select 2 as mine");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     fireEvent.click(await screen.findByRole("button", { name: "Save question" }));
-    await waitFor(() => { expect(router.state.location.pathname).toBe("/questions/q2"); });
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/questions/q2");
+    });
     expect(sent("POST /api/questions")).toMatchObject([{ sql: "select 2 as mine" }]);
     expect(sent("POST /api/questions")[0]).not.toHaveProperty("version");
     // The other new question is not touched.
@@ -500,7 +628,9 @@ describe("unsaved SQL that has no page any more", () => {
     expect(await screen.findByText(/^1 row in/)).toBeDefined();
     expect(screen.queryByRole("link", offer)).toBeNull();
     await router.navigate("/questions/new");
-    await waitFor(() => { expect(screen.getByRole("group", { name: "SQL" }).textContent).toBe("select 3 as other"); });
+    await waitFor(() => {
+      expect(screen.getByRole("group", { name: "SQL" }).textContent).toBe("select 3 as other");
+    });
   });
 
   it("stays when this person deletes the question, for when it comes back from the archive", async () => {
@@ -529,7 +659,10 @@ describe("the first page", () => {
   };
 
   // The first address leads to another page, for which the router begins again.
-  it.each([["/", "Dashboards"], ["/account", "Your account"]])("asks at %s who is signed in while its code still loads, and only once", async (path, title) => {
+  it.each([
+    ["/", "Dashboards"],
+    ["/account", "Your account"],
+  ])("asks at %s who is signed in while its code still loads, and only once", async (path, title) => {
     const { sent, router } = open(path, { [account]: ada });
     // Nothing is on the screen yet, and SessionGate comes only with it.
     expect(sent(account)).toHaveLength(1);
@@ -549,7 +682,9 @@ describe("the first page", () => {
   });
 
   it("can ask again if the server did not answer", async () => {
-    const { routes, router } = open("/dashboards", { [account]: () => Promise.reject(new TypeError("Failed to fetch")) });
+    const { routes, router } = open("/dashboards", {
+      [account]: () => Promise.reject(new TypeError("Failed to fetch")),
+    });
     render(<RouterProvider router={router} />);
     const again = await screen.findByRole("button", { name: "Try again" });
     routes[account] = signInRequired;

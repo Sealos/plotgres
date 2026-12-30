@@ -19,7 +19,9 @@ const open = (connections: readonly object[]) => {
 
 it("tells a person without access whom to ask, and not that there are no questions", async () => {
   open([]);
-  expect(await screen.findByText("You do not have access to any connection yet. Ask an administrator for it.")).toBeDefined();
+  expect(
+    await screen.findByText("You do not have access to any connection yet. Ask an administrator for it."),
+  ).toBeDefined();
   expect(screen.queryByText(/^There are no saved questions/)).toBeNull();
   expect(screen.queryByText("No questions yet")).toBeNull();
 });
@@ -33,7 +35,8 @@ it("finds the access that was given since the lists were loaded", async () => {
   const server = open([]);
   let asked = 0;
   // The first answer is that of the shell, before somebody gave access.
-  server.routes["GET /api/connections"] = () => Response.json({ connections: asked++ === 0 ? [] : [{ id: "c1", name: "Shop", access: "view" }] });
+  server.routes["GET /api/connections"] = () =>
+    Response.json({ connections: asked++ === 0 ? [] : [{ id: "c1", name: "Shop", access: "view" }] });
   expect(await screen.findByText("There are no saved questions that you can see.")).toBeDefined();
   expect(server.sent("GET /api/questions").length).toBeGreaterThan(1);
 });

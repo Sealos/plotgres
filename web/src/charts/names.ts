@@ -29,7 +29,10 @@ function cutNames(names: readonly string[], width: number, inMiddle: boolean): s
     }
     let [start, end] = ["", ""];
     for (let index = 0; index < name.length; index++) {
-      const next: [string, string] = inMiddle && index % 2 === 1 ? [start, (name.at(-1 - end.length) ?? "") + end] : [start + (name[start.length] ?? ""), end];
+      const next: [string, string] =
+        inMiddle && index % 2 === 1
+          ? [start, (name.at(-1 - end.length) ?? "") + end]
+          : [start + (name[start.length] ?? ""), end];
       if (textWidth(next.join("")) > room) {
         break;
       }
@@ -54,7 +57,11 @@ export function shortNames(names: readonly string[], width: number): readonly st
  * same. Dates and numbers are wrong without their end. Room for every name, if
  * that leaves enough to read. Otherwise some are left out.
  */
-export function categoryLabelSize(labels: SeriesChart["x"], width: number, keepWhole: boolean): { interval?: number; formatter?: (_: string, index: number) => string } {
+export function categoryLabelSize(
+  labels: SeriesChart["x"],
+  width: number,
+  keepWhole: boolean,
+): { interval?: number; formatter?: (_: string, index: number) => string } {
   // The labels of the vertical axis and the margins take the rest.
   const band = (width - 70) / labels.length;
   const names = labels.map(String);
@@ -66,7 +73,9 @@ export function categoryLabelSize(labels: SeriesChart["x"], width: number, keepW
   const count = new Set(names).size;
   const cut = (inMiddle: boolean, at: number) => {
     const shorter = cutNames(names, at, inMiddle);
-    return new Set(shorter).size === count ? { formatter: (_: string, index: number) => shorter[index] ?? "" } : undefined;
+    return new Set(shorter).size === count
+      ? { formatter: (_: string, index: number) => shorter[index] ?? "" }
+      : undefined;
   };
   const all = size.interval === undefined ? {} : { interval: size.interval };
   // An end alone says little in a narrow place.
@@ -78,8 +87,12 @@ export function categoryLabelSize(labels: SeriesChart["x"], width: number, keepW
 }
 
 /** Whether all names are dates, months or numbers as text, which follow each other. Then people can guess those between two others. */
-export const areInSequence = ({ x, keepWhole }: SeriesChart) => keepWhole || x.every((name) => /^\d[\d\s.:/+-]*$/.test(String(name)));
+export const areInSequence = ({ x, keepWhole }: SeriesChart) =>
+  keepWhole || x.every((name) => /^\d[\d\s.:/+-]*$/.test(String(name)));
 
 /** Whether names below the axis are missing, which nobody could guess. */
 export const leavesOutNames = (chart: SeriesChart, width: number) =>
-  width > 0 && chart.xAxis === "category" && !areInSequence(chart) && categoryLabelSize(chart.x, width, false).interval !== 0;
+  width > 0 &&
+  chart.xAxis === "category" &&
+  !areInSequence(chart) &&
+  categoryLabelSize(chart.x, width, false).interval !== 0;

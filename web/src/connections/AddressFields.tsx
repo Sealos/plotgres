@@ -43,11 +43,20 @@ export function AddressFields({ offered, onRead, children }: AddressFieldsProps)
   return (
     <div
       className={styles.fields}
-      onPasteCapture={(event) => { takeFrom(event, event.clipboardData); }}
-      onDropCapture={(event) => { takeFrom(event, event.dataTransfer); }}
+      onPasteCapture={(event) => {
+        takeFrom(event, event.clipboardData);
+      }}
+      onDropCapture={(event) => {
+        takeFrom(event, event.dataTransfer);
+      }}
       onBlurCapture={({ target }) => {
         // It was typed, or inserted by a keyboard, into one of the other fields.
-        if (target instanceof HTMLInputElement && target.name !== "address" && target.name !== "password" && looksLikeAddress(target.value)) {
+        if (
+          target instanceof HTMLInputElement &&
+          target.name !== "address" &&
+          target.name !== "password" &&
+          looksLikeAddress(target.value)
+        ) {
           const given = target.value;
           target.value = "";
           take(given);
@@ -88,7 +97,13 @@ export function AddressFields({ offered, onRead, children }: AddressFieldsProps)
             }}
           />
         )}
-        <div role="status">{answer !== undefined && <p className={styles.read} data-tone={answer.tone}>{answer.text}</p>}</div>
+        <div role="status">
+          {answer !== undefined && (
+            <p className={styles.read} data-tone={answer.tone}>
+              {answer.text}
+            </p>
+          )}
+        </div>
       </div>
       {children}
     </div>

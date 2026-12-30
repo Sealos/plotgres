@@ -36,7 +36,12 @@ interface Options {
 /** Runs the cards of a public link, a few at a time, and first those on the screen: all on the open tab when the dashboard arrives, and then those whose filters change or whose tab opens. */
 export function useSharedCards({ door, dashboard, cards, values, onOutdated }: Options) {
   const [states, setStates] = useState<ReadonlyMap<string, CardState>>(new Map());
-  const work = useRef({ queue: [] as { key: string; run: () => Promise<void> }[], active: 0, current: new Map<string, AbortController>(), running: new Map<string, AbortController>() });
+  const work = useRef({
+    queue: [] as { key: string; run: () => Promise<void> }[],
+    active: 0,
+    current: new Map<string, AbortController>(),
+    running: new Map<string, AbortController>(),
+  });
   /** What each card was asked with last, for this dashboard. */
   const last = useRef<{ dashboard: SharedDashboard; asked: Map<string, Options["values"]> }>(undefined);
 
@@ -68,51 +73,66 @@ export function useSharedCards({ door, dashboard, cards, values, onOutdated }: O
   }, []);
   const runAgain = useRef(runNext);
 
-  const start = useCallback((card: SharedCard, given: Readonly<Record<string, string>>) => {
-    const { queue, current } = work.current;
-    current.get(card.key)?.abort();
-    const controller = new AbortController();
-    const { signal } = controller;
-    const sent = Object.fromEntries(Object.entries(given).map(([name, value]) => [name, toSentValue(value, dashboard.filters.find((filter) => filter.name === name)?.multiple)]));
-    current.set(card.key, controller);
-    const { running } = work.current;
-    running.set(card.key, controller);
-    const done = () => {
-      if (running.get(card.key) === controller) {
-        running.delete(card.key);
-      }
-    };
-    setStates((before) => {
-      const known = before.get(card.key);
-      return new Map(before).set(card.key, { ...(known?.answer === undefined ? {} : { answer: known.answer }), loading: true, values: given });
-    });
-    // An entry from before would wait until its card is the nearest one. A page that is loaded again all the time would collect them.
-    const before = queue.findIndex(({ key }) => key === card.key);
-    if (before >= 0) {
-      queue.splice(before, 1);
-    }
-    queue.push({ key: card.key, run: async () => {
-      if (signal.aborted) {
-        return;
-      }
-      try {
-        const answer = await runShared(door, card.key, { version: dashboard.version, filters: sent }, signal);
-        signal.throwIfAborted();
-        done();
-        setStates((before) => new Map(before).set(card.key, { answer, loading: false, values: given }));
-      } catch (error) {
-        if (isAborted(error, signal)) {
-          return;
+  const start = useCallback(
+    (card: SharedCard, given: Readonly<Record<string, string>>) => {
+      const { queue, current } = work.current;
+      current.get(card.key)?.abort();
+      const controller = new AbortController();
+      const { signal } = controller;
+      const sent = Object.fromEntries(
+        Object.entries(given).map(([name, value]) => [
+          name,
+          toSentValue(value, dashboard.filters.find((filter) => filter.name === name)?.multiple),
+        ]),
+      );
+      current.set(card.key, controller);
+      const { running } = work.current;
+      running.set(card.key, controller);
+      const done = () => {
+        if (running.get(card.key) === controller) {
+          running.delete(card.key);
         }
-        done();
-        const { code, message } = toApiError(error);
-        setStates((before) => new Map(before).set(card.key, { error: message, loading: false, values: given }));
-        if (isGone(error) || isExpired(error) || code === "dashboard_changed") {
-          onOutdated();
-        }
+      };
+      setStates((before) => {
+        const known = before.get(card.key);
+        return new Map(before).set(card.key, {
+          ...(known?.answer === undefined ? {} : { answer: known.answer }),
+          loading: true,
+          values: given,
+        });
+      });
+      // An entry from before would wait until its card is the nearest one. A page that is loaded again all the time would collect them.
+      const before = queue.findIndex(({ key }) => key === card.key);
+      if (before >= 0) {
+        queue.splice(before, 1);
       }
-    } });
-  }, [door, dashboard, onOutdated]);
+      queue.push({
+        key: card.key,
+        run: async () => {
+          if (signal.aborted) {
+            return;
+          }
+          try {
+            const answer = await runShared(door, card.key, { version: dashboard.version, filters: sent }, signal);
+            signal.throwIfAborted();
+            done();
+            setStates((before) => new Map(before).set(card.key, { answer, loading: false, values: given }));
+          } catch (error) {
+            if (isAborted(error, signal)) {
+              return;
+            }
+            done();
+            const { code, message } = toApiError(error);
+            setStates((before) => new Map(before).set(card.key, { error: message, loading: false, values: given }));
+            if (isGone(error) || isExpired(error) || code === "dashboard_changed") {
+              onOutdated();
+            }
+          }
+        },
+      });
+    },
+    [door, dashboard, onOutdated],
+  );
 
   useEffect(() => {
     if (last.current?.dashboard !== dashboard) {

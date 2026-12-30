@@ -5,9 +5,9 @@ import type { LogEntry } from "./options.js";
 export interface Thread {
   postMessage: (message: ToWorker, transfer: ArrayBuffer[]) => void;
   terminate: () => Promise<unknown>;
-  on: ((event: "message", listener: (message: FromWorker) => void) => unknown)
-    & ((event: "error", listener: (error: unknown) => void) => unknown)
-    & ((event: "exit", listener: (code: number) => void) => unknown);
+  on: ((event: "message", listener: (message: FromWorker) => void) => unknown) &
+    ((event: "error", listener: (error: unknown) => void) => unknown) &
+    ((event: "exit", listener: (code: number) => void) => unknown);
 }
 
 export type AboutRequest = Extract<FromWorker, { id: number }>;
@@ -57,16 +57,27 @@ export class Server {
     this.listeners = listeners;
     this.ready = this.#ready.promise;
     this.ready.catch(() => undefined); // Nobody has to wait for it, and the log has the reason too.
-    this.#startTimer = setTimeout(() => { this.#open(); }, longestStart);
+    this.#startTimer = setTimeout(() => {
+      this.#open();
+    }, longestStart);
     this.#startTimer.unref(); // What runs the server keeps the process running.
     this.#thread = start();
-    this.#thread.on("message", (message) => { this.#receive(message); });
-    this.#thread.on("error", (error) => { this.#end(error instanceof Error ? error : new Error(String(error))); });
-    this.#thread.on("exit", (code) => { this.#end(new Error(`its thread ended with code ${String(code)}`)); });
+    this.#thread.on("message", (message) => {
+      this.#receive(message);
+    });
+    this.#thread.on("error", (error) => {
+      this.#end(error instanceof Error ? error : new Error(String(error)));
+    });
+    this.#thread.on("exit", (code) => {
+      this.#end(new Error(`its thread ended with code ${String(code)}`));
+    });
   }
 
   /** Sends a request. `answer` gets every message about it until its end, also if the server stops. */
-  request(message: Omit<Extract<ToWorker, { type: "request" }>, "type" | "id">, answer: (message: AboutRequest) => void): number {
+  request(
+    message: Omit<Extract<ToWorker, { type: "request" }>, "type" | "id">,
+    answer: (message: AboutRequest) => void,
+  ): number {
     const id = ++this.#last;
     this.#requests.set(id, answer);
     this.send({ type: "request", id, ...message });
@@ -78,7 +89,10 @@ export class Server {
       this.#requests.delete(message.id);
     }
     // Health checks get their answer as soon as there is one.
-    if (this.#early !== undefined && !(message.type === "request" && /\/(?:healthz|readyz)(?:\?|$)/.test(message.url))) {
+    if (
+      this.#early !== undefined &&
+      !(message.type === "request" && /\/(?:healthz|readyz)(?:\?|$)/.test(message.url))
+    ) {
       this.#early.push(message);
     } else {
       this.#thread.postMessage(message, transferred(message));
@@ -156,7 +170,11 @@ export class Server {
         if (message.as === "program") {
           this.write("INFO", "Plotgres runs as a program of its own", { runs_as: message.as, pid: message.pid });
         } else {
-          this.write(message.isWanted ? "INFO" : "WARN", "Plotgres runs as WebAssembly in a thread, which is slower and needs more memory", { runs_as: message.as, reason: message.reason });
+          this.write(
+            message.isWanted ? "INFO" : "WARN",
+            "Plotgres runs as WebAssembly in a thread, which is slower and needs more memory",
+            { runs_as: message.as, reason: message.reason },
+          );
         }
         break;
       case "ready":
@@ -165,7 +183,11 @@ export class Server {
         break;
       case "stopped": {
         const words = this.#words.join("\n").replace(/^plotgres: /, "");
-        this.#end(message.code === 0 && this.stopped === "closed" ? undefined : new Error(words === "" ? `it ended with code ${String(message.code)}` : words));
+        this.#end(
+          message.code === 0 && this.stopped === "closed"
+            ? undefined
+            : new Error(words === "" ? `it ended with code ${String(message.code)}` : words),
+        );
         break;
       }
       default: {
@@ -180,7 +202,9 @@ export class Server {
 
   /** A mistake in a function of the application must not end it from here, where it cannot catch anything. */
   #tell(listener: () => unknown) {
-    const report = (error: unknown) => { console.error("A function that the application gave to Plotgres failed:", error); };
+    const report = (error: unknown) => {
+      console.error("A function that the application gave to Plotgres failed:", error);
+    };
     try {
       Promise.resolve(listener()).catch(report); // The function can be asynchronous too.
     } catch (error) {
@@ -192,7 +216,8 @@ export class Server {
     const entry = entryOf(line);
     if (entry !== undefined) {
       this.#tell(() => this.listeners.log(entry));
-    } else if (this.#words.length < 40) { // Of a crash, the rest is only where each part of the program was.
+    } else if (this.#words.length < 40) {
+      // Of a crash, the rest is only where each part of the program was.
       this.#words.push(line);
     }
   }

@@ -22,7 +22,17 @@ interface FullScreenProps {
 }
 
 /** A dashboard for a screen on the wall: without menus, and with how old its numbers are. */
-export function FullScreen({ name, filters, updatedAt, seconds, error, failed, reload, onLeave, children }: FullScreenProps) {
+export function FullScreen({
+  name,
+  filters,
+  updatedAt,
+  seconds,
+  error,
+  failed,
+  reload,
+  onLeave,
+  children,
+}: FullScreenProps) {
   useAwake();
   const now = useNow(5000);
   const online = useOnline();
@@ -44,7 +54,9 @@ export function FullScreen({ name, filters, updatedAt, seconds, error, failed, r
           {isWarning && <Icon name="warning" />}
           {text}
         </p>
-        <span className={styles.leave}><IconButton icon="close" label="Leave the full screen" onClick={onLeave} /></span>
+        <span className={styles.leave}>
+          <IconButton icon="close" label="Leave the full screen" onClick={onLeave} />
+        </span>
       </header>
       {children}
     </div>

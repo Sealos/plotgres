@@ -11,7 +11,15 @@ vi.mock("../session/goTo", async (load) => ({ ...(await load<typeof import("../s
 
 const query = "client_id=https%3A%2F%2Fclaude.ai%2Fclient&state=a%26b";
 const asked: AskedAccess = {
-  name: "Claude", host: "claude.ai", on_computer: false, scopes: ["library:read", "sql:run"], max_days: 90, needs_password: true, paused: false, has_groups: false, problem: null,
+  name: "Claude",
+  host: "claude.ai",
+  on_computer: false,
+  scopes: ["library:read", "sql:run"],
+  max_days: 90,
+  needs_password: true,
+  paused: false,
+  has_groups: false,
+  problem: null,
   decline_url: "https://claude.ai/callback?error=access_denied",
 };
 
@@ -30,10 +38,14 @@ function open(more: Record<string, Handler>, address = `/connect?${query}`, role
   render(<RouterProvider router={router} />);
   return { ...server, router };
 }
-const press = (name: string) => { fireEvent.click(screen.getByRole("button", { name })); };
+const press = (name: string) => {
+  fireEvent.click(screen.getByRole("button", { name }));
+};
 
 it("says who asks, offers only what is asked for, and goes back with the answer", async () => {
-  const { sent, router } = open({ "POST /api/oauth/agree": () => Response.json({ url: "https://claude.ai/callback?code=c" }) });
+  const { sent, router } = open({
+    "POST /api/oauth/agree": () => Response.json({ url: "https://claude.ai/callback?code=c" }),
+  });
   expect(await screen.findByText("claude.ai")).toBeDefined();
   expect(screen.getByText(/for you, Ada \(ada@example.com\)/)).toBeDefined();
   // The address keeps nothing, and the server gets all of it as it was.
@@ -45,10 +57,16 @@ it("says who asks, offers only what is asked for, and goes back with the answer"
   press("Connect");
   expect(await screen.findByText("Enter your password.")).toBeDefined();
   expect(sent("POST /api/oauth/agree")).toEqual([]);
-  fireEvent.change(screen.getByLabelText("Your password in Plotgres", { selector: "input" }), { target: { value: "a long password" } });
+  fireEvent.change(screen.getByLabelText("Your password in Plotgres", { selector: "input" }), {
+    target: { value: "a long password" },
+  });
   press("Connect");
-  await waitFor(() => { expect(goTo).toHaveBeenCalledWith("https://claude.ai/callback?code=c"); });
-  expect(sent("POST /api/oauth/agree")).toEqual([{ query, scopes: ["library:read"], expires_in_days: 30, password: "a long password" }]);
+  await waitFor(() => {
+    expect(goTo).toHaveBeenCalledWith("https://claude.ai/callback?code=c");
+  });
+  expect(sent("POST /api/oauth/agree")).toEqual([
+    { query, scopes: ["library:read"], expires_in_days: 30, password: "a long password" },
+  ]);
   expect(await screen.findByText("Going back to Claude")).toBeDefined();
   expect(sessionStorage.getItem("plotgres.connect")).toBeNull();
 });
@@ -56,17 +74,22 @@ it("says who asks, offers only what is asked for, and goes back with the answer"
 it("asks for a code too from somebody with a second factor", async () => {
   const { sent } = open({
     "POST /api/oauth/check": () => Response.json({ ...asked, needs_code: true }),
-    "POST /api/oauth/agree": () => Response.json({ error: { code: "wrong_code", message: "This code is wrong." } }, { status: 403 }),
+    "POST /api/oauth/agree": () =>
+      Response.json({ error: { code: "wrong_code", message: "This code is wrong." } }, { status: 403 }),
   });
   await screen.findByText("claude.ai");
-  fireEvent.change(screen.getByLabelText("Your password in Plotgres", { selector: "input" }), { target: { value: "a long password" } });
+  fireEvent.change(screen.getByLabelText("Your password in Plotgres", { selector: "input" }), {
+    target: { value: "a long password" },
+  });
   press("Connect");
   expect(await screen.findByText("Enter a code.")).toBeDefined();
   expect(sent("POST /api/oauth/agree")).toEqual([]);
   fireEvent.change(screen.getByLabelText("Code from your authenticator app"), { target: { value: "123456" } });
   press("Connect");
   expect(await screen.findByText("This code is wrong.")).toBeDefined();
-  expect(sent("POST /api/oauth/agree")).toEqual([{ query, scopes: ["library:read"], expires_in_days: 30, password: "a long password", code: "123456" }]);
+  expect(sent("POST /api/oauth/agree")).toEqual([
+    { query, scopes: ["library:read"], expires_in_days: 30, password: "a long password", code: "123456" },
+  ]);
   expect(goTo).not.toHaveBeenCalled();
 });
 
@@ -75,16 +98,22 @@ it("shows the field for a code when the second factor was set up after the page 
   const { sent } = open({
     "POST /api/oauth/agree": () => {
       const code = refusals.shift();
-      return code === undefined ? Response.json({ url: "https://claude.ai/callback?code=c" }) : Response.json({ error: { code, message: `Refused: ${code}` } }, { status: 403 });
+      return code === undefined
+        ? Response.json({ url: "https://claude.ai/callback?code=c" })
+        : Response.json({ error: { code, message: `Refused: ${code}` } }, { status: 403 });
     },
   });
   await screen.findByText("claude.ai");
   expect(screen.queryByLabelText("Code from your authenticator app")).toBeNull();
-  fireEvent.change(screen.getByLabelText("Your password in Plotgres", { selector: "input" }), { target: { value: "a long password" } });
+  fireEvent.change(screen.getByLabelText("Your password in Plotgres", { selector: "input" }), {
+    target: { value: "a long password" },
+  });
   press("Connect");
   const field = await screen.findByLabelText("Code from your authenticator app");
   expect(screen.getAllByText("Refused: second_factor_required")).toHaveLength(1);
-  await waitFor(() => { expect(document.activeElement).toBe(field); });
+  await waitFor(() => {
+    expect(document.activeElement).toBe(field);
+  });
   // It stays when the error goes, and is asked for from now on.
   fireEvent.input(field, { target: { value: "1" } });
   expect(screen.queryByText("Refused: second_factor_required")).toBeNull();
@@ -96,8 +125,14 @@ it("shows the field for a code when the second factor was set up after the page 
   expect(await screen.findByText("Refused: code_used")).toBeDefined();
   fireEvent.input(field, { target: { value: "654321" } });
   press("Connect");
-  await waitFor(() => { expect(goTo).toHaveBeenCalledWith("https://claude.ai/callback?code=c"); });
-  expect(sent("POST /api/oauth/agree").map((body) => (body as { code?: string }).code)).toEqual([undefined, "123456", "654321"]);
+  await waitFor(() => {
+    expect(goTo).toHaveBeenCalledWith("https://claude.ai/callback?code=c");
+  });
+  expect(sent("POST /api/oauth/agree").map((body) => (body as { code?: string }).code)).toEqual([
+    undefined,
+    "123456",
+    "654321",
+  ]);
 });
 
 it("goes back without anything when somebody does not want it", async () => {
@@ -114,14 +149,28 @@ it("warns that any program on the computer can be the one that asks", async () =
 });
 
 it("leads nowhere when it is not known who asks", async () => {
-  open({ "POST /api/oauth/check": () => Response.json({ error: { code: "application_not_allowed", message: "Applications of evil.example cannot connect here." } }, { status: 403 }) });
+  open({
+    "POST /api/oauth/check": () =>
+      Response.json(
+        { error: { code: "application_not_allowed", message: "Applications of evil.example cannot connect here." } },
+        { status: 403 },
+      ),
+  });
   expect(await screen.findByText("Applications of evil.example cannot connect here.")).toBeDefined();
   expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
   expect(goTo).not.toHaveBeenCalled();
 });
 
 it("says what is wrong with a request, and tells the application only after a click", async () => {
-  open({ "POST /api/oauth/check": () => Response.json({ ...asked, scopes: [], problem: "PKCE is required.", decline_url: "https://claude.ai/callback?error=invalid_request" }) });
+  open({
+    "POST /api/oauth/check": () =>
+      Response.json({
+        ...asked,
+        scopes: [],
+        problem: "PKCE is required.",
+        decline_url: "https://claude.ai/callback?error=invalid_request",
+      }),
+  });
   expect(await screen.findByText(/PKCE is required/)).toBeDefined();
   expect(goTo).not.toHaveBeenCalled();
   press("Back to the application");
@@ -132,7 +181,10 @@ it("keeps the request while somebody signs in", async () => {
   let signedIn = false;
   const account = { id: "u1", name: "Ada", email: "ada@example.com", role: "editor" };
   open({
-    "GET /api/account": () => signedIn ? Response.json(account) : Response.json({ error: { code: "sign_in_required", message: "Sign in." } }, { status: 401 }),
+    "GET /api/account": () =>
+      signedIn
+        ? Response.json(account)
+        : Response.json({ error: { code: "sign_in_required", message: "Sign in." } }, { status: 401 }),
     "GET /api/setup": () => Response.json({ needed: false }),
     "GET /api/sign-in": () => Response.json({ password: true, providers: [] }),
     "POST /api/session": () => {
@@ -151,7 +203,10 @@ it("lets somebody whose tokens are paused sign in again first, and then asks", a
   let signedIn = true;
   let paused = true;
   const { sent, router } = open({
-    "GET /api/account": () => signedIn ? Response.json(account) : Response.json({ error: { code: "sign_in_required", message: "Sign in." } }, { status: 401 }),
+    "GET /api/account": () =>
+      signedIn
+        ? Response.json(account)
+        : Response.json({ error: { code: "sign_in_required", message: "Sign in." } }, { status: 401 }),
     "GET /api/setup": () => Response.json({ needed: false }),
     "GET /api/sign-in": () => Response.json({ password: true, providers: [] }),
     "DELETE /api/session": () => {
@@ -170,7 +225,9 @@ it("lets somebody whose tokens are paused sign in again first, and then asks", a
   expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
   press("Sign out");
   fireEvent.change(await screen.findByLabelText("Email"), { target: { value: "ada@example.com" } });
-  await waitFor(() => { expect(router.state.location.pathname).toBe("/connect"); });
+  await waitFor(() => {
+    expect(router.state.location.pathname).toBe("/connect");
+  });
   expect(router.state.location.search).toBe("");
   fireEvent.change(screen.getByLabelText("Password", { selector: "input" }), { target: { value: "a long password" } });
   press("Sign in");

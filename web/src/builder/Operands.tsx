@@ -55,10 +55,14 @@ interface ValueProps extends Pick<OperandsProps, "category" | "values"> {
 /** One value in the form that suits the type of the column. */
 function Value({ label, category, asksTime = false, values, value, onChange }: ValueProps) {
   if (category === "boolean" || values.length > 0) {
-    const options = category === "boolean"
-      ? [{ value: "true", label: "True" }, { value: "false", label: "False" }]
-      // Nothing chosen is the empty text too. "Is any of" can ask for that one.
-      : values.filter((each) => each !== "").map((each) => ({ value: each, label: each }));
+    const options =
+      category === "boolean"
+        ? [
+            { value: "true", label: "True" },
+            { value: "false", label: "False" },
+          ]
+        : // Nothing chosen is the empty text too. "Is any of" can ask for that one.
+          values.filter((each) => each !== "").map((each) => ({ value: each, label: each }));
     // What the type does not have any more stays visible, so that it can be replaced.
     const known = value === "" || options.some((option) => option.value === value);
     return (
@@ -66,8 +70,14 @@ function Value({ label, category, asksTime = false, values, value, onChange }: V
         name="value"
         label={label}
         value={value}
-        options={[...(value === "" ? [{ value: "", label: "Choose" }] : []), ...(known ? [] : [{ value, label: value }]), ...options]}
-        onChange={(event) => { onChange(event.target.value); }}
+        options={[
+          ...(value === "" ? [{ value: "", label: "Choose" }] : []),
+          ...(known ? [] : [{ value, label: value }]),
+          ...options,
+        ]}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
         data-autofocus
       />
     );
@@ -79,12 +89,22 @@ function Value({ label, category, asksTime = false, values, value, onChange }: V
     <TextField
       name="value"
       label={label}
-      type={category === "date" || (category === "timestamp" && !withTime) ? "date" : withTime ? timeType : category === "time" && (value === "" || isClockTime(value)) ? "time" : "text"}
+      type={
+        category === "date" || (category === "timestamp" && !withTime)
+          ? "date"
+          : withTime
+            ? timeType
+            : category === "time" && (value === "" || isClockTime(value))
+              ? "time"
+              : "text"
+      }
       inputMode={category === "number" ? "decimal" : undefined}
       autoComplete="off"
       placeholder={examples[category]}
       value={withTime && timeType === "datetime-local" ? value.replace(" ", "T") : value}
-      onChange={(event) => { onChange(event.target.value); }}
+      onChange={(event) => {
+        onChange(event.target.value);
+      }}
       data-autofocus
     />
   );
@@ -107,7 +127,16 @@ export function Operands(props: OperandsProps) {
     return null;
   }
   if (props.isPeriod === true) {
-    return <PeriodField name="period" label="Period" value={first} onChange={(value) => { onChange(present([value])); }} />;
+    return (
+      <PeriodField
+        name="period"
+        label="Period"
+        value={first}
+        onChange={(value) => {
+          onChange(present([value]));
+        }}
+      />
+    );
   }
   if (props.source !== undefined && (count === "many" || count === "one")) {
     const multiple = count === "many";
@@ -119,7 +148,9 @@ export function Operands(props: OperandsProps) {
         multiple={multiple}
         source={props.source}
         value={multiple ? writeList(operands) : first}
-        onChange={(value) => { onChange(multiple ? readList(value) : present([value])); }}
+        onChange={(value) => {
+          onChange(multiple ? readList(value) : present([value]));
+        }}
       />
     );
   }
@@ -135,7 +166,11 @@ export function Operands(props: OperandsProps) {
         const { checked } = event.target;
         setWantsTime(checked);
         const all = count === "two" ? [first, second] : [first];
-        onChange(present(all.map((value) => (checked ? `${value === "" ? today() : value.slice(0, 10)}T00:00` : value.slice(0, 10)))));
+        onChange(
+          present(
+            all.map((value) => (checked ? `${value === "" ? today() : value.slice(0, 10)}T00:00` : value.slice(0, 10))),
+          ),
+        );
       }}
     />
   );
@@ -143,8 +178,26 @@ export function Operands(props: OperandsProps) {
     return (
       <>
         <div className={styles.pair}>
-          <Value label="From" category={category} asksTime={withTime} values={values} value={first} onChange={(value) => { onChange(present([value, second])); }} />
-          <Value label="To" category={category} asksTime={withTime} values={values} value={second} onChange={(value) => { onChange(present([first, value])); }} />
+          <Value
+            label="From"
+            category={category}
+            asksTime={withTime}
+            values={values}
+            value={first}
+            onChange={(value) => {
+              onChange(present([value, second]));
+            }}
+          />
+          <Value
+            label="To"
+            category={category}
+            asksTime={withTime}
+            values={values}
+            value={second}
+            onChange={(value) => {
+              onChange(present([first, value]));
+            }}
+          />
         </div>
         {clock}
       </>
@@ -152,7 +205,16 @@ export function Operands(props: OperandsProps) {
   }
   return (
     <>
-      <Value label="Value" category={category} asksTime={exactTime || withTime} values={values} value={first} onChange={(value) => { onChange(present([value])); }} />
+      <Value
+        label="Value"
+        category={category}
+        asksTime={exactTime || withTime}
+        values={values}
+        value={first}
+        onChange={(value) => {
+          onChange(present([value]));
+        }}
+      />
       {clock}
     </>
   );
@@ -185,7 +247,9 @@ function Several({ name, category, operands, onChange }: OperandsProps) {
   const [typed, setTyped] = useState("");
   const field = useRef<HTMLInputElement>(null);
   const add = (texts: readonly string[]) => {
-    const added = [...new Set(texts.map((text) => text.trim()))].filter((text) => text !== "" && !operands.includes(text));
+    const added = [...new Set(texts.map((text) => text.trim()))].filter(
+      (text) => text !== "" && !operands.includes(text),
+    );
     if (added.length > 0) {
       onChange([...operands, ...added]);
     }
@@ -197,7 +261,9 @@ function Several({ name, category, operands, onChange }: OperandsProps) {
       add([typed]);
     } else if ((event.ctrlKey || event.metaKey) && (event.key === "Enter" || event.key === "s")) {
       // At once, because the keys run or save what is on the screen.
-      flushSync(() => { add([typed]); });
+      flushSync(() => {
+        add([typed]);
+      });
     } else if (event.key === "Backspace" && typed === "" && operands.length > 0) {
       onChange(operands.slice(0, -1));
     }
@@ -238,10 +304,14 @@ function Several({ name, category, operands, onChange }: OperandsProps) {
         placeholder={operands.length === 0 ? "Type one and press Enter" : "Another one"}
         aria-describedby={`${id}-hint`}
         value={typed}
-        onChange={(event) => { setTyped(event.target.value); }}
+        onChange={(event) => {
+          setTyped(event.target.value);
+        }}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
-        onBlur={() => { add([typed]); }}
+        onBlur={() => {
+          add([typed]);
+        }}
         data-autofocus
       />
       <small id={`${id}-hint`}>Enter adds a value. You can paste a list with one in each line.</small>

@@ -13,7 +13,11 @@ export function nameOfCard({ kind, status, title, body, question }: VersionCard)
     case "question_archived":
       return "A card whose question is in the archive";
     case "ready":
-      return title !== undefined && title.trim() !== "" ? `Card ${quote(title)}` : kind === "text" ? `Text ${quote((body ?? "").slice(0, 40))}` : `Card ${quote(question?.name ?? "")}`;
+      return title !== undefined && title.trim() !== ""
+        ? `Card ${quote(title)}`
+        : kind === "text"
+          ? `Text ${quote((body ?? "").slice(0, 40))}`
+          : `Card ${quote(question?.name ?? "")}`;
   }
 }
 
@@ -28,9 +32,14 @@ interface Names {
 
 function clickWords(click: CardClick | undefined, nameOf: Names["nameOf"]): string {
   const { kind = "steps", target_name: target, hidden, values = [] } = click ?? {};
-  const where = target === undefined ? (hidden === true ? " that you cannot see" : " that is not there") : ` ${quote(target)}`;
-  const sets = values.map(({ column, filter_id: filter, name, parameter, period }) =>
-    `${kind === "filter" && filter !== undefined ? nameOf(filter) : (name ?? parameter ?? "something that is gone")} from ${column}${period === undefined ? "" : ` as a ${period}`}`).join(", ");
+  const where =
+    target === undefined ? (hidden === true ? " that you cannot see" : " that is not there") : ` ${quote(target)}`;
+  const sets = values
+    .map(
+      ({ column, filter_id: filter, name, parameter, period }) =>
+        `${kind === "filter" && filter !== undefined ? nameOf(filter) : (name ?? parameter ?? "something that is gone")} from ${column}${period === undefined ? "" : ` as a ${period}`}`,
+    )
+    .join(", ");
   switch (kind) {
     case "steps":
       return "does what every click does to begin with";
@@ -54,14 +63,23 @@ const cardWords = ({ nameOf, tabOf }: Names): Words<VersionCard> => ({
   title: setting("Title"),
   body: longText("Text"),
   format: (_, after) => [after === "markdown" ? "Formatting turned on" : "Formatting turned off"],
-  tab_id: (before, after) => [typeof after === "string" ? `Moved to the tab ${quote(tabOf(after))}` : typeof before === "string" ? `Taken off the tab ${quote(tabOf(before))}` : "Moved to another tab"],
+  tab_id: (before, after) => [
+    typeof after === "string"
+      ? `Moved to the tab ${quote(tabOf(after))}`
+      : typeof before === "string"
+        ? `Taken off the tab ${quote(tabOf(before))}`
+        : "Moved to another tab",
+  ],
   question: () => ["Shows another question"],
-  mappings: (before = [], after = []) => compareItems<FilterMapping>(before, after, {
-    keyOf: ({ parameter, filter }) => `${parameter} ${filter}`,
-    nameOf: ({ parameter, filter }) => `Filter ${nameOf(filter)} for ${parameter}`,
-    differences: silent,
-  }),
-  click: (before, after) => [`A click ${clickWords(after, nameOf)}, and before it ${clickWords(before, nameOf).replace(/^does/, "did")}`],
+  mappings: (before = [], after = []) =>
+    compareItems<FilterMapping>(before, after, {
+      keyOf: ({ parameter, filter }) => `${parameter} ${filter}`,
+      nameOf: ({ parameter, filter }) => `Filter ${nameOf(filter)} for ${parameter}`,
+      differences: silent,
+    }),
+  click: (before, after) => [
+    `A click ${clickWords(after, nameOf)}, and before it ${clickWords(before, nameOf).replace(/^does/, "did")}`,
+  ],
   x: silent,
   y: silent,
   width: silent,
@@ -72,8 +90,11 @@ function cardDifferences(before: VersionCard, after: VersionCard, names: Names):
   const moved = before.x !== after.x || before.y !== after.y;
   const resized = before.width !== after.width || before.height !== after.height;
   const name = nameOfCard(before); // It can have another title now.
-  const place = moved || resized ? [`${name} ${moved && resized ? "moved and resized" : moved ? "moved" : "resized"}`] : [];
-  const tab = isSame(before.tab_id, after.tab_id) ? [] : about(name, cardWords(names).tab_id(before.tab_id, after.tab_id, { before, after }));
+  const place =
+    moved || resized ? [`${name} ${moved && resized ? "moved and resized" : moved ? "moved" : "resized"}`] : [];
+  const tab = isSame(before.tab_id, after.tab_id)
+    ? []
+    : about(name, cardWords(names).tab_id(before.tab_id, after.tab_id, { before, after }));
   // Of a card that this person cannot see, there is only the place, and the tab belongs to it.
   const isKnown = before.status === "ready" && after.status === "ready";
   return isKnown ? [...about(name, compare(cardWords(names), before, after)), ...place] : [...tab, ...place];
@@ -89,10 +110,17 @@ const filterWords: Words<DashboardFilter> = {
 const nameOfFilter = ({ label, name }: DashboardFilter) => `Filter ${label.trim() === "" ? name : label}`;
 
 const byFilterId = ({ cards, filters }: DashboardContent): readonly VersionCard[] =>
-  cards.map((card) => (card.mappings === undefined ? card : {
-    ...card,
-    mappings: card.mappings.map(({ parameter, filter }) => ({ parameter, filter: filters.find(({ name }) => name === filter)?.id ?? filter })),
-  }));
+  cards.map((card) =>
+    card.mappings === undefined
+      ? card
+      : {
+          ...card,
+          mappings: card.mappings.map(({ parameter, filter }) => ({
+            parameter,
+            filter: filters.find(({ name }) => name === filter)?.id ?? filter,
+          })),
+        },
+  );
 
 const dashboardWords: Words<DashboardContent> = {
   name: setting("Name"),
@@ -100,23 +128,31 @@ const dashboardWords: Words<DashboardContent> = {
   refresh_seconds: setting("Automatic refresh", (seconds: number) => `every ${String(seconds)} seconds`),
   hide_events: (_, after) => [after === true ? "Events hidden" : "Events shown again"],
   tags: tagWords,
-  filters: (before, after) => compareItems(before, after, {
-    keyOf: ({ id, name }) => id ?? name,
-    nameOf: nameOfFilter,
-    differences: (old, next) => about(nameOfFilter(next), compare(filterWords, old, next)),
-    order: "Order of the filters changed",
-  }),
-  tabs: (before = [], after = []) => compareItems<Named>(before, after, {
-    keyOf: ({ id }) => id,
-    nameOf: ({ name }) => `Tab ${quote(name)}`,
-    differences: (old, next) => about(`Tab ${quote(old.name)}`, setting("Name")(old.name, next.name)),
-    order: "Order of the tabs changed",
-  }),
+  filters: (before, after) =>
+    compareItems(before, after, {
+      keyOf: ({ id, name }) => id ?? name,
+      nameOf: nameOfFilter,
+      differences: (old, next) => about(nameOfFilter(next), compare(filterWords, old, next)),
+      order: "Order of the filters changed",
+    }),
+  tabs: (before = [], after = []) =>
+    compareItems<Named>(before, after, {
+      keyOf: ({ id }) => id,
+      nameOf: ({ name }) => `Tab ${quote(name)}`,
+      differences: (old, next) => about(`Tab ${quote(old.name)}`, setting("Name")(old.name, next.name)),
+      order: "Order of the tabs changed",
+    }),
   cards: (_, __, { before, after }) => {
     const nameOf = (id: string) => [...after.filters, ...before.filters].find((filter) => filter.id === id)?.name ?? id;
-    const tabOf = (id: string) => [...(after.tabs ?? []), ...(before.tabs ?? [])].find((tab) => tab.id === id)?.name ?? "";
-    return compareItems(byFilterId(before), byFilterId(after), { keyOf: ({ id }) => id, nameOf: nameOfCard, differences: (old, next) => cardDifferences(old, next, { nameOf, tabOf }) });
+    const tabOf = (id: string) =>
+      [...(after.tabs ?? []), ...(before.tabs ?? [])].find((tab) => tab.id === id)?.name ?? "";
+    return compareItems(byFilterId(before), byFilterId(after), {
+      keyOf: ({ id }) => id,
+      nameOf: nameOfCard,
+      differences: (old, next) => cardDifferences(old, next, { nameOf, tabOf }),
+    });
   },
 };
 
-export const compareDashboards = (before: DashboardContent, after: DashboardContent) => compare(dashboardWords, before, after);
+export const compareDashboards = (before: DashboardContent, after: DashboardContent) =>
+  compare(dashboardWords, before, after);

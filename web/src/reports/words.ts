@@ -4,7 +4,10 @@ import type { Omission, ReportRun, ReportRunDetails } from "./types";
 type Tone = "success" | "danger" | "warning";
 
 /** What became of a run, in a word. */
-export function outcomeOf({ problem, missing, missed, dropped }: Omit<ReportRun, "id" | "ran_at">): { name: string; tone: Tone } {
+export function outcomeOf({ problem, missing, missed, dropped }: Omit<ReportRun, "id" | "ran_at">): {
+  name: string;
+  tone: Tone;
+} {
   if (missed) {
     return { name: "Missed", tone: "danger" };
   }
@@ -15,7 +18,9 @@ export function outcomeOf({ problem, missing, missed, dropped }: Omit<ReportRun,
 }
 
 const describeDropped = (dropped: number) =>
-  dropped === 0 ? "" : `${dropped === 1 ? "1 message was" : `${String(dropped)} messages were`} not sent, because all reports of a person together send at most 200 a day`;
+  dropped === 0
+    ? ""
+    : `${dropped === 1 ? "1 message was" : `${String(dropped)} messages were`} not sent, because all reports of a person together send at most 200 a day`;
 
 /** What stands below that: why, and how much is missing. */
 export const describeRun = ({ problem, missing, dropped }: Omit<ReportRun, "id" | "ran_at">): readonly string[] =>
@@ -32,4 +37,5 @@ export const describeMessages = ({ messages, problem }: ReportRunDetails): reado
   messages.length > 0 ? messages.map(describeMessage) : [problem === null ? "Notifications created" : "Sent to nobody"];
 
 /** "1.5 MB" or "3 KB". */
-export const describeSize = (bytes: number) => (bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${String(Math.max(1, Math.round(bytes / 1000)))} KB`);
+export const describeSize = (bytes: number) =>
+  bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${String(Math.max(1, Math.round(bytes / 1000)))} KB`;

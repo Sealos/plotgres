@@ -10,14 +10,30 @@ import { ResourceView } from "../app/ResourceView";
 import styles from "./Details.module.css";
 
 /** Alerts or reports that the person may see. */
-function Scheduled({ kind, items, onClose }: { kind: "alert" | "report"; items: readonly Named[]; onClose: () => void }) {
+function Scheduled({
+  kind,
+  items,
+  onClose,
+}: {
+  kind: "alert" | "report";
+  items: readonly Named[];
+  onClose: () => void;
+}) {
   return (
     <>
       <dt>{kind === "alert" ? "Alerts" : "Reports"}</dt>
       <dd>
-        {items.length === 0 ? "None that you can see" : (
+        {items.length === 0 ? (
+          "None that you can see"
+        ) : (
           <ul>
-            {items.map(({ id, name }) => <li key={id}><Link to={`/${kind}s`} onClick={onClose}>{name}</Link></li>)}
+            {items.map(({ id, name }) => (
+              <li key={id}>
+                <Link to={`/${kind}s`} onClick={onClose}>
+                  {name}
+                </Link>
+              </li>
+            ))}
           </ul>
         )}
       </dd>
@@ -35,24 +51,51 @@ export function Details({ item: { kind, id }, onClose }: { item: Chosen; onClose
     <ResourceView resource={whole} loading="Loading the details" failed="The details could not be loaded">
       {(item) => (
         <dl className={styles.details}>
-          {item.description !== "" && <><dt>Description</dt><dd>{item.description}</dd></>}
+          {item.description !== "" && (
+            <>
+              <dt>Description</dt>
+              <dd>{item.description}</dd>
+            </>
+          )}
           <dt>Owner</dt>
           <dd>{item.owner.name}</dd>
           <dt>Author</dt>
           <dd>{item.created_by.name}</dd>
           <dt>Last change</dt>
-          <dd><LastChange item={item} /></dd>
+          <dd>
+            <LastChange item={item} />
+          </dd>
           <dt>Folder</dt>
           <dd>{nameOfFolder(folders, item.folder_id)}</dd>
-          {item.tags.length > 0 && <><dt>Tags</dt><dd>{item.tags.join(", ")}</dd></>}
-          {"connection" in item && <><dt>Connection</dt><dd>{item.connection.name}</dd></>}
+          {item.tags.length > 0 && (
+            <>
+              <dt>Tags</dt>
+              <dd>{item.tags.join(", ")}</dd>
+            </>
+          )}
+          {"connection" in item && (
+            <>
+              <dt>Connection</dt>
+              <dd>{item.connection.name}</dd>
+            </>
+          )}
           {kind === "question" && (
             <>
               <dt>Used on</dt>
               <dd>
-                {usage.data === undefined ? (usage.error?.message ?? "Looking") : usage.data.dashboards.length === 0 ? "No dashboard that you can see" : (
+                {usage.data === undefined ? (
+                  (usage.error?.message ?? "Looking")
+                ) : usage.data.dashboards.length === 0 ? (
+                  "No dashboard that you can see"
+                ) : (
                   <ul>
-                    {usage.data.dashboards.map((dashboard) => <li key={dashboard.id}><Link to={`/dashboards/${dashboard.id}`} onClick={onClose}>{dashboard.name}</Link></li>)}
+                    {usage.data.dashboards.map((dashboard) => (
+                      <li key={dashboard.id}>
+                        <Link to={`/dashboards/${dashboard.id}`} onClick={onClose}>
+                          {dashboard.name}
+                        </Link>
+                      </li>
+                    ))}
                   </ul>
                 )}
               </dd>
@@ -62,7 +105,12 @@ export function Details({ item: { kind, id }, onClose }: { item: Chosen; onClose
                   <dd>
                     <ul>
                       {usage.data.filters.map(({ dashboard, name }, index) => (
-                        <li key={index}>{name} on <Link to={`/dashboards/${dashboard.id}`} onClick={onClose}>{dashboard.name}</Link></li>
+                        <li key={index}>
+                          {name} on{" "}
+                          <Link to={`/dashboards/${dashboard.id}`} onClick={onClose}>
+                            {dashboard.name}
+                          </Link>
+                        </li>
                       ))}
                     </ul>
                   </dd>
@@ -73,7 +121,13 @@ export function Details({ item: { kind, id }, onClose }: { item: Chosen; onClose
                   <dt>Read by</dt>
                   <dd>
                     <ul>
-                      {usage.data.questions.map((reader) => <li key={reader.id}><Link to={`/questions/${reader.id}`} onClick={onClose}>{reader.name}</Link></li>)}
+                      {usage.data.questions.map((reader) => (
+                        <li key={reader.id}>
+                          <Link to={`/questions/${reader.id}`} onClick={onClose}>
+                            {reader.name}
+                          </Link>
+                        </li>
+                      ))}
                     </ul>
                   </dd>
                 </>
@@ -83,19 +137,47 @@ export function Details({ item: { kind, id }, onClose }: { item: Chosen; onClose
             </>
           )}
           {dashboardUsage.data !== undefined && <Clicks items={dashboardUsage.data.clicks} onClose={onClose} />}
-          {dashboardUsage.data !== undefined && <Scheduled kind="report" items={dashboardUsage.data.reports} onClose={onClose} />}
-          {dashboardUsage.data !== undefined && dashboardUsage.data.public_links > 0 && <><dt>Public links</dt><dd>{`${String(dashboardUsage.data.public_links)}, which stop if it becomes private`}</dd></>}
-          {dashboardUsage.data?.embedded === true && <><dt>Other sites</dt><dd>Can show it, until it becomes private</dd></>}
-          {dashboardUsage.error !== undefined && <><dt>Reports</dt><dd>{dashboardUsage.error.message}</dd></>}
+          {dashboardUsage.data !== undefined && (
+            <Scheduled kind="report" items={dashboardUsage.data.reports} onClose={onClose} />
+          )}
+          {dashboardUsage.data !== undefined && dashboardUsage.data.public_links > 0 && (
+            <>
+              <dt>Public links</dt>
+              <dd>{`${String(dashboardUsage.data.public_links)}, which stop if it becomes private`}</dd>
+            </>
+          )}
+          {dashboardUsage.data?.embedded === true && (
+            <>
+              <dt>Other sites</dt>
+              <dd>Can show it, until it becomes private</dd>
+            </>
+          )}
+          {dashboardUsage.error !== undefined && (
+            <>
+              <dt>Reports</dt>
+              <dd>{dashboardUsage.error.message}</dd>
+            </>
+          )}
         </dl>
       )}
     </ResourceView>
   );
 }
 
-const Clicks = ({ items, onClose }: { items: readonly Named[]; onClose: () => void }) => (items.length === 0 ? null : (
-  <>
-    <dt>Opened by a click on</dt>
-    <dd><ul>{items.map(({ id, name }) => <li key={id}><Link to={`/dashboards/${id}`} onClick={onClose}>{name}</Link></li>)}</ul></dd>
-  </>
-));
+const Clicks = ({ items, onClose }: { items: readonly Named[]; onClose: () => void }) =>
+  items.length === 0 ? null : (
+    <>
+      <dt>Opened by a click on</dt>
+      <dd>
+        <ul>
+          {items.map(({ id, name }) => (
+            <li key={id}>
+              <Link to={`/dashboards/${id}`} onClick={onClose}>
+                {name}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </dd>
+    </>
+  );

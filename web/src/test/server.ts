@@ -12,12 +12,15 @@ export const signInRequired = () =>
  */
 export function serve(routes: Record<string, Handler>) {
   const requests: { route: string; body: unknown }[] = [];
-  vi.stubGlobal("fetch", vi.fn(async (path: string, { method = "GET", body, headers }: RequestInit = {}) => {
-    const route = `${method} ${path}`;
-    const parsed: unknown = typeof body === "string" ? JSON.parse(body) : undefined;
-    requests.push({ route, body: parsed });
-    return (await routes[route]?.(parsed, new Headers(headers))) ?? notFound();
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string, { method = "GET", body, headers }: RequestInit = {}) => {
+      const route = `${method} ${path}`;
+      const parsed: unknown = typeof body === "string" ? JSON.parse(body) : undefined;
+      requests.push({ route, body: parsed });
+      return (await routes[route]?.(parsed, new Headers(headers))) ?? notFound();
+    }),
+  );
   return {
     routes,
     /** The bodies of the requests to a route, in order. */

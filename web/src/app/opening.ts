@@ -15,7 +15,10 @@ export function useOpened(what: Opened): boolean {
   const [wasAsked] = useState(isAsked);
   useEffect(() => {
     if (isAsked) {
-      void navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state: null });
+      void navigate(
+        { pathname: location.pathname, search: location.search, hash: location.hash },
+        { replace: true, state: null },
+      );
     }
   }, [isAsked, location, navigate]);
   return wasAsked;

@@ -66,8 +66,10 @@ export const asFresh = (job: CardJob): CardJob => ({ ...job, body: { ...job.body
 export const asRepeated = (job: CardJob): CardJob => ({ ...job, body: { ...job.body, refresh: true } });
 
 /** What a card asks: its question with the values of the filters. */
-export const askedBy = ({ connection, version }: Pick<Question, "connection" | "version">, values: Asked["values"] = {}): Asked =>
-  ({ connectionId: connection.id, query: version, values });
+export const askedBy = (
+  { connection, version }: Pick<Question, "connection" | "version">,
+  values: Asked["values"] = {},
+): Asked => ({ connectionId: connection.id, query: version, values });
 
 /** The question that a card shows: its own, or that of its answer if it is newer. */
 export const newestQuestion = (question: Question, run: CardRun | undefined): Question =>
@@ -75,14 +77,21 @@ export const newestQuestion = (question: Question, run: CardRun | undefined): Qu
 
 /** A run without its answer, if that is about another version of the question or another connection. */
 export const runFor = (run: CardRun | undefined, question: Question): CardRun | undefined =>
-  run !== undefined && outdatedBy(run.about, { connectionId: question.connection.id, query: question.version }) !== undefined ? undefined : run;
+  run !== undefined &&
+  outdatedBy(run.about, { connectionId: question.connection.id, query: question.version }) !== undefined
+    ? undefined
+    : run;
 
 /**
  * Takes the job that is next out of the queue. Cards on the screen go first. Among them, and among the others, the
  * connection with the fewest running goes first, so that the cards of one that is slow do not hold up all others,
  * and then what is nearest to the screen.
  */
-export function takeNext<Job extends CardJob>(queue: Job[], active: ReadonlySet<Job>, look: () => Distances): Job | undefined {
+export function takeNext<Job extends CardJob>(
+  queue: Job[],
+  active: ReadonlySet<Job>,
+  look: () => Distances,
+): Job | undefined {
   if (active.size >= (isMultiplexed() ? parallelMultiplexed : parallelInAll)) {
     return undefined;
   }
@@ -134,33 +143,41 @@ export function useCardRuns() {
   }, []);
 
   /** Runs a card. The rows count only together with the question that they answer. */
-  const runCard = useCallback(async (
-    { question, path, body, values }: CardJob,
-    signal: AbortSignal,
-    onState: (waiting: Waiting | undefined) => void,
-  ): Promise<Omit<CardRun, "refreshing">> => {
-    const asked = askedBy(question, values);
-    let about = asked;
-    let stored: StoredInfo | undefined;
-    let periods: Source["periods"];
-    const execution = await run(api, { path, body }, signal, {
-      onSource: (source) => {
-        about = ranFrom(asked, source);
-        ({ stored, periods } = source);
-      },
-      onState,
-    });
-    if (about.query === asked.query || signal.aborted) {
-      return { execution, about, question, stored, periods };
-    }
-    const changed: Outcome = { state: "failed", error: { message: "The question of this card was changed just now. Refresh to see its result." } };
-    try {
-      const newer = await api.request<Question>(`/api/questions/${question.id}`, { signal });
-      return newer.version === about.query ? { execution, about, question: newer, stored, periods } : { execution: changed, about: askedBy(newer, values), question: newer };
-    } catch {
-      return { execution: changed, about: asked, question };
-    }
-  }, [api]);
+  const runCard = useCallback(
+    async (
+      { question, path, body, values }: CardJob,
+      signal: AbortSignal,
+      onState: (waiting: Waiting | undefined) => void,
+    ): Promise<Omit<CardRun, "refreshing">> => {
+      const asked = askedBy(question, values);
+      let about = asked;
+      let stored: StoredInfo | undefined;
+      let periods: Source["periods"];
+      const execution = await run(api, { path, body }, signal, {
+        onSource: (source) => {
+          about = ranFrom(asked, source);
+          ({ stored, periods } = source);
+        },
+        onState,
+      });
+      if (about.query === asked.query || signal.aborted) {
+        return { execution, about, question, stored, periods };
+      }
+      const changed: Outcome = {
+        state: "failed",
+        error: { message: "The question of this card was changed just now. Refresh to see its result." },
+      };
+      try {
+        const newer = await api.request<Question>(`/api/questions/${question.id}`, { signal });
+        return newer.version === about.query
+          ? { execution, about, question: newer, stored, periods }
+          : { execution: changed, about: askedBy(newer, values), question: newer };
+      } catch {
+        return { execution: changed, about: asked, question };
+      }
+    },
+    [api],
+  );
 
   const start = useCallback(
     (jobs: readonly CardJob[]) => {
@@ -217,13 +234,18 @@ export function useCardRuns() {
           // The card does not show an answer to an earlier version, so there is none to keep.
           const last = runFor(known, newestQuestion(question, known));
           const hasAnswer = last?.execution.state === "succeeded" || last?.execution.state === "failed";
-          next.set(key, hasAnswer ? { ...last, refreshing: true, outdated: !sameValues(last.about.values, values) } : {
-            // One that is still in the queue here waits like one that the server lets wait.
-            execution: { state: "running", startedAt, waiting: queued.has(key) ? "own" : undefined },
-            about: askedBy(question, values),
-            question,
-            refreshing: true,
-          });
+          next.set(
+            key,
+            hasAnswer
+              ? { ...last, refreshing: true, outdated: !sameValues(last.about.values, values) }
+              : {
+                  // One that is still in the queue here waits like one that the server lets wait.
+                  execution: { state: "running", startedAt, waiting: queued.has(key) ? "own" : undefined },
+                  about: askedBy(question, values),
+                  question,
+                  refreshing: true,
+                },
+          );
         }
         return next;
       });
@@ -241,7 +263,9 @@ export function useCardRuns() {
         latest.current.delete(key);
       }
     }
-    setRuns((before) => ([...before.keys()].some(isGone) ? new Map([...before].filter(([key]) => !isGone(key))) : before));
+    setRuns((before) =>
+      [...before.keys()].some(isGone) ? new Map([...before].filter(([key]) => !isGone(key))) : before,
+    );
   }, []);
 
   /** Ends all runs. Cards that had an answer keep it. */
@@ -251,11 +275,19 @@ export function useCardRuns() {
       controller.abort();
     }
     latest.current.clear();
-    setRuns((before) => new Map([...before].map(([key, run]) => [key, {
-      ...run,
-      refreshing: false,
-      execution: run.execution.state === "running" ? { state: "cancelled" } : run.execution,
-    }])));
+    setRuns(
+      (before) =>
+        new Map(
+          [...before].map(([key, run]) => [
+            key,
+            {
+              ...run,
+              refreshing: false,
+              execution: run.execution.state === "running" ? { state: "cancelled" } : run.execution,
+            },
+          ]),
+        ),
+    );
   }, []);
 
   return { runs, start, stop, cancel, finishedAt, running: [...runs.values()].some(({ refreshing }) => refreshing) };

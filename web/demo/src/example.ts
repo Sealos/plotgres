@@ -11,7 +11,19 @@ export const visitor = { email: "visitor@example.com", password: "also only in t
 
 /* The server checks what is sent, so these types only help to write it. docs/api.md has all of it. */
 interface Visualization {
-  type: "table" | "line" | "area" | "bar" | "pie" | "kpi" | "map" | "cohort" | "funnel" | "gauge" | "boxplot" | "regions";
+  type:
+    | "table"
+    | "line"
+    | "area"
+    | "bar"
+    | "pie"
+    | "kpi"
+    | "map"
+    | "cohort"
+    | "funnel"
+    | "gauge"
+    | "boxplot"
+    | "regions";
   x_column: string | null;
   group_column: string | null;
   latitude_column?: string;
@@ -31,7 +43,12 @@ interface Visualization {
   series: { column: string; label: string; color: number | null }[];
 }
 
-const chart = (type: Visualization["type"], x: string, series: Record<string, string>, more: Partial<Visualization> = {}): Visualization => ({
+const chart = (
+  type: Visualization["type"],
+  x: string,
+  series: Record<string, string>,
+  more: Partial<Visualization> = {},
+): Visualization => ({
   type,
   x_column: x,
   group_column: null,
@@ -42,11 +59,23 @@ const chart = (type: Visualization["type"], x: string, series: Record<string, st
   ...more,
 });
 const table: Visualization = {
-  type: "table", x_column: null, group_column: null, stacked: false, show_legend: true, show_labels: false, series: [],
+  type: "table",
+  x_column: null,
+  group_column: null,
+  stacked: false,
+  show_legend: true,
+  show_labels: false,
+  series: [],
 };
 
 type Place = readonly [x: number, y: number, width: number, height: number];
-interface Parameter { name: string; label: string; type: string; default_value: string | null; required: boolean }
+interface Parameter {
+  name: string;
+  label: string;
+  type: string;
+  default_value: string | null;
+  required: boolean;
+}
 interface Question {
   name: string;
   description?: string;
@@ -58,10 +87,7 @@ interface Question {
   click?: object;
   parameters?: readonly Parameter[];
 }
-type Asked = Question & (
-  | { sql: string }
-  | { definition: object }
-);
+type Asked = Question & ({ sql: string } | { definition: object });
 
 /** The filter of both dashboards. It acts on every question that has it as a parameter. */
 const country: Parameter = { name: "country", label: "Country", type: "text", default_value: null, required: false };
@@ -69,8 +95,13 @@ const ofCountry = { alias: "customers", column: "country", operator: "equals", p
 
 const orders = { alias: "orders", schema: "public", table: "orders" };
 const joinCustomers = {
-  type: "inner", left_alias: "orders", alias: "customers", schema: "public", table: "customers",
-  left_columns: ["customer_id"], right_columns: ["id"],
+  type: "inner",
+  left_alias: "orders",
+  alias: "customers",
+  schema: "public",
+  table: "customers",
+  left_columns: ["customer_id"],
+  right_columns: ["id"],
 } as const;
 const notCancelled = { alias: "orders", column: "status", operator: "not_equals", operands: ["cancelled"] } as const;
 
@@ -86,7 +117,12 @@ WHERE status <> 'cancelled'
   AND ordered_at < date_trunc('month', now())
   AND ({{country}}::text IS NULL OR country = {{country}})`,
     parameters: [country],
-    visualization: { ...chart("kpi", "", { revenue: "Revenue" }), x_column: null, compare_column: "the month before", number_prefix: "€" },
+    visualization: {
+      ...chart("kpi", "", { revenue: "Revenue" }),
+      x_column: null,
+      compare_column: "the month before",
+      number_prefix: "€",
+    },
     place: [8, 0, 4, 3],
   },
   {
@@ -144,7 +180,10 @@ ORDER BY sold DESC NULLS LAST`,
     definition: {
       source: orders,
       joins: [joinCustomers],
-      columns: [{ alias: "orders", column: "channel", label: "Channel" }, { aggregate: "count", label: "Orders" }],
+      columns: [
+        { alias: "orders", column: "channel", label: "Channel" },
+        { aggregate: "count", label: "Orders" },
+      ],
       filters: [ofCountry],
       sorts: [{ column: 1, descending: true }],
     },
@@ -157,14 +196,35 @@ ORDER BY sold DESC NULLS LAST`,
     definition: {
       source: { alias: "order_lines", schema: "public", table: "order_lines" },
       joins: [
-        { type: "inner", left_alias: "order_lines", alias: "orders", schema: "public", table: "orders", left_columns: ["order_id"], right_columns: ["id"] },
-        { type: "inner", left_alias: "order_lines", alias: "products", schema: "public", table: "products", left_columns: ["product_id"], right_columns: ["id"] },
+        {
+          type: "inner",
+          left_alias: "order_lines",
+          alias: "orders",
+          schema: "public",
+          table: "orders",
+          left_columns: ["order_id"],
+          right_columns: ["id"],
+        },
+        {
+          type: "inner",
+          left_alias: "order_lines",
+          alias: "products",
+          schema: "public",
+          table: "products",
+          left_columns: ["product_id"],
+          right_columns: ["id"],
+        },
         joinCustomers,
       ],
-      formulas: [{
-        name: "revenue",
-        operands: [{ alias: "order_lines", column: "quantity" }, { operator: "times", alias: "order_lines", column: "unit_price" }],
-      }],
+      formulas: [
+        {
+          name: "revenue",
+          operands: [
+            { alias: "order_lines", column: "quantity" },
+            { operator: "times", alias: "order_lines", column: "unit_price" },
+          ],
+        },
+      ],
       columns: [
         { alias: "orders", column: "ordered_at", time_bucket: "month", label: "Month" },
         { alias: "products", column: "category", label: "Category" },
@@ -174,7 +234,12 @@ ORDER BY sold DESC NULLS LAST`,
       sorts: [{ column: 0 }, { column: 1 }],
     },
     parameters: [country],
-    visualization: chart("bar", "Month", { Revenue: "" }, { group_column: "Category", stacked: true, number_prefix: "€" }),
+    visualization: chart(
+      "bar",
+      "Month",
+      { Revenue: "" },
+      { group_column: "Category", stacked: true, number_prefix: "€" },
+    ),
     tab: "Sales",
     place: [0, 0, 7, 6],
   },
@@ -254,7 +319,12 @@ JOIN orders ON customer_id = customers.id AND status <> 'cancelled'
 GROUP BY places.country, latitude, longitude
 ORDER BY customers DESC`,
     visualization: {
-      ...table, type: "map", latitude_column: "latitude", longitude_column: "longitude", size_column: "customers", group_column: "revenue per customer",
+      ...table,
+      type: "map",
+      latitude_column: "latitude",
+      longitude_column: "longitude",
+      size_column: "customers",
+      group_column: "revenue per customer",
       series: [{ column: "country", label: "Country", color: null }],
     },
     tab: "Customers",
@@ -268,7 +338,12 @@ ORDER BY customers DESC`,
       joins: [joinCustomers],
       columns: [],
       filters: [notCancelled, ofCountry],
-      cohort: { who: { alias: "orders", column: "customer_id" }, time: { alias: "orders", column: "ordered_at" }, period: "month", periods: 9 },
+      cohort: {
+        who: { alias: "orders", column: "customer_id" },
+        time: { alias: "orders", column: "ordered_at" },
+        period: "month",
+        periods: 9,
+      },
     },
     parameters: [country],
     visualization: { ...table, type: "cohort", series: [{ column: "percent", label: "", color: null }] },
@@ -304,8 +379,18 @@ WHERE ordered_at BETWEEN now() - interval '6 weeks' AND now() - interval '2 week
   AND ({{country}}::text IS NULL OR country = {{country}})`,
     parameters: [country],
     visualization: {
-      ...table, type: "gauge", series: [{ column: "arrived", label: "Arrived", color: null }], y_min: 0, y_max: 100, number_suffix: " %", goals: [{ label: "Goal", value: 95 }],
-      ranges: [{ from: 0, label: "Too few", color: "red" }, { from: 70, label: "Fair", color: "orange" }, { from: 90, label: "Good", color: "green" }],
+      ...table,
+      type: "gauge",
+      series: [{ column: "arrived", label: "Arrived", color: null }],
+      y_min: 0,
+      y_max: 100,
+      number_suffix: " %",
+      goals: [{ label: "Goal", value: 95 }],
+      ranges: [
+        { from: 0, label: "Too few", color: "red" },
+        { from: 70, label: "Fair", color: "orange" },
+        { from: 90, label: "Good", color: "green" },
+      ],
     },
     tab: "Delivery",
     place: [7, 0, 5, 7],
@@ -371,21 +456,35 @@ const combinedQuestions: readonly Asked[] = [
   },
   {
     name: "Damage tickets by product",
-    description: "Tickets from Support, with the products of their orders from Shop. One order can have several products",
+    description:
+      "Tickets from Support, with the products of their orders from Shop. One order can have several products",
     definition: {
       source: tickets,
       joins: [
         customersOfTickets,
         {
-          type: "inner", left_alias: "tickets", alias: "order_lines", schema: "public", table: "order_lines",
-          left_columns: ["order_id"], right_columns: ["order_id"],
+          type: "inner",
+          left_alias: "tickets",
+          alias: "order_lines",
+          schema: "public",
+          table: "order_lines",
+          left_columns: ["order_id"],
+          right_columns: ["order_id"],
         },
         {
-          type: "inner", left_alias: "order_lines", alias: "products", schema: "public", table: "products",
-          left_columns: ["product_id"], right_columns: ["id"],
+          type: "inner",
+          left_alias: "order_lines",
+          alias: "products",
+          schema: "public",
+          table: "products",
+          left_columns: ["product_id"],
+          right_columns: ["id"],
         },
       ],
-      columns: [{ alias: "products", column: "name", label: "Product" }, { aggregate: "count", label: "Tickets" }],
+      columns: [
+        { alias: "products", column: "name", label: "Product" },
+        { aggregate: "count", label: "Tickets" },
+      ],
       filters: [{ alias: "tickets", column: "topic", operator: "equals", operands: ["Damaged"] }, ofCountry],
       sorts: [{ column: 1, descending: true }],
     },
@@ -437,9 +536,22 @@ ORDER BY month`,
 const teamFolder = "00000000-0000-4000-8000-000000000001";
 
 /** The dashboards that a text can lead to, by their identifiers. */
-interface Others { visits: string; combined: string }
-interface Text { body: (others: Others) => string; tab?: string; place: Place }
-interface Dashboard { name: string; description: string; tabs?: readonly string[]; texts: readonly Text[]; questions: readonly Asked[] }
+interface Others {
+  visits: string;
+  combined: string;
+}
+interface Text {
+  body: (others: Others) => string;
+  tab?: string;
+  place: Place;
+}
+interface Dashboard {
+  name: string;
+  description: string;
+  tabs?: readonly string[];
+  texts: readonly Text[];
+  questions: readonly Asked[];
+}
 
 /** What the first dashboard is about. Each step works with a mouse, a finger and the keyboard, and e2e/demo follows them. */
 const walkthrough = ({ visits }: Others) => `### Why did revenue change, and where?
@@ -457,7 +569,8 @@ const home: Dashboard = {
     { body: walkthrough, place: [0, 0, 8, 3] },
     {
       tab: "Delivery",
-      body: ({ combined }) => `Tickets about late and damaged parcels are in another database. The dashboard [Shop and support](/dashboards/${combined}) joins the two.`,
+      body: ({ combined }) =>
+        `Tickets about late and damaged parcels are in another database. The dashboard [Shop and support](/dashboards/${combined}) joins the two.`,
       place: [0, 13, 12, 2],
     },
   ],
@@ -467,11 +580,13 @@ const home: Dashboard = {
 const combined: Dashboard = {
   name: "Shop and support",
   description: "Questions that join two databases",
-  texts: [{
-    body: () => `Each question uses two databases: support.tickets is in the database Support, and customers, orders and products are in the database Shop. Try Spain as the country.
+  texts: [
+    {
+      body: () => `Each question uses two databases: support.tickets is in the database Support, and customers, orders and products are in the database Shop. Try Spain as the country.
 This demo reads the other database with file_fdw. An installation uses postgres_fdw: see [Combine databases](https://plotgres.com/combine-databases/).`,
-    place: [0, 0, 12, 2],
-  }],
+      place: [0, 0, 12, 2],
+    },
+  ],
   questions: combinedQuestions,
 };
 
@@ -489,9 +604,18 @@ async function fill(call: Call, timeZone: string) {
   const shop = { name: "Shop", port: 5433, database: "shop", username: "plotgres_reader" };
   const support = { name: "Support", port: 5434, database: "support", username: "support_reader" };
   const connection = (database: typeof shop, zone: string) => ({
-    ...database, host: "127.0.0.1", password: "",
-    tls_mode: "disable", ca_certificate: "", default_access: "sql", max_connections: 1, statement_timeout_seconds: 20,
-    row_limit: 10_000, byte_limit_megabytes: 20, time_zone: zone, expose_user_identity: false,
+    ...database,
+    host: "127.0.0.1",
+    password: "",
+    tls_mode: "disable",
+    ca_certificate: "",
+    default_access: "sql",
+    max_connections: 1,
+    statement_timeout_seconds: 20,
+    row_limit: 10_000,
+    byte_limit_megabytes: 20,
+    time_zone: zone,
+    expose_user_identity: false,
   });
   // PostgreSQL may not know the name that the browser has for the time zone.
   const known = await call("POST", "/api/connections/test", connection(shop, timeZone));
@@ -507,25 +631,63 @@ async function fill(call: Call, timeZone: string) {
   }
   await addChartExamples(request, connectionId);
   const add = async ({ name, description, tabs = [], texts, questions }: Dashboard, others: Others) => {
-    const cards: object[] = texts.map(({ body, tab, place: [x, y, width, height] }) => ({ kind: "text", title: "", body: body(others), tab: tab ?? tabs[0], x, y, width, height }));
+    const cards: object[] = texts.map(({ body, tab, place: [x, y, width, height] }) => ({
+      kind: "text",
+      title: "",
+      body: body(others),
+      tab: tab ?? tabs[0],
+      x,
+      y,
+      width,
+      height,
+    }));
     for (const { place, tab, click, ...question } of questions) {
       const { id } = await request("POST", "/api/questions", {
-        connection_id: connectionId, description: "", parameters: [], kind: "sql" in question ? "sql" : "builder", ...question,
+        connection_id: connectionId,
+        description: "",
+        parameters: [],
+        kind: "sql" in question ? "sql" : "builder",
+        ...question,
       });
       if (place !== undefined) {
         const [x, y, width, height] = place;
         cards.push({
-          kind: "question", question_id: id, title: "", tab: tab ?? tabs[0], click, x, y, width, height,
-          mappings: question.parameters?.includes(country) === true ? [{ parameter: country.name, filter: country.name }] : [],
+          kind: "question",
+          question_id: id,
+          title: "",
+          tab: tab ?? tabs[0],
+          click,
+          x,
+          y,
+          width,
+          height,
+          mappings:
+            question.parameters?.includes(country) === true ? [{ parameter: country.name, filter: country.name }] : [],
         });
       }
     }
     const { id } = await request("POST", "/api/dashboards", {
-      name, description, refresh_seconds: null, tabs: tabs.map((tab) => ({ name: tab })), cards,
-      filters: [{
-        name: country.name, label: country.label, type: country.type, default_value: null,
-        choices: { from: "column", connection_id: connectionId, schema: "public", table: "customers", value_column: "country", only: true },
-      }],
+      name,
+      description,
+      refresh_seconds: null,
+      tabs: tabs.map((tab) => ({ name: tab })),
+      cards,
+      filters: [
+        {
+          name: country.name,
+          label: country.label,
+          type: country.type,
+          default_value: null,
+          choices: {
+            from: "column",
+            connection_id: connectionId,
+            schema: "public",
+            table: "customers",
+            value_column: "country",
+            only: true,
+          },
+        },
+      ],
     });
     return id;
   };
@@ -553,7 +715,9 @@ export async function signIn(call: Call, setupToken: string | undefined, timeZon
 
 /** The dashboard of the example, unless the visitor renamed or deleted it. */
 export async function findHome(call: Call): Promise<string | undefined> {
-  const { dashboards } = (await strict(call)("GET", "/api/dashboards")) as unknown as { dashboards: { id: string; name: string }[] };
+  const { dashboards } = (await strict(call)("GET", "/api/dashboards")) as unknown as {
+    dashboards: { id: string; name: string }[];
+  };
   const found = dashboards.find(({ name }) => name === home.name);
   return found && `dashboards/${found.id}`;
 }

@@ -37,7 +37,9 @@ export function UserAccess({ user, onRefused }: { user: UserAccount; onRefused: 
           <Badge>{accessNames[connection.access]}</Badge>
           {/* On a phone there is no room for a column of reasons. */}
           {!administrator && fromGroups(connection, user.role).length > 0 && (
-            <span className={styles.narrowOnly}><Reasons connection={connection} role={user.role} providerName={providerName} /></span>
+            <span className={styles.narrowOnly}>
+              <Reasons connection={connection} role={user.role} providerName={providerName} />
+            </span>
           )}
         </>
       ),
@@ -47,7 +49,11 @@ export function UserAccess({ user, onRefused }: { user: UserAccount; onRefused: 
     columns.push({ header: "Source", cell: () => "Their role" });
   } else {
     columns.push(
-      { header: "Source", cell: (connection) => <Reasons connection={connection} role={user.role} providerName={providerName} />, wideOnly: true },
+      {
+        header: "Source",
+        cell: (connection) => <Reasons connection={connection} role={user.role} providerName={providerName} />,
+        wideOnly: true,
+      },
       {
         header: "Override",
         cell: ({ id, name, default_access, grant }) => (
@@ -62,7 +68,8 @@ export function UserAccess({ user, onRefused }: { user: UserAccount; onRefused: 
             onChange={(level) =>
               level === "default"
                 ? change(id, user.id, undefined, `${user.name} has the default access to ${name} again.`)
-                : change(id, user.id, level, `${user.name} now has the access ${accessNames[level]} to ${name}.`)}
+                : change(id, user.id, level, `${user.name} now has the access ${accessNames[level]} to ${name}.`)
+            }
           />
         ),
       },
@@ -92,17 +99,30 @@ export function UserAccess({ user, onRefused }: { user: UserAccount; onRefused: 
   );
 }
 
-const fromGroups = ({ default_access: byDefault, grant, groups = [] }: UserConnection, role: Role) => deciding(groups, grant ?? byDefault, role);
+const fromGroups = ({ default_access: byDefault, grant, groups = [] }: UserConnection, role: Role) =>
+  deciding(groups, grant ?? byDefault, role);
 
 /** What decides the access, and what else there is. */
-function Reasons({ connection, role, providerName }: { connection: UserConnection; role: Role; providerName: (id: string) => string }) {
+function Reasons({
+  connection,
+  role,
+  providerName,
+}: {
+  connection: UserConnection;
+  role: Role;
+  providerName: (id: string) => string;
+}) {
   const { default_access: byDefault, grant } = connection;
   const byHand = grant === null ? "Default" : "Override";
   const higher = fromGroups(connection, role);
-  return higher.length === 0 ? byHand : (
+  return higher.length === 0 ? (
+    byHand
+  ) : (
     <>
       {higher.length === 1 ? "Group" : "Groups"} {higher.map((group) => describeGroup(group, providerName)).join(", ")}
-      <span className={styles.aside}>{byHand}: {accessNames[grant ?? byDefault]}</span>
+      <span className={styles.aside}>
+        {byHand}: {accessNames[grant ?? byDefault]}
+      </span>
     </>
   );
 }

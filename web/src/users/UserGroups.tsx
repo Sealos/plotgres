@@ -20,7 +20,9 @@ export function UserGroups({ user, onChanged }: { user: UserAccount; onChanged: 
     onChanged();
   });
   const groups = own.data?.groups ?? [];
-  const others = (own.data === undefined ? [] : all.data?.groups ?? []).filter(({ id }) => !groups.some((group) => group.id === id));
+  const others = (own.data === undefined ? [] : (all.data?.groups ?? [])).filter(
+    ({ id }) => !groups.some((group) => group.id === id),
+  );
   const selected = others.find(({ id }) => id === chosen);
   const error = own.error ?? all.error;
 
@@ -35,23 +37,36 @@ export function UserGroups({ user, onChanged }: { user: UserAccount; onChanged: 
           columns={[
             {
               header: "Group",
-              cell: (group) => <><Link to={pageOf(group)}>{group.group}</Link>{group.provider !== null && <span className={styles.aside}>{providerName(group.provider)} decides who is in it</span>}</>,
+              cell: (group) => (
+                <>
+                  <Link to={pageOf(group)}>{group.group}</Link>
+                  {group.provider !== null && (
+                    <span className={styles.aside}>{providerName(group.provider)} decides who is in it</span>
+                  )}
+                </>
+              ),
             },
             {
               header: "Take out",
               headerHidden: true,
-              cell: ({ id, provider, group }) => provider === null && (
-                <Button
-                  variant="quiet"
-                  pending={pending}
-                  aria-label={`Take out of ${group}`}
-                  onClick={() => {
-                    void send(`${peopleGroupsPath}/${id}/members/${user.id}`, { method: "DELETE" }, `${user.name} is not in “${group}” any more.`, `${user.name} is still in the group.`);
-                  }}
-                >
-                  Take out
-                </Button>
-              ),
+              cell: ({ id, provider, group }) =>
+                provider === null && (
+                  <Button
+                    variant="quiet"
+                    pending={pending}
+                    aria-label={`Take out of ${group}`}
+                    onClick={() => {
+                      void send(
+                        `${peopleGroupsPath}/${id}/members/${user.id}`,
+                        { method: "DELETE" },
+                        `${user.name} is not in “${group}” any more.`,
+                        `${user.name} is still in the group.`,
+                      );
+                    }}
+                  >
+                    Take out
+                  </Button>
+                ),
             },
           ]}
         />
@@ -63,7 +78,12 @@ export function UserGroups({ user, onChanged }: { user: UserAccount; onChanged: 
           onSubmit={(event) => {
             event.preventDefault();
             if (selected !== undefined && !pending) {
-              void send(`${peopleGroupsPath}/${selected.id}/members`, { method: "POST", body: { user_ids: [user.id] } }, `${user.name} is in “${selected.name}” now.`, `${user.name} was not added.`);
+              void send(
+                `${peopleGroupsPath}/${selected.id}/members`,
+                { method: "POST", body: { user_ids: [user.id] } },
+                `${user.name} is in “${selected.name}” now.`,
+                `${user.name} was not added.`,
+              );
             }
           }}
         >
@@ -71,10 +91,17 @@ export function UserGroups({ user, onChanged }: { user: UserAccount; onChanged: 
             name="group"
             label="Add to a group"
             value={selected?.id ?? ""}
-            onChange={({ target }) => { setChosen(target.value); }}
-            options={[{ value: "", label: "Choose a group" }, ...others.map(({ id, name }) => ({ value: id, label: name }))]}
+            onChange={({ target }) => {
+              setChosen(target.value);
+            }}
+            options={[
+              { value: "", label: "Choose a group" },
+              ...others.map(({ id, name }) => ({ value: id, label: name })),
+            ]}
           />
-          <Button type="submit" pending={pending} aria-disabled={selected === undefined}>Add</Button>
+          <Button type="submit" pending={pending} aria-disabled={selected === undefined}>
+            Add
+          </Button>
         </form>
       )}
     </div>

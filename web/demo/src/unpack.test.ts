@@ -25,7 +25,11 @@ test.each([
 ])("a file that arrives %s", async (_, bytes) => {
   let loaded = 0;
   const parts: number[] = [];
-  const reader = (await unpack(inPieces(bytes), sizes, (more) => { loaded += more; })).getReader();
+  const reader = (
+    await unpack(inPieces(bytes), sizes, (more) => {
+      loaded += more;
+    })
+  ).getReader();
   for (let part = await reader.read(); !part.done; part = await reader.read()) {
     parts.push(...part.value);
   }

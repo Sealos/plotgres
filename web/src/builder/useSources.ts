@@ -18,22 +18,38 @@ export interface Sources {
 }
 
 /** The tables and the questions that a question can read. In a large library, the server searches the questions. */
-export function useSources(catalog: Catalog | undefined, publicTables: PublicTables | undefined, connectionId: string, questionId: string | undefined): Sources {
+export function useSources(
+  catalog: Catalog | undefined,
+  publicTables: PublicTables | undefined,
+  connectionId: string,
+  questionId: string | undefined,
+): Sources {
   const [text, setText] = useState("");
   const { items, isComplete } = useFirst("questions");
   const isLarge = items !== undefined && !isComplete;
   const search = isLarge ? text : "";
   // Only what can be chosen, and first what is called as somebody typed: there is no second page here.
-  const { items: listed, onMore } = usePages(isLarge ? { kind: "question", question_kind: "builder", connection: connectionId, search, order: "fit" } : undefined);
+  const { items: listed, onMore } = usePages(
+    isLarge
+      ? { kind: "question", question_kind: "builder", connection: connectionId, search, order: "fit" }
+      : undefined,
+  );
   const found = isLarge ? listed?.filter(isQuestion) : items;
   const tables = useMemo(() => tableGroups(catalog, publicTables), [catalog, publicTables]);
-  const groups = useMemo(() => [
-    ...(search.trim() === "" ? tables : tables.map((group) => ({
-      ...group,
-      options: group.options.filter(({ label, detail = "", description = "" }) => matches(search, label, detail, description, group.label)),
-    }))),
-    ...questionGroups(found ?? [], connectionId, questionId),
-  ], [tables, found, search, connectionId, questionId]);
+  const groups = useMemo(
+    () => [
+      ...(search.trim() === ""
+        ? tables
+        : tables.map((group) => ({
+            ...group,
+            options: group.options.filter(({ label, detail = "", description = "" }) =>
+              matches(search, label, detail, description, group.label),
+            ),
+          }))),
+      ...questionGroups(found ?? [], connectionId, questionId),
+    ],
+    [tables, found, search, connectionId, questionId],
+  );
   return {
     groups,
     empty: search.trim() === "" ? "The connection cannot read any table." : "No table and no question has these words.",

@@ -33,12 +33,22 @@ interface Comparison {
 }
 
 /** The column that a value at `at` is compared with. The tokens are those of the statement, without the value. */
-export function valuePlace(tokens: readonly Token[], at: number, scope: Scope, isWritten: boolean): ValuePlace | undefined {
+export function valuePlace(
+  tokens: readonly Token[],
+  at: number,
+  scope: Scope,
+  isWritten: boolean,
+): ValuePlace | undefined {
   const next = tokens.findIndex(({ from }) => from >= at);
   const split = next < 0 ? tokens.length : next;
   const found = comparisonBefore(scope, tokens[split - 1]);
   const path = found && pathAtEnd(found.operand);
-  const column = path !== undefined ? { path, isElement: found?.isElement === true } : isWritten ? comparedBehind(scope, tokens.slice(split)) : undefined;
+  const column =
+    path !== undefined
+      ? { path, isElement: found?.isElement === true }
+      : isWritten
+        ? comparedBehind(scope, tokens.slice(split))
+        : undefined;
   const origin = column && resolve(column.path, scope);
   return origin === undefined || column === undefined
     ? undefined
@@ -46,15 +56,20 @@ export function valuePlace(tokens: readonly Token[], at: number, scope: Scope, i
 }
 
 const isComparison = (token: Token | undefined) => token?.kind === "operator" && ["=", "<>", "!="].includes(token.text);
-const isArrayOperator = (token: Token | undefined) => token?.kind === "operator" && ["=", "<>", "!=", "@>", "<@", "&&"].includes(token.text);
+const isArrayOperator = (token: Token | undefined) =>
+  token?.kind === "operator" && ["=", "<>", "!=", "@>", "<@", "&&"].includes(token.text);
 const isQuantifier = (token: Token | undefined) => ["any", "some", "all"].includes(keywordOf(token) ?? "");
 
-function comparisonBefore({ before, beforeParenthesis = [] }: Scope, previous: Token | undefined): Comparison | undefined {
+function comparisonBefore(
+  { before, beforeParenthesis = [] }: Scope,
+  previous: Token | undefined,
+): Comparison | undefined {
   if (isComparison(before.at(-1))) {
     return { operand: before.slice(0, -1) };
   }
   // In parentheses, `scopeAt` leaves out this FROM.
-  const distinct = keywordOf(before.at(-1)) === "from" ? before.slice(0, -1) : beforeParenthesis.length > 0 ? before : [];
+  const distinct =
+    keywordOf(before.at(-1)) === "from" ? before.slice(0, -1) : beforeParenthesis.length > 0 ? before : [];
   if (keywordOf(distinct.at(-1)) === "distinct") {
     const rest = distinct.slice(0, keywordOf(distinct.at(-2)) === "not" ? -2 : -1);
     return keywordOf(rest.at(-1)) === "is" ? { operand: rest.slice(0, -1) } : undefined;
@@ -63,10 +78,17 @@ function comparisonBefore({ before, beforeParenthesis = [] }: Scope, previous: T
     return caseOperand(before.slice(0, -1));
   }
   if ((before.length === 0 || before.at(-1)?.text === ",") && keywordOf(beforeParenthesis.at(-1)) === "in") {
-    return { operand: beforeParenthesis.slice(0, keywordOf(beforeParenthesis.at(-2)) === "not" ? -2 : -1), isListed: true };
+    return {
+      operand: beforeParenthesis.slice(0, keywordOf(beforeParenthesis.at(-2)) === "not" ? -2 : -1),
+      isListed: true,
+    };
   }
   // What is in the brackets is not in `before`.
-  if (before.at(-1)?.text === "[" && keywordOf(before.at(-2)) === "array" && (previous?.text === "[" || previous?.text === ",")) {
+  if (
+    before.at(-1)?.text === "[" &&
+    keywordOf(before.at(-2)) === "array" &&
+    (previous?.text === "[" || previous?.text === ",")
+  ) {
     const inFront = before.slice(0, -2);
     if (inFront.length === 0 && isQuantifier(beforeParenthesis.at(-1)) && isComparison(beforeParenthesis.at(-2))) {
       return { operand: beforeParenthesis.slice(0, -2), isListed: true };
@@ -90,7 +112,9 @@ function caseOperand(before: readonly Token[]): Comparison | undefined {
     } else if (keyword === "case") {
       const operand = before.slice(at + 1, end);
       // All of it has to be the column.
-      return operand.length > 0 && operand.length === 2 * (pathAtEnd(operand)?.length ?? 0) - 1 ? { operand } : undefined;
+      return operand.length > 0 && operand.length === 2 * (pathAtEnd(operand)?.length ?? 0) - 1
+        ? { operand }
+        : undefined;
     } else if (keyword === "when" && depth === 0) {
       end = at;
     }
@@ -100,7 +124,22 @@ function caseOperand(before: readonly Token[]): Comparison | undefined {
 
 /** What can be in front of a condition. Behind anything else, a name is only a part of what is compared. */
 const beforeConditions = new Set([
-  "all", "and", "by", "case", "distinct", "else", "having", "not", "on", "or", "returning", "select", "set", "then", "when", "where",
+  "all",
+  "and",
+  "by",
+  "case",
+  "distinct",
+  "else",
+  "having",
+  "not",
+  "on",
+  "or",
+  "returning",
+  "select",
+  "set",
+  "then",
+  "when",
+  "where",
 ]);
 const startsCondition = (token: Token | undefined) =>
   token === undefined || token.text === "," || beforeConditions.has(keywordOf(token) ?? "");
@@ -123,7 +162,10 @@ function pathAtEnd(tokens: readonly Token[]): readonly string[] | undefined {
 }
 
 /** The column in "'value' = column" and "'value' = any (column)". */
-function comparedBehind({ before }: Scope, after: readonly Token[]): { path: readonly string[]; isElement: boolean } | undefined {
+function comparedBehind(
+  { before }: Scope,
+  after: readonly Token[],
+): { path: readonly string[]; isElement: boolean } | undefined {
   if (!startsCondition(before.at(-1)) || !isComparison(after[0])) {
     return undefined;
   }
@@ -141,7 +183,9 @@ function comparedBehind({ before }: Scope, after: readonly Token[]): { path: rea
     }
   }
   const next = after[at + 1];
-  const ends = isElement ? next?.text === ")" : next === undefined || next.kind === "word" || [")", ",", ";"].includes(next.text);
+  const ends = isElement
+    ? next?.text === ")"
+    : next === undefined || next.kind === "word" || [")", ",", ";"].includes(next.text);
   return ends ? { path, isElement } : undefined;
 }
 
@@ -184,7 +228,10 @@ function listed(tokens: readonly Token[], split: number): ReadonlySet<string> {
 const trueAndFalse = ["true", "false"];
 
 /** The values that the schema fixes, or undefined if the column can have others. */
-export function fixedValues({ origin: { relation, column }, isElement }: ValuePlace, catalog: Catalog): KnownValues | undefined {
+export function fixedValues(
+  { origin: { relation, column }, isElement }: ValuePlace,
+  catalog: Catalog,
+): KnownValues | undefined {
   const type = catalog.types?.[String(column.type_oid)];
   const category = categoryOf(type, isElement);
   if (type === undefined || category === undefined) {
@@ -202,18 +249,29 @@ export function fixedValues({ origin: { relation, column }, isElement }: ValuePl
     : {
         values,
         isText: category !== "number",
-        info: ofColumn === undefined ? `Allowed by the type ${column.type}` : `Allowed by a check of the table ${relation.table.name}`,
+        info:
+          ofColumn === undefined
+            ? `Allowed by the type ${column.type}`
+            : `Allowed by a check of the table ${relation.table.name}`,
       };
 }
 
 /** Whether the data can have a few values that are worth looking for, where the schema fixes none. */
-export function canHaveCommonValues({ origin: { column }, isElement }: ValuePlace, catalog: Catalog, inString: boolean): boolean {
+export function canHaveCommonValues(
+  { origin: { column }, isElement }: ValuePlace,
+  catalog: Catalog,
+  inString: boolean,
+): boolean {
   const category = isElement ? undefined : catalog.types?.[String(column.type_oid)]?.category;
   return category === "text" || (category === "number" && !inString);
 }
 
 /** The values that the server found in the data. */
-export function commonValues({ origin: { column } }: ValuePlace, catalog: Catalog, values: readonly string[]): KnownValues {
+export function commonValues(
+  { origin: { column } }: ValuePlace,
+  catalog: Catalog,
+  values: readonly string[],
+): KnownValues {
   return {
     values: values.filter(isPlain),
     isText: catalog.types?.[String(column.type_oid)]?.category !== "number",
@@ -221,7 +279,10 @@ export function commonValues({ origin: { column } }: ValuePlace, catalog: Catalo
   };
 }
 
-function categoryOf(type: { category: TypeCategory; element?: TypeCategory } | undefined, isElement: boolean): TypeCategory | undefined {
+function categoryOf(
+  type: { category: TypeCategory; element?: TypeCategory } | undefined,
+  isElement: boolean,
+): TypeCategory | undefined {
   return isElement ? (type?.category === "array" ? type.element : undefined) : type?.category;
 }
 

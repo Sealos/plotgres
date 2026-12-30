@@ -12,20 +12,34 @@ const daily = { frequency: "daily", time: "07:00", time_zone: "Europe/Rome" };
 /** Lets the next time of the schedule of a question come. An instance looks once a minute. */
 async function passTime(question: { id: string }) {
   await using database = await connect(metadata.login, metadata.database);
-  await database.client.query("UPDATE plotgres.question_results SET started_at = started_at - interval '1 day' WHERE question_id = $1", [question.id]);
+  await database.client.query(
+    "UPDATE plotgres.question_results SET started_at = started_at - interval '1 day' WHERE question_id = $1",
+    [question.id],
+  );
   await database.client.query(
     `UPDATE plotgres.schedules SET next_run_at = now() - interval '1 second', due_at = now() - interval '1 second'
-      WHERE id = (SELECT schedule_id FROM plotgres.question_schedules WHERE question_id = $1)`, [question.id]);
+      WHERE id = (SELECT schedule_id FROM plotgres.question_schedules WHERE question_id = $1)`,
+    [question.id],
+  );
 }
 
 test.describe("as an editor", () => {
   test.use({ role: "editor" });
 
-  test("a question is scheduled in plain words, and everyone sees the stored result", async ({ page, library, browser }) => {
+  test("a question is scheduled in plain words, and everyone sees the stored result", async ({
+    page,
+    library,
+    browser,
+  }) => {
     const connection = await library.connection({ default_access: "sql" });
-    const question = await library.question(connection, "select status, count(*) as orders from orders group by status order by 2 desc", {
-      name: unique("Orders by status"), ...chart("bar", "status", "orders"),
-    });
+    const question = await library.question(
+      connection,
+      "select status, count(*) as orders from orders group by status order by 2 desc",
+      {
+        name: unique("Orders by status"),
+        ...chart("bar", "status", "orders"),
+      },
+    );
     await page.goto(`/questions/${question.id}`);
     await expect(page.getByRole("status").filter({ hasText: /rows in/ })).toBeVisible();
     await page.getByRole("button", { name: "More for this question" }).click();
@@ -75,13 +89,22 @@ test.describe("as an editor", () => {
 
   test("a dashboard says which cards are stored, and runs only the others again", async ({ page, library }) => {
     const connection = await library.connection();
-    const stored = await library.question(connection, "select to_char(date_trunc('month', ordered_at), 'YYYY-MM') as month, count(*) as orders from orders group by 1 order by 1", {
-      name: unique("Orders"), ...chart("line", "month", "orders"),
-    });
+    const stored = await library.question(
+      connection,
+      "select to_char(date_trunc('month', ordered_at), 'YYYY-MM') as month, count(*) as orders from orders group by 1 order by 1",
+      {
+        name: unique("Orders"),
+        ...chart("line", "month", "orders"),
+      },
+    );
     const live = await library.question(connection, "select name, price from products order by price desc limit 5");
     await library.send("PUT", `/api/questions/${stored.id}/schedule`, daily);
     const dashboard = await library.dashboard(
-      [{ question: stored, title: "Orders by month" }, { question: live, title: "Most expensive products", x: 6 }], { name: unique("Sales") },
+      [
+        { question: stored, title: "Orders by month" },
+        { question: live, title: "Most expensive products", x: 6 },
+      ],
+      { name: unique("Sales") },
     );
     await page.goto(`/dashboards/${dashboard.id}`);
     await expect(card(page, "Most expensive products").getByRole("grid")).toBeVisible();
@@ -95,7 +118,10 @@ test.describe("as an editor", () => {
     await page.getByRole("button", { name: "Refresh" }).click();
     await expect(card(page, "Orders by month")).toContainText(/From \d\d:\d\d today/);
     await expect(card(page, "Most expensive products")).toContainText("Live");
-    expect(bodies).toEqual([{ version: 1, filters: {}, stored: true }, { version: 1, filters: {} }]);
+    expect(bodies).toEqual([
+      { version: 1, filters: {}, stored: true },
+      { version: 1, filters: {} },
+    ]);
     await screenshot(page, "dashboard-stored-and-live");
     // However little room there is, the titles give way and not what is said about the results.
     for (const width of [800, 390]) {
@@ -121,15 +147,24 @@ test.describe("as an administrator", () => {
     // An instance looks for schedules only once a minute.
     test.setTimeout(150_000);
     const connection = await library.connection();
-    const question = await library.question(connection, "select sum(quantity * unit_price) as revenue from order_lines", { name: unique("Revenue") });
+    const question = await library.question(
+      connection,
+      "select sum(quantity * unit_price) as revenue from order_lines",
+      { name: unique("Revenue") },
+    );
     const path = `/api/questions/${question.id}`;
     await library.send("PUT", `${path}/schedule`, daily);
     await page.request.post(`${path}/run`, { data: {} });
     await passTime(question);
-    await expect.poll(async () => {
-      const answer = await library.send<{ last_run: { status: string } | null }>("GET", `${path}/schedule`);
-      return answer.last_run?.status;
-    }, { timeout: 90_000, intervals: [1000] }).toBe("succeeded");
+    await expect
+      .poll(
+        async () => {
+          const answer = await library.send<{ last_run: { status: string } | null }>("GET", `${path}/schedule`);
+          return answer.last_run?.status;
+        },
+        { timeout: 90_000, intervals: [1000] },
+      )
+      .toBe("succeeded");
     await page.goto("/activity/schedules");
     const row = page.getByRole("table", { name: "Schedules" }).getByRole("row", { name: question.name });
     await expect(row).toContainText("Succeeded");
@@ -137,9 +172,12 @@ test.describe("as an administrator", () => {
 
     // As if the database had refused it.
     await using database = await connect(metadata.login, metadata.database);
-    await database.client.query(`UPDATE plotgres.schedule_runs SET status = 'failed', failures = 1, scheduled_for = now() + interval '1 second',
+    await database.client.query(
+      `UPDATE plotgres.schedule_runs SET status = 'failed', failures = 1, scheduled_for = now() + interval '1 second',
         error = 'The query failed. Someone who can edit the question can run it to see why.'
-      WHERE schedule_id = (SELECT schedule_id FROM plotgres.question_schedules WHERE question_id = $1)`, [question.id]);
+      WHERE schedule_id = (SELECT schedule_id FROM plotgres.question_schedules WHERE question_id = $1)`,
+      [question.id],
+    );
     await page.reload();
     await expect(row).toContainText("The query failed.");
     await screenshot(page, "schedules");
@@ -175,7 +213,9 @@ test.describe("as an administrator", () => {
     await expect(page.getByText(/saved/).first()).toBeVisible();
     await page.goto(`/questions/${question.id}`);
     await page.getByRole("button", { name: "Change schedule" }).click();
-    await expect(page.getByRole("dialog").getByText("An administrator does not allow stored results for this connection.")).toBeVisible();
+    await expect(
+      page.getByRole("dialog").getByText("An administrator does not allow stored results for this connection."),
+    ).toBeVisible();
     await screenshot(page, "schedule-refused");
   });
 });

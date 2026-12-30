@@ -50,7 +50,9 @@ const overlap = (a: LaidCard, b: LaidCard) => a.x < b.x + b.width && b.x < a.x +
 function heightOf(band: readonly LaidCard[]): number {
   const bottoms = new Map<LaidCard, number>();
   for (const card of band) {
-    const above = band.filter((other) => other.y + other.height <= card.y && overlap(card, other)).map((other) => bottoms.get(other) ?? 0);
+    const above = band
+      .filter((other) => other.y + other.height <= card.y && overlap(card, other))
+      .map((other) => bottoms.get(other) ?? 0);
     bottoms.set(card, Math.max(0, ...above) + card.paperHeight);
   }
   return Math.max(...bottoms.values());
@@ -59,7 +61,13 @@ function heightOf(band: readonly LaidCard[]): number {
 /** As on the dashboard. Only the lines where a card begins or ends are kept, and each is as high as its cards. */
 function inPlace(band: readonly LaidCard[]): Band {
   const lines = [...new Set(band.flatMap(({ y, height }) => [y, y + height]))].sort((a, b) => a - b);
-  return band.map(({ key, x, y, width, height }) => ({ key, column: x + 1, span: width, row: lines.indexOf(y) + 1, rows: lines.indexOf(y + height) - lines.indexOf(y) }));
+  return band.map(({ key, x, y, width, height }) => ({
+    key,
+    column: x + 1,
+    span: width,
+    row: lines.indexOf(y) + 1,
+    rows: lines.indexOf(y + height) - lines.indexOf(y),
+  }));
 }
 
 /** One line after the other, each as wide as the sheet. */
@@ -97,5 +105,6 @@ function inLines(band: readonly LaidCard[]): Band[] {
 export function bandsOf(cards: readonly LaidCard[]): Band[] {
   const inOrder = [...cards].sort((a, b) => a.y - b.y || a.x - b.x);
   return split(inOrder).flatMap((band) =>
-    band.every(({ width, needs }) => width >= needs) && heightOf(band) <= pageHeight ? [inPlace(band)] : inLines(band));
+    band.every(({ width, needs }) => width >= needs) && heightOf(band) <= pageHeight ? [inPlace(band)] : inLines(band),
+  );
 }

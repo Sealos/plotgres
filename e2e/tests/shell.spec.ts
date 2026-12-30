@@ -86,19 +86,23 @@ test.describe("as an editor", () => {
     const edge = page.getByRole("separator", { name: "Width of the schema" });
     await edge.press("Home");
     await expect(edge).toHaveAttribute("aria-valuenow", "180");
-    const room = await page.getByRole("searchbox", { name: "Search tables and columns" }).evaluate((field: HTMLInputElement) => {
-      const pen = document.createElement("canvas").getContext("2d");
-      if (pen === null) {
-        throw new Error("no canvas");
-      }
-      pen.font = getComputedStyle(field).font;
-      return field.clientWidth - pen.measureText(field.placeholder).width;
-    });
+    const room = await page
+      .getByRole("searchbox", { name: "Search tables and columns" })
+      .evaluate((field: HTMLInputElement) => {
+        const pen = document.createElement("canvas").getContext("2d");
+        if (pen === null) {
+          throw new Error("no canvas");
+        }
+        pen.font = getComputedStyle(field).font;
+        return field.clientWidth - pen.measureText(field.placeholder).width;
+      });
     expect(room).toBeGreaterThanOrEqual(0);
   });
 
   test("the list of questions says more about the one that is pointed at", async ({ page, library }) => {
-    const question = await library.question(await library.connection({ default_access: "sql" }), "select 2 as two", { name: unique("Preview") });
+    const question = await library.question(await library.connection({ default_access: "sql" }), "select 2 as two", {
+      name: unique("Preview"),
+    });
     await page.goto(listed("questions", question.name));
     // The tab is the title of the page, so its name is not cut where there is room.
     const name = page.getByRole("navigation", { name: "Open" }).getByText("Questions", { exact: true });
@@ -114,7 +118,11 @@ test.describe("on a phone", () => {
   test.use({ role: "editor", viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
   test("a query and its result take turns", async ({ page, library }) => {
-    const question = await library.question(await library.connection({ default_access: "sql" }), "select 'a' as name, 5 as n", chart("bar", "name", "n"));
+    const question = await library.question(
+      await library.connection({ default_access: "sql" }),
+      "select 'a' as name, 5 as n",
+      chart("bar", "name", "n"),
+    );
     await page.goto(`/questions/${question.id}`);
     const editor = page.getByRole("textbox", { name: /^SQL of/ });
     const drawing = page.getByRole("list", { name: /^Bar chart/ });
@@ -171,22 +179,35 @@ for (const role of ["administrator", "editor", "viewer"] as const) {
             await expect(link, size).toBeInViewport({ ratio: 1 });
             const [inside, around] = [await link.boundingBox(), await bar.boundingBox()];
             expect(inside?.y, size).toBeGreaterThanOrEqual(Math.floor(around?.y ?? 0));
-            expect((inside?.y ?? 0) + (inside?.height ?? 0), size).toBeLessThanOrEqual(Math.ceil((around?.y ?? 0) + (around?.height ?? 0)));
+            expect((inside?.y ?? 0) + (inside?.height ?? 0), size).toBeLessThanOrEqual(
+              Math.ceil((around?.y ?? 0) + (around?.height ?? 0)),
+            );
           }
           // The menu and the hint reach out of the bar.
           await account.click();
           await expect(page.getByRole("menuitem", { name: "Sign out" }), size).toBeInViewport({ ratio: 1 });
           await page.keyboard.press("Escape");
           const keyboard = page.getByRole("button", { name: "Keyboard" });
-          const [hint, button] = await keyboard.evaluate((element) => [element.querySelector("kbd, span[class*=hint]"), element].map((each) => each?.getBoundingClientRect().right ?? 0));
+          const [hint, button] = await keyboard.evaluate((element) =>
+            [element.querySelector("kbd, span[class*=hint]"), element].map(
+              (each) => each?.getBoundingClientRect().right ?? 0,
+            ),
+          );
           expect(hint, size).toBeGreaterThan(button ?? 0);
-          expect(await keyboard.evaluate((element) => {
-            const clips = [];
-            for (let above = element.parentElement; above !== null && above !== document.body; above = above.parentElement) {
-              clips.push(getComputedStyle(above).overflowX);
-            }
-            return clips.every((value) => value === "visible");
-          }), size).toBe(true);
+          expect(
+            await keyboard.evaluate((element) => {
+              const clips = [];
+              for (
+                let above = element.parentElement;
+                above !== null && above !== document.body;
+                above = above.parentElement
+              ) {
+                clips.push(getComputedStyle(above).overflowX);
+              }
+              return clips.every((value) => value === "visible");
+            }),
+            size,
+          ).toBe(true);
         }
       }
     });

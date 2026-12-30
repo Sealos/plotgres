@@ -9,9 +9,25 @@ import { serve } from "../test/server";
 
 afterEach(cleanup);
 
-const off: SqlHelpAnswer = { settings: null, limits: { per_user: 30, total: 1000, kilobytes: 40, seconds: 120 }, connections: [], usage: { days: 30, requests: 0, people: 0, input_tokens: 0, output_tokens: 0 } };
-const on: SqlHelpAnswer = { ...off, settings: { source: "app", provider: "chat_completions", address: "https://models.example.com/v1", host: "models.example.com", model: "made-up", has_key: true },
-  connections: ["Shop"], usage: { days: 7, requests: 1200, people: 1, input_tokens: 5000, output_tokens: 70 } };
+const off: SqlHelpAnswer = {
+  settings: null,
+  limits: { per_user: 30, total: 1000, kilobytes: 40, seconds: 120 },
+  connections: [],
+  usage: { days: 30, requests: 0, people: 0, input_tokens: 0, output_tokens: 0 },
+};
+const on: SqlHelpAnswer = {
+  ...off,
+  settings: {
+    source: "app",
+    provider: "chat_completions",
+    address: "https://models.example.com/v1",
+    host: "models.example.com",
+    model: "made-up",
+    has_key: true,
+  },
+  connections: ["Shop"],
+  usage: { days: 7, requests: 1200, people: 1, input_tokens: 5000, output_tokens: 70 },
+};
 
 async function open(answer: SqlHelpAnswer) {
   const server = serve({
@@ -28,7 +44,8 @@ it("is off until an administrator sets up a model", async () => {
   const { server, section } = await open(off);
   expect(section.getByText("It is off. No model is set up, and nothing is sent.")).toBeDefined();
   fireEvent.input(section.getByLabelText("Model"), { target: { value: "made-up" } });
-  server.routes["PUT /api/sql-help"] = () => Response.json({ error: { code: "invalid_key", message: "The key is required for Anthropic." } }, { status: 422 });
+  server.routes["PUT /api/sql-help"] = () =>
+    Response.json({ error: { code: "invalid_key", message: "The key is required for Anthropic." } }, { status: 422 });
   fireEvent.click(section.getByRole("button", { name: "Turn on" }));
   expect(await section.findByText("The key is required for Anthropic.")).toBeDefined();
   expect(section.getByLabelText("Key").getAttribute("aria-invalid")).toBe("true");
@@ -40,7 +57,9 @@ it("is off until an administrator sets up a model", async () => {
   server.routes["PUT /api/sql-help"] = () => Response.json(on);
   fireEvent.click(section.getByRole("button", { name: "Turn on" }));
   expect(await section.findByText("Shop")).toBeDefined();
-  expect(section.getByText("1,200 requests of 1 person, with 5,000 tokens sent and 70 answered, as the model counts them")).toBeDefined();
+  expect(
+    section.getByText("1,200 requests of 1 person, with 5,000 tokens sent and 70 answered, as the model counts them"),
+  ).toBeDefined();
   expect(server.sent("PUT /api/sql-help")).toEqual([
     { provider: "anthropic", address: "", model: "made-up", key: null },
     { provider: "chat_completions", address: "https://models.example.com/v1", model: "made-up", key: "hunter2" },
@@ -50,8 +69,12 @@ it("is off until an administrator sets up a model", async () => {
   expect(section.getByText("Last 7 days")).toBeDefined();
   fireEvent.click(section.getByLabelText("The server wants no key"));
   fireEvent.click(section.getByRole("button", { name: "Save" }));
-  await waitFor(() => { expect(server.sent("PUT /api/sql-help")[2]).toMatchObject({ key: "" }); });
-  await waitFor(() => { expect(section.getByLabelText<HTMLInputElement>("The server wants no key").checked).toBe(false); });
+  await waitFor(() => {
+    expect(server.sent("PUT /api/sql-help")[2]).toMatchObject({ key: "" });
+  });
+  await waitFor(() => {
+    expect(section.getByLabelText<HTMLInputElement>("The server wants no key").checked).toBe(false);
+  });
 
   server.routes["DELETE /api/sql-help"] = () => new Response(null, { status: 204 });
   fireEvent.click(section.getByRole("button", { name: "Turn off" }));
@@ -64,6 +87,10 @@ it("does not offer to change what the server sets", async () => {
   expect(section.getByText("PLOTGRES_SQL_HELP_URL")).toBeDefined();
   expect(section.getByRole("button", { name: "Test connection" })).toBeDefined();
   expect(section.queryByLabelText("Model")).toBeNull();
-  expect(describeChange({ field: "sql_help_address", old: null, new: "https://models.example.com" })).toBe("Address: https://models.example.com");
-  expect(describeChange({ field: "allow_sql_help", old: "false", new: "true" })).toBe("AI SQL assistant may send its schema: from no to yes");
+  expect(describeChange({ field: "sql_help_address", old: null, new: "https://models.example.com" })).toBe(
+    "Address: https://models.example.com",
+  );
+  expect(describeChange({ field: "allow_sql_help", old: "false", new: "true" })).toBe(
+    "AI SQL assistant may send its schema: from no to yes",
+  );
 });

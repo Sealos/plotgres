@@ -14,7 +14,14 @@ beforeEach(() => {
 
 const shell = (id: string) => (
   <MemoryRouter>
-    <AppShell user={{ id, name: "Ada", email: "ada@example.com", role: "viewer" }} create={[]} onOpenAccount={vi.fn()} onSignOut={vi.fn()}>Content</AppShell>
+    <AppShell
+      user={{ id, name: "Ada", email: "ada@example.com", role: "viewer" }}
+      create={[]}
+      onOpenAccount={vi.fn()}
+      onSignOut={vi.fn()}
+    >
+      Content
+    </AppShell>
   </MemoryRouter>
 );
 

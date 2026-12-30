@@ -49,8 +49,12 @@ function History(props: Omit<HistoryDialogProps, "open" | "onClose">) {
   const [asked, setAsked] = useState("");
   const [connection, setConnection] = useState("");
   useEffect(() => {
-    const timer = window.setTimeout(() => { setAsked(text.trim().slice(0, longest)); }, pause);
-    return () => { window.clearTimeout(timer); };
+    const timer = window.setTimeout(() => {
+      setAsked(text.trim().slice(0, longest));
+    }, pause);
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [text]);
   const path = withQuery("/api/executions", { q: asked, connection_id: connection });
   return (
@@ -62,17 +66,29 @@ function History(props: Omit<HistoryDialogProps, "open" | "onClose">) {
             name="connection"
             label="Connection"
             value={connection}
-            onChange={(event) => { setConnection(event.target.value); }}
-            options={[{ value: "", label: "Every connection" }, ...connections.map(({ id, name }) => ({ value: id, label: name }))]}
+            onChange={(event) => {
+              setConnection(event.target.value);
+            }}
+            options={[
+              { value: "", label: "Every connection" },
+              ...connections.map(({ id, name }) => ({ value: id, label: name })),
+            ]}
           />
         )}
       </div>
-      <div className={styles.found}><Found key={path} {...props} path={path} searching={path.includes("?")} /></div>
+      <div className={styles.found}>
+        <Found key={path} {...props} path={path} searching={path.includes("?")} />
+      </div>
     </>
   );
 }
 
-function Found({ onChoose, explanation, path, searching }: Pick<HistoryDialogProps, "onChoose" | "explanation"> & { path: string; searching: boolean }) {
+function Found({
+  onChoose,
+  explanation,
+  path,
+  searching,
+}: Pick<HistoryDialogProps, "onChoose" | "explanation"> & { path: string; searching: boolean }) {
   return (
     <PagedView<HistoryPage, HistoryEntry>
       path={path}
@@ -86,9 +102,15 @@ function Found({ onChoose, explanation, path, searching }: Pick<HistoryDialogPro
           {explanation !== undefined && onChoose !== undefined && <p>{explanation}</p>}
           {entries.length === 0 && (
             <div role="status">
-              {searching
-                ? <EmptyState title="Nothing found">{complete ? "None of your queries matches. Old ones are deleted after a while." : "None of your newest queries matches. An older one might."}</EmptyState>
-                : complete && <EmptyState title="No queries yet">What you run appears here.</EmptyState>}
+              {searching ? (
+                <EmptyState title="Nothing found">
+                  {complete
+                    ? "None of your queries matches. Old ones are deleted after a while."
+                    : "None of your newest queries matches. An older one might."}
+                </EmptyState>
+              ) : (
+                complete && <EmptyState title="No queries yet">What you run appears here.</EmptyState>
+              )}
             </div>
           )}
           <ul className={styles.list} aria-label="Queries">
@@ -96,8 +118,12 @@ function Found({ onChoose, explanation, path, searching }: Pick<HistoryDialogPro
               const query = withoutExplain(entry.sql ?? "");
               const content = (
                 <>
-                  <code className={styles.sql}><SqlText text={query.sql} /></code>
-                  <span className={styles.facts}><RunFacts entry={entry} explained={query.explained} /></span>
+                  <code className={styles.sql}>
+                    <SqlText text={query.sql} />
+                  </code>
+                  <span className={styles.facts}>
+                    <RunFacts entry={entry} explained={query.explained} />
+                  </span>
                 </>
               );
               const { connection, kind, question } = entry;
@@ -108,7 +134,9 @@ function Found({ onChoose, explanation, path, searching }: Pick<HistoryDialogPro
                   ) : (
                     <button
                       type="button"
-                      onClick={() => { onChoose({ sql: query.sql, connectionId: connection?.id, kind, questionId: question?.id }); }}
+                      onClick={() => {
+                        onChoose({ sql: query.sql, connectionId: connection?.id, kind, questionId: question?.id });
+                      }}
                     >
                       {content}
                     </button>

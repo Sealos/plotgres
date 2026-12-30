@@ -29,5 +29,7 @@ it("leaves other characters that Option types alone", async () => {
   render(<SqlEditor label="Query" value="select a,b" onChange={vi.fn()} />);
   const content = await screen.findByRole("textbox", { name: "Query" });
   expect(fireEvent.keyDown(content, { key: "ƒ", code: "KeyF", ["keyCode"]: 70, altKey: true })).toBe(true);
-  expect(fireEvent.keyDown(content, { key: "Î", code: "KeyD", ["keyCode"]: 68, shiftKey: true, altKey: true })).toBe(true);
+  expect(fireEvent.keyDown(content, { key: "Î", code: "KeyD", ["keyCode"]: 68, shiftKey: true, altKey: true })).toBe(
+    true,
+  );
 });

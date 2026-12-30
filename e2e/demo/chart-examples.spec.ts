@@ -5,11 +5,17 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 
 // The questions and dashboards that docs/chart-examples.md shows and links to.
 const directory = join(import.meta.dirname, "../../docs/examples/charts");
-const read = (kind: "questions" | "dashboards") => readdirSync(join(directory, kind)).map((file) => {
-  const text = readFileSync(join(directory, kind, file), "utf8");
-  const field = (name: string) => new RegExp(`^${name}: (.+)$`, "m").exec(text)?.[1] ?? "";
-  return { id: field("id"), name: field("name"), type: /^visualization:\n {2}type: (\w+)/m.exec(text)?.[1], cards: [...text.matchAll(/^ {4}question: (.+)$/gm)].map(([, id]) => id) };
-});
+const read = (kind: "questions" | "dashboards") =>
+  readdirSync(join(directory, kind)).map((file) => {
+    const text = readFileSync(join(directory, kind, file), "utf8");
+    const field = (name: string) => new RegExp(`^${name}: (.+)$`, "m").exec(text)?.[1] ?? "";
+    return {
+      id: field("id"),
+      name: field("name"),
+      type: /^visualization:\n {2}type: (\w+)/m.exec(text)?.[1],
+      cards: [...text.matchAll(/^ {4}question: (.+)$/gm)].map(([, id]) => id),
+    };
+  });
 const questions = read("questions");
 const dashboards = read("dashboards");
 
@@ -32,15 +38,25 @@ function drawn(card: Locator, type = ""): Locator {
     case "histogram":
       return card.getByRole("img", { name: /^Histogram of total, with \d+ groups from €0 to / });
     case "sankey":
-      return card.getByRole("img", { name: /^Sankey diagram of Customers, from bought to bought_next, with \d+ names/ });
+      return card.getByRole("img", {
+        name: /^Sankey diagram of Customers, from bought to bought_next, with \d+ names/,
+      });
     case "sunburst":
-      return card.getByRole("img", { name: /^Sunburst of Revenue by channel, country and category, €[\d,.]+ in total: / });
+      return card.getByRole("img", {
+        name: /^Sunburst of Revenue by channel, country and category, €[\d,.]+ in total: /,
+      });
     case "treemap":
       return card.getByRole("img", { name: /^Treemap of Revenue by Category and Product, €[\d,.]+ in total: / });
     case "waterfall":
-      return card.getByRole("img", { name: /^Waterfall chart of Sales by step, with \d+ steps\. Accessories: \+€.*Cancelled: [-−]€/ });
+      return card.getByRole("img", {
+        name: /^Waterfall chart of Sales by step, with \d+ steps\. Accessories: \+€.*Cancelled: [-−]€/,
+      });
     default:
-      return card.getByRole("img").or(card.getByRole("list")).or(card.getByRole("application")).or(card.getByRole("table"));
+      return card
+        .getByRole("img")
+        .or(card.getByRole("list"))
+        .or(card.getByRole("application"))
+        .or(card.getByRole("table"));
   }
 }
 
@@ -68,7 +84,11 @@ test("a link can open a question, and a wrong one opens the first dashboard", as
   await open(page, "no-such-example");
   await expect(title(page, "Coffee and tea")).toBeVisible();
   // Two of the same name would confuse people.
-  const names = await page.evaluate(async () => ((await (await fetch("/api/questions")).json()) as { questions: { name: string }[] }).questions.map(({ name }) => name));
+  const names = await page.evaluate(async () =>
+    ((await (await fetch("/api/questions")).json()) as { questions: { name: string }[] }).questions.map(
+      ({ name }) => name,
+    ),
+  );
   expect(names.filter((name, i) => names.indexOf(name) !== i)).toEqual([]);
 });
 

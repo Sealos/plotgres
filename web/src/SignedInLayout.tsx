@@ -26,7 +26,15 @@ import { Strip } from "./shell/Strip";
 import { ConfirmDialog, ErrorBoundary, IconButton, useToast, useVeryWide, useWide } from "./ui";
 import { WorkspaceListContext } from "./workspace/listContext";
 import { ConnectionsContext } from "./app/connections";
-import { type DashboardList, FacetsContext, hasChoice, type Library, LibraryContext, type QuestionList, readFacets } from "./app/library";
+import {
+  type DashboardList,
+  FacetsContext,
+  hasChoice,
+  type Library,
+  LibraryContext,
+  type QuestionList,
+  readFacets,
+} from "./app/library";
 import { useFacets } from "./app/pages";
 import { noteRecent } from "./app/recent";
 
@@ -76,10 +84,24 @@ export function SignedInLayout() {
   }, [pathname, reloadDashboards, reloadQuestions, reloadFolders, reloadConnections]);
 
   // Whoever asks for a list has changed something, which can be on any page of it.
-  const note = () => { setChanges((count) => count + 1); };
+  const note = () => {
+    setChanges((count) => count + 1);
+  };
   const library: Library = {
-    dashboards: { ...dashboards, reload: () => { note(); reloadDashboards(); } },
-    questions: { ...questions, reload: () => { note(); reloadQuestions(); } },
+    dashboards: {
+      ...dashboards,
+      reload: () => {
+        note();
+        reloadDashboards();
+      },
+    },
+    questions: {
+      ...questions,
+      reload: () => {
+        note();
+        reloadQuestions();
+      },
+    },
     folders,
     changes,
   };
@@ -92,7 +114,13 @@ export function SignedInLayout() {
   );
 }
 
-function Shell({ connections, library }: { connections: Resource<{ connections: readonly ConnectionSummary[] }>; library: Library }) {
+function Shell({
+  connections,
+  library,
+}: {
+  connections: Resource<{ connections: readonly ConnectionSummary[] }>;
+  library: Library;
+}) {
   const { user, signOut, beginLook } = useSession();
   const isLooking = user.look !== undefined;
   const toast = useToast();
@@ -109,9 +137,13 @@ function Shell({ connections, library }: { connections: Resource<{ connections: 
   // Beside an open dashboard, a tablet has no room for it unless somebody wants it.
   const sideShown = sideChosen ?? (veryWide || open === undefined);
   const [dialog, setDialog] = useState<"dashboard" | "sign-out" | "go-to" | "shortcuts">();
-  const close = () => { setDialog(undefined); };
+  const close = () => {
+    setDialog(undefined);
+  };
   const leave = () => {
-    signOut().catch((error: unknown) => { toast("error", `You are still signed in. ${toApiError(error).message}`); });
+    signOut().catch((error: unknown) => {
+      toast("error", `You are still signed in. ${toApiError(error).message}`);
+    });
   };
 
   const toggleSide = useCallback(() => {
@@ -137,34 +169,76 @@ function Shell({ connections, library }: { connections: Resource<{ connections: 
 
   const create: CreateAction[] = [];
   if (user.role !== "viewer") {
-    for (const [kind, label] of [["builder", "Question"], ["sql", "SQL query"]] as const) {
+    for (const [kind, label] of [
+      ["builder", "Question"],
+      ["sql", "SQL query"],
+    ] as const) {
       if (connections.data?.connections.some(({ access }) => canEdit(kind, access)) === true) {
-        create.push({ label, onSelect: () => { void navigate(newQuestionPath(kind)); } });
+        create.push({
+          label,
+          onSelect: () => {
+            void navigate(newQuestionPath(kind));
+          },
+        });
       }
     }
-    create.push({ label: "Dashboard", onSelect: () => { setDialog("dashboard"); } });
+    create.push({
+      label: "Dashboard",
+      onSelect: () => {
+        setDialog("dashboard");
+      },
+    });
     if (user.role === "administrator") {
-      create.push({ label: "Connection", onSelect: () => { void navigate("/connections/new"); } });
+      create.push({
+        label: "Connection",
+        onSelect: () => {
+          void navigate("/connections/new");
+        },
+      });
     }
   }
 
   const openPath = open && `${open.kind}/${open.id}`;
   useEffect(() => {
     const current = tabOf(`/${openPath ?? ""}`);
-    if (current !== undefined && !isLooking) { // It would be kept for the other person.
+    if (current !== undefined && !isLooking) {
+      // It would be kept for the other person.
       noteRecent(user.id, current.kind, current.id);
     }
   }, [user.id, isLooking, openPath]);
   const canCreate = user.role !== "viewer";
   const isList = pathname === "/dashboards" || pathname === "/questions" || pathname === "/library";
-  const newDashboard = canCreate && <IconButton icon="plus" label="New dashboard" onClick={() => { setDialog("dashboard"); }} />;
-  const listKind = !isList ? undefined : pathname === "/dashboards" ? "dashboards" : pathname === "/questions" ? "questions" : "library";
+  const newDashboard = canCreate && (
+    <IconButton
+      icon="plus"
+      label="New dashboard"
+      onClick={() => {
+        setDialog("dashboard");
+      }}
+    />
+  );
+  const listKind = !isList
+    ? undefined
+    : pathname === "/dashboards"
+      ? "dashboards"
+      : pathname === "/questions"
+        ? "questions"
+        : "library";
   const offered = useFacets(listKind);
   let side: ReactNode;
   if (listKind !== undefined) {
     const facets = readFacets(search);
     if (offered !== undefined && (listKind === "library" || hasChoice(offered) || Object.keys(facets).length > 0)) {
-      side = <SideFilters kind={listKind} offered={offered} folders={tree} facets={facets} canDrop={canCreate} more={listKind === "library" && <LibraryViews role={user.role} current={search.get("view")} />} />;
+      side = (
+        <SideFilters
+          kind={listKind}
+          offered={offered}
+          folders={tree}
+          facets={facets}
+          canDrop={canCreate}
+          more={listKind === "library" && <LibraryViews role={user.role} current={search.get("view")} />}
+        />
+      );
     }
   } else if (open?.kind === "dashboards") {
     side = <SideList kind="dashboards" folders={tree} current={open.id} action={newDashboard} />;
@@ -172,75 +246,117 @@ function Shell({ connections, library }: { connections: Resource<{ connections: 
   // A question has its own pane, which holds the list too.
   const [listSearch, setListSearch] = useState("");
   const workspaceList = useMemo(
-    () => <SideList kind="questions" heading={false} folders={tree} current={open?.id} search={[listSearch, setListSearch]} />,
+    () => (
+      <SideList
+        kind="questions"
+        heading={false}
+        folders={tree}
+        current={open?.id}
+        search={[listSearch, setListSearch]}
+      />
+    ),
     [tree, open?.id, listSearch],
   );
 
   useHints();
   useShortcuts({
-    "mod+k": () => { setDialog("go-to"); },
+    "mod+k": () => {
+      setDialog("go-to");
+    },
     "/": focusSearch,
-    "?": () => { setDialog("shortcuts"); },
-    c: () => { document.querySelector<HTMLElement>("[data-create]")?.click(); },
+    "?": () => {
+      setDialog("shortcuts");
+    },
+    c: () => {
+      document.querySelector<HTMLElement>("[data-create]")?.click();
+    },
     b: side === undefined ? undefined : toggleSide,
   });
 
   const tab = search.get(tabParameter);
-  const innerLinks = useMemo<InnerLinks>(() => ({
-    // The demo on the website is not at the root of its address.
-    hrefOf: (path) => pageAddress(keepingTab(path, pathname, tab)),
-    go: (path) => { void navigate(keepingTab(path, pathname, tab)); },
-  }), [navigate, pathname, tab]);
+  const innerLinks = useMemo<InnerLinks>(
+    () => ({
+      // The demo on the website is not at the root of its address.
+      hrefOf: (path) => pageAddress(keepingTab(path, pathname, tab)),
+      go: (path) => {
+        void navigate(keepingTab(path, pathname, tab));
+      },
+    }),
+    [navigate, pathname, tab],
+  );
   return (
     <GivesFilesContext value={!isLooking}>
       <FacetsContext value={offered}>
-      <InnerLinksContext value={innerLinks}>
-      <WorkspaceListContext value={workspaceList}>
-      {user.look !== undefined && <LookBar look={user.look} />}
-      <AppShell
-        user={user}
-        create={create}
-        layout={workspace ? "workspace" : isScreen ? "screen" : "page"}
-        side={sideShown && !isScreen ? side : undefined}
-        strip={({ title, startRef }) => (
-          <Strip
-            userId={user.id}
-            title={title}
-            startRef={startRef}
-            start={
-              side !== undefined && wide && (
-                <IconButton
-                  icon="panel"
-                  label={sideShown ? "Hide the list" : "Show the list"}
-                  keys="B"
-                  aria-expanded={sideShown}
-                  onClick={toggleSide}
+        <InnerLinksContext value={innerLinks}>
+          <WorkspaceListContext value={workspaceList}>
+            {user.look !== undefined && <LookBar look={user.look} />}
+            <AppShell
+              user={user}
+              create={create}
+              layout={workspace ? "workspace" : isScreen ? "screen" : "page"}
+              side={sideShown && !isScreen ? side : undefined}
+              strip={({ title, startRef }) => (
+                <Strip
+                  userId={user.id}
+                  title={title}
+                  startRef={startRef}
+                  start={
+                    side !== undefined &&
+                    wide && (
+                      <IconButton
+                        icon="panel"
+                        label={sideShown ? "Hide the list" : "Show the list"}
+                        keys="B"
+                        aria-expanded={sideShown}
+                        onClick={toggleSide}
+                      />
+                    )
+                  }
                 />
-              )
-            }
-          />
-        )}
-        onGoTo={() => { setDialog("go-to"); }}
-        onShowShortcuts={() => { setDialog("shortcuts"); }}
-        onOpenAccount={() => { void navigate("/account"); }}
-        onOpenThemes={() => { void navigate("/account#appearance"); }}
-        onSeeAs={inDemo ? (email) => { beginLook(email).catch((error: unknown) => { toast("error", toApiError(error).message); }); } : undefined}
-        onSignOut={() => {
-          if (hasUnsavedPage() || hasDrafts()) {
-            setDialog("sign-out");
-          } else {
-            leave();
-          }
-        }}
-      >
-        <ErrorBoundary title="This page cannot be shown" resetKey={pathname}>
-          <Outlet />
-        </ErrorBoundary>
-      </AppShell>
-      </WorkspaceListContext>
-      </InnerLinksContext>
+              )}
+              onGoTo={() => {
+                setDialog("go-to");
+              }}
+              onShowShortcuts={() => {
+                setDialog("shortcuts");
+              }}
+              onOpenAccount={() => {
+                void navigate("/account");
+              }}
+              onOpenThemes={() => {
+                void navigate("/account#appearance");
+              }}
+              onSeeAs={
+                inDemo
+                  ? (email) => {
+                      beginLook(email).catch((error: unknown) => {
+                        toast("error", toApiError(error).message);
+                      });
+                    }
+                  : undefined
+              }
+              onSignOut={() => {
+                if (hasUnsavedPage() || hasDrafts()) {
+                  setDialog("sign-out");
+                } else {
+                  leave();
+                }
+              }}
+            >
+              <ErrorBoundary title="This page cannot be shown" resetKey={pathname}>
+                <Outlet />
+              </ErrorBoundary>
+            </AppShell>
+          </WorkspaceListContext>
+        </InnerLinksContext>
       </FacetsContext>
-      <GoTo open={dialog === "go-to"} onClose={close} userId={user.id} create={create} pages={navigationFor(user.role, isLooking)} />
+      <GoTo
+        open={dialog === "go-to"}
+        onClose={close}
+        userId={user.id}
+        create={create}
+        pages={navigationFor(user.role, isLooking)}
+      />
       <ShortcutsDialog open={dialog === "shortcuts"} onClose={close} />
       <ScrollRestoration storageKey={storageName("scroll")} />
       <ConfirmDialog
@@ -254,7 +370,9 @@ function Shell({ connections, library }: { connections: Resource<{ connections: 
           leave();
         }}
       >
-        <p>Something you wrote or changed in this tab is not saved. Signing out discards it, also in your other tabs.</p>
+        <p>
+          Something you wrote or changed in this tab is not saved. Signing out discards it, also in your other tabs.
+        </p>
       </ConfirmDialog>
       <DashboardDialog open={dialog === "dashboard"} onClose={close} />
     </GivesFilesContext>

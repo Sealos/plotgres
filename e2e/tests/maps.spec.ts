@@ -13,14 +13,22 @@ const stores = `select * from (values
   ('Amsterdam', 'Shop', 912, 52.37, 4.9, 'kept'), ('Berlin', 'Shop', 1210, 52.52, 13.4, 'kept'), ('Bologna', 'Depot', 82, 44.49, 11.34, 'kept'), ('Online', 'Shop', 5, null, null, 'kept')
 ) as stores (name, kind, sales, lat, lng, note)`;
 const visualization = {
-  type: "map", latitude_column: "lat", longitude_column: "lng", group_column: "kind", size_column: "sales", show_legend: true, series: [{ column: "name", label: "" }],
+  type: "map",
+  latitude_column: "lat",
+  longitude_column: "lng",
+  group_column: "kind",
+  size_column: "sales",
+  show_legend: true,
+  series: [{ column: "name", label: "" }],
 };
 
 test.describe("as an editor", () => {
   test.use({ role: "editor" });
 
   test("columns with coordinates become a map, which keeps its settings", async ({ page, library }) => {
-    const question = await library.question(await library.connection({ default_access: "sql" }), stores, { name: unique("Stores") });
+    const question = await library.question(await library.connection({ default_access: "sql" }), stores, {
+      name: unique("Stores"),
+    });
     await page.goto(`/questions/${question.id}`);
     await page.getByRole("tab", { name: "Chart" }).click();
     await expect(settings(page).getByRole("radio", { name: "Map", exact: true })).toBeChecked();
@@ -43,7 +51,10 @@ test.describe("as an editor", () => {
   test("GeoJSON becomes lines and areas", async ({ page, library }) => {
     const sql = `select 'Way' as name, '{"type": "LineString", "coordinates": [[4.9, 52.4], [13.4, 52.5]]}'::jsonb as shape
       union all select 'Field', '{"type": "Polygon", "coordinates": [[[5, 45], [9, 45], [9, 48], [5, 45]]]}'`;
-    const question = await library.question(await library.connection({ default_access: "sql" }), sql, { name: unique("Shapes"), visualization: { type: "map", x_column: "shape", series: [{ column: "name" }] } });
+    const question = await library.question(await library.connection({ default_access: "sql" }), sql, {
+      name: unique("Shapes"),
+      visualization: { type: "map", x_column: "shape", series: [{ column: "name" }] },
+    });
     await page.goto(`/questions/${question.id}`);
     await page.getByRole("button", { name: "Go through the places" }).click();
     await expect(details(page)).toHaveText(["Way", "Line with 2 points"]);
@@ -58,9 +69,14 @@ test.describe("as a viewer", () => {
   test("a map works with the keyboard, has a table, and asks nobody else", async ({ page, library }) => {
     const connection = await library.connection();
     const places = await library.question(connection, stores, { name: unique("Stores"), visualization });
-    const number = await library.question(connection, "select 5 as five", { name: unique("Five"), visualization: { type: "kpi", series: [{ column: "five", label: "" }] } });
+    const number = await library.question(connection, "select 5 as five", {
+      name: unique("Five"),
+      visualization: { type: "kpi", series: [{ column: "five", label: "" }] },
+    });
     const requests: string[] = [];
-    page.on("request", (request) => { requests.push(request.url()); });
+    page.on("request", (request) => {
+      requests.push(request.url());
+    });
 
     const without = await library.dashboard([{ question: number }]);
     await page.goto(`/dashboards/${without.id}`);
@@ -93,7 +109,10 @@ test.describe("as a viewer", () => {
   });
 
   test("a map without places says why", async ({ page, library }) => {
-    const nowhere = await library.question(await library.connection(), "select 120000 as lat, 480000 as lng", { name: unique("Elsewhere"), visualization: { ...visualization, group_column: null, size_column: null, series: [] } });
+    const nowhere = await library.question(await library.connection(), "select 120000 as lat, 480000 as lng", {
+      name: unique("Elsewhere"),
+      visualization: { ...visualization, group_column: null, size_column: null, series: [] },
+    });
     const dashboard = await library.dashboard([{ question: nowhere }]);
     await page.goto(`/dashboards/${dashboard.id}`);
     await expect(page.getByText("1 place is not on Earth: its coordinates are not valid degrees.")).toBeVisible();

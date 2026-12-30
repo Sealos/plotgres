@@ -21,8 +21,21 @@ export function useCountries(isNeeded: boolean): { countries: Countries | undefi
       known ??= (await import("./countries")).allCountries();
       return known;
     };
-    load().then((found) => { if (!isGone) { setCountries(found); } }, () => { if (!isGone) { setFailed(true); } });
-    return () => { isGone = true; };
+    load().then(
+      (found) => {
+        if (!isGone) {
+          setCountries(found);
+        }
+      },
+      () => {
+        if (!isGone) {
+          setFailed(true);
+        }
+      },
+    );
+    return () => {
+      isGone = true;
+    };
   }, [isMissing]);
   return { countries, failed };
 }

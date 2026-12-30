@@ -27,8 +27,14 @@ export function askAhead(path: string) {
   waiting = {
     path,
     sentAt: performance.now(),
-    response: fetch(onServer(path), { method: "GET", headers: { Accept: "application/json" }, signal: controller.signal }),
-    stop: (reason) => { controller.abort(reason); },
+    response: fetch(onServer(path), {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+    }),
+    stop: (reason) => {
+      controller.abort(reason);
+    },
   };
   // Whoever takes it handles that it failed.
   waiting.response.catch(() => undefined);

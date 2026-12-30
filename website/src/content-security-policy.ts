@@ -7,8 +7,12 @@ import type { AstroIntegration } from "astro";
 /** The hashes of the inline elements with this name, which allow exactly those. Structured data does not run, so browsers do not ask the policy about it. */
 function hashes(html: string, name: "script" | "style"): string {
   // The button that copies an example has its code in an attribute.
-  const elements = html.replace(/ data-code="[^"]*"/g, "").matchAll(new RegExp(`<${name}(?![^>]*(?:\\ssrc=|"application/ld\\+json"))[^>]*>([\\s\\S]*?)</${name}>`, "g"));
-  const values = [...elements].map(([, content]) => `'sha256-${createHash("sha256").update(content!).digest("base64")}'`);
+  const elements = html
+    .replace(/ data-code="[^"]*"/g, "")
+    .matchAll(new RegExp(`<${name}(?![^>]*(?:\\ssrc=|"application/ld\\+json"))[^>]*>([\\s\\S]*?)</${name}>`, "g"));
+  const values = [...elements].map(
+    ([, content]) => `'sha256-${createHash("sha256").update(content!).digest("base64")}'`,
+  );
   return [...new Set(values)].join(" ");
 }
 

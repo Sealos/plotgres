@@ -33,7 +33,11 @@ describe("several values", () => {
     const numbers = { type: "integer", multiple: true } as const;
     expect(problemWith(numbers, writeList(["1", "2"]))).toBeUndefined();
     expect(problemWith(numbers, writeList(["1", "x"]))).toBe("x: Enter a whole number.");
-    expect(problemWith(numbers, writeList(Array.from({ length: 1001 }, (_, index) => String(index))))).toMatch(/at most 1,000/);
-    expect(resolveParameters([{ name: "n", label: "", ...numbers, defaultValue: '["3"]', required: true }], {})).toEqual({ ok: true, values: { n: ["3"] } });
+    expect(problemWith(numbers, writeList(Array.from({ length: 1001 }, (_, index) => String(index))))).toMatch(
+      /at most 1,000/,
+    );
+    expect(
+      resolveParameters([{ name: "n", label: "", ...numbers, defaultValue: '["3"]', required: true }], {}),
+    ).toEqual({ ok: true, values: { n: ["3"] } });
   });
 });

@@ -21,12 +21,20 @@ interface ReportListProps<Item extends Report> {
 }
 
 /** Reports with what became of their last run, and what can be done with each. */
-export function ReportList<Item extends Report>({ reports, isWhole = false, onEdit, onChanged }: ReportListProps<Item>) {
+export function ReportList<Item extends Report>({
+  reports,
+  isWhole = false,
+  onEdit,
+  onChanged,
+}: ReportListProps<Item>) {
   const { user } = useSession();
   const [history, setHistory] = useState<Item>();
   const isAdministrator = user.role === "administrator";
   const { menu, dialogs } = useOwnedActions<Item>({
-    kind: "report", again: "is sent again.", lost: <p>Its history is deleted too, and it is no longer sent. This cannot be undone.</p>, onChanged,
+    kind: "report",
+    again: "is sent again.",
+    lost: <p>Its history is deleted too, and it is no longer sent. This cannot be undone.</p>,
+    onChanged,
   });
 
   const columns: ListColumn<Item>[] = [
@@ -35,8 +43,16 @@ export function ReportList<Item extends Report>({ reports, isWhole = false, onEd
       cell: ({ name, dashboard, schedule, destinations, owner, paused }) => (
         <>
           {isWhole && dashboard !== null ? <Link to={`/dashboards/${dashboard.id}`}>{name}</Link> : name}
-          {isWhole && dashboard === null && <span className={styles.detail}>{paused?.by === "archive" ? "Its dashboard is in the archive" : "You have no access to its dashboard any more"}</span>}
-          {isWhole && dashboard !== null && dashboard.name !== name && <span className={styles.detail}>{`Of ${dashboard.name}`}</span>}
+          {isWhole && dashboard === null && (
+            <span className={styles.detail}>
+              {paused?.by === "archive"
+                ? "Its dashboard is in the archive"
+                : "You have no access to its dashboard any more"}
+            </span>
+          )}
+          {isWhole && dashboard !== null && dashboard.name !== name && (
+            <span className={styles.detail}>{`Of ${dashboard.name}`}</span>
+          )}
           <span className={styles.detail}>{describeSchedule(schedule)}</span>
           <span className={styles.detail}>{`To ${destinations.map(describeRecipient).join(", ")}`}</span>
           {isWhole && isAdministrator && <span className={cx(styles.detail, styles.phoneOnly)}>{owner.name}</span>}
@@ -44,30 +60,62 @@ export function ReportList<Item extends Report>({ reports, isWhole = false, onEd
         </>
       ),
     },
-    { header: "Last time", cell: ({ last_run: run, paused }) => (
-      <>
-        {run === null ? "Not sent yet" : <><Outcome run={run} /><span className={styles.detail}>{describeTime(run.ran_at)}</span></>}
-        {paused !== null && <span className={cx(styles.detail, styles.phoneOnly)}>{`Paused. ${paused.reason}`}</span>}
-      </>
-    ) },
+    {
+      header: "Last time",
+      cell: ({ last_run: run, paused }) => (
+        <>
+          {run === null ? (
+            "Not sent yet"
+          ) : (
+            <>
+              <Outcome run={run} />
+              <span className={styles.detail}>{describeTime(run.ran_at)}</span>
+            </>
+          )}
+          {paused !== null && <span className={cx(styles.detail, styles.phoneOnly)}>{`Paused. ${paused.reason}`}</span>}
+        </>
+      ),
+    },
     ...(isWhole && isAdministrator ? [ownerColumn<Item>()] : []),
     nextColumn("Next time"),
     {
       header: "Actions",
       headerHidden: true,
-      cell: (report) => menu(report, (isOwner) => (
-        <>
-          {isOwner && report.dashboard !== null && <MenuItem onSelect={() => { onEdit(report); }}>Edit</MenuItem>}
-          <MenuItem onSelect={() => { setHistory(report); }}>History</MenuItem>
-        </>
-      )),
+      cell: (report) =>
+        menu(report, (isOwner) => (
+          <>
+            {isOwner && report.dashboard !== null && (
+              <MenuItem
+                onSelect={() => {
+                  onEdit(report);
+                }}
+              >
+                Edit
+              </MenuItem>
+            )}
+            <MenuItem
+              onSelect={() => {
+                setHistory(report);
+              }}
+            >
+              History
+            </MenuItem>
+          </>
+        )),
     },
   ];
 
   return (
     <>
       <ListTable label="Reports" items={reports} keyOf={({ id }) => id} columns={columns} />
-      <Dialog open={history !== undefined} wide title={`History of ${history?.name ?? ""}`} onClose={() => { setHistory(undefined); }}>
+      <Dialog
+        open={history !== undefined}
+        wide
+        title={`History of ${history?.name ?? ""}`}
+        onClose={() => {
+          setHistory(undefined);
+        }}
+      >
         {history !== undefined && <History id={history.id} />}
       </Dialog>
       {dialogs}
@@ -80,7 +128,11 @@ function Outcome({ run }: { run: ReportRun }) {
   return (
     <>
       <Badge tone={tone}>{name}</Badge>
-      {describeRun(run).map((text) => <span key={text} className={styles.detail}>{text}</span>)}
+      {describeRun(run).map((text) => (
+        <span key={text} className={styles.detail}>
+          {text}
+        </span>
+      ))}
     </>
   );
 }
@@ -94,23 +146,42 @@ function History({ id }: { id: string }) {
       failed="The history could not be loaded"
       more="Show older ones"
     >
-      {(runs) => runs.length === 0 ? (
-        <EmptyState title="Not sent yet">Each time appears here. Old ones are deleted after a while.</EmptyState>
-      ) : (
-        <ListTable
-          label="Runs"
-          items={runs}
-          keyOf={({ id: run }) => run}
-          columns={[
-            { header: "Time", cell: ({ ran_at: at }) => describeTime(at) },
-            {
-              header: "Result",
-              cell: (run) => <><Outcome run={run} />{run.omitted.map((omission, index) => <span key={index} className={styles.detail}>{describeOmission(omission)}</span>)}</>,
-            },
-            { header: "Messages", cell: (run) => describeMessages(run).map((text) => <span key={text} className={styles.detail}>{text}</span>) },
-          ]}
-        />
-      )}
+      {(runs) =>
+        runs.length === 0 ? (
+          <EmptyState title="Not sent yet">Each time appears here. Old ones are deleted after a while.</EmptyState>
+        ) : (
+          <ListTable
+            label="Runs"
+            items={runs}
+            keyOf={({ id: run }) => run}
+            columns={[
+              { header: "Time", cell: ({ ran_at: at }) => describeTime(at) },
+              {
+                header: "Result",
+                cell: (run) => (
+                  <>
+                    <Outcome run={run} />
+                    {run.omitted.map((omission, index) => (
+                      <span key={index} className={styles.detail}>
+                        {describeOmission(omission)}
+                      </span>
+                    ))}
+                  </>
+                ),
+              },
+              {
+                header: "Messages",
+                cell: (run) =>
+                  describeMessages(run).map((text) => (
+                    <span key={text} className={styles.detail}>
+                      {text}
+                    </span>
+                  )),
+              },
+            ]}
+          />
+        )
+      }
     </PagedView>
   );
 }

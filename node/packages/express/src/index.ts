@@ -19,4 +19,5 @@ export function plotgres(options?: PlotgresOptions): PlotgresMiddleware {
 }
 
 /** With `true`, Express believes whatever the client wrote, so then Plotgres asks PLOTGRES_TRUSTED_PROXIES. */
-const clientOf = (request: Request): string | undefined => (request.app.get("trust proxy") === true ? undefined : request.ip);
+const clientOf = (request: Request): string | undefined =>
+  request.app.get("trust proxy") === true ? undefined : request.ip;

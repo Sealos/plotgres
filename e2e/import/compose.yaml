@@ -14,7 +14,13 @@ services:
       retries: 120
   metabase:
     image: metabase/metabase:${IMPORT_METABASE:-v0.66.3}
-    environment: { JAVA_OPTS: -Xmx1200m, MB_ANON_TRACKING_ENABLED: "false", MB_CHECK_FOR_UPDATES: "false", MB_LOAD_SAMPLE_CONTENT: "false" }
+    environment:
+      {
+        JAVA_OPTS: -Xmx1200m,
+        MB_ANON_TRACKING_ENABLED: "false",
+        MB_CHECK_FOR_UPDATES: "false",
+        MB_LOAD_SAMPLE_CONTENT: "false",
+      }
     mem_limit: 2g
     ports: ["127.0.0.1:${IMPORT_METABASE_PORT:-3300}:3000"]
     depends_on: { shop: { condition: service_healthy } }

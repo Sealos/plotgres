@@ -53,7 +53,12 @@ function read(file: string): Element[] {
 
 /** As people read it. */
 const decode = (text: string) =>
-  text.replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code))).replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+  text
+    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+    .replaceAll("&quot;", '"')
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&amp;", "&");
 const unescape = (text: string) => text.replace(/&#(?:38|x26);|&amp;/gi, "&");
 const files = globSync("**/*.html", { cwd: root });
 const pages = new Map(files.map((file) => [file, read(file)]));
@@ -69,7 +74,12 @@ function fileOf(path: string): string | undefined {
 
 /** Attributes that make the browser load something, unlike the target of a link. */
 function loaded({ name, attributes }: Element): string[] {
-  const urls = [attributes.src, attributes.poster, attributes.data, name === "use" || name === "image" ? attributes.href : undefined];
+  const urls = [
+    attributes.src,
+    attributes.poster,
+    attributes.data,
+    name === "use" || name === "image" ? attributes.href : undefined,
+  ];
   for (const candidate of [attributes.srcset, attributes.imagesrcset]) {
     urls.push(...(candidate ?? "").split(",").map((item) => item.trim().split(" ")[0]));
   }
@@ -102,7 +112,10 @@ function neededSources(file: string, elements: Element[]): Record<string, string
   const inline = (name: string) =>
     elements
       // Structured data does not run.
-      .filter((element) => element.name === name && element.attributes.src === undefined && element.attributes.type !== structuredData)
+      .filter(
+        (element) =>
+          element.name === name && element.attributes.src === undefined && element.attributes.type !== structuredData,
+      )
       .map(({ content }) => `'sha256-${createHash("sha256").update(content).digest("base64")}'`);
   return {
     "default-src": ["'none'"],
@@ -122,10 +135,29 @@ function neededSources(file: string, elements: Element[]): Record<string, string
 
 /** Anchors of headings that have another name now. Release notes and other websites link to them, so they stay. */
 const earlierAnchors: Record<string, readonly string[]> = {
-  "daily-use": ["help-with-sql", "questions-without-sql", "see-who-comes-back", "see-how-values-spread", "pasted-lists", "earlier-versions", "events", "go-deeper-with-a-click", "next-steps", "export-to-excel", "show-a-dashboard-on-a-screen-on-the-wall", "what-else-to-know"],
+  "daily-use": [
+    "help-with-sql",
+    "questions-without-sql",
+    "see-who-comes-back",
+    "see-how-values-spread",
+    "pasted-lists",
+    "earlier-versions",
+    "events",
+    "go-deeper-with-a-click",
+    "next-steps",
+    "export-to-excel",
+    "show-a-dashboard-on-a-screen-on-the-wall",
+    "what-else-to-know",
+  ],
   configuration: ["help-with-sql"],
   api: ["help-with-sql", "pasted-lists"],
-  security: ["a-second-factor", "earlier-versions", "dashboards-inside-of-other-sites", "help-with-sql-leaves-plotgres", "pasted-lists"],
+  security: [
+    "a-second-factor",
+    "earlier-versions",
+    "dashboards-inside-of-other-sites",
+    "help-with-sql-leaves-plotgres",
+    "pasted-lists",
+  ],
   sharing: ["show-it-inside-of-another-site"],
   "who-it-is-for": ["it-fits-if", "it-does-not-fit-if"],
 };
@@ -194,7 +226,9 @@ for (const [file, elements] of pages) {
   if (policies.length !== 1) {
     report(`has ${policies.length} content security policies instead of one`);
   } else {
-    const needed = new Map(Object.entries(neededSources(file, elements)).map(([name, sources]) => [name, new Set(sources)]));
+    const needed = new Map(
+      Object.entries(neededSources(file, elements)).map(([name, sources]) => [name, new Set(sources)]),
+    );
     for (const name of new Set([...needed.keys(), ...directives.keys()])) {
       const expected = needed.get(name) ?? new Set();
       const actual = directives.get(name) ?? new Set();
@@ -214,7 +248,10 @@ for (const [file, elements] of pages) {
 
   for (const [what, count] of [
     ["<h1>", elements.filter(({ name }) => name === "h1").length],
-    ["description", elements.filter(({ name, attributes }) => name === "meta" && attributes.name === "description").length],
+    [
+      "description",
+      elements.filter(({ name, attributes }) => name === "meta" && attributes.name === "description").length,
+    ],
   ] as const) {
     if (count !== 1) {
       report(`has ${count} × ${what} instead of one`);
@@ -229,12 +266,16 @@ const known = new Map<string, string>();
 
 for (const [file, elements] of pages) {
   const report = (problem: string) => problems.push(`${file}: ${problem}`);
-  const meta = (key: string) => elements.find(({ name, attributes }) => name === "meta" && [attributes.name, attributes.property].includes(key))?.attributes.content;
+  const meta = (key: string) =>
+    elements.find(({ name, attributes }) => name === "meta" && [attributes.name, attributes.property].includes(key))
+      ?.attributes.content;
   // Neither is for search engines to list: the app itself, and the page for a wrong address.
   if (file === demoPage) {
     continue;
   }
-  const robots = elements.filter(({ name, attributes }) => name === "meta" && /^(robots|.*bot)$/i.test(attributes.name ?? ""));
+  const robots = elements.filter(
+    ({ name, attributes }) => name === "meta" && /^(robots|.*bot)$/i.test(attributes.name ?? ""),
+  );
   if (file === "404.html") {
     if (robots.length !== 1 || robots[0]!.attributes.content !== "noindex") {
       report("search engines may list the page for a wrong address");
@@ -251,15 +292,25 @@ for (const [file, elements] of pages) {
   }
 
   // Pictures inside the page can have titles too.
-  const titles = elements.slice(0, elements.findIndex(({ name }) => name === "body")).filter(({ name }) => name === "title");
+  const titles = elements
+    .slice(
+      0,
+      elements.findIndex(({ name }) => name === "body"),
+    )
+    .filter(({ name }) => name === "title");
   if (titles.length !== 1) {
     report(`has ${titles.length} × <title> instead of one`);
   }
   const title = decode(/<title>([^<]*)<\/title>/.exec(text(file))?.[1] ?? "");
   const description = decode(meta("description") ?? "");
-  for (const [what, value, least, most] of [["title", title, 25, 65], ["description", description, 100, 160]] as const) {
+  for (const [what, value, least, most] of [
+    ["title", title, 25, 65],
+    ["description", description, 100, 160],
+  ] as const) {
     if (value.length < least || value.length > most) {
-      report(`the ${what} has ${value.length} characters, and search results have room for ${least} to ${most}: ${value}`);
+      report(
+        `the ${what} has ${value.length} characters, and search results have room for ${least} to ${most}: ${value}`,
+      );
     }
     if (known.has(value)) {
       report(`has the same ${what} as ${known.get(value)}`);
@@ -305,16 +356,23 @@ for (const [file, elements] of pages) {
       }
     });
   const slug = file.replace(/\/?index\.html$/, "");
-  const expected = slug === "" ? ["SoftwareApplication"] : ["BreadcrumbList", ...(howTo.includes(slug) ? ["TechArticle"] : [])];
+  const expected =
+    slug === "" ? ["SoftwareApplication"] : ["BreadcrumbList", ...(howTo.includes(slug) ? ["TechArticle"] : [])];
   if (kinds.toSorted().join() !== expected.join()) {
     report(`the structured data is ${kinds.join(", ") || "missing"} instead of ${expected.join(", ")}`);
   }
 }
 
 const inSitemap = new Set(
-  globSync("sitemap-[0-9]*.xml", { cwd: root }).flatMap((file) => [...text(file).matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) => url!)),
+  globSync("sitemap-[0-9]*.xml", { cwd: root }).flatMap((file) =>
+    [...text(file).matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) => url!),
+  ),
 );
-const wanted = new Set(["", "demo/", ...[...documents.use, ...documents.guides].map((slug) => `${slug}/`)].map((path) => `${origin}${base}${path}`));
+const wanted = new Set(
+  ["", "demo/", ...[...documents.use, ...documents.guides].map((slug) => `${slug}/`)].map(
+    (path) => `${origin}${base}${path}`,
+  ),
+);
 for (const url of wanted.symmetricDifference(inSitemap)) {
   problems.push(`the sitemap ${inSitemap.has(url) ? "has" : "lacks"} ${url}`);
 }
@@ -342,7 +400,9 @@ for (const slug of documents.guides) {
   }
 }
 for (const file of ["llms.txt", "llms-full.txt", ...slugs.map((slug) => `${slug}/index.md`)]) {
-  for (const [, target] of text(file).replace(/^( *)```[\s\S]*?^\1```$|`[^`\n]+`/gm, "").matchAll(/\]\(([^)\s]+)\)/g)) {
+  for (const [, target] of text(file)
+    .replace(/^( *)```[\s\S]*?^\1```$|`[^`\n]+`/gm, "")
+    .matchAll(/\]\(([^)\s]+)\)/g)) {
     if (!/^https?:/.test(target!) && (file === "llms-full.txt" || !target!.startsWith("#"))) {
       problems.push(`${file}: the link to ${target} works only from there`);
     } else if (target!.startsWith(origin)) {
@@ -355,7 +415,9 @@ for (const file of ["llms.txt", "llms-full.txt", ...slugs.map((slug) => `${slug}
 }
 
 for (const file of globSync("**/*.css", { cwd: root })) {
-  for (const [, url] of readFileSync(join(root, file), "utf8").matchAll(/(?:url\(|@import\s+)["']?((?:https?:)?\/\/[^"')\s]+)/g)) {
+  for (const [, url] of readFileSync(join(root, file), "utf8").matchAll(
+    /(?:url\(|@import\s+)["']?((?:https?:)?\/\/[^"')\s]+)/g,
+  )) {
     problems.push(`${file}: loads ${url} from another host`);
   }
 }
@@ -364,7 +426,11 @@ const settings = (text: string) => new Set(text.match(/\bPLOTGRES_[A-Z_]*[A-Z]\b
 // The chart lists every setting of the server, which a test of internal/config makes sure of.
 const inCode = settings(readFileSync(`${repositoryRoot}charts/plotgres/templates/_env.tpl`, "utf8"));
 const documented = settings(
-  readFileSync(`${docsRoot}configuration.md`, "utf8").split("\n").filter((line) => line.startsWith("| `")).map((line) => line.split("|")[1]).join("\n"),
+  readFileSync(`${docsRoot}configuration.md`, "utf8")
+    .split("\n")
+    .filter((line) => line.startsWith("| `"))
+    .map((line) => line.split("|")[1])
+    .join("\n"),
 );
 for (const name of inCode.difference(documented)) {
   problems.push(`docs/configuration.md: the setting ${name} of the server is missing`);
@@ -379,12 +445,16 @@ if (chartPage.text !== readFileSync(chartPage.page, "utf8")) {
   problems.push("docs/chart-examples.md: has other SQL than docs/examples/charts. Run: make chart-examples");
 }
 for (const { id } of [...questions, ...dashboards]) {
-  for (const picture of themes.map((theme) => pictureOf(id, theme)).filter((name) => !existsSync(`${docsRoot}images/${name}`))) {
+  for (const picture of themes
+    .map((theme) => pictureOf(id, theme))
+    .filter((name) => !existsSync(`${docsRoot}images/${name}`))) {
     problems.push(`docs/images/${picture} is missing. Run: make site-images`);
   }
 }
 for (const name of globSync("*.webp", { cwd: `${docsRoot}images/charts` })) {
-  if (![...questions, ...dashboards].some(({ id }) => themes.some((theme) => pictureOf(id, theme) === `charts/${name}`))) {
+  if (
+    ![...questions, ...dashboards].some(({ id }) => themes.some((theme) => pictureOf(id, theme) === `charts/${name}`))
+  ) {
     problems.push(`docs/images/charts/${name} belongs to no example`);
   }
 }
@@ -399,11 +469,13 @@ interface Example {
 
 const examples: Example[] = globSync("**/*.md", { cwd: docsRoot }).flatMap((document) => {
   const text = readFileSync(docsRoot + document, "utf8");
-  return [...text.matchAll(/^( *)```([\w-]+)[^\n]*\n([\s\S]*?)^\1```$/gm)].map(([, indent, language, code], index, all) => {
-    const start = index === 0 ? 0 : all[index - 1]!.index + all[index - 1]![0].length;
-    const file = [...text.slice(start, all[index]!.index).matchAll(/save this as `([^`]+)`/gi)].at(-1)?.[1];
-    return { document, language: language!, code: code!.replaceAll(new RegExp(`^${indent}`, "gm"), ""), file };
-  });
+  return [...text.matchAll(/^( *)```([\w-]+)[^\n]*\n([\s\S]*?)^\1```$/gm)].map(
+    ([, indent, language, code], index, all) => {
+      const start = index === 0 ? 0 : all[index - 1]!.index + all[index - 1]![0].length;
+      const file = [...text.slice(start, all[index]!.index).matchAll(/save this as `([^`]+)`/gi)].at(-1)?.[1];
+      return { document, language: language!, code: code!.replaceAll(new RegExp(`^${indent}`, "gm"), ""), file };
+    },
+  );
 });
 
 /** The first problem of an example, or undefined. */
@@ -413,7 +485,10 @@ function syntaxError({ language, code }: Example): string | undefined {
     case "bash":
     case "shell": {
       // Placeholders such as <folder> would be redirections. An unfinished here-document is only a warning.
-      const { stderr } = spawnSync("bash", ["-n"], { input: code.replace(/<[a-z ]+>/g, "PLACEHOLDER"), encoding: "utf8" });
+      const { stderr } = spawnSync("bash", ["-n"], {
+        input: code.replace(/<[a-z ]+>/g, "PLACEHOLDER"),
+        encoding: "utf8",
+      });
       return stderr.trim() || undefined;
     }
     case "yaml":
@@ -433,7 +508,9 @@ function syntaxError({ language, code }: Example): string | undefined {
 for (const example of examples) {
   const error = syntaxError(example);
   if (error !== undefined) {
-    problems.push(`docs/${example.document}: the ${example.language} example "${example.code.split("\n")[0]}" has an error: ${error}`);
+    problems.push(
+      `docs/${example.document}: the ${example.language} example "${example.code.split("\n")[0]}" has an error: ${error}`,
+    );
   }
 }
 
@@ -443,7 +520,9 @@ const composeFiles = examples.filter(({ language, code }) => /^ya?ml$/.test(lang
 const main = composeFiles.filter(({ file }) => file === "compose.yaml");
 const variables = Object.fromEntries(
   examples
-    .filter(({ document, language, code }) => document === "installation.md" && language === "sh" && /> \.env\b/.test(code))
+    .filter(
+      ({ document, language, code }) => document === "installation.md" && language === "sh" && /> \.env\b/.test(code),
+    )
     .flatMap(({ code }) => [...code.matchAll(/^([A-Z_]+)=/gm)].map(([, name]) => [name!, "example"])),
 );
 if (main.length !== 1) {
@@ -451,7 +530,9 @@ if (main.length !== 1) {
 } else {
   for (const { document, file, code } of composeFiles) {
     if (file !== "compose.yaml" && file !== "compose.override.yaml") {
-      problems.push(`docs/${document}: write "Save this as \`compose.yaml\`" or \`compose.override.yaml\` before the Compose example`);
+      problems.push(
+        `docs/${document}: write "Save this as \`compose.yaml\`" or \`compose.override.yaml\` before the Compose example`,
+      );
       continue;
     }
     const folder = mkdtempSync(join(tmpdir(), "plotgres-site-"));
@@ -479,8 +560,27 @@ if (main.length !== 1) {
 if (files.includes(demoPage)) {
   const path = join(root, "demo/licences.txt");
   const titles = existsSync(path) ? readFileSync(path, "utf8").split("\n") : [];
-  for (const name of ["Plotgres", "Go", "github.com/jackc/pgx/v5", "@electric-sql/pglite", "async-mutex", "tinytar", "shell-quote, in PGlite", "PostgreSQL, in PGlite", "ICU, in PGlite", "react", "echarts"]) {
-    if (!titles.some((line, index) => (line === name || line.startsWith(`${name} `)) && /^=+$/.test(titles[index - 1] ?? "") && /^=+$/.test(titles[index + 1] ?? ""))) {
+  for (const name of [
+    "Plotgres",
+    "Go",
+    "github.com/jackc/pgx/v5",
+    "@electric-sql/pglite",
+    "async-mutex",
+    "tinytar",
+    "shell-quote, in PGlite",
+    "PostgreSQL, in PGlite",
+    "ICU, in PGlite",
+    "react",
+    "echarts",
+  ]) {
+    if (
+      !titles.some(
+        (line, index) =>
+          (line === name || line.startsWith(`${name} `)) &&
+          /^=+$/.test(titles[index - 1] ?? "") &&
+          /^=+$/.test(titles[index + 1] ?? ""),
+      )
+    ) {
       problems.push(`demo/licences.txt: the licence of ${name} is missing`);
     }
   }
@@ -497,4 +597,6 @@ if (problems.length > 0) {
   console.error([...new Set(problems)].join("\n"));
   process.exit(1);
 }
-console.log(`Checked ${files.length} pages, ${links} internal links and files, ${inCode.size} settings, ${examples.length} examples and ${composeFiles.length} Compose files.`);
+console.log(
+  `Checked ${files.length} pages, ${links} internal links and files, ${inCode.size} settings, ${examples.length} examples and ${composeFiles.length} Compose files.`,
+);

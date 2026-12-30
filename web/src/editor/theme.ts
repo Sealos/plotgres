@@ -14,7 +14,12 @@ const highlighting = HighlightStyle.define([
 ]);
 
 const appearance = EditorView.theme({
-  "&": { height: "100%", color: "var(--color-text)", backgroundColor: "var(--color-surface)", fontSize: "var(--text-label)" },
+  "&": {
+    height: "100%",
+    color: "var(--color-text)",
+    backgroundColor: "var(--color-surface)",
+    fontSize: "var(--text-label)",
+  },
   "@media (pointer: coarse)": { "&": { fontSize: "var(--text-control)" } },
   "&.cm-focused": { outline: "none" },
   // Inside, because the pane around it cuts off what is outside.
@@ -81,7 +86,12 @@ const appearance = EditorView.theme({
   },
   ".cm-panel.cm-search br": { display: "none" },
   ".cm-panel.cm-search input, .cm-panel.cm-search button, .cm-panel.cm-search label": { margin: "0" },
-  ".cm-panel.cm-search label": { display: "inline-flex", alignItems: "center", gap: "var(--space-1)", fontSize: "inherit" },
+  ".cm-panel.cm-search label": {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "var(--space-1)",
+    fontSize: "inherit",
+  },
   ".cm-panel.cm-search input[type=checkbox]": { accentColor: "var(--color-emphasis)" },
   ".cm-textfield": {
     minHeight: "1.75rem",
@@ -135,11 +145,12 @@ const appearance = EditorView.theme({
     borderRadius: "var(--radius-control)",
     lineHeight: "1.5",
   },
-  ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected], .cm-tooltip-autocomplete-disabled.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": {
-    backgroundColor: "var(--color-accent)",
-    boxShadow: "inset 0 0 0 1px var(--color-accent-outline)",
-    color: "var(--color-on-accent)",
-  },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected], .cm-tooltip-autocomplete-disabled.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]":
+    {
+      backgroundColor: "var(--color-accent)",
+      boxShadow: "inset 0 0 0 1px var(--color-accent-outline)",
+      color: "var(--color-on-accent)",
+    },
   ".cm-completionLabel": { overflow: "hidden", textOverflow: "ellipsis" },
   ".cm-completionMatchedText": { fontWeight: "700", textDecoration: "none" },
   ".cm-completionDetail": {

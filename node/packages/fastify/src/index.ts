@@ -16,17 +16,25 @@ export const plotgres: FastifyPluginAsync<PlotgresOptions> = async (app, options
   app.addHook("onClose", close);
   if (prefix !== "" && prefix !== path) {
     await close();
-    throw new Error(`Plotgres is registered with the prefix ${prefix}, but its publicUrl has ${path === "" ? "no path" : `the path ${path}`}. The two have to be the same.`);
+    throw new Error(
+      `Plotgres is registered with the prefix ${prefix}, but its publicUrl has ${path === "" ? "no path" : `the path ${path}`}. The two have to be the same.`,
+    );
   }
   // Only in the scope of this plugin: the server reads the body itself.
   app.removeAllContentTypeParsers();
-  app.addContentTypeParser("*", (_request, _body, done) => { done(null); });
+  app.addContentTypeParser("*", (_request, _body, done) => {
+    done(null);
+  });
   const below = prefix === "" ? path : "";
   // Two addresses are at the root of the host, see `owns` in @plotgres/core. A prefix keeps the plugin from adding them.
-  const outside = prefix === "" && path !== "" ? [`/.well-known/oauth-protected-resource${path}/api/mcp`, `/.well-known/oauth-authorization-server${path}`] : [];
+  const outside =
+    prefix === "" && path !== ""
+      ? [`/.well-known/oauth-protected-resource${path}/api/mcp`, `/.well-known/oauth-authorization-server${path}`]
+      : [];
   for (const url of new Set([below || "/", `${below}/*`, ...outside])) {
     app.route({
-      method: methods, url,
+      method: methods,
+      url,
       handler: (request, reply) => {
         reply.hijack();
         // Not request.ip: Fastify does not say whether it trusts everybody, and then a client could write any address there.

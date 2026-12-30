@@ -8,7 +8,9 @@ const pages = new Set<symbol>();
 export function addUnsavedPage(): () => void {
   const page = Symbol("page with unsaved changes");
   pages.add(page);
-  return () => { pages.delete(page); };
+  return () => {
+    pages.delete(page);
+  };
 }
 
 export const hasUnsavedPage = () => pages.size > 0;

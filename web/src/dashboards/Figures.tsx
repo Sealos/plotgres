@@ -25,7 +25,8 @@ export function warningOfFigures(result: ResultSet): string | undefined {
 }
 
 /** Shorter forms of these warnings, for a small card. */
-const shortWarningsOf = (result: ResultSet) => (result.truncated ? ["More rows exist"] : ["Chosen by the database", "Unsorted row"]);
+const shortWarningsOf = (result: ResultSet) =>
+  result.truncated ? ["More rows exist"] : ["Chosen by the database", "Unsorted row"];
 
 /**
  * The numbers with a warning below them. In a small card the warning is shorter, and the numbers are smaller. At the end the name of a single
@@ -43,10 +44,20 @@ export function FiguresWithWarning({ result, view, warning }: { result: ResultSe
   const name = 1.5 * letters;
   const largest = Math.max(letters, Math.min(ofEach / (longest.length * digit), 2.5 * letters));
   // As long as everything fits as it is on a large card, nothing changes.
-  const isRoomy = height === Infinity || linesOf(warning, width - padding - letters, 0.92 * letters, 550) * 1.47 * letters + heightOf(largest) + name + 2 * letters <= height;
+  const isRoomy =
+    height === Infinity ||
+    linesOf(warning, width - padding - letters, 0.92 * letters, 550) * 1.47 * letters +
+      heightOf(largest) +
+      name +
+      2 * letters <=
+      height;
   const texts = [warning, ...shortWarningsOf(result)];
   const around = letters;
-  const note = fitNote(texts, room && { ...room, width: width - padding }, heightOf(Math.min(largest, 1.7 * letters)) + name + around);
+  const note = fitNote(
+    texts,
+    room && { ...room, width: width - padding },
+    heightOf(Math.min(largest, 1.7 * letters)) + name + around,
+  );
   const left = height - note.height - around;
   const hidesNames = !isRoomy && numbers.length === 1 && left < heightOf(letters) + name;
   return (
@@ -54,10 +65,22 @@ export function FiguresWithWarning({ result, view, warning }: { result: ResultSe
       ref={element}
       className={styles.warned}
       data-tight={!isRoomy || undefined}
-      style={isRoomy ? undefined : { "--most": `${((left - (hidesNames ? 0 : name)) / 1.2).toFixed(1)}px` } as CSSProperties}
+      style={
+        isRoomy
+          ? undefined
+          : ({ "--most": `${((left - (hidesNames ? 0 : name)) / 1.2).toFixed(1)}px` } as CSSProperties)
+      }
     >
       <Figures result={view} hidesNames={hidesNames} />
-      <div className={styles.warning}>{isRoomy ? <p><Badge tone="warning">{warning}</Badge></p> : <FigureNote texts={texts} form={note.form} isWarning />}</div>
+      <div className={styles.warning}>
+        {isRoomy ? (
+          <p>
+            <Badge tone="warning">{warning}</Badge>
+          </p>
+        ) : (
+          <FigureNote texts={texts} form={note.form} isWarning />
+        )}
+      </div>
     </div>
   );
 }
@@ -93,18 +116,48 @@ export function Figures({ result, hidesNames = false }: { result: View; hidesNam
       ref={element}
       className={styles.figures}
       data-figures
-      style={{ "--fitting": onPaper === undefined ? `${fitting.toFixed(1)}cqi` : `${(((onPaper / figures.length - 8) * fitting) / 100).toFixed(1)}px` } as CSSProperties}
+      style={
+        {
+          "--fitting":
+            onPaper === undefined
+              ? `${fitting.toFixed(1)}cqi`
+              : `${(((onPaper / figures.length - 8) * fitting) / 100).toFixed(1)}px`,
+        } as CSSProperties
+      }
     >
       {figures.map(({ name, text, color, address }, column) => (
         <div key={column}>
-          {hidesNames ? <dt className="visually-hidden">{name}</dt> : <dt><Name>{name}</Name></dt>}
+          {hidesNames ? (
+            <dt className="visually-hidden">{name}</dt>
+          ) : (
+            <dt>
+              <Name>{name}</Name>
+            </dt>
+          )}
           <dd data-color={color}>
-            {address !== undefined ? <CellLink address={address}><LongNumber>{text}</LongNumber></CellLink> : handler === undefined ? <LongNumber>{text}</LongNumber> : (
+            {address !== undefined ? (
+              <CellLink address={address}>
+                <LongNumber>{text}</LongNumber>
+              </CellLink>
+            ) : handler === undefined ? (
+              <LongNumber>{text}</LongNumber>
+            ) : (
               <button
                 type="button"
                 className={styles.part}
                 aria-label={`${name}: ${text}. ${handler.action}`}
-                onClick={(event) => { handler.choose({ result: result.source, rows: [0], places: [], column: result.placed[column]?.position ?? column, label: name }, pointBelow(event.currentTarget)); }}
+                onClick={(event) => {
+                  handler.choose(
+                    {
+                      result: result.source,
+                      rows: [0],
+                      places: [],
+                      column: result.placed[column]?.position ?? column,
+                      label: name,
+                    },
+                    pointBelow(event.currentTarget),
+                  );
+                }}
               >
                 <LongNumber>{text}</LongNumber>
               </button>
@@ -133,11 +186,29 @@ function Name({ children: name }: { children: string }) {
       }
     });
     observer.observe(element);
-    return () => { observer.disconnect(); };
+    return () => {
+      observer.disconnect();
+    };
     // The line is another one inside the button.
   }, [name, isCut]);
-  const text = <span ref={line} className={styles.name} data-whole={isWhole || undefined}>{name}</span>;
+  const text = (
+    <span ref={line} className={styles.name} data-whole={isWhole || undefined}>
+      {name}
+    </span>
+  );
   return isCut ? (
-    <button type="button" className={styles.whole} aria-expanded={isWhole} title={name} onClick={() => { setWhole(!isWhole); }}>{text}</button>
-  ) : text;
+    <button
+      type="button"
+      className={styles.whole}
+      aria-expanded={isWhole}
+      title={name}
+      onClick={() => {
+        setWhole(!isWhole);
+      }}
+    >
+      {text}
+    </button>
+  ) : (
+    text
+  );
 }

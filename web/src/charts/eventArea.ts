@@ -4,7 +4,12 @@ import { type EventGroup, groupEvents, type PlacedEvent } from "./events";
 import { markSize, type PlotArea } from "./EventLines";
 
 /** Where the lines of events go on the canvas. */
-export function linesOf(created: EChartsType, placed: readonly PlacedEvent[], width: number, height: number): { groups: readonly EventGroup[]; area: PlotArea } {
+export function linesOf(
+  created: EChartsType,
+  placed: readonly PlacedEvent[],
+  width: number,
+  height: number,
+): { groups: readonly EventGroup[]; area: PlotArea } {
   const leftOf = (at: number) => created.convertToPixel({ xAxisIndex: 0 }, at);
   const found = placed.flatMap((each) => {
     // Between two categories, ECharts knows no place.

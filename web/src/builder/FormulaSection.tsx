@@ -4,7 +4,18 @@ import { Button, Checkbox, IconButton, TextField } from "../ui";
 import styles from "./BuilderPanel.module.css";
 import { noticesAt } from "./choices";
 import { useBuilding } from "./context";
-import { addFormula, type Arithmetic, changeFormula, cutName, type Formula, type FormulaOperand, maxFormulas, maxOperands, newOperand, removeFormula } from "./definition";
+import {
+  addFormula,
+  type Arithmetic,
+  changeFormula,
+  cutName,
+  type Formula,
+  type FormulaOperand,
+  maxFormulas,
+  maxOperands,
+  newOperand,
+  removeFormula,
+} from "./definition";
 import { fieldKey, fieldOf, formulaGroups, tableColumns } from "./fields";
 import own from "./FormulaSection.module.css";
 import { Item } from "./Item";
@@ -39,7 +50,9 @@ export function FormulaSection() {
         </Button>
       </header>
       <ul className={styles.items}>
-        {formulas.map((formula, index) => <FormulaItem key={index} formula={formula} index={index} />)}
+        {formulas.map((formula, index) => (
+          <FormulaItem key={index} formula={formula} index={index} />
+        ))}
       </ul>
     </section>
   );
@@ -49,20 +62,35 @@ function FormulaItem({ formula, index }: { formula: Formula; index: number }) {
   const { definition, onChange, tables, problems } = useBuilding();
   const { name, operands } = formula;
   const part = `formulas[${String(index)}]`;
-  const change = (changes: Partial<Formula>) => { onChange(changeFormula(definition, index, changes)); };
+  const change = (changes: Partial<Formula>) => {
+    onChange(changeFormula(definition, index, changes));
+  };
   // What uses the formula knows it by its name. So one that is empty or taken stays in the field until it is another one.
   const [typed, setTyped] = useState<string>();
-  const isFree = (text: string) => text.trim() !== "" && cutName(text) === text && !definition.formulas.some((each, at) => at !== index && each.name === text);
+  const isFree = (text: string) =>
+    text.trim() !== "" &&
+    cutName(text) === text &&
+    !definition.formulas.some((each, at) => at !== index && each.name === text);
   const words = formulaWords(formula, definition);
-  const uses = [...definition.columns, ...definition.filters, ...definition.formulas.flatMap((each) => each.operands)].filter((field) => field.formula === name).length;
+  const uses = [
+    ...definition.columns,
+    ...definition.filters,
+    ...definition.formulas.flatMap((each) => each.operands),
+  ].filter((field) => field.formula === name).length;
   return (
     <Item
       section="formulas"
       part={part}
       name={`the formula ${name}`}
-      text={<span className={styles.words}>{name} <span className={styles.muted}>= {words}</span></span>}
+      text={
+        <span className={styles.words}>
+          {name} <span className={styles.muted}>= {words}</span>
+        </span>
+      }
       note={uses === 0 ? "Not used yet. Choose it where you add a column, a filter or a calculation." : undefined}
-      onRemove={() => { onChange(removeFormula(definition, index, tables)); }}
+      onRemove={() => {
+        onChange(removeFormula(definition, index, tables));
+      }}
     >
       <ol className={own.operands}>
         {operands.map((operand, at) => (
@@ -71,8 +99,20 @@ function FormulaItem({ formula, index }: { formula: Formula; index: number }) {
             operand={operand}
             at={at}
             earlier={definition.formulas.slice(0, index)}
-            onChange={(changes) => { change({ operands: operands.with(at, { ...operand, ...changes }) }); }}
-            onRemove={operands.length <= 2 ? undefined : () => { change({ operands: operands.toSpliced(at, 1).map((each, position) => (position === 0 ? { ...each, operator: "" } : each)) }); }}
+            onChange={(changes) => {
+              change({ operands: operands.with(at, { ...operand, ...changes }) });
+            }}
+            onRemove={
+              operands.length <= 2
+                ? undefined
+                : () => {
+                    change({
+                      operands: operands
+                        .toSpliced(at, 1)
+                        .map((each, position) => (position === 0 ? { ...each, operator: "" } : each)),
+                    });
+                  }
+            }
           />
         ))}
       </ol>
@@ -89,13 +129,21 @@ function FormulaItem({ formula, index }: { formula: Formula; index: number }) {
       >
         Another value
       </Button>
-      {operands.length > 2 && <p className={own.order}>{`Calculated from top to bottom: ${words}. For a different order, create a formula for a part and use it here.`}</p>}
+      {operands.length > 2 && (
+        <p
+          className={own.order}
+        >{`Calculated from top to bottom: ${words}. For a different order, create a formula for a part and use it here.`}</p>
+      )}
       <TextField
         name="formula-name"
         label="Name"
         autoComplete="off"
         value={typed ?? name}
-        error={typed === undefined ? noticesAt(problems, `${part}.name`)[0]?.message : `Enter a name that no other formula has. Until then it is ${name}.`}
+        error={
+          typed === undefined
+            ? noticesAt(problems, `${part}.name`)[0]?.message
+            : `Enter a name that no other formula has. Until then it is ${name}.`
+        }
         onChange={(event) => {
           const text = event.target.value;
           if (isFree(text)) {
@@ -105,7 +153,9 @@ function FormulaItem({ formula, index }: { formula: Formula; index: number }) {
             setTyped(text);
           }
         }}
-        onBlur={() => { setTyped(undefined); }}
+        onBlur={() => {
+          setTyped(undefined);
+        }}
       />
     </Item>
   );
@@ -113,7 +163,12 @@ function FormulaItem({ formula, index }: { formula: Formula; index: number }) {
 
 const numberKey = "\0number";
 
-const operatorWords: Record<Arithmetic, string> = { plus: "plus", minus: "minus", times: "times", divide: "divided by" };
+const operatorWords: Record<Arithmetic, string> = {
+  plus: "plus",
+  minus: "minus",
+  times: "times",
+  divide: "divided by",
+};
 
 interface OperandItemProps {
   operand: FormulaOperand;
@@ -139,9 +194,13 @@ function OperandItem({ operand, at, earlier, onChange, onRemove }: OperandItemPr
   ];
   const isKnown = isNumber || groups.some(({ options }) => options.some((option) => option.key === key));
   const label = `Value ${String(at + 1)}`;
-  const inJson = !isNumber && operand.formula === "" && isJson(tables.category({ ...operand, json_type: "", json_path: [] }));
+  const inJson =
+    !isNumber && operand.formula === "" && isJson(tables.category({ ...operand, json_type: "", json_path: [] }));
   const join = definition.joins.find(({ alias }) => alias === operand.alias);
-  const canBeEmpty = !isNumber && operator !== "divide" && (operand.formula !== "" || inJson || join !== undefined || tables.column(operand)?.nullable === true);
+  const canBeEmpty =
+    !isNumber &&
+    operator !== "divide" &&
+    (operand.formula !== "" || inJson || join !== undefined || tables.column(operand)?.nullable === true);
   return (
     <li className={own.operand}>
       <div className={own.line}>
@@ -151,9 +210,13 @@ function OperandItem({ operand, at, earlier, onChange, onRemove }: OperandItemPr
               aria-label={`Before value ${String(at + 1)}`}
               className={own.operator}
               value={operator}
-              onChange={(event) => { onChange({ operator: event.target.value as Arithmetic }); }}
+              onChange={(event) => {
+                onChange({ operator: event.target.value as Arithmetic });
+              }}
             >
-              {Object.entries(operatorWords).map(([value, words]) => <option key={value} value={value}>{`${arithmeticSymbols[value as Arithmetic]} ${words}`}</option>)}
+              {Object.entries(operatorWords).map(([value, words]) => (
+                <option key={value} value={value}>{`${arithmeticSymbols[value as Arithmetic]} ${words}`}</option>
+              ))}
             </select>
           )}
           <select
@@ -169,7 +232,11 @@ function OperandItem({ operand, at, earlier, onChange, onRemove }: OperandItemPr
             {!isKnown && <option value={key}>{`${fieldName(operand, definition)} (missing)`}</option>}
             {groups.map((group) => (
               <optgroup key={group.label} label={group.label}>
-                {group.options.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
+                {group.options.map((option) => (
+                  <option key={option.key} value={option.key}>
+                    {option.label}
+                  </option>
+                ))}
               </optgroup>
             ))}
             <option value={numberKey}>A number</option>
@@ -181,11 +248,15 @@ function OperandItem({ operand, at, earlier, onChange, onRemove }: OperandItemPr
               inputMode="decimal"
               autoComplete="off"
               value={number}
-              onChange={(event) => { onChange({ number: event.target.value.trim().replace(",", ".") }); }}
+              onChange={(event) => {
+                onChange({ number: event.target.value.trim().replace(",", ".") });
+              }}
             />
           )}
         </div>
-        {onRemove !== undefined && <IconButton icon="close" label={`Remove value ${String(at + 1)}`} onClick={onRemove} />}
+        {onRemove !== undefined && (
+          <IconButton icon="close" label={`Remove value ${String(at + 1)}`} onClick={onRemove} />
+        )}
       </div>
       {inJson && (
         <JsonPath
@@ -203,7 +274,9 @@ function OperandItem({ operand, at, earlier, onChange, onRemove }: OperandItemPr
           name={`empty-as-zero-${String(at)}`}
           label="Count a missing value as 0"
           checked={emptyAsZero}
-          onChange={(event) => { onChange({ empty_as_zero: event.target.checked }); }}
+          onChange={(event) => {
+            onChange({ empty_as_zero: event.target.checked });
+          }}
         />
       )}
     </li>

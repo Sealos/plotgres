@@ -32,7 +32,8 @@ export function timeRank(text: string): number {
   if (time !== null) {
     return time.instant;
   }
-  const [, year, month, day, clock = "0:0:0", before] = /^(\d+)-(\d\d)-(\d\d)(?: (\d\d:\d\d:[\d.]+))?.*?( BC)?$/.exec(text) ?? [];
+  const [, year, month, day, clock = "0:0:0", before] =
+    /^(\d+)-(\d\d)-(\d\d)(?: (\d\d:\d\d:[\d.]+))?.*?( BC)?$/.exec(text) ?? [];
   if (year === undefined) {
     return text === "-infinity" ? -Infinity : Infinity;
   }
@@ -50,7 +51,9 @@ function comparison(headings: readonly Heading[], type: string): (a: Heading, b:
   if (!temporal && !isNumeric(type)) {
     return (a, b) => names.compare(a.value ?? "", b.value ?? "");
   }
-  const sizes = new Map(headings.map((heading) => [heading, temporal ? timeRank(heading.value ?? "") : Number(heading.value)]));
+  const sizes = new Map(
+    headings.map((heading) => [heading, temporal ? timeRank(heading.value ?? "") : Number(heading.value)]),
+  );
   return (a, b) => {
     const [left = 0, right = 0] = [sizes.get(a), sizes.get(b)];
     // Close numbers are only told apart by all their digits.
@@ -81,7 +84,11 @@ export function headingsOf(result: ResultSet, column: number, written: Format) {
     return heading;
   });
   const all = [...known.values()];
-  const labels = categoryLabels(all.map(({ value }) => value), type, format);
+  const labels = categoryLabels(
+    all.map(({ value }) => value),
+    type,
+    format,
+  );
   for (const [index, heading] of all.entries()) {
     heading.label = labels[index] ?? "";
   }
@@ -149,7 +156,9 @@ function merged(headings: readonly Heading[], sequences: readonly (readonly Head
   return {
     order,
     agrees: order.every((heading, place) => (before.get(heading) ?? []).every((previous) => isBefore(previous, place))),
-    isOnly: order.every((heading, place) => place === 0 || (before.get(heading) ?? []).some((previous) => previous === order[place - 1])),
+    isOnly: order.every(
+      (heading, place) => place === 0 || (before.get(heading) ?? []).some((previous) => previous === order[place - 1]),
+    ),
   };
 }
 
@@ -159,7 +168,12 @@ function merged(headings: readonly Heading[], sequences: readonly (readonly Head
  * text, get their natural order, upwards or downwards as in the query. Other names never do, because
  * the order of weekdays is not that of the alphabet.
  */
-function rowsInOrder(all: readonly Heading[], byRow: readonly Heading[], groups: readonly Heading[] | undefined, type: string): readonly Heading[] {
+function rowsInOrder(
+  all: readonly Heading[],
+  byRow: readonly Heading[],
+  groups: readonly Heading[] | undefined,
+  type: string,
+): readonly Heading[] {
   if (areTogether(byRow)) {
     return all;
   }
@@ -179,7 +193,11 @@ function rowsInOrder(all: readonly Heading[], byRow: readonly Heading[], groups:
     return hasOrder ? order : all;
   }
   const compare = comparison(all, type);
-  const sorted = inOrder(all.filter(({ value }) => value !== null), type, compare);
+  const sorted = inOrder(
+    all.filter(({ value }) => value !== null),
+    type,
+    compare,
+  );
   if (directionOf(sequences, compare) < 0) {
     sorted.reverse();
   }
@@ -194,7 +212,12 @@ function rowsInOrder(all: readonly Heading[], byRow: readonly Heading[], groups:
  * Sorts the rows of a result into cells by two of its columns, see rowsInOrder. The columns are in the
  * order of the result. Without `columnsFrom` there is one.
  */
-export function crossTable(result: ResultSet, rowsFrom: number, columnsFrom: number | undefined, format: Format): CrossTable {
+export function crossTable(
+  result: ResultSet,
+  rowsFrom: number,
+  columnsFrom: number | undefined,
+  format: Format,
+): CrossTable {
   const rows = headingsOf(result, rowsFrom, format);
   const single: Heading = { key: "", value: "", label: "", row: 0 };
   const columns = columnsFrom === undefined ? undefined : headingsOf(result, columnsFrom, format);
@@ -210,7 +233,11 @@ export function crossTable(result: ResultSet, rowsFrom: number, columnsFrom: num
       cell.push(row);
     }
   }
-  return { rows: rowsInOrder(rows.all, rows.byRow, columns?.byRow, result.columns[rowsFrom]?.type ?? ""), columns: columns?.all ?? [single], cells };
+  return {
+    rows: rowsInOrder(rows.all, rows.byRow, columns?.byRow, result.columns[rowsFrom]?.type ?? ""),
+    columns: columns?.all ?? [single],
+    cells,
+  };
 }
 
 /** The cells that several rows of the result share: how many there are, and the first one. */

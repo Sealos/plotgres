@@ -9,7 +9,8 @@ const home = `${origin}${base}`;
 const maker = { "@type": "Organization", name: "Sealos", url: "https://github.com/Sealos" };
 
 /** The content of a script element, which a "<" could end. */
-const serialize = (data: object) => JSON.stringify({ "@context": "https://schema.org", ...data }).replaceAll("<", "\\u003c");
+const serialize = (data: object) =>
+  JSON.stringify({ "@context": "https://schema.org", ...data }).replaceAll("<", "\\u003c");
 
 export const software = serialize({
   "@type": "SoftwareApplication",

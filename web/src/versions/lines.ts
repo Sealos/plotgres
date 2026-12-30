@@ -28,7 +28,10 @@ export function compareLines(before: string, after: string): readonly Line[] {
 }
 
 function middle(a: readonly string[], b: readonly string[]): readonly Line[] {
-  const replaced = () => [...a.map((text): Line => ({ kind: "removed", text })), ...b.map((text): Line => ({ kind: "added", text }))];
+  const replaced = () => [
+    ...a.map((text): Line => ({ kind: "removed", text })),
+    ...b.map((text): Line => ({ kind: "added", text })),
+  ];
   if (a.length === 0 || b.length === 0) {
     return replaced();
   }
@@ -93,7 +96,11 @@ const around = 3;
 
 /** The changed lines with some around them. A number stands for that many lines which are left out. */
 export function shorten(lines: readonly Line[]): readonly (Line | number)[] {
-  const shown = new Set(lines.flatMap(({ kind }, index) => (kind === "same" ? [] : Array.from({ length: 2 * around + 1 }, (_, i) => index - around + i))));
+  const shown = new Set(
+    lines.flatMap(({ kind }, index) =>
+      kind === "same" ? [] : Array.from({ length: 2 * around + 1 }, (_, i) => index - around + i),
+    ),
+  );
   const short: (Line | number)[] = [];
   lines.forEach((line, index) => {
     // One line that is left out takes as much room as the line itself.

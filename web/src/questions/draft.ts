@@ -1,11 +1,27 @@
 import type { Parameter, Question, QuestionInput, QuestionKind, TableColumn, Visualization } from "../api/types";
-import { type Definition, fromSent, isDefinition, nameOfBoxes, namesBesides, parametersOf } from "../builder/definition";
+import {
+  type Definition,
+  fromSent,
+  isDefinition,
+  nameOfBoxes,
+  namesBesides,
+  parametersOf,
+} from "../builder/definition";
 import { newQuestionNames } from "../connections/access";
 import { declarationsFor, type ParameterDeclaration } from "../sql/parameters";
 import { fromSeveral } from "../sql/several";
 import { toDeclaration } from "./declaration";
 import { followTable, toSent } from "./tableColumns";
-import { boxesOf, cohortChart, followColumns, histogramChart, type NamedChartSpec, tableVisualization, toChartSpec, toVisualization } from "./visualization";
+import {
+  boxesOf,
+  cohortChart,
+  followColumns,
+  histogramChart,
+  type NamedChartSpec,
+  tableVisualization,
+  toChartSpec,
+  toVisualization,
+} from "./visualization";
 
 interface DraftOfAnyKind {
   connectionId: string;
@@ -37,7 +53,8 @@ interface DraftOfAnyKind {
 }
 
 /** The folder whose events are on the chart of a draft. */
-export const eventsFolderOf = (draft: Draft, saved: Question | undefined) => saved?.folder_id ?? draft.folderId ?? draft.eventsFrom;
+export const eventsFolderOf = (draft: Draft, saved: Question | undefined) =>
+  saved?.folder_id ?? draft.folderId ?? draft.eventsFrom;
 
 export interface SqlDraft extends DraftOfAnyKind {
   kind: "sql";
@@ -60,23 +77,35 @@ export type Draft = SqlDraft | BuilderDraft;
 export const newDraftName = newQuestionNames.sql;
 
 /** A draft with another definition. Its chart and its table name columns, so they change in the same moment. */
-export function redefine(draft: BuilderDraft, definition: Definition): Pick<BuilderDraft, "definition" | "chart" | "columns" | "showAs"> {
+export function redefine(
+  draft: BuilderDraft,
+  definition: Definition,
+): Pick<BuilderDraft, "definition" | "chart" | "columns" | "showAs"> {
   if ((draft.definition?.cohort === undefined) !== (definition.cohort === undefined)) {
     // The result has nothing in common with the one before.
-    return definition.cohort === undefined ? { definition, chart: undefined, columns: [], showAs: "table" } : { definition, chart: cohortChart, columns: [], showAs: "chart" };
+    return definition.cohort === undefined
+      ? { definition, chart: undefined, columns: [], showAs: "table" }
+      : { definition, chart: cohortChart, columns: [], showAs: "chart" };
   }
   if ((draft.definition?.histogram === undefined) !== (definition.histogram === undefined)) {
-    return definition.histogram === undefined ? { definition, chart: undefined, columns: [], showAs: "table" } : { definition, chart: histogramChart, columns: [], showAs: "chart" };
+    return definition.histogram === undefined
+      ? { definition, chart: undefined, columns: [], showAs: "table" }
+      : { definition, chart: histogramChart, columns: [], showAs: "chart" };
   }
   if ((draft.definition?.box === undefined) !== (definition.box === undefined)) {
-    return definition.box === undefined ? { definition, chart: undefined, columns: [], showAs: "table" } : { definition, chart: boxesOf(nameOfBoxes(definition)), columns: [], showAs: "chart" };
+    return definition.box === undefined
+      ? { definition, chart: undefined, columns: [], showAs: "table" }
+      : { definition, chart: boxesOf(nameOfBoxes(definition)), columns: [], showAs: "chart" };
   }
   const before = draft.definition?.columns ?? [];
   const chart = followColumns(draft.chart, before, definition.columns, namesBesides(definition));
   return {
     definition,
     // The only group can come, go or change, and with it what the boxes are of.
-    chart: definition.box !== undefined && chart?.type === "boxplot" ? { ...chart, x: nameOfBoxes(definition) ?? "" } : chart,
+    chart:
+      definition.box !== undefined && chart?.type === "boxplot"
+        ? { ...chart, x: nameOfBoxes(definition) ?? "" }
+        : chart,
     columns: followTable(draft.columns, before, definition.columns, namesBesides(definition)),
     showAs: draft.showAs,
   };
@@ -91,13 +120,22 @@ export const convertedDraftName = (name: string) => converted + name;
 /** The same for a question that goes on from a part of the result of another one. Each has its own. */
 export const nextDraftName = () => `${continued}${crypto.randomUUID()}`;
 
-export const isNewDraft = (name: string) => Object.values(newQuestionNames).includes(name) || name.startsWith(converted) || name.startsWith(continued);
+export const isNewDraft = (name: string) =>
+  Object.values(newQuestionNames).includes(name) || name.startsWith(converted) || name.startsWith(continued);
 
 /** The kind of the new question at an address, or undefined if it is that of a saved one. */
 export const newKindOf = (id: string): QuestionKind | undefined =>
   (Object.keys(newQuestionNames) as QuestionKind[]).find((kind) => newQuestionNames[kind] === id);
 
-const empty: DraftOfAnyKind = { connectionId: "", name: "", description: "", tags: [], declarations: [], showAs: "table", columns: [] };
+const empty: DraftOfAnyKind = {
+  connectionId: "",
+  name: "",
+  description: "",
+  tags: [],
+  declarations: [],
+  showAs: "table",
+  columns: [],
+};
 export const emptyDraft: SqlDraft = { ...empty, kind: "sql", sql: "" };
 export const emptyBuilderDraft: BuilderDraft = { ...empty, kind: "builder" };
 
@@ -125,10 +163,13 @@ export function declarationsOf(draft: Draft): readonly ParameterDeclaration[] {
 
 /** The declarations for SQL of the history. A built question leaves out a filter without a value, and SQL cannot. */
 export const declarationsForPast = (sql: string, kind: QuestionKind | null, known: readonly ParameterDeclaration[]) =>
-  declarationsFor(sql, known).map((declaration) => (kind === "builder" ? { ...declaration, required: true } : declaration));
+  declarationsFor(sql, known).map((declaration) =>
+    kind === "builder" ? { ...declaration, required: true } : declaration,
+  );
 
 /** For a run, which needs no lists. One that is not complete yet must not keep the query from running. */
-export const withoutLists = (parameters: readonly Parameter[]): Parameter[] => parameters.map((parameter) => ({ ...parameter, choices: undefined }));
+export const withoutLists = (parameters: readonly Parameter[]): Parameter[] =>
+  parameters.map((parameter) => ({ ...parameter, choices: undefined }));
 
 export const parametersToSend = (draft: Draft): Parameter[] => declarationsOf(draft).map(fromDeclaration);
 
@@ -148,7 +189,11 @@ function sharedOf(question: Question): DraftOfAnyKind {
   };
 }
 
-export const toSqlDraft = (question: Question): SqlDraft => ({ ...sharedOf(question), kind: "sql", sql: question.sql ?? "" });
+export const toSqlDraft = (question: Question): SqlDraft => ({
+  ...sharedOf(question),
+  kind: "sql",
+  sql: question.sql ?? "",
+});
 
 export const toBuilderDraft = (question: Question): BuilderDraft => ({
   ...sharedOf(question),
@@ -156,7 +201,8 @@ export const toBuilderDraft = (question: Question): BuilderDraft => ({
   definition: question.definition && fromSent(question.definition),
 });
 
-export const toDraft = (question: Question): Draft => (question.kind === "sql" ? toSqlDraft(question) : toBuilderDraft(question));
+export const toDraft = (question: Question): Draft =>
+  question.kind === "sql" ? toSqlDraft(question) : toBuilderDraft(question);
 
 /** `before` is the saved visualization, whose other settings stay. */
 export function toQuestionInput(draft: Draft, before: Visualization = tableVisualization): QuestionInput {
@@ -165,9 +211,16 @@ export function toQuestionInput(draft: Draft, before: Visualization = tableVisua
     name: draft.name,
     description: draft.description,
     kind: draft.kind,
-    ...(draft.kind === "sql" ? { sql: draft.sql } : draft.definition === undefined ? {} : { definition: fromSent(draft.definition) }),
+    ...(draft.kind === "sql"
+      ? { sql: draft.sql }
+      : draft.definition === undefined
+        ? {}
+        : { definition: fromSent(draft.definition) }),
     parameters: parametersToSend(draft),
-    visualization: { ...toVisualization(draft.showAs === "chart" ? draft.chart : undefined, before), columns: toSent(draft.columns) },
+    visualization: {
+      ...toVisualization(draft.showAs === "chart" ? draft.chart : undefined, before),
+      columns: toSent(draft.columns),
+    },
     tags: draft.tags,
     ...(draft.knownTags === undefined ? {} : { known_tags: draft.knownTags }),
     ...(draft.version === undefined ? {} : { version: draft.version }),
@@ -175,7 +228,8 @@ export function toQuestionInput(draft: Draft, before: Visualization = tableVisua
   };
 }
 
-export const isEmptyDraft = (draft: Draft) => (draft.kind === "sql" ? draft.sql.trim() === "" : draft.definition === undefined);
+export const isEmptyDraft = (draft: Draft) =>
+  draft.kind === "sql" ? draft.sql.trim() === "" : draft.definition === undefined;
 
 /** Whether saving would change something. */
 export function isChanged(draft: Draft, saved: Question | undefined): boolean {
@@ -184,7 +238,8 @@ export function isChanged(draft: Draft, saved: Question | undefined): boolean {
   }
   // The version is not something that a person changes, and nor is a tag that got another name.
   const tags = draft.tags.join("\n") === draft.knownTags?.join("\n") ? saved.tags : draft.tags;
-  const content = (of: Draft) => JSON.stringify(toQuestionInput({ ...of, version: undefined, knownTags: undefined }, saved.visualization));
+  const content = (of: Draft) =>
+    JSON.stringify(toQuestionInput({ ...of, version: undefined, knownTags: undefined }, saved.visualization));
   return content({ ...draft, tags }) !== content(toDraft(saved));
 }
 
@@ -197,9 +252,17 @@ export function parseDraft(stored: unknown): Draft | undefined {
   const draft: Draft = isBuilder ? { ...emptyBuilderDraft, ...stored } : { ...emptyDraft, ...stored };
   const texts = [draft.connectionId, draft.name, draft.description, draft.kind === "sql" ? draft.sql : ""];
   const valid = draft.kind === "sql" || draft.definition === undefined || isDefinition(draft.definition);
-  if (!valid || !texts.every((text) => typeof text === "string") || !Array.isArray(draft.declarations) || !Array.isArray(draft.tags) || !Array.isArray(draft.columns)) {
+  if (
+    !valid ||
+    !texts.every((text) => typeof text === "string") ||
+    !Array.isArray(draft.declarations) ||
+    !Array.isArray(draft.tags) ||
+    !Array.isArray(draft.columns)
+  ) {
     return undefined;
   }
   // An older version may not have had every part.
-  return draft.kind === "builder" && draft.definition !== undefined ? { ...draft, definition: fromSent(draft.definition) } : draft;
+  return draft.kind === "builder" && draft.definition !== undefined
+    ? { ...draft, definition: fromSent(draft.definition) }
+    : draft;
 }

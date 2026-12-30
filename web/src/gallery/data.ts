@@ -1,10 +1,4 @@
-import {
-  ResultBuilder,
-  type ResultColumn,
-  resultFromColumns,
-  type ResultSet,
-  type Value,
-} from "../results/resultSet";
+import { ResultBuilder, type ResultColumn, resultFromColumns, type ResultSet, type Value } from "../results/resultSet";
 
 /** Repeatable, so that screenshots can be compared. */
 function randomNumbers(seed: number) {
@@ -80,12 +74,26 @@ export function monthlyOrders(channelCount: number, truncated = false): ResultSe
   const rows = Array.from({ length: 12 }, (_, month) => month).flatMap((month) =>
     channels.flatMap((channel, index) =>
       ["North", "South"].flatMap((region): Value[][] =>
-        random() < 0.06 ? [] : [[`2026-${String(month + 1).padStart(2, "0")}-01`, channel, region, (random() * 9000 / (index + 1) + 400).toFixed(2)]],
+        random() < 0.06
+          ? []
+          : [
+              [
+                `2026-${String(month + 1).padStart(2, "0")}-01`,
+                channel,
+                region,
+                ((random() * 9000) / (index + 1) + 400).toFixed(2),
+              ],
+            ],
       ),
     ),
   );
   return resultFromColumns(
-    [{ name: "month", type: "date" }, { name: "channel", type: "text" }, { name: "region", type: "text" }, { name: "revenue", type: "numeric" }],
+    [
+      { name: "month", type: "date" },
+      { name: "channel", type: "text" },
+      { name: "region", type: "text" },
+      { name: "revenue", type: "numeric" },
+    ],
     [0, 1, 2, 3].map((column) => rows.map((row) => row[column] ?? null)),
     truncated,
   );
@@ -143,7 +151,10 @@ export const products: ResultSet = resultFromColumns(
 );
 
 export const eightSeries: ResultSet = resultFromColumns(
-  [{ name: "month", type: "integer" }, ...Array.from({ length: 8 }, (_, i) => ({ name: `Team ${String(i + 1)}`, type: "integer" }))],
+  [
+    { name: "month", type: "integer" },
+    ...Array.from({ length: 8 }, (_, i) => ({ name: `Team ${String(i + 1)}`, type: "integer" })),
+  ],
   [
     Array.from({ length: 12 }, (_, i) => String(i + 1)),
     ...Array.from({ length: 8 }, (_, series) =>

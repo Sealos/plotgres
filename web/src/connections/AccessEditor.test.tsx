@@ -12,7 +12,13 @@ import { AccessEditor } from "./AccessEditor";
 afterEach(cleanup);
 
 const person = (id: string, name: string) => ({ id, name, email: `${name}@example.com`, role: "editor", active: true });
-const grantOf = (id: string, name: string, access: string) => ({ user_id: id, name, email: `${name}@example.com`, role: "editor", access });
+const grantOf = (id: string, name: string, access: string) => ({
+  user_id: id,
+  name,
+  email: `${name}@example.com`,
+  role: "editor",
+  access,
+});
 
 /** Everything is known at once, except the answer to a change. */
 async function open(route: string) {
@@ -21,7 +27,12 @@ async function open(route: string) {
   const { routes } = serve({
     "GET /api/connections/c1/grants": () => Response.json(state),
     "GET /api/users": () => Response.json({ users: [person("u1", "Bo"), person("u2", "Cy"), person("u3", "Di")] }),
-    [route]: () => new Promise((resolve) => { answer = () => { resolve(new Response(null, { status: 204 })); }; }),
+    [route]: () =>
+      new Promise((resolve) => {
+        answer = () => {
+          resolve(new Response(null, { status: 204 }));
+        };
+      }),
   });
   const session = testSession({ user: { id: "a", name: "Ada", email: "ada@example.com", role: "administrator" } });
   render(
@@ -39,19 +50,30 @@ async function open(route: string) {
     /** The next lists wait until the result is called. */
     holdList: () => {
       let release: () => void = () => undefined;
-      const released = new Promise<void>((resolve) => { release = resolve; });
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
       routes["GET /api/connections/c1/grants"] = () => released.then(() => Response.json(state));
-      return () => { release(); };
+      return () => {
+        release();
+      };
     },
-    arrive: () => act(async () => {
-      answer();
-      await new Promise((resolve) => { setTimeout(resolve, 20); });
-    }),
+    arrive: () =>
+      act(async () => {
+        answer();
+        await new Promise((resolve) => {
+          setTimeout(resolve, 20);
+        });
+      }),
   };
 }
 const select = (label: string) => screen.getByLabelText<HTMLSelectElement>(label);
-const choose = (label: string, value: string) => { fireEvent.change(select(label), { target: { value } }); };
-const press = (name: string) => { fireEvent.click(screen.getByRole("button", { name })); };
+const choose = (label: string, value: string) => {
+  fireEvent.change(select(label), { target: { value } });
+};
+const press = (name: string) => {
+  fireEvent.click(screen.getByRole("button", { name }));
+};
 
 it("keeps a user who was chosen while another one was saved", async () => {
   const { state, arrive } = await open("PUT /api/connections/c1/grants/u2");
@@ -74,7 +96,9 @@ it("chooses nobody after giving access", async () => {
   press("Give access");
   state.grants.push(grantOf("u2", "Cy", "view"));
   await arrive();
-  await waitFor(() => { expect(select("User").value).toBe(""); });
+  await waitFor(() => {
+    expect(select("User").value).toBe("");
+  });
 });
 
 it.each([
@@ -105,7 +129,9 @@ it("keeps a level that was chosen while the list was loaded again", async () => 
   state.grants = [grantOf("u1", "Bo", "sql")];
   await act(async () => {
     release();
-    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
   });
   expect(select("Access of Bo").value).toBe("view");
   expect(screen.getByRole("button", { name: "Change the access of Bo" })).toBeDefined();
@@ -113,7 +139,17 @@ it("keeps a level that was chosen while the list was loaded again", async () => 
 
 it("says what people really get through a group", async () => {
   const { state, arrive } = await open("DELETE /api/connections/c1/grants/u1");
-  const member = (id: string, name: string, role: string, active = true) => ({ id: "g1", provider: "oidc", group: "Data", access: "sql", user_id: id, name, email: `${name}@example.com`, role, active });
+  const member = (id: string, name: string, role: string, active = true) => ({
+    id: "g1",
+    provider: "oidc",
+    group: "Data",
+    access: "sql",
+    user_id: id,
+    name,
+    email: `${name}@example.com`,
+    role,
+    active,
+  });
   Object.assign(state, {
     groups: [{ id: "g1", provider: "oidc", group: "Data", access: "sql" }],
     members: [member("u2", "Cy", "viewer"), member("u3", "Di", "editor", false), member("u4", "Ed", "administrator")],

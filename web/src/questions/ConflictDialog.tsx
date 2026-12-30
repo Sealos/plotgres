@@ -24,7 +24,13 @@ interface ConflictDialogProps<D extends Draft> {
 /** Someone else saved a newer version: the person decides which one stays. */
 export function ConflictDialog<D extends Draft>({ mine, onClose, ...props }: ConflictDialogProps<D>) {
   return (
-    <Dialog open={mine !== undefined} wide role="alertdialog" title="Someone else saved a newer version" onClose={onClose}>
+    <Dialog
+      open={mine !== undefined}
+      wide
+      role="alertdialog"
+      title="Someone else saved a newer version"
+      onClose={onClose}
+    >
       {mine !== undefined && <Choices {...props} mine={mine} onClose={onClose} />}
     </Dialog>
   );
@@ -34,10 +40,20 @@ export function ConflictDialog<D extends Draft>({ mine, onClose, ...props }: Con
 function contentOf(draft: Draft): { name: string; text: string } {
   return draft.kind === "sql"
     ? { name: "SQL of the newer version", text: draft.sql }
-    : { name: "What the newer version asks", text: draft.definition === undefined ? "" : describeDefinition(draft.definition) };
+    : {
+        name: "What the newer version asks",
+        text: draft.definition === undefined ? "" : describeDefinition(draft.definition),
+      };
 }
 
-function Choices<D extends Draft>({ questionId, mine, onClose, onLoad, onOverwrite, onSaveCopy }: ConflictDialogProps<D> & { mine: D }) {
+function Choices<D extends Draft>({
+  questionId,
+  mine,
+  onClose,
+  onLoad,
+  onOverwrite,
+  onSaveCopy,
+}: ConflictDialogProps<D> & { mine: D }) {
   const newest = useResource<Question>(questionId === undefined ? undefined : `/api/questions/${questionId}`);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
@@ -52,7 +68,9 @@ function Choices<D extends Draft>({ questionId, mine, onClose, onLoad, onOverwri
         // There can be yet another version by now.
         newest.reload();
       })
-      .finally(() => { setPending(false); });
+      .finally(() => {
+        setPending(false);
+      });
   };
 
   return (
@@ -62,20 +80,29 @@ function Choices<D extends Draft>({ questionId, mine, onClose, onLoad, onOverwri
           (newest.error?.message ?? "Looking at the newer version.")
         ) : (
           <>
-            <strong>{data.name}</strong> was changed <TimeAgo time={data.updated_at} />, after you opened it. Your changes
-            are still in the editor.
+            <strong>{data.name}</strong> was changed <TimeAgo time={data.updated_at} />, after you opened it. Your
+            changes are still in the editor.
           </>
         )}
       </p>
       {theirs !== undefined && theirs.text !== contentOf(mine).text && (
         <details>
           <summary>{theirs.name}</summary>
-          <pre style={{ maxHeight: "14rem", overflow: "auto" }}>{mine.kind === "sql" ? <SqlText text={theirs.text} /> : theirs.text}</pre>
+          <pre style={{ maxHeight: "14rem", overflow: "auto" }}>
+            {mine.kind === "sql" ? <SqlText text={theirs.text} /> : theirs.text}
+          </pre>
         </details>
       )}
       <div role="alert">{error !== undefined && <p>{`Not saved. ${error}`}</p>}</div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)" }}>
-        <Button variant="primary" pending={pending} onClick={() => { attempt(onSaveCopy(mine, data?.folder_id ?? personalFolder)); }} data-autofocus>
+        <Button
+          variant="primary"
+          pending={pending}
+          onClick={() => {
+            attempt(onSaveCopy(mine, data?.folder_id ?? personalFolder));
+          }}
+          data-autofocus
+        >
           Save mine as a new question
         </Button>
         <Button
@@ -98,7 +125,9 @@ function Choices<D extends Draft>({ questionId, mine, onClose, onLoad, onOverwri
         >
           Discard mine and load theirs
         </Button>
-        <Button variant="quiet" onClick={onClose}>Keep editing</Button>
+        <Button variant="quiet" onClick={onClose}>
+          Keep editing
+        </Button>
       </div>
     </>
   );

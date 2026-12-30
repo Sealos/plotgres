@@ -2,7 +2,24 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
-import { afterTooLarge, type Application, connect, howItRuns, isRunning, logOf, makeReader, newDatabase, password, Person, programEnds, run, runsAs, setUp, startApplication, until } from "./support.ts";
+import {
+  afterTooLarge,
+  type Application,
+  connect,
+  howItRuns,
+  isRunning,
+  logOf,
+  makeReader,
+  newDatabase,
+  password,
+  Person,
+  programEnds,
+  run,
+  runsAs,
+  setUp,
+  startApplication,
+  until,
+} from "./support.ts";
 
 export interface Framework {
   name: string;
@@ -27,11 +44,17 @@ export function check({ name, command, cwd, environment = {}, hasNoAddress = fal
 
     before(async () => {
       await makeReader();
-      application = await startApplication(command, { PLOTGRES_DATABASE_URL: (await newDatabase()).url, ...environment }, { path, ...(cwd === undefined ? {} : { cwd }) });
+      application = await startApplication(
+        command,
+        { PLOTGRES_DATABASE_URL: (await newDatabase()).url, ...environment },
+        { path, ...(cwd === undefined ? {} : { cwd }) },
+      );
       ada = await setUp(application, path);
       connection = await connect(ada, "Example");
     });
-    after(async () => { await application.stop(); });
+    after(async () => {
+      await application.stop();
+    });
 
     test("runs as it should", async () => {
       assert.equal((await howItRuns(application)).runs_as, runsAs);
@@ -64,7 +87,9 @@ export function check({ name, command, cwd, environment = {}, hasNoAddress = fal
     });
 
     test("streams a result", async () => {
-      const response = await ada.send("POST", `/api/connections/${connection}/run`, { sql: "SELECT i, repeat('x', 1000) FROM generate_series(1, 20000) i, LATERAL (SELECT pg_sleep(CASE WHEN i = 19000 THEN 1 ELSE 0 END)) s" });
+      const response = await ada.send("POST", `/api/connections/${connection}/run`, {
+        sql: "SELECT i, repeat('x', 1000) FROM generate_series(1, 20000) i, LATERAL (SELECT pg_sleep(CASE WHEN i = 19000 THEN 1 ELSE 0 END)) s",
+      });
       const parts: number[] = [];
       let text = "";
       for await (const part of response.body?.pipeThrough(new TextDecoderStream()) ?? []) {
@@ -81,27 +106,45 @@ export function check({ name, command, cwd, environment = {}, hasNoAddress = fal
       const text = "é".repeat(90_000);
       const [, row] = await run(ada, connection, `SELECT length('${text}')`);
       assert.deepEqual(row, ["90000"]);
-      const tooLarge = await ada.ask<{ error: { code: string } }>("POST", `/api/connections/${connection}/run`, { sql: "x".repeat(30_000_000) }).catch((error: unknown) => error);
+      const tooLarge = await ada
+        .ask<{ error: { code: string } }>("POST", `/api/connections/${connection}/run`, { sql: "x".repeat(30_000_000) })
+        .catch((error: unknown) => error);
       // Node refuses to go on writing if the server closes the connection first.
-      assert.ok(tooLarge instanceof Error || tooLarge instanceof TypeError || (tooLarge as { status: number }).status === 413, JSON.stringify(tooLarge).slice(0, 300));
+      assert.ok(
+        tooLarge instanceof Error || tooLarge instanceof TypeError || (tooLarge as { status: number }).status === 413,
+        JSON.stringify(tooLarge).slice(0, 300),
+      );
     });
 
     test("goes on after a body that is too large, on the same connection", async () => {
       const seen = await afterTooLarge(ada, connection);
       // It can also end the connection, but must not let the next request wait.
       assert.match(seen[0] ?? "", /^HTTP\/1\.1 413/, seen.join(", "));
-      assert.ok(seen.some((line) => line.startsWith("HTTP/1.1 200")) || seen.some((line) => !line.startsWith("HTTP") && !line.startsWith("nothing") && Number(/ (\d+) ms/.exec(line)?.[1]) < 3000), seen.join(", "));
+      assert.ok(
+        seen.some((line) => line.startsWith("HTTP/1.1 200")) ||
+          seen.some(
+            (line) =>
+              !line.startsWith("HTTP") && !line.startsWith("nothing") && Number(/ (\d+) ms/.exec(line)?.[1]) < 3000,
+          ),
+        seen.join(", "),
+      );
     });
 
     test("cancels a query when the client goes away", async () => {
       const mark = `cancelled_${name.replace(/\W/g, "_")}`;
       const controller = new AbortController();
-      const answer = ada.send("POST", `/api/connections/${connection}/run`, { sql: `SELECT pg_sleep(60) AS ${mark}` }, controller.signal)
+      const answer = ada
+        .send(
+          "POST",
+          `/api/connections/${connection}/run`,
+          { sql: `SELECT pg_sleep(60) AS ${mark}` },
+          controller.signal,
+        )
         .then((response) => response.text());
       await until("the query to run", () => isRunning(mark));
       controller.abort();
       await assert.rejects(answer);
-      await until("the query to end", async () => !await isRunning(mark));
+      await until("the query to end", async () => !(await isRunning(mark)));
     });
 
     test("leaves the rest to the application", async () => {
@@ -112,12 +155,19 @@ export function check({ name, command, cwd, environment = {}, hasNoAddress = fal
         try {
           return await fetch(application.origin + address, init);
         } catch (error) {
-          throw new Error(`${address} failed after ${String(Math.round(performance.now() - began))} ms, after ${asked.join(", ") || "nothing else"}`, { cause: error });
+          throw new Error(
+            `${address} failed after ${String(Math.round(performance.now() - began))} ms, after ${asked.join(", ") || "nothing else"}`,
+            { cause: error },
+          );
         } finally {
           asked.push(address);
         }
       };
-      const echo = await ask("/echo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sent) });
+      const echo = await ask("/echo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(sent),
+      });
       if (path === "") {
         return; // Then everything is for Plotgres.
       }
@@ -126,14 +176,23 @@ export function check({ name, command, cwd, environment = {}, hasNoAddress = fal
       // Not on yet, but it is Plotgres that says so.
       const description = await ask(`/.well-known/oauth-authorization-server${path}`);
       assert.ok(description.headers.has("X-Request-Id"), "the description for applications that sign in is missing");
-      assert.deepEqual([elsewhere.status, elsewhere.headers.get("Content-Security-Policy")?.includes("default-src 'none'") ?? false], [404, false]);
+      assert.deepEqual(
+        [elsewhere.status, elsewhere.headers.get("Content-Security-Policy")?.includes("default-src 'none'") ?? false],
+        [404, false],
+      );
     });
 
     test("knows the address of the client, and does not believe others", async () => {
-      const mallory = new Person(ada.base, { "X-Forwarded-For": "203.0.113.7", Forwarded: "for=203.0.113.7", "X-Real-IP": "203.0.113.7" });
+      const mallory = new Person(ada.base, {
+        "X-Forwarded-For": "203.0.113.7",
+        Forwarded: "for=203.0.113.7",
+        "X-Real-IP": "203.0.113.7",
+      });
       const { status } = await mallory.ask("POST", "/api/session", { email: "ada@example.com", password: "wrong" });
       assert.equal(status, 401);
-      const seen = await until("the line in the log", () => logOf(application).findLast((entry) => entry.route === "POST /api/session" && entry.status === 401));
+      const seen = await until("the line in the log", () =>
+        logOf(application).findLast((entry) => entry.route === "POST /api/session" && entry.status === 401),
+      );
       assert.equal(seen.client_ip, hasNoAddress ? "192.0.2.1" : "127.0.0.1");
       assert.doesNotMatch(application.output(), /203\.0\.113\.7|secret-of-the-application/);
     });

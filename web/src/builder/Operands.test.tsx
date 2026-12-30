@@ -4,7 +4,9 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { Operands } from "./Operands";
 
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 /** Shows the values of a column with a date and a time, and what they are after each change. */
 function open(start: readonly string[], count: "one" | "two" = "one") {
@@ -13,7 +15,11 @@ function open(start: readonly string[], count: "one" | "two" = "one") {
     const [operands, setOperands] = useState(start);
     return (
       <Operands
-        name="at" category="timestamp" values={[]} count={count} operands={operands}
+        name="at"
+        category="timestamp"
+        values={[]}
+        count={count}
+        operands={operands}
         onChange={(next) => {
           seen.operands = next;
           setOperands(next);
@@ -25,7 +31,9 @@ function open(start: readonly string[], count: "one" | "two" = "one") {
   return seen;
 }
 const field = (label = "Value") => screen.getByLabelText<HTMLInputElement>(label);
-const enter = (value: string, label?: string) => { fireEvent.change(field(label), { target: { value } }); };
+const enter = (value: string, label?: string) => {
+  fireEvent.change(field(label), { target: { value } });
+};
 const withTime = () => screen.getByRole<HTMLInputElement>("checkbox", { name: "With the time of day" });
 
 it("keeps asking for the time when a value is cleared", () => {
@@ -56,8 +64,17 @@ it("shows every value that the server accepts, also what a field for times canno
 });
 
 it("shows a time that a field for times cannot", () => {
-  for (const [value, type] of [["08:30", "time"], ["08:30:15", "time"], ["08:30+02", "text"], ["24:00", "text"], ["8:30", "text"], ["", "time"]] as const) {
-    const { unmount } = render(<Operands name="at" category="time" values={[]} count="one" operands={[value]} onChange={vi.fn()} />);
+  for (const [value, type] of [
+    ["08:30", "time"],
+    ["08:30:15", "time"],
+    ["08:30+02", "text"],
+    ["24:00", "text"],
+    ["8:30", "text"],
+    ["", "time"],
+  ] as const) {
+    const { unmount } = render(
+      <Operands name="at" category="time" values={[]} count="one" operands={[value]} onChange={vi.fn()} />,
+    );
     expect([field().type, field().value]).toEqual([type, value]);
     unmount();
   }
@@ -83,12 +100,31 @@ it("starts with the day of the person, which can be another one than in UTC", ()
 
 it.each(["enum", "text", "number"] as const)("offers the known values of a column of the type %s", (category) => {
   const onChange = vi.fn();
-  const { rerender } = render(<Operands name="status" category={category} values={["2", "1"]} count="many" operands={["1", "7"]} onChange={onChange} />);
+  const { rerender } = render(
+    <Operands
+      name="status"
+      category={category}
+      values={["2", "1"]}
+      count="many"
+      operands={["1", "7"]}
+      onChange={onChange}
+    />,
+  );
   // One that is not allowed any more can be taken away.
-  expect(screen.getAllByRole("checkbox").map((box) => [(box as HTMLInputElement).labels?.[0]?.textContent, (box as HTMLInputElement).checked])).toEqual([["7", true], ["2", false], ["1", true]]);
+  expect(
+    screen
+      .getAllByRole("checkbox")
+      .map((box) => [(box as HTMLInputElement).labels?.[0]?.textContent, (box as HTMLInputElement).checked]),
+  ).toEqual([
+    ["7", true],
+    ["2", false],
+    ["1", true],
+  ]);
   fireEvent.click(screen.getByRole("checkbox", { name: "2" }));
   expect(onChange).toHaveBeenLastCalledWith(["7", "2", "1"]);
-  rerender(<Operands name="status" category={category} values={["2", "1"]} count="one" operands={["1"]} onChange={onChange} />);
+  rerender(
+    <Operands name="status" category={category} values={["2", "1"]} count="one" operands={["1"]} onChange={onChange} />,
+  );
   expect(screen.getAllByRole("option").map(({ textContent }) => textContent)).toEqual(["2", "1"]);
   fireEvent.change(field(), { target: { value: "2" } });
   expect(onChange).toHaveBeenLastCalledWith(["2"]);
@@ -96,7 +132,9 @@ it.each(["enum", "text", "number"] as const)("offers the known values of a colum
 
 it("can ask for an empty text that a check allows", () => {
   const onChange = vi.fn();
-  render(<Operands name="status" category="text" values={["", "new"]} count="many" operands={[]} onChange={onChange} />);
+  render(
+    <Operands name="status" category="text" values={["", "new"]} count="many" operands={[]} onChange={onChange} />,
+  );
   fireEvent.click(screen.getByRole("checkbox", { name: "(empty)" }));
   expect(onChange).toHaveBeenLastCalledWith([""]);
 });

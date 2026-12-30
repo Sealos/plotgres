@@ -13,9 +13,16 @@ const Page = ({ draft }: { draft: object | undefined }) => {
   return null;
 };
 const page = (draft: object | undefined) => (
-  <ToastProvider><SessionContext value={session}><Page draft={draft} /></SessionContext></ToastProvider>
+  <ToastProvider>
+    <SessionContext value={session}>
+      <Page draft={draft} />
+    </SessionContext>
+  </ToastProvider>
 );
-const full = () => vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("Full", "QuotaExceededError"); });
+const full = () =>
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("Full", "QuotaExceededError");
+  });
 /** Browsers ask before the page is left if the event is prevented. */
 const asks = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 
@@ -30,7 +37,9 @@ it("says so once when the browser cannot store a draft, and keeps it until the t
   const storage = full();
   rerender(page({ sql: "select 2" }));
   rerender(page({ sql: "select 3" }));
-  expect(await screen.findAllByText(/^Your browser cannot store your unsaved changes/, { selector: "[popover] p" })).toHaveLength(1);
+  expect(
+    await screen.findAllByText(/^Your browser cannot store your unsaved changes/, { selector: "[popover] p" }),
+  ).toHaveLength(1);
   expect(asks()).toBe(true);
   unmount();
   // Not the older one, which was stored.

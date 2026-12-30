@@ -13,38 +13,96 @@ import { parseTables, simpleName } from "./foreign";
 import { ForeignDatabases } from "./ForeignDatabases";
 
 const connection = (id: string, name: string, changes: Partial<ConnectionDetails> = {}) =>
-  ({ id, name, host: `${id}.example.com`, port: 5432, database: `${id}_data`, username: "secret_reader", tls_mode: "disable", has_password: true, access: "sql", ...changes }) as ConnectionDetails;
+  ({
+    id,
+    name,
+    host: `${id}.example.com`,
+    port: 5432,
+    database: `${id}_data`,
+    username: "secret_reader",
+    tls_mode: "disable",
+    has_password: true,
+    access: "sql",
+    ...changes,
+  }) as ConnectionDetails;
 const shop = connection("shop", "Shop");
 const stock = connection("stock", "Größe & Lager", { port: 6000 });
 const table = (name: string, kind = "table") => ({ name, kind, columns: [] });
-const scripts = { there: "CREATE ROLE x PASSWORD <password>;", here: "CREATE SERVER y;", undo_here: "DROP SERVER y;", undo_there: "DROP ROLE x;", setup: "abc123", remote_role: "plotgres_x_abc123", notices: ["Mind this."] };
+const scripts = {
+  there: "CREATE ROLE x PASSWORD <password>;",
+  here: "CREATE SERVER y;",
+  undo_here: "DROP SERVER y;",
+  undo_there: "DROP ROLE x;",
+  setup: "abc123",
+  remote_role: "plotgres_x_abc123",
+  notices: ["Mind this."],
+};
 
 function open(other: ConnectionDetails = stock) {
   const server = serve({
-    "GET /api/connections/shop/foreign-servers": () => Response.json({ available: true, servers: [{ name: "archive", host: "old.example.com", port: "5432", database: "old", tables: 3, readable_tables: 2 }] }),
-    "GET /api/connections/stock/schema": () => Response.json({ loaded_at: "", schemas: [
-      { name: "public", tables: [table("items"), table("places"), table("elsewhere", "foreign_table"), { ...table("employees"), some_columns: true }] }, { name: "old", tables: [table("items")] },
-    ] }),
+    "GET /api/connections/shop/foreign-servers": () =>
+      Response.json({
+        available: true,
+        servers: [
+          { name: "archive", host: "old.example.com", port: "5432", database: "old", tables: 3, readable_tables: 2 },
+        ],
+      }),
+    "GET /api/connections/stock/schema": () =>
+      Response.json({
+        loaded_at: "",
+        schemas: [
+          {
+            name: "public",
+            tables: [
+              table("items"),
+              table("places"),
+              table("elsewhere", "foreign_table"),
+              { ...table("employees"), some_columns: true },
+            ],
+          },
+          { name: "old", tables: [table("items")] },
+        ],
+      }),
     "POST /api/connections/shop/foreign-servers/sql": () => Response.json(scripts),
-    "POST /api/connections/shop/foreign-servers/check": () => Response.json({ works: false, findings: [
-      { state: "ok", message: "It is there." }, { state: "failed", message: "It cannot be reached.", advice: "Open the firewall.", detail: "timeout expired" },
-    ] }),
+    "POST /api/connections/shop/foreign-servers/check": () =>
+      Response.json({
+        works: false,
+        findings: [
+          { state: "ok", message: "It is there." },
+          {
+            state: "failed",
+            message: "It cannot be reached.",
+            advice: "Open the firewall.",
+            detail: "timeout expired",
+          },
+        ],
+      }),
   });
-  const connections = { data: { connections: [shop, other] } } as unknown as Resource<{ connections: readonly ConnectionSummary[] }>;
+  const connections = { data: { connections: [shop, other] } } as unknown as Resource<{
+    connections: readonly ConnectionSummary[];
+  }>;
   render(
     <MemoryRouter>
       <ToastProvider>
-        <SessionContext value={testSession({ user: { id: "a", name: "Ada", email: "ada@example.com", role: "administrator" } })}>
-          <ConnectionsContext value={connections}><ForeignDatabases connection={shop} /></ConnectionsContext>
+        <SessionContext
+          value={testSession({ user: { id: "a", name: "Ada", email: "ada@example.com", role: "administrator" } })}
+        >
+          <ConnectionsContext value={connections}>
+            <ForeignDatabases connection={shop} />
+          </ConnectionsContext>
         </SessionContext>
       </ToastProvider>
     </MemoryRouter>,
   );
   return server;
 }
-const press = (name: string) => { fireEvent.click(screen.getByRole("button", { name })); };
+const press = (name: string) => {
+  fireEvent.click(screen.getByRole("button", { name }));
+};
 const field = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
-const type = (label: string, value: string) => { fireEvent.input(field(label), { target: { value } }); };
+const type = (label: string, value: string) => {
+  fireEvent.input(field(label), { target: { value } });
+};
 const sql = "POST /api/connections/shop/foreign-servers/sql";
 
 it("does not promise that the new user can read nothing else", () => {
@@ -76,30 +134,48 @@ it("writes the SQL for tables of another connection, without its user", async ()
   press("Write the SQL");
   expect(await screen.findByDisplayValue(/CREATE ROLE x/)).toBeDefined();
   expect(screen.getByText("Mind this.")).toBeDefined();
-  expect(sent(sql)).toEqual([{
-    host: "stock.example.com", port: 6000, database: "stock_data", tls_mode: "disable", certificate_file: "",
-    setup: "", remote_role: "", server: "grosse_lager_server", local_schema: "grosse_lager",
-    schemas: [{ name: "public", tables: ["places"] }, { name: "old", tables: ["items"] }],
-  }]);
+  expect(sent(sql)).toEqual([
+    {
+      host: "stock.example.com",
+      port: 6000,
+      database: "stock_data",
+      tls_mode: "disable",
+      certificate_file: "",
+      setup: "",
+      remote_role: "",
+      server: "grosse_lager_server",
+      local_schema: "grosse_lager",
+      schemas: [
+        { name: "public", tables: ["places"] },
+        { name: "old", tables: ["items"] },
+      ],
+    },
+  ]);
 
   expect(screen.getByText(/undoes only this setup, abc123/)).toBeDefined();
   expect(screen.getByText("It removes the user plotgres_x_abc123.")).toBeDefined();
 
   // Once more without a change is the same setup, so that both parts belong together.
   press("Write the SQL");
-  await waitFor(() => { expect(sent(sql)).toHaveLength(2); });
+  await waitFor(() => {
+    expect(sent(sql)).toHaveLength(2);
+  });
   expect(sent(sql)[1]).toMatchObject({ setup: "abc123" });
 
   // The SQL is never that of other fields.
   type("New schema for them here", "warehouse");
   expect(screen.queryByDisplayValue(/CREATE ROLE x/)).toBeNull();
   press("Write the SQL");
-  await waitFor(() => { expect(sent(sql)).toHaveLength(3); });
+  await waitFor(() => {
+    expect(sent(sql)).toHaveLength(3);
+  });
   expect(sent(sql)[2]).toMatchObject({ setup: "", local_schema: "warehouse" });
   // An earlier setup, for its undo.
   type("Code of an earlier setup (optional)", " xyz789 ");
   press("Write the SQL");
-  await waitFor(() => { expect(sent(sql)).toHaveLength(4); });
+  await waitFor(() => {
+    expect(sent(sql)).toHaveLength(4);
+  });
   expect(sent(sql)[3]).toMatchObject({ setup: "xyz789" });
 });
 
@@ -120,18 +196,31 @@ it("writes the SQL for a server that is no connection", async () => {
   type("Schemas and tables", 'public\nsales."a.b"');
   type("Certificate file (optional)", "/etc/ca.crt");
   press("Write the SQL");
-  await waitFor(() => { expect(sent(sql)).toHaveLength(1); });
-  expect(sent(sql)[0]).toMatchObject({ host: "db.example.com", tls_mode: "verify-full", certificate_file: "/etc/ca.crt", schemas: [{ name: "public", tables: [] }, { name: "sales", tables: ["a.b"] }] });
+  await waitFor(() => {
+    expect(sent(sql)).toHaveLength(1);
+  });
+  expect(sent(sql)[0]).toMatchObject({
+    host: "db.example.com",
+    tls_mode: "verify-full",
+    certificate_file: "/etc/ca.crt",
+    schemas: [
+      { name: "public", tables: [] },
+      { name: "sales", tables: ["a.b"] },
+    ],
+  });
 });
 
 it("puts what the server refuses at its field", async () => {
   const { routes } = open();
-  routes[sql] = () => Response.json({ error: { code: "invalid_schemas", message: "Both have a table items." } }, { status: 422 });
+  routes[sql] = () =>
+    Response.json({ error: { code: "invalid_schemas", message: "Both have a table items." } }, { status: 422 });
   type("Host", "db.example.com");
   type("Database", "crm");
   type("Schemas and tables", "public");
   press("Write the SQL");
-  await waitFor(() => { expect(field("Schemas and tables").getAttribute("aria-invalid")).toBe("true"); });
+  await waitFor(() => {
+    expect(field("Schemas and tables").getAttribute("aria-invalid")).toBe("true");
+  });
   expect(screen.getByText("Both have a table items.")).toBeDefined();
 });
 
@@ -147,14 +236,34 @@ it("shows what a check found and what to do", async () => {
 
 describe("parseTables", () => {
   it("takes a whole schema before its tables, and each table once", () => {
-    expect(parseTables('a.x\na.x\n b \nb.y\n"C ""d"""."e.f"\n\n')).toEqual({ schemas: [{ name: "a", tables: ["x"] }, { name: "b", tables: [] }, { name: 'C "d"', tables: ["e.f"] }] });
+    expect(parseTables('a.x\na.x\n b \nb.y\n"C ""d"""."e.f"\n\n')).toEqual({
+      schemas: [
+        { name: "a", tables: ["x"] },
+        { name: "b", tables: [] },
+        { name: 'C "d"', tables: ["e.f"] },
+      ],
+    });
   });
   it("reads capitals as PostgreSQL does", () => {
-    expect(parseTables('Public.Orders\nSales."Orders"\nÄrzte')).toEqual({ schemas: [{ name: "public", tables: ["orders"] }, { name: "sales", tables: ["Orders"] }, { name: "Ärzte", tables: [] }] });
+    expect(parseTables('Public.Orders\nSales."Orders"\nÄrzte')).toEqual({
+      schemas: [
+        { name: "public", tables: ["orders"] },
+        { name: "sales", tables: ["Orders"] },
+        { name: "Ärzte", tables: [] },
+      ],
+    });
   });
-  it.each(["a.b.c", "a.", ".b", '"a', 'a"b".c"'])("refuses %s", (line) => { expect(parseTables(line)).toEqual({ wrong: line }); });
+  it.each(["a.b.c", "a.", ".b", '"a', 'a"b".c"'])("refuses %s", (line) => {
+    expect(parseTables(line)).toEqual({ wrong: line });
+  });
 });
 
 it("proposes names without quotes", () => {
-  expect(["CRM (new)", "Übersicht", "2025", "pg_stats", "店"].map((name) => simpleName(name, "other"))).toEqual(["crm_new", "ubersicht", "other", "other", "other"]);
+  expect(["CRM (new)", "Übersicht", "2025", "pg_stats", "店"].map((name) => simpleName(name, "other"))).toEqual([
+    "crm_new",
+    "ubersicht",
+    "other",
+    "other",
+    "other",
+  ]);
 });

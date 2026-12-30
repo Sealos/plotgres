@@ -3,12 +3,7 @@ import { useState } from "react";
 import { isAborted } from "../api/errors";
 import { describeError } from "../api/failures";
 import { useLatest } from "../app/late";
-import {
-  type ConnectionTest,
-  type ConnectionValues,
-  type ConnectionWarning,
-  toConnectionInput,
-} from "./connection";
+import { type ConnectionTest, type ConnectionValues, type ConnectionWarning, toConnectionInput } from "./connection";
 import { useSession } from "../session/session";
 
 /** What a test said about settings. */
@@ -27,12 +22,24 @@ export function useConnectionTest(initial: ConnectionValues, id?: string) {
     setTest({ state: "running" });
     setTested(values);
     try {
-      const report = await api.request<{ server_version: string; checks_identity?: boolean; unused_identity_keys?: readonly string[]; warnings: readonly ConnectionWarning[] }>(
-        id === undefined ? "/api/connections/test" : `/api/connections/${id}/test`,
-        { method: "POST", body: toConnectionInput(values, initial), signal },
-      );
+      const report = await api.request<{
+        server_version: string;
+        checks_identity?: boolean;
+        unused_identity_keys?: readonly string[];
+        warnings: readonly ConnectionWarning[];
+      }>(id === undefined ? "/api/connections/test" : `/api/connections/${id}/test`, {
+        method: "POST",
+        body: toConnectionInput(values, initial),
+        signal,
+      });
       if (!signal.aborted) {
-        setTest({ state: "succeeded", serverVersion: report.server_version, checksIdentity: report.checks_identity === true, unusedKeys: report.unused_identity_keys ?? [], warnings: report.warnings });
+        setTest({
+          state: "succeeded",
+          serverVersion: report.server_version,
+          checksIdentity: report.checks_identity === true,
+          unusedKeys: report.unused_identity_keys ?? [],
+          warnings: report.warnings,
+        });
       }
     } catch (error) {
       if (!isAborted(error, signal)) {
@@ -47,5 +54,11 @@ export function useConnectionTest(initial: ConnectionValues, id?: string) {
     }
     return test.state === "succeeded" ? "works" : "failed";
   };
-  return { test, known, start: (values: ConnectionValues) => { void start(values); } };
+  return {
+    test,
+    known,
+    start: (values: ConnectionValues) => {
+      void start(values);
+    },
+  };
 }

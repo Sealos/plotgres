@@ -1,4 +1,14 @@
-import { lazy, type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 
 import { ParameterInputs, ParameterPanel } from "../editor/Parameters";
@@ -47,7 +57,10 @@ export interface SqlWorkspaceProps {
   startWriting?: boolean;
   sql: string;
   onSqlChange: (sql: string) => void;
-  schema: Pick<SchemaBrowserProps, "connectionId" | "catalog" | "loading" | "error" | "onRefresh" | "onPreview" | "publicTables">;
+  schema: Pick<
+    SchemaBrowserProps,
+    "connectionId" | "catalog" | "loading" | "error" | "onRefresh" | "onPreview" | "publicTables"
+  >;
   /** See SqlEditor. */
   loadValues?: LoadValues | undefined;
   /** All that were ever declared. Pass them through declarationsFor to save those in use. */
@@ -58,7 +71,11 @@ export interface SqlWorkspaceProps {
   /** Asks for the lists of the parameters that have one. */
   loadList?: LoadList;
   /** The settings of the list of a parameter. The parameters are those in use. */
-  list?: (parameter: ParameterDeclaration, all: readonly ParameterDeclaration[], onChange: (changed: ParameterDeclaration) => void) => ReactNode;
+  list?: (
+    parameter: ParameterDeclaration,
+    all: readonly ParameterDeclaration[],
+    onChange: (changed: ParameterDeclaration) => void,
+  ) => ReactNode;
 
   /** Of the page, if it does more with the values than this. */
   settling?: Settling;
@@ -113,15 +130,20 @@ function useSettledText(text: string): [settled: string, settle: (text: string) 
     if (settled === text) {
       return;
     }
-    const timer = window.setTimeout(() => { settle(text); }, pause);
-    return () => { window.clearTimeout(timer); };
+    const timer = window.setTimeout(() => {
+      settle(text);
+    }, pause);
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [text, settled]);
   return [settled, settle];
 }
 
 /** The workspace of a question that is written in SQL. */
 export function SqlWorkspace(props: SqlWorkspaceProps) {
-  const { sql, onSqlChange, schema, declarations, onDeclarationsChange, values, onValuesChange, execution, plan } = props;
+  const { sql, onSqlChange, schema, declarations, onDeclarationsChange, values, onValuesChange, execution, plan } =
+    props;
   const editor = useRef<SqlEditorHandle>(null);
   const { startWriting = false } = props;
   const [startsWriting] = useState(startWriting);
@@ -151,7 +173,10 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
   const optional = useMemo(() => onlyOptionalIn(settled), [settled]);
   const advice = useMemo(() => adviceFor(settled), [settled]);
   // The editor adds those in the text, except the one that is being written.
-  const names = useMemo(() => declarations.flatMap(({ name, type }) => (type === "period" ? [`${name}.start`, `${name}.end`] : [name])), [declarations]);
+  const names = useMemo(
+    () => declarations.flatMap(({ name, type }) => (type === "period" ? [`${name}.start`, `${name}.end`] : [name])),
+    [declarations],
+  );
   const tableRows = useMemo(() => {
     const index = schema.catalog && indexCatalog(schema.catalog);
     return (inSchema: string, table: string) => index?.schemas.get(inSchema)?.get(table)?.table.estimated_rows;
@@ -172,7 +197,9 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
     setMarked(failure && { error: { ...(sent ?? { sql, from: 0 }), ...failure }, malformed: false });
   }
   const stateToHelp = props.offersHelp !== true || sql.trim() === "" ? undefined : failure?.sqlState;
-  const clearMalformed = () => { setMarked((current) => (current?.malformed === true ? undefined : current)); };
+  const clearMalformed = () => {
+    setMarked((current) => (current?.malformed === true ? undefined : current));
+  };
 
   const own = useSettling();
   const settling = props.settling ?? own;
@@ -211,14 +238,22 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
   };
   // What is typed first becomes a value, and changes the page.
   const latest = useRef({ check, props });
-  useLayoutEffect(() => { latest.current = { check, props }; });
+  useLayoutEffect(() => {
+    latest.current = { check, props };
+  });
   const run = (what: SqlRun) => {
-    settling.settle("run", (counted) => { latest.current.check(what, counted, latest.current.props.onRun); });
+    settling.settle("run", (counted) => {
+      latest.current.check(what, counted, latest.current.props.onRun);
+    });
   };
-  const runCurrent = () => { run(editor.current?.current() ?? { sql, from: 0 }); };
+  const runCurrent = () => {
+    run(editor.current?.current() ?? { sql, from: 0 });
+  };
   const explain = (analyze: boolean) => {
     const what = editor.current?.current() ?? { sql, from: 0 };
-    settling.settle("plan", (counted) => { latest.current.check(what, counted, (request) => latest.current.props.onExplain?.(request, analyze)); });
+    settling.settle("plan", (counted) => {
+      latest.current.check(what, counted, (request) => latest.current.props.onExplain?.(request, analyze));
+    });
   };
   /** Only its code and its place, counted in all of the editor. The text of an error can have values of the data. */
   const errorToSend = (state: string): NonNullable<WantedHelp["error"]> => {
@@ -226,7 +261,9 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
     const isThere = position !== undefined && ran !== "" && sql.startsWith(ran, from);
     return { sqlstate: state, position: isThere ? charactersBefore(sql, from) + position : 0 };
   };
-  const reportFormat = (message: string) => { toast("error", message); };
+  const reportFormat = (message: string) => {
+    toast("error", message);
+  };
 
   return (
     <SettlingContext value={settling.context}>
@@ -250,21 +287,31 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
         onViewChange={props.onViewChange}
         plan={plan === undefined ? undefined : <PlanView plan={plan} tableRows={tableRows} />}
         errorAction={
-          failure?.position === undefined && stateToHelp === undefined ? undefined : (reveal) => (
-            <>
-              {failure?.position !== undefined && (
-                <Button
-                  onClick={() => {
-                    reveal();
-                    editor.current?.goToProblem();
-                  }}
-                >
-                  Go to the error
-                </Button>
-              )}
-              {stateToHelp !== undefined && <Button onClick={() => { setWanted({ kind: "correct", sql, error: errorToSend(stateToHelp) }); }}>Help with this error</Button>}
-            </>
-          )
+          failure?.position === undefined && stateToHelp === undefined
+            ? undefined
+            : (reveal) => (
+                <>
+                  {failure?.position !== undefined && (
+                    <Button
+                      onClick={() => {
+                        reveal();
+                        editor.current?.goToProblem();
+                      }}
+                    >
+                      Go to the error
+                    </Button>
+                  )}
+                  {stateToHelp !== undefined && (
+                    <Button
+                      onClick={() => {
+                        setWanted({ kind: "correct", sql, error: errorToSend(stateToHelp) });
+                      }}
+                    >
+                      Help with this error
+                    </Button>
+                  )}
+                </>
+              )
         }
         browser={(done) => (
           <SchemaBrowser
@@ -293,16 +340,38 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
             >
               Format
             </Button>
-            <Button variant="quiet" onClick={() => { setDeclaring(true); }}>Parameters</Button>
+            <Button
+              variant="quiet"
+              onClick={() => {
+                setDeclaring(true);
+              }}
+            >
+              Parameters
+            </Button>
             {props.onExplain !== undefined && (
-              <Menu label="Explain" trigger={(trigger) => <Button {...trigger} variant="quiet">Explain</Button>}>
-                <MenuItem onSelect={() => { explain(false); }}>
+              <Menu
+                label="Explain"
+                trigger={(trigger) => (
+                  <Button {...trigger} variant="quiet">
+                    Explain
+                  </Button>
+                )}
+              >
+                <MenuItem
+                  onSelect={() => {
+                    explain(false);
+                  }}
+                >
                   <span className={styles.choice}>
                     Explain
                     <small>Shows how PostgreSQL would run the query, without running it.</small>
                   </span>
                 </MenuItem>
-                <MenuItem onSelect={() => { explain(true); }}>
+                <MenuItem
+                  onSelect={() => {
+                    explain(true);
+                  }}
+                >
                   <span className={styles.choice}>
                     Explain with ANALYZE
                     <small>Runs the query to measure each step. This takes as long as the query.</small>
@@ -311,15 +380,30 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
               </Menu>
             )}
             {props.offersHelp === true && (
-              <Menu label="AI SQL assistant" trigger={(trigger) => <Button {...trigger} variant="quiet">AI SQL assistant</Button>}>
-                <MenuItem onSelect={() => { setWanted({ kind: "describe", sql }); }}>
+              <Menu
+                label="AI SQL assistant"
+                trigger={(trigger) => (
+                  <Button {...trigger} variant="quiet">
+                    AI SQL assistant
+                  </Button>
+                )}
+              >
+                <MenuItem
+                  onSelect={() => {
+                    setWanted({ kind: "describe", sql });
+                  }}
+                >
                   <span className={styles.choice}>
                     Describe what you want
                     <small>Gets a proposal for the SQL, to take or to discard.</small>
                   </span>
                 </MenuItem>
                 {sql.trim() !== "" && (
-                  <MenuItem onSelect={() => { setWanted({ kind: "explain", sql }); }}>
+                  <MenuItem
+                    onSelect={() => {
+                      setWanted({ kind: "explain", sql });
+                    }}
+                  >
                     <span className={styles.choice}>
                       Explain this SQL
                       <small>Says in words what the query returns.</small>
@@ -372,14 +456,19 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
                 <div className={styles.advice} role="note">
                   <Icon name="warning" size={14} />
                   <p>{advice.message}</p>
-                  <Button variant="quiet" onClick={() => {
-                    // Of the text as it is now: something can have been typed since the advice was made.
-                    const now = adviceFor(sql);
-                    if (now !== undefined) {
-                      editor.current?.replace(now.sql);
-                      settle(now.sql);
-                    }
-                  }}>Correct it</Button>
+                  <Button
+                    variant="quiet"
+                    onClick={() => {
+                      // Of the text as it is now: something can have been typed since the advice was made.
+                      const now = adviceFor(sql);
+                      if (now !== undefined) {
+                        editor.current?.replace(now.sql);
+                        settle(now.sql);
+                      }
+                    }}
+                  >
+                    Correct it
+                  </Button>
                 </div>
               )}
               {parameters.length > 0 && (
@@ -404,8 +493,19 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
         wide
         title="Parameters"
         loses={false}
-        onClose={() => { setDeclaring(false); }}
-        actions={<Button variant="primary" onClick={() => { setDeclaring(false); }}>Done</Button>}
+        onClose={() => {
+          setDeclaring(false);
+        }}
+        actions={
+          <Button
+            variant="primary"
+            onClick={() => {
+              setDeclaring(false);
+            }}
+          >
+            Done
+          </Button>
+        }
       >
         <ParameterPanel
           parameters={parameters}
@@ -420,10 +520,14 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
             connectionId={schema.connectionId}
             wanted={wanted}
             onTake={(proposed) => {
-              flushSync(() => { setWanted(undefined); });
+              flushSync(() => {
+                setWanted(undefined);
+              });
               editor.current?.replace(proposed);
             }}
-            onClose={() => { setWanted(undefined); }}
+            onClose={() => {
+              setWanted(undefined);
+            }}
           />
         </Suspense>
       )}

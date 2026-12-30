@@ -16,10 +16,7 @@ function parse(line: string): unknown {
  * that one network chunk completes. Rendering once per batch keeps large
  * results fast. Leaving the loop early cancels the download.
  */
-export async function* readLines(
-  body: ReadableStream<Uint8Array>,
-  signal?: AbortSignal,
-): AsyncGenerator<unknown[]> {
+export async function* readLines(body: ReadableStream<Uint8Array>, signal?: AbortSignal): AsyncGenerator<unknown[]> {
   const reader = body.getReader();
   // Fatal, because a replaced character would be a wrong value. A character that is
   // split between chunks is not an error: the decoder waits for the rest.

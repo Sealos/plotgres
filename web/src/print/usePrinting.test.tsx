@@ -11,7 +11,14 @@ beforeEach(() => {
 
 function Page({ pending = 0, text = "Numbers", hidesAddress = false }) {
   const printing = usePrinting({ pending: () => pending, sheet: () => <p>{`${text} on paper`}</p>, hidesAddress });
-  return <><button type="button" onClick={printing.print}>Print</button>{printing.element}</>;
+  return (
+    <>
+      <button type="button" onClick={printing.print}>
+        Print
+      </button>
+      {printing.element}
+    </>
+  );
 }
 
 const press = () => fireEvent.keyDown(document.body, { key: "p", ctrlKey: true });
@@ -23,7 +30,9 @@ it("waits for the answers, also with the keyboard, and then prints what is there
   expect(await screen.findByText("Waiting for 2 results before printing.")).toBeDefined();
   expect(screen.queryByText("Old on paper")).toBeNull();
   rerender(<Page text="New" />);
-  await waitFor(() => { expect(print).toHaveBeenCalledTimes(1); });
+  await waitFor(() => {
+    expect(print).toHaveBeenCalledTimes(1);
+  });
   expect(screen.getByText("New on paper")).toBeDefined();
   // The sheet stays as it is, and goes once somebody uses the page.
   rerender(<Page text="Newest" />);
@@ -39,16 +48,24 @@ it("can stop waiting, with or without paper", async () => {
   expect(screen.queryByText(/Waiting/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Print" }));
   fireEvent.click(await screen.findByRole("button", { name: "Print without it" }));
-  await waitFor(() => { expect(print).toHaveBeenCalledTimes(1); });
+  await waitFor(() => {
+    expect(print).toHaveBeenCalledTimes(1);
+  });
 });
 
 it("has the sheet at once if the menu of the browser prints, and a new one the next time", () => {
   const { rerender } = render(<Page text="Old" />);
-  act(() => { window.dispatchEvent(new Event("beforeprint")); });
+  act(() => {
+    window.dispatchEvent(new Event("beforeprint"));
+  });
   expect(screen.getByText("Old on paper")).toBeDefined();
-  act(() => { window.dispatchEvent(new Event("afterprint")); });
+  act(() => {
+    window.dispatchEvent(new Event("afterprint"));
+  });
   rerender(<Page text="New" />);
-  act(() => { window.dispatchEvent(new Event("beforeprint")); });
+  act(() => {
+    window.dispatchEvent(new Event("beforeprint"));
+  });
   expect(screen.getByText("New on paper")).toBeDefined();
 });
 
@@ -56,9 +73,13 @@ it("keeps the secret part of an address off the paper, and gives it back", async
   window.location.hash = "#secret?city=Bari";
   render(<Page hidesAddress />);
   let printed = "";
-  print.mockImplementation(() => { printed = window.location.href; });
+  print.mockImplementation(() => {
+    printed = window.location.href;
+  });
   press();
-  await waitFor(() => { expect(print).toHaveBeenCalledTimes(1); });
+  await waitFor(() => {
+    expect(print).toHaveBeenCalledTimes(1);
+  });
   expect(printed).not.toContain("secret");
   window.dispatchEvent(new Event("afterprint"));
   expect(window.location.hash).toBe("#secret?city=Bari");
@@ -79,7 +100,9 @@ it("prints what it waited for, whatever happens while it is drawn", async () => 
   await screen.findByText("Awaited on paper");
   rerender(<Page text="Loading" pending={1} hidesAddress />);
   window.location.hash = "#secret?city=Bari";
-  await waitFor(() => { expect(print).toHaveBeenCalledTimes(1); });
+  await waitFor(() => {
+    expect(print).toHaveBeenCalledTimes(1);
+  });
   expect(printed).toEqual(["Awaited on paper", ""]);
   expect(window.location.hash).toBe("#secret?city=Bari");
   window.location.hash = "";

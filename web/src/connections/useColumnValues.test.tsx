@@ -15,7 +15,10 @@ it("asks once at a time, and again whenever values are shown", async () => {
   request.mockResolvedValue({ values: ["ch"] });
   const { result } = renderHook(() => useColumnValues("c1", schema));
   expect(await Promise.all([result.current?.(country), result.current?.(country)])).toEqual([["ch"], ["ch"]]);
-  expect(request).toHaveBeenCalledExactlyOnceWith("/api/connections/c1/column-values", { method: "POST", body: country });
+  expect(request).toHaveBeenCalledExactlyOnceWith("/api/connections/c1/column-values", {
+    method: "POST",
+    body: country,
+  });
   // Meanwhile an administrator turned the suggestions off.
   request.mockResolvedValue({ values: [] });
   expect(await result.current?.(country)).toEqual([]);
@@ -24,7 +27,9 @@ it("asks once at a time, and again whenever values are shown", async () => {
 
 it("does not ask again for a while if there was nothing, unless the schema is read again", async () => {
   request.mockReset().mockRejectedValueOnce(new Error("no")).mockResolvedValue({ values: [] });
-  const { result, rerender } = renderHook(({ known }) => useColumnValues("c1", known), { initialProps: { known: schema } });
+  const { result, rerender } = renderHook(({ known }) => useColumnValues("c1", known), {
+    initialProps: { known: schema },
+  });
   const start = Date.now();
   const at = async (seconds: number) => {
     vi.spyOn(Date, "now").mockReturnValue(start + seconds * 1000);

@@ -10,7 +10,24 @@ import { Button, Checkbox, Select } from "../ui";
 import styles from "./BuilderPanel.module.css";
 import { type OperatorOption, optionsOf, parameterTypes } from "./choices";
 import { useBuilding } from "./context";
-import { addFilter, changeFilter, comparableColumns, type Definition, type Field, type Filter, filterUnits, isUnfinished, joinFilter, missingIn, newFilter, type Operator, parameterName, removeFilter, type Tables, usesOf } from "./definition";
+import {
+  addFilter,
+  changeFilter,
+  comparableColumns,
+  type Definition,
+  type Field,
+  type Filter,
+  filterUnits,
+  isUnfinished,
+  joinFilter,
+  missingIn,
+  newFilter,
+  type Operator,
+  parameterName,
+  removeFilter,
+  type Tables,
+  usesOf,
+} from "./definition";
 import { columnGroups, fieldOf } from "./fields";
 import { FieldSettings } from "./FieldSettings";
 import { Item, Section } from "./Item";
@@ -32,7 +49,10 @@ function firstOperator(tables: Tables, field: Field, options: readonly OperatorO
 }
 
 /** The operands that another operator can keep. A period is no day, and a day no period. */
-function keepOperands({ operator, operands }: Filter, { operator: next, operands: count }: OperatorOption): readonly string[] {
+function keepOperands(
+  { operator, operands }: Filter,
+  { operator: next, operands: count }: OperatorOption,
+): readonly string[] {
   if ((operator === "in_period") !== (next === "in_period")) {
     return [];
   }
@@ -47,7 +67,11 @@ function useAdding() {
   return (key: string, beside?: number) => {
     const field = fieldOf(key);
     const operator = firstOperator(tables, field, optionsOf(choices, tables, field)?.operators ?? []);
-    const added = addFilter(definition, newFilter({ ...field, operator, operands: tables.category(field) === "boolean" ? ["true"] : [] }), beside);
+    const added = addFilter(
+      definition,
+      newFilter({ ...field, operator, operands: tables.category(field) === "boolean" ? ["true"] : [] }),
+      beside,
+    );
     onChange(added.definition);
     setOpen(`filters[${String(added.at)}]`, true);
   };
@@ -66,8 +90,14 @@ function AddBeside({ index }: { index: number }) {
       label={label}
       groups={columnGroups(definition, tables)}
       empty="There is no column."
-      onChoose={(key) => { add(key, index); }}
-      trigger={(props) => <Button {...props} variant="quiet" icon="plus" className={styles.start}>{label}</Button>}
+      onChoose={(key) => {
+        add(key, index);
+      }}
+      trigger={(props) => (
+        <Button {...props} variant="quiet" icon="plus" className={styles.start}>
+          {label}
+        </Button>
+      )}
     />
   );
 }
@@ -84,7 +114,9 @@ export function FilterSection() {
       add="Add a filter"
       groups={columnGroups(definition, tables)}
       empty="There is no column."
-      onAdd={(key) => { add(key); }}
+      onAdd={(key) => {
+        add(key);
+      }}
     >
       {units.length > 1 && (
         <label className={styles.match}>
@@ -92,7 +124,9 @@ export function FilterSection() {
           <select
             className={styles.direction}
             value={matchAny ? "any" : "all"}
-            onChange={(event) => { onChange({ ...definition, match_any: event.target.value === "any" }); }}
+            onChange={(event) => {
+              onChange({ ...definition, match_any: event.target.value === "any" });
+            }}
           >
             <option value="all">all of these</option>
             <option value="any">any of these</option>
@@ -104,13 +138,19 @@ export function FilterSection() {
           {units.map((unit) => {
             const items = unit.flatMap((index) => {
               const filter = filters[index];
-              return filter === undefined ? [] : [<FilterItem key={index} filter={filter} index={index} isGrouped={unit.length > 1} />];
+              return filter === undefined
+                ? []
+                : [<FilterItem key={index} filter={filter} index={index} isGrouped={unit.length > 1} />];
             });
             const [first = 0] = unit;
-            return items.length === 1 ? items : (
+            return items.length === 1 ? (
+              items
+            ) : (
               <li key={`group ${String(first)}`} className={styles.group}>
                 <div role="group" aria-label={`Filters joined with ${insideWord(definition)}`}>
-                  <ul className={styles.items} data-between={insideWord(definition)}>{items}</ul>
+                  <ul className={styles.items} data-between={insideWord(definition)}>
+                    {items}
+                  </ul>
                   <AddBeside index={first} />
                 </div>
               </li>
@@ -131,7 +171,9 @@ function FilterItem({ filter, index, isGrouped }: { filter: Filter; index: numbe
     const declaration = declarations.find(({ name }) => name === parameter);
     return declaration === undefined ? parameter : labelOf(declaration);
   };
-  const change = (changes: Partial<Filter>) => { onChange(changeFilter(definition, index, changes)); };
+  const change = (changes: Partial<Filter>) => {
+    onChange(changeFilter(definition, index, changes));
+  };
   const changeField = (changes: Partial<Field>) => {
     const next = { ...filter, ...changes };
     const possible = optionsOf(choices, tables, next)?.operators ?? [];
@@ -139,12 +181,23 @@ function FilterItem({ filter, index, isGrouped }: { filter: Filter; index: numbe
     // The type of a column that is gone is not known, and its replacement usually has the same.
     const isRepair = tables.table(filter.alias) !== undefined && tables.column(filter) === undefined;
     const type = declarations.find(({ name }) => name === filter.parameter)?.type;
-    const takes = type === undefined || same === undefined || parameterTypes(same, tables.column(next)?.type ?? "").includes(type);
+    const takes =
+      type === undefined || same === undefined || parameterTypes(same, tables.column(next)?.type ?? "").includes(type);
     const keepsList = filter.list !== "" && (isRepair || tables.category(next) === category);
-    if (keepsList || (same !== undefined && filter.list === "" && (isRepair ? takes : tables.category(next) === category))) {
+    if (
+      keepsList ||
+      (same !== undefined && filter.list === "" && (isRepair ? takes : tables.category(next) === category))
+    ) {
       change(changes);
     } else {
-      change({ ...changes, operator: firstOperator(tables, next, possible), operands: [], parameter: "", list: "", list_column: "" });
+      change({
+        ...changes,
+        operator: firstOperator(tables, next, possible),
+        operands: [],
+        parameter: "",
+        list: "",
+        list_column: "",
+      });
     }
   };
   /** The lists with a column that this one can be compared with. */
@@ -152,14 +205,22 @@ function FilterItem({ filter, index, isGrouped }: { filter: Filter; index: numbe
   /** Whether another condition takes the same parameter. */
   const keepsParameter = (next: OperatorOption) => {
     const known = declarations.find(({ name }) => name === filter.parameter);
-    return known !== undefined && (known.multiple === true) === (next.several === true) && parameterTypes(next, tables.column(filter)?.type ?? "").includes(known.type);
+    return (
+      known !== undefined &&
+      (known.multiple === true) === (next.several === true) &&
+      parameterTypes(next, tables.column(filter)?.type ?? "").includes(known.type)
+    );
   };
   const values = comparesWhole.has(filter.operator) ? tables.values(filter) : [];
   const source = useColumnValues(filter, category, values.length > 0);
   const isWaiting = isUnfinished(filter);
   /** Those with which it can count together. In a group, the first one stands for the others. */
-  const others = filterUnits(definition.filters).map((unit) => unit.filter((at) => at !== index)).filter((unit) => unit.length > 0);
-  const present = isGrouped ? definition.filters.findIndex(({ group }, at) => at !== index && group === filter.group) : -1;
+  const others = filterUnits(definition.filters)
+    .map((unit) => unit.filter((at) => at !== index))
+    .filter((unit) => unit.length > 0);
+  const present = isGrouped
+    ? definition.filters.findIndex(({ group }, at) => at !== index && group === filter.group)
+    : -1;
   const nameAt = (at: number) => {
     const other = definition.filters[at];
     return other === undefined ? "" : filterName(other, definition, tables.category(other), label);
@@ -177,7 +238,9 @@ function FilterItem({ filter, index, isGrouped }: { filter: Filter; index: numbe
         </span>
       }
       waitsFor={isWaiting ? `Not applied: enter ${missingIn(filter)}.` : undefined}
-      onRemove={() => { onChange(removeFilter(definition, index)); }}
+      onRemove={() => {
+        onChange(removeFilter(definition, index));
+      }}
     >
       <FieldSettings field={filter} onChange={changeField} />
       {operators.length > 0 && (
@@ -186,18 +249,30 @@ function FilterItem({ filter, index, isGrouped }: { filter: Filter; index: numbe
           label="Condition"
           value={filter.list === "" ? filter.operator : `${listPrefix}${filter.operator}`}
           options={[
-            ...(filter.list === "" && option === undefined ? [{ value: filter.operator, label: operatorName(filter.operator, category) }] : []),
+            ...(filter.list === "" && option === undefined
+              ? [{ value: filter.operator, label: operatorName(filter.operator, category) }]
+              : []),
             ...operators.map(({ operator }) => ({ value: operator, label: operatorName(operator, category) })),
-            ...(filter.list !== "" || fitting.length > 0 ? listOperators.map(({ operator, label }) => ({ value: `${listPrefix}${operator}`, label })) : []),
+            ...(filter.list !== "" || fitting.length > 0
+              ? listOperators.map(({ operator, label }) => ({ value: `${listPrefix}${operator}`, label }))
+              : []),
           ]}
-          hint={option?.keeps_empty === true && filter.operator !== "is_empty" && isNullable ? "Rows without a value stay too." : undefined}
+          hint={
+            option?.keeps_empty === true && filter.operator !== "is_empty" && isNullable
+              ? "Rows without a value stay too."
+              : undefined
+          }
           onChange={(event) => {
             const inList = listOperators.find(({ operator }) => `${listPrefix}${operator}` === event.target.value);
             if (inList !== undefined) {
               const [first] = fitting;
               change({
-                operator: inList.operator, operands: [], parameter: "",
-                ...(filter.list === "" && first !== undefined ? { list: first.name, list_column: comparableColumns(first, category)[0] ?? "" } : {}),
+                operator: inList.operator,
+                operands: [],
+                parameter: "",
+                ...(filter.list === "" && first !== undefined
+                  ? { list: first.name, list_column: comparableColumns(first, category)[0] ?? "" }
+                  : {}),
               });
               return;
             }
@@ -205,11 +280,15 @@ function FilterItem({ filter, index, isGrouped }: { filter: Filter; index: numbe
             if (next !== undefined) {
               const keeps = keepsParameter(next);
               // A parameter that does not fit leaves its default behind, so that the filter still does something.
-              const { defaultValue, multiple } = declarations.find(({ name }) => name === filter.parameter) ?? { defaultValue: null };
+              const { defaultValue, multiple } = declarations.find(({ name }) => name === filter.parameter) ?? {
+                defaultValue: null,
+              };
               const fixed = defaultValue === null ? [] : multiple === true ? readList(defaultValue) : [defaultValue];
               change({
                 operator: next.operator,
-                operands: keeps ? [] : keepOperands(filter.parameter === "" ? filter : { ...filter, operands: fixed }, next),
+                operands: keeps
+                  ? []
+                  : keepOperands(filter.parameter === "" ? filter : { ...filter, operands: fixed }, next),
                 parameter: keeps ? filter.parameter : "",
                 list: "",
                 list_column: "",
@@ -229,10 +308,14 @@ function FilterItem({ filter, index, isGrouped }: { filter: Filter; index: numbe
           source={source}
           count={option.operands}
           operands={filter.operands}
-          onChange={(operands) => { change({ operands }); }}
+          onChange={(operands) => {
+            change({ operands });
+          }}
         />
       )}
-      {(option?.parameter_types ?? []).length > 0 && option !== undefined && filter.list === "" && <ParameterSettings filter={filter} option={option} change={change} />}
+      {(option?.parameter_types ?? []).length > 0 && option !== undefined && filter.list === "" && (
+        <ParameterSettings filter={filter} option={option} change={change} />
+      )}
       {others.length > 0 && (
         <Select
           name="beside"
@@ -240,7 +323,10 @@ function FilterItem({ filter, index, isGrouped }: { filter: Filter; index: numbe
           value={String(present)}
           options={[
             { value: "-1", label: "No other filter" },
-            ...others.map((unit) => ({ value: String(unit[0]), label: unit.map((at) => nameAt(at)).join(` ${insideWord(definition)} `) })),
+            ...others.map((unit) => ({
+              value: String(unit[0]),
+              label: unit.map((at) => nameAt(at)).join(` ${insideWord(definition)} `),
+            })),
           ]}
           onChange={(event) => {
             const beside = Number(event.target.value);
@@ -257,26 +343,47 @@ function FilterItem({ filter, index, isGrouped }: { filter: Filter; index: numbe
 
 /** Conditions that compare with a pasted list are chosen like the others, and are "in" and "not in" with a list. */
 const listPrefix = "list ";
-const listOperators = [{ operator: "in", label: "is in a list" }, { operator: "not_in", label: "is not in a list" }] as const;
+const listOperators = [
+  { operator: "in", label: "is in a list" },
+  { operator: "not_in", label: "is not in a list" },
+] as const;
 
 /** Which list, and which of its columns. */
-function ListFields({ filter, category, change }: { filter: Filter; category: TypeCategory; change: (changes: Partial<Filter>) => void }) {
+function ListFields({
+  filter,
+  category,
+  change,
+}: {
+  filter: Filter;
+  category: TypeCategory;
+  change: (changes: Partial<Filter>) => void;
+}) {
   const lists = useBuilding().choices?.lists ?? [];
   const chosen = lists.find(({ name }) => name === filter.list);
   const columns = chosen === undefined ? [] : comparableColumns(chosen, category);
-  const isMissing = (name: string, all: readonly string[]) => (all.includes(name) ? [] : [{ value: name, label: name === "" ? "Choose" : `${name} (missing)` }]);
+  const isMissing = (name: string, all: readonly string[]) =>
+    all.includes(name) ? [] : [{ value: name, label: name === "" ? "Choose" : `${name} (missing)` }];
   return (
     <>
       <Select
         name="list"
         label="List"
         value={filter.list}
-        options={[...isMissing(filter.list, lists.map(({ name }) => name)), ...lists.map(({ name }) => ({ value: name, label: name }))]}
+        options={[
+          ...isMissing(
+            filter.list,
+            lists.map(({ name }) => name),
+          ),
+          ...lists.map(({ name }) => ({ value: name, label: name })),
+        ]}
         onChange={(event) => {
           const next = lists.find(({ name }) => name === event.target.value);
           if (next !== undefined) {
             const possible = comparableColumns(next, category);
-            change({ list: next.name, list_column: possible.includes(filter.list_column) ? filter.list_column : (possible[0] ?? "") });
+            change({
+              list: next.name,
+              list_column: possible.includes(filter.list_column) ? filter.list_column : (possible[0] ?? ""),
+            });
           }
         }}
       />
@@ -285,8 +392,14 @@ function ListFields({ filter, category, change }: { filter: Filter; category: Ty
         label="Column of the list"
         value={filter.list_column}
         options={[...isMissing(filter.list_column, columns), ...columns.map((name) => ({ value: name, label: name }))]}
-        hint={chosen !== undefined && columns.length === 0 ? "No column of this list has the same type. Replace the list and choose another type for its column." : undefined}
-        onChange={(event) => { change({ list_column: event.target.value }); }}
+        hint={
+          chosen !== undefined && columns.length === 0
+            ? "No column of this list has the same type. Replace the list and choose another type for its column."
+            : undefined
+        }
+        onChange={(event) => {
+          change({ list_column: event.target.value });
+        }}
       />
     </>
   );
@@ -303,18 +416,40 @@ function useColumnValues(filter: Filter, category: TypeCategory, isKnown: boolea
   const { connectionId, definition } = useBuilding();
   // The values of a question are not asked for.
   const use = usesOf(definition).find(({ alias }) => alias === filter.alias);
-  if (use === undefined || use.schema === "" || filter.json_type !== "" || isKnown || !listed.has(category) || !comparesWhole.has(filter.operator)) {
+  if (
+    use === undefined ||
+    use.schema === "" ||
+    filter.json_type !== "" ||
+    isKnown ||
+    !listed.has(category) ||
+    !comparesWhole.has(filter.operator)
+  ) {
     return undefined;
   }
   const choices: Choices = { from: "column", schema: use.schema, table: use.table, value_column: filter.column };
   const parameter = { name: "value", label: "", type: "text" as const, defaultValue: null, required: false, choices };
-  return sourceFor(parameter, [], {}, listsOfDraft(api, connectionId, [{ name: "value", label: "", type: "text", default_value: null, required: false, choices }]));
+  return sourceFor(
+    parameter,
+    [],
+    {},
+    listsOfDraft(api, connectionId, [
+      { name: "value", label: "", type: "text", default_value: null, required: false, choices },
+    ]),
+  );
 }
 
 const newParameter = "\0new";
 
 /** Lets whoever looks at the question give the value. */
-function ParameterSettings({ filter, option, change }: { filter: Filter; option: OperatorOption; change: (changes: Partial<Filter>) => void }) {
+function ParameterSettings({
+  filter,
+  option,
+  change,
+}: {
+  filter: Filter;
+  option: OperatorOption;
+  change: (changes: Partial<Filter>) => void;
+}) {
   const { connectionId, declarations, onDeclarationsChange, tables, definition } = useBuilding();
   const types = parameterTypes(option, tables.column(filter)?.type ?? "");
   const [type] = types;
@@ -322,7 +457,12 @@ function ParameterSettings({ filter, option, change }: { filter: Filter; option:
     return null;
   }
   const used = new Set(definition.filters.map(({ parameter }) => parameter));
-  const others = declarations.filter((declaration) => used.has(declaration.name) && types.includes(declaration.type) && (declaration.multiple === true) === (option.several === true));
+  const others = declarations.filter(
+    (declaration) =>
+      used.has(declaration.name) &&
+      types.includes(declaration.type) &&
+      (declaration.multiple === true) === (option.several === true),
+  );
   const declaration = declarations.find(({ name }) => name === filter.parameter);
   const declare = (changed: ParameterDeclaration) => {
     onDeclarationsChange(declarations.map((known) => (known.name === changed.name ? changed : known)));
@@ -335,7 +475,14 @@ function ParameterSettings({ filter, option, change }: { filter: Filter; option:
     const fitting = /[T ]\d/.test(value) && types.includes("timestamp") ? "timestamp" : type;
     onDeclarationsChange([
       ...declarations,
-      { name, label: keyName(base), type: fitting, defaultValue: value === "" ? null : value, required: false, ...(option.several === true ? { multiple: true } : {}) },
+      {
+        name,
+        label: keyName(base),
+        type: fitting,
+        defaultValue: value === "" ? null : value,
+        required: false,
+        ...(option.several === true ? { multiple: true } : {}),
+      },
     ]);
     change({ parameter: name, operands: [] });
   };
@@ -350,7 +497,10 @@ function ParameterSettings({ filter, option, change }: { filter: Filter; option:
             add();
           } else {
             const value = declaration?.defaultValue ?? "";
-            change({ parameter: "", operands: option.several === true ? readList(value) : value === "" ? [] : [value] });
+            change({
+              parameter: "",
+              operands: option.several === true ? readList(value) : value === "" ? [] : [value],
+            });
           }
         }}
       />
@@ -375,15 +525,22 @@ function ParameterSettings({ filter, option, change }: { filter: Filter; option:
             />
           )}
           {declaration !== undefined && (
-            <DeclarationFields parameter={declaration} types={types} maySeveral={false} withoutValue="Without a value, this filter is left out." onChange={declare}
-              list={(
+            <DeclarationFields
+              parameter={declaration}
+              types={types}
+              maySeveral={false}
+              withoutValue="Without a value, this filter is left out."
+              onChange={declare}
+              list={
                 <ListSettings
                   parameter={declaration}
                   others={declarations.filter(({ name }) => used.has(name) && name !== declaration.name)}
                   connectionId={connectionId}
-                  onChange={(choices) => { declare({ ...declaration, choices }); }}
+                  onChange={(choices) => {
+                    declare({ ...declaration, choices });
+                  }}
                 />
-              )}
+              }
             />
           )}
         </div>

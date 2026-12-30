@@ -22,7 +22,9 @@ export function readExplain(outcome: Outcome, analyze: boolean): { plan: unknown
     try {
       return { plan: JSON.parse(outcome.result.value(0, 0) ?? "") as unknown };
     } catch {
-      return { failure: { state: "failed", error: { message: "PostgreSQL did not answer with a plan that can be read." } } };
+      return {
+        failure: { state: "failed", error: { message: "PostgreSQL did not answer with a plan that can be read." } },
+      };
     }
   }
   if (outcome.state === "failed" && outcome.error.position !== undefined) {

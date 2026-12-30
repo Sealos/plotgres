@@ -14,7 +14,16 @@ import { HistogramSection, StartHistogram } from "./HistogramSection";
 import { CohortSection, StartCohort } from "./CohortSection";
 import { ColumnsSection, GroupSection, OrderSection, SummarySection } from "./ColumnSections";
 import { type Building, BuildingContext, type Focus } from "./context";
-import { changeSource, type Definition, isSummary, startWith, type Tables, tablesOf, withLists, withSource } from "./definition";
+import {
+  changeSource,
+  type Definition,
+  isSummary,
+  startWith,
+  type Tables,
+  tablesOf,
+  withLists,
+  withSource,
+} from "./definition";
 import { questionOf, tableOf } from "./fields";
 import { FilterSection } from "./FilterSection";
 import { FormulaSection } from "./FormulaSection";
@@ -27,7 +36,13 @@ interface BuilderPanelProps {
   connectionId: string;
   /** The saved question that is changed, if there is one. */
   questionId?: string | undefined;
-  schema: { catalog: Catalog | undefined; loading?: boolean; error?: string | undefined; onRefresh: () => void; publicTables?: PublicTables };
+  schema: {
+    catalog: Catalog | undefined;
+    loading?: boolean;
+    error?: string | undefined;
+    onRefresh: () => void;
+    publicTables?: PublicTables;
+  };
   /** Undefined until a table is chosen. */
   definition: Definition | undefined;
   onChange: (definition: Definition) => void;
@@ -71,7 +86,9 @@ export function BuilderPanel(props: BuilderPanelProps) {
   const latest = useLatest();
   // People go on changing the question while the columns of another one are on their way.
   const now = useRef({ definition, onChange });
-  useLayoutEffect(() => { now.current = { definition, onChange }; });
+  useLayoutEffect(() => {
+    now.current = { definition, onChange };
+  });
   /** Finds what was chosen, and calls `take` with it. The columns of a question are not known before. */
   const choose = (key: string, take: (schema: string, table: CatalogTable, question?: string) => void) => {
     const id = questionOf(key);
@@ -109,7 +126,11 @@ export function BuilderPanel(props: BuilderPanelProps) {
         takesFocus={hasChosen}
         sources={sources}
         sourceName={choices?.source?.table.name === definition.source.question_id ? choices.source.name : readName}
-        onSource={(key, tables) => { choose(key, (found, table, question) => { now.current.onChange(changeSource(now.current.definition ?? definition, found, table, tables, question)); }); }}
+        onSource={(key, tables) => {
+          choose(key, (found, table, question) => {
+            now.current.onChange(changeSource(now.current.definition ?? definition, found, table, tables, question));
+          });
+        }}
       />
     );
   } else if (catalog !== undefined) {
@@ -138,17 +159,33 @@ export function BuilderPanel(props: BuilderPanelProps) {
   return (
     <section aria-label="Question" className={styles.panel}>
       {schema.error !== undefined && (
-        <ErrorState title="The tables could not be read" action={<Button onClick={schema.onRefresh} pending={schema.loading ?? false}>Try again</Button>}>
+        <ErrorState
+          title="The tables could not be read"
+          action={
+            <Button onClick={schema.onRefresh} pending={schema.loading ?? false}>
+              Try again
+            </Button>
+          }
+        >
           {schema.error}
         </ErrorState>
       )}
       {catalog?.truncated === true && (
-        <p className={styles.warning}><Icon name="warning" size={14} />This database has too many tables to show all of them.</p>
+        <p className={styles.warning}>
+          <Icon name="warning" size={14} />
+          This database has too many tables to show all of them.
+        </p>
       )}
-      {isLoading && <p role="status" className={styles.note}>Reading the question</p>}
+      {isLoading && (
+        <p role="status" className={styles.note}>
+          Reading the question
+        </p>
+      )}
       {content}
       <footer className={styles.footer}>
-        <Button variant="quiet" icon="refresh" pending={schema.loading ?? false} onClick={schema.onRefresh}>Refresh schema</Button>
+        <Button variant="quiet" icon="refresh" pending={schema.loading ?? false} onClick={schema.onRefresh}>
+          Refresh schema
+        </Button>
       </footer>
     </section>
   );
@@ -161,16 +198,34 @@ interface PartsProps extends BuilderPanelProps, Pick<Building, "sources" | "sour
 }
 
 function Parts(props: PartsProps) {
-  const { connectionId, schema, definition, onChange, declarations, onDeclarationsChange, choices, areChoicesCurrent, fits, failure, note } = props;
+  const {
+    connectionId,
+    schema,
+    definition,
+    onChange,
+    declarations,
+    onDeclarationsChange,
+    choices,
+    areChoicesCurrent,
+    fits,
+    failure,
+    note,
+  } = props;
   const id = useId();
   const compiled = props.compiled ?? nothing;
-  const tables = useMemo(() => tablesOf(withLists(withSource(schema.catalog, choices?.source), choices?.lists), definition), [schema.catalog, choices?.source, choices?.lists, definition]);
+  const tables = useMemo(
+    () => tablesOf(withLists(withSource(schema.catalog, choices?.source), choices?.lists), definition),
+    [schema.catalog, choices?.source, choices?.lists, definition],
+  );
   const { open, onOpen } = props;
   const [wantsFocus, setWantsFocus] = useState<Focus>(false);
-  const setOpen = useCallback((part: string | undefined, focus: Focus = false) => {
-    onOpen(part);
-    setWantsFocus(focus);
-  }, [onOpen]);
+  const setOpen = useCallback(
+    (part: string | undefined, focus: Focus = false) => {
+      onOpen(part);
+      setWantsFocus(focus);
+    },
+    [onOpen],
+  );
   const sectionId = useCallback((section: string) => `${id}-${section}`, [id]);
   const { wanted, onFollowed } = props;
   const [followed, setFollowed] = useState<object>();
@@ -181,7 +236,8 @@ function Parts(props: PartsProps) {
   }
   useEffect(() => {
     if (wanted !== undefined) {
-      if (open === "row_limit" || open === "summaries") { // They have no settings that open.
+      if (open === "row_limit" || open === "summaries") {
+        // They have no settings that open.
         const place = document.getElementById(sectionId(open === "row_limit" ? "limit" : open));
         (place?.querySelector("input") ?? place)?.focus();
       }
@@ -205,10 +261,7 @@ function Parts(props: PartsProps) {
       (place?.querySelector("button") ?? document.getElementById(sectionId("filters")))?.focus();
     }
   });
-  const said = [
-    ...(fits ? compiled.problems : []),
-    ...(fits ? compiled.warnings : []),
-  ].map(({ message }) => message);
+  const said = [...(fits ? compiled.problems : []), ...(fits ? compiled.warnings : [])].map(({ message }) => message);
   const building: Building = {
     connectionId,
     definition,
@@ -234,7 +287,9 @@ function Parts(props: PartsProps) {
       setOpen(undefined);
       props.onSource(key, tables);
     },
-    focusSection: (section) => { document.getElementById(sectionId(section))?.focus(); },
+    focusSection: (section) => {
+      document.getElementById(sectionId(section))?.focus();
+    },
   };
   return (
     <BuildingContext value={building}>
@@ -245,19 +300,31 @@ function Parts(props: PartsProps) {
         }}
       >
         {/* They appear a moment after a change, away from the focus. */}
-        <p role="status" className="visually-hidden">{[...new Set(said)].join(" ")}</p>
-        {note !== undefined && <p role="status" className={styles.note}>{note}</p>}
+        <p role="status" className="visually-hidden">
+          {[...new Set(said)].join(" ")}
+        </p>
+        {note !== undefined && (
+          <p role="status" className={styles.note}>
+            {note}
+          </p>
+        )}
         {failure !== undefined && (
           <div role="alert" className={styles.problem}>
             <Icon name="error" size={14} />
             <span>{`The question could not be checked. ${describeError(failure.error)}`}</span>
-            <Button variant="quiet" onClick={failure.onRetry}>Try again</Button>
+            <Button variant="quiet" onClick={failure.onRetry}>
+              Try again
+            </Button>
           </div>
         )}
         <TablesSection catalog={schema.catalog} publicTables={schema.publicTables} />
         <FormulaSection />
         <FilterSection />
-        {definition.histogram !== undefined ? <HistogramSection histogram={definition.histogram} /> : definition.box !== undefined ? <BoxSection box={definition.box} /> : definition.cohort === undefined ? (
+        {definition.histogram !== undefined ? (
+          <HistogramSection histogram={definition.histogram} />
+        ) : definition.box !== undefined ? (
+          <BoxSection box={definition.box} />
+        ) : definition.cohort === undefined ? (
           <>
             {!isSummary(definition) && <ColumnsSection />}
             <SummarySection />
@@ -267,7 +334,9 @@ function Parts(props: PartsProps) {
             <StartHistogram />
             <StartBox />
           </>
-        ) : <CohortSection cohort={definition.cohort} />}
+        ) : (
+          <CohortSection cohort={definition.cohort} />
+        )}
       </div>
     </BuildingContext>
   );

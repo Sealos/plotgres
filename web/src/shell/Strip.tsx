@@ -67,9 +67,22 @@ export function Strip({ userId, start, startRef, title }: StripProps) {
     }
     const failed = library?.[tab.kind].error !== undefined;
     const icon: IconName = item != null && isQuestion(item) ? visualizationIcons[item.visualization_type] : tab.kind;
-    return [{ tab, icon, name: (isSame(tab, current) ? title : undefined) ?? item?.name ?? (item === undefined ? (failed ? kindNames[tab.kind] : "") : title !== undefined ? "" : "Not found") }];
+    return [
+      {
+        tab,
+        icon,
+        name:
+          (isSame(tab, current) ? title : undefined) ??
+          item?.name ??
+          (item === undefined ? (failed ? kindNames[tab.kind] : "") : title !== undefined ? "" : "Not found"),
+      },
+    ];
   });
-  const page = current !== undefined ? undefined : pages.find(([pattern]) => pattern.test(pathname)) ?? (title === undefined ? undefined : [/./, title, "administration"] as const);
+  const page =
+    current !== undefined
+      ? undefined
+      : (pages.find(([pattern]) => pattern.test(pathname)) ??
+        (title === undefined ? undefined : ([/./, title, "administration"] as const)));
 
   const count = shown.length + (page === undefined ? 0 : 1);
   /** Whether some of them are out of sight. */
@@ -92,22 +105,39 @@ export function Strip({ userId, start, startRef, title }: StripProps) {
       return;
     }
     const hadFocus = list.current?.children[index]?.contains(document.activeElement) === true;
-    flushSync(() => { forget(tab); });
+    flushSync(() => {
+      forget(tab);
+    });
     if (hadFocus) {
       // The button that had it is gone.
       list.current?.children[Math.min(index, list.current.children.length - 1)]?.querySelector("a")?.focus();
     }
   };
-  useShortcuts(!wide ? {} : {
-    ...Object.fromEntries(shown.slice(0, 9).map((_, index) => [String(index + 1), () => { go(index); }])),
-    "[": () => { go(at <= 0 ? shown.length - 1 : at - 1); },
-    "]": () => { go((at + 1) % shown.length); },
-    w: () => {
-      if (current !== undefined) {
-        close(current);
-      }
-    },
-  });
+  useShortcuts(
+    !wide
+      ? {}
+      : {
+          ...Object.fromEntries(
+            shown.slice(0, 9).map((_, index) => [
+              String(index + 1),
+              () => {
+                go(index);
+              },
+            ]),
+          ),
+          "[": () => {
+            go(at <= 0 ? shown.length - 1 : at - 1);
+          },
+          "]": () => {
+            go((at + 1) % shown.length);
+          },
+          w: () => {
+            if (current !== undefined) {
+              close(current);
+            }
+          },
+        },
+  );
 
   // Also when the buttons of the page take a part of the width.
   useEffect(() => {
@@ -115,7 +145,9 @@ export function Strip({ userId, start, startRef, title }: StripProps) {
     if (element === null) {
       return undefined;
     }
-    const reveal = () => { element.querySelector('[data-current="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" }); };
+    const reveal = () => {
+      element.querySelector('[data-current="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
     reveal();
     const observer = new ResizeObserver(() => {
       setWidth(strip.current?.clientWidth ?? Infinity);
@@ -126,12 +158,16 @@ export function Strip({ userId, start, startRef, title }: StripProps) {
     if (strip.current !== null) {
       observer.observe(strip.current);
     }
-    return () => { observer.disconnect(); };
+    return () => {
+      observer.disconnect();
+    };
   }, [pathname, shown.length]);
 
   return (
     <div ref={strip} className={styles.strip} data-one={showsOne || undefined}>
-      <div ref={startRef} className={styles.start}>{start}</div>
+      <div ref={startRef} className={styles.start}>
+        {start}
+      </div>
       <nav aria-label="Open" style={{ display: "contents" }}>
         <ul ref={list} className={styles.tabs}>
           {shown.map(({ tab, icon, name }, index) => (
@@ -151,8 +187,19 @@ export function Strip({ userId, start, startRef, title }: StripProps) {
                 <span className={styles.name}>{name}</span>
               </Link>
               <span className={styles.end}>
-                {index < 9 && <span aria-hidden="true" className={styles.number}>{index + 1}</span>}
-                <button type="button" aria-label={`Close ${name === "" ? kindNames[tab.kind].toLowerCase() : name}`} className={styles.close} onClick={() => { close(tab); }}>
+                {index < 9 && (
+                  <span aria-hidden="true" className={styles.number}>
+                    {index + 1}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  aria-label={`Close ${name === "" ? kindNames[tab.kind].toLowerCase() : name}`}
+                  className={styles.close}
+                  onClick={() => {
+                    close(tab);
+                  }}
+                >
                   <Icon name="close" size={12} />
                 </button>
               </span>
@@ -169,13 +216,31 @@ export function Strip({ userId, start, startRef, title }: StripProps) {
         </ul>
         {overflows && (
           <span className={styles.all}>
-            <Menu label="Open tabs" trigger={(props) => <IconButton {...props} icon="chevron-down" label="All open tabs" />}>
+            <Menu
+              label="Open tabs"
+              trigger={(props) => <IconButton {...props} icon="chevron-down" label="All open tabs" />}
+            >
               {shown.map(({ tab, icon, name }) => (
-                <MenuItem key={pathOf(tab)} icon={icon} onSelect={() => { void navigate(addressOf(tab)); }}>{name}</MenuItem>
+                <MenuItem
+                  key={pathOf(tab)}
+                  icon={icon}
+                  onSelect={() => {
+                    void navigate(addressOf(tab));
+                  }}
+                >
+                  {name}
+                </MenuItem>
               ))}
               {current !== undefined && shown.length > 1 && (
                 <MenuGroup label="This tab">
-                  <MenuItem icon="close" onSelect={() => { keepOnly(current); }}>Close the others</MenuItem>
+                  <MenuItem
+                    icon="close"
+                    onSelect={() => {
+                      keepOnly(current);
+                    }}
+                  >
+                    Close the others
+                  </MenuItem>
                 </MenuGroup>
               )}
             </Menu>

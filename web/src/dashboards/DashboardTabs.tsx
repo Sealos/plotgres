@@ -21,12 +21,21 @@ export function DashboardTabs({ tabs, selected, onSelect, aside, children }: Das
     const tab = element.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
     const list = tab?.parentElement;
     if (tab != null && list != null) {
-      list.scrollLeft = Math.min(tab.offsetLeft - list.offsetLeft, Math.max(list.scrollLeft, tab.offsetLeft - list.offsetLeft + tab.offsetWidth - list.clientWidth));
+      list.scrollLeft = Math.min(
+        tab.offsetLeft - list.offsetLeft,
+        Math.max(list.scrollLeft, tab.offsetLeft - list.offsetLeft + tab.offsetWidth - list.clientWidth),
+      );
     }
   }, [selected]);
   return (
     <div ref={element} className={styles.tabs}>
-      <Tabs label="Tabs of the dashboard" tabs={tabs.map(({ key, name }) => ({ id: key, label: name, content: children }))} selected={selected} onSelect={onSelect} aside={aside} />
+      <Tabs
+        label="Tabs of the dashboard"
+        tabs={tabs.map(({ key, name }) => ({ id: key, label: name, content: children }))}
+        selected={selected}
+        onSelect={onSelect}
+        aside={aside}
+      />
     </div>
   );
 }

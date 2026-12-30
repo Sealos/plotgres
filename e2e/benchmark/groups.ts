@@ -23,10 +23,16 @@ export interface Usage {
 const paths = new Map<string, string>();
 const highest = new Map<string, number>();
 
-const fields = (path: string) => new Map(readFileSync(path, "utf8").trim().split("\n").map((line) => {
-  const [name = "", value = ""] = line.split(" ");
-  return [name, Number(value)];
-}));
+const fields = (path: string) =>
+  new Map(
+    readFileSync(path, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => {
+        const [name = "", value = ""] = line.split(" ");
+        return [name, Number(value)];
+      }),
+  );
 
 function read(id: string): Usage {
   const path = paths.get(id) ?? "";
@@ -43,25 +49,38 @@ function read(id: string): Usage {
 }
 
 /** In bytes. A page that several processes share counts for each with its part, so the sum is right. */
-const resident = () => Object.fromEntries([...paths].map(([id, path]) => {
-  const pids = globSync(`${path}/**/cgroup.procs`).flatMap((file) => readFileSync(file, "utf8").split("\n").filter(Boolean));
-  return [id, pids.reduce((sum, pid) => {
-    try {
-      return sum + 1024 * Number(/^Pss:\s+(\d+) kB/m.exec(readFileSync(`/proc/${pid}/smaps_rollup`, "utf8"))?.[1] ?? 0);
-    } catch {
-      return sum; // It ended in the meantime.
-    }
-  }, 0)];
-}));
+const resident = () =>
+  Object.fromEntries(
+    [...paths].map(([id, path]) => {
+      const pids = globSync(`${path}/**/cgroup.procs`).flatMap((file) =>
+        readFileSync(file, "utf8").split("\n").filter(Boolean),
+      );
+      return [
+        id,
+        pids.reduce((sum, pid) => {
+          try {
+            return (
+              sum + 1024 * Number(/^Pss:\s+(\d+) kB/m.exec(readFileSync(`/proc/${pid}/smaps_rollup`, "utf8"))?.[1] ?? 0)
+            );
+          } catch {
+            return sum; // It ended in the meantime.
+          }
+        }, 0),
+      ];
+    }),
+  );
 
 /** The usage of all that still run. */
-const readAll = () => Object.fromEntries([...paths.keys()].flatMap((id) => {
-  try {
-    return [[id, read(id)]];
-  } catch {
-    return [];
-  }
-}));
+const readAll = () =>
+  Object.fromEntries(
+    [...paths.keys()].flatMap((id) => {
+      try {
+        return [[id, read(id)]];
+      } catch {
+        return [];
+      }
+    }),
+  );
 
 setInterval(readAll, 100);
 
@@ -85,7 +104,9 @@ createServer((request, response) => {
       writeFileSync(`${path}/memory.max`, searchParams.get("bytes") ?? "");
       try {
         writeFileSync(`${path}/memory.swap.max`, "0");
-      } catch { /* This kernel has no swap space. */ }
+      } catch {
+        /* This kernel has no swap space. */
+      }
     } else if (pathname === "/forget") {
       writeFileSync("/proc/sys/vm/drop_caches", "3");
     }

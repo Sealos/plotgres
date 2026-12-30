@@ -21,7 +21,16 @@ interface DeleteDialogProps {
   children: ReactNode;
 }
 
-export function DeleteDialog({ item, body, kind, done = "was deleted.", onClose, onDeleted, onUndo, children }: DeleteDialogProps) {
+export function DeleteDialog({
+  item,
+  body,
+  kind,
+  done = "was deleted.",
+  onClose,
+  onDeleted,
+  onUndo,
+  children,
+}: DeleteDialogProps) {
   const { api } = useSession();
   const toast = useToast();
   const [pending, setPending] = useState(false);
@@ -68,7 +77,9 @@ export function DeleteDialog({ item, body, kind, done = "was deleted.", onClose,
       pending={pending}
       error={error}
       onCancel={close}
-      onConfirm={() => { void remove(); }}
+      onConfirm={() => {
+        void remove();
+      }}
     >
       {children}
     </ConfirmDialog>

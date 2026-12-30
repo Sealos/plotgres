@@ -6,11 +6,15 @@ import type { Catalog } from "./catalog";
 import { suggest, type SuggestionKind } from "./completion";
 
 /** Suggestions where the text has a "|". */
-const inCatalog = (catalog: Catalog) => (text: string, ...kinds: SuggestionKind[]): string[] | undefined => {
-  const position = text.indexOf("|");
-  const found = suggest(text.replace("|", ""), position, catalog, ["since", "status"]);
-  return found?.items.filter(({ kind }) => kinds.length === 0 || kinds.includes(kind)).map(({ prefix = "", label }) => prefix + label);
-};
+const inCatalog =
+  (catalog: Catalog) =>
+  (text: string, ...kinds: SuggestionKind[]): string[] | undefined => {
+    const position = text.indexOf("|");
+    const found = suggest(text.replace("|", ""), position, catalog, ["since", "status"]);
+    return found?.items
+      .filter(({ kind }) => kinds.length === 0 || kinds.includes(kind))
+      .map(({ prefix = "", label }) => prefix + label);
+  };
 const at = inCatalog(shop);
 
 /** The text after accepting a suggestion where it has a "|". */
@@ -38,15 +42,23 @@ describe("tables", () => {
     "delete from |",
     "with x as (select * from |) select 1",
   ])("are suggested in %j", (text) => {
-    expect(at(text, "table")).toEqual(["customers", "orders", "order_lines", "daily_orders", '"Stock".bins', '"Stock".moves']);
+    expect(at(text, "table")).toEqual([
+      "customers",
+      "orders",
+      "order_lines",
+      "daily_orders",
+      '"Stock".bins',
+      '"Stock".moves',
+    ]);
   });
 
-  it.each(["select * from orders where total is distinct from |", "select * from orders |", "select * from orders for update |"])(
-    "are not suggested in %j",
-    (text) => {
-      expect(at(text, "table") ?? []).not.toContain("customers");
-    },
-  );
+  it.each([
+    "select * from orders where total is distinct from |",
+    "select * from orders |",
+    "select * from orders for update |",
+  ])("are not suggested in %j", (text) => {
+    expect(at(text, "table") ?? []).not.toContain("customers");
+  });
 
   it("of a schema follow its name, with the quotes it needs", () => {
     expect(at('select * from "Stock".|')).toEqual(["bins", "moves"]);
@@ -67,7 +79,13 @@ describe("tables whose name another schema has", () => {
 
   it("keep their schema", () => {
     expect(both("select * from |", "table")).toEqual([
-      "customers", "public.orders", "order_lines", "daily_orders", '"Stock".bins', '"Stock".moves', "archive.orders",
+      "customers",
+      "public.orders",
+      "order_lines",
+      "daily_orders",
+      '"Stock".bins',
+      '"Stock".moves',
+      "archive.orders",
     ]);
   });
 
@@ -75,7 +93,9 @@ describe("tables whose name another schema has", () => {
     ["is cut", { ...shop, truncated: true }],
     ["has it twice", { ...shop, schemas: [...shop.schemas, archive] }],
   ])("are found by their name alone when the catalog %s", (_, catalog) => {
-    const found = suggest("select * from o", 15, catalog)?.items.find(({ kind, label }) => kind === "table" && label === "orders");
+    const found = suggest("select * from o", 15, catalog)?.items.find(
+      ({ kind, label }) => kind === "table" && label === "orders",
+    );
     expect(found).toMatchObject({ prefix: "public.", detail: "public, table" });
     expect(accept("select * from o|", "orders", catalog)).toBe("select * from public.orders");
     expect(accept('select * from "ord|', '"orders"', catalog)).toBe('select * from "public"."orders"');
@@ -150,23 +170,52 @@ describe("columns", () => {
 
   it("get the name of their table only where they would be ambiguous", () => {
     expect(at("select | from orders o join customers c on true", "column")).toEqual([
-      "o.id", "customer_id", "total", '"Order Date"', "c.id", "name", "country",
+      "o.id",
+      "customer_id",
+      "total",
+      '"Order Date"',
+      "c.id",
+      "name",
+      "country",
     ]);
   });
 
   it("of an outer query get it where an inner table has the same column", () => {
     expect(at("select * from customers c where exists (select 1 from orders o where |)", "column")).toEqual([
-      "id", "customer_id", "total", '"Order Date"', "c.id", "name", "country",
+      "id",
+      "customer_id",
+      "total",
+      '"Order Date"',
+      "c.id",
+      "name",
+      "country",
     ]);
     // The nearest query has the name, however many are around it.
     expect(
-      at("select * from customers c where exists (select 1 from orders o where exists (select 1 from order_lines l where |))", "column"),
-    ).toEqual(["order_id", "line", "product_id", "quantity", "c.id", "name", "country", "o.id", "customer_id", "total", '"Order Date"']);
+      at(
+        "select * from customers c where exists (select 1 from orders o where exists (select 1 from order_lines l where |))",
+        "column",
+      ),
+    ).toEqual([
+      "order_id",
+      "line",
+      "product_id",
+      "quantity",
+      "c.id",
+      "name",
+      "country",
+      "o.id",
+      "customer_id",
+      "total",
+      '"Order Date"',
+    ]);
   });
 
   it("of an outer query always get it where the inner columns are unknown", () => {
     expect(at("select * from customers c where exists (select 1 from elsewhere where |)", "column")).toEqual([
-      "c.id", "c.name", "c.country",
+      "c.id",
+      "c.name",
+      "c.country",
     ]);
   });
 
@@ -235,7 +284,10 @@ describe("columns", () => {
 
   it("come from every table in an assigned value", () => {
     expect(at("update orders o set total = | from customers c", "source")).toEqual(["o", "c"]);
-    expect(at("insert into orders (id) values (1) on conflict (id) do update set total = |", "source")).toEqual(["orders", "excluded"]);
+    expect(at("insert into orders (id) values (1) on conflict (id) do update set total = |", "source")).toEqual([
+      "orders",
+      "excluded",
+    ]);
   });
 
   it("are completed inside of quotes", () => {
@@ -246,17 +298,28 @@ describe("columns", () => {
   });
 
   it("come from WITH", () => {
-    const query = "with recent as (select o.id, total * 2 as twice, max(total), c.name::varchar from orders o, customers c)";
+    const query =
+      "with recent as (select o.id, total * 2 as twice, max(total), c.name::varchar from orders o, customers c)";
     expect(at(`${query} select r.| from recent r`)).toEqual(["id", "twice", "max", "name"]);
     expect(at(`${query} select * from |`, "source")).toEqual(["recent"]);
-    expect(at("with a (x, y) as (select id, total from orders), b as (select * from a) select | from b", "column")).toEqual(["x", "y"]);
+    expect(
+      at("with a (x, y) as (select id, total from orders), b as (select * from a) select | from b", "column"),
+    ).toEqual(["x", "y"]);
     expect(at("with recursive t as (select id from orders union all select t.| from t) select 1")).toEqual(["id"]);
   });
 
   it("have the names that PostgreSQL gives them", () => {
     const names = (item: string) => at(`with x as (select ${item} from order_lines) select x.| from x`);
-    expect(names("count(*) over (), count(*) filter (where true), sum(line) over w total")).toEqual(["count", "count", "total"]);
-    expect(names("line * quantity, line is null, line, 1 + abs(line), quantity::text, line + 1 next")).toEqual(["line", "quantity", "next"]);
+    expect(names("count(*) over (), count(*) filter (where true), sum(line) over w total")).toEqual([
+      "count",
+      "count",
+      "total",
+    ]);
+    expect(names("line * quantity, line is null, line, 1 + abs(line), quantity::text, line + 1 next")).toEqual([
+      "line",
+      "quantity",
+      "next",
+    ]);
   });
 
   it("come from a subquery", () => {
@@ -300,7 +363,9 @@ describe("join conditions", () => {
   });
 
   it("use the names that an alias list gives to the columns", () => {
-    expect(at("select * from orders o (order_id, buyer) join customers c (number) on |", "join")).toEqual(["c.number = o.buyer"]);
+    expect(at("select * from orders o (order_id, buyer) join customers c (number) on |", "join")).toEqual([
+      "c.number = o.buyer",
+    ]);
     expect(at("select * from orders o (order_id, buyer) join |", "join")).toEqual([
       "customers on customers.id = o.buyer",
       "order_lines on order_lines.order_id = o.order_id",
@@ -378,7 +443,10 @@ it("suggests the other parameters of the text, but not the one that is being wri
 it("suggests the declared parameters between braces", () => {
   expect(at("select {{|")).toEqual(["since}}", "status}}"]);
   expect(at("select {{ st|}}")).toEqual(["since}}", "status}}"]);
-  expect(suggest("select {{ na|me }}, 1".replace("|", ""), 12, undefined, ["name"])).toMatchObject({ from: 10, to: 17 });
+  expect(suggest("select {{ na|me }}, 1".replace("|", ""), 12, undefined, ["name"])).toMatchObject({
+    from: 10,
+    to: 17,
+  });
 });
 
 it("suggests both sides of a period", () => {
@@ -389,7 +457,18 @@ it("suggests both sides of a period", () => {
 });
 
 describe("lookup tables", () => {
-  const withList: Catalog = { ...shop, lists: [{ name: "vip", columns: [{ name: "Kunde", type: "whole number" }, { name: "goal", type: "number" }] }] };
+  const withList: Catalog = {
+    ...shop,
+    lists: [
+      {
+        name: "vip",
+        columns: [
+          { name: "Kunde", type: "whole number" },
+          { name: "goal", type: "number" },
+        ],
+      },
+    ],
+  };
   const there = inCatalog(withList);
   const parameters = (text: string) => {
     const [before = "", after = ""] = text.split("|");
@@ -424,14 +503,20 @@ it("suggests from 1,000 tables and 20,000 columns in a time that grows with thei
   const where = "select * from table_1 a join table_2 b on a.column_1 = b.column_1 where ";
   expect(suggest(where, where.length, hugeCatalog())?.items.length).toBeLessThan(400);
   expect(suggest("select * from ", 14, hugeCatalog())?.items.length).toBeGreaterThan(1000);
-  expect(growth((tables) => {
-    const catalog = hugeCatalog(tables);
-    return () => {
-      // Often, because one is too fast to be measured.
-      for (let run = 0; run < 20; run++) {
-        suggest(where, where.length, catalog);
-        suggest("select * from ", 14, catalog);
-      }
-    };
-  }, 100, 400)).toBeLessThan(linear);
+  expect(
+    growth(
+      (tables) => {
+        const catalog = hugeCatalog(tables);
+        return () => {
+          // Often, because one is too fast to be measured.
+          for (let run = 0; run < 20; run++) {
+            suggest(where, where.length, catalog);
+            suggest("select * from ", 14, catalog);
+          }
+        };
+      },
+      100,
+      400,
+    ),
+  ).toBeLessThan(linear);
 });

@@ -22,15 +22,19 @@ export interface Page {
 /** Runs a task with a page in headless Chrome that starts without any stored data. */
 export async function withPage(task: (page: Page) => Promise<void>): Promise<void> {
   const profile = mkdtempSync(join(tmpdir(), "plotgres-website-"));
-  const browser = spawn(chrome, [
-    "--headless=new",
-    "--remote-debugging-port=0",
-    `--user-data-dir=${profile}`,
-    "--no-first-run",
-    "--disable-background-networking",
-    "--hide-scrollbars",
-    "about:blank",
-  ], { stdio: ["ignore", "ignore", "pipe"] });
+  const browser = spawn(
+    chrome,
+    [
+      "--headless=new",
+      "--remote-debugging-port=0",
+      `--user-data-dir=${profile}`,
+      "--no-first-run",
+      "--disable-background-networking",
+      "--hide-scrollbars",
+      "about:blank",
+    ],
+    { stdio: ["ignore", "ignore", "pipe"] },
+  );
   const exited = new Promise((done) => {
     browser.once("exit", done);
     browser.once("error", done); // It could not be started.
@@ -48,7 +52,10 @@ export async function withPage(task: (page: Page) => Promise<void>): Promise<voi
       browser.once("error", failed);
       browser.once("exit", () => failed(new Error(`Chrome did not start: ${output}`)));
     });
-    const targets = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()) as { type: string; webSocketDebuggerUrl: string }[];
+    const targets = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()) as {
+      type: string;
+      webSocketDebuggerUrl: string;
+    }[];
     const socket = new WebSocket(targets.find(({ type }) => type === "page")!.webSocketDebuggerUrl);
     await new Promise((opened) => socket.addEventListener("open", opened, { once: true }));
 
@@ -84,7 +91,7 @@ export async function withPage(task: (page: Page) => Promise<void>): Promise<voi
       on: (method, listener) => {
         listeners.set(method, [...(listeners.get(method) ?? []), listener]);
       },
-      evaluate: async <T,>(expression: string) => {
+      evaluate: async <T>(expression: string) => {
         const { result, exceptionDetails } = await page.send<any>("Runtime.evaluate", {
           expression,
           awaitPromise: true,
@@ -98,7 +105,10 @@ export async function withPage(task: (page: Page) => Promise<void>): Promise<voi
       open: async (url) => {
         const loaded = new Promise<void>((resolve) => {
           const listener = () => {
-            listeners.set("Page.loadEventFired", listeners.get("Page.loadEventFired")!.filter((other) => other !== listener));
+            listeners.set(
+              "Page.loadEventFired",
+              listeners.get("Page.loadEventFired")!.filter((other) => other !== listener),
+            );
             resolve();
           };
           page.on("Page.loadEventFired", listener);
@@ -111,7 +121,12 @@ export async function withPage(task: (page: Page) => Promise<void>): Promise<voi
         await page.evaluate("new Promise((done) => setTimeout(done, 700))");
       },
       resize: async (width, height, scale = 1) => {
-        await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: width < 600 });
+        await page.send("Emulation.setDeviceMetricsOverride", {
+          width,
+          height,
+          deviceScaleFactor: scale,
+          mobile: width < 600,
+        });
       },
       setTheme: async (theme, reducedMotion = false) => {
         await page.send("Emulation.setEmulatedMedia", {

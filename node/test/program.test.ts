@@ -7,7 +7,23 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 
-import { type Application, connect, encryptionKey, howItRuns, isAlive, isRunning, logOf, makeReader, newDatabase, Person, programEnds, run, setUp, startApplication, until } from "./support.ts";
+import {
+  type Application,
+  connect,
+  encryptionKey,
+  howItRuns,
+  isAlive,
+  isRunning,
+  logOf,
+  makeReader,
+  newDatabase,
+  Person,
+  programEnds,
+  run,
+  setUp,
+  startApplication,
+  until,
+} from "./support.ts";
 
 const path = process.env.TEST_PATH ?? "";
 const onUnix = { skip: process.platform === "win32" };
@@ -25,8 +41,15 @@ async function stopAll() {
 }
 after(stopAll);
 
-async function start(more: Record<string, string> = {}, options: Parameters<typeof startApplication>[2] = {}): Promise<Application> {
-  const application = await startApplication(["apps/program.js"], { PLOTGRES_DATABASE_URL: (await newDatabase()).url, ...more }, { path, ...options });
+async function start(
+  more: Record<string, string> = {},
+  options: Parameters<typeof startApplication>[2] = {},
+): Promise<Application> {
+  const application = await startApplication(
+    ["apps/program.js"],
+    { PLOTGRES_DATABASE_URL: (await newDatabase()).url, ...more },
+    { path, ...options },
+  );
   started.push(application);
   return application;
 }
@@ -72,7 +95,7 @@ describe("the end of the application is the end of the program", () => {
       assert.ok(performance.now() - begin < 7000, `it took ${String(performance.now() - begin)} ms`);
       // Windows ends the program together with the application, so it cannot cancel anything. PostgreSQL finishes the query.
       if (process.platform !== "win32") {
-        await until("the query to end", async () => !await isRunning(mark));
+        await until("the query to end", async () => !(await isRunning(mark)));
       }
       assert.equal(await isUp(other), 200);
       assert.ok(isAlive(another));
@@ -103,20 +126,33 @@ test("a crash of the program answers 503, and the application goes on", async ()
   process.kill(await childOf(application), "SIGKILL");
   assert.match(await error, /^Plotgres stopped: it (was ended by SIGKILL|ended with code \d+)$/);
   assert.equal(await isUp(application), 503);
-  assert.equal(logOf(application).filter(({ runs_as: runsAs }) => runsAs !== undefined).length, 1, "something else started");
+  assert.equal(
+    logOf(application).filter(({ runs_as: runsAs }) => runsAs !== undefined).length,
+    1,
+    "something else started",
+  );
 });
 
 describe("a program that has started is never replaced", () => {
   for (const [what, setting, reason] of [
     ["a wrong setting", { PLOTGRES_SMTP_PORT: "none" }, /PLOTGRES_SMTP_HOST/],
-    ["a database that is not there", { PLOTGRES_DATABASE_URL: "postgres://nobody:secret-of-the-database@127.0.0.1:1/none" }, /connect/],
+    [
+      "a database that is not there",
+      { PLOTGRES_DATABASE_URL: "postgres://nobody:secret-of-the-database@127.0.0.1:1/none" },
+      /connect/,
+    ],
   ] as [string, Record<string, string>, RegExp][]) {
     test(what, async () => {
-      const application = await start(setting, { isAnswer: async (origin) => (await fetch(`${origin + path}/healthz`)).status === 503 });
+      const application = await start(setting, {
+        isAnswer: async (origin) => (await fetch(`${origin + path}/healthz`)).status === 503,
+      });
       const end = await until("the error", () => logOf(application).find(({ level }) => level === "ERROR"));
       assert.match(String(end.msg), reason);
       assert.doesNotMatch(application.output(), /secret-of-the-database/);
-      assert.deepEqual(logOf(application).flatMap(({ runs_as: runsAs }) => runsAs ?? []), ["program"]);
+      assert.deepEqual(
+        logOf(application).flatMap(({ runs_as: runsAs }) => runsAs ?? []),
+        ["program"],
+      );
     });
   }
 });
@@ -128,28 +164,53 @@ test("others see no secret, and no way in", onUnix, async () => {
   address.searchParams.delete("sslmode");
   const application = await start({ PLOTGRES_DATABASE_URL: address.href });
   const child = await childOf(application);
-  const visible = process.platform === "linux"
-    ? readFileSync(`/proc/${String(child)}/cmdline`, "latin1") + readFileSync(`/proc/${String(child)}/environ`, "latin1")
-    : execFileSync("ps", ["eww", "-o", "command=", "-p", String(child)]).toString();
+  const visible =
+    process.platform === "linux"
+      ? readFileSync(`/proc/${String(child)}/cmdline`, "latin1") +
+        readFileSync(`/proc/${String(child)}/environ`, "latin1")
+      : execFileSync("ps", ["eww", "-o", "command=", "-p", String(child)]).toString();
   assert.match(visible, /in-node/);
-  for (const secret of [encryptionKey, address.password, "secret-of-the-application", "PGHOST", "DATABASE_URL", "PLOTGRES_"]) {
+  for (const secret of [
+    encryptionKey,
+    address.password,
+    "secret-of-the-application",
+    "PGHOST",
+    "DATABASE_URL",
+    "PLOTGRES_",
+  ]) {
     assert.ok(!visible.includes(secret), `${secret} can be seen`);
   }
   if (process.platform === "linux") {
     // Every socket of it that listens, whatever its kind.
-    const sockets = new Set(readdirSync(`/proc/${String(child)}/fd`).flatMap((file) => {
-      try {
-        return /^socket:\[(\d+)\]$/.exec(readlinkSync(`/proc/${String(child)}/fd/${file}`))?.[1] ?? [];
-      } catch {
-        return []; // It was closed in the meantime.
-      }
-    }));
+    const sockets = new Set(
+      readdirSync(`/proc/${String(child)}/fd`).flatMap((file) => {
+        try {
+          return /^socket:\[(\d+)\]$/.exec(readlinkSync(`/proc/${String(child)}/fd/${file}`))?.[1] ?? [];
+        } catch {
+          return []; // It was closed in the meantime.
+        }
+      }),
+    );
     assert.ok(sockets.size > 0);
-    const listening = ["tcp", "tcp6"].flatMap((kind) => readFileSync(`/proc/${String(child)}/net/${kind}`, "utf8").split("\n").slice(1))
-      .map((line) => line.trim().split(/\s+/)).filter((fields) => fields[3] === "0A").map((fields) => fields[9] ?? "");
-    const named = readFileSync(`/proc/${String(child)}/net/unix`, "utf8").split("\n").slice(1)
-      .map((line) => line.trim().split(/\s+/)).filter((fields) => fields.length > 7).map((fields) => fields[6] ?? "");
-    assert.deepEqual([...listening, ...named].filter((inode) => sockets.has(inode)), []);
+    const listening = ["tcp", "tcp6"]
+      .flatMap((kind) =>
+        readFileSync(`/proc/${String(child)}/net/${kind}`, "utf8")
+          .split("\n")
+          .slice(1),
+      )
+      .map((line) => line.trim().split(/\s+/))
+      .filter((fields) => fields[3] === "0A")
+      .map((fields) => fields[9] ?? "");
+    const named = readFileSync(`/proc/${String(child)}/net/unix`, "utf8")
+      .split("\n")
+      .slice(1)
+      .map((line) => line.trim().split(/\s+/))
+      .filter((fields) => fields.length > 7)
+      .map((fields) => fields[6] ?? "");
+    assert.deepEqual(
+      [...listening, ...named].filter((inode) => sockets.has(inode)),
+      [],
+    );
   } else {
     const files = execFileSync("lsof", ["-nP", "-a", "-p", String(child), "-i"]).toString();
     assert.match(files, /ESTABLISHED/); // To PostgreSQL.
@@ -160,7 +221,9 @@ test("others see no secret, and no way in", onUnix, async () => {
 describe("where the program cannot run", () => {
   const name = `@plotgres/${process.platform}-${process.arch}`;
   const require = createRequire(join(import.meta.dirname, "apps", "package.json"));
-  const folder = dirname(require.resolve(`${name}/package.json`, { paths: [dirname(require.resolve("@plotgres/core/package.json"))] }));
+  const folder = dirname(
+    require.resolve(`${name}/package.json`, { paths: [dirname(require.resolve("@plotgres/core/package.json"))] }),
+  );
   const file = join(folder, process.platform === "win32" ? "plotgres.exe" : "plotgres");
 
   before(stopAll); // Windows does not move the file of a program that runs.
@@ -173,8 +236,14 @@ describe("where the program cannot run", () => {
     const ada: Person = await setUp(application, path);
     assert.equal((await ada.get("GET", "/api/account")).email, "ada@example.com");
     // Who asks for the program gets an error, and nothing else.
-    const forced = await start({ PLOTGRES_RUN_AS: "program" }, { isAnswer: async (origin) => (await fetch(`${origin + path}/healthz`)).status === 503 });
-    assert.match(String((await until("the error", () => logOf(forced).find(({ level }) => level === "ERROR"))).msg), /it should run as a program, but /);
+    const forced = await start(
+      { PLOTGRES_RUN_AS: "program" },
+      { isAnswer: async (origin) => (await fetch(`${origin + path}/healthz`)).status === 503 },
+    );
+    assert.match(
+      String((await until("the error", () => logOf(forced).find(({ level }) => level === "ERROR"))).msg),
+      /it should run as a program, but /,
+    );
     assert.ok(logOf(forced).every(({ runs_as: runsAs }) => runsAs === undefined));
   }
 
@@ -205,10 +274,15 @@ describe("where the program cannot run", () => {
 
 test("a request that waits for a start that fails gets 503", async () => {
   // The first requests come before the program has read its settings.
-  const application = await start({ PLOTGRES_SMTP_PORT: "none" }, { isAnswer: async (origin) => {
-    const { status } = await fetch(`${origin + path}/api/account`);
-    assert.equal(status, 503);
-    return true;
-  } });
+  const application = await start(
+    { PLOTGRES_SMTP_PORT: "none" },
+    {
+      isAnswer: async (origin) => {
+        const { status } = await fetch(`${origin + path}/api/account`);
+        assert.equal(status, 503);
+        return true;
+      },
+    },
+  );
   await until("the error", () => logOf(application).find(({ level }) => level === "ERROR"));
 });

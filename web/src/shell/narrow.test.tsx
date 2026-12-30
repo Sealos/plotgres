@@ -10,7 +10,20 @@ import { setSingleKeys } from "./shortcuts";
 // A phone, or a window at 200 %, which can have a keyboard.
 vi.mock("../ui/useWide", () => ({ useWide: () => false, useVeryWide: () => false, useWidest: () => false }));
 
-const dashboard = (id: string) => ({ id, name: id === "d1" ? "Sales" : "Stock", description: "", refresh_seconds: null, filters: [], version: 1, cards: [], created_by: { id: "u1", name: "Ada" }, folder_id: "00000000-0000-4000-8000-000000000001", owner: { id: "u1", name: "Ada" }, tags: [], updated_at: "2026-01-31T12:00:00Z" });
+const dashboard = (id: string) => ({
+  id,
+  name: id === "d1" ? "Sales" : "Stock",
+  description: "",
+  refresh_seconds: null,
+  filters: [],
+  version: 1,
+  cards: [],
+  created_by: { id: "u1", name: "Ada" },
+  folder_id: "00000000-0000-4000-8000-000000000001",
+  owner: { id: "u1", name: "Ada" },
+  tags: [],
+  updated_at: "2026-01-31T12:00:00Z",
+});
 const served: Parameters<typeof serve>[0] = {
   "GET /api/account": () => Response.json({ id: "u1", name: "Ada", email: "ada@example.com", role: "editor" }),
   "GET /api/connections": () => Response.json({ connections: [] }),
@@ -56,7 +69,18 @@ it("has the button that shares a dashboard, and not a second one in the menu", a
 });
 
 it("can cancel the queries of a dashboard", async () => {
-  const card = { id: "a", kind: "question", status: "ready", title: "", x: 0, y: 0, width: 6, height: 4, mappings: [], question: testQuestion() };
+  const card = {
+    id: "a",
+    kind: "question",
+    status: "ready",
+    title: "",
+    x: 0,
+    y: 0,
+    width: 6,
+    height: 4,
+    mappings: [],
+    question: testQuestion(),
+  };
   const { routes: answers } = serve(served);
   answers["GET /api/dashboards/d1"] = () => Response.json({ ...dashboard("d1"), cards: [card] });
   answers["POST /api/dashboards/d1/cards/a/run"] = () => new Promise(() => undefined);

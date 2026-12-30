@@ -15,11 +15,31 @@ import { layoutOf, pieOption, seriesOption } from "./options";
 import { PaperCanvas } from "./PaperCanvas";
 import { PaperContext } from "./paper";
 import { PartContext, type ScreenPoint } from "./part";
-import { describePlace, isVisible, nearestIndex, nearestSeries, nextPlace, partOfPlace, type PartPlace, seriesOfId } from "./pressed";
+import {
+  describePlace,
+  isVisible,
+  nearestIndex,
+  nearestSeries,
+  nextPlace,
+  partOfPlace,
+  type PartPlace,
+  seriesOfId,
+} from "./pressed";
 import { readColors } from "./readColors";
 import { type Size, sizeOf, watchSize } from "./watchSize";
 
-register([LineChart, BarChart, PieSeries, ScatterChart, GridComponent, MarkLineComponent, TooltipComponent, LabelLayout, CanvasRenderer, SVGRenderer]);
+register([
+  LineChart,
+  BarChart,
+  PieSeries,
+  ScatterChart,
+  GridComponent,
+  MarkLineComponent,
+  TooltipComponent,
+  LabelLayout,
+  CanvasRenderer,
+  SVGRenderer,
+]);
 
 export interface ChartCanvasProps {
   chart: Drawing;
@@ -66,7 +86,9 @@ function ScreenCanvas({ chart, hidden, averaged, events }: ChartCanvasProps) {
   /** ECharts stretches a chart by itself. It is made again only for a size that changes what is in it, such as the number of dates. */
   const layout = width === 0 ? undefined : layoutOf(chart, width, height, hidden);
   const latestSize = useRef(size);
-  useLayoutEffect(() => { latestSize.current = size; });
+  useLayoutEffect(() => {
+    latestSize.current = size;
+  });
   /** The colours of the theme. To ask the browser for them takes longer than everything else here. */
   const read = useRef<{ theme: string; colors: ReturnType<typeof readColors> }>(undefined);
   useEffect(() => {
@@ -91,7 +113,11 @@ function ScreenCanvas({ chart, hidden, averaged, events }: ChartCanvasProps) {
   // After the effect above, and also when only the size changed: only ECharts knows where its axes are, and it knows once it has drawn them.
   useEffect(() => {
     if (drawn.current !== undefined) {
-      setLines(instance.current === undefined || placed.length === 0 ? undefined : linesOf(instance.current, placed, width, height));
+      setLines(
+        instance.current === undefined || placed.length === 0
+          ? undefined
+          : linesOf(instance.current, placed, width, height),
+      );
     }
   }, [chart, hidden, averaged, theme, width, height, placed]);
 
@@ -122,10 +148,24 @@ function ScreenCanvas({ chart, hidden, averaged, events }: ChartCanvasProps) {
       const { offsetX, offsetY } = event;
       const { left, top } = element.getBoundingClientRect();
       if (drawn.current !== undefined && chart.type !== "pie" && chart.type !== "scatter" && answered !== event) {
-        latest.current?.(placeBeside(created, chart, hidden, offsetX, offsetY), { x: left + offsetX, y: top + offsetY }, event);
+        latest.current?.(
+          placeBeside(created, chart, hidden, offsetX, offsetY),
+          { x: left + offsetX, y: top + offsetY },
+          event,
+        );
       }
     };
-    const pressMark = ({ componentType, dataIndex, seriesId, event }: { componentType?: string; dataIndex?: number; seriesId?: string; event?: Partial<Pressed> }) => {
+    const pressMark = ({
+      componentType,
+      dataIndex,
+      seriesId,
+      event,
+    }: {
+      componentType?: string;
+      dataIndex?: number;
+      seriesId?: string;
+      event?: Partial<Pressed>;
+    }) => {
       // Of a line, the place decides, and not the mark that happens to be near.
       if (componentType !== "series" || dataIndex === undefined || chart.type === "line" || chart.type === "area") {
         return;
@@ -133,14 +173,18 @@ function ScreenCanvas({ chart, hidden, averaged, events }: ChartCanvasProps) {
       answered = event;
       const { left, top } = element.getBoundingClientRect();
       const [x, y] = [event?.offsetX ?? 0, event?.offsetY ?? 0];
-      const place = chart.type === "pie"
-        ? { index: shownSlices(chart, hidden)[dataIndex] ?? -1, series: 0 }
-        : { index: dataIndex, series: seriesOfId(chart, seriesId) };
+      const place =
+        chart.type === "pie"
+          ? { index: shownSlices(chart, hidden)[dataIndex] ?? -1, series: 0 }
+          : { index: dataIndex, series: seriesOfId(chart, seriesId) };
       latest.current?.(place, { x: left + x, y: top + y }, event);
     };
     /** A line is too thin to say by itself that it can be pressed. */
     const point = ({ offsetX, offsetY }: { offsetX: number; offsetY: number }) => {
-      const place = drawn.current === undefined || chart.type === "pie" || chart.type === "scatter" ? undefined : placeBeside(created, chart, hidden, offsetX, offsetY);
+      const place =
+        drawn.current === undefined || chart.type === "pie" || chart.type === "scatter"
+          ? undefined
+          : placeBeside(created, chart, hidden, offsetX, offsetY);
       if (place !== undefined && partOfPlace(chart, place) !== undefined) {
         canvas.setCursorStyle("pointer");
       }
@@ -163,8 +207,17 @@ function ScreenCanvas({ chart, hidden, averaged, events }: ChartCanvasProps) {
     if (created === undefined || created.isDisposed() || drawn.current === undefined) {
       return;
     }
-    const dataIndex = place === undefined ? -1 : chart.type === "pie" ? shownSlices(chart, hidden).indexOf(place.index) : place.index;
-    created.dispatchAction(place === undefined ? { type: "hideTip" } : { type: "showTip", seriesIndex: chart.type === "pie" ? 0 : drawnIndex(created, chart, place.series), dataIndex });
+    const dataIndex =
+      place === undefined ? -1 : chart.type === "pie" ? shownSlices(chart, hidden).indexOf(place.index) : place.index;
+    created.dispatchAction(
+      place === undefined
+        ? { type: "hideTip" }
+        : {
+            type: "showTip",
+            seriesIndex: chart.type === "pie" ? 0 : drawnIndex(created, chart, place.series),
+            dataIndex,
+          },
+    );
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.altKey || event.ctrlKey || event.metaKey) {
@@ -179,7 +232,10 @@ function ScreenCanvas({ chart, hidden, averaged, events }: ChartCanvasProps) {
       event.preventDefault();
       const { left, top } = event.currentTarget.getBoundingClientRect();
       show(undefined);
-      latest.current?.(current, { x: left + placeOnScreen(drawn.current === undefined ? undefined : instance.current, chart, current), y: top + Math.min(height / 3, 80) });
+      latest.current?.(current, {
+        x: left + placeOnScreen(drawn.current === undefined ? undefined : instance.current, chart, current),
+        y: top + Math.min(height / 3, 80),
+      });
     }
   };
   const hasEvents = lines !== undefined && lines.groups.length > 0;
@@ -194,10 +250,14 @@ function ScreenCanvas({ chart, hidden, averaged, events }: ChartCanvasProps) {
         aria-label={`Parts of the chart. The arrow keys go through them${isActive ? `, and Enter does this: ${handler.action}` : ""}.${hasEvents ? " The events are the next stop of the Tab key." : ""}`}
         tabIndex={0}
         onKeyDown={onKeyDown}
-        onBlur={() => { show(undefined); }}
+        onBlur={() => {
+          show(undefined);
+        }}
       >
         {canvas}
-        <span className="visually-hidden" role="status">{current === undefined ? "" : describePlace(chart, current)}</span>
+        <span className="visually-hidden" role="status">
+          {current === undefined ? "" : describePlace(chart, current)}
+        </span>
       </div>
       {/* Beside the parts and not among them: the arrow keys go through one or the other, and a press on a mark is no press on a bar. */}
       {hasEvents && <EventLines {...lines} />}
@@ -206,7 +266,11 @@ function ScreenCanvas({ chart, hidden, averaged, events }: ChartCanvasProps) {
 }
 
 /** What the canvas tells of a press. */
-interface Pressed { offsetX: number; offsetY: number; event?: unknown }
+interface Pressed {
+  offsetX: number;
+  offsetY: number;
+  event?: unknown;
+}
 
 /**
  * ECharts answers a touch as soon as it ends. The browser then sends the events of a mouse as well, and they would close the
@@ -223,16 +287,26 @@ function endTouch(pressed: Partial<Pressed> | undefined) {
 }
 
 /** The places of the slices that are drawn. */
-const shownSlices = ({ slices }: PieChart, hidden: ReadonlySet<string>) => [...slices.keys()].filter((index) => !hidden.has(slices[index]?.key ?? ""));
+const shownSlices = ({ slices }: PieChart, hidden: ReadonlySet<string>) =>
+  [...slices.keys()].filter((index) => !hidden.has(slices[index]?.key ?? ""));
 
 /** The place of a series among those that are drawn. */
 function drawnIndex(created: EChartsType, chart: Extract<Drawing, { series: unknown }>, at: number): number {
   const drawn = (created.getOption() as { series?: readonly { id?: string }[] }).series ?? [];
-  return Math.max(drawn.findIndex(({ id }) => seriesOfId(chart, id) === at), 0);
+  return Math.max(
+    drawn.findIndex(({ id }) => seriesOfId(chart, id) === at),
+    0,
+  );
 }
 
 /** What is nearest to a point of the canvas that has no mark, or undefined outside of the axes. */
-function placeBeside(created: EChartsType, chart: Extract<Drawing, { series: unknown }>, hidden: ReadonlySet<string>, x: number, y: number): PartPlace | undefined {
+function placeBeside(
+  created: EChartsType,
+  chart: Extract<Drawing, { series: unknown }>,
+  hidden: ReadonlySet<string>,
+  x: number,
+  y: number,
+): PartPlace | undefined {
   if (!created.containPixel("grid", [x, y])) {
     return undefined;
   }
@@ -246,7 +320,9 @@ function placeBeside(created: EChartsType, chart: Extract<Drawing, { series: unk
   if (chart.type === "bar" && shown.filter(({ overBars }) => !overBars).length > 1 && !chart.stacked) {
     return undefined;
   }
-  const series = nearestSeries(chart, hidden, index, y, (value, right) => created.convertToPixel({ yAxisIndex: right ? 1 : 0 }, value));
+  const series = nearestSeries(chart, hidden, index, y, (value, right) =>
+    created.convertToPixel({ yAxisIndex: right ? 1 : 0 }, value),
+  );
   return series < 0 ? undefined : { index, series };
 }
 
@@ -255,6 +331,9 @@ function placeOnScreen(created: EChartsType | undefined, chart: Drawing, { index
   if (created === undefined || chart.type === "pie") {
     return (created?.getWidth() ?? 0) / 2;
   }
-  const at = created.convertToPixel({ xAxisIndex: 0 }, chart.xAxis === "category" ? index : Number(chart.x[index] ?? 0));
+  const at = created.convertToPixel(
+    { xAxisIndex: 0 },
+    chart.xAxis === "category" ? index : Number(chart.x[index] ?? 0),
+  );
   return Number.isNaN(at) ? 0 : at;
 }

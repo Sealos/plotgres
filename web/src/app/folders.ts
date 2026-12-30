@@ -42,7 +42,10 @@ export function treeOf(folders: readonly Folder[], parent: string | null = null,
 }
 
 /** Where something can be put. */
-export const placeOptions = (folders: readonly Folder[]) => [{ value: personalFolder, label: "Personal, only for you" }, ...folderOptions(folders)];
+export const placeOptions = (folders: readonly Folder[]) => [
+  { value: personalFolder, label: "Personal, only for you" },
+  ...folderOptions(folders),
+];
 
 /** For a list of choices, whose lines cannot be moved to the right with styles. */
 export const folderOptions = (folders: readonly Folder[]) =>

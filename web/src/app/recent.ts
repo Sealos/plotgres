@@ -23,7 +23,10 @@ export function readRecent(userId: string): Recent {
 export function noteRecent(userId: string, kind: LibraryKind, id: string) {
   const key = recentKey(kind, id);
   try {
-    localStorage.setItem(keyFor(userId), [key, ...readRecent(userId).filter((other) => other !== key)].slice(0, most).join(" "));
+    localStorage.setItem(
+      keyFor(userId),
+      [key, ...readRecent(userId).filter((other) => other !== key)].slice(0, most).join(" "),
+    );
   } catch {
     // Storage is blocked: the lists stay in the order of the alphabet.
   }
@@ -36,9 +39,19 @@ const shown = 5;
  * For a list: what was opened last, and then the others in their order. undefined if there is nothing to split. If not all of the
  * list is loaded, `known` has what was opened, wherever it is in the list.
  */
-export function groupByRecent<Item extends { id: string }>(items: readonly Item[], kind: LibraryKind, recent: Recent, known = items) {
+export function groupByRecent<Item extends { id: string }>(
+  items: readonly Item[],
+  kind: LibraryKind,
+  recent: Recent,
+  known = items,
+) {
   const byKey = new Map(known.map((item) => [recentKey(kind, item.id), item]));
   const opened = recent.flatMap((key) => byKey.get(key) ?? []).slice(0, shown);
   const others = items.filter(({ id }) => !opened.some((item) => item.id === id));
-  return opened.length === 0 || others.length === 0 ? undefined : [{ title: "Opened last", items: opened }, { title: "Others", items: others }];
+  return opened.length === 0 || others.length === 0
+    ? undefined
+    : [
+        { title: "Opened last", items: opened },
+        { title: "Others", items: others },
+      ];
 }

@@ -17,14 +17,27 @@ const types = {
 } satisfies Record<string, CatalogType>;
 
 const names: Record<keyof typeof types, string> = {
-  "1": "mood", "2": "boolean", "3": "country", "4": "text", "5": "integer", "6": "mood[]", "7": "lines", "8": "country[]",
+  "1": "mood",
+  "2": "boolean",
+  "3": "country",
+  "4": "text",
+  "5": "integer",
+  "6": "mood[]",
+  "7": "lines",
+  "8": "country[]",
 };
 const table = (name: string, columns: Record<string, keyof typeof types | [keyof typeof types, string[]]>) => ({
   name,
   kind: "table" as const,
   columns: Object.entries(columns).map(([column, of], index): CatalogColumn => {
     const [type, allowed] = typeof of === "string" ? [of, undefined] : of;
-    return { name: column, position: index + 1, type: names[type], type_oid: Number(type), ...(allowed && { allowed }) };
+    return {
+      name: column,
+      position: index + 1,
+      type: names[type],
+      type_oid: Number(type),
+      ...(allowed && { allowed }),
+    };
   }),
 });
 
@@ -36,7 +49,16 @@ const catalog: Catalog = {
       name: "public",
       tables: [
         table("orders", {
-          status: ["4", ["new", "paid", "sent"]], mood: "1", active: "2", country: "3", note: "4", priority: ["5", ["1", "2", "-3"]], moods: "6", lines: "7", countries: "8", "Ship to": "3",
+          status: ["4", ["new", "paid", "sent"]],
+          mood: "1",
+          active: "2",
+          country: "3",
+          note: "4",
+          priority: ["5", ["1", "2", "-3"]],
+          moods: "6",
+          lines: "7",
+          countries: "8",
+          "Ship to": "3",
         }),
         table("people", { id: "5", country: "3", mood: "1", name: "4" }),
       ],
@@ -52,8 +74,10 @@ const withoutCursor = (text: string) => text.slice(0, cursor(text)) + text.slice
 /** The values where the text has a "|", or undefined if there is no list at all. */
 function at(text: string): string[] | undefined {
   const found = suggest(withoutCursor(text), cursor(text), catalog);
-  return found?.items.filter(({ kind }) => kind === "value")
-    .toSorted((a, b) => (b.boost ?? 0) - (a.boost ?? 0)).map(({ label }) => label);
+  return found?.items
+    .filter(({ kind }) => kind === "value")
+    .toSorted((a, b) => (b.boost ?? 0) - (a.boost ?? 0))
+    .map(({ label }) => label);
 }
 
 /** The text after accepting a value where it has a "|". */
@@ -61,7 +85,9 @@ function accept(text: string, label: string): string | undefined {
   const sql = text.replace("|", "");
   const found = suggest(sql, text.indexOf("|"), catalog);
   const item = found?.items.find((each) => each.label === label);
-  return found && item && sql.slice(0, found.from) + (item.prefix ?? "") + label + (item.suffix ?? "") + sql.slice(found.to);
+  return (
+    found && item && sql.slice(0, found.from) + (item.prefix ?? "") + label + (item.suffix ?? "") + sql.slice(found.to)
+  );
 }
 
 const statuses = ["new", "paid", "sent"];
@@ -97,7 +123,7 @@ describe("inside of quotes", () => {
     "delete from orders where status = '|'",
     "select 1; select * from orders where status = '|'; select 2",
     "select * from orders -- it's\nwhere /* ' */ status = '|'",
-    'select * from orders where "status" = \'|\'',
+    "select * from orders where \"status\" = '|'",
     "SELECT * FROM ORDERS WHERE STATUS = '|'",
     "select * from orders where note = E'it\\'s' and status = '|'",
   ])("are suggested in %j", (text) => {
@@ -114,8 +140,14 @@ describe("inside of quotes", () => {
     ["another name in a subquery", "select * from (select o.status as state from orders o) x where x.state = '|'"],
     ["every column of a subquery", "select * from (select * from orders) x where x.status = '|'"],
     ["WITH", "with recent as (select o.*, 1 as one from orders o) select * from recent where status = '|'"],
-    ["the names of WITH", "with recent (a, b) as (select note, status from orders) select * from recent r where r.b = '|'"],
-    ["two queries of WITH", "with a as (select status from orders), b as (select status as s from a) select * from b where s = '|'"],
+    [
+      "the names of WITH",
+      "with recent (a, b) as (select note, status from orders) select * from recent r where r.b = '|'",
+    ],
+    [
+      "two queries of WITH",
+      "with a as (select status from orders), b as (select status as s from a) select * from b where s = '|'",
+    ],
     ["the names of an alias", "select * from orders o (state) where state = '|'"],
   ])("follow %s", (_, text) => {
     expect(at(text)).toEqual(statuses);
@@ -198,30 +230,74 @@ describe("inside of quotes", () => {
   });
 
   it("get the quote that ends them, but not twice", () => {
-    expect(accept("select * from orders where status = '|'", "paid")).toBe("select * from orders where status = 'paid'");
+    expect(accept("select * from orders where status = '|'", "paid")).toBe(
+      "select * from orders where status = 'paid'",
+    );
     expect(accept("select * from orders where status = '|", "paid")).toBe("select * from orders where status = 'paid'");
-    expect(accept("select * from orders where status = 'p|ai' and active", "paid")).toBe("select * from orders where status = 'paid' and active");
-    expect(accept("select * from orders where mood = 'it|'", "it''s ok")).toBe("select * from orders where mood = 'it''s ok'");
-    expect(accept("select * from orders where mood = 'it''|s'", "it''s ok")).toBe("select * from orders where mood = 'it''s ok'");
+    expect(accept("select * from orders where status = 'p|ai' and active", "paid")).toBe(
+      "select * from orders where status = 'paid' and active",
+    );
+    expect(accept("select * from orders where mood = 'it|'", "it''s ok")).toBe(
+      "select * from orders where mood = 'it''s ok'",
+    );
+    expect(accept("select * from orders where mood = 'it''|s'", "it''s ok")).toBe(
+      "select * from orders where mood = 'it''s ok'",
+    );
   });
 
   it("leave what follows a quote that is still open", () => {
-    expect(accept("select * from orders where status = '| and note = 'x'", "paid")).toBe("select * from orders where status = 'paid' and note = 'x'");
-    expect(accept("select * from orders where status in ('new', '|)", "paid")).toBe("select * from orders where status in ('new', 'paid')");
-    expect(accept("select case when status = '| then 'a' else 'b' end from orders", "paid")).toBe("select case when status = 'paid' then 'a' else 'b' end from orders");
-    expect(accept("select * from orders where status = 'pa|id' and note = 'it", "sent")).toBe("select * from orders where status = 'sent' and note = 'it");
+    expect(accept("select * from orders where status = '| and note = 'x'", "paid")).toBe(
+      "select * from orders where status = 'paid' and note = 'x'",
+    );
+    expect(accept("select * from orders where status in ('new', '|)", "paid")).toBe(
+      "select * from orders where status in ('new', 'paid')",
+    );
+    expect(accept("select case when status = '| then 'a' else 'b' end from orders", "paid")).toBe(
+      "select case when status = 'paid' then 'a' else 'b' end from orders",
+    );
+    expect(accept("select * from orders where status = 'pa|id' and note = 'it", "sent")).toBe(
+      "select * from orders where status = 'sent' and note = 'it",
+    );
   });
 
   it.each([
     // The apostrophe in the comment makes the quotes even, so the string seems to end in front of bob.
-    ["on the next line", "select * from orders where status = '|\nand note = 'bob' -- it's", "\nand note = 'bob' -- it's"],
-    ["with another line break", "select * from orders where status = '|\r\nand note = 'bob' -- it's", "\r\nand note = 'bob' -- it's"],
-    ["on the next line, without a comment", "select * from orders where status = '|\nand note = 'bob'", "\nand note = 'bob'"],
+    [
+      "on the next line",
+      "select * from orders where status = '|\nand note = 'bob' -- it's",
+      "\nand note = 'bob' -- it's",
+    ],
+    [
+      "with another line break",
+      "select * from orders where status = '|\r\nand note = 'bob' -- it's",
+      "\r\nand note = 'bob' -- it's",
+    ],
+    [
+      "on the next line, without a comment",
+      "select * from orders where status = '|\nand note = 'bob'",
+      "\nand note = 'bob'",
+    ],
     ["in the lines of a string", "select * from orders where status = '|one\ntwo'", "one\ntwo'"],
-    ["on the same line", "select * from orders where status = '| and note = 'bob' -- it's", " and note = 'bob' -- it's"],
-    ["behind a type", "select * from orders where status = '| and note > text 'bob' -- it's", " and note > text 'bob' -- it's"],
-    ["behind a word", "select * from orders where status = '| or note like 'b' or note = 'it", " or note like 'b' or note = 'it"],
-    ["with a second open quote", "select * from orders where status = '| or note = 'bob' or note = 'it", " or note = 'bob' or note = 'it"],
+    [
+      "on the same line",
+      "select * from orders where status = '| and note = 'bob' -- it's",
+      " and note = 'bob' -- it's",
+    ],
+    [
+      "behind a type",
+      "select * from orders where status = '| and note > text 'bob' -- it's",
+      " and note > text 'bob' -- it's",
+    ],
+    [
+      "behind a word",
+      "select * from orders where status = '| or note like 'b' or note = 'it",
+      " or note like 'b' or note = 'it",
+    ],
+    [
+      "with a second open quote",
+      "select * from orders where status = '| or note = 'bob' or note = 'it",
+      " or note = 'bob' or note = 'it",
+    ],
     ["in the same list", "select * from orders where status in ('|,'b') -- it's", ",'b') -- it's"],
     ["without spaces", "select * from orders where status='|)or(note='b' -- it's", ")or(note='b' -- it's"],
   ])("keep the SQL that follows an open quote %s", (_, text, rest) => {
@@ -231,7 +307,14 @@ describe("inside of quotes", () => {
   });
 
   it.each([
-    "'not| in'", "'100| %' and active", "'a| +'", "'new| york' -- Bob's shop", "'new| york'\n-- it's", "'new| york' and note = 'it", "'pa|id' -- it's", "'|a.' or active",
+    "'not| in'",
+    "'100| %' and active",
+    "'a| +'",
+    "'new| york' -- Bob's shop",
+    "'new| york'\n-- it's",
+    "'new| york' and note = 'it",
+    "'pa|id' -- it's",
+    "'|a.' or active",
   ])("replace all of a string that is closed: %s", (string) => {
     const [start = "", rest = ""] = string.split("|");
     const text = `select * from orders where status = ${start}`;
@@ -240,8 +323,12 @@ describe("inside of quotes", () => {
   });
 
   it("replace a value with spaces", () => {
-    expect(accept("select * from orders where status = '|not yet' and note = 'x'", "paid")).toBe("select * from orders where status = 'paid' and note = 'x'");
-    expect(accept("select * from orders where status = 'not| yet'", "paid")).toBe("select * from orders where status = 'paid'");
+    expect(accept("select * from orders where status = '|not yet' and note = 'x'", "paid")).toBe(
+      "select * from orders where status = 'paid' and note = 'x'",
+    );
+    expect(accept("select * from orders where status = 'not| yet'", "paid")).toBe(
+      "select * from orders where status = 'paid'",
+    );
   });
 
   it("are not those of a column in another line", () => {
@@ -276,9 +363,16 @@ describe("before a quote", () => {
   });
 
   it("are true and false without quotes, once and in the case of the query", () => {
-    const all = (text: string) => suggest(text, text.length, catalog)?.items.filter(({ label }) => /^(true|false)$/i.test(label));
-    expect(all("select * from orders where active = ")?.map(({ label, kind }) => [label, kind])).toEqual([["true", "value"], ["false", "value"]]);
-    expect(all("SELECT * FROM orders WHERE active IS DISTINCT FROM ")?.map(({ label }) => label)).toEqual(["TRUE", "FALSE"]);
+    const all = (text: string) =>
+      suggest(text, text.length, catalog)?.items.filter(({ label }) => /^(true|false)$/i.test(label));
+    expect(all("select * from orders where active = ")?.map(({ label, kind }) => [label, kind])).toEqual([
+      ["true", "value"],
+      ["false", "value"],
+    ]);
+    expect(all("SELECT * FROM orders WHERE active IS DISTINCT FROM ")?.map(({ label }) => label)).toEqual([
+      "TRUE",
+      "FALSE",
+    ]);
   });
 
   it("are numbers without quotes", () => {
@@ -292,7 +386,7 @@ describe("before a quote", () => {
     "select * from orders where |",
     "select | from orders",
     "select * from orders where status = 'new' and |",
-    "select * from orders where status = \"p|",
+    'select * from orders where status = "p|',
   ])("are not suggested in %j", (text) => {
     expect(at(text) ?? []).toEqual([]);
   });
@@ -309,7 +403,9 @@ describe("values that only the data has", () => {
     const found = suggest(sql, position, catalog);
     const column = found?.unknown?.origin.column.name;
     const items = found && suggestCommon(found, values, catalog)?.items;
-    return column === undefined ? undefined : [column, ...(items ?? []).map(({ label, suffix = "" }) => label + suffix)];
+    return column === undefined
+      ? undefined
+      : [column, ...(items ?? []).map(({ label, suffix = "" }) => label + suffix)];
   };
 
   it("are looked for where the schema has none", () => {
@@ -337,7 +433,11 @@ describe("values that only the data has", () => {
     const sql = "select * from orders where note in ('b', '";
     const found = suggest(sql, sql.length, catalog);
     const items = (found && suggestCommon(found, ["a", "b", "c"], catalog)?.items) ?? [];
-    expect(items.toSorted((a, b) => (b.boost ?? 0) - (a.boost ?? 0)).map(({ label }) => label)).toEqual(["a", "c", "b"]);
+    expect(items.toSorted((a, b) => (b.boost ?? 0) - (a.boost ?? 0)).map(({ label }) => label)).toEqual([
+      "a",
+      "c",
+      "b",
+    ]);
     expect(items[0]?.info).toMatch(/^One of the most common values/);
   });
 });

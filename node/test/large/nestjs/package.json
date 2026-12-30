@@ -2,7 +2,9 @@
   "name": "plotgres-test-nestjs",
   "private": true,
   "type": "module",
-  "scripts": { "build": "tsc" },
+  "scripts": {
+    "build": "tsc"
+  },
   "dependencies": {
     "@nestjs/common": "12.7.6",
     "@nestjs/core": "12.7.6",

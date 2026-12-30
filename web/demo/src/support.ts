@@ -16,6 +16,7 @@ FROM orders JOIN (SELECT id AS customer_id, country FROM customers) AS customers
 ORDER BY id`,
   },
   filesHere: {
-    "/support/tickets": "SELECT id, customer_id, order_id, topic, status, opened_at, closed_at, rating FROM public.tickets",
+    "/support/tickets":
+      "SELECT id, customer_id, order_id, topic, status, opened_at, closed_at, rating FROM public.tickets",
   },
 };

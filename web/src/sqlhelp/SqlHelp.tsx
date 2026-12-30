@@ -43,7 +43,12 @@ export function SqlHelp({ connectionId, wanted, onTake, onClose }: SqlHelpProps)
   const [waiting, setWaiting] = useState(false);
   const [answer, setAnswer] = useState<{ proposal: Proposal; sent: Sending | undefined }>();
   const request = useRef<AbortController>(undefined);
-  const body = (asked: string) => ({ kind: wanted.kind, question: asked, sql: wanted.sql, ...(wanted.error === undefined ? {} : { error: wanted.error }) });
+  const body = (asked: string) => ({
+    kind: wanted.kind,
+    question: asked,
+    sql: wanted.sql,
+    ...(wanted.error === undefined ? {} : { error: wanted.error }),
+  });
 
   /** Asks what would be sent. Nothing leaves Plotgres for that. */
   async function look(asked: string, show: (sending: Sending) => boolean) {
@@ -51,7 +56,11 @@ export function SqlHelp({ connectionId, wanted, onTake, onClose }: SqlHelpProps)
     request.current?.abort();
     request.current = controller;
     try {
-      const sending = await api.request<Sending>(`${path}/preview`, { method: "POST", body: body(asked), signal: controller.signal });
+      const sending = await api.request<Sending>(`${path}/preview`, {
+        method: "POST",
+        body: body(asked),
+        signal: controller.signal,
+      });
       setPreview({ sending, question: asked });
       setFailure(undefined);
       setShowsSent(show(sending));
@@ -66,7 +75,9 @@ export function SqlHelp({ connectionId, wanted, onTake, onClose }: SqlHelpProps)
   useEffect(() => {
     // With a question, there is more to read once it is written.
     void first.current("", (sending) => wanted.kind !== "describe" && mustRead(sending));
-    return () => { request.current?.abort(); };
+    return () => {
+      request.current?.abort();
+    };
     // oxlint-disable-next-line react/exhaustive-deps -- Only once: each opening has a component of its own.
   }, []);
 
@@ -84,7 +95,11 @@ export function SqlHelp({ connectionId, wanted, onTake, onClose }: SqlHelpProps)
     setWaiting(true);
     try {
       let last: Line = {};
-      for await (const lines of api.stream<Line>(path, { method: "POST", body: { ...body(asked), receiver }, signal: controller.signal })) {
+      for await (const lines of api.stream<Line>(path, {
+        method: "POST",
+        body: { ...body(asked), receiver },
+        signal: controller.signal,
+      })) {
         last = lines.at(-1) ?? last;
       }
       if (last.error !== undefined) {
@@ -126,21 +141,49 @@ export function SqlHelp({ connectionId, wanted, onTake, onClose }: SqlHelpProps)
       wide
       title={titles[wanted.kind]}
       onClose={onClose}
-      {...(proposal === undefined ? {} : { loses: canTake ? "The proposal will be lost." : false as const })}
+      {...(proposal === undefined ? {} : { loses: canTake ? "The proposal will be lost." : (false as const) })}
       actions={
         proposal !== undefined ? (
           canTake ? (
             <>
               <Button onClick={onClose}>Discard</Button>
-              <Button variant="primary" onClick={() => { onTake(proposal.sql); }}>Use this SQL</Button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  onTake(proposal.sql);
+                }}
+              >
+                Use this SQL
+              </Button>
             </>
-          ) : <Button variant="primary" onClick={onClose}>Close</Button>
+          ) : (
+            <Button variant="primary" onClick={onClose}>
+              Close
+            </Button>
+          )
         ) : waiting ? (
-          <Button icon="stop" onClick={() => { request.current?.abort(); }}>Stop</Button>
+          <Button
+            icon="stop"
+            onClick={() => {
+              request.current?.abort();
+            }}
+          >
+            Stop
+          </Button>
         ) : (
           <>
-            {preview !== undefined && !mustRead(preview.sending) && !reads && <Button onClick={() => { void look(asked, () => true); }}>Show what is sent</Button>}
-            <Button variant="primary" aria-disabled={!mayAsk} onClick={press}>{preview !== undefined && mustRead(preview.sending) && !reads ? "Read what is sent" : "Send"}</Button>
+            {preview !== undefined && !mustRead(preview.sending) && !reads && (
+              <Button
+                onClick={() => {
+                  void look(asked, () => true);
+                }}
+              >
+                Show what is sent
+              </Button>
+            )}
+            <Button variant="primary" aria-disabled={!mayAsk} onClick={press}>
+              {preview !== undefined && mustRead(preview.sending) && !reads ? "Read what is sent" : "Send"}
+            </Button>
           </>
         )
       }
@@ -157,7 +200,9 @@ export function SqlHelp({ connectionId, wanted, onTake, onClose }: SqlHelpProps)
                 value={question}
                 readOnly={waiting}
                 data-autofocus
-                onChange={({ target }) => { setQuestion(target.value); }}
+                onChange={({ target }) => {
+                  setQuestion(target.value);
+                }}
                 hint="Such as: the sales of each month in this year, without returns."
               />
             )}
@@ -168,52 +213,125 @@ export function SqlHelp({ connectionId, wanted, onTake, onClose }: SqlHelpProps)
           </>
         ) : (
           <>
-            {proposal.sql !== "" && (isSame ? <p>The proposal is the same as your SQL.</p> : <ChangedLines name={wanted.sql.trim() === "" ? "Proposed SQL" : "Difference to your SQL"} before={wanted.sql.trim()} after={proposal.sql} />)}
+            {proposal.sql !== "" &&
+              (isSame ? (
+                <p>The proposal is the same as your SQL.</p>
+              ) : (
+                <ChangedLines
+                  name={wanted.sql.trim() === "" ? "Proposed SQL" : "Difference to your SQL"}
+                  before={wanted.sql.trim()}
+                  after={proposal.sql}
+                />
+              ))}
             {proposal.text !== "" && <p className={styles.answer}>{proposal.text}</p>}
-            <p className={styles.note}>The answer can be wrong, even if it looks right. {canTake ? "Read the SQL before you run it: nothing runs until you do." : "Compare it with what you know about the data."}</p>
-            {answer?.sent !== undefined && (showsSent ? <Sent sending={answer.sent} /> : <div><Button variant="quiet" onClick={() => { setShowsSent(true); }}>Show what was sent</Button></div>)}
+            <p className={styles.note}>
+              The answer can be wrong, even if it looks right.{" "}
+              {canTake
+                ? "Read the SQL before you run it: nothing runs until you do."
+                : "Compare it with what you know about the data."}
+            </p>
+            {answer?.sent !== undefined &&
+              (showsSent ? (
+                <Sent sending={answer.sent} />
+              ) : (
+                <div>
+                  <Button
+                    variant="quiet"
+                    onClick={() => {
+                      setShowsSent(true);
+                    }}
+                  >
+                    Show what was sent
+                  </Button>
+                </div>
+              ))}
           </>
         )}
-        {failure !== undefined && <ErrorState title="No help this time" action={preview === undefined && <Button onClick={() => { setFailure(undefined); void look(asked, () => false); }}>Try again</Button>}>{failure}</ErrorState>}
+        {failure !== undefined && (
+          <ErrorState
+            title="No help this time"
+            action={
+              preview === undefined && (
+                <Button
+                  onClick={() => {
+                    setFailure(undefined);
+                    void look(asked, () => false);
+                  }}
+                >
+                  Try again
+                </Button>
+              )
+            }
+          >
+            {failure}
+          </ErrorState>
+        )}
       </div>
     </Dialog>
   );
 }
 
 /** To whom it goes and what, in one or two sentences. */
-function Destination({ sending: { receiver, tables_sent: sent, tables_total: total, incomplete = false }, wanted: { kind, sql } }: { sending: Sending; wanted: WantedHelp }) {
+function Destination({
+  sending: { receiver, tables_sent: sent, tables_total: total, incomplete = false },
+  wanted: { kind, sql },
+}: {
+  sending: Sending;
+  wanted: WantedHelp;
+}) {
   const parts = [
     ...(kind === "describe" ? ["what you write here"] : []),
     ...(sql.trim() === "" ? [] : ["the SQL in the editor"]),
     ...(kind === "correct" ? ["the kind and the place of the error"] : []),
   ];
-  const count = sent === total ? `all ${total === 1 ? "tables, which is one" : `${String(total)} tables`}` : `${String(sent)} of ${String(total)} tables`;
+  const count =
+    sent === total
+      ? `all ${total === 1 ? "tables, which is one" : `${String(total)} tables`}`
+      : `${String(sent)} of ${String(total)} tables`;
   return (
     <div className={styles.note}>
       <p>
-        This goes to the model <strong>{receiver.model}</strong> at <strong>{receiver.host}</strong>: {parts.join(", ")}, and the names, types, keys and comments of {count}.
-        {" "}Rows, results and the values of parameters stay here.
+        This goes to the model <strong>{receiver.model}</strong> at <strong>{receiver.host}</strong>: {parts.join(", ")}
+        , and the names, types, keys and comments of {count}. Rows, results and the values of parameters stay here.
       </p>
-      {sent < total && <p>Not everything fits. Tables that your text or SQL names come first, then those with a key to them, then those with a similar name.</p>}
+      {sent < total && (
+        <p>
+          Not everything fits. Tables that your text or SQL names come first, then those with a key to them, then those
+          with a similar name.
+        </p>
+      )}
       {incomplete && <p>The database has more tables than Plotgres reads.</p>}
     </div>
   );
 }
 
 /** Exactly what is sent. */
-function Sent({ sending: { instructions, message, left_out: leftOut, tables_sent: sent, tables_total: total } }: { sending: Sending }) {
+function Sent({
+  sending: { instructions, message, left_out: leftOut, tables_sent: sent, tables_total: total },
+}: {
+  sending: Sending;
+}) {
   const more = total - sent - leftOut.length;
   return (
     <>
-      <pre className={styles.sent} tabIndex={0} role="region" aria-label="What is sent">{message}</pre>
+      <pre className={styles.sent} tabIndex={0} role="region" aria-label="What is sent">
+        {message}
+      </pre>
       <details>
         <summary>With these rules for the model, which are always the same</summary>
-        <pre className={styles.sent} tabIndex={0} role="region" aria-label="Rules for the model">{instructions}</pre>
+        <pre className={styles.sent} tabIndex={0} role="region" aria-label="Rules for the model">
+          {instructions}
+        </pre>
       </details>
       {leftOut.length > 0 && (
         <details>
-          <summary>{total - sent === 1 ? "1 table is left out" : `${String(total - sent)} tables are left out`}</summary>
-          <p className={styles.names}>{leftOut.join(", ")}{more > 0 && ` and ${String(more)} more`}</p>
+          <summary>
+            {total - sent === 1 ? "1 table is left out" : `${String(total - sent)} tables are left out`}
+          </summary>
+          <p className={styles.names}>
+            {leftOut.join(", ")}
+            {more > 0 && ` and ${String(more)} more`}
+          </p>
         </details>
       )}
     </>

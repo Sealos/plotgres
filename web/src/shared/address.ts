@@ -13,13 +13,20 @@ export function readAddress(hash: string): SharedAddress {
   const [token = "", ...rest] = hash.replace(/^#/, "").split("?");
   const query = new URLSearchParams(rest.join("?"));
   // Several values of one filter are there one after the other.
-  return { token, values: Object.fromEntries([...new Set(query.keys())].flatMap((name) => {
-    const all = query.getAll(name).filter((value) => value !== "");
-    return all.length === 0 ? [] : [[name, all]];
-  })) };
+  return {
+    token,
+    values: Object.fromEntries(
+      [...new Set(query.keys())].flatMap((name) => {
+        const all = query.getAll(name).filter((value) => value !== "");
+        return all.length === 0 ? [] : [[name, all]];
+      }),
+    ),
+  };
 }
 
 export function writeAddress({ token, values }: SharedAddress): string {
-  const query = new URLSearchParams(Object.entries(values).flatMap(([name, value]) => value.map((each) => [name, each]))).toString();
+  const query = new URLSearchParams(
+    Object.entries(values).flatMap(([name, value]) => value.map((each) => [name, each])),
+  ).toString();
   return `#${token}${query === "" ? "" : `?${query}`}`;
 }

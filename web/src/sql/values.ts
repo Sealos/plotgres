@@ -3,7 +3,10 @@ import { describeDays, describePeriod, type PeriodDays } from "./periods";
 import { readList } from "./several";
 
 /** A value as people read it. */
-export function describeValue({ type, multiple }: Pick<ParameterDeclaration, "type" | "multiple">, value: string): string {
+export function describeValue(
+  { type, multiple }: Pick<ParameterDeclaration, "type" | "multiple">,
+  value: string,
+): string {
   if (multiple === true) {
     return readList(value).join(", ");
   }
@@ -25,10 +28,12 @@ export function hintsFor(
   values: ParameterInput,
   periods: Readonly<Record<string, PeriodDays>> = {},
 ): Readonly<Record<string, string>> {
-  return Object.fromEntries(declarations.flatMap(({ name, defaultValue }) => {
-    const entered = Object.hasOwn(values, name) ? (values[name] ?? "") : "";
-    const value = entered === "" ? (defaultValue ?? "") : entered;
-    const days = Object.hasOwn(periods, name) ? describeDays(value, periods[name]) : undefined;
-    return days === undefined ? [] : [[name, days]];
-  }));
+  return Object.fromEntries(
+    declarations.flatMap(({ name, defaultValue }) => {
+      const entered = Object.hasOwn(values, name) ? (values[name] ?? "") : "";
+      const value = entered === "" ? (defaultValue ?? "") : entered;
+      const days = Object.hasOwn(periods, name) ? describeDays(value, periods[name]) : undefined;
+      return days === undefined ? [] : [[name, days]];
+    }),
+  );
 }

@@ -61,7 +61,14 @@ function Label({ id, label, optional }: { id: string; label: string; optional: b
 }
 
 /** A field whose control is something else than one of those below. */
-export function Field({ name, label, hint, optional, error, children }: FieldTexts & {
+export function Field({
+  name,
+  label,
+  hint,
+  optional,
+  error,
+  children,
+}: FieldTexts & {
   children: (control: ReturnType<typeof useField>["control"] & { className: string | undefined }) => ReactNode;
 }) {
   const { control, notes } = useField({ name, hint, error });
@@ -94,8 +101,20 @@ export function TextField({
   return (
     <div className={cx(styles.field, className)}>
       <Label id={control.id} label={label} optional={optional} />
-      <input type="text" {...props} {...control} list={suggestions.length > 0 ? list : undefined} className={cx(styles.control, code && styles.code)} />
-      {suggestions.length > 0 && <datalist id={list}>{suggestions.map((text) => <option key={text} value={text} />)}</datalist>}
+      <input
+        type="text"
+        {...props}
+        {...control}
+        list={suggestions.length > 0 ? list : undefined}
+        className={cx(styles.control, code && styles.code)}
+      />
+      {suggestions.length > 0 && (
+        <datalist id={list}>
+          {suggestions.map((text) => (
+            <option key={text} value={text} />
+          ))}
+        </datalist>
+      )}
       {notes}
     </div>
   );

@@ -40,10 +40,26 @@ function contrast(a: string, b: string): number {
 
 // Machado, Oliveira and Fernandes (2009), severity 1.
 const visions: Record<string, [Vector, Vector, Vector]> = {
-  protanopia: [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]],
-  deuteranopia: [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.01182, 0.04294, 0.968881]],
-  tritanopia: [[1.255528, -0.076749, -0.178779], [-0.078411, 0.930809, 0.147602], [0.004733, 0.691367, 0.3039]],
-  full: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+  protanopia: [
+    [0.152286, 1.052583, -0.204868],
+    [0.114503, 0.786281, 0.099216],
+    [-0.003882, -0.048116, 1.051998],
+  ],
+  deuteranopia: [
+    [0.367322, 0.860646, -0.227968],
+    [0.280085, 0.672501, 0.047413],
+    [-0.01182, 0.04294, 0.968881],
+  ],
+  tritanopia: [
+    [1.255528, -0.076749, -0.178779],
+    [-0.078411, 0.930809, 0.147602],
+    [0.004733, 0.691367, 0.3039],
+  ],
+  full: [
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+  ],
 };
 
 /** Distance in OKLab, times 100, as seen with a type of vision. */
@@ -51,11 +67,19 @@ function distance(a: string, b: string, vision: [Vector, Vector, Vector]): numbe
   const lab = (hex: string) => {
     const seen = multiply(vision, linear(hex)).map((value) => Math.min(Math.max(value, 0), 1)) as Vector;
     const cones = multiply(
-      [[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566], [0.0883024619, 0.2817188376, 0.6299787005]],
+      [
+        [0.4122214708, 0.5363325363, 0.0514459929],
+        [0.2119034982, 0.6806995451, 0.1073969566],
+        [0.0883024619, 0.2817188376, 0.6299787005],
+      ],
       seen,
     ).map(Math.cbrt) as Vector;
     return multiply(
-      [[0.2104542553, 0.793617785, -0.0040720468], [1.9779984951, -2.428592205, 0.4505937099], [0.0259040371, 0.7827717662, -0.808675766]],
+      [
+        [0.2104542553, 0.793617785, -0.0040720468],
+        [1.9779984951, -2.428592205, 0.4505937099],
+        [0.0259040371, 0.7827717662, -0.808675766],
+      ],
       cones,
     );
   };
@@ -67,7 +91,13 @@ function distance(a: string, b: string, vision: [Vector, Vector, Vector]): numbe
 /** What color-mix makes of two colours in sRGB. */
 function mixed(one: string, other: string, share: number): string {
   const part = (hex: string, start: number) => parseInt(hex.slice(start, start + 2), 16);
-  return `#${[1, 3, 5].map((start) => Math.round(part(one, start) * share + part(other, start) * (1 - share)).toString(16).padStart(2, "0")).join("")}`;
+  return `#${[1, 3, 5]
+    .map((start) =>
+      Math.round(part(one, start) * share + part(other, start) * (1 - share))
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
 }
 
 /** The colours on the screen with a theme. What it does not change is as in tokens.css. */
@@ -92,7 +122,10 @@ const texts: readonly (readonly [text: string, ground: string])[] = [
   ["text", "field"],
   ["text", "frame-hover"],
   // The grounds of cells in a table, also for links.
-  ...["danger-soft", "warning-soft", "success-soft", "info-soft", "control"].flatMap((ground): [string, string][] => [["text", ground], ["link", ground]]),
+  ...["danger-soft", "warning-soft", "success-soft", "info-soft", "control"].flatMap((ground): [string, string][] => [
+    ["text", ground],
+    ["link", ground],
+  ]),
   ["text-muted", "control"],
   ["on-accent", "accent"],
   ["on-selection", "selection"],
@@ -105,7 +138,9 @@ const texts: readonly (readonly [text: string, ground: string])[] = [
     ["text-muted", `${tone}-soft`],
   ]),
 ];
-const syntax = ["keyword", "string", "number", "type"].flatMap((part) => ["surface", "sunken", "accent-soft"].map((ground) => [part, ground] as const));
+const syntax = ["keyword", "string", "number", "type"].flatMap((part) =>
+  ["surface", "sunken", "accent-soft"].map((ground) => [part, ground] as const),
+);
 const series = Array.from({ length: 8 }, (_, index) => `chart-${String(index + 1)}`);
 
 /** Every pair that is not told apart well enough, for all rules that depend on the theme. */
@@ -162,7 +197,9 @@ function problemsOf(theme: Theme, mode: Mode): string[] {
   return problems;
 }
 
-const themes = Object.values(readyThemes).flatMap((theme) => (["light", "dark"] as const).map((mode) => ({ name: theme.name, mode, theme })));
+const themes = Object.values(readyThemes).flatMap((theme) =>
+  (["light", "dark"] as const).map((mode) => ({ name: theme.name, mode, theme })),
+);
 
 describe.each(themes)("$name, $mode", ({ theme, mode }) => {
   const token = tokensOf(theme, mode);
@@ -207,7 +244,9 @@ describe.each<Mode>(["light", "dark"])("charts, %s", (mode) => {
       for (const [b, other] of colors.entries()) {
         if (a < b && !isKnown(a, b)) {
           for (const [name, vision] of Object.entries(visions)) {
-            expect(distance(color, other, vision), `${color} and ${other}, ${name}`).toBeGreaterThanOrEqual(name === "full" ? 15 : 8);
+            expect(distance(color, other, vision), `${color} and ${other}, ${name}`).toBeGreaterThanOrEqual(
+              name === "full" ? 15 : 8,
+            );
           }
         }
       }
@@ -241,18 +280,26 @@ describe("themes", () => {
     }
   });
 
-  it.each(Object.values(readyThemes).filter(({ contrast: kind }) => kind === "normal"))("have their own accent on the rail too: $name", (theme) => {
-    expect(derive(theme, "light")["rail-accent"]).toBe(theme.accent);
-  });
+  it.each(Object.values(readyThemes).filter(({ contrast: kind }) => kind === "normal"))(
+    "have their own accent on the rail too: $name",
+    (theme) => {
+      expect(derive(theme, "light")["rail-accent"]).toBe(theme.accent);
+    },
+  );
 
   it("mark what is selected if their accent is only a grey", () => {
     const marks = (theme: Theme) => derive(theme, "light")["selected-mark"] !== "transparent";
-    expect(Object.entries(readyThemes).filter(([, theme]) => marks(theme)).map(([name]) => name)).toEqual(["ink"]);
+    expect(
+      Object.entries(readyThemes)
+        .filter(([, theme]) => marks(theme))
+        .map(([name]) => name),
+    ).toEqual(["ink"]);
     expect(marks({ ...readyThemes.fjord, accent: "#808080" })).toBe(true);
   });
 
   it("have an outline around what is filled with an accent that is almost the ground", () => {
-    const outlined = (theme: Theme) => (["light", "dark"] as const).filter((mode) => derive(theme, mode)["accent-outline"] !== "transparent");
+    const outlined = (theme: Theme) =>
+      (["light", "dark"] as const).filter((mode) => derive(theme, mode)["accent-outline"] !== "transparent");
     for (const theme of Object.values(readyThemes)) {
       expect([theme.name, outlined(theme)]).toEqual([theme.name, theme.name === "Ink" ? ["dark"] : []]);
     }
@@ -261,20 +308,37 @@ describe("themes", () => {
 
   it("can be read whatever somebody chooses", () => {
     let state = 184;
-    const random = () => { // mulberry32, always from the same start
+    const random = () => {
+      // mulberry32, always from the same start
       state = (state + 0x6d2b79f5) | 0;
       let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
       mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
       return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
     };
-    const color = () => `#${Math.floor(random() * 2 ** 24).toString(16).padStart(6, "0")}`;
+    const color = () =>
+      `#${Math.floor(random() * 2 ** 24)
+        .toString(16)
+        .padStart(6, "0")}`;
     const edges = ["#000000", "#ffffff", "#ff0000", "#00ff00", "#0000ff", "#ffff00", "#808080"];
     const chosen: Theme[] = [
-      ...edges.flatMap((accent) => edges.map((ground) => ({ name: "", accent, ground, rail: ground, contrast: "normal" as const }))),
-      ...Array.from({ length: 500 }, () => ({ name: "", accent: color(), ground: color(), rail: color(), contrast: random() < 0.25 ? "high" as const : "normal" as const })),
+      ...edges.flatMap((accent) =>
+        edges.map((ground) => ({ name: "", accent, ground, rail: ground, contrast: "normal" as const })),
+      ),
+      ...Array.from({ length: 500 }, () => ({
+        name: "",
+        accent: color(),
+        ground: color(),
+        rail: color(),
+        contrast: random() < 0.25 ? ("high" as const) : ("normal" as const),
+      })),
     ];
-    const problems = chosen.flatMap((theme) => (["light", "dark"] as const).flatMap((mode) =>
-      problemsOf(theme, mode).map((problem) => `${theme.accent} ${theme.ground} ${theme.rail} ${theme.contrast}, ${problem}`)));
+    const problems = chosen.flatMap((theme) =>
+      (["light", "dark"] as const).flatMap((mode) =>
+        problemsOf(theme, mode).map(
+          (problem) => `${theme.accent} ${theme.ground} ${theme.rail} ${theme.contrast}, ${problem}`,
+        ),
+      ),
+    );
     expect(problems).toEqual([]);
   });
 });
@@ -285,7 +349,11 @@ describe("the areas of treemaps", () => {
       const color = original(name, mode);
       expect([name, contrast(original(name.replace("chart-", "chart-on-"), mode), color) >= 4.5]).toEqual([name, true]);
       for (const tint of tints.slice(1)) {
-        expect([name, tint, contrast(original("chart-ink", mode), mixed(color, original("chart-ground", mode), tint / 100)) >= 4.5]).toEqual([name, tint, true]);
+        expect([
+          name,
+          tint,
+          contrast(original("chart-ink", mode), mixed(color, original("chart-ground", mode), tint / 100)) >= 4.5,
+        ]).toEqual([name, tint, true]);
       }
     }
   });

@@ -53,25 +53,45 @@ export function DashboardsPage() {
   const [dismissed, setDismissed] = useState(() => readDismissed(user.id));
   // Only once all of it is known, so that no step is shown that was done long ago.
   const { showing, isSettled } = useShowing(user, !dismissed);
-  const known = dismissed || !isSettled || connections === undefined || questions.data === undefined || dashboards.data === undefined ? undefined : {
-    role: user.role,
-    connections: connections.connections,
-    questions: questions.data.questions,
-    dashboards: dashboards.data.dashboards,
-  };
+  const known =
+    dismissed ||
+    !isSettled ||
+    connections === undefined ||
+    questions.data === undefined ||
+    dashboards.data === undefined
+      ? undefined
+      : {
+          role: user.role,
+          connections: connections.connections,
+          questions: questions.data.questions,
+          dashboards: dashboards.data.dashboards,
+        };
   const steps = known === undefined ? [] : stepsFor({ ...known, showing });
   const hasNoConnection = !needsConnection && connections?.connections.length === 0;
 
-  const isFindingSteps = !dismissed && (!isSettled || (connections === undefined && connectionsFailed === undefined) || (questions.data === undefined && questions.error === undefined));
+  const isFindingSteps =
+    !dismissed &&
+    (!isSettled ||
+      (connections === undefined && connectionsFailed === undefined) ||
+      (questions.data === undefined && questions.error === undefined));
 
   const columns: ListColumn<DashboardSummary>[] = [
     {
       header: "Name",
-      cell: (item) => <RowName icon="dashboards" detail={item.description}><Link to={`/dashboards/${item.id}`}>{item.name}</Link><PrivateMark item={item} /></RowName>,
+      cell: (item) => (
+        <RowName icon="dashboards" detail={item.description}>
+          <Link to={`/dashboards/${item.id}`}>{item.name}</Link>
+          <PrivateMark item={item} />
+        </RowName>
+      ),
     },
     // What is the same for all of them tells nothing.
-    ...((offered?.authors.length ?? 0) > 1 ? [{ header: "Author", cell: ({ created_by }: DashboardSummary) => created_by.name, wideOnly: true }] : []),
-    ...((offered?.tags.length ?? 0) > 0 ? [{ header: "Tags", cell: ({ tags }: DashboardSummary) => <Tags tags={tags} />, wideOnly: true }] : []),
+    ...((offered?.authors.length ?? 0) > 1
+      ? [{ header: "Author", cell: ({ created_by }: DashboardSummary) => created_by.name, wideOnly: true }]
+      : []),
+    ...((offered?.tags.length ?? 0) > 0
+      ? [{ header: "Tags", cell: ({ tags }: DashboardSummary) => <Tags tags={tags} />, wideOnly: true }]
+      : []),
     { header: "Last change", cell: ({ updated_at }) => <TimeAgo time={updated_at} />, wideOnly: true },
   ];
   columns.push({
@@ -81,7 +101,13 @@ export function DashboardsPage() {
   });
 
   const create = (label: string) => (
-    <Button variant="primary" icon="plus" onClick={() => { setCreating(true); }}>
+    <Button
+      variant="primary"
+      icon="plus"
+      onClick={() => {
+        setCreating(true);
+      }}
+    >
       {label}
     </Button>
   );
@@ -93,7 +119,11 @@ export function DashboardsPage() {
           <SearchField label="Search dashboards" value={search} onChange={setSearch} />
         )}
       </PageHeader>
-      {dashboards.data !== undefined && hasDrafts() && <Suspense><UnlistedDashboards /></Suspense>}
+      {dashboards.data !== undefined && hasDrafts() && (
+        <Suspense>
+          <UnlistedDashboards />
+        </Suspense>
+      )}
       {!wide && <PhoneFilters offered={offered} folders={folders} />}
       <ActiveFilters facets={facets} folders={folders} offered={offered} />
       {steps.length > 0 && (
@@ -101,9 +131,14 @@ export function DashboardsPage() {
           steps={steps}
           canImport={user.role === "administrator"}
           showing={showing}
-          ownPrivate={dashboards.data?.dashboards.find(({ owner, has_questions, folder_id }) => owner.id === user.id && has_questions === true && folder_id === personalFolder)}
+          ownPrivate={dashboards.data?.dashboards.find(
+            ({ owner, has_questions, folder_id }) =>
+              owner.id === user.id && has_questions === true && folder_id === personalFolder,
+          )}
           emptyDashboard={dashboards.data?.dashboards.find(({ owner }) => owner.id === user.id)}
-          onNewDashboard={() => { setCreating(true); }}
+          onNewDashboard={() => {
+            setCreating(true);
+          }}
           onDismiss={() => {
             noteDismissed(user.id);
             setDismissed(true);
@@ -116,10 +151,16 @@ export function DashboardsPage() {
             if (steps.length > 0) {
               return undefined;
             }
-            return isFindingSteps ? <LoadingState>Loading the dashboards</LoadingState> : needsConnection ? (
+            return isFindingSteps ? (
+              <LoadingState>Loading the dashboards</LoadingState>
+            ) : needsConnection ? (
               <EmptyState
                 title="Start with a database"
-                action={<LinkButton to="/connections/new" variant="primary">Connect a database</LinkButton>}
+                action={
+                  <LinkButton to="/connections/new" variant="primary">
+                    Connect a database
+                  </LinkButton>
+                }
               >
                 Connect a PostgreSQL database, ask a question about it, and put the result on a dashboard.
               </EmptyState>
@@ -127,8 +168,15 @@ export function DashboardsPage() {
               <EmptyState title="No dashboards yet" action={canEdit && create("Create a dashboard")}>
                 {canEdit
                   ? "A dashboard shows the results of several questions together, with current data."
-                  : hasNoConnection ? "Nobody has created a dashboard yet." : "Nobody has created a dashboard yet. In the meantime, look at the questions."}
-                {hasNoConnection && <> <NoAccess /></>}
+                  : hasNoConnection
+                    ? "Nobody has created a dashboard yet."
+                    : "Nobody has created a dashboard yet. In the meantime, look at the questions."}
+                {hasNoConnection && (
+                  <>
+                    {" "}
+                    <NoAccess />
+                  </>
+                )}
               </EmptyState>
             );
           }
@@ -138,14 +186,27 @@ export function DashboardsPage() {
               {found === undefined ? undefined : found.length === 0 ? (
                 <EmptyState title="Nothing found">No dashboard fits the search and the filters.</EmptyState>
               ) : (
-                <ListTable label="Dashboards" items={found} groups={groups} keyOf={({ id }) => id} columns={columns} edge onEnd={listed.onEnd} />
+                <ListTable
+                  label="Dashboards"
+                  items={found}
+                  groups={groups}
+                  keyOf={({ id }) => id}
+                  columns={columns}
+                  edge
+                  onEnd={listed.onEnd}
+                />
               )}
               <MoreItems list={listed} failed="The dashboards could not be loaded" />
             </>
           );
         }}
       </ResourceView>
-      <DashboardDialog open={creating} onClose={() => { setCreating(false); }} />
+      <DashboardDialog
+        open={creating}
+        onClose={() => {
+          setCreating(false);
+        }}
+      />
       {dialogs}
     </>
   );

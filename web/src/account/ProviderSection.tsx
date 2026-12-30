@@ -48,7 +48,11 @@ export function ProviderSection({ signIn, onChanged }: { signIn: OwnSignIn; onCh
       ref={region}
       id="providers"
       title="Other ways to sign in"
-      description={canChange ? "Connect an account that you have elsewhere, to sign in without your password." : "You sign in through these. An administrator can change that."}
+      description={
+        canChange
+          ? "Connect an account that you have elsewhere, to sign in without your password."
+          : "You sign in through these. An administrator can change that."
+      }
     >
       {identities.length > 0 && (
         <ListTable
@@ -57,21 +61,28 @@ export function ProviderSection({ signIn, onChanged }: { signIn: OwnSignIn; onCh
           keyOf={({ id }) => id}
           columns={[
             { header: "Provider", cell: nameOf },
-            { header: "Last used", cell: ({ last_used_at: time }) => (time === null ? "Never" : <TimeAgo time={time} />) },
+            {
+              header: "Last used",
+              cell: ({ last_used_at: time }) => (time === null ? "Never" : <TimeAgo time={time} />),
+            },
             ...(canChange
-              ? [{
-                  header: "Disconnect",
-                  cell: (identity: Identity) => (
-                    <Button
-                      variant="quiet"
-                      pending={pending}
-                      aria-label={`Disconnect ${nameOf(identity)}`}
-                      onClick={() => { void remove(identity); }}
-                    >
-                      Disconnect
-                    </Button>
-                  ),
-                }]
+              ? [
+                  {
+                    header: "Disconnect",
+                    cell: (identity: Identity) => (
+                      <Button
+                        variant="quiet"
+                        pending={pending}
+                        aria-label={`Disconnect ${nameOf(identity)}`}
+                        onClick={() => {
+                          void remove(identity);
+                        }}
+                      >
+                        Disconnect
+                      </Button>
+                    ),
+                  },
+                ]
               : []),
           ]}
         />
@@ -79,12 +90,28 @@ export function ProviderSection({ signIn, onChanged }: { signIn: OwnSignIn; onCh
       {free.length > 0 && (
         <div className={styles.providers}>
           {free.map((provider) => (
-            <Button key={provider.id} icon="link" onClick={() => { setAdding(provider); }}>Connect {provider.name}</Button>
+            <Button
+              key={provider.id}
+              icon="link"
+              onClick={() => {
+                setAdding(provider);
+              }}
+            >
+              Connect {provider.name}
+            </Button>
           ))}
         </div>
       )}
-      <Dialog open={adding !== undefined} title={`Connect ${adding?.name ?? ""}`} onClose={() => { setAdding(undefined); }}>
-        {adding !== undefined && <ConnectForm provider={adding} needsCode={(signIn.second_factor?.since ?? null) !== null} />}
+      <Dialog
+        open={adding !== undefined}
+        title={`Connect ${adding?.name ?? ""}`}
+        onClose={() => {
+          setAdding(undefined);
+        }}
+      >
+        {adding !== undefined && (
+          <ConnectForm provider={adding} needsCode={(signIn.second_factor?.since ?? null) !== null} />
+        )}
       </Dialog>
     </PageSection>
   );
@@ -99,7 +126,10 @@ function ConnectForm({ provider: { id, name }, needsCode }: { provider: SignInPr
   async function start(values: FormData) {
     setPending(true);
     try {
-      const { url } = await api.request<{ url: string }>(`/api/account/identities/${id}`, { method: "POST", body: proofOf(values) });
+      const { url } = await api.request<{ url: string }>(`/api/account/identities/${id}`, {
+        method: "POST",
+        body: proofOf(values),
+      });
       rememberStart("/account");
       goTo(url);
     } catch (error) {
@@ -114,11 +144,17 @@ function ConnectForm({ provider: { id, name }, needsCode }: { provider: SignInPr
       pending={pending}
       errors={errors}
       validate={(values) => requireFields(values, proofRequired(values))}
-      onSubmit={(values) => { void start(values); }}
+      onSubmit={(values) => {
+        void start(values);
+      }}
     >
       <p>Sign in to {name} to connect that account. After that, you can use it to sign in here.</p>
       <OwnProof needsCode={needsCode} autoFocus />
-      <div><Button type="submit" variant="primary" pending={pending}>Go to {name}</Button></div>
+      <div>
+        <Button type="submit" variant="primary" pending={pending}>
+          Go to {name}
+        </Button>
+      </div>
     </Form>
   );
 }

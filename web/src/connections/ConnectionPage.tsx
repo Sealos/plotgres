@@ -63,12 +63,27 @@ export function ConnectionPage() {
       failed="The connection could not be loaded"
       back={back}
     >
-      {(data) => <Connection key={data.id} connection={data} section={section === "" ? "settings" : (section as Section)} onRightsChecked={onRightsChecked} />}
+      {(data) => (
+        <Connection
+          key={data.id}
+          connection={data}
+          section={section === "" ? "settings" : (section as Section)}
+          onRightsChecked={onRightsChecked}
+        />
+      )}
     </ResourceView>
   );
 }
 
-function Connection({ connection, section, onRightsChecked }: { connection: ConnectionSummary; section: Section; onRightsChecked: () => void }) {
+function Connection({
+  connection,
+  section,
+  onRightsChecked,
+}: {
+  connection: ConnectionSummary;
+  section: Section;
+  onRightsChecked: () => void;
+}) {
   const { user } = useSession();
   const navigate = useNavigate();
   const { id, name, access } = connection;
@@ -81,7 +96,9 @@ function Connection({ connection, section, onRightsChecked }: { connection: Conn
           canEdit("builder", access) && (
             <>
               {canEdit("sql", access) && <LinkButton to={newQuestionPath("sql", id)}>Write SQL</LinkButton>}
-              <LinkButton to={newQuestionPath("builder", id)} icon="plus">New question</LinkButton>
+              <LinkButton to={newQuestionPath("builder", id)} icon="plus">
+                New question
+              </LinkButton>
             </>
           )
         }
@@ -92,12 +109,18 @@ function Connection({ connection, section, onRightsChecked }: { connection: Conn
         <Tabs
           label="Connection"
           selected={section}
-          onSelect={(next) => { void navigate(next === "settings" ? `/connections/${id}` : `/connections/${id}/${next}`); }}
+          onSelect={(next) => {
+            void navigate(next === "settings" ? `/connections/${id}` : `/connections/${id}/${next}`);
+          }}
           tabs={[
             { id: "settings", label: "Settings", content: <ConnectionEditor connection={details} /> },
             { id: "access", label: "Access", content: <AccessEditor connection={details} /> },
             { id: "schema", label: "Schema", content: <Schema connectionId={id} /> },
-            { id: "user", label: "Database user", content: <DatabaseUser connection={details} onLooked={onRightsChecked} /> },
+            {
+              id: "user",
+              label: "Database user",
+              content: <DatabaseUser connection={details} onLooked={onRightsChecked} />,
+            },
             { id: "databases", label: "Other databases", content: <ForeignDatabases connection={details} /> },
           ]}
         />
@@ -117,7 +140,9 @@ function Schema({ connectionId }: { connectionId: string }) {
   const { preview, onPreview } = useTablePreview(connectionId);
   return (
     <>
-      <div className={styles.schema}><SchemaBrowser {...schema} onPreview={onPreview} /></div>
+      <div className={styles.schema}>
+        <SchemaBrowser {...schema} onPreview={onPreview} />
+      </div>
       {preview}
     </>
   );

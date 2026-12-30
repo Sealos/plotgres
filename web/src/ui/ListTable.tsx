@@ -27,7 +27,9 @@ interface ListTableProps<Item> {
   label: string;
   items: readonly Item[];
   /** The same items, split into named groups. */
-  groups?: readonly { /** If two can have the same title. */ key?: string; title: string; items: readonly Item[] }[] | undefined;
+  groups?:
+    | readonly { /** If two can have the same title. */ key?: string; title: string; items: readonly Item[] }[]
+    | undefined;
   keyOf: (item: Item) => string;
   /** The first column identifies the row, so it usually holds its link. */
   columns: readonly ListColumn<Item>[];
@@ -42,7 +44,8 @@ interface ListTableProps<Item> {
 }
 
 const needed = { 26: styles.needs26, 40: styles.needs40, 52: styles.needs52 };
-const roomClass = ({ wideOnly, needs }: Pick<ListColumn<unknown>, "wideOnly" | "needs">) => cx(wideOnly === true && styles.wideOnly, needs !== undefined && needed[needs]);
+const roomClass = ({ wideOnly, needs }: Pick<ListColumn<unknown>, "wideOnly" | "needs">) =>
+  cx(wideOnly === true && styles.wideOnly, needs !== undefined && needed[needs]);
 
 /** How long a pointer stays on a line that somebody looks at, in milliseconds. */
 const rest = 120;
@@ -62,14 +65,32 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
  * A compact list of things to open, such as questions or connections, one line each.
  * For the rows of a query use ResultsTable.
  */
-export function ListTable<Item>({ label, items, groups, keyOf, columns, edge = false, onEnd, marked, onMark }: ListTableProps<Item>) {
+export function ListTable<Item>({
+  label,
+  items,
+  groups,
+  keyOf,
+  columns,
+  edge = false,
+  onEnd,
+  marked,
+  onMark,
+}: ListTableProps<Item>) {
   const resting = useRef<number>(undefined);
-  useEffect(() => () => { window.clearTimeout(resting.current); }, []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(resting.current);
+    },
+    [],
+  );
   const table = useRef<HTMLTableElement>(null);
   const [first, ...others] = columns;
   const split = groups ?? [{ key: "", title: "", items }];
   type Line = { title: string } | { item: Item };
-  const lines = split.map((group): readonly Line[] => [...(group.title === "" ? [] : [{ title: group.title }]), ...group.items.map((item) => ({ item }))]);
+  const lines = split.map((group): readonly Line[] => [
+    ...(group.title === "" ? [] : [{ title: group.title }]),
+    ...group.items.map((item) => ({ item })),
+  ]);
   const count = lines.reduce((sum, { length }) => sum + length, 0);
 
   const draw = (line: Line, index: number, measure?: (line: Element | null) => void) => {
@@ -78,7 +99,9 @@ export function ListTable<Item>({ label, items, groups, keyOf, columns, edge = f
     if ("title" in line) {
       return (
         <tr key="title" className={styles.group} {...place}>
-          <th scope="rowgroup" colSpan={columns.length}>{line.title}</th>
+          <th scope="rowgroup" colSpan={columns.length}>
+            {line.title}
+          </th>
         </tr>
       );
     }
@@ -88,15 +111,23 @@ export function ListTable<Item>({ label, items, groups, keyOf, columns, edge = f
         key={keyOf(item)}
         {...place}
         data-marked={marked === keyOf(item) || undefined}
-        {...(onMark === undefined ? {} : {
-          onFocus: () => { onMark(keyOf(item)); },
-          // A pointer on its way to somewhere else changes nothing.
-          onPointerMove: () => {
-            window.clearTimeout(resting.current);
-            resting.current = window.setTimeout(() => { onMark(keyOf(item)); }, rest);
-          },
-          onPointerLeave: () => { window.clearTimeout(resting.current); },
-        })}
+        {...(onMark === undefined
+          ? {}
+          : {
+              onFocus: () => {
+                onMark(keyOf(item));
+              },
+              // A pointer on its way to somewhere else changes nothing.
+              onPointerMove: () => {
+                window.clearTimeout(resting.current);
+                resting.current = window.setTimeout(() => {
+                  onMark(keyOf(item));
+                }, rest);
+              },
+              onPointerLeave: () => {
+                window.clearTimeout(resting.current);
+              },
+            })}
       >
         <th scope="row">{first?.cell(item)}</th>
         {others.map(({ header, cell, long, ...room }) => (
@@ -115,19 +146,29 @@ export function ListTable<Item>({ label, items, groups, keyOf, columns, edge = f
       start += all.length;
       const shown = all.slice(Math.max(0, from - begins), Math.max(0, to + 1 - begins));
       const group = split[index];
-      return (all.length === 0 || shown.length > 0) && (
-        <tbody key={group?.key ?? group?.title}>{shown.map((line, at) => draw(line, begins + Math.max(0, from - begins) + at, measure))}</tbody>
+      return (
+        (all.length === 0 || shown.length > 0) && (
+          <tbody key={group?.key ?? group?.title}>
+            {shown.map((line, at) => draw(line, begins + Math.max(0, from - begins) + at, measure))}
+          </tbody>
+        )
       );
     });
   };
   // It stays so with its last page, and when more could not be loaded: made anew, the table would lose the focus and close menus.
   const [wasLong, setWasLong] = useState(false);
-  const isLong = wasLong || edge && (count > mostDrawn || onEnd !== undefined);
+  const isLong = wasLong || (edge && (count > mostDrawn || onEnd !== undefined));
   if (isLong && !wasLong) {
     setWasLong(true);
   }
   const list = (
-    <table ref={table} className={cx(styles.list, edge && styles.edge)} aria-label={label} aria-rowcount={isLong ? count + 1 : undefined} onKeyDown={moveBetweenRows}>
+    <table
+      ref={table}
+      className={cx(styles.list, edge && styles.edge)}
+      aria-label={label}
+      aria-rowcount={isLong ? count + 1 : undefined}
+      onKeyDown={moveBetweenRows}
+    >
       <thead>
         <tr>
           {columns.map(({ header, headerHidden, ...room }) => (
@@ -137,7 +178,9 @@ export function ListTable<Item>({ label, items, groups, keyOf, columns, edge = f
           ))}
         </tr>
       </thead>
-      {!isLong ? body() : (
+      {!isLong ? (
+        body()
+      ) : (
         <Suspense fallback={body(0, mostDrawn / 4)}>
           <LongList count={count} size={lineHeight} list={table} onEnd={onEnd}>
             {({ first: from, last: to, before, after, measure }) => (
@@ -160,5 +203,9 @@ const lineHeight = 40;
 
 /** The place of lines that are not drawn. */
 const Room = ({ height, columns }: { height: number; columns: number }) => (
-  <tbody aria-hidden="true" className={styles.room}><tr><td colSpan={columns} style={{ height }} /></tr></tbody>
+  <tbody aria-hidden="true" className={styles.room}>
+    <tr>
+      <td colSpan={columns} style={{ height }} />
+    </tr>
+  </tbody>
 );

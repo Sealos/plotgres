@@ -1,7 +1,15 @@
 import { parseTime } from "../charts/format";
 import { kindOf, type VisualizationType } from "../charts/kinds";
 import { startOf } from "./readable";
-import { isNumeric, isReference, isTemporal, type Period, type ResultColumn, type ResultSet, type Value } from "./resultSet";
+import {
+  isNumeric,
+  isReference,
+  isTemporal,
+  type Period,
+  type ResultColumn,
+  type ResultSet,
+  type Value,
+} from "./resultSet";
 
 /*
  * Whether a result is a time series, and which of its rows is the latest. internal/timeline does the same
@@ -28,7 +36,14 @@ export interface Moment {
 export function clockIn(timeZone: string, instant: number): number | undefined {
   try {
     const parts = new Intl.DateTimeFormat("en", {
-      timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
+      timeZone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      second: "numeric",
     }).formatToParts(instant);
     const of = (name: Intl.DateTimeFormatPartTypes) => Number(parts.find(({ type }) => type === name)?.value);
     return Date.UTC(of("year"), of("month") - 1, of("day"), of("hour"), of("minute"), of("second"));
@@ -70,7 +85,9 @@ export function momentOf({ timeZone, askedAt }: Pick<ResultSet, "timeZone" | "as
       if (now !== undefined) {
         return isAt(now);
       }
-      return hasOffset(text) ? isAt(askedAt + time.clock - time.instant) : isAt(askedAt - 12 * hour) && isAt(askedAt + 14 * hour);
+      return hasOffset(text)
+        ? isAt(askedAt + time.clock - time.instant)
+        : isAt(askedAt - 12 * hour) && isAt(askedAt + 14 * hour);
     },
   };
 }
@@ -86,7 +103,8 @@ export interface Axis {
 /** Also money and durations, which charts do not draw. */
 const isAmount = (type: string) => isNumeric(type) || type === "money" || type === "interval";
 
-const isOnly = (columns: readonly ResultColumn[], name: string) => columns.filter((column) => column.name === name).length === 1;
+const isOnly = (columns: readonly ResultColumn[], name: string) =>
+  columns.filter((column) => column.name === name).length === 1;
 
 /**
  * The position of the column by which a result is a time series, as far as its columns tell. A list of things that
@@ -97,7 +115,12 @@ const isOnly = (columns: readonly ResultColumn[], name: string) => columns.filte
 export function timeColumn(columns: readonly ResultColumn[], axis?: Axis): number | undefined {
   if (axis !== undefined && kindOf(axis.type).inOrder) {
     const { x } = axis;
-    const at = typeof x === "number" ? x : typeof x === "string" && isOnly(columns, x) ? columns.findIndex(({ name }) => name === x) : -1;
+    const at =
+      typeof x === "number"
+        ? x
+        : typeof x === "string" && isOnly(columns, x)
+          ? columns.findIndex(({ name }) => name === x)
+          : -1;
     if (isTemporal(columns[at]?.type ?? "")) {
       return at;
     }
@@ -116,7 +139,8 @@ function datesOf(result: ResultSet, column: number) {
   const texts = Array.from({ length: result.rowCount }, (_, row) => result.value(row, column));
   const times = texts.map((text) => parseTime(text)?.instant);
   const dated = times.filter((time) => time !== undefined);
-  const isInOrder = (compare: (before: number, next: number) => boolean) => dated.every((time, index) => index === 0 || compare(dated[index - 1] ?? time, time));
+  const isInOrder = (compare: (before: number, next: number) => boolean) =>
+    dated.every((time, index) => index === 0 || compare(dated[index - 1] ?? time, time));
   return {
     texts,
     times,
@@ -148,8 +172,11 @@ export function seriesBy(result: ResultSet, axis?: Axis): string | undefined {
 export function isOldestFirst(result: ResultSet, column: number, moment: Moment): boolean {
   const { texts, times } = datesOf(result, column);
   const [first] = times;
-  return first !== undefined && times.every((time) => time === undefined || time >= first) &&
-    times.some((time, row) => time !== undefined && time > first && moment.hasBegun(texts[row] ?? null) !== false);
+  return (
+    first !== undefined &&
+    times.every((time) => time === undefined || time >= first) &&
+    times.some((time, row) => time !== undefined && time > first && moment.hasBegun(texts[row] ?? null) !== false)
+  );
 }
 
 /**
@@ -162,9 +189,10 @@ export function oldestBy(result: ResultSet, axis?: Axis): string | undefined {
   const isNamed = (at: number) => columns[at]?.name !== "" && isOnly(columns, columns[at]?.name ?? "");
   const isDated = (at: number) => datesOf(result, at).times.some((time) => time !== undefined);
   const series = timeColumn(columns, axis);
-  const candidates = series !== undefined && isNamed(series) && isDated(series)
-    ? [series]
-    : columns.flatMap(({ type }, at) => (isTemporal(type) && isNamed(at) ? [at] : []));
+  const candidates =
+    series !== undefined && isNamed(series) && isDated(series)
+      ? [series]
+      : columns.flatMap(({ type }, at) => (isTemporal(type) && isNamed(at) ? [at] : []));
   const found = candidates.find((at) => isOldestFirst(result, at, moment));
   return found === undefined ? undefined : columns[found]?.name;
 }
@@ -202,7 +230,10 @@ export function latestRow(result: ResultSet, column: number, moment: Moment): nu
     return undefined;
   }
   // If the question asks for the newest row alone, it has chosen between several with the same date.
-  const isLatestThere = result.columns[column]?.newest_first === true && falls &&
-    ((result.rowCount === 1 && !result.truncated) || times.some((time, row) => row > possible && time !== times[possible]));
+  const isLatestThere =
+    result.columns[column]?.newest_first === true &&
+    falls &&
+    ((result.rowCount === 1 && !result.truncated) ||
+      times.some((time, row) => row > possible && time !== times[possible]));
   return isCut && !isLatestThere ? undefined : possible;
 }

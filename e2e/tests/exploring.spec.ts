@@ -12,12 +12,17 @@ test.describe("as an editor", () => {
   test.use({ role: "editor" });
 
   test("past queries are found by their SQL, their question and their connection", async ({ page, library }) => {
-    const [first, second] = [await library.connection({ default_access: "sql" }), await library.connection({ default_access: "sql" })];
+    const [first, second] = [
+      await library.connection({ default_access: "sql" }),
+      await library.connection({ default_access: "sql" }),
+    ];
     const marker = unique("found").replace(" ", "_");
     const run = async (connection: { id: string }, data: object) => {
       expect((await page.request.post(`/api/connections/${connection.id}/run`, { data })).status()).toBe(200);
     };
-    const question = await library.question(first, `select count(*) as ${marker} from customers`, { name: unique("Customers per year") });
+    const question = await library.question(first, `select count(*) as ${marker} from customers`, {
+      name: unique("Customers per year"),
+    });
     await run(first, { sql: `select status, count(*) as ${marker} from orders group by status` });
     await run(second, { sql: `select kind, count(*) as ${marker} from events group by kind` });
     // The editor runs its text, and the history knows of which question it is.
@@ -83,7 +88,9 @@ test.describe("as an editor", () => {
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Preview" })).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(rowsOf(page, "events").getByText("100 rows of this table in public, in no particular order.")).toBeVisible();
+    await expect(
+      rowsOf(page, "events").getByText("100 rows of this table in public, in no particular order."),
+    ).toBeVisible();
     await page.keyboard.press("Escape");
 
     await page.setViewportSize(phone);
@@ -122,7 +129,13 @@ test.describe("as an editor", () => {
       await screenshot(page, "preview-unfilled");
       await page.keyboard.press("Escape");
 
-      const active = async () => (await database.client.query("SELECT FROM pg_stat_activity WHERE state = 'active' AND pid <> pg_backend_pid() AND query LIKE $1", [`%${schema}%`])).rowCount;
+      const active = async () =>
+        (
+          await database.client.query(
+            "SELECT FROM pg_stat_activity WHERE state = 'active' AND pid <> pg_backend_pid() AND query LIKE $1",
+            [`%${schema}%`],
+          )
+        ).rowCount;
       await preview(schema, "slow");
       await expect.poll(active).toBe(1);
       await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
@@ -143,6 +156,12 @@ test.describe("as a viewer", () => {
     const connection = await library.connection({ default_access: "sql" });
     await page.goto(`/connections/${connection.id}`);
     await expect(page.getByText("To see its tables, you need more access.")).toBeVisible();
-    expect((await page.request.post(`/api/connections/${connection.id}/preview`, { data: { schema: "public", table: "orders" } })).status()).toBe(403);
+    expect(
+      (
+        await page.request.post(`/api/connections/${connection.id}/preview`, {
+          data: { schema: "public", table: "orders" },
+        })
+      ).status(),
+    ).toBe(403);
   });
 });

@@ -9,7 +9,15 @@ import { useSession } from "../session/session";
 import { Button, Form, type FormErrors, FormFields, Select, textOf, useToast } from "../ui";
 
 /** Gives a schedule, with whatever it is about, to someone else. */
-export function OwnerForm({ schedule: { id, title, owner }, onClose, onDone }: { schedule: Pick<ScheduleState, "id" | "title" | "owner">; onClose: () => void; onDone: () => void }) {
+export function OwnerForm({
+  schedule: { id, title, owner },
+  onClose,
+  onDone,
+}: {
+  schedule: Pick<ScheduleState, "id" | "title" | "owner">;
+  onClose: () => void;
+  onDone: () => void;
+}) {
   const { api } = useSession();
   const toast = useToast();
   const users = useResource<{ users: readonly UserAccount[] }>("/api/users");
@@ -35,19 +43,31 @@ export function OwnerForm({ schedule: { id, title, owner }, onClose, onDone }: {
   return (
     <ResourceView resource={users} loading="Loading the users" failed="The users could not be loaded">
       {({ users: everyone }) => (
-        <Form pending={pending} errors={errors} onSubmit={(values) => { void give(values); }}>
+        <Form
+          pending={pending}
+          errors={errors}
+          onSubmit={(values) => {
+            void give(values);
+          }}
+        >
           <p>{`${title} then runs with the access of the new owner. If they cannot use the connection, it fails.`}</p>
           <FormFields saving={pending}>
             <Select
               name="owner"
               label="New owner"
               data-autofocus
-              options={everyone.filter(({ id: other, active }) => active && other !== owner.id).map(({ id: value, name, email }) => ({ value, label: `${name} (${email})` }))}
+              options={everyone
+                .filter(({ id: other, active }) => active && other !== owner.id)
+                .map(({ id: value, name, email }) => ({ value, label: `${name} (${email})` }))}
             />
           </FormFields>
           <div>
-            <Button type="submit" variant="primary" pending={pending}>Give the schedule</Button>{" "}
-            <Button variant="quiet" onClick={onClose}>Cancel</Button>
+            <Button type="submit" variant="primary" pending={pending}>
+              Give the schedule
+            </Button>{" "}
+            <Button variant="quiet" onClick={onClose}>
+              Cancel
+            </Button>
           </div>
         </Form>
       )}

@@ -1,9 +1,25 @@
-import { type CSSProperties, type KeyboardEvent, lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Link, type LinkProps, useNavigate } from "react-router";
 
 import type { Facet, Folder, LibraryFacets } from "../api/types";
 import { isWithin, nameOfFolder, personalFolder, topFolder, treeOf } from "../app/folders";
-import { type Facets, iconOf, type LibraryItem as Item, type LibraryKind, offeredFacets, withFacet } from "../app/library";
+import {
+  type Facets,
+  iconOf,
+  type LibraryItem as Item,
+  type LibraryKind,
+  offeredFacets,
+  withFacet,
+} from "../app/library";
 import { useFirst, usePages } from "../app/pages";
 import { useListAddress } from "../app/listAddress";
 import { matches } from "../app/search";
@@ -43,18 +59,38 @@ export function SideList({ kind, folders, current, heading = true, search, actio
   const { items, total, isComplete, resource } = useFirst(kind);
   const byServer = useFound(isComplete ? text : "");
   // A long one comes in pages, in the same order.
-  const pages = usePages(isComplete || items === undefined ? undefined : { kind: kind === "dashboards" ? "dashboard" : "question", order: "folder", search: text });
+  const pages = usePages(
+    isComplete || items === undefined
+      ? undefined
+      : { kind: kind === "dashboards" ? "dashboard" : "question", order: "folder", search: text },
+  );
   const { error, reload } = isComplete || items === undefined ? resource : pages;
   const side = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const found: readonly Item[] | undefined = !isComplete ? pages.items : items?.filter((item) => matches(text, item.name, item.description, nameOfFolder(folders, item.folder_id), ...item.tags) || byServer.has(item.id));
+  const found: readonly Item[] | undefined = !isComplete
+    ? pages.items
+    : items?.filter(
+        (item) =>
+          matches(text, item.name, item.description, nameOfFolder(folders, item.folder_id), ...item.tags) ||
+          byServer.has(item.id),
+      );
   // In the order of the folders. What is at the top needs no heading.
-  const groups = found && [...treeOf(folders).map(({ folder: { id } }) => id), personalFolder].map((id) => ({ id, items: found.filter(({ folder_id }) => folder_id === id) }));
-  const placed = groups === undefined || found === undefined || folders.length === 0 ? [{ id: topFolder, items: found ?? [] }] : groups;
+  const groups =
+    found &&
+    [...treeOf(folders).map(({ folder: { id } }) => id), personalFolder].map((id) => ({
+      id,
+      items: found.filter(({ folder_id }) => folder_id === id),
+    }));
+  const placed =
+    groups === undefined || found === undefined || folders.length === 0
+      ? [{ id: topFolder, items: found ?? [] }]
+      : groups;
   const first = placed.find((group) => group.items.length > 0)?.items[0];
   const isLoaded = items !== undefined;
-  useEffect(() => { side.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" }); }, [current, isLoaded]);
+  useEffect(() => {
+    side.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+  }, [current, isLoaded]);
 
   function onKeyDown(event: KeyboardEvent) {
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
@@ -71,10 +107,12 @@ export function SideList({ kind, folders, current, heading = true, search, actio
   }
 
   type Line = { id: string; heading: string } | { id: string; item: Item };
-  const lines = placed.filter((group) => group.items.length > 0).flatMap((group): readonly Line[] => [
-    ...(group.id === topFolder ? [] : [{ id: `folder ${group.id}`, heading: nameOfFolder(folders, group.id) }]),
-    ...group.items.map((item) => ({ id: item.id, item })),
-  ]);
+  const lines = placed
+    .filter((group) => group.items.length > 0)
+    .flatMap((group): readonly Line[] => [
+      ...(group.id === topFolder ? [] : [{ id: `folder ${group.id}`, heading: nameOfFolder(folders, group.id) }]),
+      ...group.items.map((item) => ({ id: item.id, item })),
+    ]);
   const itemLink = (item: Item) => (
     <Link to={`/${kind}/${item.id}`} title={item.name} aria-current={item.id === current ? "page" : undefined}>
       <Icon name={iconOf(item)} size={14} />
@@ -86,7 +124,10 @@ export function SideList({ kind, folders, current, heading = true, search, actio
     <div ref={side} className={styles.side} onKeyDown={onKeyDown}>
       {heading && (
         <div className={styles.head}>
-          <h2>{words[kind].title}<span className={styles.count}>{items === undefined ? "" : total.toLocaleString("en")}</span></h2>
+          <h2>
+            {words[kind].title}
+            <span className={styles.count}>{items === undefined ? "" : total.toLocaleString("en")}</span>
+          </h2>
           {action}
         </div>
       )}
@@ -100,14 +141,18 @@ export function SideList({ kind, folders, current, heading = true, search, actio
           spellCheck={false}
           data-search
           value={text}
-          onChange={(event) => { setText(event.target.value); }}
+          onChange={(event) => {
+            setText(event.target.value);
+          }}
         />
         <Kbd keys="/" />
       </label>
       <nav ref={scroller} aria-label={words[kind].title} className={styles.scroller}>
         {found === undefined && error !== undefined ? (
           <div role="alert" className={styles.failure}>
-            <p>The {kind} could not be loaded. {error.message}</p>
+            <p>
+              The {kind} could not be loaded. {error.message}
+            </p>
             <Button onClick={reload}>Try again</Button>
           </div>
         ) : found === undefined ? (
@@ -116,11 +161,26 @@ export function SideList({ kind, folders, current, heading = true, search, actio
           // Only what can be seen is drawn, so the lines of all folders are in one list.
           <Suspense fallback={<Skeleton shape="rows" />}>
             <div ref={list}>
-              <LongList count={lines.length} size={lineHeight} list={list} scroller={scroller} reveal={{ line: lines.findIndex(({ id }) => id === current), key: current }} onEnd={pages.onEnd}>
+              <LongList
+                count={lines.length}
+                size={lineHeight}
+                list={list}
+                scroller={scroller}
+                reveal={{ line: lines.findIndex(({ id }) => id === current), key: current }}
+                onEnd={pages.onEnd}
+              >
                 {({ first: from, last: to, before, after, measure }) => (
                   <ul style={{ paddingTop: before, paddingBottom: after }}>
                     {lines.slice(from, to + 1).map((line, at) => (
-                      <li key={line.id} ref={measure} data-index={from + at} aria-setsize={lines.length} aria-posinset={from + at + 1}>{"heading" in line ? <h3>{line.heading}</h3> : itemLink(line.item)}</li>
+                      <li
+                        key={line.id}
+                        ref={measure}
+                        data-index={from + at}
+                        aria-setsize={lines.length}
+                        aria-posinset={from + at + 1}
+                      >
+                        {"heading" in line ? <h3>{line.heading}</h3> : itemLink(line.item)}
+                      </li>
                     ))}
                   </ul>
                 )}
@@ -128,22 +188,28 @@ export function SideList({ kind, folders, current, heading = true, search, actio
             </div>
             {error !== undefined && (
               <div role="alert" className={styles.failure}>
-                <p>Not all {kind} could be loaded. {error.message}</p>
-                <Button pending={pages.loading} onClick={pages.onMore ?? reload}>Try again</Button>
+                <p>
+                  Not all {kind} could be loaded. {error.message}
+                </p>
+                <Button pending={pages.loading} onClick={pages.onMore ?? reload}>
+                  Try again
+                </Button>
               </div>
             )}
           </Suspense>
         ) : (
-          placed.filter((group) => group.items.length > 0).map((group) => (
-          <section key={group.id}>
-          {group.id !== topFolder && <h3>{nameOfFolder(folders, group.id)}</h3>}
-          <ul>
-            {group.items.map((item) => (
-              <li key={item.id}>{itemLink(item)}</li>
-            ))}
-          </ul>
-          </section>
-          ))
+          placed
+            .filter((group) => group.items.length > 0)
+            .map((group) => (
+              <section key={group.id}>
+                {group.id !== topFolder && <h3>{nameOfFolder(folders, group.id)}</h3>}
+                <ul>
+                  {group.items.map((item) => (
+                    <li key={item.id}>{itemLink(item)}</li>
+                  ))}
+                </ul>
+              </section>
+            ))
         )}
         {found?.length === 0 && <p className={styles.none}>{text === "" ? "None yet." : "Nothing found."}</p>}
       </nav>
@@ -172,7 +238,14 @@ function FolderLink({ id, canDrop, ...props }: LinkProps & { id: string; canDrop
 }
 
 /** Narrows the list of the page to a folder, tags, an author, a connection or a kind of chart. */
-export function SideFilters({ kind, offered, folders, facets, canDrop, more }: Pick<SideListProps, "folders"> & {
+export function SideFilters({
+  kind,
+  offered,
+  folders,
+  facets,
+  canDrop,
+  more,
+}: Pick<SideListProps, "folders"> & {
   kind: LibraryKind | "library";
   offered: LibraryFacets;
   canDrop: boolean;
@@ -181,67 +254,88 @@ export function SideFilters({ kind, offered, folders, facets, canDrop, more }: P
 }) {
   const address = useListAddress();
   type Name = Parameters<typeof withFacet>[1];
-  const groups: readonly { name: Name; title: string; icon: IconName; chosen: readonly string[]; values: readonly (Facet & { icon?: IconName })[] }[] = [
+  const groups: readonly {
+    name: Name;
+    title: string;
+    icon: IconName;
+    chosen: readonly string[];
+    values: readonly (Facet & { icon?: IconName })[];
+  }[] = [
     { name: "tag", title: "Tags", icon: "tag", chosen: facets.tags ?? [], values: offered.tags },
     ...offeredFacets(offered).map((facet) => ({ ...facet, chosen: [facets[facet.name] ?? []].flat() })),
   ];
   const isFiltered = Object.keys(facets).length > 0 || address.has("view");
-  const hasPersonal = canDrop && (kind === "library" || facets.folder === personalFolder || offered.folders.some(({ id }) => id === personalFolder));
+  const hasPersonal =
+    canDrop &&
+    (kind === "library" || facets.folder === personalFolder || offered.folders.some(({ id }) => id === personalFolder));
   const tree = [
     ...(hasPersonal ? [{ folder: { id: personalFolder, name: "Personal" }, level: 1 }] : []),
     ...treeOf(folders).filter(({ level }) => level > 0),
   ];
-  const link = (name: Name, value: string | undefined, isChosen: boolean) => ({ to: { pathname: `/${kind}`, search: withFacet(address, name, value, isChosen) }, replace: true, "aria-current": isChosen ? ("true" as const) : undefined });
+  const link = (name: Name, value: string | undefined, isChosen: boolean) => ({
+    to: { pathname: `/${kind}`, search: withFacet(address, name, value, isChosen) },
+    replace: true,
+    "aria-current": isChosen ? ("true" as const) : undefined,
+  });
   return (
     <div className={styles.side}>
       <div className={styles.head}>
         <h2>{words[kind].title}</h2>
       </div>
       <nav aria-label="Filters" className={styles.scroller}>
+        <ul>
+          <li>
+            <Link to={`/${kind}`} aria-current={isFiltered ? undefined : "true"}>
+              <Icon name={kind === "library" ? "folder" : kind} size={14} />
+              <span className={styles.name}>{words[kind].all}</span>
+              <span className={styles.count}>{offered.total.toLocaleString("en")}</span>
+            </Link>
+          </li>
+          {more}
+        </ul>
+        {tree.length > 0 && (
+          <section>
+            <h3>Folders</h3>
             <ul>
-              <li>
-                <Link to={`/${kind}`} aria-current={isFiltered ? undefined : "true"}>
-                  <Icon name={kind === "library" ? "folder" : kind} size={14} />
-                  <span className={styles.name}>{words[kind].all}</span>
-                  <span className={styles.count}>{offered.total.toLocaleString("en")}</span>
-                </Link>
-              </li>
-              {more}
+              {tree.map(({ folder: { id, name }, level }) => (
+                <li key={id} style={{ "--level": level - 1 } as CSSProperties}>
+                  <FolderLink {...link("folder", id, facets.folder === id)} id={id} canDrop={canDrop}>
+                    <Icon name={id === personalFolder ? "lock" : "folder"} size={14} />
+                    <span className={styles.name}>{name}</span>
+                    <span className={styles.count}>
+                      {offered.folders
+                        .reduce((sum, inside) => sum + (isWithin(folders, id, inside.id) ? inside.count : 0), 0)
+                        .toLocaleString("en")}
+                    </span>
+                  </FolderLink>
+                </li>
+              ))}
             </ul>
-            {tree.length > 0 && (
-              <section>
-                <h3>Folders</h3>
-                <ul>
-                  {tree.map(({ folder: { id, name }, level }) => (
-                    <li key={id} style={{ "--level": level - 1 } as CSSProperties}>
-                      <FolderLink {...link("folder", id, facets.folder === id)} id={id} canDrop={canDrop}>
-                        <Icon name={id === personalFolder ? "lock" : "folder"} size={14} />
-                        <span className={styles.name}>{name}</span>
-                        <span className={styles.count}>{offered.folders.reduce((sum, inside) => sum + (isWithin(folders, id, inside.id) ? inside.count : 0), 0).toLocaleString("en")}</span>
-                      </FolderLink>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
-            {/* One author of everything is nothing to choose, but one tag is. */}
-            {groups.filter(({ name, chosen, values }) => values.length > (name === "tag" ? 0 : 1) || (chosen.length > 0 && values.length > 0)).map(({ name, title, icon, chosen, values }) => (
-              <section key={name}>
-                <h3>{title}</h3>
-                <ul>
-                  {values.map((value) => (
-                    <li key={value.id}>
-                      {/* Pressing it again shows all of them. */}
-                      <Link {...link(name, value.id, chosen.includes(value.id))}>
-                        <Icon name={value.icon ?? icon} size={14} />
-                        <span className={styles.name}>{value.name}</span>
-                        <span className={styles.count}>{value.count.toLocaleString("en")}</span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))}
+          </section>
+        )}
+        {/* One author of everything is nothing to choose, but one tag is. */}
+        {groups
+          .filter(
+            ({ name, chosen, values }) =>
+              values.length > (name === "tag" ? 0 : 1) || (chosen.length > 0 && values.length > 0),
+          )
+          .map(({ name, title, icon, chosen, values }) => (
+            <section key={name}>
+              <h3>{title}</h3>
+              <ul>
+                {values.map((value) => (
+                  <li key={value.id}>
+                    {/* Pressing it again shows all of them. */}
+                    <Link {...link(name, value.id, chosen.includes(value.id))}>
+                      <Icon name={value.icon ?? icon} size={14} />
+                      <span className={styles.name}>{value.name}</span>
+                      <span className={styles.count}>{value.count.toLocaleString("en")}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
       </nav>
     </div>
   );

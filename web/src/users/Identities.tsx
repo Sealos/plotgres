@@ -47,52 +47,61 @@ export function Identities({ user: { id, name }, onRemoved, onRefused }: Identit
       {({ identities: items }) => {
         const nameOf = (identity: Identity) => identityName(identity, items);
         return (
-        <>
-          <ListTable
-            label="Connected providers"
-            items={items}
-            keyOf={(identity) => identity.id}
-            columns={[
-              { header: "Provider", cell: nameOf },
-              ...(items.some(({ groups_read_at: read, groups_problem: problem }) => (read ?? problem ?? null) !== null) ? [{ header: "Groups", cell: (identity: Identity) => <GroupsOf identity={identity} /> }] : []),
-              { header: "Last used", cell: ({ last_used_at: time }) => (time === null ? "Never" : <TimeAgo time={time} />) },
-              {
-                header: "Disconnect",
-                cell: (identity) => (
-                  <Button
-                    variant="quiet"
-                    aria-label={`Disconnect ${nameOf(identity)}`}
-                    onClick={() => {
-                      setError(undefined);
-                      setAsking(identity);
-                    }}
-                  >
-                    Disconnect
-                  </Button>
-                ),
-              },
-            ]}
-          />
-          <ConfirmDialog
-            open={asking !== undefined}
-            danger
-            title={`Disconnect ${asking === undefined ? "" : nameOf(asking)} from ${name}?`}
-            confirmLabel="Disconnect"
-            pending={pending}
-            error={error}
-            onCancel={() => { setAsking(undefined); }}
-            onConfirm={() => {
-              if (asking !== undefined) {
-                void remove(asking, nameOf(asking));
-              }
-            }}
-          >
-            <p>
-              They are signed out everywhere. Their email alone does not connect them again: they do it in their account, after
-              signing in with their password, or you allow it here afterwards.
-            </p>
-          </ConfirmDialog>
-        </>
+          <>
+            <ListTable
+              label="Connected providers"
+              items={items}
+              keyOf={(identity) => identity.id}
+              columns={[
+                { header: "Provider", cell: nameOf },
+                ...(items.some(
+                  ({ groups_read_at: read, groups_problem: problem }) => (read ?? problem ?? null) !== null,
+                )
+                  ? [{ header: "Groups", cell: (identity: Identity) => <GroupsOf identity={identity} /> }]
+                  : []),
+                {
+                  header: "Last used",
+                  cell: ({ last_used_at: time }) => (time === null ? "Never" : <TimeAgo time={time} />),
+                },
+                {
+                  header: "Disconnect",
+                  cell: (identity) => (
+                    <Button
+                      variant="quiet"
+                      aria-label={`Disconnect ${nameOf(identity)}`}
+                      onClick={() => {
+                        setError(undefined);
+                        setAsking(identity);
+                      }}
+                    >
+                      Disconnect
+                    </Button>
+                  ),
+                },
+              ]}
+            />
+            <ConfirmDialog
+              open={asking !== undefined}
+              danger
+              title={`Disconnect ${asking === undefined ? "" : nameOf(asking)} from ${name}?`}
+              confirmLabel="Disconnect"
+              pending={pending}
+              error={error}
+              onCancel={() => {
+                setAsking(undefined);
+              }}
+              onConfirm={() => {
+                if (asking !== undefined) {
+                  void remove(asking, nameOf(asking));
+                }
+              }}
+            >
+              <p>
+                They are signed out everywhere. Their email alone does not connect them again: they do it in their
+                account, after signing in with their password, or you allow it here afterwards.
+              </p>
+            </ConfirmDialog>
+          </>
         );
       }}
     </ResourceView>
@@ -100,14 +109,33 @@ export function Identities({ user: { id, name }, onRemoved, onRefused }: Identit
 }
 
 /** Microsoft names only the groups in the list here if somebody is in very many. */
-const countOf = (count: number | null | undefined) => (count === null || count === undefined ? "Too many groups to count" : count === 1 ? "1 group" : `${String(count)} groups`);
+const countOf = (count: number | null | undefined) =>
+  count === null || count === undefined
+    ? "Too many groups to count"
+    : count === 1
+      ? "1 group"
+      : `${String(count)} groups`;
 
 /** When a provider last said in which groups the person is, or why not. */
-function GroupsOf({ identity: { groups_read_at: read, group_count: count, groups_problem: problem } }: { identity: Identity }) {
+function GroupsOf({
+  identity: { groups_read_at: read, group_count: count, groups_problem: problem },
+}: {
+  identity: Identity;
+}) {
   return (
     <>
-      {read ? <>{countOf(count)}, <TimeAgo time={read} /></> : "Never read"}
-      {problem && <span className={styles.problem}>Not read at the last sign-in: {describeProblem(problem)}. What they had stays.</span>}
+      {read ? (
+        <>
+          {countOf(count)}, <TimeAgo time={read} />
+        </>
+      ) : (
+        "Never read"
+      )}
+      {problem && (
+        <span className={styles.problem}>
+          Not read at the last sign-in: {describeProblem(problem)}. What they had stays.
+        </span>
+      )}
     </>
   );
 }

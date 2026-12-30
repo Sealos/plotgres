@@ -19,16 +19,23 @@ const administrator = testSession({ user: { id: "u1", name: "Ada", email: "ada@e
 
 function Pages({ router }: { router: ReturnType<typeof createMemoryRouter> }) {
   const connections = useResource<{ connections: readonly ConnectionSummary[] }>("/api/connections");
-  return <ConnectionsContext value={connections}><RouterProvider router={router} /></ConnectionsContext>;
+  return (
+    <ConnectionsContext value={connections}>
+      <RouterProvider router={router} />
+    </ConnectionsContext>
+  );
 }
 
 /** The server finds `excess` when it looks again. */
 function open(path: string, connection: ConnectionDetails | ConnectionSummary, found: RightsCheck["excess"] = []) {
   let current = connection;
-  const router = createMemoryRouter([
-    { path: "/connections", element: <ConnectionsPage /> },
-    { path: "/connections/:id/:section?", element: <ConnectionPage /> },
-  ], { initialEntries: [path] });
+  const router = createMemoryRouter(
+    [
+      { path: "/connections", element: <ConnectionsPage /> },
+      { path: "/connections/:id/:section?", element: <ConnectionPage /> },
+    ],
+    { initialEntries: [path] },
+  );
   const server = serve({
     "GET /api/connections": () => Response.json({ connections: [current] }),
     "GET /api/connections/c1": () => Response.json(current),
@@ -40,11 +47,20 @@ function open(path: string, connection: ConnectionDetails | ConnectionSummary, f
     "PUT /api/connections/c1/rights/hidden": (body) => {
       const { kinds } = body as { kinds: string[] };
       const { rights_check: before } = current as ConnectionDetails;
-      current = { ...current, rights_check: check(...(before?.excess ?? []).map(({ kind }) => ({ kind, hidden: kinds.includes(kind) }))) };
+      current = {
+        ...current,
+        rights_check: check(...(before?.excess ?? []).map(({ kind }) => ({ kind, hidden: kinds.includes(kind) }))),
+      };
       return new Response(null, { status: 204 });
     },
   });
-  render(<SessionContext value={administrator}><ToastProvider><Pages router={router} /></ToastProvider></SessionContext>);
+  render(
+    <SessionContext value={administrator}>
+      <ToastProvider>
+        <Pages router={router} />
+      </ToastProvider>
+    </SessionContext>,
+  );
   return server;
 }
 
@@ -58,7 +74,9 @@ it("warns with the worst right, and leads to the SQL", async () => {
   expect(await screen.findByRole("heading", { name: title })).toBeDefined();
   expect(screen.getByText(/^reader can change data\./)).toBeDefined();
   expect(screen.getByText(/Anyone who can write SQL on this connection could do the same/)).toBeDefined();
-  expect(screen.getByRole("link", { name: "Show its rights and the SQL to revoke them" }).getAttribute("href")).toBe("/connections/c1/user");
+  expect(screen.getByRole("link", { name: "Show its rights and the SQL to revoke them" }).getAttribute("href")).toBe(
+    "/connections/c1/user",
+  );
 });
 
 it("says that such a connection is not used, unless somebody allowed it", async () => {
@@ -79,10 +97,15 @@ it("says nothing about a user that can only read, or that nobody looked at", asy
 it("can be hidden, and comes back when there is more", async () => {
   const { sent } = open("/connections/c1/access", testConnection({ rights_check: check(changesData, createsObjects) }));
   fireEvent.click(await screen.findByRole("button", { name: "Hide warning" }));
-  await waitFor(() => { expect(screen.queryByText(title)).toBeNull(); });
+  await waitFor(() => {
+    expect(screen.queryByText(title)).toBeNull();
+  });
   expect(sent("PUT /api/connections/c1/rights/hidden")).toEqual([{ kinds: ["changes_data", "creates_objects"] }]);
   cleanup();
-  open("/connections/c1/access", testConnection({ rights_check: check({ ...changesData, hidden: true }, createsObjects) }));
+  open(
+    "/connections/c1/access",
+    testConnection({ rights_check: check({ ...changesData, hidden: true }, createsObjects) }),
+  );
   expect(await screen.findByText(/^reader can change data\./)).toBeDefined();
 });
 
@@ -90,7 +113,9 @@ it("goes away once the tab has looked again and the rights are gone", async () =
   const { sent } = open("/connections/c1/access", testConnection({ rights_check: check(changesData) }));
   fireEvent.click(await screen.findByRole("link", { name: /^Show its rights/ }));
   expect(await screen.findByText("Nothing. This user can only read.")).toBeDefined();
-  await waitFor(() => { expect(screen.queryByRole("button", { name: "Hide warning" })).toBeNull(); });
+  await waitFor(() => {
+    expect(screen.queryByRole("button", { name: "Hide warning" })).toBeNull();
+  });
   fireEvent.click(screen.getByRole("tab", { name: "Access" }));
   expect(screen.queryByText(title)).toBeNull();
   // Looking makes the page load the connection again, and that must not make it look again.

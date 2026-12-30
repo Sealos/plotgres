@@ -63,7 +63,10 @@ test.describe("as an editor", () => {
     await filters.getByRole("link", { name: tag }).click();
     await expect(page.getByRole("link", { name: two.name })).toBeHidden();
     // A link of the list is dropped on a folder without any help of the page.
-    await page.getByRole("table").getByRole("link", { name: one.name }).dragTo(filters.getByRole("link", { name: folder }));
+    await page
+      .getByRole("table")
+      .getByRole("link", { name: one.name })
+      .dragTo(filters.getByRole("link", { name: folder }));
     await expect(page.getByText(`It is in ${folder} now.`).first()).toBeVisible();
     await page.getByRole("searchbox").fill(one.name);
     await expect(page).toHaveURL(/search=/);
@@ -74,7 +77,12 @@ test.describe("as an editor", () => {
     await expect(page.getByRole("link", { name: `Remove the filter ${tag}` })).toBeVisible();
   });
 
-  test("a private question is seen by nobody else until it is shared for a dashboard", async ({ page, library, browser, browserErrors }) => {
+  test("a private question is seen by nobody else until it is shared for a dashboard", async ({
+    page,
+    library,
+    browser,
+    browserErrors,
+  }) => {
     browserErrors.expect(/status of 404/);
     const connection = await library.connection({ default_access: "sql" });
     const dashboard = await library.dashboard([]);
@@ -111,7 +119,11 @@ test.describe("as an editor", () => {
     await other.close();
   });
 
-  test("a deleted question comes back from the archive, and an editor sees which dashboards a change concerns", async ({ page, library, browserErrors }) => {
+  test("a deleted question comes back from the archive, and an editor sees which dashboards a change concerns", async ({
+    page,
+    library,
+    browserErrors,
+  }) => {
     browserErrors.expect(/status of 404/);
     const connection = await library.connection({ default_access: "sql" });
     const question = await library.question(connection, "select 7 as seven");
@@ -119,7 +131,9 @@ test.describe("as an editor", () => {
     await page.goto(`/questions/${question.id}`);
     await page.getByRole("textbox", { name: /^SQL of/ }).click();
     await page.keyboard.type("-- note ");
-    await expect(page.getByText(`1 dashboard shows this question, and what you change once you save it: ${dashboard.name}.`)).toBeVisible();
+    await expect(
+      page.getByText(`1 dashboard shows this question, and what you change once you save it: ${dashboard.name}.`),
+    ).toBeVisible();
     await page.getByRole("button", { name: "More for this question" }).click();
     await page.getByRole("menuitem", { name: "Discard changes" }).click();
     await page.getByRole("button", { name: "More for this question" }).click();
@@ -147,13 +161,17 @@ test.describe("as an editor", () => {
 
   test("a question is found by its SQL, and marked as a favourite", async ({ page, library }) => {
     const connection = await library.connection({ default_access: "sql" });
-    const comment = unique("needle").replaceAll(/[^a-z0-9]/g, "").replaceAll(/[0-9]/g, (digit) => "ghijklmnop".charAt(Number(digit)));
+    const comment = unique("needle")
+      .replaceAll(/[^a-z0-9]/g, "")
+      .replaceAll(/[0-9]/g, (digit) => "ghijklmnop".charAt(Number(digit)));
     const question = await library.question(connection, `select 7 as seven -- ${comment}`);
     await page.goto("/library");
     await page.getByRole("searchbox").fill(comment);
     await expect(page.getByRole("link", { name: question.name })).toBeVisible();
     // Two letters are swapped.
-    await page.getByRole("searchbox").fill(`${comment.slice(0, 2)}${comment.charAt(3)}${comment.charAt(2)}${comment.slice(4)}`);
+    await page
+      .getByRole("searchbox")
+      .fill(`${comment.slice(0, 2)}${comment.charAt(3)}${comment.charAt(2)}${comment.slice(4)}`);
     await expect(page.getByRole("link", { name: question.name })).toBeVisible();
     await page.getByRole("button", { name: `Actions for ${question.name}` }).click();
     await page.getByRole("menuitem", { name: "Add to favourites" }).click();

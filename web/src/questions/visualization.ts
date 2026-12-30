@@ -10,7 +10,14 @@ import { kindOf, moreLevels, mostGoals } from "../charts/kinds";
 import { readPlace } from "../charts/geometry";
 import { canCombine, type ChartSpec, hasOneSeries, mostGroups } from "../charts/model";
 import { isPlaceType } from "../results/places";
-import { isIdentifier, isNumeric, isTemporal, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
+import {
+  isIdentifier,
+  isNumeric,
+  isTemporal,
+  type ResultColumn,
+  type ResultSet,
+  type Value,
+} from "../results/resultSet";
 import type { Axis } from "../results/timeline";
 import type { NamedChartSpec } from "./chartSpec";
 
@@ -20,7 +27,9 @@ export { type NamedChartSpec, type NamedGoalSpec, toChartSpec } from "./chartSpe
 export const toAxis = ({ type, x_column: x, goals }: Pick<Visualization, "type" | "x_column" | "goals">): Axis => ({
   type,
   x,
-  limits: goals.flatMap(({ label, value }) => (value === null ? [] : [{ label: label === "" ? "Goal" : label, value: String(value) }])),
+  limits: goals.flatMap(({ label, value }) =>
+    value === null ? [] : [{ label: label === "" ? "Goal" : label, value: String(value) }],
+  ),
 });
 
 export const tableVisualization: Visualization = {
@@ -117,9 +126,27 @@ export function toVisualization(spec: NamedChartSpec | undefined, before: Visual
     number_prefix: format.prefix ?? "",
     number_suffix: format.suffix ?? "",
     date_style: format.dates ?? "auto",
-    series: series.map(({ column, label = "", color = null, asLine = false, rightAxis = false }) => ({ column, label, color, as_line: asLine, right_axis: rightAxis })),
-    goals: (spec.goals ?? []).filter(isWholeGoal).slice(0, mostGoals(type)).map(({ label = "", value = null, column = null, rightAxis = false }) => ({ label, value, column, right_axis: rightAxis && right !== undefined })),
-    ranges: (kindOf(type).ranges ? (spec.ranges ?? []) : []).map(({ from, label = "", color }) => ({ from, label, color })),
+    series: series.map(({ column, label = "", color = null, asLine = false, rightAxis = false }) => ({
+      column,
+      label,
+      color,
+      as_line: asLine,
+      right_axis: rightAxis,
+    })),
+    goals: (spec.goals ?? [])
+      .filter(isWholeGoal)
+      .slice(0, mostGoals(type))
+      .map(({ label = "", value = null, column = null, rightAxis = false }) => ({
+        label,
+        value,
+        column,
+        right_axis: rightAxis && right !== undefined,
+      })),
+    ranges: (kindOf(type).ranges ? (spec.ranges ?? []) : []).map(({ from, label = "", color }) => ({
+      from,
+      label,
+      color,
+    })),
     right_title: right?.title ?? "",
     right_number_style: right?.format?.numbers ?? "auto",
     right_decimals: right?.format?.decimals ?? null,
@@ -133,7 +160,11 @@ export function toVisualization(spec: NamedChartSpec | undefined, before: Visual
 
 /** Whether it has all that it needs to be drawn. */
 export const isWhole = ({ type, x, group, latitude, longitude, series }: NamedChartSpec) =>
-  (kindOf(type).located ? x !== "" || ((latitude ?? "") !== "" && (longitude ?? "") !== "") : (x !== "" || !hasPlaces(type) || kindOf(type).whole) && (!(kindOf(type).flows || moreLevels(type) > 0) || (group ?? "") !== "") && (series.length > 0 || kindOf(type).reads !== undefined));
+  kindOf(type).located
+    ? x !== "" || ((latitude ?? "") !== "" && (longitude ?? "") !== "")
+    : (x !== "" || !hasPlaces(type) || kindOf(type).whole) &&
+      (!(kindOf(type).flows || moreLevels(type) > 0) || (group ?? "") !== "") &&
+      (series.length > 0 || kindOf(type).reads !== undefined);
 
 /**
  * The chart after its columns changed. Its axis, its series and the columns that group and
@@ -141,7 +172,12 @@ export const isWhole = ({ type, x, group, latitude, longitude, series }: NamedCh
  * stays, so that people see what is missing, unless another column has it now. Then nothing
  * is chosen in its place, and the axis is "". `taken` are names that the result has besides.
  */
-export function followColumns<S extends NamedChartSpec | undefined>(spec: S, before: readonly Column[], after: readonly Column[], taken: readonly string[] = []): S {
+export function followColumns<S extends NamedChartSpec | undefined>(
+  spec: S,
+  before: readonly Column[],
+  after: readonly Column[],
+  taken: readonly string[] = [],
+): S {
   if (spec === undefined || before === after) {
     return spec;
   }
@@ -150,11 +186,20 @@ export function followColumns<S extends NamedChartSpec | undefined>(spec: S, bef
   const renamed = new Map(columnNames(before, taken).map((name, index) => [name, names[places[index] ?? -1]]));
   const nameOf = (name: string) => renamed.get(name) ?? (names.includes(name) ? undefined : name);
   const { group, levels, compare, latitude, longitude, size, goals, formerly, ...others }: NamedChartSpec = spec;
-  const [chart, map] = [followColumns(formerly?.chart, before, after, taken), followColumns(formerly?.map, before, after, taken)];
+  const [chart, map] = [
+    followColumns(formerly?.chart, before, after, taken),
+    followColumns(formerly?.map, before, after, taken),
+  ];
   const named = { group, compare, latitude, longitude, size };
   const ofGoals = goals?.flatMap(({ column }) => (column === undefined ? [] : [column])) ?? [];
   const optional = Object.values(named).filter((name) => name !== undefined);
-  if (chart === formerly?.chart && map === formerly?.map && [spec.x, ...optional, ...(levels ?? []), ...ofGoals, ...spec.series.map(({ column }) => column)].every((name) => nameOf(name) === name)) {
+  if (
+    chart === formerly?.chart &&
+    map === formerly?.map &&
+    [spec.x, ...optional, ...(levels ?? []), ...ofGoals, ...spec.series.map(({ column }) => column)].every(
+      (name) => nameOf(name) === name,
+    )
+  ) {
     return spec;
   }
   const series = spec.series.flatMap((each) => {
@@ -164,16 +209,24 @@ export function followColumns<S extends NamedChartSpec | undefined>(spec: S, bef
   const next: NamedChartSpec = {
     ...others,
     x: nameOf(spec.x) ?? "",
-    ...Object.fromEntries(Object.entries(named).flatMap(([key, name]) => {
-      const nextName = name === undefined ? undefined : nameOf(name);
-      return nextName === undefined ? [] : [[key, nextName]];
-    })),
+    ...Object.fromEntries(
+      Object.entries(named).flatMap(([key, name]) => {
+        const nextName = name === undefined ? undefined : nameOf(name);
+        return nextName === undefined ? [] : [[key, nextName]];
+      }),
+    ),
     ...(levels === undefined ? {} : { levels: levels.flatMap((name) => nameOf(name) ?? []) }),
-    ...(goals === undefined ? {} : { goals: goals.flatMap((goal) => {
-      const column = goal.column === undefined ? undefined : nameOf(goal.column);
-      return goal.column === undefined ? [goal] : column === undefined ? [] : [{ ...goal, column }];
-    }) }),
-    ...(formerly === undefined ? {} : { formerly: { ...(chart === undefined ? {} : { chart }), ...(map === undefined ? {} : { map }) } }),
+    ...(goals === undefined
+      ? {}
+      : {
+          goals: goals.flatMap((goal) => {
+            const column = goal.column === undefined ? undefined : nameOf(goal.column);
+            return goal.column === undefined ? [goal] : column === undefined ? [] : [{ ...goal, column }];
+          }),
+        }),
+    ...(formerly === undefined
+      ? {}
+      : { formerly: { ...(chart === undefined ? {} : { chart }), ...(map === undefined ? {} : { map }) } }),
     series,
   };
   return next as S;
@@ -210,7 +263,9 @@ export function hasColumnsOf(result: ResultSet, spec: NamedChartSpec): boolean {
     levels.slice(0, moreLevels(type)).every((name) => has(name)) &&
     (!kindOf(type).compares || has(compare, isNumeric)) &&
     goals.slice(0, mostGoals(type)).every(({ column }) => has(column, isNumeric)) &&
-    (hasOneSeries(spec) ? series.slice(0, 1) : series).every(({ column }) => has(column, located ? undefined : isNumeric))
+    (hasOneSeries(spec) ? series.slice(0, 1) : series).every(({ column }) =>
+      has(column, located ? undefined : isNumeric),
+    )
   );
 }
 
@@ -224,9 +279,10 @@ export const histogramChart: NamedChartSpec = { type: "histogram", x: "", series
 export const boxesOf = (x = ""): NamedChartSpec => ({ type: "boxplot", x, series: [] });
 
 /** The same as another chart: a line for each cohort, for example. */
-export const cohortsAs = (type: Type): NamedChartSpec => (type === "pivot"
-  ? { type, x: "cohort", group: "periods_later", combine: "sum", totals: false, series: [{ column: "percent" }] } // The sum of shares says nothing.
-  : { type, x: "periods_later", group: "cohort", combine: "sum", series: [{ column: "percent" }] });
+export const cohortsAs = (type: Type): NamedChartSpec =>
+  type === "pivot"
+    ? { type, x: "cohort", group: "periods_later", combine: "sum", totals: false, series: [{ column: "percent" }] } // The sum of shares says nothing.
+    : { type, x: "periods_later", group: "cohort", combine: "sum", series: [{ column: "percent" }] };
 
 /**
  * Whether rows share a place on the axis that `group` tells apart. More groups than colours would
@@ -257,22 +313,43 @@ export function suggestMap(result: ResultSet): NamedChartSpec | undefined {
   const named = namedColumns(result.columns);
   const first = (column: ResultColumn) => {
     const index = result.columns.indexOf(column);
-    return Array.from({ length: Math.min(result.rowCount, 20) }, (_, row) => result.value(row, index)).find((value) => value !== null) ?? "";
+    return (
+      Array.from({ length: Math.min(result.rowCount, 20) }, (_, row) => result.value(row, index)).find(
+        (value) => value !== null,
+      ) ?? ""
+    );
   };
-  const place = named.find(({ type }) => isPlaceType(type)) ??
-    named.find((column) => (column.type === "json" || column.type === "jsonb" || column.type === "text") && geoJson.test(first(column).slice(0, 1000))) ??
-    named.find((column) => column.type === "text" && lineName.test(column.name) && first(column).length > 9 && readPlace(first(column)).state === "place");
-  const [latitude, longitude] = [latitudeName, longitudeName].map((name) => named.find((column) => isNumeric(column.type) && name.test(column.name)));
+  const place =
+    named.find(({ type }) => isPlaceType(type)) ??
+    named.find(
+      (column) =>
+        (column.type === "json" || column.type === "jsonb" || column.type === "text") &&
+        geoJson.test(first(column).slice(0, 1000)),
+    ) ??
+    named.find(
+      (column) =>
+        column.type === "text" &&
+        lineName.test(column.name) &&
+        first(column).length > 9 &&
+        readPlace(first(column)).state === "place",
+    );
+  const [latitude, longitude] = [latitudeName, longitudeName].map((name) =>
+    named.find((column) => isNumeric(column.type) && name.test(column.name)),
+  );
   if (place === undefined && (latitude === undefined || longitude === undefined)) {
     return undefined;
   }
   const used = place === undefined ? [latitude, longitude] : [place];
   const others = named.filter((column) => !used.includes(column) && !isPlaceType(column.type));
-  const group = others.find((column) => !isNumeric(column.type) && !isTemporal(column.type) && isFewNames(result, column));
+  const group = others.find(
+    (column) => !isNumeric(column.type) && !isTemporal(column.type) && isFewNames(result, column),
+  );
   return {
     type: "map",
     x: place?.name ?? "",
-    ...(place === undefined && latitude !== undefined && longitude !== undefined ? { latitude: latitude.name, longitude: longitude.name } : {}),
+    ...(place === undefined && latitude !== undefined && longitude !== undefined
+      ? { latitude: latitude.name, longitude: longitude.name }
+      : {}),
     ...(group === undefined ? {} : { group: group.name }),
     series: others.slice(0, 8).map(({ name }) => ({ column: name })),
   };
@@ -307,7 +384,10 @@ export function suggestChart(result: ResultSet, rows?: RowKind): NamedChartSpec 
     return flows;
   }
   const map = suggestMap(result);
-  const start = map === undefined ? suggestSeries(result, (column) => rows === "summarized" || !isUnclear(result, column, rows)) : undefined;
+  const start =
+    map === undefined
+      ? suggestSeries(result, (column) => rows === "summarized" || !isUnclear(result, column, rows))
+      : undefined;
   return map ?? (start !== undefined && isClear(result, start, rows) ? start : undefined);
 }
 
@@ -316,7 +396,9 @@ const endName = /^(to|target|destination)([_ ]|$)/i;
 
 /** The two columns that say from where to where, by their names. Periods and numbers can have such names too, and are none. */
 export function endsOfFlows(result: ResultSet): readonly [from: string, to: string] | undefined {
-  const names = namedColumns(result.columns).filter(({ type }) => !isNumeric(type) && !isTemporal(type)).map(({ name }) => name);
+  const names = namedColumns(result.columns)
+    .filter(({ type }) => !isNumeric(type) && !isTemporal(type))
+    .map(({ name }) => name);
   const [from, to] = [names.find((name) => startName.test(name)), names.find((name) => endName.test(name))];
   return from === undefined || to === undefined ? undefined : [from, to];
 }
@@ -325,14 +407,20 @@ export function endsOfFlows(result: ResultSet): readonly [from: string, to: stri
 function suggestFlows(result: ResultSet): NamedChartSpec | undefined {
   const ends = endsOfFlows(result);
   const value = namedColumns(result.columns).find((column) => isNumeric(column.type) && !isIdentifier(column));
-  return ends === undefined || value === undefined || result.columns.length !== 3 ? undefined : { type: "sankey", x: ends[0], group: ends[1], series: [{ column: value.name }] };
+  return ends === undefined || value === undefined || result.columns.length !== 3
+    ? undefined
+    : { type: "sankey", x: ends[0], group: ends[1], series: [{ column: value.name }] };
 }
 
 /** The same as rowKindOf for SQL, which nobody here understands: only that it groups. If that is in a comment, the suggestion is less strict. */
-export const rowKindOfSql = (sql: string | undefined): RowKind | undefined => (/\bgroup\s+by\b/i.test(sql ?? "") ? "summarized" : undefined);
+export const rowKindOfSql = (sql: string | undefined): RowKind | undefined =>
+  /\bgroup\s+by\b/i.test(sql ?? "") ? "summarized" : undefined;
 
 /** The same for people who cannot change the question: whatever can be drawn, because nobody there can summarize the rows. */
-export const suggestAny = (result: ResultSet): NamedChartSpec | undefined => (hasCohorts(result) || hasBoxes(result) || hasBins(result) ? suggestChart(result) : suggestFlows(result) ?? suggestMap(result) ?? suggestSeries(result));
+export const suggestAny = (result: ResultSet): NamedChartSpec | undefined =>
+  hasCohorts(result) || hasBoxes(result) || hasBins(result)
+    ? suggestChart(result)
+    : (suggestFlows(result) ?? suggestMap(result) ?? suggestSeries(result));
 
 function hasRepeats(result: ResultSet, column: ResultColumn): boolean {
   const index = result.columns.indexOf(column);
@@ -359,7 +447,12 @@ function isClear(result: ResultSet, { type, x, series }: NamedChartSpec, rows: R
     return true; // One number alone was asked for, whatever its name is.
   }
   const columnOf = (name: string) => result.columns.find((column) => column.name === name);
-  if (series.some(({ column }) => { const value = columnOf(column); return value === undefined || isIdentifier(value); })) {
+  if (
+    series.some(({ column }) => {
+      const value = columnOf(column);
+      return value === undefined || isIdentifier(value);
+    })
+  ) {
     return false;
   }
   if (rows === "summarized") {
@@ -370,15 +463,25 @@ function isClear(result: ResultSet, { type, x, series }: NamedChartSpec, rows: R
   }
   const axis = columnOf(x);
   // Over time, rows can meet and still show something. Several bars for one name show nothing.
-  return axis !== undefined && !isUnclear(result, axis, rows) && (rows !== "listed" || isTemporal(axis.type) || !hasRepeats(result, axis));
+  return (
+    axis !== undefined &&
+    !isUnclear(result, axis, rows) &&
+    (rows !== "listed" || isTemporal(axis.type) || !hasRepeats(result, axis))
+  );
 }
 
 /** The same without maps, for whatever can be drawn, also if it is not worth it. `isAxis` is which columns are good for the axis, if there is a choice. */
-export function suggestSeries(result: ResultSet, isAxis: (column: ResultColumn) => boolean = () => true): NamedChartSpec | undefined {
+export function suggestSeries(
+  result: ResultSet,
+  isAxis: (column: ResultColumn) => boolean = () => true,
+): NamedChartSpec | undefined {
   const { columns } = result;
   const named = namedColumns(columns);
   const numeric = named.filter(({ type }) => isNumeric(type));
-  const x = named.find(({ type }) => isTemporal(type)) ?? named.find((column) => !isNumeric(column.type) && isAxis(column)) ?? numeric[0];
+  const x =
+    named.find(({ type }) => isTemporal(type)) ??
+    named.find((column) => !isNumeric(column.type) && isAxis(column)) ??
+    numeric[0];
   const others = numeric.filter((column) => column !== x);
   // Identifiers are numbers, but not amounts.
   const amounts = others.filter((column) => !isIdentifier(column));
@@ -391,7 +494,12 @@ export function suggestSeries(result: ResultSet, isAxis: (column: ResultColumn) 
   }
   // One number for two things is most likely one for each pair of them, as GROUP BY makes it.
   const [group, ...more] = named.filter((column) => column !== x && !isNumeric(column.type));
-  const isGrouped = group !== undefined && more.length === 0 && columns.length === 3 && !isTemporal(group.type) && areGroups(result, x, group);
+  const isGrouped =
+    group !== undefined &&
+    more.length === 0 &&
+    columns.length === 3 &&
+    !isTemporal(group.type) &&
+    areGroups(result, x, group);
   return {
     type: isTemporal(x.type) ? "line" : "bar",
     x: x.name,

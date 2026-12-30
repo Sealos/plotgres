@@ -20,7 +20,9 @@ export function IdentityFields({ initial, onPrepare }: { initial: ConnectionValu
   const [signs, setSigns] = useState(stored);
   const [setup, setSetup] = useState<IdentitySetup>();
   // Somebody can have run earlier SQL of this page that was never saved.
-  const [replaces, setReplaces] = useState<readonly string[]>(initial.identityKeyId === "" ? [] : [initial.identityKeyId]);
+  const [replaces, setReplaces] = useState<readonly string[]>(
+    initial.identityKeyId === "" ? [] : [initial.identityKeyId],
+  );
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string>();
   const details = useRef<HTMLDivElement>(null);
@@ -46,10 +48,14 @@ export function IdentityFields({ initial, onPrepare }: { initial: ConnectionValu
         name="exposeUserIdentity"
         label="Tell the database who runs a query"
         checked={exposes}
-        onChange={(event) => { setExposes(event.target.checked); }}
+        onChange={(event) => {
+          setExposes(event.target.checked);
+        }}
         hint={
           <>
-            For row-level security. Policies can read the user from <code>plotgres.user</code>. That protects saved questions, but people who may write SQL can change it. Questions here cannot be scheduled, and never appear in public links or on other sites.
+            For row-level security. Policies can read the user from <code>plotgres.user</code>. That protects saved
+            questions, but people who may write SQL can change it. Questions here cannot be scheduled, and never appear
+            in public links or on other sites.
           </>
         }
       />
@@ -58,18 +64,31 @@ export function IdentityFields({ initial, onPrepare }: { initial: ConnectionValu
           name="signUserIdentity"
           label="Let the database check it"
           checked={signs}
-          onChange={(event) => { setSigns(event.target.checked); }}
+          onChange={(event) => {
+            setSigns(event.target.checked);
+          }}
           hint={
             <>
-              Then nobody can act as someone else in the SQL that they write. Policies use <code>plotgres_identity.email()</code> in place of <code>plotgres.user</code>. SQL that someone else wrote still runs as the person who opens it, and could show their rows to its author.
+              Then nobody can act as someone else in the SQL that they write. Policies use{" "}
+              <code>plotgres_identity.email()</code> in place of <code>plotgres.user</code>. SQL that someone else wrote
+              still runs as the person who opens it, and could show their rows to its author.
             </>
           }
         />
         <div className={styles.identity} hidden={!signs}>
           <input type="hidden" name="identityKey" value={setup?.identity_key ?? ""} />
-          {stored && setup === undefined && <p>This connection has the key <code>{initial.identityKeyId}</code>. Write the SQL again only to replace it.</p>}
+          {stored && setup === undefined && (
+            <p>
+              This connection has the key <code>{initial.identityKeyId}</code>. Write the SQL again only to replace it.
+            </p>
+          )}
           <div>
-            <Button pending={pending} onClick={() => { void prepare(); }}>
+            <Button
+              pending={pending}
+              onClick={() => {
+                void prepare();
+              }}
+            >
               {stored || setup !== undefined ? "Write the SQL with a new key" : "Write the SQL"}
             </Button>
           </div>
@@ -86,8 +105,14 @@ export function IdentityFields({ initial, onPrepare }: { initial: ConnectionValu
                   copy="Copy the SQL"
                   copied="The SQL was copied."
                 />
-                <p>Then write the policies like this, test the connection, and save it. Nothing in the database may read <code>plotgres.user</code> any more. If you run this SQL but do not save, its key stays valid in the database. A later test names it.</p>
-                <pre className={styles.example}><code>{policy}</code></pre>
+                <p>
+                  Then write the policies like this, test the connection, and save it. Nothing in the database may read{" "}
+                  <code>plotgres.user</code> any more. If you run this SQL but do not save, its key stays valid in the
+                  database. A later test names it.
+                </p>
+                <pre className={styles.example}>
+                  <code>{policy}</code>
+                </pre>
               </>
             )}
           </div>

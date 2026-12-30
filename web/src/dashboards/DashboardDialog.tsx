@@ -8,7 +8,20 @@ import { useLatest, usePageNavigate } from "../app/late";
 import { useFolders } from "../app/library";
 import { TagsField, tagsOf } from "../app/TagsField";
 import { useSession } from "../session/session";
-import { Button, Checkbox, Dialog, Form, type FormErrors, FormFields, requireFields, Select, TextArea, TextField, textOf, useToast } from "../ui";
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  Form,
+  type FormErrors,
+  FormFields,
+  requireFields,
+  Select,
+  TextArea,
+  TextField,
+  textOf,
+  useToast,
+} from "../ui";
 
 export interface DashboardDetails {
   name: string;
@@ -43,7 +56,10 @@ export function DashboardDialog({ open, onClose }: { open: boolean; onClose: () 
       }}
       onSubmit={async (details) => {
         const signal = creation.begin();
-        const { id, name } = await api.request<Dashboard>("/api/dashboards", { method: "POST", body: { ...details, cards: [] } });
+        const { id, name } = await api.request<Dashboard>("/api/dashboards", {
+          method: "POST",
+          body: { ...details, cards: [] },
+        });
         if (details.folder_id !== undefined) {
           noteFolder(user.id, details.folder_id);
         }
@@ -87,14 +103,21 @@ const intervals: readonly { seconds: number; label: string }[] = [
   { seconds: 3600, label: "Every hour" },
 ];
 
-function DetailsForm({ details, confirmLabel, asksForFolder = false, onSubmit, onClose }: Omit<DetailsDialogProps, "open" | "title">) {
+function DetailsForm({
+  details,
+  confirmLabel,
+  asksForFolder = false,
+  onSubmit,
+  onClose,
+}: Omit<DetailsDialogProps, "open" | "title">) {
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
   const places = useFolders();
   const { refresh_seconds: current } = details;
-  const options = intervals.some(({ seconds }) => seconds === current) || current === null
-    ? intervals
-    : [...intervals, { seconds: current, label: `Every ${String(current)} seconds` }];
+  const options =
+    intervals.some(({ seconds }) => seconds === current) || current === null
+      ? intervals
+      : [...intervals, { seconds: current, label: `Every ${String(current)} seconds` }];
 
   async function submit(values: FormData) {
     const refresh = Number(textOf(values, "refresh"));
@@ -109,13 +132,15 @@ function DetailsForm({ details, confirmLabel, asksForFolder = false, onSubmit, o
         ...(asksForFolder ? { folder_id: textOf(values, "folder") } : {}),
       });
     } catch (error) {
-      setErrors(toFormErrors(error, {
-        invalid_name: "name",
-        invalid_description: "description",
-        invalid_refresh_seconds: "refresh",
-        unknown_folder: "folder",
-        invalid_tags: "tags",
-      }));
+      setErrors(
+        toFormErrors(error, {
+          invalid_name: "name",
+          invalid_description: "description",
+          invalid_refresh_seconds: "refresh",
+          unknown_folder: "folder",
+          invalid_tags: "tags",
+        }),
+      );
     }
     setPending(false);
   }
@@ -125,7 +150,9 @@ function DetailsForm({ details, confirmLabel, asksForFolder = false, onSubmit, o
       pending={pending}
       errors={errors}
       validate={(values) => requireFields(values, { name: "Give the dashboard a name, for example Sales." })}
-      onSubmit={(values) => { void submit(values); }}
+      onSubmit={(values) => {
+        void submit(values);
+      }}
     >
       <FormFields saving={pending}>
         <TextField name="name" label="Name" autoComplete="off" defaultValue={details.name} data-autofocus />
@@ -136,14 +163,28 @@ function DetailsForm({ details, confirmLabel, asksForFolder = false, onSubmit, o
           name="refresh"
           label="Refresh automatically"
           defaultValue={String(current ?? 0)}
-          options={[{ value: "0", label: "Never" }, ...options.map(({ seconds, label }) => ({ value: String(seconds), label }))]}
+          options={[
+            { value: "0", label: "Never" },
+            ...options.map(({ seconds, label }) => ({ value: String(seconds), label })),
+          ]}
           hint="Only while someone has it open. Each refresh runs every query again, except those of scheduled questions."
         />
-        {!asksForFolder && <Checkbox name="events" label="Event markers" hint="Lines on time charts that show what happened when." defaultChecked={details.hide_events !== true} />}
+        {!asksForFolder && (
+          <Checkbox
+            name="events"
+            label="Event markers"
+            hint="Lines on time charts that show what happened when."
+            defaultChecked={details.hide_events !== true}
+          />
+        )}
       </FormFields>
       <div>
-        <Button type="submit" variant="primary" pending={pending} disabled={asksForFolder && !places.isLoaded}>{confirmLabel}</Button>{" "}
-        <Button variant="quiet" onClick={onClose}>Cancel</Button>
+        <Button type="submit" variant="primary" pending={pending} disabled={asksForFolder && !places.isLoaded}>
+          {confirmLabel}
+        </Button>{" "}
+        <Button variant="quiet" onClick={onClose}>
+          Cancel
+        </Button>
       </div>
     </Form>
   );

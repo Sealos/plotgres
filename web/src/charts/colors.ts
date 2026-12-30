@@ -17,8 +17,12 @@ export const colorNames: Record<ColorSlot, string> = {
  * Colours that look alike to people with a colour vision deficiency, in one theme at least.
  * tokens.test.ts compares this with the palette. Colours that follow each other are never here.
  */
-export const alike: readonly (readonly [ColorSlot, ColorSlot])[] = [[3, 7], [6, 8]];
-const lookAlike = (a: ColorSlot, b: ColorSlot) => alike.some(([one, other]) => (a === one && b === other) || (a === other && b === one));
+export const alike: readonly (readonly [ColorSlot, ColorSlot])[] = [
+  [3, 7],
+  [6, 8],
+];
+const lookAlike = (a: ColorSlot, b: ColorSlot) =>
+  alike.some(([one, other]) => (a === one && b === other) || (a === other && b === one));
 
 /** This many colours can all be told apart. With more of them, only neighbours can. */
 const allDistinct = 4;
@@ -40,10 +44,7 @@ function hash(name: string): number {
  * `names` are different from each other, at most eight, and in the order in which they are
  * drawn. `known` remembers what was given before, so that the names that stay after filtering keep their colours, and is added to.
  */
-export function assignColors(
-  names: readonly string[],
-  known = new Map<string, ColorSlot>(),
-): ColorSlot[] {
+export function assignColors(names: readonly string[], known = new Map<string, ColorSlot>()): ColorSlot[] {
   const given: (ColorSlot | undefined)[] = names.map(() => undefined);
   const taken = new Set(given);
   for (const [index, name] of names.entries()) {
@@ -58,7 +59,10 @@ export function assignColors(
   open.sort((a, b) => ((names[a] ?? "") < (names[b] ?? "") ? -1 : 1));
 
   const fits = (slot: ColorSlot, index: number) =>
-    given.every((other, place) => other === undefined || !lookAlike(slot, other) || (names.length > allDistinct && Math.abs(place - index) > 1));
+    given.every(
+      (other, place) =>
+        other === undefined || !lookAlike(slot, other) || (names.length > allDistinct && Math.abs(place - index) > 1),
+    );
   /** Tries the colours from the preferred one on, and goes back when nothing is left for the others. */
   const assign = (position: number, strict: boolean): boolean => {
     const index = open[position];

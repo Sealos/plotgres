@@ -26,7 +26,13 @@ const cases = saved as unknown as Cases;
 
 /** The chart of rows with a name or a position and a number. */
 function drawn(type: ChartSpec["type"], xType: string, rows: readonly Value[][]) {
-  const result = resultFromColumns([{ name: "x", type: xType }, { name: "y", type: "numeric" }], [0, 1].map((column) => rows.map((row) => row[column] ?? null)));
+  const result = resultFromColumns(
+    [
+      { name: "x", type: xType },
+      { name: "y", type: "numeric" },
+    ],
+    [0, 1].map((column) => rows.map((row) => row[column] ?? null)),
+  );
   const prepared = prepareChart(result, { type, x: "x", series: [{ column: "y" }], format: { dates: "iso" } });
   if (prepared.state !== "ready") {
     throw new Error(`The chart is ${prepared.state}`);
@@ -43,7 +49,18 @@ it.each(cases.cells)("writes $text in the column $column as $written", ({ column
 });
 
 it.each(cases.changes)("says of $now after $before: $written", ({ style, now, before, written }) => {
-  render(<Kpi chart={{ type: "kpi", label: "now", value: now, compare: { label: "before", before }, format: createFormat(style, "en"), part: { result: resultFromColumns([], []), rows: [0], places: [] } }} />);
+  render(
+    <Kpi
+      chart={{
+        type: "kpi",
+        label: "now",
+        value: now,
+        compare: { label: "before", before },
+        format: createFormat(style, "en"),
+        part: { result: resultFromColumns([], []), rows: [0], places: [] },
+      }}
+    />,
+  );
   const text = screen.getByText(/before/).textContent;
   expect(text.replace(/^[▲▼=] /, "")).toBe(written);
 });
@@ -54,7 +71,9 @@ it.each(cases.lines)("places $name", ({ type, rows, points }) => {
     throw new Error(chart.type);
   }
   const [series] = chart.series;
-  const placed = (series?.numbers ?? []).flatMap((number, index) => (number === null ? [] : [[chart.xText(index), series?.valueAt(index)]]));
+  const placed = (series?.numbers ?? []).flatMap((number, index) =>
+    number === null ? [] : [[chart.xText(index), series?.valueAt(index)]],
+  );
   expect(placed).toEqual(points);
 });
 
@@ -72,13 +91,16 @@ it.each(cases.figures)("shows as a figure $name", ({ rows, value }) => {
   expect(chart.type === "kpi" && chart.value).toBe(value);
 });
 
-it.each(cases.tables.filter(({ note }) => note.startsWith("The last")))("ends a chart with a row that the table of a report has: $name", ({ rows, shown }) => {
-  const chart = drawn("line", "date", rows);
-  if (chart.type !== "line") {
-    throw new Error(chart.type);
-  }
-  expect(shown).toContain(chart.series[0]?.valueAt(chart.x.length - 1));
-});
+it.each(cases.tables.filter(({ note }) => note.startsWith("The last")))(
+  "ends a chart with a row that the table of a report has: $name",
+  ({ rows, shown }) => {
+    const chart = drawn("line", "date", rows);
+    if (chart.type !== "line") {
+      throw new Error(chart.type);
+    }
+    expect(shown).toContain(chart.series[0]?.valueAt(chart.x.length - 1));
+  },
+);
 
 it.each(cases.pies)("sorts slices: $name", ({ rows, slices }) => {
   const chart = drawn("pie", "text", rows);

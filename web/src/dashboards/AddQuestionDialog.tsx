@@ -45,13 +45,21 @@ function Questions({ onAdd, onClose, folderId }: Omit<AddQuestionDialogProps, "o
   const add = (before: Promise<void> = Promise.resolve()) => {
     setPending(true);
     setError(undefined);
-    before.then(() => onAdd(chosen)).catch((failure: unknown) => {
-      setError(describeError(failure));
-      setPending(false);
-    });
+    before
+      .then(() => onAdd(chosen))
+      .catch((failure: unknown) => {
+        setError(describeError(failure));
+        setPending(false);
+      });
   };
   const hidden = folderId === personalFolder ? [] : chosen.filter((question) => question.folder_id === personalFolder);
-  const notAdded = <div role="alert" className={styles.problem}>{error !== undefined && <p>{`${chosen.length === 1 ? "The question was" : "The questions were"} not added. ${error}`}</p>}</div>;
+  const notAdded = (
+    <div role="alert" className={styles.problem}>
+      {error !== undefined && (
+        <p>{`${chosen.length === 1 ? "The question was" : "The questions were"} not added. ${error}`}</p>
+      )}
+    </div>
+  );
 
   if (isAsking) {
     const place = nameOfFolder(folders, folderId);
@@ -63,8 +71,30 @@ function Questions({ onAdd, onClose, folderId }: Omit<AddQuestionDialogProps, "o
         </p>
         {notAdded}
         <div>
-          <Button variant="primary" data-autofocus pending={pending} onClick={() => { add(move(hidden.map(({ id }) => ({ kind: "question", id })), folderId)); }}>{hidden.length === 1 ? "Share and add it" : "Share and add them"}</Button>{" "}
-          <Button variant="quiet" onClick={() => { setIsAsking(false); setError(undefined); }}>Back</Button>
+          <Button
+            variant="primary"
+            data-autofocus
+            pending={pending}
+            onClick={() => {
+              add(
+                move(
+                  hidden.map(({ id }) => ({ kind: "question", id })),
+                  folderId,
+                ),
+              );
+            }}
+          >
+            {hidden.length === 1 ? "Share and add it" : "Share and add them"}
+          </Button>{" "}
+          <Button
+            variant="quiet"
+            onClick={() => {
+              setIsAsking(false);
+              setError(undefined);
+            }}
+          >
+            Back
+          </Button>
         </div>
       </div>
     );
@@ -79,7 +109,15 @@ function Questions({ onAdd, onClose, folderId }: Omit<AddQuestionDialogProps, "o
           <div className={styles.picker}>
             <SearchField label="Search questions" value={search} onChange={setSearch} autoFocus />
             {notAdded}
-            {found.length === 0 && <p>{missing !== undefined ? `The questions could not be loaded. ${missing.message}` : loading ? "Loading the questions" : "No question matches."}</p>}
+            {found.length === 0 && (
+              <p>
+                {missing !== undefined
+                  ? `The questions could not be loaded. ${missing.message}`
+                  : loading
+                    ? "Loading the questions"
+                    : "No question matches."}
+              </p>
+            )}
             <ul className={styles.list} aria-label="Questions">
               {found.map((question) => (
                 <li key={question.id}>
@@ -89,7 +127,11 @@ function Questions({ onAdd, onClose, folderId }: Omit<AddQuestionDialogProps, "o
                       name={`question-${question.id}`}
                       checked={chosen.some(({ id }) => id === question.id)}
                       disabled={pending}
-                      onChange={(event) => { setChosen(event.target.checked ? [...chosen, question] : chosen.filter(({ id }) => id !== question.id)); }}
+                      onChange={(event) => {
+                        setChosen(
+                          event.target.checked ? [...chosen, question] : chosen.filter(({ id }) => id !== question.id),
+                        );
+                      }}
                     />
                     <span className={styles.name}>{question.name}</span>
                     {question.folder_id === personalFolder && <Badge>Private</Badge>}
@@ -98,7 +140,13 @@ function Questions({ onAdd, onClose, folderId }: Omit<AddQuestionDialogProps, "o
                   </label>
                 </li>
               ))}
-              {onMore !== undefined && <li><Button variant="quiet" pending={loading} onClick={onMore}>Load more</Button></li>}
+              {onMore !== undefined && (
+                <li>
+                  <Button variant="quiet" pending={loading} onClick={onMore}>
+                    Load more
+                  </Button>
+                </li>
+              )}
             </ul>
             <div>
               <Button
@@ -113,9 +161,15 @@ function Questions({ onAdd, onClose, folderId }: Omit<AddQuestionDialogProps, "o
                   }
                 }}
               >
-                {chosen.length === 0 ? "Add" : chosen.length === 1 ? "Add 1 question" : `Add ${String(chosen.length)} questions`}
+                {chosen.length === 0
+                  ? "Add"
+                  : chosen.length === 1
+                    ? "Add 1 question"
+                    : `Add ${String(chosen.length)} questions`}
               </Button>{" "}
-              <Button variant="quiet" onClick={onClose}>Cancel</Button>
+              <Button variant="quiet" onClick={onClose}>
+                Cancel
+              </Button>
             </div>
           </div>
         );

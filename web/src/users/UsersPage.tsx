@@ -35,7 +35,9 @@ export function UsersPage() {
     <Tabs
       label="Users"
       selected={section}
-      onSelect={(next) => { void navigate(next === "users" ? "/users" : "/users/groups"); }}
+      onSelect={(next) => {
+        void navigate(next === "users" ? "/users" : "/users/groups");
+      }}
       tabs={[
         { id: "users", label: "People", content: <Users ownId={user.id} /> },
         { id: "groups", label: "Groups", content: <GroupList /> },
@@ -55,10 +57,28 @@ function Users({ ownId }: { ownId: string }) {
 
   return (
     <>
-      <PageHeader title="Users" actions={<Button icon="plus" variant="primary" onClick={() => { setAdding(true); }}>Add user</Button>}>
+      <PageHeader
+        title="Users"
+        actions={
+          <Button
+            icon="plus"
+            variant="primary"
+            onClick={() => {
+              setAdding(true);
+            }}
+          >
+            Add user
+          </Button>
+        }
+      >
         {users.data !== undefined && <SearchField label="Search users" value={search} onChange={setSearch} />}
       </PageHeader>
-      <ResourceView resource={users} loading="Loading the users" failed="The users could not be loaded" back={startPage}>
+      <ResourceView
+        resource={users}
+        loading="Loading the users"
+        failed="The users could not be loaded"
+        back={startPage}
+      >
         {({ users: items }) => {
           const found = items.filter(({ name, email, role }) => matches(search, name, email, roleNames[role]));
           return (
@@ -76,7 +96,8 @@ function Users({ ownId }: { ownId: string }) {
                       header: "Name",
                       cell: ({ id, name, email, role }) => (
                         <RowName icon="user" detail={email}>
-                          <Link to={`/users/${id}`}>{name}</Link>{id === ownId && " (you)"}
+                          <Link to={`/users/${id}`}>{name}</Link>
+                          {id === ownId && " (you)"}
                           <span className={styles.phoneRole}>{roleNames[role]}</span>
                         </RowName>
                       ),
@@ -98,7 +119,9 @@ function Users({ ownId }: { ownId: string }) {
       <AddUserDialog
         open={adding}
         canEmail={canEmail}
-        onClose={() => { setAdding(false); }}
+        onClose={() => {
+          setAdding(false);
+        }}
         onAdded={(link, closed) => {
           if (!closed) {
             setAdding(false);
@@ -108,7 +131,12 @@ function Users({ ownId }: { ownId: string }) {
         }}
         onRefused={users.fail}
       />
-      <PasswordLinkDialog created={created} onClose={() => { setCreated(undefined); }} />
+      <PasswordLinkDialog
+        created={created}
+        onClose={() => {
+          setCreated(undefined);
+        }}
+      />
     </>
   );
 }

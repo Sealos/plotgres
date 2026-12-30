@@ -8,7 +8,10 @@ import { expect, signedOut } from "./fixtures.ts";
 export async function elsewhere(browser: Browser) {
   // Failed attempts count for an address, so each run has its own.
   const address = `198.18.${String(randomInt(256))}.${String(randomInt(256))}`;
-  const context = await browser.newContext({ storageState: signedOut, extraHTTPHeaders: { "X-Forwarded-For": address } });
+  const context = await browser.newContext({
+    storageState: signedOut,
+    extraHTTPHeaders: { "X-Forwarded-For": address },
+  });
   return { page: await context.newPage(), [Symbol.asyncDispose]: () => context.close() };
 }
 

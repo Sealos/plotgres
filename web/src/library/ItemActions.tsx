@@ -19,7 +19,8 @@ export type ItemAction = "details" | "copy" | "move" | "transfer" | "delete" | "
 export type Act = (action: ItemAction, items: readonly Chosen[]) => void;
 
 /** Whether somebody may change something in the library. Only a courtesy: the server decides. */
-export const mayChange = (item: LibraryItem, role: Role) => role !== "viewer" && (!isQuestion(item) || canEdit(item.kind, item.access));
+export const mayChange = (item: LibraryItem, role: Role) =>
+  role !== "viewer" && (!isQuestion(item) || canEdit(item.kind, item.access));
 
 /**
  * What can be done with questions and dashboards in a list, and the dialogs for it, which the page has to show.
@@ -29,8 +30,20 @@ export function useItemActions(onChanged?: () => void): { act: Act; dialogs: Rea
   // They stay after the first use, because a message can stand in a dialog that closes.
   const [last, setLast] = useState<{ action: ItemAction; items: readonly Chosen[]; open: boolean }>();
   return {
-    act: (action, items) => { setLast({ action, items, open: true }); },
-    dialogs: last !== undefined && <Suspense><ItemDialogs {...last} onChanged={onChanged} onClose={() => { setLast({ ...last, open: false }); }} /></Suspense>,
+    act: (action, items) => {
+      setLast({ action, items, open: true });
+    },
+    dialogs: last !== undefined && (
+      <Suspense>
+        <ItemDialogs
+          {...last}
+          onChanged={onChanged}
+          onClose={() => {
+            setLast({ ...last, open: false });
+          }}
+        />
+      </Suspense>
+    ),
   };
 }
 
@@ -54,7 +67,10 @@ export function FilingItems({ item, canChange, onAct }: FilingItemsProps) {
   const isFavourite = listed?.favourite === true;
   const mark = async () => {
     try {
-      await api.request("/api/library/favourite", { method: "POST", body: { ...referTo(item), favourite: !isFavourite } });
+      await api.request("/api/library/favourite", {
+        method: "POST",
+        body: { ...referTo(item), favourite: !isFavourite },
+      });
       reload();
     } catch (error) {
       toast("error", `Nothing was changed. ${describeError(error)}`);
@@ -62,11 +78,49 @@ export function FilingItems({ item, canChange, onAct }: FilingItemsProps) {
   };
   return (
     <>
-      <MenuItem onSelect={() => { onAct("details", [item]); }}>Details</MenuItem>
-      {listed != null && <MenuItem onSelect={() => { void mark(); }}>{isFavourite ? "Remove from favourites" : "Add to favourites"}</MenuItem>}
-      {canChange && item.kind === "dashboard" && <MenuItem onSelect={() => { onAct("copy", [item]); }}>Make a copy</MenuItem>}
-      {canChange && <MenuItem onSelect={() => { onAct("move", [item]); }}>Move to a folder</MenuItem>}
-      {canChange && (item.owner.id === user.id || user.role === "administrator") && <MenuItem onSelect={() => { onAct("transfer", [item]); }}>Give to someone else</MenuItem>}
+      <MenuItem
+        onSelect={() => {
+          onAct("details", [item]);
+        }}
+      >
+        Details
+      </MenuItem>
+      {listed != null && (
+        <MenuItem
+          onSelect={() => {
+            void mark();
+          }}
+        >
+          {isFavourite ? "Remove from favourites" : "Add to favourites"}
+        </MenuItem>
+      )}
+      {canChange && item.kind === "dashboard" && (
+        <MenuItem
+          onSelect={() => {
+            onAct("copy", [item]);
+          }}
+        >
+          Make a copy
+        </MenuItem>
+      )}
+      {canChange && (
+        <MenuItem
+          onSelect={() => {
+            onAct("move", [item]);
+          }}
+        >
+          Move to a folder
+        </MenuItem>
+      )}
+      {canChange && (item.owner.id === user.id || user.role === "administrator") && (
+        <MenuItem
+          onSelect={() => {
+            onAct("transfer", [item]);
+          }}
+        >
+          Give to someone else
+        </MenuItem>
+      )}
     </>
   );
 }
@@ -94,8 +148,25 @@ export function ItemMenu({ item, onAct }: { item: LibraryItem; onAct: Act }) {
   return (
     <Menu label={label} trigger={(props) => <IconButton {...props} icon="more" label={label} />}>
       <FilingItems item={chosenFrom(item)} canChange={canChange} onAct={onAct} />
-      {canChange && isQuestion(item) && <MenuItem onSelect={() => { void duplicate(); }}>Duplicate</MenuItem>}
-      {canChange && <MenuItem danger onSelect={() => { onAct("delete", [chosenFrom(item)]); }}>Delete</MenuItem>}
+      {canChange && isQuestion(item) && (
+        <MenuItem
+          onSelect={() => {
+            void duplicate();
+          }}
+        >
+          Duplicate
+        </MenuItem>
+      )}
+      {canChange && (
+        <MenuItem
+          danger
+          onSelect={() => {
+            onAct("delete", [chosenFrom(item)]);
+          }}
+        >
+          Delete
+        </MenuItem>
+      )}
     </Menu>
   );
 }

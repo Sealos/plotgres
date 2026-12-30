@@ -9,7 +9,9 @@ export function enterFullScreen() {
 /** While `on`, Escape leaves the full screen, whether the browser or only this page has it. */
 export function useFullScreen(on: boolean, leave: () => void) {
   const latest = useRef(leave);
-  useEffect(() => { latest.current = leave; });
+  useEffect(() => {
+    latest.current = leave;
+  });
   useEffect(() => {
     if (!on) {
       return;
@@ -50,13 +52,16 @@ export function useAwake() {
     const ask = () => {
       // The browser ends it whenever the page is hidden.
       if (document.visibilityState === "visible" && (lock === undefined || lock.released)) {
-        wakeLock.request("screen").then((next) => {
-          if (isOver) {
-            void next.release();
-          } else {
-            lock = next;
-          }
-        }, () => undefined); // Such as when the battery is low.
+        wakeLock.request("screen").then(
+          (next) => {
+            if (isOver) {
+              void next.release();
+            } else {
+              lock = next;
+            }
+          },
+          () => undefined,
+        ); // Such as when the battery is low.
       }
     };
     ask();
@@ -73,7 +78,9 @@ export function useAwake() {
 export function useOnline(): boolean {
   const [online, setOnline] = useState(navigator.onLine);
   useEffect(() => {
-    const update = () => { setOnline(navigator.onLine); };
+    const update = () => {
+      setOnline(navigator.onLine);
+    };
     window.addEventListener("online", update);
     window.addEventListener("offline", update);
     return () => {
@@ -88,8 +95,12 @@ export function useOnline(): boolean {
 export function useNow(everyMs: number): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const timer = window.setInterval(() => { setNow(Date.now()); }, everyMs);
-    return () => { window.clearInterval(timer); };
+    const timer = window.setInterval(() => {
+      setNow(Date.now());
+    }, everyMs);
+    return () => {
+      window.clearInterval(timer);
+    };
   }, [everyMs]);
   return now;
 }

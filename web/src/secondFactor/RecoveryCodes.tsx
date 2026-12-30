@@ -20,20 +20,51 @@ export function RecoveryCodes({ codes, onDone }: { codes: readonly string[]; onD
 
   return (
     <Form
-      validate={(values): Record<string, string> => (values.has("stored") ? {} : { stored: "Store them first. They are not shown again." })}
+      validate={(values): Record<string, string> =>
+        values.has("stored") ? {} : { stored: "Store them first. They are not shown again." }
+      }
       onSubmit={onDone}
     >
-      <p>If you lose your phone, each of these codes signs you in once, together with your password. Keep them where you keep passwords, and not only on that phone.</p>
+      <p>
+        If you lose your phone, each of these codes signs you in once, together with your password. Keep them where you
+        keep passwords, and not only on that phone.
+      </p>
       <ul className={styles.codes} aria-label="Recovery codes">
-        {codes.map((code) => <li key={code}><code>{code}</code></li>)}
+        {codes.map((code) => (
+          <li key={code}>
+            <code>{code}</code>
+          </li>
+        ))}
       </ul>
       <div className={styles.actions}>
-        <Button icon="copy" onClick={() => { void copy(); }}>Copy the codes</Button>
-        <a href={`data:text/plain;charset=utf-8,${encodeURIComponent(`Recovery codes for ${fromElsewhere().replace(/^https?:\/\//, "")}\n\n${text}\n`)}`} download="plotgres-recovery-codes.txt">Save as a file</a>
+        <Button
+          icon="copy"
+          onClick={() => {
+            void copy();
+          }}
+        >
+          Copy the codes
+        </Button>
+        <a
+          href={`data:text/plain;charset=utf-8,${encodeURIComponent(`Recovery codes for ${fromElsewhere().replace(/^https?:\/\//, "")}\n\n${text}\n`)}`}
+          download="plotgres-recovery-codes.txt"
+        >
+          Save as a file
+        </a>
       </div>
-      <p role="status">{copied === "yes" ? "The codes were copied." : copied === "no" ? "The browser did not copy them. Select them and copy them yourself." : ""}</p>
+      <p role="status">
+        {copied === "yes"
+          ? "The codes were copied."
+          : copied === "no"
+            ? "The browser did not copy them. Select them and copy them yourself."
+            : ""}
+      </p>
       <Checkbox name="stored" label="I have stored the codes" />
-      <div><Button type="submit" variant="primary">Continue</Button></div>
+      <div>
+        <Button type="submit" variant="primary">
+          Continue
+        </Button>
+      </div>
     </Form>
   );
 }

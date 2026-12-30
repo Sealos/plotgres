@@ -13,7 +13,10 @@ try {
   const kept = JSON.parse(localStorage.getItem(`${names}colors`) ?? "{}");
   if (!/^\/(status|choose-password|forgot-password|sign-in)(\/|$)/.test(location.pathname.slice(path.length))) {
     for (const [name, value] of Object.entries(/** @type {Record<string, string>} */ (kept))) {
-      if (/^--color-[a-z-]+$/.test(name) && /^light-dark\((#[0-9a-f]{6}|transparent), (#[0-9a-f]{6}|transparent)\)$/.test(value)) {
+      if (
+        /^--color-[a-z-]+$/.test(name) &&
+        /^light-dark\((#[0-9a-f]{6}|transparent), (#[0-9a-f]{6}|transparent)\)$/.test(value)
+      ) {
         document.documentElement.style.setProperty(name, value);
       }
     }

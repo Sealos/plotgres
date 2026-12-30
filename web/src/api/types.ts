@@ -347,7 +347,8 @@ export interface IdentitySetup {
 }
 
 /** Which of the two the server sent depends on the role it knew, not on the one that this page knows. */
-export const hasDetails = (connection: ConnectionSummary): connection is ConnectionDetails => "has_password" in connection;
+export const hasDetails = (connection: ConnectionSummary): connection is ConnectionDetails =>
+  "has_password" in connection;
 
 export interface Grant {
   user_id: string;
@@ -480,7 +481,15 @@ export interface TableLinkFilter {
   type?: ParameterType;
 }
 
-export type RuleOperator = "equals" | "not_equals" | "less" | "less_or_equal" | "greater" | "greater_or_equal" | "contains" | "is_empty";
+export type RuleOperator =
+  | "equals"
+  | "not_equals"
+  | "less"
+  | "less_or_equal"
+  | "greater"
+  | "greater_or_equal"
+  | "contains"
+  | "is_empty";
 export type RuleColor = "red" | "orange" | "green" | "blue" | "gray";
 
 export interface TableRule {
@@ -745,7 +754,14 @@ export type CardInput = Place & {
   /** The name of its tab in the same request. */
   tab?: string;
 } & (
-    | { id: string; title?: string; body?: string; format?: TextFormat; mappings?: readonly FilterMapping[]; click?: CardClick }
+    | {
+        id: string;
+        title?: string;
+        body?: string;
+        format?: TextFormat;
+        mappings?: readonly FilterMapping[];
+        click?: CardClick;
+      }
     | { kind: "question"; question_id: string; title: string; mappings?: readonly FilterMapping[]; click?: CardClick }
     | { kind: "text"; body: string; format: TextFormat; title: string }
   );

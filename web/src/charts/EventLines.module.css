@@ -65,7 +65,8 @@
   left: 11.5px;
   width: 1px;
   height: var(--line);
-  background: repeating-linear-gradient(to bottom, var(--color-text-muted) 0 2px, var(--color-surface) 2px 5px) center / 1px 100% no-repeat;
+  background: repeating-linear-gradient(to bottom, var(--color-text-muted) 0 2px, var(--color-surface) 2px 5px) center /
+    1px 100% no-repeat;
   pointer-events: none;
 }
 

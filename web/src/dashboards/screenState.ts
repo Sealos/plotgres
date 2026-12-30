@@ -9,16 +9,29 @@ export interface ScreenState {
 }
 
 const day = new Intl.DateTimeFormat("en", { day: "numeric", month: "long" });
-const clock = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+const clock = new Intl.DateTimeFormat("en", {
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
 
 /** With the day, unless it is today. */
 const timeOf = (at: number, now: number) =>
-  (new Date(at).toDateString() === new Date(now).toDateString() ? clock.format(at) : `${clock.format(at)} on ${day.format(at)}`);
+  new Date(at).toDateString() === new Date(now).toDateString()
+    ? clock.format(at)
+    : `${clock.format(at)} on ${day.format(at)}`;
 
 const intervalOf = (seconds: number) =>
-  (seconds % 3600 === 0 ? (seconds === 3600 ? "every hour" : `every ${String(seconds / 3600)} hours`)
-    : seconds % 60 === 0 ? (seconds === 60 ? "every minute" : `every ${String(seconds / 60)} minutes`)
-    : `every ${String(seconds)} seconds`);
+  seconds % 3600 === 0
+    ? seconds === 3600
+      ? "every hour"
+      : `every ${String(seconds / 3600)} hours`
+    : seconds % 60 === 0
+      ? seconds === 60
+        ? "every minute"
+        : `every ${String(seconds / 60)} minutes`
+      : `every ${String(seconds)} seconds`;
 
 interface Seen {
   now: number;
@@ -43,8 +56,12 @@ export function screenState({ now, updatedAt, seconds, online, error, failed }: 
   }
   if (failed.length > 0) {
     const times = failed.flatMap(({ from: at }) => at ?? []);
-    const what = failed.length === 1 ? "A card could not be refreshed." : `${String(failed.length)} cards could not be refreshed.`;
-    return { isWarning: true, text: `${what}${times.length === 0 ? "" : ` ${failed.length === 1 ? "Its" : "Their"} numbers are from ${timeOf(Math.min(...times), now)}.`}` };
+    const what =
+      failed.length === 1 ? "A card could not be refreshed." : `${String(failed.length)} cards could not be refreshed.`;
+    return {
+      isWarning: true,
+      text: `${what}${times.length === 0 ? "" : ` ${failed.length === 1 ? "Its" : "Their"} numbers are from ${timeOf(Math.min(...times), now)}.`}`,
+    };
   }
   if (updatedAt === undefined) {
     return { isWarning: false, text: "" };
@@ -53,5 +70,8 @@ export function screenState({ now, updatedAt, seconds, online, error, failed }: 
   if (seconds !== null && now - updatedAt > (2 * seconds + 30) * 1000) {
     return { isWarning: true, text: `These numbers are out of date. They are from ${timeOf(updatedAt, now)}.` };
   }
-  return { isWarning: false, text: `Updated ${timeOf(updatedAt, now)}, ${seconds === null ? "does not refresh itself" : intervalOf(seconds)}` };
+  return {
+    isWarning: false,
+    text: `Updated ${timeOf(updatedAt, now)}, ${seconds === null ? "does not refresh itself" : intervalOf(seconds)}`,
+  };
 }

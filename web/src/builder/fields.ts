@@ -26,15 +26,21 @@ export function tableGroups(catalog: Catalog | undefined, publicTables?: PublicT
   return (catalog?.schemas ?? [])
     .map(({ name: schema, tables }) => ({
       label: schema,
-      options: tables
-        .map(({ name, kind, comment, estimated_rows: rows }) => ({
-          key: tableKey(schema, name),
-          label: name,
-          publicStatus: publicTables?.statusOf(schema, name),
-          icon: kind === "view" ? ("eye" as const) : kind === "materialized_view" ? ("materialized-view" as const) : ("table" as const),
-          detail: [kind === "table" ? "" : kindNames[kind], rows === undefined ? "" : estimate(rows)].filter((text) => text !== "").join(", "),
-          ...(comment === undefined ? {} : { description: comment }),
-        })),
+      options: tables.map(({ name, kind, comment, estimated_rows: rows }) => ({
+        key: tableKey(schema, name),
+        label: name,
+        publicStatus: publicTables?.statusOf(schema, name),
+        icon:
+          kind === "view"
+            ? ("eye" as const)
+            : kind === "materialized_view"
+              ? ("materialized-view" as const)
+              : ("table" as const),
+        detail: [kind === "table" ? "" : kindNames[kind], rows === undefined ? "" : estimate(rows)]
+          .filter((text) => text !== "")
+          .join(", "),
+        ...(comment === undefined ? {} : { description: comment }),
+      })),
     }))
     .filter(({ options }) => options.length > 0);
 }
@@ -42,10 +48,20 @@ export function tableGroups(catalog: Catalog | undefined, publicTables?: PublicT
 const questionPrefix = ["", ""].join(separator);
 
 /** The questions that can be read like a table: those that were built on the same connection. */
-export function questionGroups(questions: readonly QuestionSummary[], connectionId: string, except: string | undefined): readonly PickerGroup[] {
+export function questionGroups(
+  questions: readonly QuestionSummary[],
+  connectionId: string,
+  except: string | undefined,
+): readonly PickerGroup[] {
   const options = questions
     .filter(({ id, kind, connection }) => kind === "builder" && connection.id === connectionId && id !== except)
-    .map(({ id, name, description }) => ({ key: `${questionPrefix}${id}`, label: name, icon: "questions" as const, detail: "question", ...(description === "" ? {} : { description }) }));
+    .map(({ id, name, description }) => ({
+      key: `${questionPrefix}${id}`,
+      label: name,
+      icon: "questions" as const,
+      detail: "question",
+      ...(description === "" ? {} : { description }),
+    }));
   return options.length === 0 ? [] : [{ label: "Questions", options }];
 }
 
@@ -53,15 +69,31 @@ const listPrefix = "\0\0list ";
 
 /** The pasted lists, to join them like tables. */
 export const listGroups = (lists: readonly SourceQuestion[]): readonly PickerGroup[] =>
-  (lists.length === 0 ? [] : [{ label: "Lookup tables", options: lists.map(({ name }) => ({ key: `${listPrefix}${name}`, label: name, icon: "list" as const, detail: "lookup table" })) }]);
+  lists.length === 0
+    ? []
+    : [
+        {
+          label: "Lookup tables",
+          options: lists.map(({ name }) => ({
+            key: `${listPrefix}${name}`,
+            label: name,
+            icon: "list" as const,
+            detail: "lookup table",
+          })),
+        },
+      ];
 
 /** The list of a key of listGroups. */
 export const listOf = (key: string) => (key.startsWith(listPrefix) ? key.slice(listPrefix.length) : undefined);
 
 /** The question of a key of questionGroups. No table has an empty schema. */
-export const questionOf = (key: string) => (key.startsWith(questionPrefix) ? key.slice(questionPrefix.length) : undefined);
+export const questionOf = (key: string) =>
+  key.startsWith(questionPrefix) ? key.slice(questionPrefix.length) : undefined;
 
-export function tableOf(catalog: Catalog | undefined, key: string): { schema: string; table: CatalogTable } | undefined {
+export function tableOf(
+  catalog: Catalog | undefined,
+  key: string,
+): { schema: string; table: CatalogTable } | undefined {
   const [schema = "", name] = key.split(separator);
   const table = catalog?.schemas.find((each) => each.name === schema)?.tables.find((each) => each.name === name);
   return table && { schema, table };
@@ -73,15 +105,34 @@ export function columnGroups(
   tables: Tables,
   accepts: (field: Field) => boolean = () => true,
 ): readonly PickerGroup[] {
-  return [...tableColumns(definition, tables, accepts), ...formulaGroups(definition).filter(() => accepts({ ...emptyField, formula: "formula" }))];
+  return [
+    ...tableColumns(definition, tables, accepts),
+    ...formulaGroups(definition).filter(() => accepts({ ...emptyField, formula: "formula" })),
+  ];
 }
 
 /** The formulas of the question, and with `canAdd` what makes a new one. */
-export function formulaGroups(definition: Pick<Definition, "joins" | "formulas">, canAdd = false): readonly PickerGroup[] {
+export function formulaGroups(
+  definition: Pick<Definition, "joins" | "formulas">,
+  canAdd = false,
+): readonly PickerGroup[] {
   const options = [
-    ...definition.formulas.map((formula) => ({ key: fieldKey({ ...emptyField, formula: formula.name }), label: formula.name, detail: "formula", description: formulaWords(formula, definition) })),
+    ...definition.formulas.map((formula) => ({
+      key: fieldKey({ ...emptyField, formula: formula.name }),
+      label: formula.name,
+      detail: "formula",
+      description: formulaWords(formula, definition),
+    })),
     ...(canAdd && definition.formulas.length < maxFormulas
-      ? [{ key: newFormulaKey, label: "New formula", description: "Calculate between columns, such as price × quantity", icon: "plus" as const, leadsOn: true }]
+      ? [
+          {
+            key: newFormulaKey,
+            label: "New formula",
+            description: "Calculate between columns, such as price × quantity",
+            icon: "plus" as const,
+            leadsOn: true,
+          },
+        ]
       : []),
   ];
   return options.length === 0 ? [] : [{ label: "Formulas", options }];
@@ -116,5 +167,8 @@ export const insideOf = (key: string) => (key.split(separator).length === 3 ? fi
 /** For a column that is chosen from a list, also if it is not there any more. */
 export function columnOptions(table: CatalogTable | undefined, chosen: string) {
   const names = (table?.columns ?? []).map(({ name }) => name);
-  return [...(names.includes(chosen) ? [] : [{ value: chosen, label: chosen === "" ? "Choose" : `${chosen} (missing)` }]), ...names.map((name) => ({ value: name, label: name }))];
+  return [
+    ...(names.includes(chosen) ? [] : [{ value: chosen, label: chosen === "" ? "Choose" : `${chosen} (missing)` }]),
+    ...names.map((name) => ({ value: name, label: name })),
+  ];
 }

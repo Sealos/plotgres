@@ -20,7 +20,15 @@ const none: ReadonlySet<string> = new Set();
  * If there are too many for the height they lie and scroll, rather than stand without their names.
  */
 export function areLying(chart: Drawing, width: number, height: number): chart is SeriesChart {
-  if (chart.type !== "bar" || chart.waterfall !== undefined || chart.goals.length > 0 || areInSequence(chart) || chart.series.length !== 1 || chart.series[0]?.overBars === true || chart.x.length > mostBars) {
+  if (
+    chart.type !== "bar" ||
+    chart.waterfall !== undefined ||
+    chart.goals.length > 0 ||
+    areInSequence(chart) ||
+    chart.series.length !== 1 ||
+    chart.series[0]?.overBars === true ||
+    chart.x.length > mostBars
+  ) {
     return false;
   }
   const { limits, titles, x } = chart;
@@ -51,19 +59,42 @@ export function Bars({ chart, width }: { chart: SeriesChart; width: number }) {
         return (
           // The button covers the line for a mouse. The keyboard has the button itself.
           <li key={index} data-part={part !== undefined || undefined}>
-            {shown === name ? <span className={styles.name}>{name}</span> : (
+            {shown === name ? (
+              <span className={styles.name}>{name}</span>
+            ) : (
               // The whole name is read by pointing at it, by touching it and with the keyboard.
               <Tooltip text={name} repeatsLabel onPress>
-                {(props) => <button {...props} type="button" aria-label={name} className={styles.name}>{shown}</button>}
+                {(props) => (
+                  <button {...props} type="button" aria-label={name} className={styles.name}>
+                    {shown}
+                  </button>
+                )}
               </Tooltip>
             )}
             <span className={styles.track}>
               {number !== null && number > 0 && (
-                <span className={styles.bar} style={{ width: `${String((number / longest) * 100)}%`, background: `var(--chart-${String(series.color)})` }} />
+                <span
+                  className={styles.bar}
+                  style={{
+                    width: `${String((number / longest) * 100)}%`,
+                    background: `var(--chart-${String(series.color)})`,
+                  }}
+                />
               )}
             </span>
-            {handler === undefined || part === undefined ? <span className={styles.value}>{text}</span> : (
-              <button type="button" className={styles.value} aria-label={`${name}: ${text}. ${handler.action}`} onClick={(event) => { handler.choose(part, pointBelow(event.currentTarget)); }}>{text}</button>
+            {handler === undefined || part === undefined ? (
+              <span className={styles.value}>{text}</span>
+            ) : (
+              <button
+                type="button"
+                className={styles.value}
+                aria-label={`${name}: ${text}. ${handler.action}`}
+                onClick={(event) => {
+                  handler.choose(part, pointBelow(event.currentTarget));
+                }}
+              >
+                {text}
+              </button>
             )}
           </li>
         );

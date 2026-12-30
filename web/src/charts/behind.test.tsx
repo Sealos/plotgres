@@ -15,7 +15,13 @@ vi.mock("./ChartCanvas", () => ({ default: () => null }));
 vi.mock("./MapCanvas", () => ({ default: () => null }));
 
 const result = resultFromColumns(
-  [{ name: "name", type: "text" }, { name: "lat", type: "numeric" }, { name: "lng", type: "numeric" }, { name: "sold", type: "integer" }, { name: "plan", type: "integer" }],
+  [
+    { name: "name", type: "text" },
+    { name: "lat", type: "numeric" },
+    { name: "lng", type: "numeric" },
+    { name: "sold", type: "integer" },
+    { name: "plan", type: "integer" },
+  ],
   [["Kitchen"], ["52"], ["4"], ["5"], ["6"]],
 );
 // Another order, and what the charts draw is hidden: the series, the goal and the places.
@@ -24,7 +30,11 @@ const columns: TableColumn[] = [
   { ...plainColumn("plan"), hidden: true },
   { ...plainColumn("lng"), hidden: true },
   { ...plainColumn("lat"), label: "Latitude", number_suffix: " deg" },
-  { ...plainColumn("name"), link: { kind: "url", url: "https://example.org/{{sold}}", dashboard_id: null, dashboard_name: null, filters: [] }, colors: [{ operator: "equals", value: "Kitchen", color: "red" }] },
+  {
+    ...plainColumn("name"),
+    link: { kind: "url", url: "https://example.org/{{sold}}", dashboard_id: null, dashboard_name: null, filters: [] },
+    colors: [{ operator: "equals", value: "Kitchen", color: "red" }],
+  },
 ];
 const bars: ChartSpec = { type: "bar", x: "name", series: [{ column: "sold" }], goals: [{ column: "plan" }] };
 const map: ChartSpec = { type: "map", x: "", latitude: "lat", longitude: "lng", series: [{ column: "sold" }] };
@@ -41,14 +51,20 @@ async function headingsBehind(chart: ReactElement) {
     await import("../results/ResultsTable");
   });
   await screen.findByRole("grid");
-  return screen.getAllByRole("columnheader").map(({ title }) => title.split("\n")[0]).filter((name) => name !== "");
+  return screen
+    .getAllByRole("columnheader")
+    .map(({ title }) => title.split("\n")[0])
+    .filter((name) => name !== "");
 }
 
 it.each<[string, ReactElement]>([
   ["bars", <Chart result={result} spec={bars} label="Shops" columns={columns} />],
   ["a map", <Chart result={result} spec={map} label="Shops" columns={columns} />],
   ["a card of a dashboard", <CardResult result={result} spec={bars} title="Shops" columns={columns} />],
-  ["the page of a question", <ChartPane result={result} label="Shops" chart={undefined} columns={columns} onChange={vi.fn()} />],
+  [
+    "the page of a question",
+    <ChartPane result={result} label="Shops" chart={undefined} columns={columns} onChange={vi.fn()} />,
+  ],
 ])("follows the settings of the table behind %s", async (_, chart) => {
   expect(await headingsBehind(chart)).toEqual(["lat", "name"]);
   expect(screen.getByRole("columnheader", { name: /^Latitude/ })).toBeDefined();
@@ -60,6 +76,10 @@ it.each<[string, ReactElement]>([
 
 it("does not take a goal for the column that has its name", async () => {
   const sold = [{ ...plainColumn("sold"), hidden: true }];
-  expect(await headingsBehind(<Chart result={result} spec={{ ...bars, goals: [{ label: "sold", value: 9 }] }} label="Shops" columns={sold} />)).toEqual(["name", "lat", "lng", "plan", "sold (goal)"]);
+  expect(
+    await headingsBehind(
+      <Chart result={result} spec={{ ...bars, goals: [{ label: "sold", value: 9 }] }} label="Shops" columns={sold} />,
+    ),
+  ).toEqual(["name", "lat", "lng", "plan", "sold (goal)"]);
   expect(screen.getByRole("columnheader", { name: /^sold/ })).toBeDefined();
 });

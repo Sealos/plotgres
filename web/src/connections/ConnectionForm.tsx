@@ -84,7 +84,10 @@ function readValues(values: FormData, initial: ConnectionValues, isNew: boolean)
   const password = textOf(values, "password");
   // The stored text if it is the same: the server compares it with the one that a secret is bound to.
   const asStored = (text: string, stored: string) => (text === withoutLayout(stored) ? stored : text);
-  const clientCertificate = tlsMode === "disable" ? "" : asStored(withoutLayout(textOf(values, "clientCertificate")), initial.clientCertificate);
+  const clientCertificate =
+    tlsMode === "disable"
+      ? ""
+      : asStored(withoutLayout(textOf(values, "clientCertificate")), initial.clientCertificate);
   const clientKey = withoutLayout(textOf(values, "clientKey"));
   const sshKey = withoutLayout(textOf(values, "sshKey"));
   return {
@@ -100,14 +103,16 @@ function readValues(values: FormData, initial: ConnectionValues, isNew: boolean)
     caCertificate: asStored(certificate, initial.caCertificate),
     clientCertificate,
     clientKey: clientCertificate === "" || clientKey === "" ? null : `${clientKey}\n`,
-    ...(text("sshHost") === "" ? withoutTunnel : {
-      sshHost: text("sshHost"),
-      sshPort: number("sshPort"),
-      sshUsername: text("sshUsername"),
-      sshHostKey: text("sshHostKey"),
-      sshKey: sshKey === "" ? null : `${sshKey}\n`,
-      sshKeyPassphrase: sshKey === "" ? "" : textOf(values, "sshKeyPassphrase"),
-    }),
+    ...(text("sshHost") === ""
+      ? withoutTunnel
+      : {
+          sshHost: text("sshHost"),
+          sshPort: number("sshPort"),
+          sshUsername: text("sshUsername"),
+          sshHostKey: text("sshHostKey"),
+          sshKey: sshKey === "" ? null : `${sshKey}\n`,
+          sshKeyPassphrase: sshKey === "" ? "" : textOf(values, "sshKeyPassphrase"),
+        }),
     defaultAccess: text("defaultAccess") as AccessLevel,
     maxConnections: number("maxConnections"),
     statementTimeoutSeconds: number("statementTimeoutSeconds"),
@@ -134,7 +139,11 @@ function readIdentityKey(values: FormData, initial: ConnectionValues): string | 
   return made === "" ? initial.identityKey : made;
 }
 
-function findProblems(form: FormData, initial: ConnectionValues, editing: ConnectionFormProps["editing"]): Record<string, string> {
+function findProblems(
+  form: FormData,
+  initial: ConnectionValues,
+  editing: ConnectionFormProps["editing"],
+): Record<string, string> {
   const problems = requireFields(form, {
     name: "Give the connection a name, for example Shop database.",
     host: "Enter the host name or IP address of the server.",
@@ -150,7 +159,8 @@ function findProblems(form: FormData, initial: ConnectionValues, editing: Connec
   }
   for (const field of ["name", "host", "database", "username"] as const) {
     if (looksLikeAddress(values[field])) {
-      problems[field] = "This looks like a connection URL, which can contain a password. Paste it here to fill in all fields.";
+      problems[field] =
+        "This looks like a connection URL, which can contain a password. Paste it here to fill in all fields.";
     }
   }
   if (problems.host === undefined && /[/:@\s]/.test(values.host) && !ipv6.test(values.host)) {
@@ -166,9 +176,10 @@ function findProblems(form: FormData, initial: ConnectionValues, editing: Connec
     problems.clientCertificate = "Enter the certificate that belongs to the key.";
   }
   if (values.clientKey === null && needsClientKey(initial, values)) {
-    problems.clientKey = initial.clientCertificate === ""
-      ? "Enter the key that belongs to the certificate."
-      : "Enter the key again, because you changed the certificate, or where or how Plotgres connects.";
+    problems.clientKey =
+      initial.clientCertificate === ""
+        ? "Enter the key that belongs to the certificate."
+        : "Enter the key again, because you changed the certificate, or where or how Plotgres connects.";
   }
   if (values.sshHost !== "") {
     if (/[/:@\s]/.test(values.sshHost) && !ipv6.test(values.sshHost)) {
@@ -183,7 +194,10 @@ function findProblems(form: FormData, initial: ConnectionValues, editing: Connec
       problems.sshHostKeyCompared = "Compare the fingerprint first. Otherwise someone could pretend to be the server.";
     }
     if (values.sshKey === null && needsSshKey(initial, values)) {
-      problems.sshKey = initial.sshHost === "" ? "Enter the private key with which Plotgres signs in." : "Enter the key again, because you changed where it is used.";
+      problems.sshKey =
+        initial.sshHost === ""
+          ? "Enter the private key with which Plotgres signs in."
+          : "Enter the key again, because you changed where it is used.";
     }
   }
   return problems;
@@ -304,13 +318,43 @@ export function ConnectionForm({
         <FormFields saving={saving}>
           <Section title="Database" description="Use a role that can only read. Plotgres never needs to write.">
             <AddressFields offered={editing === undefined} onRead={fillIn}>
-              <TextField name="name" label="Name" autoComplete="off" defaultValue={initial.name} hint="Shown to everyone who can use the connection." />
+              <TextField
+                name="name"
+                label="Name"
+                autoComplete="off"
+                defaultValue={initial.name}
+                hint="Shown to everyone who can use the connection."
+              />
               <div className={styles.host}>
-                <TextField name="host" label="Host" code autoComplete="off" autoCapitalize="none" spellCheck={false} defaultValue={initial.host} />
+                <TextField
+                  name="host"
+                  label="Host"
+                  code
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  defaultValue={initial.host}
+                />
                 {numberField("port")}
               </div>
-              <TextField name="database" label="Database" code autoComplete="off" autoCapitalize="none" spellCheck={false} defaultValue={initial.database} />
-              <TextField name="username" label="User" code autoComplete="off" autoCapitalize="none" spellCheck={false} defaultValue={initial.username} />
+              <TextField
+                name="database"
+                label="Database"
+                code
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                defaultValue={initial.database}
+              />
+              <TextField
+                name="username"
+                label="User"
+                code
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                defaultValue={initial.username}
+              />
               <PasswordField
                 name="password"
                 label="Password"
@@ -323,7 +367,9 @@ export function ConnectionForm({
                   name="removePassword"
                   label="Remove the stored password"
                   checked={removesPassword}
-                  onChange={(event) => { setRemovesPassword(event.target.checked); }}
+                  onChange={(event) => {
+                    setRemovesPassword(event.target.checked);
+                  }}
                   hint="For databases that do not require a password for this user."
                 />
               )}
@@ -361,7 +407,11 @@ export function ConnectionForm({
               </Fold>
             </div>
             <div hidden={tlsMode === "disable"}>
-              <Fold title="Client certificate" open={initial.clientCertificate !== ""} state={<CertificateState expires={certificateExpires} />}>
+              <Fold
+                title="Client certificate"
+                open={initial.clientCertificate !== ""}
+                state={<CertificateState expires={certificateExpires} />}
+              >
                 <p>For databases that require a client certificate. Most do not.</p>
                 <TextArea
                   name="clientCertificate"
@@ -447,7 +497,11 @@ export function ConnectionForm({
               name="firstWeekday"
               label="First day of the week"
               defaultValue={initial.firstWeekday}
-              options={[{ value: "monday", label: "Monday" }, { value: "sunday", label: "Sunday" }, { value: "saturday", label: "Saturday" }]}
+              options={[
+                { value: "monday", label: "Monday" },
+                { value: "sunday", label: "Sunday" },
+                { value: "saturday", label: "Saturday" },
+              ]}
               hint="For periods such as “this week”."
             />
             <Fold title="Limits" open={hasLimits(initial)}>
@@ -464,7 +518,13 @@ export function ConnectionForm({
 
         <div className={styles.finish}>
           <FormProblems />
-          <div ref={outcome} role="status" {...(test === undefined ? {} : { tabIndex: 0, "aria-label": "Result of the test" })}>{test !== undefined && <TestResult test={test} outdated={changedSinceTest} />}</div>
+          <div
+            ref={outcome}
+            role="status"
+            {...(test === undefined ? {} : { tabIndex: 0, "aria-label": "Result of the test" })}
+          >
+            {test !== undefined && <TestResult test={test} outdated={changedSinceTest} />}
+          </div>
           <div className={styles.actions}>
             <Button type="submit" variant="primary" pending={saving}>
               Save connection
@@ -482,10 +542,18 @@ export function ConnectionForm({
   );
 }
 
-const differs = (names: readonly (keyof ConnectionValues)[]) => (values: ConnectionValues) => names.some((name) => values[name] !== newConnection[name]);
+const differs = (names: readonly (keyof ConnectionValues)[]) => (values: ConnectionValues) =>
+  names.some((name) => values[name] !== newConnection[name]);
 
 /** Whether something is set that a new connection does not have, so that it is not hidden. */
-const hasRules = differs(["exposeUserIdentity", "forbidStoredResults", "forbidPublicLinks", "forbidValueSuggestions", "allowSqlHelp", "allowServerPrograms"]);
+const hasRules = differs([
+  "exposeUserIdentity",
+  "forbidStoredResults",
+  "forbidPublicLinks",
+  "forbidValueSuggestions",
+  "allowSqlHelp",
+  "allowServerPrograms",
+]);
 const hasLimits = differs(["statementTimeoutSeconds", "maxConnections", "rowLimit", "byteLimitMegabytes"]);
 
 function CertificateState({ expires }: { expires: string | null | undefined }) {
@@ -498,7 +566,9 @@ function CertificateState({ expires }: { expires: string | null | undefined }) {
   return (
     <>
       {" "}
-      <Badge tone={left < soon ? "warning" : "neutral"}>{left < 0 ? "Expired on" : "Valid until"} {new Date(expires).toLocaleDateString("en", { dateStyle: "medium" })}</Badge>
+      <Badge tone={left < soon ? "warning" : "neutral"}>
+        {left < 0 ? "Expired on" : "Valid until"} {new Date(expires).toLocaleDateString("en", { dateStyle: "medium" })}
+      </Badge>
     </>
   );
 }
@@ -522,7 +592,9 @@ function WithLink({ text }: { text: string }) {
   return (
     <>
       {before}
-      <a href={address} target="_blank" rel="noreferrer">{address}</a>
+      <a href={address} target="_blank" rel="noreferrer">
+        {address}
+      </a>
       {after}
     </>
   );
@@ -539,7 +611,9 @@ function TestResult({ test, outdated }: { test: ConnectionTest; outdated: boolea
         <Icon name="error" />
         <div>
           <h3>The connection does not work</h3>
-          <p><WithLink text={test.message} /></p>
+          <p>
+            <WithLink text={test.message} />
+          </p>
           {note}
         </div>
       </div>
@@ -552,7 +626,9 @@ function TestResult({ test, outdated }: { test: ConnectionTest; outdated: boolea
         <Icon name="check" />
         <div>
           <h3>The connection works</h3>
-          <p>PostgreSQL {serverVersion} answered.{checksIdentity && " It checks who runs a query."}</p>
+          <p>
+            PostgreSQL {serverVersion} answered.{checksIdentity && " It checks who runs a query."}
+          </p>
           {note}
         </div>
       </div>
@@ -561,8 +637,14 @@ function TestResult({ test, outdated }: { test: ConnectionTest; outdated: boolea
           <Icon name="warning" />
           <div>
             <h3>This database has keys that no connection here uses</h3>
-            <p>They come from SQL that was run but never saved, from a deleted connection, or from another Plotgres. Anyone who has one of these keys can act as any user. If no other Plotgres uses this database, its owner can remove them:</p>
-            <pre className={styles.example}><code>{`DELETE FROM plotgres_identity.keys\nWHERE id IN (${unusedKeys.map((id) => `'${id}'`).join(", ")});`}</code></pre>
+            <p>
+              They come from SQL that was run but never saved, from a deleted connection, or from another Plotgres.
+              Anyone who has one of these keys can act as any user. If no other Plotgres uses this database, its owner
+              can remove them:
+            </p>
+            <pre className={styles.example}>
+              <code>{`DELETE FROM plotgres_identity.keys\nWHERE id IN (${unusedKeys.map((id) => `'${id}'`).join(", ")});`}</code>
+            </pre>
           </div>
         </div>
       )}

@@ -10,11 +10,23 @@ import type { TreeChart } from "./treeModel";
 
 const names = ["continent", "country", "channel", "device", "visits"];
 const rows: Value[][] = [
-  ["Europe", "Germany", "Search", "Phone", "40"], ["Europe", "Germany", "Mail", "Phone", "10"], ["Europe", "Italy", "Search", "Computer", "10"],
-  ["Asia", "India", "Search", "Phone", "30"], ["Asia", null, "Mail", "Phone", "10"],
+  ["Europe", "Germany", "Search", "Phone", "40"],
+  ["Europe", "Germany", "Mail", "Phone", "10"],
+  ["Europe", "Italy", "Search", "Computer", "10"],
+  ["Asia", "India", "Search", "Phone", "30"],
+  ["Asia", null, "Mail", "Phone", "10"],
 ];
-const visits = resultFromColumns(names.map((name) => ({ name, type: name === "visits" ? "integer" : "text" })), names.map((_, column) => rows.map((row) => row[column] ?? null)));
-const spec: ChartSpec = { type: "sunburst", x: "continent", group: "country", levels: ["channel", "device"], series: [{ column: "visits" }] };
+const visits = resultFromColumns(
+  names.map((name) => ({ name, type: name === "visits" ? "integer" : "text" })),
+  names.map((_, column) => rows.map((row) => row[column] ?? null)),
+);
+const spec: ChartSpec = {
+  type: "sunburst",
+  x: "continent",
+  group: "country",
+  levels: ["channel", "device"],
+  series: [{ column: "visits" }],
+};
 
 function treeOf(chosen = spec): TreeChart {
   const prepared = prepareChart(visits, chosen);
@@ -34,7 +46,9 @@ describe("the rings of a sunburst", () => {
     expect(of("1.1")?.part.label).toBe("NULL");
     expect(of("0.0.0.0")?.outer).toBeCloseTo(diameter / 2);
     for (const { inner, outer, path } of arcs) {
-      expect(inner).toBeCloseTo(path.length === 1 ? (diameter / 2) * 0.3 : (of(path.slice(0, -1).join("."))?.outer ?? 0));
+      expect(inner).toBeCloseTo(
+        path.length === 1 ? (diameter / 2) * 0.3 : (of(path.slice(0, -1).join("."))?.outer ?? 0),
+      );
       expect(outer).toBeGreaterThan(inner);
     }
   });
@@ -74,8 +88,18 @@ describe("the rings of a sunburst", () => {
     expect(outlineOf(ring).match(/A/g)).toHaveLength(4);
     expect(outlineOf(ring).match(/M/g)).toHaveLength(2);
     // One that is nearly whole ends where it begins, after rounding. Each half of it still ends somewhere else.
-    const [start = "", ...ends] = outlineOf({ ...ring, to: 0.9999999 }).split(/[MALZ]/).filter((part) => part !== "").map((part) => part.split(" ").slice(-2).join(" ").replace("-0.00", "0.00"));
-    expect([start, ...ends]).toEqual(["0.00 -20.00", "0.00 20.00", "0.00 -20.00", "0.00 -10.00", "0.00 10.00", "0.00 -10.00"]);
+    const [start = "", ...ends] = outlineOf({ ...ring, to: 0.9999999 })
+      .split(/[MALZ]/)
+      .filter((part) => part !== "")
+      .map((part) => part.split(" ").slice(-2).join(" ").replace("-0.00", "0.00"));
+    expect([start, ...ends]).toEqual([
+      "0.00 -20.00",
+      "0.00 20.00",
+      "0.00 -20.00",
+      "0.00 -10.00",
+      "0.00 10.00",
+      "0.00 -10.00",
+    ]);
     const { x, y } = onCircle(10, 0.25);
     expect([Math.round(x), Math.round(y)]).toEqual([10, 0]);
   });
@@ -86,17 +110,29 @@ describe("a sunburst", () => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(700);
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(300);
   });
-  afterEach(() => { vi.restoreAllMocks(); });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
 
   it("needs two rings, and its columns", () => {
     const one: ChartSpec = { type: "sunburst", x: "continent", levels: ["channel"], series: [{ column: "visits" }] };
-    expect(prepareChart(visits, one)).toMatchObject({ state: "incompatible", reason: "Choose a column for the second ring too. With a single ring, a pie shows the same." });
-    expect(prepareChart(visits, { ...spec, levels: ["gone"] })).toMatchObject({ state: "incompatible", reason: 'The result has no column named "gone". Choose another one.' });
+    expect(prepareChart(visits, one)).toMatchObject({
+      state: "incompatible",
+      reason: "Choose a column for the second ring too. With a single ring, a pie shows the same.",
+    });
+    expect(prepareChart(visits, { ...spec, levels: ["gone"] })).toMatchObject({
+      state: "incompatible",
+      reason: 'The result has no column named "gone". Choose another one.',
+    });
   });
 
   it("goes in and out of its rings with the keyboard, and hands over the rows of a part", async () => {
     const choose = vi.fn();
-    render(<PartContext value={{ choose, action: "Drill down", isChosen: false }}><Chart result={visits} spec={spec} label="Visits" /></PartContext>);
+    render(
+      <PartContext value={{ choose, action: "Drill down", isChosen: false }}>
+        <Chart result={visits} spec={spec} label="Visits" />
+      </PartContext>,
+    );
     const parts = await screen.findByRole("application");
     const press = (key: string) => {
       fireEvent.keyDown(parts, { key });
@@ -108,9 +144,15 @@ describe("a sunburst", () => {
     expect(press("ArrowDown")).toBe("Asia, India, Search, Phone: 30, 30% of the total, 100% of Search");
     expect(press("ArrowDown")).toBe("Asia, India, Search, Phone: 30, 30% of the total, 100% of Search");
     fireEvent.keyDown(parts, { key: "Enter" });
-    expect(choose).toHaveBeenCalledWith(expect.objectContaining({ rows: [3], places: [0, 1, 2, 3] }), expect.anything());
+    expect(choose).toHaveBeenCalledWith(
+      expect.objectContaining({ rows: [3], places: [0, 1, 2, 3] }),
+      expect.anything(),
+    );
     fireEvent.click(screen.getByText("60%")); // In the legend.
-    expect(choose).toHaveBeenLastCalledWith(expect.objectContaining({ rows: [0, 1, 2], places: [0], label: "Europe" }), expect.anything());
+    expect(choose).toHaveBeenLastCalledWith(
+      expect.objectContaining({ rows: [0, 1, 2], places: [0], label: "Europe" }),
+      expect.anything(),
+    );
   });
 
   it("keeps the only row of its legend for a total that is too long for the middle", async () => {

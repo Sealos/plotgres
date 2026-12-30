@@ -72,7 +72,8 @@ const verbs: Record<string, string> = {
 };
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-const listOf = (parts: readonly string[]) => (parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1) ?? ""}`);
+const listOf = (parts: readonly string[]) =>
+  parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1) ?? ""}`;
 
 /** What it lets the user do, as the title of it. */
 export function titleOf({ kind, can }: Right): string {
@@ -85,7 +86,17 @@ export function titleOf({ kind, can }: Right): string {
     case "owner":
       return `Do everything with ${first === "DATABASE" ? "databases" : first === "SCHEMA" ? "schemas" : "tables"} that it owns`;
     case "database":
-      return capital(listOf(can.map((right) => (right === "CREATE" ? "create schemas" : right === "TEMPORARY" ? "create temporary tables, which can fill the disk" : "connect to other databases of this server"))));
+      return capital(
+        listOf(
+          can.map((right) =>
+            right === "CREATE"
+              ? "create schemas"
+              : right === "TEMPORARY"
+                ? "create temporary tables, which can fill the disk"
+                : "connect to other databases of this server",
+          ),
+        ),
+      );
     case "schema":
       return "Create tables and functions";
     case "table":
@@ -102,7 +113,10 @@ export function titleOf({ kind, can }: Right): string {
 /** Where it comes from, because each needs another SQL. */
 export function sourceOf(right: Right, role: string): string {
   // Such as the schema public, which has no line of its own: nobody can take it from the owner alone.
-  const more = right.kind === "owner" && right.can[0] === "DATABASE" ? " The owner of a database also has what the role pg_database_owner has. From PostgreSQL 15 on, that is the schema public." : "";
+  const more =
+    right.kind === "owner" && right.can[0] === "DATABASE"
+      ? " The owner of a database also has what the role pg_database_owner has. From PostgreSQL 15 on, that is the schema public."
+      : "";
   return placeOf(right, role) + more;
 }
 
@@ -119,6 +133,9 @@ function placeOf({ source, group, kind }: Right, role: string): string {
   }
 }
 
-export const whoRuns = ({ run_as: owner, group_sql: ofGroup }: Right, isOfGroup = false) => (ofGroup !== null && !isOfGroup
-  ? "The user loses everything that the group gives. A superuser has to run it, or whoever administers the group."
-  : owner === null ? "A superuser has to run it." : `${owner} or a superuser has to run it.`);
+export const whoRuns = ({ run_as: owner, group_sql: ofGroup }: Right, isOfGroup = false) =>
+  ofGroup !== null && !isOfGroup
+    ? "The user loses everything that the group gives. A superuser has to run it, or whoever administers the group."
+    : owner === null
+      ? "A superuser has to run it."
+      : `${owner} or a superuser has to run it.`;

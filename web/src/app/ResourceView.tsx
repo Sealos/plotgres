@@ -20,7 +20,15 @@ interface ResourceViewProps<T> {
 }
 
 /** What is shown while something loads, if it cannot be loaded, and then the thing itself. */
-export function ResourceView<T>({ resource, loading, failed, skeleton, back, missing, children }: ResourceViewProps<T>) {
+export function ResourceView<T>({
+  resource,
+  loading,
+  failed,
+  skeleton,
+  back,
+  missing,
+  children,
+}: ResourceViewProps<T>) {
   const { data, error, reload } = resource;
   const notFound = error?.status === 404;
   if (data !== undefined && !notFound) {

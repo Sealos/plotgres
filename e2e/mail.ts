@@ -43,12 +43,15 @@ const read = async <T>(path: string) => (await (await ask(path)).json()) as T;
 
 /** The messages to an address, the newest first. */
 async function messagesTo(address: string): Promise<readonly Summary[]> {
-  return (await read<{ messages: readonly Summary[] }>(`search?query=${encodeURIComponent(`to:"${address}"`)}`)).messages;
+  return (await read<{ messages: readonly Summary[] }>(`search?query=${encodeURIComponent(`to:"${address}"`)}`))
+    .messages;
 }
 
 /** Waits until an address has got this many messages, and returns the newest. */
 export async function mailTo(address: string, count = 1): Promise<Mail> {
-  await expect.poll(async () => (await messagesTo(address)).length, { message: `email to ${address}`, timeout: 30_000 }).toBe(count);
+  await expect
+    .poll(async () => (await messagesTo(address)).length, { message: `email to ${address}`, timeout: 30_000 })
+    .toBe(count);
   const [newest] = await messagesTo(address);
   const { Subject, From, Text, HTML, Attachments, Inline } = await read<Content>(`message/${newest?.ID ?? ""}`);
   const pictures = new Map<string, string>();
@@ -56,7 +59,15 @@ export async function mailTo(address: string, count = 1): Promise<Mail> {
     const content = Buffer.from(await (await ask(`message/${newest?.ID ?? ""}/part/${PartID}`)).arrayBuffer());
     pictures.set(ContentID, `data:${ContentType};base64,${content.toString("base64")}`);
   }
-  return { subject: Subject, from: `${From.Name} <${From.Address}>`, text: Text, html: HTML, link: /https?:\S+#\S+/.exec(Text)?.[0] ?? "", files: Attachments.map(({ FileName }) => FileName), pictures };
+  return {
+    subject: Subject,
+    from: `${From.Name} <${From.Address}>`,
+    text: Text,
+    html: HTML,
+    link: /https?:\S+#\S+/.exec(Text)?.[0] ?? "",
+    files: Attachments.map(({ FileName }) => FileName),
+    pictures,
+  };
 }
 
 /** Whether an address has got nothing until now. */

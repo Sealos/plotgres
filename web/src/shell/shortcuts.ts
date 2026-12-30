@@ -24,26 +24,25 @@ export function setSingleKeys(on: boolean) {
   } catch {
     // It lasts until the page is closed.
   }
-  listeners.forEach((listener) => { listener(); });
+  listeners.forEach((listener) => {
+    listener();
+  });
 }
 
 export const useSingleKeys = () =>
   useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
-      return () => { listeners.delete(listener); };
+      return () => {
+        listeners.delete(listener);
+      };
     },
     () => singleKeys,
   );
 
 /** Whether a key belongs to where the focus is, or to what covers the page. */
 function isTaken(event: KeyboardEvent): boolean {
-  return (
-    !singleKeys ||
-    event.repeat ||
-    isTyping(event) ||
-    document.querySelector("dialog[open]") !== null
-  );
+  return !singleKeys || event.repeat || isTyping(event) || document.querySelector("dialog[open]") !== null;
 }
 
 const isBracket = ({ key }: KeyboardEvent) => key === "[" || key === "]";
@@ -52,7 +51,8 @@ const isBracket = ({ key }: KeyboardEvent) => key === "[" || key === "]";
 const isAltGraph = (event: KeyboardEvent) => !isMac && event.altKey && event.ctrlKey && isBracket(event);
 
 /** With the key for commands, Enter opens a link in a new tab. */
-const opensLink = ({ key, target }: KeyboardEvent) => key === "Enter" && target instanceof Element && target.closest("a[href]") !== null;
+const opensLink = ({ key, target }: KeyboardEvent) =>
+  key === "Enter" && target instanceof Element && target.closest("a[href]") !== null;
 
 /**
  * Keys that act on the page as a whole, by what they type: { r: refresh }. "mod+k" also works
@@ -60,16 +60,27 @@ const opensLink = ({ key, target }: KeyboardEvent) => key === "Enter" && target 
  */
 export function useShortcuts(actions: Readonly<Record<string, (() => void) | undefined>>) {
   const latest = useRef(actions);
-  useEffect(() => { latest.current = actions; });
+  useEffect(() => {
+    latest.current = actions;
+  });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       // The SQL editor runs with both of them.
       const isEither = event.key === "Enter";
-      const mod = isEither ? event.metaKey || event.ctrlKey : isMac ? event.metaKey : event.ctrlKey && !isAltGraph(event);
+      const mod = isEither
+        ? event.metaKey || event.ctrlKey
+        : isMac
+          ? event.metaKey
+          : event.ctrlKey && !isAltGraph(event);
       const other = !isEither && (isMac ? event.ctrlKey : event.metaKey);
       // Many keyboards have the brackets behind Alt.
       const isPlain = !other && (!event.altKey || isBracket(event)) && !(mod && event.shiftKey);
-      if (event.defaultPrevented || !isPlain || opensLink(event) || (mod ? document.querySelector("dialog[open]") !== null : isTaken(event))) {
+      if (
+        event.defaultPrevented ||
+        !isPlain ||
+        opensLink(event) ||
+        (mod ? document.querySelector("dialog[open]") !== null : isTaken(event))
+      ) {
         return;
       }
       const action = latest.current[`${mod ? "mod+" : ""}${event.key.toLowerCase()}`];
@@ -79,7 +90,9 @@ export function useShortcuts(actions: Readonly<Record<string, (() => void) | und
       }
     };
     document.addEventListener("keydown", onKeyDown);
-    return () => { document.removeEventListener("keydown", onKeyDown); };
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, []);
 }
 
@@ -101,7 +114,9 @@ export function useHints() {
       }
       hide();
       if (event.key === (isMac ? "Meta" : "Control")) {
-        timer = window.setTimeout(() => { root.dataset.hints = ""; }, holding);
+        timer = window.setTimeout(() => {
+          root.dataset.hints = "";
+        }, holding);
       }
     };
     document.addEventListener("keydown", onKeyDown, { capture: true });
@@ -131,7 +146,11 @@ export function focusSearch() {
 }
 
 /** What the dialog about the keyboard lists. */
-export const shortcuts: readonly { title: string; /** Not on phones, which do not show what they act on. */ onlyWide?: boolean; keys: readonly (readonly [keys: string, does: string])[] }[] = [
+export const shortcuts: readonly {
+  title: string;
+  /** Not on phones, which do not show what they act on. */ onlyWide?: boolean;
+  keys: readonly (readonly [keys: string, does: string])[];
+}[] = [
   {
     title: "Everywhere",
     keys: [

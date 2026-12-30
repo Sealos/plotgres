@@ -69,7 +69,11 @@ test.describe("as an editor", () => {
   });
 
   test("an error is corrected without its text", async ({ page, library }) => {
-    await startOn(page, await library.connection({ default_access: "sql", allow_sql_help: true }), "select name, town\nfrom customers\norder by name\nlimit 10");
+    await startOn(
+      page,
+      await library.connection({ default_access: "sql", allow_sql_help: true }),
+      "select name, town\nfrom customers\norder by name\nlimit 10",
+    );
     await page.keyboard.press("ControlOrMeta+Enter");
     await expect(page.getByRole("region", { name: "Result" }).getByText('column "town" does not exist')).toBeVisible();
     await screenshot(page, "sql-help-error");
@@ -111,7 +115,9 @@ test.describe("as an editor", () => {
 
   test("a connection that does not allow it has nothing of it", async ({ page, library }) => {
     const asked: string[] = [];
-    page.on("request", (request) => { asked.push(request.url()); });
+    page.on("request", (request) => {
+      asked.push(request.url());
+    });
     await startOn(page, await library.connection({ default_access: "sql" }), "select nothing");
     await page.keyboard.press("ControlOrMeta+Enter");
     await expect(page.getByRole("button", { name: "Go to the error" })).toBeVisible();

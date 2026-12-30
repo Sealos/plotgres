@@ -17,10 +17,13 @@ const settled = 600_000;
 let renewing;
 
 /** Loads the page again if the website has a newer one, and says whether it does. */
-window.renewDemo = () => (renewing ??= renew().catch(() => false).finally(() => {
-  // The website may have a newer one the next time, or somebody stayed because of unsaved work.
-  renewing = undefined;
-}));
+window.renewDemo = () =>
+  (renewing ??= renew()
+    .catch(() => false)
+    .finally(() => {
+      // The website may have a newer one the next time, or somebody stayed because of unsaved work.
+      renewing = undefined;
+    }));
 
 async function renew() {
   const script = document.querySelector("script[type=module]")?.getAttribute("src");
@@ -34,7 +37,10 @@ async function renew() {
   const { pathname, search, hash } = window.location;
   const target = new URL(address);
   // As 404.html of the website does it. The time makes it an address that no cache knows.
-  target.searchParams.set(openName, new URLSearchParams(search).get(openName) ?? pathname.slice(address.pathname.length) + search);
+  target.searchParams.set(
+    openName,
+    new URLSearchParams(search).get(openName) ?? pathname.slice(address.pathname.length) + search,
+  );
   target.searchParams.set(renewedName, String(Date.now()));
   target.hash = hash;
   window.location.replace(target);
@@ -42,19 +48,25 @@ async function renew() {
 }
 
 // A part of the app, which Vite reports.
-window.addEventListener("vite:preloadError", () => { void window.renewDemo?.(); });
+window.addEventListener("vite:preloadError", () => {
+  void window.renewDemo?.();
+});
 
 // The script of the page or its styles. These errors do not bubble.
-window.addEventListener("error", ({ target }) => {
-  if (!(target instanceof HTMLScriptElement || target instanceof HTMLLinkElement)) {
-    return;
-  }
-  void window.renewDemo?.().then((renews) => {
-    const text = document.getElementById("demo-text");
-    if (!renews && target instanceof HTMLScriptElement && target.type === "module" && text !== null) {
-      text.textContent = "The demo could not be loaded. Reload the page to try again.";
-      document.getElementById("demo-progress")?.remove();
-      document.getElementById("demo-preview")?.remove();
+window.addEventListener(
+  "error",
+  ({ target }) => {
+    if (!(target instanceof HTMLScriptElement || target instanceof HTMLLinkElement)) {
+      return;
     }
-  });
-}, true);
+    void window.renewDemo?.().then((renews) => {
+      const text = document.getElementById("demo-text");
+      if (!renews && target instanceof HTMLScriptElement && target.type === "module" && text !== null) {
+        text.textContent = "The demo could not be loaded. Reload the page to try again.";
+        document.getElementById("demo-progress")?.remove();
+        document.getElementById("demo-preview")?.remove();
+      }
+    });
+  },
+  true,
+);

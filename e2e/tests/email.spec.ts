@@ -23,7 +23,10 @@ test("a new user gets the link by email", async ({ page, browser }) => {
   await expect(page.getByText(`on its way to ${email}`).first()).toBeVisible();
 
   const mail = await mailTo(email);
-  expect(mail).toMatchObject({ subject: "Welcome to Plotgres: choose your password", from: "Plotgres <plotgres@example.com>" });
+  expect(mail).toMatchObject({
+    subject: "Welcome to Plotgres: choose your password",
+    from: "Plotgres <plotgres@example.com>",
+  });
   expect(mail.link.startsWith(`${url}/choose-password#`)).toBe(true);
   expect(mail.text).toContain(`Hello ${name},`);
   expect(mail.html).toContain("Nora &lt;b&gt;New&lt;/b&gt;");
@@ -40,7 +43,9 @@ test("a new user gets the link by email", async ({ page, browser }) => {
   // How the message looks.
   await other.page.setContent(mail.html);
   await expect(other.page.getByRole("link", { name: "Choose a password" })).toBeVisible();
-  await other.page.screenshot({ path: `test-results/${process.env.DOCKER_PREFIX ?? ""}/screenshots/email-message.png` });
+  await other.page.screenshot({
+    path: `test-results/${process.env.DOCKER_PREFIX ?? ""}/screenshots/email-message.png`,
+  });
 
   // A reset sends another one, and the first link stays used.
   await page.reload();

@@ -15,18 +15,29 @@ const edge = 8;
 export const fit = (start: number, size: number, room: number) => Math.max(edge, Math.min(start, room - size - edge));
 
 type Box = Pick<DOMRect, "left" | "right" | "top" | "bottom">;
-interface Size { width: number; height: number }
+interface Size {
+  width: number;
+  height: number;
+}
 
 /** The corner of a popover: at its side of the button, or at the other one if only that has room. */
 export function cornerBeside(button: Box, popover: Size, room: Size, side: Side, gap = 4): { x: number; y: number } {
   if (side === "right" && button.right + gap + popover.width <= room.width - edge) {
-    return { x: button.right + gap, y: fit((button.top + button.bottom - popover.height) / 2, popover.height, room.height) };
+    return {
+      x: button.right + gap,
+      y: fit((button.top + button.bottom - popover.height) / 2, popover.height, room.height),
+    };
   }
   const below = button.bottom + gap;
   const above = button.top - gap - popover.height;
   const y = below + popover.height > room.height - edge && above >= edge ? above : below;
   const isTooWide = button.left + popover.width > room.width - edge;
-  const x = side === "below" ? (isTooWide ? button.right - popover.width : button.left) : (button.left + button.right - popover.width) / 2;
+  const x =
+    side === "below"
+      ? isTooWide
+        ? button.right - popover.width
+        : button.left
+      : (button.left + button.right - popover.width) / 2;
   return { x: fit(x, popover.width, room.width), y: fit(y, popover.height, room.height) };
 }
 
@@ -42,12 +53,15 @@ export function placeBeside(button: Element, popover: HTMLElement, side: Side): 
     return () => undefined;
   }
   const place = () => {
-    setCorner(popover, cornerBeside(
-      button.getBoundingClientRect(),
-      { width: popover.offsetWidth, height: popover.offsetHeight },
-      { width: window.innerWidth, height: window.innerHeight },
-      side,
-    ));
+    setCorner(
+      popover,
+      cornerBeside(
+        button.getBoundingClientRect(),
+        { width: popover.offsetWidth, height: popover.offsetHeight },
+        { width: window.innerWidth, height: window.innerHeight },
+        side,
+      ),
+    );
   };
   place();
   const observer = new ResizeObserver(place);

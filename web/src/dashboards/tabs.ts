@@ -12,14 +12,17 @@ export interface EditedTab {
 }
 
 /** The tab with a key. It is the first one if none has it, for example because somebody removed it. */
-export const tabFor = <Tab extends { key: string }>(tabs: readonly Tab[], key: string | null | undefined): Tab | undefined =>
-  tabs.find((tab) => tab.key === key) ?? tabs[0];
+export const tabFor = <Tab extends { key: string }>(
+  tabs: readonly Tab[],
+  key: string | null | undefined,
+): Tab | undefined => tabs.find((tab) => tab.key === key) ?? tabs[0];
 
-export const toEditedTabs = (tabs: readonly Named[] = []): readonly EditedTab[] => tabs.map(({ id, name }) => ({ key: id, id, name }));
+export const toEditedTabs = (tabs: readonly Named[] = []): readonly EditedTab[] =>
+  tabs.map(({ id, name }) => ({ key: id, id, name }));
 
 /** The cards on a tab, or all if there are no tabs. */
 export const cardsOn = (cards: readonly Card[], tabId: string | undefined): readonly Card[] =>
-  (tabId === undefined ? cards : cards.filter((card) => card.tab_id === tabId));
+  tabId === undefined ? cards : cards.filter((card) => card.tab_id === tabId);
 
 /** The address of a dashboard that opens with a tab. */
 export function withTab(address: URLSearchParams, tabId: string | undefined): URLSearchParams {
@@ -35,8 +38,14 @@ export function withTab(address: URLSearchParams, tabId: string | undefined): UR
 /** A path, with the open tab if it leads to the dashboard at `pathname`, which is open. One that names a tab itself keeps that. */
 export function keepingTab(path: string, pathname: string, tab: string | null): string {
   const open = /^\/dashboards\/([^/]+)/.exec(pathname)?.[1];
-  const [, address = "", id, query = "", hash = ""] = /^(\/dashboards\/([^/?#]+))\/?(?:\?([^#]*))?(#.*)?$/.exec(path) ?? [];
-  if (tab === null || open === undefined || id?.toLowerCase() !== open.toLowerCase() || new URLSearchParams(query).has(tabParameter)) {
+  const [, address = "", id, query = "", hash = ""] =
+    /^(\/dashboards\/([^/?#]+))\/?(?:\?([^#]*))?(#.*)?$/.exec(path) ?? [];
+  if (
+    tab === null ||
+    open === undefined ||
+    id?.toLowerCase() !== open.toLowerCase() ||
+    new URLSearchParams(query).has(tabParameter)
+  ) {
     return path;
   }
   return `${address}?${query === "" ? "" : `${query}&`}${tabParameter}=${encodeURIComponent(tab)}${hash}`;

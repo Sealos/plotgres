@@ -17,7 +17,17 @@ export function FigureNote({ texts: [whole = "", ...shorter], form, isWarning }:
   const short = shorter[form - 1];
   return (
     <p className={styles.note} data-warning={isWarning || undefined}>
-      {short === undefined ? whole : <Tooltip text={whole} onPress>{(props) => <button {...props} type="button" className={styles.short}>{short}</button>}</Tooltip>}
+      {short === undefined ? (
+        whole
+      ) : (
+        <Tooltip text={whole} onPress>
+          {(props) => (
+            <button {...props} type="button" className={styles.short}>
+              {short}
+            </button>
+          )}
+        </Tooltip>
+      )}
     </p>
   );
 }

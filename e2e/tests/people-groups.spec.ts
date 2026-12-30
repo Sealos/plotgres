@@ -4,12 +4,17 @@ import { unique } from "../library.ts";
 import { elsewhere } from "../people.ts";
 
 const connectionsOf = async (page: { request: { get: (path: string) => Promise<{ json: () => Promise<unknown> }> } }) =>
-  ((await (await page.request.get("/api/connections")).json()) as { connections: { id: string; access: string }[] }).connections;
+  ((await (await page.request.get("/api/connections")).json()) as { connections: { id: string; access: string }[] })
+    .connections;
 
 test.describe("as an administrator", () => {
   test.use({ role: "administrator" });
 
-  test("a group that you create here gives access, and taking somebody out ends it", async ({ page, library, browser }) => {
+  test("a group that you create here gives access, and taking somebody out ends it", async ({
+    page,
+    library,
+    browser,
+  }) => {
     test.slow(); // Two people and eight pages, each with its accessibility.
     const connection = await library.connection({ default_access: "none" });
     const editor = await library.user("editor");
@@ -49,14 +54,18 @@ test.describe("as an administrator", () => {
     await expect(people).toBeVisible();
     await expect(page.getByLabel("Connection", { exact: true })).toBeVisible();
     await screenshot(page, "people-groups-page");
-    await expectAccessible(page, async () => { await expect(people).toBeVisible(); });
+    await expectAccessible(page, async () => {
+      await expect(people).toBeVisible();
+    });
     expect(await reaches()).toBe("sql");
 
     // Where the access comes from is on the pages of the person and of the connection.
     await page.goto(`/users/${editor.id}/access`);
     await expect(page.getByRole("row", { name: new RegExp(`^${connection.name}`) })).toContainText(`Group “${name}”`);
     await expect(page.getByRole("table", { name: `Groups of ${editor.name}` })).toContainText(name);
-    await expectAccessible(page, async () => { await expect(page.getByRole("table", { name: `Groups of ${editor.name}` })).toBeVisible(); });
+    await expectAccessible(page, async () => {
+      await expect(page.getByRole("table", { name: `Groups of ${editor.name}` })).toBeVisible();
+    });
     await screenshot(page, "people-groups-user", { fullPage: false });
     await page.goto(`/connections/${connection.id}/access`);
     await expect(page.getByRole("table", { name: "Groups with access" })).toContainText(name);
@@ -64,8 +73,16 @@ test.describe("as an administrator", () => {
     await screenshot(page, "people-groups-connection");
 
     // What runs ends with the group.
-    const running = other.page.request.post(`/api/connections/${connection.id}/run`, { data: { sql: "SELECT pg_sleep(50)" } });
-    await expect.poll(async () => ((await (await other.page.request.get("/api/executions")).json()) as { executions: { status: string }[] }).executions[0]?.status).toBe("running");
+    const running = other.page.request.post(`/api/connections/${connection.id}/run`, {
+      data: { sql: "SELECT pg_sleep(50)" },
+    });
+    await expect
+      .poll(
+        async () =>
+          ((await (await other.page.request.get("/api/executions")).json()) as { executions: { status: string }[] })
+            .executions[0]?.status,
+      )
+      .toBe("running");
     await page.goto(`/users/${editor.id}/access`);
     await page.getByRole("button", { name: `Take out of ${name}` }).click();
     await expect(page.getByText(`${editor.name} is not in “${name}” any more.`).first()).toBeVisible();
@@ -73,10 +90,14 @@ test.describe("as an administrator", () => {
     expect(await reaches()).toBeUndefined();
 
     await page.goto("/users/groups");
-    await expectAccessible(page, async () => { await expect(page.getByRole("table", { name: "Groups", exact: true })).toBeVisible(); });
+    await expectAccessible(page, async () => {
+      await expect(page.getByRole("table", { name: "Groups", exact: true })).toBeVisible();
+    });
     await page.getByRole("table", { name: "Groups", exact: true }).getByRole("link", { name, exact: true }).click();
     await page.getByRole("button", { name: "Delete" }).click();
-    await expect(page.getByRole("alertdialog")).toContainText("1 person immediately loses the access that only this group gives");
+    await expect(page.getByRole("alertdialog")).toContainText(
+      "1 person immediately loses the access that only this group gives",
+    );
     await page.getByRole("button", { name: "Delete group" }).click();
     await expect(page).toHaveURL(/\/users\/groups$/);
     await page.goto("/activity/audit");
@@ -92,12 +113,21 @@ test.describe("on a phone, as an administrator", () => {
   test("the pages of groups fit", async ({ page, library }) => {
     const connection = await library.connection({ default_access: "none" });
     const user = await library.user("editor");
-    const { id } = await library.send<{ id: string }>("POST", "/api/people-groups", { name: unique("Everyone who works in the warehouse") });
+    const { id } = await library.send<{ id: string }>("POST", "/api/people-groups", {
+      name: unique("Everyone who works in the warehouse"),
+    });
     await library.send("POST", `/api/people-groups/${id}/members`, { user_ids: [user.id] });
     await library.send("PUT", `/api/people-groups/${id}/connections/${connection.id}`, { access: "explore" });
-    for (const [path, name] of [["/users/groups", "list"], [`/users/groups/${id}`, "page"], [`/users/${user.id}/access`, "user"], [`/connections/${connection.id}/access`, "connection"]] as const) {
+    for (const [path, name] of [
+      ["/users/groups", "list"],
+      [`/users/groups/${id}`, "page"],
+      [`/users/${user.id}/access`, "user"],
+      [`/connections/${connection.id}/access`, "connection"],
+    ] as const) {
       await page.goto(path);
-      await expect(page.getByText("Everyone who works in the warehouse").filter({ visible: true }).first()).toBeVisible();
+      await expect(
+        page.getByText("Everyone who works in the warehouse").filter({ visible: true }).first(),
+      ).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(375);
       await screenshot(page, `people-groups-phone-${name}`);
     }

@@ -11,8 +11,25 @@ afterEach(cleanup);
 const place = { source: "analytics", repository: "https://git.example.org/analytics", path: "groups/sales.yaml" };
 const group = { id: "s", name: "Sales", created_at: "2026-01-01T00:00:00Z", members: 0, access: [], people: [] };
 const dashboard = {
-  id: "d", name: "Numbers", description: "", refresh_seconds: null, hide_events: false, version: 1, created_by: { id: "1", name: "Ada" }, folder_id: "f", owner: { id: "1", name: "Ada" }, tags: [],
-  created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", updated_by: null, updated_with_token: true, favourite: false, has_questions: false, filters: [], tabs: [], cards: [],
+  id: "d",
+  name: "Numbers",
+  description: "",
+  refresh_seconds: null,
+  hide_events: false,
+  version: 1,
+  created_by: { id: "1", name: "Ada" },
+  folder_id: "f",
+  owner: { id: "1", name: "Ada" },
+  tags: [],
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+  updated_by: null,
+  updated_with_token: true,
+  favourite: false,
+  has_questions: false,
+  filters: [],
+  tabs: [],
+  cards: [],
 };
 
 function open(path: string, managed: typeof place | null, role: Role = "administrator") {

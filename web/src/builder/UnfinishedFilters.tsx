@@ -4,7 +4,12 @@ import { type Definition, isUnfinished, missingIn } from "./definition";
 import { partName } from "./words";
 
 /** Says above the rows which filters they do not have, also while the panel with the filters is not there. */
-export function UnfinishedFilters({ definition, isHeld, hasRows, onGoTo }: {
+export function UnfinishedFilters({
+  definition,
+  isHeld,
+  hasRows,
+  onGoTo,
+}: {
   definition: Definition;
   /** Whether the rows are still those with the value from before. */
   isHeld: boolean;
@@ -28,8 +33,19 @@ export function UnfinishedFilters({ definition, isHeld, hasRows, onGoTo }: {
       <div>
         <p>
           {`Not applied: ${names}. `}
-          {!hasRows ? "" : isHeld ? `These rows are from before. Press Run to see them without ${them}.` : `These rows are not filtered by ${them}.`}{" "}
-          <Button variant="quiet" onClick={() => { onGoTo(first.part); }}>Go to the filter</Button>
+          {!hasRows
+            ? ""
+            : isHeld
+              ? `These rows are from before. Press Run to see them without ${them}.`
+              : `These rows are not filtered by ${them}.`}{" "}
+          <Button
+            variant="quiet"
+            onClick={() => {
+              onGoTo(first.part);
+            }}
+          >
+            Go to the filter
+          </Button>
         </p>
       </div>
     </div>

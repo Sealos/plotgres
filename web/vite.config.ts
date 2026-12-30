@@ -42,7 +42,8 @@ function precompress(): Plugin {
 }
 
 /** What a visitor with a public link has no use for. Loading it would slow down other people's sites. */
-const notForVisitors = /\/node_modules\/(?:codemirror|@codemirror|react-router|react-grid-layout|sql-formatter)\/|^src\/(?!shared|address\.ts|dashboards|charts|results|print|app\/(?:saveFile|useRepeat)|questions\/chartSpec|api\/(?:errors|failures|ndjson)|runs\/|editor\/(?:Parameters|PeriodField|ListField|useDependents|settlingContext)|schedules\/words|richtext|sql\/|theme|ui|styles)/;
+const notForVisitors =
+  /\/node_modules\/(?:codemirror|@codemirror|react-router|react-grid-layout|sql-formatter)\/|^src\/(?!shared|address\.ts|dashboards|charts|results|print|app\/(?:saveFile|useRepeat)|questions\/chartSpec|api\/(?:errors|failures|ndjson)|runs\/|editor\/(?:Parameters|PeriodField|ListField|useDependents|settlingContext)|schedules\/words|richtext|sql\/|theme|ui|styles)/;
 
 /** Builds shared.html as a small app of its own, and fails if a part of the signed-in app gets into it. */
 function sharedPage(): Plugin {
@@ -56,7 +57,9 @@ function sharedPage(): Plugin {
       });
     },
     generateBundle(_, bundle) {
-      const queue = Object.values(bundle).filter((file) => file.type === "chunk" && file.facadeModuleId?.endsWith("/shared.html") === true);
+      const queue = Object.values(bundle).filter(
+        (file) => file.type === "chunk" && file.facadeModuleId?.endsWith("/shared.html") === true,
+      );
       if (queue.length !== 1) {
         throw new Error("shared.html is not an entry of the build");
       }
@@ -65,7 +68,9 @@ function sharedPage(): Plugin {
         if (file.type !== "chunk") {
           continue;
         }
-        const unwanted = file.moduleIds.map((id) => relative(import.meta.dirname, id)).find((id) => notForVisitors.test(id));
+        const unwanted = file.moduleIds
+          .map((id) => relative(import.meta.dirname, id))
+          .find((id) => notForVisitors.test(id));
         if (unwanted !== undefined) {
           throw new Error(`The page of public links would load ${unwanted}`);
         }
@@ -96,7 +101,14 @@ const backend = `http://127.0.0.1:${process.env.PLOTGRES_DEV_PORT ?? "8080"}`;
 
 export default defineConfig(({ command }) => ({
   base: command === "build" ? "./" : "/",
-  plugins: [react(), sharedPage(), pagesFromTheRoot, precompress(), firstLoads(), licences(`${import.meta.dirname}/../bin/web-licences.txt`)],
+  plugins: [
+    react(),
+    sharedPage(),
+    pagesFromTheRoot,
+    precompress(),
+    firstLoads(),
+    licences(`${import.meta.dirname}/../bin/web-licences.txt`),
+  ],
   build: {
     // Data URLs for fonts or scripts would violate the content security policy.
     assetsInlineLimit: 0,

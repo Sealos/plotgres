@@ -15,7 +15,12 @@ export function Sunburst({ chart }: { chart: TreeChart }) {
     <TreeFrame
       chart={chart}
       below={({ width, height, measure }) => (
-        <Unnamed chart={chart} parts={layoutSunburst(chart, width, height, measure, true).arcs.filter(({ name, part }) => name === undefined && part.level > 0).map(({ part }) => part)} />
+        <Unnamed
+          chart={chart}
+          parts={layoutSunburst(chart, width, height, measure, true)
+            .arcs.filter(({ name, part }) => name === undefined && part.level > 0)
+            .map(({ part }) => part)}
+        />
       )}
     >
       {(room, current) => <Rings chart={chart} room={room} current={current} />}
@@ -34,20 +39,36 @@ function Rings({ chart, room, current }: { chart: TreeChart; room: Room; current
   const shown = missing > 0 ? rows - 1 : rows;
   return (
     <div className={cx(styles.sunburst, legend.isBeside && styles.beside)}>
-      <svg className={styles.rings} width={diameter} height={diameter} viewBox={[-diameter / 2, -diameter / 2, diameter, diameter].join(" ")}>
-        {arcs.map((arc) => <OneArc key={arc.path.join(".")} arc={arc} />)}
+      <svg
+        className={styles.rings}
+        width={diameter}
+        height={diameter}
+        viewBox={[-diameter / 2, -diameter / 2, diameter, diameter].join(" ")}
+      >
+        {arcs.map((arc) => (
+          <OneArc key={arc.path.join(".")} arc={arc} />
+        ))}
         {reached !== undefined && <path d={outlineOf(reached)} className={styles.current} />}
         {total !== undefined && (
           <>
-            <text className={styles.total} style={{ fontSize: total }} y={-total * 0.15}>{chart.format.number(chart.total)}</text>
-            <text className={styles.what} y={total * 0.95}>Total</text>
+            <text className={styles.total} style={{ fontSize: total }} y={-total * 0.15}>
+              {chart.format.number(chart.total)}
+            </text>
+            <text className={styles.what} y={total * 0.95}>
+              Total
+            </text>
           </>
         )}
       </svg>
       {legend.rows > 0 && (
         <div className={styles.legend} style={{ lineHeight: `${String(legendRow)}px` }}>
           {chart.parts.slice(0, shown).map((part, index) => (
-            <div key={part.key} className={styles.row} {...pathMark([index])} data-current={current === String(index) || undefined}>
+            <div
+              key={part.key}
+              className={styles.row}
+              {...pathMark([index])}
+              data-current={current === String(index) || undefined}
+            >
               <span className={styles.key} style={{ background: tintOf(part.color, 0) }} />
               <span className={styles.name}>{part.label}</span>
               <span className={styles.value}>{chart.format.number(part.text)}</span>
@@ -74,7 +95,12 @@ function OneArc({ arc }: { arc: Arc }) {
     <g className={styles.arc} {...pathMark(path)}>
       <path d={outlineOf(arc)} style={{ fill: tintOf(part.color, part.level) }} />
       {name !== undefined && (
-        <text transform={`translate(${name.x.toFixed(2)} ${name.y.toFixed(2)}) rotate(${name.turned.toFixed(2)})`} style={{ fill: inkOf(part.color, part.level) }}>{part.label}</text>
+        <text
+          transform={`translate(${name.x.toFixed(2)} ${name.y.toFixed(2)}) rotate(${name.turned.toFixed(2)})`}
+          style={{ fill: inkOf(part.color, part.level) }}
+        >
+          {part.label}
+        </text>
       )}
     </g>
   );

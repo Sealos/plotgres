@@ -10,7 +10,8 @@ import { path, url } from "./environment.ts";
 
 const { origin } = new URL(url);
 /** Leaves an address as it is that a test read on a page. */
-const below = (address: string) => (address.startsWith("/") && !address.startsWith(`${path}/`) ? path + address : address);
+const below = (address: string) =>
+  address.startsWith("/") && !address.startsWith(`${path}/`) ? path + address : address;
 
 /** What pages asked for outside of the path since the last test. */
 let strayed: string[] = [];
@@ -26,7 +27,11 @@ function watch(context: BrowserContext) {
 }
 
 /** Call it in each test for its own context, because the browser makes that one before `stayBelow` can see it. */
-export const watchPath = (context: BrowserContext) => { if (path !== "") { watch(context); } };
+export const watchPath = (context: BrowserContext) => {
+  if (path !== "") {
+    watch(context);
+  }
+};
 
 export function takeStrayed(): string[] {
   const found = strayed;
@@ -44,11 +49,17 @@ export async function stayBelow(browser: Browser, { request: requestsOfTests }: 
   const request = await requestsOfTests.newContext();
   const frames = Object.getPrototypeOf(page.mainFrame()) as Frame;
   const { goto } = frames; // oxlint-disable-line typescript/unbound-method
-  frames.goto = function (address, options) { return goto.call(this, below(address), options); };
+  frames.goto = function (address, options) {
+    return goto.call(this, below(address), options);
+  };
   const requests = Object.getPrototypeOf(request) as APIRequestContext;
   const { fetch } = requests; // oxlint-disable-line typescript/unbound-method
   // The others, such as get, call it.
-  requests.fetch = function (this: APIRequestContext, address: Parameters<typeof fetch>[0], options: Parameters<typeof fetch>[1]) {
+  requests.fetch = function (
+    this: APIRequestContext,
+    address: Parameters<typeof fetch>[0],
+    options: Parameters<typeof fetch>[1],
+  ) {
     return fetch.call(this, typeof address === "string" ? below(address) : address, options);
   } as typeof fetch;
   const browsers = Object.getPrototypeOf(browser) as Browser;

@@ -35,7 +35,16 @@ export function useSignInMethods(): LoadedMethods {
         }
       },
     );
-    return () => { controller.abort(); };
+    return () => {
+      controller.abort();
+    };
   }, [attempt]);
-  return { methods, retry: failed ? () => { setAttempt(attempt + 1); } : undefined };
+  return {
+    methods,
+    retry: failed
+      ? () => {
+          setAttempt(attempt + 1);
+        }
+      : undefined,
+  };
 }

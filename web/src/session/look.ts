@@ -15,7 +15,11 @@ export interface AccountAnswer extends Omit<Account, "look"> {
 export const accountFrom = ({ look, ...account }: AccountAnswer, sentAt: number): Account =>
   look === undefined
     ? account
-    : { ...account, role: "viewer", look: { id: look.id, by: look.by, role: account.role, endsAt: sentAt + look.seconds_left * 1000 } };
+    : {
+        ...account,
+        role: "viewer",
+        look: { id: look.id, by: look.by, role: account.role, endsAt: sentAt + look.seconds_left * 1000 },
+      };
 
 /** Whose browser this is. While somebody looks, their own unsaved work stays, and nothing is kept for the other person. */
 export const ownerOf = ({ id, look }: Account) => look?.by.id ?? id;

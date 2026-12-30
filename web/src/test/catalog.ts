@@ -7,7 +7,12 @@ const table = (
 ): CatalogTable => ({
   name,
   kind: "table",
-  columns: Object.entries(columns).map(([column, type], index) => ({ name: column, position: index + 1, type, type_oid: 25 })),
+  columns: Object.entries(columns).map(([column, type], index) => ({
+    name: column,
+    position: index + 1,
+    type,
+    type_oid: 25,
+  })),
   ...more,
 });
 
@@ -18,20 +23,40 @@ export const shop: Catalog = {
     {
       name: "public",
       tables: [
-        table("customers", { id: "bigint", name: "text", country: "text" }, { primary_key: ["id"], estimated_rows: 1200 }),
-        table("orders", { id: "bigint", customer_id: "bigint", total: "numeric", "Order Date": "date" }, {
-          primary_key: ["id"],
-          comment: "One row for each order",
-          foreign_keys: [
-            { name: "orders_customer", columns: ["customer_id"], references: { schema: "public", table: "customers", columns: ["id"] } },
-          ],
-        }),
-        table("order_lines", { order_id: "bigint", line: "integer", product_id: "bigint", quantity: "integer" }, {
-          primary_key: ["order_id", "line"],
-          foreign_keys: [
-            { name: "lines_order", columns: ["order_id"], references: { schema: "public", table: "orders", columns: ["id"] } },
-          ],
-        }),
+        table(
+          "customers",
+          { id: "bigint", name: "text", country: "text" },
+          { primary_key: ["id"], estimated_rows: 1200 },
+        ),
+        table(
+          "orders",
+          { id: "bigint", customer_id: "bigint", total: "numeric", "Order Date": "date" },
+          {
+            primary_key: ["id"],
+            comment: "One row for each order",
+            foreign_keys: [
+              {
+                name: "orders_customer",
+                columns: ["customer_id"],
+                references: { schema: "public", table: "customers", columns: ["id"] },
+              },
+            ],
+          },
+        ),
+        table(
+          "order_lines",
+          { order_id: "bigint", line: "integer", product_id: "bigint", quantity: "integer" },
+          {
+            primary_key: ["order_id", "line"],
+            foreign_keys: [
+              {
+                name: "lines_order",
+                columns: ["order_id"],
+                references: { schema: "public", table: "orders", columns: ["id"] },
+              },
+            ],
+          },
+        ),
         table("daily_orders", { day: "date", orders: "bigint" }, { kind: "materialized_view" }),
       ],
     },
@@ -39,11 +64,19 @@ export const shop: Catalog = {
       name: "Stock",
       tables: [
         table("bins", { warehouse: "text", bin: "text" }),
-        table("moves", { id: "bigint", warehouse: "text", bin: "text" }, {
-          foreign_keys: [
-            { name: "moves_bin", columns: ["warehouse", "bin"], references: { schema: "Stock", table: "bins", columns: ["warehouse", "bin"] } },
-          ],
-        }),
+        table(
+          "moves",
+          { id: "bigint", warehouse: "text", bin: "text" },
+          {
+            foreign_keys: [
+              {
+                name: "moves_bin",
+                columns: ["warehouse", "bin"],
+                references: { schema: "Stock", table: "bins", columns: ["warehouse", "bin"] },
+              },
+            ],
+          },
+        ),
       ],
     },
   ],
@@ -57,7 +90,9 @@ export const shopWithValues: Catalog = {
     ...schema,
     tables: schema.tables.map((each) => ({
       ...each,
-      columns: each.columns.map((column) => (column.name === "country" ? { ...column, allowed: ["ch", "de", "it's"] } : column)),
+      columns: each.columns.map((column) =>
+        column.name === "country" ? { ...column, allowed: ["ch", "de", "it's"] } : column,
+      ),
     })),
   })),
 };

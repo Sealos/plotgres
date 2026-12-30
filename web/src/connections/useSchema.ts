@@ -46,6 +46,8 @@ export function useSchema(connectionId: string | undefined) {
     publicTables,
     loading: loading || refreshing,
     error: refreshing || error === undefined ? undefined : describeError(error),
-    onRefresh: () => { void readAgain(); },
+    onRefresh: () => {
+      void readAgain();
+    },
   };
 }

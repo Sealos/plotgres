@@ -21,8 +21,20 @@ function Controlled({ value: initial, onChange, ...props }: Partial<SqlEditorPro
           onChange?.(next);
         }}
       />
-      <button onClick={() => { setValue("select 2"); }}>Replace</button>
-      <button onClick={() => { setDocumentId((id) => (id === undefined ? "first" : "second")); }}>Next id</button>
+      <button
+        onClick={() => {
+          setValue("select 2");
+        }}
+      >
+        Replace
+      </button>
+      <button
+        onClick={() => {
+          setDocumentId((id) => (id === undefined ? "first" : "second"));
+        }}
+      >
+        Next id
+      </button>
     </>
   );
 }
@@ -51,7 +63,9 @@ describe("SqlEditor", () => {
     fireEvent.click(screen.getByText("Replace"));
     expect(text(content)).toBe("select 2");
     expect(onChange).not.toHaveBeenCalled();
-    act(() => { editor.insert("-- one\n"); });
+    act(() => {
+      editor.insert("-- one\n");
+    });
     expect(onChange).toHaveBeenLastCalledWith("-- one\nselect 2");
   });
 
@@ -62,7 +76,9 @@ describe("SqlEditor", () => {
     expect(hint()?.getAttribute("aria-hidden")).toBe("true");
     expect(content.getAttribute("aria-placeholder")).toBe(hint()?.textContent);
     expect(editor.current().sql).toBe("");
-    act(() => { editor.insert("s"); });
+    act(() => {
+      editor.insert("s");
+    });
     expect(hint()).toBeNull();
   });
 
@@ -71,13 +87,17 @@ describe("SqlEditor", () => {
   it("does not undo a text that its parent gave, or anything before it", async () => {
     const onChange = vi.fn();
     const { content, editor } = await open({ value: "", onChange });
-    act(() => { editor.insert("of another question"); });
+    act(() => {
+      editor.insert("of another question");
+    });
     fireEvent.click(screen.getByText("Replace"));
     onChange.mockClear();
     undo(content);
     expect(text(content)).toBe("select 2");
     expect(onChange).not.toHaveBeenCalled();
-    act(() => { editor.insert("-- one\n"); });
+    act(() => {
+      editor.insert("-- one\n");
+    });
     undo(content);
     undo(content);
     expect(text(content)).toBe("select 2");
@@ -85,11 +105,15 @@ describe("SqlEditor", () => {
 
   it("starts a new history for another document with the same text, but not when a new one gets its id", async () => {
     const { content, editor } = await open({ value: "" });
-    act(() => { editor.insert("select 1"); });
+    act(() => {
+      editor.insert("select 1");
+    });
     fireEvent.click(screen.getByText("Next id"));
     undo(content);
     expect(editor.current().sql).toBe("");
-    act(() => { editor.insert("select 1"); });
+    act(() => {
+      editor.insert("select 1");
+    });
     fireEvent.click(screen.getByText("Next id"));
     undo(content);
     expect(text(content)).toBe("select 1");
@@ -107,7 +131,9 @@ describe("SqlEditor", () => {
     press(content, "Enter", 13, { ctrlKey: true });
     expect(onRun).toHaveBeenLastCalledWith({ sql: "select 1;\nselect 2", from: 0 });
 
-    act(() => { editor.goToProblem(); });
+    act(() => {
+      editor.goToProblem();
+    });
     press(content, "End", 35, { ctrlKey: true, shiftKey: true });
     expect(onSelectionChange).toHaveBeenLastCalledWith(true);
     press(content, "Enter", 13, { ctrlKey: true });
@@ -153,7 +179,9 @@ describe("SqlEditor", () => {
     // Not prevented, so the browser moves the focus.
     expect(press(content, "Tab", 9)).toBe(true);
     expect(text(content)).toBe("  select 1");
-    expect(document.getElementById(content.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(/Escape and then Tab/);
+    expect(document.getElementById(content.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(
+      /Escape and then Tab/,
+    );
   });
 
   it("does not change or use Tab when it is read only", async () => {
@@ -161,7 +189,9 @@ describe("SqlEditor", () => {
     const { content, editor } = await open({ value: "select 1", readOnly: true, onChange });
     expect(content.getAttribute("aria-readonly")).toBe("true");
     expect(press(content, "Tab", 9)).toBe(true);
-    act(() => { editor.insert("x"); });
+    act(() => {
+      editor.insert("x");
+    });
     expect(onChange).not.toHaveBeenCalled();
   });
 
@@ -220,9 +250,11 @@ describe("SqlEditor", () => {
   ])("with Enter on a name that is already written %s", async (_, sql, option, result) => {
     const onChange = vi.fn();
     const { content, editor } = await open({ catalog: shop, onChange });
-    act(() => { editor.insert(sql); });
+    act(() => {
+      editor.insert(sql);
+    });
     press(content, " ", 32, { ctrlKey: true });
-    expect((await screen.findByRole("option", { name: option, selected: true }))).toBeDefined();
+    expect(await screen.findByRole("option", { name: option, selected: true })).toBeDefined();
     await new Promise((resolve) => setTimeout(resolve, 100));
     press(content, "Enter", 13);
     expect(onChange).toHaveBeenLastCalledWith(result);
@@ -231,27 +263,49 @@ describe("SqlEditor", () => {
   it("completes a function with the cursor in its parentheses", async () => {
     const onChange = vi.fn();
     const { content, editor } = await open({ catalog: shop, onChange });
-    act(() => { editor.insert("select coal"); });
+    act(() => {
+      editor.insert("select coal");
+    });
     press(content, " ", 32, { ctrlKey: true });
     expect(await screen.findByRole("option", { name: /coalesce/ })).toBeDefined();
     // The list ignores keys for a moment, so that Enter is not caught by surprise.
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 100);
     press(content, "Enter", 13);
-    act(() => { editor.insert("total"); });
+    act(() => {
+      editor.insert("total");
+    });
     expect(onChange).toHaveBeenLastCalledWith("select coalesce(total)");
   });
 
   it.each([
     ["ends the string", "select * from customers where country = 'd", "select * from customers where country = 'de'"],
-    ["ends the string, also if the value is already written", "select * from customers where country = 'de", "select * from customers where country = 'de'"],
-    ["adds both quotes", "select * from customers where country = it", "select * from customers where country = 'it''s'"],
-    ["uses the quote that is there", "select * from customers where country = '|'", "select * from customers where country = 'ch'"],
-    ["replaces the rest of the string", "select * from customers where country = 'd|ex' and id = 1", "select * from customers where country = 'de' and id = 1"],
+    [
+      "ends the string, also if the value is already written",
+      "select * from customers where country = 'de",
+      "select * from customers where country = 'de'",
+    ],
+    [
+      "adds both quotes",
+      "select * from customers where country = it",
+      "select * from customers where country = 'it''s'",
+    ],
+    [
+      "uses the quote that is there",
+      "select * from customers where country = '|'",
+      "select * from customers where country = 'ch'",
+    ],
+    [
+      "replaces the rest of the string",
+      "select * from customers where country = 'd|ex' and id = 1",
+      "select * from customers where country = 'de' and id = 1",
+    ],
   ])("with Enter on a value %s", async (_, text, result) => {
     const onChange = vi.fn();
     const [sql = "", rest = ""] = text.split("|");
     const { content, editor } = await open({ catalog: shopWithValues, onChange, value: rest });
-    act(() => { editor.insert(sql); });
+    act(() => {
+      editor.insert(sql);
+    });
     press(content, " ", 32, { ctrlKey: true });
     const option = await screen.findByRole("option", { name: /ch|de|it''s/, selected: true });
     expect(content.getAttribute("aria-activedescendant")).toBe(option.id);
@@ -263,22 +317,35 @@ describe("SqlEditor", () => {
 
   it("adds the values that the server finds, without holding up the rest", async () => {
     let answer: (values: string[]) => void = () => undefined;
-    const loadValues = vi.fn(() => new Promise<string[]>((resolve) => { answer = resolve; }));
+    const loadValues = vi.fn(
+      () =>
+        new Promise<string[]>((resolve) => {
+          answer = resolve;
+        }),
+    );
     const { content, editor } = await open({ catalog: shopWithValues, loadValues });
-    act(() => { editor.insert("select * from customers where name = "); });
+    act(() => {
+      editor.insert("select * from customers where name = ");
+    });
     press(content, " ", 32, { ctrlKey: true });
     expect(await screen.findByRole("option", { name: /^country/ })).toBeDefined();
     expect(loadValues).toHaveBeenCalledExactlyOnceWith({ schema: "public", table: "customers", column: "name" });
-    act(() => { answer(["Ada"]); });
+    act(() => {
+      answer(["Ada"]);
+    });
     expect(await screen.findByRole("option", { name: "'Ada'" })).toBeDefined();
   });
 
   it("shows nothing if the server finds no values", async () => {
     const loadValues = vi.fn(() => Promise.resolve([]));
     const { content, editor } = await open({ catalog: shopWithValues, loadValues });
-    act(() => { editor.insert("select * from customers where name = '"); });
+    act(() => {
+      editor.insert("select * from customers where name = '");
+    });
     press(content, " ", 32, { ctrlKey: true });
-    await waitFor(() => { expect(loadValues).toHaveBeenCalled(); });
+    await waitFor(() => {
+      expect(loadValues).toHaveBeenCalled();
+    });
     await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
     expect(screen.queryByRole("listbox")).toBeNull();
   });

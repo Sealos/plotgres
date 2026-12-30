@@ -41,7 +41,9 @@ export function Answer({
         </LoadingState>
       ) : (
         // The same element before and after, so that what was opened or switched off in it stays.
-        <div className={styles.answer} data-earlier={isEarlier || undefined} inert={isEarlier}>{draw(shown)}</div>
+        <div className={styles.answer} data-earlier={isEarlier || undefined} inert={isEarlier}>
+          {draw(shown)}
+        </div>
       );
     }
     case "cancelled":
@@ -53,8 +55,14 @@ export function Answer({
 
 function Failure({ error, action }: { error: QueryError; action: ReactNode }) {
   const { code, message, detail, hint, sqlState, requestId } = error;
-  if (code === "view_not_filled") { // Nothing is wrong with the question.
-    return <EmptyState title="No data yet">{message}{detail !== undefined && <span className={styles.message}>{detail}</span>}</EmptyState>;
+  if (code === "view_not_filled") {
+    // Nothing is wrong with the question.
+    return (
+      <EmptyState title="No data yet">
+        {message}
+        {detail !== undefined && <span className={styles.message}>{detail}</span>}
+      </EmptyState>
+    );
   }
   return (
     <ErrorState title="The query failed" action={action} requestId={requestId}>

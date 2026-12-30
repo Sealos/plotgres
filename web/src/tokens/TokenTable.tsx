@@ -23,7 +23,9 @@ interface TokenTableProps {
 }
 
 const describeOwner = ({ user, role, created_by }: Token) =>
-  user !== null ? `Of ${user.name}` : `Service token, ${role === null ? "" : roleNames[role].toLowerCase()}, created by ${created_by?.name ?? "someone who is gone"}`;
+  user !== null
+    ? `Of ${user.name}`
+    : `Service token, ${role === null ? "" : roleNames[role].toLowerCase()}, created by ${created_by?.name ?? "someone who is gone"}`;
 
 const stateOf = ({ expired, paused, stopped }: Token, enabled: boolean) => {
   if (expired) {
@@ -54,30 +56,74 @@ export function TokenTable({ label, tokens, path, enabled, isWhole = false, onRe
               <>
                 {token.name} {stateOf(token, enabled)}
                 {isWhole && <span className={styles.detail}>{describeOwner(token)}</span>}
-                {token.application !== null && <span className={styles.detail}>Application of {token.application}, connected {exactTime(token.created_at)}</span>}
+                {token.application !== null && (
+                  <span className={styles.detail}>
+                    Application of {token.application}, connected {exactTime(token.created_at)}
+                  </span>
+                )}
                 <span className={styles.detail}>{token.scopes.map(scopeName).join(", ")}</span>
-                {token.grants.length > 0 && <span className={styles.detail}>{token.grants.map(({ connection, access }) => `${connection.name}: ${accessNames[access]}`).join(", ")}</span>}
-                <span className={styles.detail}>{token.expired ? "Expired" : "Expires"} {exactTime(token.expires_at)}</span>
+                {token.grants.length > 0 && (
+                  <span className={styles.detail}>
+                    {token.grants
+                      .map(({ connection, access }) => `${connection.name}: ${accessNames[access]}`)
+                      .join(", ")}
+                  </span>
+                )}
+                <span className={styles.detail}>
+                  {token.expired ? "Expired" : "Expires"} {exactTime(token.expires_at)}
+                </span>
                 {isWhole && token.pauses_at !== null && willPause(token) && (
-                  <span className={styles.detail}>{token.paused ? "Paused since" : "Pauses"} {exactTime(token.pauses_at)}, until {token.user?.name} signs in again{token.has_groups && " through their provider"}</span>
+                  <span className={styles.detail}>
+                    {token.paused ? "Paused since" : "Pauses"} {exactTime(token.pauses_at)}, until {token.user?.name}{" "}
+                    signs in again{token.has_groups && " through their provider"}
+                  </span>
                 )}
               </>
             ),
           },
-          { header: "Last used", cell: ({ last_used_at: time }) => (time === null ? "Never" : <TimeAgo time={time} />) },
+          {
+            header: "Last used",
+            cell: ({ last_used_at: time }) => (time === null ? "Never" : <TimeAgo time={time} />),
+          },
           {
             header: "Actions",
             headerHidden: true,
-            cell: (token) => <Button onClick={() => { setAsked(token); }} aria-label={`Revoke the token ${token.name}`}>Revoke</Button>,
+            cell: (token) => (
+              <Button
+                onClick={() => {
+                  setAsked(token);
+                }}
+                aria-label={`Revoke the token ${token.name}`}
+              >
+                Revoke
+              </Button>
+            ),
           },
         ]}
       />
-      <RevokeDialog token={asked} path={path} onClose={() => { setAsked(undefined); }} onRevoked={onRevoked} />
+      <RevokeDialog
+        token={asked}
+        path={path}
+        onClose={() => {
+          setAsked(undefined);
+        }}
+        onRevoked={onRevoked}
+      />
     </>
   );
 }
 
-function RevokeDialog({ token, path, onClose, onRevoked }: { token: Token | undefined; path: string; onClose: () => void; onRevoked: () => void }) {
+function RevokeDialog({
+  token,
+  path,
+  onClose,
+  onRevoked,
+}: {
+  token: Token | undefined;
+  path: string;
+  onClose: () => void;
+  onRevoked: () => void;
+}) {
   const { api } = useSession();
   const toast = useToast();
   const [pending, setPending] = useState(false);
@@ -107,9 +153,16 @@ function RevokeDialog({ token, path, onClose, onRevoked }: { token: Token | unde
       pending={pending}
       error={error}
       onCancel={close}
-      onConfirm={() => { if (token !== undefined) { void revoke(token); } }}
+      onConfirm={() => {
+        if (token !== undefined) {
+          void revoke(token);
+        }
+      }}
     >
-      It stops working at once, and so does what it runs now. This cannot be undone. {token?.application != null ? "To use the application again, connect it again." : "Programs that use it need a new one."}
+      It stops working at once, and so does what it runs now. This cannot be undone.{" "}
+      {token?.application != null
+        ? "To use the application again, connect it again."
+        : "Programs that use it need a new one."}
     </ConfirmDialog>
   );
 }

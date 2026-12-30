@@ -30,7 +30,10 @@ export interface PointInTime {
  * The instant is only for the order, see withoutGoingBack. Years before 1 or after 9999 are not placed.
  */
 export function parseTime(text: string | null): PointInTime | null {
-  const match = /^(\d{4})-(\d\d)-(\d\d)(?: (\d\d):(\d\d):(\d\d)(\.\d+)?(?:([+-])(\d\d)(?::(\d\d))?(?::(\d\d))?)?)?$/.exec(text ?? "");
+  const match =
+    /^(\d{4})-(\d\d)-(\d\d)(?: (\d\d):(\d\d):(\d\d)(\.\d+)?(?:([+-])(\d\d)(?::(\d\d))?(?::(\d\d))?)?)?$/.exec(
+      text ?? "",
+    );
   if (match === null) {
     return null;
   }
@@ -86,7 +89,11 @@ export interface Format {
  * Writes the values of a chart. `language` is a tag such as "de-CH". `mostDigits` after the point
  * are written if the settings do not say how many. Only averages have more, see combineValues.
  */
-export function createFormat(spec: Omit<FormatSpec, "dates"> & { dates?: WrittenStyle } = {}, language = browserLanguage(), mostDigits = Infinity): Format {
+export function createFormat(
+  spec: Omit<FormatSpec, "dates"> & { dates?: WrittenStyle } = {},
+  language = browserLanguage(),
+  mostDigits = Infinity,
+): Format {
   const { numbers = "auto", decimals, prefix = "", suffix = "", dates = "auto", fromFiveDigits = false } = spec;
   const useGrouping = numbers !== "plain" && (fromFiveDigits ? "min2" : "always");
   const known = new Map<string, Intl.NumberFormat | Intl.DateTimeFormat>();
@@ -100,7 +107,9 @@ export function createFormat(spec: Omit<FormatSpec, "dates"> & { dates?: Written
   const dateFormat = (options: Intl.DateTimeFormatOptions) => {
     const key = `date ${JSON.stringify(options)}`;
     // Positions are clock times, see parseTime.
-    const format = (known.get(key) as Intl.DateTimeFormat | undefined) ?? new Intl.DateTimeFormat(language, { ...options, timeZone: "UTC" });
+    const format =
+      (known.get(key) as Intl.DateTimeFormat | undefined) ??
+      new Intl.DateTimeFormat(language, { ...options, timeZone: "UTC" });
     known.set(key, format);
     return format;
   };
@@ -119,11 +128,17 @@ export function createFormat(spec: Omit<FormatSpec, "dates"> & { dates?: Written
   const exactly = (text: string, digits: number) => {
     const isPercent = numbers === "percent";
     const exact = rounded(text, decimals ?? (isPercent ? 2 : digits), isPercent ? 2 : 0);
-    const [, sign = "", whole = "", fraction] = /^(-?)(\d+)(?:\.(\d+))?$/.exec(decimals === undefined ? canonical(exact) : exact) ?? [];
+    const [, sign = "", whole = "", fraction] =
+      /^(-?)(\d+)(?:\.(\d+))?$/.exec(decimals === undefined ? canonical(exact) : exact) ?? [];
     // The same marks as in the numbers that Intl writes, which can be beside it.
     const written = numberFormat({ useGrouping: numbers === "auto" && useGrouping }).format(BigInt(whole));
-    const point = numberFormat({}).formatToParts(0.5).find(({ type }) => type === "decimal")?.value ?? ".";
-    return withUnits(`${sign}${written}${fraction === undefined ? "" : `${point}${fraction.replace(/\d/g, (digit) => numberFormat({}).format(Number(digit)))}`}${isPercent ? "%" : ""}`);
+    const point =
+      numberFormat({})
+        .formatToParts(0.5)
+        .find(({ type }) => type === "decimal")?.value ?? ".";
+    return withUnits(
+      `${sign}${written}${fraction === undefined ? "" : `${point}${fraction.replace(/\d/g, (digit) => numberFormat({}).format(Number(digit)))}`}${isPercent ? "%" : ""}`,
+    );
   };
 
   const timeOf = (clock: number): Intl.DateTimeFormatOptions => ({
@@ -156,13 +171,22 @@ export function createFormat(spec: Omit<FormatSpec, "dates"> & { dates?: Written
       }
       let options: Intl.NumberFormatOptions;
       if (numbers === "compact") {
-        options = { notation: "compact", ...(decimals === undefined ? { maximumSignificantDigits: 3 } : { minimumFractionDigits: decimals, maximumFractionDigits: decimals }) };
+        options = {
+          notation: "compact",
+          ...(decimals === undefined
+            ? { maximumSignificantDigits: 3 }
+            : { minimumFractionDigits: decimals, maximumFractionDigits: decimals }),
+        };
       } else if (numbers === "percent") {
         options = { style: "percent", minimumFractionDigits: decimals ?? 0, maximumFractionDigits: decimals ?? 2 };
       } else if (decimals === undefined && digits > 20) {
         return exactly(text, digits); // More than every browser can write.
       } else {
-        options = { useGrouping, minimumFractionDigits: decimals ?? (scale > digits ? 0 : digits), maximumFractionDigits: decimals ?? digits };
+        options = {
+          useGrouping,
+          minimumFractionDigits: decimals ?? (scale > digits ? 0 : digits),
+          maximumFractionDigits: decimals ?? digits,
+        };
       }
       // As text, it is rounded from all its digits.
       return withUnits(numberFormat({ ...options, signDisplay: "negative" }).format(text as Intl.StringNumericLiteral));
@@ -200,7 +224,13 @@ export function createFormat(spec: Omit<FormatSpec, "dates"> & { dates?: Written
       if (written !== this.number("0")) {
         return written;
       }
-      return withUnits(numberFormat({ style: numbers === "percent" ? "percent" : "decimal", maximumSignificantDigits: 2, signDisplay: "negative" }).format(text as Intl.StringNumericLiteral));
+      return withUnits(
+        numberFormat({
+          style: numbers === "percent" ? "percent" : "decimal",
+          maximumSignificantDigits: 2,
+          signDisplay: "negative",
+        }).format(text as Intl.StringNumericLiteral),
+      );
     },
 
     /** Writes a date or a time of PostgreSQL. `withTime` is false if the time says nothing, see areDays. */
@@ -213,7 +243,10 @@ export function createFormat(spec: Omit<FormatSpec, "dates"> & { dates?: Written
         return quarterOf(time.clock);
       }
       const parts = dateParts[style];
-      return dateFormat({ ...parts, ...(withTime && style !== "month" && style !== "year" ? timeOf(time.clock) : {}) }).format(Math.floor(time.clock + 1e-4));
+      return dateFormat({
+        ...parts,
+        ...(withTime && style !== "month" && style !== "year" ? timeOf(time.clock) : {}),
+      }).format(Math.floor(time.clock + 1e-4));
     },
 
     /** Writes a tick of an axis with times. Empty if it would only repeat the one before. */
@@ -230,16 +263,23 @@ export function createFormat(spec: Omit<FormatSpec, "dates"> & { dates?: Written
       }
       if (dates === "iso") {
         const text = date.toISOString();
-        return isDay ? text.slice(0, 10) : text.slice(0, clock % 60_000 === 0 ? 16 : clock % 1000 === 0 ? 19 : 23).replace("T", " ");
+        return isDay
+          ? text.slice(0, 10)
+          : text.slice(0, clock % 60_000 === 0 ? 16 : clock % 1000 === 0 ? 19 : 23).replace("T", " ");
       }
       if (dates !== "auto") {
-        return dateFormat({ ...dateParts[dates], ...(isDay || dates === "month" || dates === "year" ? {} : timeOf(clock)) }).format(clock);
+        return dateFormat({
+          ...dateParts[dates],
+          ...(isDay || dates === "month" || dates === "year" ? {} : timeOf(clock)),
+        }).format(clock);
       }
       if (!isDay) {
         return dateFormat(timeOf(clock)).format(clock);
       }
       // Dates that need no neighbour to be understood.
-      return dateFormat(startsYear ? { year: "numeric" } : startsMonth ? { month: "short" } : { month: "short", day: "numeric" }).format(clock);
+      return dateFormat(
+        startsYear ? { year: "numeric" } : startsMonth ? { month: "short" } : { month: "short", day: "numeric" },
+      ).format(clock);
     },
   };
 }
@@ -266,7 +306,9 @@ function areDatesTooShort(texts: readonly (string | null)[], type: string, { dat
 
 /** Says that the settings of dates were not followed, because different dates would look the same. */
 export function shortDateNotes(texts: readonly (string | null)[], type: string, format: Format): string[] {
-  return areDatesTooShort(texts, type, format) ? [`Several dates are in the same ${format.dates}, so they are written in full.`] : [];
+  return areDatesTooShort(texts, type, format)
+    ? [`Several dates are in the same ${format.dates}, so they are written in full.`]
+    : [];
 }
 
 /** Names for dates and times, never the same for two different ones. */
@@ -276,7 +318,10 @@ function dateLabels(texts: readonly string[], type: string, format: Format): str
   let labels = texts.map((text) => format.date(text, withTime, style));
   // A clock shows one hour twice when daylight saving time ends. Then the offset tells them apart.
   // Times that differ by less than a millisecond need all of their text.
-  for (const longer of [(text: string, label: string) => `${label} (${/[+-][\d:]+$/.exec(text)?.[0] ?? ""})`, (text: string) => text]) {
+  for (const longer of [
+    (text: string, label: string) => `${label} (${/[+-][\d:]+$/.exec(text)?.[0] ?? ""})`,
+    (text: string) => text,
+  ]) {
     const first = new Map<string, string>();
     const shared = new Set<string>();
     for (const [index, label] of labels.entries()) {
@@ -299,7 +344,13 @@ function dateLabels(texts: readonly string[], type: string, format: Format): str
  * Numbers stay as they are, because they are names here, such as years.
  */
 export function categoryLabels(texts: readonly (string | null)[], type: string, format: Format): string[] {
-  const dates = isTemporal(type) ? dateLabels(texts.filter((text) => text !== null), type, format).values() : undefined;
+  const dates = isTemporal(type)
+    ? dateLabels(
+        texts.filter((text) => text !== null),
+        type,
+        format,
+      ).values()
+    : undefined;
   return texts.map((text) => {
     if (text === null) {
       return nullLabel;

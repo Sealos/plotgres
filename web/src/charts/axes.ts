@@ -37,20 +37,32 @@ export const isWholeGoal = ({ value, column }: GoalSpec) => value !== undefined 
  * What the series of a chart are in the end: a line among bars, or on the right axis. The rules are those of checkAxes on the server.
  * Only those that are drawn decide, because a visitor of a public link gets no others.
  */
-export function placeSeries({ type, group }: Pick<ChartSpec, "type" | "group">, series: readonly { asLine?: boolean; rightAxis?: boolean }[]) {
+export function placeSeries(
+  { type, group }: Pick<ChartSpec, "type" | "group">,
+  series: readonly { asLine?: boolean; rightAxis?: boolean }[],
+) {
   const kind = kindOf(type);
   const placed = series.map((item) => {
     // One alone is drawn as its chart is, because it has no control for that.
     const asLine = kind.lines && group === undefined && series.length > 1 && item.asLine === true;
-    return { asLine, right: kind.secondAxis && group === undefined && item.rightAxis === true && (asLine || !kind.lines) };
+    return {
+      asLine,
+      right: kind.secondAxis && group === undefined && item.rightAxis === true && (asLine || !kind.lines),
+    };
   });
   // Without anything on the left, the axis on the right is the only one.
-  return placed.slice(0, kind.series).every(({ right }) => right) ? placed.map(({ asLine }) => ({ asLine, right: false })) : placed;
+  return placed.slice(0, kind.series).every(({ right }) => right)
+    ? placed.map(({ asLine }) => ({ asLine, right: false }))
+    : placed;
 }
 
 /** Whether numbers on both axes are written with the same unit, so that one axis could compare them. */
 export function haveSameUnits(left: FormatSpec = {}, right: FormatSpec = {}): boolean {
-  return (left.prefix ?? "") === (right.prefix ?? "") && (left.suffix ?? "") === (right.suffix ?? "") && (left.numbers === "percent") === (right.numbers === "percent");
+  return (
+    (left.prefix ?? "") === (right.prefix ?? "") &&
+    (left.suffix ?? "") === (right.suffix ?? "") &&
+    (left.numbers === "percent") === (right.numbers === "percent")
+  );
 }
 
 /** The columns that withGoals made, by those of the result and the names of the goals. */
@@ -70,14 +82,16 @@ export function withGoals(result: ResultSet, { type, goals = [] }: Pick<ChartSpe
   const key = JSON.stringify(labels);
   const known = extended.get(result.columns) ?? new Map<string, readonly ResultColumn[]>();
   extended.set(result.columns, known);
-  const columns = known.get(key) ?? labels.reduce<readonly ResultColumn[]>((all, title) => {
-    // The settings of the table go by the name, so those of a column must not be for a goal that is called the same.
-    let name = title;
-    while (all.some((column) => column.name === name)) {
-      name += " (goal)";
-    }
-    return [...all, { name, title, type: "numeric" }];
-  }, result.columns);
+  const columns =
+    known.get(key) ??
+    labels.reduce<readonly ResultColumn[]>((all, title) => {
+      // The settings of the table go by the name, so those of a column must not be for a goal that is called the same.
+      let name = title;
+      while (all.some((column) => column.name === name)) {
+        name += " (goal)";
+      }
+      return [...all, { name, title, type: "numeric" }];
+    }, result.columns);
   known.set(key, columns);
   return {
     ...result,
@@ -92,8 +106,13 @@ export const goalLabel = ({ label = "", column }: GoalSpec, { columns }: Pick<Re
 };
 
 /** The column of a goal that has no numbers, if there is one. */
-export const textualGoal = (goals: readonly { column: number | undefined }[], { columns }: Pick<ResultSet, "columns">) =>
-  goals.flatMap(({ column }) => (column === undefined ? [] : [columns[column]])).find((column) => column !== undefined && !isNumeric(column.type));
+export const textualGoal = (
+  goals: readonly { column: number | undefined }[],
+  { columns }: Pick<ResultSet, "columns">,
+) =>
+  goals
+    .flatMap(({ column }) => (column === undefined ? [] : [columns[column]]))
+    .find((column) => column !== undefined && !isNumeric(column.type));
 
 const roundSteps = [1, 2, 2.5, 5, 10];
 
@@ -103,7 +122,9 @@ function roundStep(least: number, whole: boolean): number {
     return 1;
   }
   const power = 10 ** Math.floor(Math.log10(least));
-  const step = roundSteps.map((factor) => factor * power).find((candidate) => candidate >= least * (1 - 1e-9) && (!whole || Number.isInteger(candidate)));
+  const step = roundSteps
+    .map((factor) => factor * power)
+    .find((candidate) => candidate >= least * (1 - 1e-9) && (!whole || Number.isInteger(candidate)));
   return step ?? Math.max(10 * power, 1);
 }
 
@@ -157,7 +178,10 @@ export function alignedTicks(axes: readonly (readonly number[])[], most: number)
   for (let count = Math.max(most, 2); count >= Math.max(most - 2, 2); count--) {
     for (let below = 0; below <= count; below++) {
       const above = count - below;
-      if (ranges.some(({ min, max }) => (min < 0 && below === 0) || (max > 0 && above === 0)) || (below > 0 && ranges.every(({ min }) => min === 0))) {
+      if (
+        ranges.some(({ min, max }) => (min < 0 && below === 0) || (max > 0 && above === 0)) ||
+        (below > 0 && ranges.every(({ min }) => min === 0))
+      ) {
         continue;
       }
       const ticks = ranges.map(({ min, max, whole }) => {
@@ -165,7 +189,11 @@ export function alignedTicks(axes: readonly (readonly number[])[], most: number)
         return { min: below === 0 ? 0 : -below * interval, max: above * interval, interval };
       });
       // How much of the height stays empty. All zeros need nothing.
-      const waste = ticks.reduce((sum, { interval }, index) => sum + (interval * count) / (((ranges[index]?.max ?? 0) - (ranges[index]?.min ?? 0)) || interval * count), 0);
+      const waste = ticks.reduce(
+        (sum, { interval }, index) =>
+          sum + (interval * count) / ((ranges[index]?.max ?? 0) - (ranges[index]?.min ?? 0) || interval * count),
+        0,
+      );
       if (best === undefined || waste < best.waste - 1e-9) {
         best = { ticks, waste };
       }
@@ -179,13 +207,21 @@ export function alignedTicks(axes: readonly (readonly number[])[], most: number)
  * heights. Undefined if that is not possible: zero is not between the ends, or they leave less than a tick for what the
  * right axis has on one side of zero.
  */
-export function ticksBeside(limits: SeriesChart["limits"], left: readonly number[], right: readonly number[], most: number): [left: Ticks, right: Ticks] | undefined {
+export function ticksBeside(
+  limits: SeriesChart["limits"],
+  left: readonly number[],
+  right: readonly number[],
+  most: number,
+): [left: Ticks, right: Ticks] | undefined {
   const [own, other] = [rangeOf(left), rangeOf(right)];
   const [least, largest] = [limits.min ?? own.min, limits.max ?? own.max];
   if (least > 0 || largest < 0 || least >= largest) {
     return undefined;
   }
-  const interval = roundStep((largest - least) / Math.max(most, 2), own.whole && Number.isInteger(least) && Number.isInteger(largest));
+  const interval = roundStep(
+    (largest - least) / Math.max(most, 2),
+    own.whole && Number.isInteger(least) && Number.isInteger(largest),
+  );
   // An end that nobody fixed is at a tick, and leaves room for the right axis.
   const steps = (size: number, isNeeded: boolean) => Math.max(Math.ceil(size / interval - 1e-9), isNeeded ? 1 : 0);
   const below = limits.min === undefined ? steps(-least, other.min < 0) : withoutRest(-least / interval);
@@ -193,7 +229,10 @@ export function ticksBeside(limits: SeriesChart["limits"], left: readonly number
   if ((other.min < 0 && below < 1) || (other.max > 0 && above < 1)) {
     return undefined;
   }
-  const beside = roundStep(Math.max(below === 0 ? 0 : -other.min / below, above === 0 ? 0 : other.max / above), other.whole);
+  const beside = roundStep(
+    Math.max(below === 0 ? 0 : -other.min / below, above === 0 ? 0 : other.max / above),
+    other.whole,
+  );
   return [
     { min: limits.min ?? 0 - below * interval, max: limits.max ?? above * interval, interval },
     { min: 0 - below * beside, max: above * beside, interval: beside },
@@ -201,29 +240,50 @@ export function ticksBeside(limits: SeriesChart["limits"], left: readonly number
 }
 
 /** The names of the axes. With two of them, each has one: without a title, those of its series. */
-export function axisTitles(series: readonly { label: string; right: boolean }[], left: string, right: string): { y: string; right: string } {
-  const namesOf = (isRight: boolean) => series.filter((item) => item.right === isRight).map(({ label }) => label).join(", ");
-  return series.some((item) => item.right) ? { y: left === "" ? namesOf(false) : left, right: right === "" ? namesOf(true) : right } : { y: left, right: "" };
+export function axisTitles(
+  series: readonly { label: string; right: boolean }[],
+  left: string,
+  right: string,
+): { y: string; right: string } {
+  const namesOf = (isRight: boolean) =>
+    series
+      .filter((item) => item.right === isRight)
+      .map(({ label }) => label)
+      .join(", ");
+  return series.some((item) => item.right)
+    ? { y: left === "" ? namesOf(false) : left, right: right === "" ? namesOf(true) : right }
+    : { y: left, right: "" };
 }
 
 /** What a goal is, for people who cannot see it. */
 export function describeGoals(goals: readonly Goal[]): string {
-  return goals.map(({ label, constant, format, numbers, valueAt }) => {
-    if (constant !== undefined) {
-      return ` ${label}: ${format.number(constant)}.`;
-    }
-    const present = numbers.flatMap((number, index) => (number === null ? [] : [{ number, text: valueAt(index) ?? "" }]));
-    const [first] = present;
-    if (first === undefined) {
-      return "";
-    }
-    const ends = present.reduce(({ least, most }, item) => ({ least: item.number < least.number ? item : least, most: item.number > most.number ? item : most }), { least: first, most: first });
-    return ` ${label}: from ${format.number(ends.least.text)} to ${format.number(ends.most.text)}.`;
-  }).join("");
+  return goals
+    .map(({ label, constant, format, numbers, valueAt }) => {
+      if (constant !== undefined) {
+        return ` ${label}: ${format.number(constant)}.`;
+      }
+      const present = numbers.flatMap((number, index) =>
+        number === null ? [] : [{ number, text: valueAt(index) ?? "" }],
+      );
+      const [first] = present;
+      if (first === undefined) {
+        return "";
+      }
+      const ends = present.reduce(
+        ({ least, most }, item) => ({
+          least: item.number < least.number ? item : least,
+          most: item.number > most.number ? item : most,
+        }),
+        { least: first, most: first },
+      );
+      return ` ${label}: from ${format.number(ends.least.text)} to ${format.number(ends.most.text)}.`;
+    })
+    .join("");
 }
 
 /** Whether something in this chart is not what its kind says, so that the legend has to show how each series is drawn. */
-export const isMixed = ({ series }: Pick<SeriesChart, "series">) => series.some(({ right, overBars }) => right || overBars);
+export const isMixed = ({ series }: Pick<SeriesChart, "series">) =>
+  series.some(({ right, overBars }) => right || overBars);
 
 /** Lines on the right are dotted if there are lines on the left too, so that nobody needs colours to tell them apart. */
 export const isDotted = ({ series }: Pick<SeriesChart, "series">, item: SeriesChart["series"][number]) =>

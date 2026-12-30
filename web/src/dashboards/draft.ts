@@ -16,7 +16,11 @@ export const dashboardDraftName = (id: string) => `${prefix}${id}`;
 export const dashboardOfDraft = (name: string) => (name.startsWith(prefix) ? name.slice(prefix.length) : undefined);
 
 /** Without the SQL and the definitions of the questions, which nobody changes here. */
-export const toDashboardDraft = (details: EditedDetails, cards: readonly EditedCard[], version: number): DashboardDraft => ({
+export const toDashboardDraft = (
+  details: EditedDetails,
+  cards: readonly EditedCard[],
+  version: number,
+): DashboardDraft => ({
   details,
   version,
   cards: cards.map(({ question, ...card }) => {
@@ -36,9 +40,14 @@ export function parseDashboardDraft(stored: unknown): DashboardDraft | undefined
     return undefined;
   }
   const { details, cards, version } = stored as Partial<DashboardDraft>;
-  const valid = typeof details?.name === "string" && typeof version === "number" && Array.isArray(cards) &&
-    (details.filters === undefined || Array.isArray(details.filters)) && (details.tabs === undefined || Array.isArray(details.tabs));
-  return valid && cards.every((card: Partial<EditedCard>) => typeof card.key === "string" && typeof card.place === "object")
+  const valid =
+    typeof details?.name === "string" &&
+    typeof version === "number" &&
+    Array.isArray(cards) &&
+    (details.filters === undefined || Array.isArray(details.filters)) &&
+    (details.tabs === undefined || Array.isArray(details.tabs));
+  return valid &&
+    cards.every((card: Partial<EditedCard>) => typeof card.key === "string" && typeof card.place === "object")
     ? (stored as DashboardDraft)
     : undefined;
 }

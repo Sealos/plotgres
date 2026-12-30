@@ -8,7 +8,12 @@ import { connect } from "../sample.ts";
 
 // Nobody is signed in at first. All tests of a role share its session, and a look is a state of a session.
 
-test("an administrator sees what somebody else sees, and can only look", async ({ page, library, browser, browserErrors }) => {
+test("an administrator sees what somebody else sees, and can only look", async ({
+  page,
+  library,
+  browser,
+  browserErrors,
+}) => {
   browserErrors.expect(/status of 40[349]/);
   const database = `looks_${randomUUID().slice(0, 8)}`;
   await using server = await connect(metadata.login);
@@ -27,13 +32,28 @@ test("an administrator sees what somebody else sees, and can only look", async (
     const hidden = await library.connection({ default_access: "none" });
     const question = await library.question(connection, "SELECT item FROM orders", { name: unique("My orders") });
     const secret = await library.question(hidden, "SELECT 1 AS n");
-    const dashboard = await library.dashboard([{ question, title: "Mine" }, { question: secret, title: "Others", x: 6 }], { name: unique("Orders") });
+    const dashboard = await library.dashboard(
+      [
+        { question, title: "Mine" },
+        { question: secret, title: "Others", x: 6 },
+      ],
+      { name: unique("Orders") },
+    );
 
     await using other = await browser.newContext({ storageState: signedOut });
     await signIn(other.request, person);
-    const own = await other.request.post("/api/questions", { data: {
-      connection_id: connection.id, name: unique("Diary"), description: "", kind: "sql", sql: "SELECT 1", parameters: [], visualization: { type: "table" }, folder_id: "personal",
-    } });
+    const own = await other.request.post("/api/questions", {
+      data: {
+        connection_id: connection.id,
+        name: unique("Diary"),
+        description: "",
+        kind: "sql",
+        sql: "SELECT 1",
+        parameters: [],
+        visualization: { type: "table" },
+        folder_id: "personal",
+      },
+    });
     expect(own.status()).toBe(201);
     const { id: diary, name: diaryName } = (await own.json()) as { id: string; name: string };
 
@@ -50,7 +70,11 @@ test("an administrator sees what somebody else sees, and can only look", async (
     await page.getByRole("button", { name: "Start looking" }).click();
     const bar = page.getByRole("region", { name: "Viewing as someone else" });
     await expect(bar).toContainText(`You see Plotgres as ${person.name}, editor.`);
-    await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link")).toHaveText(["Dashboards", "Questions", "Library"]);
+    await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link")).toHaveText([
+      "Dashboards",
+      "Questions",
+      "Library",
+    ]);
 
     await page.getByRole("link", { name: dashboard.name, exact: true }).first().click();
     await expect(page.getByText("A lamp")).toBeVisible();
@@ -123,8 +147,13 @@ test("the page of a connection shows what its user may do too much", async ({ pa
   await page.getByRole("tab", { name: "Database user" }).click();
   const own = page.getByRole("region", { name: "More than reading" });
   await expect(own.getByRole("heading", { name: /add rows/i })).toBeVisible();
-  await own.getByText(/^SQL to revoke it/).first().click();
+  await own
+    .getByText(/^SQL to revoke it/)
+    .first()
+    .click();
   await expect(own.getByLabel("SQL").first()).toHaveValue(/^REVOKE /);
   await screenshot(page, "database-user");
-  await expectAccessible(page, async () => { await expect(own.getByRole("heading", { name: /add rows/i })).toBeVisible(); });
+  await expectAccessible(page, async () => {
+    await expect(own.getByRole("heading", { name: /add rows/i })).toBeVisible();
+  });
 });

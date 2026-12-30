@@ -26,10 +26,16 @@ import {
 import { describeDefinition, formulaWords } from "./words";
 
 const column = (name: string, oid: number) => ({ name, position: 1, type: "", type_oid: oid });
-const lines = { name: "lines", kind: "table" as const, primary_key: ["line"], columns: [column("line", 1), column("product_id", 1), column("name", 2), column("price", 1), column("quantity", 1)] };
+const lines = {
+  name: "lines",
+  kind: "table" as const,
+  primary_key: ["line"],
+  columns: [column("line", 1), column("product_id", 1), column("name", 2), column("price", 1), column("quantity", 1)],
+};
 const products = { name: "products", kind: "table" as const, columns: [column("id", 1), column("weight", 1)] };
 const catalog: Catalog = {
-  loaded_at: "", schemas: [{ name: "public", tables: [lines, products, { ...lines, name: "old_lines" }] }],
+  loaded_at: "",
+  schemas: [{ name: "public", tables: [lines, products, { ...lines, name: "old_lines" }] }],
   types: { 1: { category: "number" }, 2: { category: "text" } },
 };
 const start = startWith("public", lines);
@@ -40,24 +46,46 @@ describe("formulas", () => {
   it("begin with the first two numbers that are no keys, and are named after them", () => {
     const { definition, name } = addFormula(start, tables(start));
     expect(name).toBe("price_times_quantity");
-    expect(definition.formulas[0]?.operands.map(({ column: of, operator }) => [operator, of])).toEqual([["", "price"], ["times", "quantity"]]);
-    expect(names(addFormula(definition, tables(start)).definition)).toEqual(["price_times_quantity", "price_times_quantity_2"]);
+    expect(definition.formulas[0]?.operands.map(({ column: of, operator }) => [operator, of])).toEqual([
+      ["", "price"],
+      ["times", "quantity"],
+    ]);
+    expect(names(addFormula(definition, tables(start)).definition)).toEqual([
+      "price_times_quantity",
+      "price_times_quantity_2",
+    ]);
   });
 
   it("take a new name along to where they are used, until a person chose one", () => {
     const { definition, name } = addFormula(start, tables(start));
-    const used = addColumn({ ...definition, filters: [newFilter({ formula: name, operator: "greater", operands: ["1"] })] }, newColumn({ formula: name }));
+    const used = addColumn(
+      { ...definition, filters: [newFilter({ formula: name, operator: "greater", operands: ["1"] })] },
+      newColumn({ formula: name }),
+    );
     const operands = [...(used.formulas[0]?.operands ?? []), newOperand({ operator: "divide", number: "1.19" })];
     const followed = changeFormula(used, 0, { operands });
-    expect([names(followed), followed.columns.at(-1)?.formula, followed.filters[0]?.formula]).toEqual([["price_times_quantity_by_1_19"], "price_times_quantity_by_1_19", "price_times_quantity_by_1_19"]);
+    expect([names(followed), followed.columns.at(-1)?.formula, followed.filters[0]?.formula]).toEqual([
+      ["price_times_quantity_by_1_19"],
+      "price_times_quantity_by_1_19",
+      "price_times_quantity_by_1_19",
+    ]);
     const chosen = changeFormula(changeFormula(followed, 0, { name: "net" }), 0, { operands: operands.slice(0, 2) });
     expect([names(chosen), chosen.columns.at(-1)?.formula]).toEqual([["net"], "net"]);
   });
 
   it("go away with all that needs them", () => {
     const { definition, name } = addFormula(start, tables(start));
-    const chain = { ...definition, formulas: [...definition.formulas, { name: "more", operands: [newOperand({ formula: name }), newOperand({ operator: "plus", number: "1" })] }] };
-    const summed = addSummary({ ...chain, filters: [newFilter({ formula: "more", operator: "is_not_empty" })] }, newColumn({ formula: "more", aggregate: "sum" }));
+    const chain = {
+      ...definition,
+      formulas: [
+        ...definition.formulas,
+        { name: "more", operands: [newOperand({ formula: name }), newOperand({ operator: "plus", number: "1" })] },
+      ],
+    };
+    const summed = addSummary(
+      { ...chain, filters: [newFilter({ formula: "more", operator: "is_not_empty" })] },
+      newColumn({ formula: "more", aggregate: "sum" }),
+    );
     const left = removeFormula(summed, 0, tables(summed));
     expect([left.formulas, left.filters]).toEqual([[], []]);
     expect(left.columns.map((each) => each.column)).toEqual(["line", "product_id", "name", "price", "quantity"]);
@@ -65,17 +93,49 @@ describe("formulas", () => {
   });
 
   it("follow their tables", () => {
-    const join = { alias: "products", schema: "public", table: "products", type: "left" as const, left_alias: "lines", left_columns: ["product_id"], right_columns: ["id"] };
-    const both = { ...start, joins: [join], formulas: [{ name: "kilos", operands: [newOperand({ alias: "lines", column: "quantity" }), newOperand({ operator: "times", alias: "products", column: "weight" })] }] };
+    const join = {
+      alias: "products",
+      schema: "public",
+      table: "products",
+      type: "left" as const,
+      left_alias: "lines",
+      left_columns: ["product_id"],
+      right_columns: ["id"],
+    };
+    const both = {
+      ...start,
+      joins: [join],
+      formulas: [
+        {
+          name: "kilos",
+          operands: [
+            newOperand({ alias: "lines", column: "quantity" }),
+            newOperand({ operator: "times", alias: "products", column: "weight" }),
+          ],
+        },
+      ],
+    };
     expect(names(removeJoin(both, 0, tables(both)))).toEqual([]);
     const other = catalog.schemas[0]?.tables[2];
-    expect(other && changeSource(both, "public", other, tables(both)).formulas[0]?.operands[0]?.alias).toBe("old_lines");
+    expect(other && changeSource(both, "public", other, tables(both)).formulas[0]?.operands[0]?.alias).toBe(
+      "old_lines",
+    );
   });
 
   it("are read with parentheses where the order is another one than people expect", () => {
     const words = (...operators: ("plus" | "minus" | "times" | "divide")[]) =>
-      formulaWords({ name: "", operands: ["a", "b", "c"].map((name, index) => newOperand({ alias: "t", column: name, operator: index === 0 ? "" : (operators[index - 1] ?? "") })) }, { joins: [] });
-    expect([words("plus", "times"), words("times", "plus"), words("minus", "minus"), words("divide", "times")]).toEqual(["(a + b) × c", "a × b + c", "a − b − c", "a ÷ b × c"]);
+      formulaWords(
+        {
+          name: "",
+          operands: ["a", "b", "c"].map((name, index) =>
+            newOperand({ alias: "t", column: name, operator: index === 0 ? "" : (operators[index - 1] ?? "") }),
+          ),
+        },
+        { joins: [] },
+      );
+    expect([words("plus", "times"), words("times", "plus"), words("minus", "minus"), words("divide", "times")]).toEqual(
+      ["(a + b) × c", "a × b + c", "a − b − c", "a ÷ b × c"],
+    );
   });
 });
 
@@ -115,6 +175,12 @@ describe("groups of filters", () => {
 });
 
 it("reads what the server left out", () => {
-  const read = fromSent({ source: { alias: "lines", schema: "public", table: "lines" }, formulas: [{ name: "f", operands: [{ number: "1" }, { operator: "plus", formula: "g" }] }] });
-  expect([read.formulas[0]?.operands[1], read.match_any]).toEqual([newOperand({ operator: "plus", formula: "g" }), false]);
+  const read = fromSent({
+    source: { alias: "lines", schema: "public", table: "lines" },
+    formulas: [{ name: "f", operands: [{ number: "1" }, { operator: "plus", formula: "g" }] }],
+  });
+  expect([read.formulas[0]?.operands[1], read.match_any]).toEqual([
+    newOperand({ operator: "plus", formula: "g" }),
+    false,
+  ]);
 });

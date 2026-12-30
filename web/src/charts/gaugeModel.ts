@@ -56,7 +56,11 @@ function roundDown(number: number): number {
 }
 
 /** The ends that nobody chose. They include zero, the number and the goal, and something of every range: the last one starts below the end. */
-function endsOf(numbers: readonly number[], lastStart: number | undefined, { yMin, yMax, format }: Located["spec"]): [low: number, high: number] {
+function endsOf(
+  numbers: readonly number[],
+  lastStart: number | undefined,
+  { yMin, yMax, format }: Located["spec"],
+): [low: number, high: number] {
   const [least, most] = [Math.min(0, ...numbers), Math.max(0, ...numbers)];
   const low = yMin ?? 0 - roundUp(-least);
   if (yMax !== undefined) {
@@ -65,34 +69,54 @@ function endsOf(numbers: readonly number[], lastStart: number | undefined, { yMi
   // A percent is one of a hundred, whichever way it is written.
   const whole = format?.numbers === "percent" ? 1 : format?.suffix?.trim() === "%" ? 100 : undefined;
   const isAbove = (end: number) => end >= most && (lastStart === undefined || end > lastStart);
-  const high = [...(whole === undefined ? [] : [whole]), roundUp(most)].find(isAbove) ?? (most > 0 ? roundUp(most * 1.001) : Math.max(-low, 1));
+  const high =
+    [...(whole === undefined ? [] : [whole]), roundUp(most)].find(isAbove) ??
+    (most > 0 ? roundUp(most * 1.001) : Math.max(-low, 1));
   return [low, high > low ? high : low + 1];
 }
 
-export function prepareGauge(result: ResultSet, { spec, series: [{ column, label, color }], goals, format }: Located): PreparedChart {
+export function prepareGauge(
+  result: ResultSet,
+  { spec, series: [{ column, label, color }], goals, format }: Located,
+): PreparedChart {
   const value = result.value(0, column);
   const figure = figureOf(result);
-  const toNumber = (text: Value) => (text === null || text === "" || !Number.isFinite(Number(text)) ? undefined : Number(text));
+  const toNumber = (text: Value) =>
+    text === null || text === "" || !Number.isFinite(Number(text)) ? undefined : Number(text);
   const number = toNumber(value);
   const [first] = goals;
-  const goalText = first === undefined ? null : first.column === undefined ? String(first.spec.value) : result.value(0, first.column);
+  const goalText =
+    first === undefined ? null : first.column === undefined ? String(first.spec.value) : result.value(0, first.column);
   const goalNumber = toNumber(goalText);
   const starts = [...(spec.ranges ?? [])].sort((a, b) => a.from - b.from);
-  const [low, high] = endsOf([number, goalNumber, ...starts.map(({ from }) => from)].filter((each) => each !== undefined), starts.at(-1)?.from, spec);
+  const [low, high] = endsOf(
+    [number, goalNumber, ...starts.map(({ from }) => from)].filter((each) => each !== undefined),
+    starts.at(-1)?.from,
+    spec,
+  );
   const ranges = starts.flatMap((range, index): GaugeRange[] => {
     const [start, end] = [Math.max(range.from, low), Math.min(starts[index + 1]?.from ?? high, high)];
     return start < end ? [{ start, end, label: range.label ?? "", color: range.color }] : [];
   });
   // A number outside belongs to the range at that end, as long as there is one.
   const inside = number === undefined ? undefined : Math.min(Math.max(number, low), high);
-  const current = inside === undefined ? -1 : ranges.findLastIndex(({ start, end }) => start <= inside && (inside < end || end === high));
+  const current =
+    inside === undefined
+      ? -1
+      : ranges.findLastIndex(({ start, end }) => start <= inside && (inside < end || end === high));
   return {
     state: "ready",
     notes: [
       ...figure.notes,
-      ...(number !== undefined && number > high ? [`The number is above the highest value of the gauge, ${format.number(String(high))}.`] : []),
-      ...(number !== undefined && number < low ? [`The number is below the lowest value of the gauge, ${format.number(String(low))}.`] : []),
-      ...(goalNumber !== undefined && (goalNumber < low || goalNumber > high) ? ["The goal is not between the ends of the gauge."] : []),
+      ...(number !== undefined && number > high
+        ? [`The number is above the highest value of the gauge, ${format.number(String(high))}.`]
+        : []),
+      ...(number !== undefined && number < low
+        ? [`The number is below the lowest value of the gauge, ${format.number(String(low))}.`]
+        : []),
+      ...(goalNumber !== undefined && (goalNumber < low || goalNumber > high)
+        ? ["The goal is not between the ends of the gauge."]
+        : []),
     ],
     chart: {
       type: "gauge",
@@ -104,7 +128,10 @@ export function prepareGauge(result: ResultSet, { spec, series: [{ column, label
       high,
       ranges,
       current: current < 0 ? undefined : current,
-      goal: first === undefined || goalNumber === undefined || goalText === null ? undefined : { label: goalLabel(first.spec, result), number: goalNumber, text: goalText },
+      goal:
+        first === undefined || goalNumber === undefined || goalText === null
+          ? undefined
+          : { label: goalLabel(first.spec, result), number: goalNumber, text: goalText },
       color: color ?? 1,
       format,
       part: { result, rows: [0], places: [], column, label },

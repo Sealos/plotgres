@@ -18,7 +18,18 @@ export const password = "made-up password";
 /** Runs SQL as the administrator of PostgreSQL. */
 export async function sql(statement: string, database = "postgres"): Promise<string> {
   const [program = "", ...parameters] = JSON.parse(psql) as string[];
-  const { stdout } = await promisify(execFile)(program, [...parameters, "--no-psqlrc", "--quiet", "--tuples-only", "--no-align", "--set=ON_ERROR_STOP=1", "--dbname", database, "--command", statement]);
+  const { stdout } = await promisify(execFile)(program, [
+    ...parameters,
+    "--no-psqlrc",
+    "--quiet",
+    "--tuples-only",
+    "--no-align",
+    "--set=ON_ERROR_STOP=1",
+    "--dbname",
+    database,
+    "--command",
+    statement,
+  ]);
   return stdout.trim();
 }
 
@@ -42,7 +53,10 @@ export async function freePort(): Promise<number> {
 }
 
 /** Asks until the answer is something, for at most a minute. */
-export async function until<T>(what: string, ask: () => T | undefined | false | Promise<T | undefined | false>): Promise<T> {
+export async function until<T>(
+  what: string,
+  ask: () => T | undefined | false | Promise<T | undefined | false>,
+): Promise<T> {
   for (const end = Date.now() + 60_000; ;) {
     const answer = await ask();
     if (answer !== undefined && answer !== false) {
@@ -66,47 +80,79 @@ export interface Application {
 /** Those that this file started and that have not ended yet. */
 const running = new Map<ChildProcess, () => string>();
 // Nothing that a test left behind may live longer than the tests, also if they were ended because one hangs.
-process.on("exit", () => { for (const child of running.keys()) { child.kill("SIGKILL"); } });
+process.on("exit", () => {
+  for (const child of running.keys()) {
+    child.kill("SIGKILL");
+  }
+});
 // Why a test failed is often only in what the server wrote.
 afterEach((context) => {
   if ("passed" in context && !context.passed) {
     for (const [{ pid }, output] of running) {
-      console.error(`--- "${context.name}" failed. The application ${String(pid)} still runs, and wrote:\n${lastOf(output())}\n---`);
+      console.error(
+        `--- "${context.name}" failed. The application ${String(pid)} still runs, and wrote:\n${lastOf(output())}\n---`,
+      );
     }
   }
 });
 /** Without the lines about the tables of a new database, which there are always. */
-const lastOf = (output: string) => output.split("\n").filter((line) => !line.includes('"migration applied"')).join("\n").slice(-6000);
+const lastOf = (output: string) =>
+  output
+    .split("\n")
+    .filter((line) => !line.includes('"migration applied"'))
+    .join("\n")
+    .slice(-6000);
 
 /**
  * Starts a program that has Plotgres in it, in a process of its own. It listens on PORT and takes the settings from the
  * environment, which also has variables that must have no effect.
  */
 export async function startApplication(
-  command: readonly string[], environment: Record<string, string>, { cwd = import.meta.dirname, path = "", port, isAnswer = async (address) => (await fetch(`${address + path}/readyz`)).status === 200 }:
-    { cwd?: string; path?: string; port?: number; isAnswer?: (origin: string) => Promise<boolean> } = {},
+  command: readonly string[],
+  environment: Record<string, string>,
+  {
+    cwd = import.meta.dirname,
+    path = "",
+    port,
+    isAnswer = async (address) => (await fetch(`${address + path}/readyz`)).status === 200,
+  }: { cwd?: string; path?: string; port?: number; isAnswer?: (origin: string) => Promise<boolean> } = {},
 ): Promise<Application> {
-  const own = port ?? await freePort();
+  const own = port ?? (await freePort());
   const origin = `http://127.0.0.1:${String(own)}`;
   const { PATH, HOME, SystemRoot, TEMP } = process.env;
   const child = spawn(process.execPath, command, {
-    cwd, stdio: ["ignore", "pipe", "pipe", "ipc"],
+    cwd,
+    stdio: ["ignore", "pipe", "pipe", "ipc"],
     env: {
-      PATH, HOME, SystemRoot, TEMP,
-      PORT: String(own), PLOTGRES_ENCRYPTION_KEY: encryptionKey, PLOTGRES_PUBLIC_URL: origin + path,
+      PATH,
+      HOME,
+      SystemRoot,
+      TEMP,
+      PORT: String(own),
+      PLOTGRES_ENCRYPTION_KEY: encryptionKey,
+      PLOTGRES_PUBLIC_URL: origin + path,
       // They belong to the application.
-      DATABASE_URL: "postgres://nobody:secret-of-the-application@127.0.0.1:1/elsewhere", PGHOST: "127.0.0.1", PGPORT: "1", PGPASSWORD: "secret-of-the-application",
-      PGSSLMODE: "verify-full", PGSERVICE: "missing", SECRET_OF_THE_APPLICATION: "secret-of-the-application",
+      DATABASE_URL: "postgres://nobody:secret-of-the-application@127.0.0.1:1/elsewhere",
+      PGHOST: "127.0.0.1",
+      PGPORT: "1",
+      PGPASSWORD: "secret-of-the-application",
+      PGSSLMODE: "verify-full",
+      PGSERVICE: "missing",
+      SECRET_OF_THE_APPLICATION: "secret-of-the-application",
       ...(runsAs === "webassembly" ? { PLOTGRES_RUN_AS: runsAs } : {}),
       ...environment,
     },
   });
   let output = "";
   for (const stream of [child.stdout, child.stderr]) {
-    stream?.setEncoding("utf8").on("data", (text: string) => { output += text; });
+    stream?.setEncoding("utf8").on("data", (text: string) => {
+      output += text;
+    });
   }
   running.set(child, () => output);
-  child.once("exit", () => { running.delete(child); });
+  child.once("exit", () => {
+    running.delete(child);
+  });
   const isRunning = () => child.exitCode === null && child.signalCode === null;
   const stop = async () => {
     if (isRunning()) {
@@ -153,11 +199,15 @@ export class Person {
 
   async send(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
     const response = await fetch(this.base + path, {
-      method, redirect: "manual",
+      method,
+      redirect: "manual",
       headers: {
-        ...this.headers, Cookie: this.cookie, ...(method === "GET" ? {} : { "Content-Type": "application/json" }),
+        ...this.headers,
+        Cookie: this.cookie,
+        ...(method === "GET" ? {} : { "Content-Type": "application/json" }),
       },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }), ...(signal ? { signal } : {}),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(signal ? { signal } : {}),
     });
     for (const cookie of response.headers.getSetCookie()) {
       const [, name = "", value = ""] = /^([^=]+)=([^;]*)/.exec(cookie) ?? [];
@@ -170,7 +220,12 @@ export class Person {
     const response = await this.send(method, path, body);
     const text = await response.text();
     const isJSON = response.headers.get("Content-Type")?.startsWith("application/json") ?? false;
-    return { status: response.status, headers: response.headers, text, body: (isJSON ? JSON.parse(text) : undefined) as T };
+    return {
+      status: response.status,
+      headers: response.headers,
+      text,
+      body: (isJSON ? JSON.parse(text) : undefined) as T,
+    };
   }
 
   /** `ask` for something that has to work. */
@@ -193,14 +248,34 @@ export async function afterTooLarge(person: Person, connection: string): Promise
   const began = performance.now();
   const seen: string[] = [];
   const socket = connectSocket(Number(port), hostname);
-  const note = (what: string) => { seen.push(`${what} after ${String(Math.round(performance.now() - began))} ms`); };
-  socket.setEncoding("utf8").on("data", (text: string) => { text.match(/HTTP\/1\.1 \d+/g)?.forEach(note); });
-  socket.on("end", () => { note("end"); }).on("error", (error: NodeJS.ErrnoException) => { note(error.code ?? error.message); });
-  const closed = new Promise<void>((resolve) => { socket.on("close", () => { resolve(); }); });
+  const note = (what: string) => {
+    seen.push(`${what} after ${String(Math.round(performance.now() - began))} ms`);
+  };
+  socket.setEncoding("utf8").on("data", (text: string) => {
+    text.match(/HTTP\/1\.1 \d+/g)?.forEach(note);
+  });
+  socket
+    .on("end", () => {
+      note("end");
+    })
+    .on("error", (error: NodeJS.ErrnoException) => {
+      note(error.code ?? error.message);
+    });
+  const closed = new Promise<void>((resolve) => {
+    socket.on("close", () => {
+      resolve();
+    });
+  });
   const size = 30_000_000;
-  socket.write(`POST ${pathname.replace(/\/$/, "")}/api/connections/${connection}/run HTTP/1.1\r\nHost: ${host}\r\nCookie: ${person.cookie}\r\nContent-Type: application/json\r\nContent-Length: ${String(size)}\r\n\r\n`);
+  socket.write(
+    `POST ${pathname.replace(/\/$/, "")}/api/connections/${connection}/run HTTP/1.1\r\nHost: ${host}\r\nCookie: ${person.cookie}\r\nContent-Type: application/json\r\nContent-Length: ${String(size)}\r\n\r\n`,
+  );
   socket.write(new Uint8Array(size).fill(120));
-  const answered = (count: number) => until(`answer ${String(count)}`, () => socket.destroyed || seen.filter((line) => line.startsWith("HTTP")).length >= count);
+  const answered = (count: number) =>
+    until(
+      `answer ${String(count)}`,
+      () => socket.destroyed || seen.filter((line) => line.startsWith("HTTP")).length >= count,
+    );
   try {
     await answered(1);
     socket.write(`GET ${pathname.replace(/\/$/, "")}/healthz HTTP/1.1\r\nHost: ${host}\r\n\r\n`);
@@ -223,16 +298,30 @@ export async function setUp(application: Application, path = ""): Promise<Person
 }
 
 /** Makes a role that can only read. Several files do so at the same time. */
-export const makeReader = () => sql(`DO $$ BEGIN
+export const makeReader = () =>
+  sql(`DO $$ BEGIN
     PERFORM pg_advisory_xact_lock(1);
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'plotgres_reader') THEN CREATE ROLE plotgres_reader LOGIN PASSWORD 'reader'; END IF;
   END $$`);
 
 /** What an administrator enters to connect the database `postgres`. */
 export const target = (name: string, more: object = {}) => ({
-  name, host: postgres.hostname, port: Number(postgres.port || 5432), database: "postgres", username: "plotgres_reader", password: "reader",
-  tls_mode: "disable", ca_certificate: "", max_connections: 5, statement_timeout_seconds: 60, row_limit: 500_000, byte_limit_megabytes: 200,
-  time_zone: "UTC", default_access: "sql", expose_user_identity: false, ...more,
+  name,
+  host: postgres.hostname,
+  port: Number(postgres.port || 5432),
+  database: "postgres",
+  username: "plotgres_reader",
+  password: "reader",
+  tls_mode: "disable",
+  ca_certificate: "",
+  max_connections: 5,
+  statement_timeout_seconds: 60,
+  row_limit: 500_000,
+  byte_limit_megabytes: 200,
+  time_zone: "UTC",
+  default_access: "sql",
+  expose_user_identity: false,
+  ...more,
 });
 
 /** Connects it, and returns the identifier of the connection. */
@@ -246,16 +335,26 @@ export async function run(person: Person, connection: string, statement: string)
   if (status !== 200) {
     throw new Error(text);
   }
-  return text.trimEnd().split("\n").map((line) => JSON.parse(line) as unknown);
+  return text
+    .trimEnd()
+    .split("\n")
+    .map((line) => JSON.parse(line) as unknown);
 }
 
 /** Whether PostgreSQL works on a query with this text now. */
 export const isRunning = async (text: string) =>
-  (await sql(`SELECT count(*) FROM pg_stat_activity WHERE state = 'active' AND usename = 'plotgres_reader' AND query LIKE '%${text}%'`)) !== "0";
+  (await sql(
+    `SELECT count(*) FROM pg_stat_activity WHERE state = 'active' AND usename = 'plotgres_reader' AND query LIKE '%${text}%'`,
+  )) !== "0";
 
 /** What the log says about how Plotgres runs. */
 export const howItRuns = (application: Application) =>
-  until("how it runs", () => logOf(application).find((entry) => entry.runs_as !== undefined)) as Promise<{ runs_as: string; pid?: number; reason?: string; level: string }>;
+  until("how it runs", () => logOf(application).find((entry) => entry.runs_as !== undefined)) as Promise<{
+    runs_as: string;
+    pid?: number;
+    reason?: string;
+    level: string;
+  }>;
 
 /** Whether there is a process with this number. */
 export function isAlive(pid: number): boolean {
@@ -271,9 +370,14 @@ const unknown = "a program without a known name";
 
 /** The name of the program with this number, as the operating system tells it, or nothing if it has ended. */
 async function nameOf(pid: number): Promise<string> {
-  const [command, ...parameters] = process.platform === "win32"
-    ? ["tasklist", "/FO", "CSV", "/NH", "/FI", `PID eq ${String(pid)}`] as const : ["ps", "-o", "command=", "-p", String(pid)] as const;
-  return promisify(execFile)(command, parameters).then(({ stdout }) => stdout.trim(), () => isAlive(pid) ? unknown : "");
+  const [command, ...parameters] =
+    process.platform === "win32"
+      ? (["tasklist", "/FO", "CSV", "/NH", "/FI", `PID eq ${String(pid)}`] as const)
+      : (["ps", "-o", "command=", "-p", String(pid)] as const);
+  return promisify(execFile)(command, parameters).then(
+    ({ stdout }) => stdout.trim(),
+    () => (isAlive(pid) ? unknown : ""),
+  );
 }
 
 /**
@@ -294,4 +398,8 @@ export async function programEnds(pid: number): Promise<void> {
 
 /** What Plotgres wrote into the log. The application can write there too. */
 export const logOf = (application: Application) =>
-  application.output().split("\n").filter((line) => line.startsWith("{") && line.endsWith("}")).map((line) => JSON.parse(line) as Record<string, unknown>);
+  application
+    .output()
+    .split("\n")
+    .filter((line) => line.startsWith("{") && line.endsWith("}"))
+    .map((line) => JSON.parse(line) as Record<string, unknown>);

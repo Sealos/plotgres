@@ -27,7 +27,9 @@ export function useUnsavedChanges(changed: boolean, onDiscard?: () => void) {
     if (!changed) {
       return;
     }
-    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
     window.addEventListener("beforeunload", warn);
     const removeUnsavedPage = addUnsavedPage();
     return () => {
@@ -44,7 +46,9 @@ export function useUnsavedChanges(changed: boolean, onDiscard?: () => void) {
         action();
       }
     },
-    leave: useCallback(() => { leaving.current = true; }, []),
+    leave: useCallback(() => {
+      leaving.current = true;
+    }, []),
     dialog: (
       <ConfirmDialog
         open={blocker.state === "blocked" || asked !== undefined}

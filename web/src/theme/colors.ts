@@ -35,7 +35,12 @@ function readKept(): Record<string, string> {
       return {};
     }
     const kept = parse(text);
-    if (typeof kept === "object" && kept !== null && !Array.isArray(kept) && Object.values(kept).every((value) => typeof value === "string")) {
+    if (
+      typeof kept === "object" &&
+      kept !== null &&
+      !Array.isArray(kept) &&
+      Object.values(kept).every((value) => typeof value === "string")
+    ) {
       return kept as Record<string, string>;
     }
     localStorage.removeItem(colorsKey);
@@ -89,13 +94,17 @@ export function showColors(chosen: ChosenTheme | undefined) {
 /** What public/theme.js applied is on the page already. */
 function takeOver() {
   const { style } = document.documentElement;
-  shown = Object.fromEntries(Object.entries(readKept()).filter(([name, value]) => style.getPropertyValue(name) === value));
+  shown = Object.fromEntries(
+    Object.entries(readKept()).filter(([name, value]) => style.getPropertyValue(name) === value),
+  );
 }
 takeOver();
 
 export function subscribeToColors(listener: () => void) {
   listeners.add(listener);
-  return () => { listeners.delete(listener); };
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
 export const colorsVersion = () => version;

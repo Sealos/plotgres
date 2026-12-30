@@ -37,13 +37,19 @@ export async function deleteFiles() {
  */
 export async function missingBytes(): Promise<number> {
   const cache = await openCache();
-  const sizes = await Promise.all((Object.keys(addresses) as FileName[]).map(async (name) =>
-    (await cache?.match(addresses[name]).catch(() => undefined)) === undefined ? __SIZES__[name].packed : 0));
+  const sizes = await Promise.all(
+    (Object.keys(addresses) as FileName[]).map(async (name) =>
+      (await cache?.match(addresses[name]).catch(() => undefined)) === undefined ? __SIZES__[name].packed : 0,
+    ),
+  );
   return sizes.reduce((sum, size) => sum + size, 0);
 }
 
 /** `stored` ends when the copy is there, or could not be made. Then the file is loaded again at the next visit. */
-async function find(address: string, cache: Cache | undefined): Promise<{ response: Response; stored?: Promise<void> | undefined }> {
+async function find(
+  address: string,
+  cache: Cache | undefined,
+): Promise<{ response: Response; stored?: Promise<void> | undefined }> {
   const kept = await cache?.match(address).catch(() => undefined);
   if (kept !== undefined) {
     return { response: kept };
@@ -56,7 +62,9 @@ async function find(address: string, cache: Cache | undefined): Promise<{ respon
 /** Deletes the files of older demos. */
 async function tidy(cache: Cache) {
   const current = Object.values(addresses).map((address) => new URL(address, location.href).href);
-  await Promise.all((await cache.keys()).filter(({ url }) => !current.includes(url)).map((request) => cache.delete(request)));
+  await Promise.all(
+    (await cache.keys()).filter(({ url }) => !current.includes(url)).map((request) => cache.delete(request)),
+  );
 }
 
 /** Loads and compiles everything that is not the web app. */
@@ -87,8 +95,14 @@ export function loadFiles(onProgress: (loaded: number, total: number) => void) {
   };
   const compile = (name: FileName) => read(name, (response) => WebAssembly.compileStreaming(response));
 
-  const postgresReady = Promise.all([compile("postgres"), compile("initdb"), read("postgresFiles", (response) => response.blob())]).then(
-    ([module, initdbModule, postgresFiles]): PostgresFiles => ({ postgres: module, initdb: initdbModule, postgresFiles }),
-  );
+  const postgresReady = Promise.all([
+    compile("postgres"),
+    compile("initdb"),
+    read("postgresFiles", (response) => response.blob()),
+  ]).then(([module, initdbModule, postgresFiles]): PostgresFiles => ({
+    postgres: module,
+    initdb: initdbModule,
+    postgresFiles,
+  }));
   return { postgres: postgresReady, server: compile("server") };
 }

@@ -8,12 +8,31 @@ import { type ChartSpec, prepareChart, type SeriesChart } from "../charts/model"
 import { type ChartColors, seriesOption } from "../charts/options";
 import { type ResultSet, resultFromColumns, type Value } from "../results/resultSet";
 
-register([LineChart, BarChart, ScatterChart, GridComponent, MarkLineComponent, TooltipComponent, LabelLayout, SVGRenderer]);
+register([
+  LineChart,
+  BarChart,
+  ScatterChart,
+  GridComponent,
+  MarkLineComponent,
+  TooltipComponent,
+  LabelLayout,
+  SVGRenderer,
+]);
 // jsdom has no canvas. ECharts then takes the width of letters from a table.
 setPlatformAPI({ createCanvas: () => ({ getContext: () => null }) as unknown as HTMLCanvasElement });
 
 export const testColors: ChartColors = {
-  series: { 1: "#111111", 2: "#222222", 3: "#333333", 4: "#444444", 5: "#555555", 6: "#666666", 7: "#777777", 8: "#888888", other: "#999999" },
+  series: {
+    1: "#111111",
+    2: "#222222",
+    3: "#333333",
+    4: "#444444",
+    5: "#555555",
+    6: "#666666",
+    7: "#777777",
+    8: "#888888",
+    other: "#999999",
+  },
   surface: "#ffffff",
   text: "#000001",
   muted: "#000002",
@@ -49,10 +68,20 @@ export function draw(result: ResultSet, spec: ChartSpec, { width = 700, hidden =
   instance.setOption(seriesOption(chart, new Set(hidden), testColors, width, false));
   const page = new DOMParser().parseFromString(instance.renderToSVGString(), "image/svg+xml");
   instance.dispose();
-  const texts = [...page.querySelectorAll("text")].map((element): Text & { color: string | null; anchor: string | null } => {
-    const [x = 0, y = 0] = (/translate\(([^)]*)\)/.exec(element.getAttribute("transform") ?? "")?.[1] ?? "").split(/[ ,]+/).map(Number);
-    return { text: element.textContent, x, y, color: element.getAttribute("fill"), anchor: element.getAttribute("text-anchor") };
-  });
+  const texts = [...page.querySelectorAll("text")].map(
+    (element): Text & { color: string | null; anchor: string | null } => {
+      const [x = 0, y = 0] = (/translate\(([^)]*)\)/.exec(element.getAttribute("transform") ?? "")?.[1] ?? "")
+        .split(/[ ,]+/)
+        .map(Number);
+      return {
+        text: element.textContent,
+        x,
+        y,
+        color: element.getAttribute("fill"),
+        anchor: element.getAttribute("text-anchor"),
+      };
+    },
+  );
   const ofAxes = texts.filter(({ color }) => color === testColors.muted);
   const upwards = (side: string) => ofAxes.filter(({ anchor }) => anchor === side).sort((a, b) => b.y - a.y);
   return {
@@ -81,5 +110,7 @@ export function largestError(ticks: readonly Text[], read: (text: string) => num
     throw new Error("There are not enough ticks");
   }
   const [low, high] = [read(first.text), read(last.text)];
-  return Math.max(...ticks.map(({ text, y }) => Math.abs(first.y + ((read(text) - low) / (high - low)) * (last.y - first.y) - y)));
+  return Math.max(
+    ...ticks.map(({ text, y }) => Math.abs(first.y + ((read(text) - low) / (high - low)) * (last.y - first.y) - y)),
+  );
 }

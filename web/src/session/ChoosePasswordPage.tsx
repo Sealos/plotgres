@@ -9,7 +9,17 @@ import { useLatest, usePageNavigate } from "../app/late";
 import { LinkButton } from "../app/LinkButton";
 import { EntryLayout } from "../screens/EntryLayout";
 import { minPasswordLength, passwordProblem } from "../screens/passwords";
-import { Button, Checkbox, ErrorState, Form, type FormErrors, FormFields, LoadingState, PasswordField, textOf } from "../ui";
+import {
+  Button,
+  Checkbox,
+  ErrorState,
+  Form,
+  type FormErrors,
+  FormFields,
+  LoadingState,
+  PasswordField,
+  textOf,
+} from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { SecondFactorStep, stepTitles } from "./SecondFactorStep";
 import { usePasswordSignIn } from "./usePasswordSignIn";
@@ -76,11 +86,14 @@ function ChoosePassword({ token }: { token: string }) {
     const password = textOf(values, "password");
     setPending(true);
     try {
-      await api.request("/api/password-link", { method: "POST", body: {
-        token,
-        password,
-        ...(owner.disconnects_providers ? { disconnect_providers: values.has("disconnect_providers") } : {}),
-      } });
+      await api.request("/api/password-link", {
+        method: "POST",
+        body: {
+          token,
+          password,
+          ...(owner.disconnects_providers ? { disconnect_providers: values.has("disconnect_providers") } : {}),
+        },
+      });
       setErrors(undefined);
       const isFree = await isNobodySignedIn();
       setStatus({ state: "done", owner });
@@ -121,7 +134,11 @@ function ChoosePassword({ token }: { token: string }) {
 
   switch (status.state) {
     case "checking":
-      return <main><LoadingState>Checking the link</LoadingState></main>;
+      return (
+        <main>
+          <LoadingState>Checking the link</LoadingState>
+        </main>
+      );
     case "unknown":
       return (
         <main>
@@ -150,13 +167,22 @@ function ChoosePassword({ token }: { token: string }) {
           focusTitle
           description="A link works once, within 24 hours, or within one hour if you requested it on the sign-in page. A newer link from an administrator replaces it. Check that you opened the complete link, or ask for a new one."
         >
-          <p><LinkButton to="/">Go to the sign-in</LinkButton></p>
+          <p>
+            <LinkButton to="/">Go to the sign-in</LinkButton>
+          </p>
         </EntryLayout>
       );
     case "valid": {
       const { owner } = status;
       return (
-        <EntryLayout title="Choose a password" description={<>For {owner.name}. You sign in with <strong>{owner.email}</strong>.</>}>
+        <EntryLayout
+          title="Choose a password"
+          description={
+            <>
+              For {owner.name}. You sign in with <strong>{owner.email}</strong>.
+            </>
+          }
+        >
           <Form
             pending={pending}
             errors={errors}
@@ -164,7 +190,9 @@ function ChoosePassword({ token }: { token: string }) {
               const problem = passwordProblem(textOf(values, "password"));
               return problem === undefined ? {} : { password: problem };
             }}
-            onSubmit={(values) => { void choose(owner, values); }}
+            onSubmit={(values) => {
+              void choose(owner, values);
+            }}
           >
             {/* Tells password managers which account it is. */}
             <input type="text" autoComplete="username" value={owner.email} readOnly hidden />
@@ -184,26 +212,48 @@ function ChoosePassword({ token }: { token: string }) {
                 />
               )}
             </FormFields>
-            <Button type="submit" variant="primary" pending={pending}>Save password</Button>
+            <Button type="submit" variant="primary" pending={pending}>
+              Save password
+            </Button>
           </Form>
         </EntryLayout>
       );
     }
     case "done":
       if (signIn.step.name !== "password") {
-        return <EntryLayout title={stepTitles[signIn.step.name]} focusTitle><SecondFactorStep key={signIn.step.name} {...signIn} /></EntryLayout>;
+        return (
+          <EntryLayout title={stepTitles[signIn.step.name]} focusTitle>
+            <SecondFactorStep key={signIn.step.name} {...signIn} />
+          </EntryLayout>
+        );
       }
       if (signIn.pending || isSignedIn) {
-        return <main><LoadingState>Signing you in</LoadingState></main>;
+        return (
+          <main>
+            <LoadingState>Signing you in</LoadingState>
+          </main>
+        );
       }
       return (
         <EntryLayout
           title="Your password is saved"
           focusTitle
-          description={<>Sign in with <strong>{status.owner.email}</strong> and your new password. The link does not work any more.</>}
+          description={
+            <>
+              Sign in with <strong>{status.owner.email}</strong> and your new password. The link does not work any more.
+            </>
+          }
         >
-          <Form pending={pending} errors={errors ?? signIn.errors} onSubmit={() => { void goToSignIn(); }}>
-            <Button type="submit" variant="primary" pending={pending}>Sign in</Button>
+          <Form
+            pending={pending}
+            errors={errors ?? signIn.errors}
+            onSubmit={() => {
+              void goToSignIn();
+            }}
+          >
+            <Button type="submit" variant="primary" pending={pending}>
+              Sign in
+            </Button>
           </Form>
         </EntryLayout>
       );

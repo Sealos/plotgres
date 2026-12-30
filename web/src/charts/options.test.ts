@@ -7,7 +7,17 @@ import { type ChartSpec, type Drawing, latestOf, prepareChart, type SeriesChart 
 import { type ChartColors, furthestFromMean, numberAxis, pieOption, seriesOption } from "./options";
 
 const colors: ChartColors = {
-  series: { 1: "rgb(1, 1, 1)", 2: "blue", 3: "green", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", other: "gray" },
+  series: {
+    1: "rgb(1, 1, 1)",
+    2: "blue",
+    3: "green",
+    4: "four",
+    5: "five",
+    6: "six",
+    7: "seven",
+    8: "eight",
+    other: "gray",
+  },
   surface: "white",
   text: "black",
   muted: "gray",
@@ -70,7 +80,10 @@ describe("lines", () => {
   const spec: ChartSpec = { type: "line", x: "day", series: [{ column: "Online" }] };
 
   it("mark a point that no line reaches, such as a single row", () => {
-    expect(seriesOf(optionFor(daily(1), spec))).toMatchObject([{ type: "line" }, { type: "scatter", data: [{ length: 2 }] }]);
+    expect(seriesOf(optionFor(daily(1), spec))).toMatchObject([
+      { type: "line" },
+      { type: "scatter", data: [{ length: 2 }] },
+    ]);
     expect(seriesOf(optionFor(daily(5), spec))).toHaveLength(1);
   });
 
@@ -101,7 +114,10 @@ it("labels ticks below a second so that neighbours differ", () => {
         { name: "at", type: "timestamp without time zone" },
         { name: "n", type: "integer" },
       ],
-      [["2026-01-01 10:00:00.1", "2026-01-01 10:00:00.2"], ["1", "2"]],
+      [
+        ["2026-01-01 10:00:00.1", "2026-01-01 10:00:00.2"],
+        ["1", "2"],
+      ],
     ),
     { type: "line", x: "at", series: [{ column: "n" }] },
   );
@@ -125,19 +141,32 @@ it("starts lengths at zero, but not positions", () => {
 });
 
 it("labels ticks so that neighbours differ", () => {
-  const labels = (numbers: number[], ticks: number[], spec?: FormatSpec) => ticks.map(numberAxis(numbers, false, createFormat(spec, "en")).label);
+  const labels = (numbers: number[], ticks: number[], spec?: FormatSpec) =>
+    ticks.map(numberAxis(numbers, false, createFormat(spec, "en")).label);
   expect(labels([0, 100_000], [0, 50_000])).toEqual(["0", "50K"]);
   expect(labels([1_234_100, 1_234_450], [1_234_100, 1_234_200])).toEqual(["1,234,100", "1,234,200"]);
   expect(labels([1000.001, 1000.004], [1000.001, 1000.002])).toEqual(["1000.001", "1000.002"]);
   expect(labels([2020, 2022], [2020, 2021])).toEqual(["2020", "2021"]);
   // Also if the settings ask for something shorter.
   expect(labels([0.011, 0.014], [0.011, 0.012], { numbers: "percent", decimals: 0 })).toEqual(["1.1%", "1.2%"]);
-  expect(labels([1_234_100, 1_234_450], [1_234_100, 1_234_200], { numbers: "compact", decimals: 0 })).toEqual(["1.2341M", "1.2342M"]);
+  expect(labels([1_234_100, 1_234_450], [1_234_100, 1_234_200], { numbers: "compact", decimals: 0 })).toEqual([
+    "1.2341M",
+    "1.2342M",
+  ]);
   expect(labels([0, 100_000], [50_000], { numbers: "plain", suffix: " kg" })).toEqual(["50000 kg"]);
 });
 
 it("labels the ticks between fixed ends by what is between them", () => {
-  const result = resultFromColumns([{ name: "x", type: "integer" }, { name: "n", type: "numeric" }], [["1", "2", "3"], ["12000", "12050", "900000"]]);
+  const result = resultFromColumns(
+    [
+      { name: "x", type: "integer" },
+      { name: "n", type: "numeric" },
+    ],
+    [
+      ["1", "2", "3"],
+      ["12000", "12050", "900000"],
+    ],
+  );
   const { yAxis } = optionFor(result, { type: "line", x: "x", series: [{ column: "n" }], yMin: 12_000, yMax: 12_100 });
   const { formatter } = (yAxis as { axisLabel: { formatter: (value: number) => string } }).axisLabel;
   expect([formatter(12_020), formatter(12_040)]).toEqual(["12.02K", "12.04K"]);
@@ -149,7 +178,10 @@ it("draws an empty ring, not a full circle, when only slices of zero are visible
       { name: "name", type: "text" },
       { name: "n", type: "integer" },
     ],
-    [["some", "none"], ["5", "0"]],
+    [
+      ["some", "none"],
+      ["5", "0"],
+    ],
   );
   const spec: ChartSpec = { type: "pie", x: "name", series: [{ column: "n" }] };
   expect(seriesOf(optionFor(result, spec))).toMatchObject([{ data: [{ value: 5 }, { value: 0 }] }]);
@@ -170,19 +202,30 @@ it("leaves out dates that would be cut, but shortens names", () => {
     const { xAxis } = optionFor(result, { type: "bar", x: "name", series: [{ column: "n" }] });
     return (xAxis as { axisLabel: { interval?: number } }).axisLabel;
   };
-  expect(labelsOf(["2026-01-01", "2026-02-01", "2026-03-01", "2026-04-01", "2026-05-01", "2026-06-01"]).interval).toBeUndefined();
+  expect(
+    labelsOf(["2026-01-01", "2026-02-01", "2026-03-01", "2026-04-01", "2026-05-01", "2026-06-01"]).interval,
+  ).toBeUndefined();
   expect(labelsOf(["Kitchen", "Storage", "Garden", "Furniture", "Lighting", "Office"]).interval).toBe(0);
 });
 
 describe("the change since the point before", () => {
   const changesOf = (days: readonly string[], numbers: readonly (string | null)[], type: "line" | "bar" = "line") => {
-    const result = resultFromColumns([{ name: "day", type: "date" }, { name: "n", type: "integer" }], [days, numbers]);
+    const result = resultFromColumns(
+      [
+        { name: "day", type: "date" },
+        { name: "n", type: "integer" },
+      ],
+      [days, numbers],
+    );
     const option = optionFor(result, { type, x: "day", series: [{ column: "n" }] });
     return days.map((_, dataIndex) => tooltipOf(option, [{ dataIndex }]).textContent.replaceAll("\u00a0", " "));
   };
 
   it("is in the box of a line over time, unless it says nothing", () => {
-    const texts = changesOf(["2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04", "2026-01-05"], ["100", "105", "0", "7", null]);
+    const texts = changesOf(
+      ["2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04", "2026-01-05"],
+      ["100", "105", "0", "7", null],
+    );
     expect(texts[0]).toBe("Jan 1, 2026n100");
     expect(texts[1]).toBe("Jan 2, 2026n105+5%Change since Jan 1, 2026");
     expect(texts[2]).toContain("-100%");
@@ -198,7 +241,13 @@ describe("the change since the point before", () => {
 
 it("says the last value of a single line over time", () => {
   const chartOf = (spec: Partial<ChartSpec>, numbers: readonly (string | null)[]) => {
-    const result = resultFromColumns([{ name: "day", type: "date" }, { name: "n", type: "integer" }], [["2026-01-02", "2026-01-01"], numbers]);
+    const result = resultFromColumns(
+      [
+        { name: "day", type: "date" },
+        { name: "n", type: "integer" },
+      ],
+      [["2026-01-02", "2026-01-01"], numbers],
+    );
     const prepared = prepareChart(result, { type: "line", x: "day", series: [{ column: "n" }], ...spec });
     return prepared.state === "ready" ? latestOf(prepared.chart as Drawing) : undefined;
   };
@@ -208,7 +257,16 @@ it("says the last value of a single line over time", () => {
 });
 
 it("does not compare rows of the same day, or call one of them the latest", () => {
-  const result = resultFromColumns([{ name: "day", type: "date" }, { name: "n", type: "integer" }], [["2026-01-01", "2026-01-02", "2026-01-02"], ["100", "105", "7"]]);
+  const result = resultFromColumns(
+    [
+      { name: "day", type: "date" },
+      { name: "n", type: "integer" },
+    ],
+    [
+      ["2026-01-01", "2026-01-02", "2026-01-02"],
+      ["100", "105", "7"],
+    ],
+  );
   const spec: ChartSpec = { type: "line", x: "day", series: [{ column: "n" }] };
   const prepared = prepareChart(result, spec);
   expect(prepared.state === "ready" && latestOf(prepared.chart as Drawing)).toBeUndefined();
@@ -217,7 +275,13 @@ it("does not compare rows of the same day, or call one of them the latest", () =
 
 it("starts a line at zero if that leaves it at least half of the height", () => {
   const startsAtZero = (numbers: readonly string[], changes: Partial<ChartSpec> = {}) => {
-    const result = resultFromColumns([{ name: "x", type: "integer" }, { name: "n", type: "integer" }], [numbers.map((_, index) => String(index)), numbers]);
+    const result = resultFromColumns(
+      [
+        { name: "x", type: "integer" },
+        { name: "n", type: "integer" },
+      ],
+      [numbers.map((_, index) => String(index)), numbers],
+    );
     const { yAxis } = optionFor(result, { type: "line", x: "x", series: [{ column: "n" }], ...changes });
     return !(yAxis as { scale: boolean }).scale;
   };
@@ -230,9 +294,19 @@ it("starts a line at zero if that leaves it at least half of the height", () => 
 });
 
 it("writes the months that SQL made without their first day", () => {
-  const months = resultFromColumns([{ name: "month", type: "date" }, { name: "n", type: "integer" }], [["2025-01-01", "2025-02-01", "2025-03-01"], ["1", "2", "3"]]);
+  const months = resultFromColumns(
+    [
+      { name: "month", type: "date" },
+      { name: "n", type: "integer" },
+    ],
+    [
+      ["2025-01-01", "2025-02-01", "2025-03-01"],
+      ["1", "2", "3"],
+    ],
+  );
   const option = optionFor(months, { type: "line", x: "month", series: [{ column: "n" }] });
-  const { formatter } = (option.xAxis as { axisLabel: { formatter: (value: number, index: number) => string } }).axisLabel;
+  const { formatter } = (option.xAxis as { axisLabel: { formatter: (value: number, index: number) => string } })
+    .axisLabel;
   expect([formatter(Date.UTC(2025, 0), 0), formatter(Date.UTC(2025, 1), 1)]).toEqual(["Jan 2025", "Feb 2025"]);
   expect(tooltipOf(option, [{ dataIndex: 1 }]).textContent).toContain("Feb 2025");
 });

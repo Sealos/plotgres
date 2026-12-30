@@ -67,7 +67,10 @@ export async function formatSql(sql: string): Promise<FormatResult> {
   try {
     library = await import("./formatter");
   } catch {
-    return { ok: false, message: "Not formatted: the formatter could not be loaded. Check your connection and load the page again." };
+    return {
+      ok: false,
+      message: "Not formatted: the formatter could not be loaded. Check your connection and load the page again.",
+    };
   }
   let formatted: string;
   try {

@@ -15,8 +15,16 @@ import { useSession } from "../session/session";
 import { type Draft, isEmptyDraft, isNewDraft, newKindOf, parseDraft } from "./draft";
 
 const words: Record<QuestionKind, { title: string; text: string; mayNot: string }> = {
-  sql: { title: "Your unsaved SQL", text: "SQL", mayNot: "You cannot write SQL on any connection now, so copy what you want to keep." },
-  builder: { title: "Your unsaved question", text: "What it asks", mayNot: "You cannot build questions on any connection now." },
+  sql: {
+    title: "Your unsaved SQL",
+    text: "SQL",
+    mayNot: "You cannot write SQL on any connection now, so copy what you want to keep.",
+  },
+  builder: {
+    title: "Your unsaved question",
+    text: "What it asks",
+    mayNot: "You cannot build questions on any connection now.",
+  },
 };
 
 const textOf = (draft: Draft) =>
@@ -41,7 +49,8 @@ export function UnsavedQuestion({ name }: { name: string }) {
       title={draft.name === "" ? title : `${title} of ${draft.name}`}
       explanation={
         <>
-          {!isNewDraft(name) && "This question was deleted, or you cannot change it any more. If it is in the archive, restore it to continue. "}
+          {!isNewDraft(name) &&
+            "This question was deleted, or you cannot change it any more. If it is in the archive, restore it to continue. "}
           {canContinue ? "You can save what you made as a new question." : mayNot}
         </>
       }
@@ -49,7 +58,9 @@ export function UnsavedQuestion({ name }: { name: string }) {
       textLabel={text}
       action={
         canContinue && (
-          <LinkButton to={`${newQuestionPath(kind)}?draft=${encodeURIComponent(name)}`}>Continue as a new question</LinkButton>
+          <LinkButton to={`${newQuestionPath(kind)}?draft=${encodeURIComponent(name)}`}>
+            Continue as a new question
+          </LinkButton>
         )
       }
       onDiscard={() => {
@@ -65,13 +76,15 @@ export function UnlistedQuestions() {
   const { user } = useSession();
   const { data } = useConnections();
   const names = draftNames(user.id).filter((name) => dashboardOfDraft(name) === undefined);
-  const find = useNamed(names.filter((name) => newKindOf(name) === undefined).map((name) => recentKey("questions", name)));
+  const find = useNamed(
+    names.filter((name) => newKindOf(name) === undefined).map((name) => recentKey("questions", name)),
+  );
   const isReachable = (name: string) => {
     const kind = newKindOf(name);
     // People who may make such a question reach their new one with the button that creates it.
-    return kind === undefined ? find(recentKey("questions", name)) !== null : data?.connections.some(({ access }) => canEdit(kind, access)) === true;
+    return kind === undefined
+      ? find(recentKey("questions", name)) !== null
+      : data?.connections.some(({ access }) => canEdit(kind, access)) === true;
   };
-  return names
-    .filter((name) => !isReachable(name))
-    .map((name) => <UnsavedQuestion key={name} name={name} />);
+  return names.filter((name) => !isReachable(name)).map((name) => <UnsavedQuestion key={name} name={name} />);
 }

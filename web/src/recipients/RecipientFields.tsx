@@ -23,24 +23,52 @@ const groups = [
 ];
 
 /** Email addresses, and everything else that administrators allow. */
-export function RecipientFields({ recipients: { addresses, setAddresses, add, isChosen, choose, channels }, hasEmail, hint, nowhere, optional = false }: RecipientFieldsProps) {
+export function RecipientFields({
+  recipients: { addresses, setAddresses, add, isChosen, choose, channels },
+  hasEmail,
+  hint,
+  nowhere,
+  optional = false,
+}: RecipientFieldsProps) {
   return (
     <>
       {hasEmail || addresses !== "" ? (
         <>
-          <TextArea name="recipients" label="Email addresses" optional={optional} rows={3} value={addresses} onChange={(event) => { setAddresses(event.target.value); }} hint={hint} />
+          <TextArea
+            name="recipients"
+            label="Email addresses"
+            optional={optional}
+            rows={3}
+            value={addresses}
+            onChange={(event) => {
+              setAddresses(event.target.value);
+            }}
+            hint={hint}
+          />
           <AddPeople known={addressesIn(addresses)} onAdd={add} />
         </>
-      ) : <p>Plotgres is not set up to send email. {channels.length === 0 && nowhere}</p>}
-      {groups.map(({ channel, legend }) => ({ legend, channel, all: channels.filter((one) => one.channel === channel) })).filter(({ all }) => all.length > 0).map(({ channel, legend, all }) => (
-        <fieldset key={channel} className={owned.choices}>
-          <legend>{legend}</legend>
-          {all.map((one) => (
-            <Checkbox key={one.recipient} name={fieldOf(one)} label={channel === "slack" && one.recipient === "webhook" ? describeRecipient(one) : one.recipient} checked={isChosen(one)}
-              onChange={(event) => { choose(one, event.target.checked); }} />
-          ))}
-        </fieldset>
-      ))}
+      ) : (
+        <p>Plotgres is not set up to send email. {channels.length === 0 && nowhere}</p>
+      )}
+      {groups
+        .map(({ channel, legend }) => ({ legend, channel, all: channels.filter((one) => one.channel === channel) }))
+        .filter(({ all }) => all.length > 0)
+        .map(({ channel, legend, all }) => (
+          <fieldset key={channel} className={owned.choices}>
+            <legend>{legend}</legend>
+            {all.map((one) => (
+              <Checkbox
+                key={one.recipient}
+                name={fieldOf(one)}
+                label={channel === "slack" && one.recipient === "webhook" ? describeRecipient(one) : one.recipient}
+                checked={isChosen(one)}
+                onChange={(event) => {
+                  choose(one, event.target.checked);
+                }}
+              />
+            ))}
+          </fieldset>
+        ))}
     </>
   );
 }
@@ -48,19 +76,40 @@ export function RecipientFields({ recipients: { addresses, setAddresses, add, is
 /** Those who are not there yet: this person with one click, and others from a list. */
 function AddPeople({ known, onAdd }: { known: readonly string[]; onAdd: (address: string) => void }) {
   const { user } = useSession();
-  const isMissing = ({ email }: { email: string }) => !known.some((address) => address.toLowerCase() === email.toLowerCase());
+  const isMissing = ({ email }: { email: string }) =>
+    !known.some((address) => address.toLowerCase() === email.toLowerCase());
   const people = usePeople().filter(isMissing);
-  const [me, others] = [people.find(({ email }) => email === user.email), people.filter(({ email }) => email !== user.email)];
+  const [me, others] = [
+    people.find(({ email }) => email === user.email),
+    people.filter(({ email }) => email !== user.email),
+  ];
   return me === undefined && others.length === 0 ? null : (
     <div className={owned.try}>
-      {me !== undefined && <Button onClick={() => { onAdd(me.email); }}>Add me</Button>}
+      {me !== undefined && (
+        <Button
+          onClick={() => {
+            onAdd(me.email);
+          }}
+        >
+          Add me
+        </Button>
+      )}
       {others.length > 0 && (
         <Picker
           label="Search people"
           empty="Everyone is already there."
-          groups={[{ label: "People of this Plotgres", options: others.map(({ name, email }) => ({ key: email, label: name, description: email })) }]}
+          groups={[
+            {
+              label: "People of this Plotgres",
+              options: others.map(({ name, email }) => ({ key: email, label: name, description: email })),
+            },
+          ]}
           onChoose={onAdd}
-          trigger={(props) => <Button {...props} icon="user">Add a person</Button>}
+          trigger={(props) => (
+            <Button {...props} icon="user">
+              Add a person
+            </Button>
+          )}
         />
       )}
     </div>

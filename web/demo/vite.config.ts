@@ -17,11 +17,14 @@ const roomForNote: Plugin = {
   transform: {
     filter: { id: /\/web\/src\/.*\.css$/ },
     handler: (code, id) => {
-      const lower = code.replaceAll(/\b100dvh\b/g, "calc(100dvh - var(--demo-note))")
+      const lower = code
+        .replaceAll(/\b100dvh\b/g, "calc(100dvh - var(--demo-note))")
         // What sticks below the bar of a look, which is above the shell as the note is.
         .replaceAll(/\btop: ([^;]*var\(--look-bar\)[^;]*);/g, "top: calc($1 + var(--demo-note));");
       // Elsewhere, what is sticky is inside of something that scrolls by itself.
-      return id.includes("/shell/") ? lower.replaceAll(/(position: sticky;[^}]*?\btop: )0;/g, "$1var(--demo-note);") : lower;
+      return id.includes("/shell/")
+        ? lower.replaceAll(/(position: sticky;[^}]*?\btop: )0;/g, "$1var(--demo-note);")
+        : lower;
     },
   },
 };
@@ -37,13 +40,15 @@ const renew: Plugin = {
 /** What the files in docs/examples/charts say, so that nothing has to read YAML in a browser. */
 function readChartExamples() {
   const directory = `${root}/../../docs/examples/charts`;
-  const all = globSync("**/*.yaml", { cwd: directory }).sort().map((file) => {
-    const { kind, ...content } = parse(readFileSync(`${directory}/${file}`, "utf8")) as Record<string, unknown>;
-    // The demo has one place for all of them.
-    delete content.folder;
-    delete content.connection;
-    return { kind, content };
-  });
+  const all = globSync("**/*.yaml", { cwd: directory })
+    .sort()
+    .map((file) => {
+      const { kind, ...content } = parse(readFileSync(`${directory}/${file}`, "utf8")) as Record<string, unknown>;
+      // The demo has one place for all of them.
+      delete content.folder;
+      delete content.connection;
+      return { kind, content };
+    });
   const of = (kind: string) => all.filter((file) => file.kind === kind).map(({ content }) => content);
   return { folder: of("folder")[0], questions: of("question"), dashboards: of("dashboard") };
 }
@@ -51,9 +56,12 @@ function readChartExamples() {
 const chartExamples: Plugin = {
   name: "chart-examples",
   resolveId: (id) => (id === "virtual:chart-examples" ? `\0${id}` : undefined),
-  load: (id) => (id === "\0virtual:chart-examples"
-    ? Object.entries(readChartExamples()).map(([name, value]) => `export const ${name} = ${JSON.stringify(value)};`).join("\n")
-    : undefined),
+  load: (id) =>
+    id === "\0virtual:chart-examples"
+      ? Object.entries(readChartExamples())
+          .map(([name, value]) => `export const ${name} = ${JSON.stringify(value)};`)
+          .join("\n")
+      : undefined,
 };
 
 /** PGlite names its files itself, but gets them from prepare.ts. */
@@ -81,7 +89,18 @@ function storeMark(): string {
     throw new Error("The version of PostgreSQL is not in PGlite where it was. Adapt demo/vite.config.ts.");
   }
   const hash = createHash("sha256");
-  for (const file of ["shop.sql", "shop.ts", "support.sql", "support.ts", "combine.sql", "example.ts", "chartExamples.ts", "events.ts", "people.sql", "people.ts"]) {
+  for (const file of [
+    "shop.sql",
+    "shop.ts",
+    "support.sql",
+    "support.ts",
+    "combine.sql",
+    "example.ts",
+    "chartExamples.ts",
+    "events.ts",
+    "people.sql",
+    "people.ts",
+  ]) {
     hash.update(readFileSync(`${root}/src/${file}`));
   }
   hash.update(JSON.stringify(readChartExamples()));

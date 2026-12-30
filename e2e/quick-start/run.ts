@@ -18,8 +18,10 @@ const installation = new Document("installation.md");
 const gettingStarted = new Document("getting-started.md");
 const examples = fileURLToPath(new URL("../../docs/examples", import.meta.url));
 /** The command for the example, with the file that belongs to these documents: that of the address can be another one. */
-const makeExample = () => replacing(gettingStarted.code("A database to ask > The example", "sh"),
-  { "https://raw.githubusercontent.com/Sealos/plotgres/master/docs/examples/": "file:///examples/" });
+const makeExample = () =>
+  replacing(gettingStarted.code("A database to ask > The example", "sh"), {
+    "https://raw.githubusercontent.com/Sealos/plotgres/master/docs/examples/": "file:///examples/",
+  });
 const prefix = process.env.DOCKER_PREFIX ?? "plotgres-dev";
 
 const everyPart = ["compose", "own-server", "shared-server", "without-docker"];
@@ -27,7 +29,9 @@ const parts = process.env.PARTS ? process.env.PARTS.split(" ") : everyPart;
 const programs = process.env.PROGRAMS;
 
 const started = Date.now();
-const step = (text: string) => { console.log(`${String(Math.round((Date.now() - started) / 1000)).padStart(4)} s  ${text}`); };
+const step = (text: string) => {
+  console.log(`${String(Math.round((Date.now() - started) / 1000)).padStart(4)} s  ${text}`);
+};
 
 async function onNewMachine(name: string, follow: (machine: Machine) => void | Promise<void>, kind = withDocker) {
   if (!parts.includes(name)) {
@@ -40,7 +44,9 @@ async function onNewMachine(name: string, follow: (machine: Machine) => void | P
   } catch (error) {
     try {
       console.error(machine.logs());
-    } catch { /* The first error says more. */ }
+    } catch {
+      /* The first error says more. */
+    }
     throw error;
   } finally {
     await machine.remove();
@@ -57,7 +63,10 @@ const maker = `
 async function checkThatNoneStays() {
   const name = `${prefix}-quick-start-stopped-${String(process.pid)}`;
   const docker = (...parts: string[]) => execFileSync("docker", parts, { encoding: "utf8" });
-  const machines = () => docker("ps", "--all", "--quiet", "--filter", `name=^/?${name}-`).split("\n").filter((id) => id !== "");
+  const machines = () =>
+    docker("ps", "--all", "--quiet", "--filter", `name=^/?${name}-`)
+      .split("\n")
+      .filter((id) => id !== "");
   const until = async (what: string, done: () => boolean) => {
     const deadline = Date.now() + 2 * 60_000;
     while (!done()) {
@@ -69,8 +78,11 @@ async function checkThatNoneStays() {
   };
   for (const signal of ["SIGINT", "SIGHUP"] as const) {
     step(`Stop while a machine is made: ${signal}`);
-    const { pid } = spawn(process.execPath, ["--input-type=module", "--eval", maker, new URL("machine.ts", import.meta.url).href, name],
-      { detached: true, stdio: ["pipe", "ignore", "inherit"] });
+    const { pid } = spawn(
+      process.execPath,
+      ["--input-type=module", "--eval", maker, new URL("machine.ts", import.meta.url).href, name],
+      { detached: true, stdio: ["pipe", "ignore", "inherit"] },
+    );
     if (pid === undefined) {
       throw new Error("Node did not start");
     }
@@ -133,34 +145,67 @@ function withCompose(machine: Machine) {
   run(makeExample());
   const fields = gettingStarted.table("Connect it");
   const connection = {
-    name: fields.Name, host: fields.Host, port: Number(fields.Port), database: fields.Database, username: fields.User, password: fields.Password,
-    tls_mode: /\((.+)\)/.exec(fields["TLS mode"] ?? "")?.[1], ca_certificate: "", max_connections: 10, statement_timeout_seconds: 60, row_limit: 10_000,
-    byte_limit_megabytes: 50, time_zone: "UTC", default_access: "none", expose_user_identity: false,
+    name: fields.Name,
+    host: fields.Host,
+    port: Number(fields.Port),
+    database: fields.Database,
+    username: fields.User,
+    password: fields.Password,
+    tls_mode: /\((.+)\)/.exec(fields["TLS mode"] ?? "")?.[1],
+    ca_certificate: "",
+    max_connections: 10,
+    statement_timeout_seconds: 60,
+    row_limit: 10_000,
+    byte_limit_megabytes: 50,
+    time_zone: "UTC",
+    default_access: "none",
+    expose_user_identity: false,
   };
-  const { warnings = [] } = JSON.parse(plotgres.send("POST", "/api/connections/test", connection)) as { warnings?: unknown[] };
+  const { warnings = [] } = JSON.parse(plotgres.send("POST", "/api/connections/test", connection)) as {
+    warnings?: unknown[];
+  };
   expectEqual("the warnings of the test", JSON.stringify(warnings), "[]");
   const connectionId = plotgres.create("/api/connections", connection);
   const since = gettingStarted.says("Ask a first question", /\(`(\d{4}-\d\d-\d\d)`\)/);
   const question = plotgres.create("/api/questions", {
-    connection_id: connectionId, name: "Orders per month", description: "", kind: "sql", sql: gettingStarted.code("Ask a first question", "sql"),
-    parameters: [{ name: "since", label: "Since", type: "date", default_value: since, required: true }], visualization: { type: "table" },
+    connection_id: connectionId,
+    name: "Orders per month",
+    description: "",
+    kind: "sql",
+    sql: gettingStarted.code("Ask a first question", "sql"),
+    parameters: [{ name: "since", label: "Since", type: "date", default_value: since, required: true }],
+    visualization: { type: "table" },
   });
-  const ask = () => plotgres.send("POST", `/api/questions/${question}/run`, {}).split("\n").filter((line) => line.startsWith("[")).length;
+  const ask = () =>
+    plotgres
+      .send("POST", `/api/questions/${question}/run`, {})
+      .split("\n")
+      .filter((line) => line.startsWith("[")).length;
   const rows = Number(gettingStarted.says("Ask a first question", /The table has (\d+) rows/));
   expectEqual("the rows of the question", ask(), rows);
-  plotgres.addDashboard("Sales", [{ kind: "question", question_id: question, title: "", x: 0, y: 0, width: 6, height: 4 }]);
+  plotgres.addDashboard("Sales", [
+    { kind: "question", question_id: question, title: "", x: 0, y: 0, width: 6, height: 4 },
+  ]);
 
   step("Back up, and restore on the same machine");
-  const file = backupIn(run(installation.code("Back up > With Compose", "sh"), installation.code("Back up > With Compose", "sh", 1)));
+  const file = backupIn(
+    run(installation.code("Back up > With Compose", "sh"), installation.code("Back up > With Compose", "sh", 1)),
+  );
   expectEqual("who can read the backups", run("stat -c %a ~/plotgres-backups").trim(), "700");
   const restore = () => {
     const how = "Restore a backup > With Compose";
-    run(replacing(installation.code(how, "sh"), { "~/plotgres-backups/plotgres-2026-01-31-120000.sql": file }), installation.code(how, "sh", 1));
+    run(
+      replacing(installation.code(how, "sh"), { "~/plotgres-backups/plotgres-2026-01-31-120000.sql": file }),
+      installation.code(how, "sh", 1),
+    );
     run(installation.inline(how, "docker compose up"));
     plotgres.signIn();
   };
   const check = "Restore a backup > Check it, then clean up";
-  const psql = (sql: string) => run(`${installation.inline(check, "docker compose exec").replace(" exec ", " exec -T ")} --set ON_ERROR_STOP=1 <<'END'\n${sql}END`);
+  const psql = (sql: string) =>
+    run(
+      `${installation.inline(check, "docker compose exec").replace(" exec ", " exec -T ")} --set ON_ERROR_STOP=1 <<'END'\n${sql}END`,
+    );
   plotgres.addDashboard("Later");
   restore();
   expectEqual("the dashboards after the restore", plotgres.dashboards(), "Sales");
@@ -229,7 +274,9 @@ async function withOwnServer(machine: Machine, { version, tools, shared }: Serve
     for _ in $(seq 60); do [ "$(docker inspect --format '{{.State.Health.Status}}' server)" = healthy ] && break; sleep 1; done
     docker exec server psql -U postgres -c 'CREATE DATABASE shop'`);
   const asAdministrator = (sql: string, where = "postgres") =>
-    machine.asRoot(`docker exec -i server psql -h 127.0.0.1 -U postgres --set ON_ERROR_STOP=1 ${where} <<'END'\n${sql}\nEND`);
+    machine.asRoot(
+      `docker exec -i server psql -h 127.0.0.1 -U postgres --set ON_ERROR_STOP=1 ${where} <<'END'\n${sql}\nEND`,
+    );
 
   step("The example leaves a database alone that has its name");
   machine.copy(examples, "/examples");
@@ -240,14 +287,28 @@ async function withOwnServer(machine: Machine, { version, tools, shared }: Serve
     }
   };
   stops();
-  expectEqual("what the example made", asAdministrator("\\pset tuples_only\nSELECT (SELECT count(*) FROM pg_tables WHERE schemaname = 'public') + (SELECT count(*) FROM pg_roles WHERE rolname = 'plotgres_reader')", "shop").replace(/\D/g, ""), "0");
+  expectEqual(
+    "what the example made",
+    asAdministrator(
+      "\\pset tuples_only\nSELECT (SELECT count(*) FROM pg_tables WHERE schemaname = 'public') + (SELECT count(*) FROM pg_roles WHERE rolname = 'plotgres_reader')",
+      "shop",
+    ).replace(/\D/g, ""),
+    "0",
+  );
   // The same with only its role, which docs/security.md tells people to make.
   asAdministrator("ALTER DATABASE shop RENAME TO other;\nCREATE ROLE plotgres_reader;");
   stops();
-  expectEqual("the database for a role that was there", asAdministrator("\\pset tuples_only\nSELECT count(*) FROM pg_database WHERE datname = 'shop'").replace(/\D/g, ""), "0");
+  expectEqual(
+    "the database for a role that was there",
+    asAdministrator("\\pset tuples_only\nSELECT count(*) FROM pg_database WHERE datname = 'shop'").replace(/\D/g, ""),
+    "0",
+  );
   asAdministrator("DROP ROLE plotgres_reader;\nALTER DATABASE other RENAME TO shop;");
 
-  asAdministrator(replacing(installation.code(part, "sql", shared ? 1 : 0), { "change-me": password }), shared ? database : "postgres");
+  asAdministrator(
+    replacing(installation.code(part, "sql", shared ? 1 : 0), { "change-me": password }),
+    shared ? database : "postgres",
+  );
 
   step("Install with docker run");
   const settings = installation.code(part, "sh");
@@ -256,10 +317,22 @@ async function withOwnServer(machine: Machine, { version, tools, shared }: Serve
   run(settings);
   expectEqual("the settings after the command ran again", run("cat plotgres.env"), file);
   expectEqual("who can read them", run("stat -c %a plotgres.env").trim(), "600");
-  machine.save(folder, "plotgres.env", replacing(file, { "change-me": password, "5432/plotgres": `5432/${database}`, "sslmode=verify-full": "sslmode=disable" }));
+  machine.save(
+    folder,
+    "plotgres.env",
+    replacing(file, {
+      "change-me": password,
+      "5432/plotgres": `5432/${database}`,
+      "sslmode=verify-full": "sslmode=disable",
+    }),
+  );
   const install = replacing(installation.code(part, "sh", 1), { "docker run ": `docker run ${network} ` });
   run(install);
-  const ready = () => { run("for _ in $(seq 60); do curl --silent --fail --output /dev/null http://localhost:8080/readyz && exit; sleep 1; done; exit 1"); };
+  const ready = () => {
+    run(
+      "for _ in $(seq 60); do curl --silent --fail --output /dev/null http://localhost:8080/readyz && exit; sleep 1; done; exit 1",
+    );
+  };
   ready();
   plotgres.setUp(run(installation.inline("Create the administrator", "docker logs plotgres")));
   checkAddresses(plotgres);
@@ -271,9 +344,14 @@ async function withOwnServer(machine: Machine, { version, tools, shared }: Serve
   run(`docker pull --quiet postgres:${tools}-alpine`);
   const [prepare = "", ...open] = installation.code(how, "sh").split("\n");
   run(prepare);
-  const terminal = machine.open(replacing(open.join("\n"), {
-    "docker run ": `docker run ${network} `, "PGSSLMODE=verify-full": "PGSSLMODE=disable", "--env PGSSLROOTCERT=system ": "", "postgres:18-alpine": `postgres:${tools}-alpine`,
-  }));
+  const terminal = machine.open(
+    replacing(open.join("\n"), {
+      "docker run ": `docker run ${network} `,
+      "PGSSLMODE=verify-full": "PGSSLMODE=disable",
+      "--env PGSSLROOTCERT=system ": "",
+      "postgres:18-alpine": `postgres:${tools}-alpine`,
+    }),
+  );
   await terminal.see(prompt);
   const target = { "--dbname plotgres": `--dbname ${database}` };
   await terminal.run(replacing(installation.code(how, "sh", 1), target), password);
@@ -309,7 +387,14 @@ async function withOwnServer(machine: Machine, { version, tools, shared }: Serve
   step("Remove");
   run(installation.code("Remove", "sh", 1));
   asAdministrator(installation.code("Remove", "sql", shared ? 1 : 0), shared ? database : "postgres");
-  expectEqual("the roles that are left", asAdministrator("\\pset tuples_only\nSELECT count(*) FROM pg_roles WHERE rolname LIKE 'plotgres%'").replace(/\D/g, ""), "0");
+  expectEqual(
+    "the roles that are left",
+    asAdministrator("\\pset tuples_only\nSELECT count(*) FROM pg_roles WHERE rolname LIKE 'plotgres%'").replace(
+      /\D/g,
+      "",
+    ),
+    "0",
+  );
 }
 
 /** The newest release has no program before version 0.3.0. Delete this when that is released. */
@@ -323,7 +408,12 @@ function withoutDocker(machine: Machine) {
   const plotgres = new Plotgres(machine);
   const asAdministrator = (sql: string, where = "postgres") =>
     machine.asRoot(`runuser -u postgres -- psql --set ON_ERROR_STOP=1 ${where} <<'END'\n${sql}\nEND`);
-  const ready = () => { run("~", "for _ in $(seq 60); do curl --silent --fail --output /dev/null http://localhost:8080/readyz && exit; sleep 1; done; exit 1"); };
+  const ready = () => {
+    run(
+      "~",
+      "for _ in $(seq 60); do curl --silent --fail --output /dev/null http://localhost:8080/readyz && exit; sleep 1; done; exit 1",
+    );
+  };
   const password = "0123456789abcdef";
   const service = "Without Docker > Install the service";
   asAdministrator(replacing(installation.code("With a PostgreSQL you already have", "sql"), { "change-me": password }));
@@ -333,7 +423,9 @@ function withoutDocker(machine: Machine) {
   if (programs !== undefined) {
     machine.copy(programs, "/programs");
     machine.asRoot("chmod -R a+rX /programs");
-    download = replacing(download, { "https://github.com/Sealos/plotgres/releases/latest/download": "file:///programs" });
+    download = replacing(download, {
+      "https://github.com/Sealos/plotgres/releases/latest/download": "file:///programs",
+    });
   }
   // CI does this for each release, before it is published. Here it would need an account.
   installation.code("Without Docker > Download", "sh", 1);
@@ -347,7 +439,11 @@ function withoutDocker(machine: Machine) {
   run("~", settings);
   expectEqual("the settings after the command ran again", machine.asRoot(`cat ${file}`), written);
   expectEqual("who can read them", machine.asRoot(`stat -c '%a %U' ${file}`).trim(), "600 root");
-  const edited = replacing(written, { "change-me": password, "db.example.com": "localhost", "sslmode=verify-full": "sslmode=disable" });
+  const edited = replacing(written, {
+    "change-me": password,
+    "db.example.com": "localhost",
+    "sslmode=verify-full": "sslmode=disable",
+  });
   machine.asRoot(`cat >${file} <<'__END__'\n${edited}__END__`);
   machine.asRoot(`cat >/etc/systemd/system/plotgres.service <<'__END__'\n${installation.code(service, "ini")}__END__`);
   // systemd ignores what it does not know, and only says so here.
@@ -358,7 +454,11 @@ function withoutDocker(machine: Machine) {
   checkAddresses(plotgres);
   plotgres.addDashboard("Sales");
   expectEqual("the user of the program", machine.asRoot("ps -o user= -C plotgres").trim(), "plotgres");
-  expectEqual("who can reach it", machine.asRoot("ss -ltnH 'sport = :8080' | awk '{print $4}'").trim(), "127.0.0.1:8080");
+  expectEqual(
+    "who can reach it",
+    machine.asRoot("ss -ltnH 'sport = :8080' | awk '{print $4}'").trim(),
+    "127.0.0.1:8080",
+  );
   step(machine.asRoot("systemd-analyze security --no-pager plotgres.service | tail -n 1").trim());
 
   step("Back up, update, and go back");
@@ -366,8 +466,14 @@ function withoutDocker(machine: Machine) {
   const tools = `export PGPASSWORD=${password}\n${installation.code("Without Docker > Backups without the container", "sh")}`;
   const local = { "db.example.com": "localhost" };
   const how = "Back up > With your own PostgreSQL";
-  const backup = backupIn(run("~", tools, replacing(installation.code(how, "sh", 1), local), installation.code(how, "sh", 2)));
-  expectEqual("who can read the backup", run("~", `stat -c %a ~/plotgres-backups ~/plotgres-backups/${backup}`).trim(), "700\n600");
+  const backup = backupIn(
+    run("~", tools, replacing(installation.code(how, "sh", 1), local), installation.code(how, "sh", 2)),
+  );
+  expectEqual(
+    "who can read the backup",
+    run("~", `stat -c %a ~/plotgres-backups ~/plotgres-backups/${backup}`).trim(),
+    "700\n600",
+  );
   run("~/update", download, installation.code("Without Docker > Update the program", "sh"));
   ready();
   plotgres.signIn();
@@ -377,7 +483,12 @@ function withoutDocker(machine: Machine) {
   const restoring = "Restore a backup > With your own PostgreSQL";
   run("~", installation.code(back, "sh"));
   expectEqual("the program after it was stopped", plotgres.stopped(), true);
-  run("~", tools, replacing(installation.code(restoring, "sh"), { "plotgres-2026-01-31-120000.sql": backup }), replacing(installation.code(restoring, "sh", 1), local));
+  run(
+    "~",
+    tools,
+    replacing(installation.code(restoring, "sh"), { "plotgres-2026-01-31-120000.sql": backup }),
+    replacing(installation.code(restoring, "sh", 1), local),
+  );
   run("~", replacing(installation.code(back, "sh", 1), { "1.2.3": version }));
   ready();
   plotgres.signIn();
@@ -399,7 +510,15 @@ function withoutDocker(machine: Machine) {
   if (version === "development") {
     machine.asRoot("rm /usr/local/bin/plotgres-development"); // No release has this name, so the document does not know it.
   }
-  expectEqual("what is left of it", machine.asRoot("ls /usr/local/bin; getent passwd plotgres || true; systemctl list-unit-files --no-legend 'plotgres*' || true").trim(), "");
+  expectEqual(
+    "what is left of it",
+    machine
+      .asRoot(
+        "ls /usr/local/bin; getent passwd plotgres || true; systemctl list-unit-files --no-legend 'plotgres*' || true",
+      )
+      .trim(),
+    "",
+  );
 }
 
 const unknown = parts.filter((part) => !everyPart.includes(part));
@@ -426,7 +545,9 @@ if (parts.length < everyPart.length) {
 // Nobody follows the part about macOS: this needs a Mac.
 installation.code("Without Docker > macOS", "sh");
 installation.code("Without Docker > macOS", "sh", 1);
-const unused = [...installation.unused(), ...gettingStarted.unused()].filter((example) => released || !example.includes('"Without Docker'));
+const unused = [...installation.unused(), ...gettingStarted.unused()].filter(
+  (example) => released || !example.includes('"Without Docker'),
+);
 if (unused.length > 0) {
   throw new Error(`Nothing follows these examples. Add them to e2e/quick-start/run.ts:\n${unused.join("\n")}`);
 }

@@ -18,7 +18,10 @@ export function TextDialog({ card, onClose, onSubmit }: TextDialogProps) {
   const [draft, setDraft] = useState<{ card: TextDialogProps["card"]; body: string; formatted: boolean }>();
   const known = card === "new" ? undefined : card;
   const isText = known === undefined || known.kind === "text";
-  const { body, formatted } = draft !== undefined && draft.card === card ? draft : { body: known?.body ?? "", formatted: known === undefined || known.format === "markdown" };
+  const { body, formatted } =
+    draft !== undefined && draft.card === card
+      ? draft
+      : { body: known?.body ?? "", formatted: known === undefined || known.format === "markdown" };
   const close = () => {
     setDraft(undefined);
     onClose();
@@ -33,7 +36,12 @@ export function TextDialog({ card, onClose, onSubmit }: TextDialogProps) {
         validate={(values) => (isText ? requireFields(values, { body: "Write a text." }) : {})}
         onSubmit={(values) => {
           if (card !== undefined) {
-            onSubmit(card, textOf(values, "title").trim(), textOf(values, "body").replace(/\r\n/g, "\n"), formatted ? "markdown" : "plain");
+            onSubmit(
+              card,
+              textOf(values, "title").trim(),
+              textOf(values, "body").replace(/\r\n/g, "\n"),
+              formatted ? "markdown" : "plain",
+            );
             setDraft(undefined);
           }
         }}
@@ -56,24 +64,34 @@ export function TextDialog({ card, onClose, onSubmit }: TextDialogProps) {
               rows={6}
               maxLength={10_000}
               value={body}
-              onChange={({ target }) => { setDraft({ card, body: target.value, formatted }); }}
+              onChange={({ target }) => {
+                setDraft({ card, body: target.value, formatted });
+              }}
               data-autofocus
             />
             <Checkbox
               name="formatted"
               checked={formatted}
-              onChange={({ target }) => { setDraft({ card, body, formatted: target.checked }); }}
+              onChange={({ target }) => {
+                setDraft({ card, body, formatted: target.checked });
+              }}
               label="Format it"
               hint="# Heading, ## smaller, - list, 1. list, **bold**, *italic*, `code`, [name](https://example.com) or [name](/dashboards/…)"
             />
             {formatted && body.trim() !== "" && (
-              <section aria-label="Preview" className={styles.preview}><FormattedText text={body} titled /></section>
+              <section aria-label="Preview" className={styles.preview}>
+                <FormattedText text={body} titled />
+              </section>
             )}
           </>
         )}
         <div>
-          <Button type="submit" variant="primary">{card === "new" ? "Add text" : "Apply"}</Button>{" "}
-          <Button variant="quiet" onClick={close}>Cancel</Button>
+          <Button type="submit" variant="primary">
+            {card === "new" ? "Add text" : "Apply"}
+          </Button>{" "}
+          <Button variant="quiet" onClick={close}>
+            Cancel
+          </Button>
         </div>
       </Form>
     </Dialog>

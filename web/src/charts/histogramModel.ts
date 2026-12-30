@@ -20,7 +20,8 @@ export const hasBins = (result: Pick<ResultSet, "columns">) =>
     return at !== undefined && isNumeric(result.columns[at]?.type ?? "");
   });
 
-const toFinite = (text: Value | undefined) => (text === null || text === undefined || text === "" || !Number.isFinite(Number(text)) ? undefined : Number(text));
+const toFinite = (text: Value | undefined) =>
+  text === null || text === undefined || text === "" || !Number.isFinite(Number(text)) ? undefined : Number(text);
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
 const incompatible = (reason: string): PreparedChart => ({ state: "incompatible", reason });
 
@@ -28,10 +29,15 @@ const incompatible = (reason: string): PreparedChart => ({ state: "incompatible"
  * Draws groups of equal width that PostgreSQL counted over every row, so a limit of rows never changes them. Nothing is counted
  * here: only the groups without a value, which the result leaves out, get their place.
  */
-export function prepareHistogram(result: ResultSet, { format: formats, labels }: { format?: FormatSpec; labels?: boolean }): PreparedChart {
+export function prepareHistogram(
+  result: ResultSet,
+  { format: formats, labels }: { format?: FormatSpec; labels?: boolean },
+): PreparedChart {
   const [from, to, counts] = binColumns.map((name) => placeOf(result, name));
   if (!hasBins(result) || from === undefined || to === undefined || counts === undefined) {
-    return incompatible(`A histogram draws groups that PostgreSQL counted: the columns ${binColumns.join(", ")}. In the query builder, choose "Distribution (histogram)" in the question. The guide has the SQL that returns them.`);
+    return incompatible(
+      `A histogram draws groups that PostgreSQL counted: the columns ${binColumns.join(", ")}. In the query builder, choose "Distribution (histogram)" in the question. The guide has the SQL that returns them.`,
+    );
   }
   if (result.partial === true) {
     return { state: "waiting" };
@@ -40,9 +46,14 @@ export function prepareHistogram(result: ResultSet, { format: formats, labels }:
     return result.truncated ? incompatible("The first row is too large to be loaded.") : { state: "empty" };
   }
   const rows = Array.from({ length: result.rowCount }, (_, row) => ({
-    row, start: toFinite(result.value(row, from)), end: toFinite(result.value(row, to)), count: toFinite(result.value(row, counts)),
+    row,
+    start: toFinite(result.value(row, from)),
+    end: toFinite(result.value(row, to)),
+    count: toFinite(result.value(row, counts)),
   }));
-  const bins = rows.flatMap(({ row, start, end, count }) => (start === undefined || end === undefined || count === undefined ? [] : [{ row, start, end, count }]));
+  const bins = rows.flatMap(({ row, start, end, count }) =>
+    start === undefined || end === undefined || count === undefined ? [] : [{ row, start, end, count }],
+  );
   const others = rows.filter(({ start, end }) => start === undefined || end === undefined);
   const uncounted = rows.length - bins.length - others.length;
   // By their texts, because large numbers of JavaScript next to each other can be the same.
@@ -58,15 +69,22 @@ export function prepareHistogram(result: ResultSet, { format: formats, labels }:
   const firstWidth = between(firstStart, firstEnd);
   // Ends that somebody worked out as double precision differ a little.
   const isNear = (a: number, b: number) => Math.abs(a - b) <= firstWidth * 1e-3;
-  if (!(firstWidth > 0) || bins.some(({ row }) => !isNear(between(result.value(row, from), result.value(row, to)), firstWidth))) {
-    return incompatible("The groups of a histogram need the same width. With different ones, the bars would say something else than the numbers.");
+  if (
+    !(firstWidth > 0) ||
+    bins.some(({ row }) => !isNear(between(result.value(row, from), result.value(row, to)), firstWidth))
+  ) {
+    return incompatible(
+      "The groups of a histogram need the same width. With different ones, the bars would say something else than the numbers.",
+    );
   }
   if (bins.some(({ count }) => count < 0)) {
     return incompatible("A histogram counts, and value_count has numbers below zero.");
   }
   const places = Math.round(between(firstStart, result.value(last.row, from)) / firstWidth) + 1;
   if (places > mostBins) {
-    return incompatible(`From the first to the last value there are ${places.toLocaleString("en")} groups, and at most ${String(mostBins)} can be drawn. Choose a larger width, or filter out the values that are far away.`);
+    return incompatible(
+      `From the first to the last value there are ${places.toLocaleString("en")} groups, and at most ${String(mostBins)} can be drawn. Choose a larger width, or filter out the values that are far away.`,
+    );
   }
   const width = between(firstStart, result.value(last.row, to)) / places;
   const placed = bins.map((bin) => {
@@ -76,7 +94,9 @@ export function prepareHistogram(result: ResultSet, { format: formats, labels }:
   });
   const at = new Map(placed.map(({ bin, place }) => [place, bin]));
   if (at.size < bins.length || placed.some(({ place, isRight }) => !isRight || place < 0 || place >= places)) {
-    return incompatible("Several rows are for the same numbers. A histogram needs one row for each group, without other columns that split them.");
+    return incompatible(
+      "Several rows are for the same numbers. A histogram needs one row for each group, without other columns that split them.",
+    );
   }
 
   const format = createFormat(formats);
@@ -93,7 +113,8 @@ export function prepareHistogram(result: ResultSet, { format: formats, labels }:
   const isExact = largestEnd * 2 ** -50 < width * 0.01;
   const rangeOf = (index: number) => {
     const bin = at.get(index);
-    const ends = bin === undefined ? [endAt(index), endAt(index + 1)] : [result.value(bin.row, from), result.value(bin.row, to)];
+    const ends =
+      bin === undefined ? [endAt(index), endAt(index + 1)] : [result.value(bin.row, from), result.value(bin.row, to)];
     return ends.map((end) => format.number(end ?? "")).join(" to ");
   };
   const indexes = Array.from({ length: places }, (_, index) => index);
@@ -132,14 +153,24 @@ export function prepareHistogram(result: ResultSet, { format: formats, labels }:
     dates: undefined,
     overTime: false,
     xText: rangeOf,
-    series: [{
-      key: "count", label, color: 1, isDense: false, form: "bar", overBars: false, stacks: false, right: false, format: amounts,
-      numbers: indexes.map((index) => at.get(index)?.count ?? 0),
-      valueAt: (index) => {
-        const bin = at.get(index);
-        return bin === undefined ? "0" : result.value(bin.row, counts);
+    series: [
+      {
+        key: "count",
+        label,
+        color: 1,
+        isDense: false,
+        form: "bar",
+        overBars: false,
+        stacks: false,
+        right: false,
+        format: amounts,
+        numbers: indexes.map((index) => at.get(index)?.count ?? 0),
+        valueAt: (index) => {
+          const bin = at.get(index);
+          return bin === undefined ? "0" : result.value(bin.row, counts);
+        },
       },
-    }],
+    ],
     rows: indexes.map((index) => at.get(index)?.row ?? 0),
     partAt,
     labels: labels === true,
@@ -153,11 +184,19 @@ export function prepareHistogram(result: ResultSet, { format: formats, labels }:
     state: "ready",
     notes: [
       ...(missing > 0 ? [`${plural(missing, "row without a value is", "rows without a value are")} not shown.`] : []),
-      ...(uncounted > 0 ? [`${plural(uncounted, "group has", "groups have")} no count and ${uncounted === 1 ? "is" : "are"} drawn as empty.`] : []),
+      ...(uncounted > 0
+        ? [
+            `${plural(uncounted, "group has", "groups have")} no count and ${uncounted === 1 ? "is" : "are"} drawn as empty.`,
+          ]
+        : []),
     ],
     // A single value that is far away makes the groups too wide to say anything.
     ...(places >= 5 && compareNumbers(String(largest), String(all * 0.95)) >= 0
-      ? { hints: ["Nearly all values fall into one group because a few are far away. Filter those out or set a smaller width."] }
+      ? {
+          hints: [
+            "Nearly all values fall into one group because a few are far away. Filter those out or set a smaller width.",
+          ],
+        }
       : {}),
     chart,
   };

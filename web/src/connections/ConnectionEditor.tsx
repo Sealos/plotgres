@@ -59,21 +59,35 @@ export function ConnectionEditor({ connection }: { connection?: ConnectionDetail
   }
 
   return (
-    <div onInput={() => { setChanged(true); }}>
+    <div
+      onInput={() => {
+        setChanged(true);
+      }}
+    >
       <ConnectionForm
         initial={initial}
-        {...(connection === undefined ? {} : { editing: connection.has_password ? "with-password" : "without-password" })}
+        {...(connection === undefined
+          ? {}
+          : { editing: connection.has_password ? "with-password" : "without-password" })}
         certificateExpires={connection?.client_certificate_expires_at}
         hostKeyFingerprint={connection?.ssh_host_key_fingerprint}
-        readHostKey={(host, port) => api.request<HostKey>("/api/connections/ssh-host-key", { method: "POST", body: { host, port } })}
+        readHostKey={(host, port) =>
+          api.request<HostKey>("/api/connections/ssh-host-key", { method: "POST", body: { host, port } })
+        }
         sqlHelp={help.data?.settings ?? undefined}
         test={test}
         onTest={start}
         saving={saving}
         errors={errors}
-        onSave={(values) => { void save(values); }}
-        onPrepareIdentity={(replaces) => api.request<IdentitySetup>("/api/connections/identity-setup", { method: "POST", body: { replaces } })}
-        onCancel={() => { void navigate("/connections"); }}
+        onSave={(values) => {
+          void save(values);
+        }}
+        onPrepareIdentity={(replaces) =>
+          api.request<IdentitySetup>("/api/connections/identity-setup", { method: "POST", body: { replaces } })
+        }
+        onCancel={() => {
+          void navigate("/connections");
+        }}
       />
       {dialog}
     </div>

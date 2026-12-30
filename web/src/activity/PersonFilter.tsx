@@ -11,10 +11,16 @@ export function PersonFilter({ value, onChange }: { value: string; onChange: (id
       name="person"
       label="Person"
       value={value}
-      onChange={(event) => { onChange(event.target.value); }}
+      onChange={(event) => {
+        onChange(event.target.value);
+      }}
       options={[
         { value: "", label: "Everyone" },
-        ...withChosen(users.data?.users.map(({ id, name, email }) => ({ value: id, label: `${name} (${email})` })), value, "Unknown person"),
+        ...withChosen(
+          users.data?.users.map(({ id, name, email }) => ({ value: id, label: `${name} (${email})` })),
+          value,
+          "Unknown person",
+        ),
       ]}
     />
   );

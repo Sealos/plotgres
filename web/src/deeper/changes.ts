@@ -43,14 +43,30 @@ export function readChanged(result: ResultSet): Changed | undefined {
     if (change === undefined) {
       return undefined;
     }
-    lines.push({ value: value ?? null, isRest: isRest === "t", now: now ?? null, before: before ?? null, change, groups: Number(groups) });
+    lines.push({
+      value: value ?? null,
+      isRest: isRest === "t",
+      now: now ?? null,
+      before: before ?? null,
+      change,
+      groups: Number(groups),
+    });
   }
   if (result.truncated) {
     return undefined;
   }
-  const [now, before] = [lines.map((line) => line.now), lines.map((line) => line.before)].map((values) => combineValues(values, "sum") ?? zero);
+  const [now, before] = [lines.map((line) => line.now), lines.map((line) => line.before)].map(
+    (values) => combineValues(values, "sum") ?? zero,
+  );
   const change = difference(now ?? zero, before ?? zero) ?? zero;
-  return { lines, now: now ?? zero, before: before ?? zero, change, type: result.columns[0]?.type ?? "", score: scoreOf(lines) };
+  return {
+    lines,
+    now: now ?? zero,
+    before: before ?? zero,
+    change,
+    type: result.columns[0]?.type ?? "",
+    score: scoreOf(lines),
+  };
 }
 
 /** How many values count for the score of a column. */
@@ -67,13 +83,21 @@ function scoreOf(lines: readonly ChangedLine[]): number {
   const values = lines.reduce((sum, { groups }) => sum + groups, 0);
   // With nothing before, all of them are the same size.
   const expected = (line: ChangedLine) => total * (all === 0 ? line.groups / values : size(line) / all);
-  return lines.filter(({ isRest }) => !isRest).map((line) => Math.abs(Number(line.change) - expected(line)))
-    .sort((a, b) => b - a).slice(0, few).reduce((sum, distance) => sum + distance, 0);
+  return lines
+    .filter(({ isRest }) => !isRest)
+    .map((line) => Math.abs(Number(line.change) - expected(line)))
+    .sort((a, b) => b - a)
+    .slice(0, few)
+    .reduce((sum, distance) => sum + distance, 0);
 }
 
 /** The units of the chart. A shorter form, or fewer digits, would hide that the parts add up. */
 export const amountFormat = ({ prefix, suffix, fromFiveDigits }: FormatSpec = {}): Format =>
-  createFormat({ ...(prefix === undefined ? {} : { prefix }), ...(suffix === undefined ? {} : { suffix }), ...(fromFiveDigits === undefined ? {} : { fromFiveDigits }) });
+  createFormat({
+    ...(prefix === undefined ? {} : { prefix }),
+    ...(suffix === undefined ? {} : { suffix }),
+    ...(fromFiveDigits === undefined ? {} : { fromFiveDigits }),
+  });
 
 /** "+19", "−380" or "0". */
 export function signed(text: string, format: Pick<Format, "number">): string {
@@ -81,16 +105,23 @@ export function signed(text: string, format: Pick<Format, "number">): string {
   return `${sign < 0 ? "−" : sign > 0 ? "+" : ""}${format.number(text.replace(/^-/, ""))}`;
 }
 
-export const direction = (change: string) => (isZero(change) ? "same" : compareNumbers(change, zero) < 0 ? "down" : "up");
+export const direction = (change: string) =>
+  isZero(change) ? "same" : compareNumbers(change, zero) < 0 ? "down" : "up";
 
 /** The change in percent of what was before, or undefined without that. */
 export function percentOf({ change, before }: Pick<Changed, "change" | "before">): string | undefined {
   const share = shareOf(change, before);
-  return share === undefined ? undefined : signed(share, createFormat({ numbers: "percent", decimals: Math.abs(Number(share)) < 0.1 ? 1 : 0 }));
+  return share === undefined
+    ? undefined
+    : signed(share, createFormat({ numbers: "percent", decimals: Math.abs(Number(share)) < 0.1 ? 1 : 0 }));
 }
 
 /** What people read of a value. What is not there and an empty text are two things. */
-export function nameOf({ value, isRest, groups }: Pick<ChangedLine, "value" | "isRest" | "groups">, title: string, type: string): string {
+export function nameOf(
+  { value, isRest, groups }: Pick<ChangedLine, "value" | "isRest" | "groups">,
+  title: string,
+  type: string,
+): string {
   if (isRest) {
     return groups === 1 ? "1 other" : `${groups.toLocaleString("en")} others`;
   }
@@ -111,7 +142,8 @@ export function whereIsIt({ lines, change, type }: Changed, title: string, forma
   if (named.length === 1 && lines.length === 1) {
     return `All rows have the same ${title}: ${nameOf(first, title, type)}. So this column says nothing more.`;
   }
-  if (isZero(first.change)) { // The largest one.
+  if (isZero(first.change)) {
+    // The largest one.
     return `No ${title} changed.`;
   }
   const rest = lines.find((line) => line.isRest);
@@ -122,7 +154,9 @@ export function whereIsIt({ lines, change, type }: Changed, title: string, forma
   if (against !== undefined && Math.abs(Number(against.change)) * 2 >= Math.abs(Number(first.change))) {
     return `Two parts go against each other: ${told(first)} and ${told(against)}.`;
   }
-  return isZero(change) ? `The largest part is ${told(first)}. The others make up for it.` : `The largest part is ${told(first)}.`;
+  return isZero(change)
+    ? `The largest part is ${told(first)}. The others make up for it.`
+    : `The largest part is ${told(first)}.`;
 }
 
 export interface Extent {
@@ -154,8 +188,12 @@ export function extentOf(starts: readonly string[], period: Period, today: strin
   const [longest, shortest] = [...all].sort((a, b) => b.length - a.length);
   const current = all.find(({ last }) => last >= today);
   if (current === undefined) {
-    return longest === undefined || shortest === undefined || longest.length === shortest.length ? { firstDays: 0 }
-      : { firstDays: 0, longer: { start: longest.start, than: shortest.start, days: longest.length - shortest.length } };
+    return longest === undefined || shortest === undefined || longest.length === shortest.length
+      ? { firstDays: 0 }
+      : {
+          firstDays: 0,
+          longer: { start: longest.start, than: shortest.start, days: longest.length - shortest.length },
+        };
   }
   const passed = days(current.first, today);
   if (all.every(({ length }) => length === passed)) {
@@ -166,13 +204,26 @@ export function extentOf(starts: readonly string[], period: Period, today: strin
 }
 
 /** Whether a filter that has a value now is about the dates that form the periods. Then one of them can be there only in part. */
-export function isCutByFilter({ definition, values, parameters }: AskedQuestion, { period }: Pick<Comparable, "period">): boolean {
+export function isCutByFilter(
+  { definition, values, parameters }: AskedQuestion,
+  { period }: Pick<Comparable, "period">,
+): boolean {
   const dates = definition.columns[period];
   const hasValue = (name: string) => {
-    const value = Object.hasOwn(values, name) ? values[name] : parameters.find((each) => each.name === name)?.default_value;
+    const value = Object.hasOwn(values, name)
+      ? values[name]
+      : parameters.find((each) => each.name === name)?.default_value;
     return value !== null && value !== undefined && value !== "" && !(Array.isArray(value) && value.length === 0);
   };
-  return dates !== undefined && definition.filters.some((filter) =>
-    filter.alias === dates.alias && filter.column === dates.column && filter.formula === dates.formula && filter.json_path.join("\0") === dates.json_path.join("\0") &&
-    (filter.parameter === "" || hasValue(filter.parameter)));
+  return (
+    dates !== undefined &&
+    definition.filters.some(
+      (filter) =>
+        filter.alias === dates.alias &&
+        filter.column === dates.column &&
+        filter.formula === dates.formula &&
+        filter.json_path.join("\0") === dates.json_path.join("\0") &&
+        (filter.parameter === "" || hasValue(filter.parameter)),
+    )
+  );
 }

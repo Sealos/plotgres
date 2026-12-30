@@ -14,10 +14,18 @@ export function LastMessage({ userId }: { userId: string }) {
   const { status, recipient, finished_at: finished, error } = last;
   return (
     <p role="status">
-      {status === "waiting" && (error === null ? `An email to ${recipient} is waiting to be sent.` : `An email to ${recipient} was not sent yet, and Plotgres tries again. ${error}`)}
-      {status === "sent" && <>The last email to {recipient} was sent <TimeAgo time={finished ?? last.created_at} />.</>}
+      {status === "waiting" &&
+        (error === null
+          ? `An email to ${recipient} is waiting to be sent.`
+          : `An email to ${recipient} was not sent yet, and Plotgres tries again. ${error}`)}
+      {status === "sent" && (
+        <>
+          The last email to {recipient} was sent <TimeAgo time={finished ?? last.created_at} />.
+        </>
+      )}
       {status === "failed" && `The last email to ${recipient} was not sent. ${error ?? ""}`}
-      {status === "cancelled" && `The last email to ${recipient} was cancelled, because something changed before it was sent.`}
+      {status === "cancelled" &&
+        `The last email to ${recipient} was cancelled, because something changed before it was sent.`}
     </p>
   );
 }

@@ -6,10 +6,22 @@ import type { LibraryItem } from "./library";
 import styles from "./RowName.module.css";
 
 /** The name of something in a list, after the icon of what it is. `detail` stands below it. */
-export function RowName({ icon, kind, detail, children }: { icon: IconName; /** What the icon means, for screen readers, if nothing else always says it. */ kind?: string; detail?: ReactNode; children: ReactNode }) {
+export function RowName({
+  icon,
+  kind,
+  detail,
+  children,
+}: {
+  icon: IconName;
+  /** What the icon means, for screen readers, if nothing else always says it. */ kind?: string;
+  detail?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <span className={styles.name}>
-      <span className={styles.icon}><Icon name={icon} /></span>
+      <span className={styles.icon}>
+        <Icon name={icon} />
+      </span>
       <span>
         {children}
         {kind !== undefined && <span className="visually-hidden">, {kind}</span>}
@@ -20,4 +32,10 @@ export function RowName({ icon, kind, detail, children }: { icon: IconName; /** 
 }
 
 /** Beside the name of something that only its owner and administrators can see. */
-export const PrivateMark = ({ item }: { item: Pick<LibraryItem, "folder_id"> }) => item.folder_id === personalFolder && <> <Badge>Private</Badge></>;
+export const PrivateMark = ({ item }: { item: Pick<LibraryItem, "folder_id"> }) =>
+  item.folder_id === personalFolder && (
+    <>
+      {" "}
+      <Badge>Private</Badge>
+    </>
+  );

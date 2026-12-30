@@ -33,7 +33,18 @@ interface DialogProps {
  * The first control gets the focus, unless another has `data-autofocus`.
  * Content is unmounted while closed, so it starts fresh each time.
  */
-export function Dialog({ open, onClose, title, wide = false, bare = false, dismissible = true, loses, role = "dialog", actions, children }: DialogProps) {
+export function Dialog({
+  open,
+  onClose,
+  title,
+  wide = false,
+  bare = false,
+  dismissible = true,
+  loses,
+  role = "dialog",
+  actions,
+  children,
+}: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [asking, setAsking] = useState(false);
   /** The fields that somebody changed. Those that are gone were given up or accepted. */
@@ -59,7 +70,9 @@ export function Dialog({ open, onClose, title, wide = false, bare = false, dismi
     });
     const removeOpenDialog = addOpenDialog(element);
     return () => {
-      whileMovingFocus(() => { element.close(); });
+      whileMovingFocus(() => {
+        element.close();
+      });
       removeOpenDialog();
       setAsking(false); // Whoever opened it can also close it while it asks.
     };
@@ -87,7 +100,8 @@ export function Dialog({ open, onClose, title, wide = false, bare = false, dismi
           }
         }}
         onPointerDown={(event) => {
-          pressedOutside.current = isOutside(event) && event.currentTarget.querySelector('[popover="auto"]:popover-open') === null;
+          pressedOutside.current =
+            isOutside(event) && event.currentTarget.querySelector('[popover="auto"]:popover-open') === null;
         }}
         onMouseDown={(event) => {
           if (isOutside(event)) {
@@ -117,7 +131,9 @@ export function Dialog({ open, onClose, title, wide = false, bare = false, dismi
           if (open && event.target === event.currentTarget && !event.currentTarget.open) {
             // Whoever has unsaved work may ask first, and keeps it open until there is an answer.
             const element = event.currentTarget;
-            whileMovingFocus(() => { element.showModal(); });
+            whileMovingFocus(() => {
+              element.showModal();
+            });
             if (dismissible) {
               onClose();
             }
@@ -141,7 +157,9 @@ export function Dialog({ open, onClose, title, wide = false, bare = false, dismi
           danger
           title={typeof loses === "string" ? "Close this?" : "Close without saving?"}
           confirmLabel="Close anyway"
-          onCancel={() => { setAsking(false); }}
+          onCancel={() => {
+            setAsking(false);
+          }}
           onConfirm={() => {
             setAsking(false);
             onClose();

@@ -48,9 +48,27 @@ export function EventsPage() {
   const canEdit = user.role !== "viewer";
   const buttons = canEdit && (
     <>
-      <ChooseItem kind="questions" onChoose={setAbout} trigger={(props) => <Button {...props} icon="questions">From a question</Button>} />
-      <LinkButton to="/events/addresses" icon="link">From a program</LinkButton>
-      <Button variant="primary" icon="plus" onClick={() => { setEditing("new"); }}>New event</Button>
+      <ChooseItem
+        kind="questions"
+        onChoose={setAbout}
+        trigger={(props) => (
+          <Button {...props} icon="questions">
+            From a question
+          </Button>
+        )}
+      />
+      <LinkButton to="/events/addresses" icon="link">
+        From a program
+      </LinkButton>
+      <Button
+        variant="primary"
+        icon="plus"
+        onClick={() => {
+          setEditing("new");
+        }}
+      >
+        New event
+      </Button>
     </>
   );
 
@@ -68,17 +86,30 @@ export function EventsPage() {
     setPending(false);
   }
 
-  const menu = (name: string, onEdit: () => void, isQuestion: boolean, path: string, isOutside = false) => canEdit && (
-    <Menu label={name} trigger={(props) => <IconButton {...props} icon="more" label={`More for ${name}`} />}>
-      <MenuItem onSelect={onEdit}>Change</MenuItem>
-      <MenuItem danger onSelect={() => { setLeaving({ path, name, isQuestion, isOutside }); }}>{isQuestion ? "Remove" : "Delete"}</MenuItem>
-    </Menu>
-  );
+  const menu = (name: string, onEdit: () => void, isQuestion: boolean, path: string, isOutside = false) =>
+    canEdit && (
+      <Menu label={name} trigger={(props) => <IconButton {...props} icon="more" label={`More for ${name}`} />}>
+        <MenuItem onSelect={onEdit}>Change</MenuItem>
+        <MenuItem
+          danger
+          onSelect={() => {
+            setLeaving({ path, name, isQuestion, isOutside });
+          }}
+        >
+          {isQuestion ? "Remove" : "Delete"}
+        </MenuItem>
+      </Menu>
+    );
 
   return (
     <>
-      <PageHeader title="Event markers" actions={list.data !== undefined && list.data.events.length + list.data.questions.length > 0 && buttons}>
-        {(list.data?.events.length ?? 0) > 0 && <SearchField label="Search events" value={search} onChange={setSearch} />}
+      <PageHeader
+        title="Event markers"
+        actions={list.data !== undefined && list.data.events.length + list.data.questions.length > 0 && buttons}
+      >
+        {(list.data?.events.length ?? 0) > 0 && (
+          <SearchField label="Search events" value={search} onChange={setSearch} />
+        )}
       </PageHeader>
       <ResourceView resource={list} loading="Loading the events" failed="The events could not be loaded">
         {({ events, more, more_from_programs: moreFromPrograms, questions, archived_questions: archived }) => {
@@ -88,12 +119,15 @@ export function EventsPage() {
               <>
                 {note}
                 <EmptyState title="No events yet" action={buttons}>
-                  An event says what happened on a day: a release, a new price, a campaign. Charts over time show it as a line.
+                  An event says what happened on a day: a release, a new price, a campaign. Charts over time show it as
+                  a line.
                 </EmptyState>
               </>
             );
           }
-          const found = events.filter(({ name, description, author, folder_id: folder }) => matches(search, name, description, author.name, nameOfFolder(folders, folder)));
+          const found = events.filter(({ name, description, author, folder_id: folder }) =>
+            matches(search, name, description, author.name, nameOfFolder(folders, folder)),
+          );
           return (
             <>
               {note}
@@ -105,15 +139,49 @@ export function EventsPage() {
                     items={questions}
                     keyOf={({ id }) => id}
                     columns={[
-                      { header: "Question", cell: (each) => <RowName icon="questions"><Link to={`/questions/${each.question.id}`}>{each.question.name}</Link><PrivateMark item={each} /></RowName> },
-                      { header: "Columns", wideOnly: true, cell: ({ time_column: time, name_column: name }) => `${time}, ${name}` },
-                      { header: "Folder", wideOnly: true, cell: ({ folder_id: folder }) => nameOfFolder(folders, folder) },
-                      { header: "Actions", headerHidden: true, cell: (each) => menu(each.question.name, () => { setAbout(each); }, true, `${eventQuestionsPath}/${each.id}`) },
+                      {
+                        header: "Question",
+                        cell: (each) => (
+                          <RowName icon="questions">
+                            <Link to={`/questions/${each.question.id}`}>{each.question.name}</Link>
+                            <PrivateMark item={each} />
+                          </RowName>
+                        ),
+                      },
+                      {
+                        header: "Columns",
+                        wideOnly: true,
+                        cell: ({ time_column: time, name_column: name }) => `${time}, ${name}`,
+                      },
+                      {
+                        header: "Folder",
+                        wideOnly: true,
+                        cell: ({ folder_id: folder }) => nameOfFolder(folders, folder),
+                      },
+                      {
+                        header: "Actions",
+                        headerHidden: true,
+                        cell: (each) =>
+                          menu(
+                            each.question.name,
+                            () => {
+                              setAbout(each);
+                            },
+                            true,
+                            `${eventQuestionsPath}/${each.id}`,
+                          ),
+                      },
                     ]}
                   />
                 </section>
               )}
-              {found.length === 0 ? (events.length > 0 && <EmptyState title="Nothing found">No event has these words in its name, its description or its folder.</EmptyState>) : (
+              {found.length === 0 ? (
+                events.length > 0 && (
+                  <EmptyState title="Nothing found">
+                    No event has these words in its name, its description or its folder.
+                  </EmptyState>
+                )
+              ) : (
                 <ListTable
                   label="Events"
                   items={found}
@@ -123,15 +191,39 @@ export function EventsPage() {
                       header: "Event",
                       cell: (event) => (
                         <>
-                          {event.name}<PrivateMark item={event} />{event.outside && <> <Badge tone="warning">Public</Badge></>}
+                          {event.name}
+                          <PrivateMark item={event} />
+                          {event.outside && (
+                            <>
+                              {" "}
+                              <Badge tone="warning">Public</Badge>
+                            </>
+                          )}
                           {event.description !== "" && <span className={styles.detail}>{event.description}</span>}
                         </>
                       ),
                     },
                     { header: "When", cell: whenOf },
-                    { header: "Folder", wideOnly: true, cell: ({ folder_id: folder }) => nameOfFolder(folders, folder) },
+                    {
+                      header: "Folder",
+                      wideOnly: true,
+                      cell: ({ folder_id: folder }) => nameOfFolder(folders, folder),
+                    },
                     { header: "By", wideOnly: true, cell: ({ author }) => author.name },
-                    { header: "Actions", headerHidden: true, cell: (event) => menu(event.name, () => { setEditing(event); }, false, `${eventsPath}/${event.id}`, event.outside) },
+                    {
+                      header: "Actions",
+                      headerHidden: true,
+                      cell: (event) =>
+                        menu(
+                          event.name,
+                          () => {
+                            setEditing(event);
+                          },
+                          false,
+                          `${eventsPath}/${event.id}`,
+                          event.outside,
+                        ),
+                    },
                   ]}
                 />
               )}
@@ -140,8 +232,20 @@ export function EventsPage() {
           );
         }}
       </ResourceView>
-      <EventDialog event={editing} onClose={() => { setEditing(undefined); }} onSaved={list.reload} />
-      <EventQuestionDialog about={about} onClose={() => { setAbout(undefined); }} onSaved={list.reload} />
+      <EventDialog
+        event={editing}
+        onClose={() => {
+          setEditing(undefined);
+        }}
+        onSaved={list.reload}
+      />
+      <EventQuestionDialog
+        about={about}
+        onClose={() => {
+          setAbout(undefined);
+        }}
+        onSaved={list.reload}
+      />
       <ConfirmDialog
         open={leaving !== undefined}
         danger
@@ -149,10 +253,19 @@ export function EventsPage() {
         confirmLabel={leaving?.isQuestion === true ? "Remove" : "Delete event"}
         pending={pending}
         error={error}
-        onCancel={() => { setLeaving(undefined); setError(undefined); }}
-        onConfirm={() => { if (leaving !== undefined) { void remove(leaving); } }}
+        onCancel={() => {
+          setLeaving(undefined);
+          setError(undefined);
+        }}
+        onConfirm={() => {
+          if (leaving !== undefined) {
+            void remove(leaving);
+          }
+        }}
       >
-        {leaving?.isQuestion === true ? "Its rows are no events any more. The question stays." : `Charts do not show it any more${leaving?.isOutside === true ? ", also those that people without an account see" : ""}. This cannot be undone.`}
+        {leaving?.isQuestion === true
+          ? "Its rows are no events any more. The question stays."
+          : `Charts do not show it any more${leaving?.isOutside === true ? ", also those that people without an account see" : ""}. This cannot be undone.`}
       </ConfirmDialog>
     </>
   );

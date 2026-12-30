@@ -21,4 +21,8 @@ export const fieldsOfErrors: Readonly<Record<string, string>> = {
 };
 
 /** The channels in a list that someone typed. */
-export const channelsIn = (text: string): string[] => text.split(",").map((channel) => channel.trim()).filter((channel) => channel !== "");
+export const channelsIn = (text: string): string[] =>
+  text
+    .split(",")
+    .map((channel) => channel.trim())
+    .filter((channel) => channel !== "");

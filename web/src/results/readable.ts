@@ -18,7 +18,8 @@ export function writePeriod(text: string, period: Period | undefined, language =
   if (time.clock !== startOf(time.clock, period)) {
     return plain;
   }
-  const write = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(language, { ...options, timeZone: "UTC" }).format(date);
+  const write = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(language, { ...options, timeZone: "UTC" }).format(date);
   switch (period) {
     case "hour":
       return write({ day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });

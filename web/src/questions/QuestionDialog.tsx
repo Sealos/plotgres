@@ -5,7 +5,18 @@ import { FolderField } from "../app/FolderField";
 import { useLatest } from "../app/late";
 import { useFolders, visualizationNames } from "../app/library";
 import { TagsField, tagsOf } from "../app/TagsField";
-import { Button, Dialog, Form, type FormErrors, FormFields, requireFields, Select, TextArea, TextField, textOf } from "../ui";
+import {
+  Button,
+  Dialog,
+  Form,
+  type FormErrors,
+  FormFields,
+  requireFields,
+  Select,
+  TextArea,
+  TextField,
+  textOf,
+} from "../ui";
 import type { Draft } from "./draft";
 import type { NamedChartSpec } from "./visualization";
 
@@ -37,7 +48,16 @@ export function QuestionDialog<D extends Draft>({ open, title, onClose, ...props
   );
 }
 
-function QuestionForm<D extends Draft>({ draft, isNew, folderId, shownAs, chart, saving, onSave, onClose }: Omit<QuestionDialogProps<D>, "open" | "title">) {
+function QuestionForm<D extends Draft>({
+  draft,
+  isNew,
+  folderId,
+  shownAs,
+  chart,
+  saving,
+  onSave,
+  onClose,
+}: Omit<QuestionDialogProps<D>, "open" | "title">) {
   const [submitted, setSubmitted] = useState(false);
   const pending = submitted || saving;
   const [errors, setErrors] = useState<FormErrors>();
@@ -68,9 +88,18 @@ function QuestionForm<D extends Draft>({ draft, isNew, folderId, shownAs, chart,
             }
           })
           .catch((error: unknown) => {
-            setErrors(toFormErrors(error, { invalid_name: "name", invalid_description: "description", unknown_folder: "folder", invalid_tags: "tags" }));
+            setErrors(
+              toFormErrors(error, {
+                invalid_name: "name",
+                invalid_description: "description",
+                unknown_folder: "folder",
+                invalid_tags: "tags",
+              }),
+            );
           })
-          .finally(() => { setSubmitted(false); });
+          .finally(() => {
+            setSubmitted(false);
+          });
       }}
     >
       <FormFields saving={pending}>
@@ -94,8 +123,12 @@ function QuestionForm<D extends Draft>({ draft, isNew, folderId, shownAs, chart,
         />
       </FormFields>
       <div>
-        <Button type="submit" variant="primary" pending={pending} disabled={isNew && !places.isLoaded}>Save question</Button>{" "}
-        <Button variant="quiet" onClick={onClose}>Cancel</Button>
+        <Button type="submit" variant="primary" pending={pending} disabled={isNew && !places.isLoaded}>
+          Save question
+        </Button>{" "}
+        <Button variant="quiet" onClick={onClose}>
+          Cancel
+        </Button>
       </div>
     </Form>
   );

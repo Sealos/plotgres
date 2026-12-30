@@ -31,11 +31,21 @@ type Instances = Map<string, { server: Server; settings: string }>;
 const instances = Symbol.for("plotgres.instances");
 
 /** `plotgres` with a function that starts the server, because tests have another one. */
-export function create(options: PlotgresOptions | undefined, start: (data: WorkerData, runAs: RunAs) => Thread): Plotgres {
+export function create(
+  options: PlotgresOptions | undefined,
+  start: (data: WorkerData, runAs: RunAs) => Thread,
+): Plotgres {
   const { path, publicUrl, data, runAs, isDebug, origin, installation, place } = read(options);
-  const listeners: Listeners = { isDebug, log: options?.log ?? logTo(publicUrl), onError: options?.onError, waitUntil: options?.waitUntil };
+  const listeners: Listeners = {
+    isDebug,
+    log: options?.log ?? logTo(publicUrl),
+    onError: options?.onError,
+    waitUntil: options?.waitUntil,
+  };
   const known: Instances = (everywhere[instances] ??= new Map<string, never>());
-  const settings = createHash("sha256").update(JSON.stringify([[...data.settings].sort(([a], [b]) => (a < b ? -1 : 1)), data.runtime, runAs])).digest("base64");
+  const settings = createHash("sha256")
+    .update(JSON.stringify([[...data.settings].sort(([a], [b]) => (a < b ? -1 : 1)), data.runtime, runAs]))
+    .digest("base64");
   const before = known.get(installation);
   let server: Server;
   if (before !== undefined && before.server.stopped === undefined && before.settings === settings) {
@@ -49,29 +59,43 @@ export function create(options: PlotgresOptions | undefined, start: (data: Worke
     server.debug("Plotgres answers below this path", { path: path || "/", origin });
   }
   let isAddressMissing = false;
-  const answer: Plotgres["answer"] = (request, response, context = {}) => { answerNode(server, path, request, response, context); };
-  return Object.assign((request: NodeRequest, response: NodeResponse, next?: (error?: unknown) => void) => { answer(request, response, { next }); }, {
-    path, answer, owns: (pathname: string) => isOwn(pathname, path),
-    fetch: (request: Request, context: WebContext = {}) => {
-      if (context.clientAddress === undefined && !isAddressMissing) {
-        isAddressMissing = true;
-        server.write("WARN", "the address of the client is not known, so all clients together share the limits on wrong passwords. Pass clientAddress with each request, see docs/node.md");
-      }
-      return answerWeb(server, path, request, context);
+  const answer: Plotgres["answer"] = (request, response, context = {}) => {
+    answerNode(server, path, request, response, context);
+  };
+  return Object.assign(
+    (request: NodeRequest, response: NodeResponse, next?: (error?: unknown) => void) => {
+      answer(request, response, { next });
     },
-    ready: () => server.ready,
-    close: async () => {
-      await server.close();
-      if (known.get(installation)?.server === server) {
-        known.delete(installation);
-      }
+    {
+      path,
+      answer,
+      owns: (pathname: string) => isOwn(pathname, path),
+      fetch: (request: Request, context: WebContext = {}) => {
+        if (context.clientAddress === undefined && !isAddressMissing) {
+          isAddressMissing = true;
+          server.write(
+            "WARN",
+            "the address of the client is not known, so all clients together share the limits on wrong passwords. Pass clientAddress with each request, see docs/node.md",
+          );
+        }
+        return answerWeb(server, path, request, context);
+      },
+      ready: () => server.ready,
+      close: async () => {
+        await server.close();
+        if (known.get(installation)?.server === server) {
+          known.delete(installation);
+        }
+      },
     },
-  });
+  );
 }
 
 /** Writes to the standard error output like the program does, but the token for the first administrator so that people see it. */
 const logTo = (publicUrl: string) => (entry: LogEntry) => {
-  process.stderr.write(entry.setup_token === undefined
-    ? `${JSON.stringify(entry)}\n`
-    : `\nPlotgres has no administrator yet. Open ${publicUrl} and create one with this token:\n\n    ${entry.setup_token}\n\nIt is valid until it is used, or until the next start.\n\n`);
+  process.stderr.write(
+    entry.setup_token === undefined
+      ? `${JSON.stringify(entry)}\n`
+      : `\nPlotgres has no administrator yet. Open ${publicUrl} and create one with this token:\n\n    ${entry.setup_token}\n\nIt is valid until it is used, or until the next start.\n\n`,
+  );
 };

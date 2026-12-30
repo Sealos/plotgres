@@ -9,7 +9,9 @@ try {
   console.log(`error ${error.message}`);
   process.exit(1);
 }
-const { status } = await analytics.fetch(new Request(`${process.env.PLOTGRES_PUBLIC_URL}/`), { clientAddress: "127.0.0.1" });
+const { status } = await analytics.fetch(new Request(`${process.env.PLOTGRES_PUBLIC_URL}/`), {
+  clientAddress: "127.0.0.1",
+});
 const ways = entries.filter((entry) => entry.runs_as !== undefined);
 console.log(ways.map(({ runs_as: runsAs, reason, pid }) => `${runsAs} ${status} ${reason ?? pid}`).join("\n"));
 if (process.env.WAIT === undefined) {

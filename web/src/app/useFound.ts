@@ -12,8 +12,12 @@ export const longest = 200;
 export function useSettled<Text extends string | undefined>(text: Text): Text {
   const [settled, setSettled] = useState(text);
   useEffect(() => {
-    const timer = window.setTimeout(() => { setSettled(text); }, pause);
-    return () => { window.clearTimeout(timer); };
+    const timer = window.setTimeout(() => {
+      setSettled(text);
+    }, pause);
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [text]);
   return settled ?? text;
 }
@@ -26,6 +30,8 @@ export function useFound(text: string): ReadonlySet<string> {
   const asked = useSettled(text);
   const query = asked.trim().slice(0, longest);
   // An old answer says nothing about what was typed since.
-  const { data } = useResource<{ items: readonly ItemReference[] }>(query === "" || asked !== text ? undefined : `/api/library/search?q=${encodeURIComponent(query)}`);
+  const { data } = useResource<{ items: readonly ItemReference[] }>(
+    query === "" || asked !== text ? undefined : `/api/library/search?q=${encodeURIComponent(query)}`,
+  );
   return useMemo(() => new Set(data?.items.map(({ id }) => id)), [data]);
 }

@@ -10,7 +10,19 @@ import { type PeopleGroup, peopleGroupsPath } from "../groups/groups";
 import { type Role, roleOptions } from "../shell/navigation";
 import { useSession } from "../session/session";
 import { useSignInMethods } from "../session/useSignInMethods";
-import { Button, Checkbox, Dialog, Form, type FormErrors, FormFields, requireFields, Select, textOf, TextField, useToast } from "../ui";
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  Form,
+  type FormErrors,
+  FormFields,
+  requireFields,
+  Select,
+  textOf,
+  TextField,
+  useToast,
+} from "../ui";
 import type { NewPasswordLink } from "./PasswordLinkDialog";
 import { userErrorFields } from "./users";
 import styles from "./users.module.css";
@@ -46,7 +58,9 @@ function AddUserForm({ canEmail, onClose, onAdded, onRefused }: Omit<AddUserDial
   const [role, setRole] = useState<Role>("viewer");
   const [levels, setLevels] = useState<Readonly<Record<string, AccessLevel>>>({});
   // Without them, the user can still be added.
-  const connections = useResource<{ connections: readonly (Named & Pick<ConnectionSettings, "default_access">)[] }>("/api/connections").data?.connections ?? [];
+  const connections =
+    useResource<{ connections: readonly (Named & Pick<ConnectionSettings, "default_access">)[] }>("/api/connections")
+      .data?.connections ?? [];
   const loadedGroups = useResource<{ groups: readonly PeopleGroup[] }>(peopleGroupsPath);
   const groups = loadedGroups.data?.groups ?? [];
   const [joined, setJoined] = useState<readonly string[]>([]);
@@ -57,7 +71,12 @@ function AddUserForm({ canEmail, onClose, onAdded, onRefused }: Omit<AddUserDial
     const sends = values.has("send_email");
     setPending(true);
     try {
-      const { id, name, email, password_link: link } = await api.request<UserAccount & { password_link?: PasswordLink }>("/api/users", {
+      const {
+        id,
+        name,
+        email,
+        password_link: link,
+      } = await api.request<UserAccount & { password_link?: PasswordLink }>("/api/users", {
         method: "POST",
         body: {
           name: textOf(values, "name").trim(),
@@ -70,25 +89,41 @@ function AddUserForm({ canEmail, onClose, onAdded, onRefused }: Omit<AddUserDial
       for (const connection of role === "administrator" ? [] : connections) {
         const access = levels[connection.id];
         if (access !== undefined && access !== connection.default_access) {
-          await api.request(`/api/connections/${connection.id}/grants/${id}`, { method: "PUT", body: { access } }).catch(() => { failed.push(connection.name); });
+          await api
+            .request(`/api/connections/${connection.id}/grants/${id}`, { method: "PUT", body: { access } })
+            .catch(() => {
+              failed.push(connection.name);
+            });
         }
       }
       if (failed.length > 0) {
-        toast("error", `${name} was added, but the access to ${failed.join(" and ")} was not saved. Choose it again on their page.`);
+        toast(
+          "error",
+          `${name} was added, but the access to ${failed.join(" and ")} was not saved. Choose it again on their page.`,
+        );
       }
       const missed: string[] = [];
       for (const group of role === "administrator" ? [] : groups.filter((one) => joined.includes(one.id))) {
-        await api.request(`${peopleGroupsPath}/${group.id}/members`, { method: "POST", body: { user_ids: [id] } }).catch(() => { missed.push(`“${group.name}”`); });
+        await api
+          .request(`${peopleGroupsPath}/${group.id}/members`, { method: "POST", body: { user_ids: [id] } })
+          .catch(() => {
+            missed.push(`“${group.name}”`);
+          });
       }
       if (missed.length > 0) {
         toast("error", `${name} was added, but not to ${missed.join(" and ")}. Do it again on their page.`);
       }
       if (link === undefined) {
-        toast("success", `${name} was added. ${
-          !sends ? "They sign in through a provider with this email."
-            : passwords ? `A link to choose a password is on its way to ${email}.`
-            : `An email that says how to sign in is on its way to ${email}.`
-        }`);
+        toast(
+          "success",
+          `${name} was added. ${
+            !sends
+              ? "They sign in through a provider with this email."
+              : passwords
+                ? `A link to choose a password is on its way to ${email}.`
+                : `An email that says how to sign in is on its way to ${email}.`
+          }`,
+        );
       } else if (signal.aborted) {
         toast("success", `${name} was added, but the link was not shown. Create a new one on their page.`);
       }
@@ -111,7 +146,9 @@ function AddUserForm({ canEmail, onClose, onAdded, onRefused }: Omit<AddUserDial
       pending={pending}
       errors={errors}
       validate={(values) => requireFields(values, { name: "Enter a name.", email: "Enter an email." })}
-      onSubmit={(values) => { void add(values); }}
+      onSubmit={(values) => {
+        void add(values);
+      }}
     >
       <FormFields saving={pending}>
         <TextField name="name" label="Name" autoComplete="off" data-autofocus />
@@ -120,11 +157,27 @@ function AddUserForm({ canEmail, onClose, onAdded, onRefused }: Omit<AddUserDial
           label="Email"
           type="email"
           autoComplete="off"
-          hint={(passwords ? "They sign in with it." : "Use the one that they have at the provider, which connects them.")
-            + (canEmail ? "" : passwords ? " Plotgres sends nothing there: you get a link to give to them." : " Plotgres sends nothing there.")}
+          hint={
+            (passwords ? "They sign in with it." : "Use the one that they have at the provider, which connects them.") +
+            (canEmail
+              ? ""
+              : passwords
+                ? " Plotgres sends nothing there: you get a link to give to them."
+                : " Plotgres sends nothing there.")
+          }
         />
-        <Select name="role" label="Role" value={role} options={roleOptions} onChange={(event) => { setRole(event.target.value as Role); }} />
-        {role !== "administrator" && loadedGroups.error !== undefined && <p role="alert">The groups could not be loaded. You can add the person to them later, on their page.</p>}
+        <Select
+          name="role"
+          label="Role"
+          value={role}
+          options={roleOptions}
+          onChange={(event) => {
+            setRole(event.target.value as Role);
+          }}
+        />
+        {role !== "administrator" && loadedGroups.error !== undefined && (
+          <p role="alert">The groups could not be loaded. You can add the person to them later, on their page.</p>
+        )}
         {role !== "administrator" && groups.length > 0 && (
           <fieldset className={styles.data}>
             <legend>Groups</legend>
@@ -133,26 +186,46 @@ function AddUserForm({ canEmail, onClose, onAdded, onRefused }: Omit<AddUserDial
                 key={id}
                 name={`group-${id}`}
                 label={name}
-                hint={access.length === 0 ? "Gives nothing yet" : `Gives ${access.map((given) => `${accessNames[cappedBy(role, given.access)]} on ${given.name}`).join(", ")}`}
+                hint={
+                  access.length === 0
+                    ? "Gives nothing yet"
+                    : `Gives ${access.map((given) => `${accessNames[cappedBy(role, given.access)]} on ${given.name}`).join(", ")}`
+                }
                 checked={joined.includes(id)}
-                onChange={({ target }) => { setJoined(target.checked ? [...joined, id] : joined.filter((other) => other !== id)); }}
+                onChange={({ target }) => {
+                  setJoined(target.checked ? [...joined, id] : joined.filter((other) => other !== id));
+                }}
               />
             ))}
           </fieldset>
         )}
-        <DataAccess role={role} connections={connections} levels={levels} groups={groups.filter(({ id }) => joined.includes(id))} onChange={setLevels} />
+        <DataAccess
+          role={role}
+          connections={connections}
+          levels={levels}
+          groups={groups.filter(({ id }) => joined.includes(id))}
+          onChange={setLevels}
+        />
         {canEmail && (
           <Checkbox
             name="send_email"
             label={passwords ? "Send the link by email" : "Tell them by email"}
             defaultChecked
-            hint={passwords ? "They choose a password with it. Otherwise you get it, to give to them." : "The message says how to sign in."}
+            hint={
+              passwords
+                ? "They choose a password with it. Otherwise you get it, to give to them."
+                : "The message says how to sign in."
+            }
           />
         )}
       </FormFields>
       <div>
-        <Button type="submit" variant="primary" pending={pending}>Add user</Button>{" "}
-        <Button variant="quiet" onClick={onClose}>Cancel</Button>
+        <Button type="submit" variant="primary" pending={pending}>
+          Add user
+        </Button>{" "}
+        <Button variant="quiet" onClick={onClose}>
+          Cancel
+        </Button>
       </div>
     </Form>
   );
@@ -176,9 +249,12 @@ function DataAccess({ role, connections, levels, groups, onChange }: DataAccessP
   if (role === "administrator") {
     return <p>Administrators see the data of every connection.</p>;
   }
-  const levelOf = ({ id, default_access: byDefault }: DataAccessProps["connections"][number]) => levels[id] ?? byDefault;
+  const levelOf = ({ id, default_access: byDefault }: DataAccessProps["connections"][number]) =>
+    levels[id] ?? byDefault;
   const given = new Set(groups.flatMap(({ access }) => access.map(({ connection_id: id }) => id)));
-  const hidden = connections.filter((connection) => levelOf(connection) === "none" && !given.has(connection.id)).map(({ name }) => name);
+  const hidden = connections
+    .filter((connection) => levelOf(connection) === "none" && !given.has(connection.id))
+    .map(({ name }) => name);
   return (
     <fieldset className={styles.data}>
       <legend>What they can use</legend>
@@ -188,11 +264,20 @@ function DataAccess({ role, connections, levels, groups, onChange }: DataAccessP
           name={`access-${connection.id}`}
           label={connection.name}
           value={levelOf(connection)}
-          options={levelsFor(role, levelOf(connection)).map(({ value, label }) => ({ value, label: value === connection.default_access ? `${label} (default)` : label }))}
-          onChange={(event) => { onChange({ ...levels, [connection.id]: event.target.value as AccessLevel }); }}
+          options={levelsFor(role, levelOf(connection)).map(({ value, label }) => ({
+            value,
+            label: value === connection.default_access ? `${label} (default)` : label,
+          }))}
+          onChange={(event) => {
+            onChange({ ...levels, [connection.id]: event.target.value as AccessLevel });
+          }}
         />
       ))}
-      <p role="status">{hidden.length === 0 ? "" : `They will not see the data of ${hidden.join(", ")}. Cards with it say “No access”. Choose ${accessNames.view} to show it to them.`}</p>
+      <p role="status">
+        {hidden.length === 0
+          ? ""
+          : `They will not see the data of ${hidden.join(", ")}. Cards with it say “No access”. Choose ${accessNames.view} to show it to them.`}
+      </p>
     </fieldset>
   );
 }

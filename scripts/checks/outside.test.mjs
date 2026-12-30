@@ -25,13 +25,28 @@ test("finds the links of a text, and neither examples nor code", () => {
   const text = [
     "[a](https://a.dev/x#part), [b](https://b.dev/wiki/Name_(thing)) and <https://c.dev>. [a again](https://a.dev/x)",
     "[ours](installation.md), [example](https://plotgres.example.com/a), [here](http://localhost:8080), [ip](http://127.0.0.1:1/)",
-    "`[code](https://code.dev)`", "```sh", "curl <https://code.dev>", "```", '<a href="https://d.dev/y">d</a>',
-    "  ```yaml", "  [z](https://code.dev)", "  ```", "[last](https://e.dev/)",
+    "`[code](https://code.dev)`",
+    "```sh",
+    "curl <https://code.dev>",
+    "```",
+    '<a href="https://d.dev/y">d</a>',
+    "  ```yaml",
+    "  [z](https://code.dev)",
+    "  ```",
+    "[last](https://e.dev/)",
   ].join("\n");
-  assert.deepEqual(linksIn(text).sort(), ["https://a.dev/x", "https://b.dev/wiki/Name_(thing)", "https://c.dev", "https://d.dev/y", "https://e.dev/"]);
+  assert.deepEqual(linksIn(text).sort(), [
+    "https://a.dev/x",
+    "https://b.dev/wiki/Name_(thing)",
+    "https://c.dev",
+    "https://d.dev/y",
+    "https://e.dev/",
+  ]);
 });
 
 test("only calls a link broken if a reader would see it too", () => {
-  for (const answer of [{ status: 404 }, { status: 410 }, { code: "ENOTFOUND" }, { code: "CERT_HAS_EXPIRED" }]) assert.ok(judgeAnswer(answer));
-  for (const answer of [{ status: 200 }, { status: 403 }, { status: 429 }, { status: 503 }, { code: "TimeoutError" }]) assert.equal(judgeAnswer(answer), undefined);
+  for (const answer of [{ status: 404 }, { status: 410 }, { code: "ENOTFOUND" }, { code: "CERT_HAS_EXPIRED" }])
+    assert.ok(judgeAnswer(answer));
+  for (const answer of [{ status: 200 }, { status: 403 }, { status: 429 }, { status: 503 }, { code: "TimeoutError" }])
+    assert.equal(judgeAnswer(answer), undefined);
 });

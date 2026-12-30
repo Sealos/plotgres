@@ -90,19 +90,24 @@ type Environment = Record<string, string | undefined>;
 export function read(options: PlotgresOptions = {}, environment: Environment = process.env): Read {
   const values = collect(options, environment);
   const missing = required.flatMap(({ option, name, meaning }) =>
-    (values.get(name) || (name === "PLOTGRES_ENCRYPTION_KEY" && values.get(`${name}_FILE`))
+    values.get(name) || (name === "PLOTGRES_ENCRYPTION_KEY" && values.get(`${name}_FILE`))
       ? []
-      : [`${option} is missing: ${meaning}. Give it at the init, or set ${name}.`]));
+      : [`${option} is missing: ${meaning}. Give it at the init, or set ${name}.`],
+  );
   if (missing.length > 0) {
     if (!values.get("PLOTGRES_DATABASE_URL") && environment.DATABASE_URL !== undefined) {
-      missing.push("There is a DATABASE_URL in the environment. Plotgres does not use it, because it can belong to your application.");
+      missing.push(
+        "There is a DATABASE_URL in the environment. Plotgres does not use it, because it can belong to your application.",
+      );
     }
     throw new TypeError(missing.join("\n"));
   }
   const text = (name: string) => values.get(name) ?? "";
   const publicUrl = text("PLOTGRES_PUBLIC_URL");
   if (!URL.canParse(publicUrl) || !/^https?:\/\//i.test(publicUrl)) {
-    throw new TypeError("publicUrl, or PLOTGRES_PUBLIC_URL, must start with https:// or http://, such as https://example.com/analytics");
+    throw new TypeError(
+      "publicUrl, or PLOTGRES_PUBLIC_URL, must start with https:// or http://, such as https://example.com/analytics",
+    );
   }
   const { username, password, origin, pathname } = new URL(publicUrl);
   if (username !== "" || password !== "") {
@@ -123,16 +128,25 @@ export function read(options: PlotgresOptions = {}, environment: Environment = p
   if (!values.get(levelName) && namesPlotgres(environment.DEBUG)) {
     values.set(levelName, "debug");
   }
-  values.set("PLOTGRES_TRUSTED_PROXIES", [peer, text("PLOTGRES_TRUSTED_PROXIES")].filter((part) => part.trim() !== "").join(", "));
+  values.set(
+    "PLOTGRES_TRUSTED_PROXIES",
+    [peer, text("PLOTGRES_TRUSTED_PROXIES")].filter((part) => part.trim() !== "").join(", "),
+  );
   const place = placeOf(text("PLOTGRES_DATABASE_URL"), text("PLOTGRES_DATABASE_SCHEMA") || "plotgres");
   return {
-    data: { settings: [...values], certificates: authorities(), runtime: memory === "" ? {} : { GOMEMLIMIT: `${memory}MiB` } },
+    data: {
+      settings: [...values],
+      certificates: authorities(),
+      runtime: memory === "" ? {} : { GOMEMLIMIT: `${memory}MiB` },
+    },
     runAs,
     isDebug: values.get(levelName) === "debug",
     publicUrl,
     origin,
     path: pathname.replace(/\/+$/, ""),
-    installation: createHash("sha256").update(JSON.stringify([placeOfOrAll(text("PLOTGRES_DATABASE_URL")), place.schema])).digest("base64"),
+    installation: createHash("sha256")
+      .update(JSON.stringify([placeOfOrAll(text("PLOTGRES_DATABASE_URL")), place.schema]))
+      .digest("base64"),
     place,
   };
 }
@@ -142,9 +156,21 @@ const runAsName = "PLOTGRES_RUN_AS";
 const memoryName = "PLOTGRES_MEMORY_LIMIT_MEGABYTES";
 
 const required = [
-  { option: "databaseUrl", name: "PLOTGRES_DATABASE_URL", meaning: "the database for the data of Plotgres, such as postgres://user:password@host:5432/database" },
-  { option: "encryptionKey", name: "PLOTGRES_ENCRYPTION_KEY", meaning: "32 bytes in base64, which you create once with: openssl rand -base64 32" },
-  { option: "publicUrl", name: "PLOTGRES_PUBLIC_URL", meaning: "where people open Plotgres, such as https://example.com/analytics" },
+  {
+    option: "databaseUrl",
+    name: "PLOTGRES_DATABASE_URL",
+    meaning: "the database for the data of Plotgres, such as postgres://user:password@host:5432/database",
+  },
+  {
+    option: "encryptionKey",
+    name: "PLOTGRES_ENCRYPTION_KEY",
+    meaning: "32 bytes in base64, which you create once with: openssl rand -base64 32",
+  },
+  {
+    option: "publicUrl",
+    name: "PLOTGRES_PUBLIC_URL",
+    meaning: "where people open Plotgres, such as https://example.com/analytics",
+  },
 ];
 
 /** The settings by their names. Nothing else of the environment is looked at, because the application has secrets there. */
@@ -176,10 +202,16 @@ function collect(options: PlotgresOptions, environment: Environment): Map<string
     give(name, value, `The setting ${name}`);
   }
   // A value and the file that has it are one setting, so the init replaces both.
-  const setting = (name: string) => (name.startsWith(secretPrefix) ? name : name.replace(/^(PLOTGRES_SAML_METADATA)_URL$|_FILE$/, "$1"));
+  const setting = (name: string) =>
+    name.startsWith(secretPrefix) ? name : name.replace(/^(PLOTGRES_SAML_METADATA)_URL$|_FILE$/, "$1");
   const settled = new Set([...given.keys()].map(setting));
   for (const [name, value] of Object.entries(environment)) {
-    if (value !== undefined && (known.has(name) || name.startsWith(secretPrefix)) && name !== listenAddress && !settled.has(setting(name))) {
+    if (
+      value !== undefined &&
+      (known.has(name) || name.startsWith(secretPrefix)) &&
+      name !== listenAddress &&
+      !settled.has(setting(name))
+    ) {
       given.set(name, value);
     }
   }
@@ -201,7 +233,10 @@ function contentOf(file: string): string {
   try {
     return readFileSync(file, "utf8").trim();
   } catch (error) {
-    throw new TypeError(`The file in ${databaseFile} cannot be read: ${(error as NodeJS.ErrnoException).code ?? "unknown error"}`, { cause: error });
+    throw new TypeError(
+      `The file in ${databaseFile} cannot be read: ${(error as NodeJS.ErrnoException).code ?? "unknown error"}`,
+      { cause: error },
+    );
   }
 }
 
@@ -211,7 +246,11 @@ function placeOf(databaseUrl: string, schema: string): Read["place"] {
   }
   const { host, pathname, searchParams } = new URL(databaseUrl);
   // With an @, it is a password with a / that nobody encoded.
-  return { host: host || (searchParams.get("host") ?? ""), database: pathname.includes("@") ? "" : pathname.slice(1), schema };
+  return {
+    host: host || (searchParams.get("host") ?? ""),
+    database: pathname.includes("@") ? "" : pathname.slice(1),
+    schema,
+  };
 }
 
 /** The address without the user, so that a new password is not another installation. There can be several hosts, which URL does not read. */
@@ -232,7 +271,9 @@ function authorities(): string {
   if ("getCACertificates" in tls) {
     // Node complains on the standard error output if it is not there, as in small images.
     const hasSystem = process.platform !== "linux" || existsSync(process.env.SSL_CERT_DIR ?? "/etc/ssl/certs");
-    return [...new Set([...tls.getCACertificates("default"), ...(hasSystem ? tls.getCACertificates("system") : [])])].join("\n");
+    return [
+      ...new Set([...tls.getCACertificates("default"), ...(hasSystem ? tls.getCACertificates("system") : [])]),
+    ].join("\n");
   }
   const { rootCertificates } = tls as { rootCertificates: readonly string[] };
   const extra = process.env.NODE_EXTRA_CA_CERTS;

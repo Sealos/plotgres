@@ -7,9 +7,12 @@ const plain = { host: "db.example.com", port: 5432, database: "shop", username: 
 describe("the address of a database", () => {
   it.each([
     ["postgres://reader@db.example.com/shop", plain],
-    ["postgresql://reader:s3cret@db.example.com:6432/shop?sslmode=require", { ...plain, port: 6432, password: "s3cret", tlsMode: "require" }],
+    [
+      "postgresql://reader:s3cret@db.example.com:6432/shop?sslmode=require",
+      { ...plain, port: 6432, password: "s3cret", tlsMode: "require" },
+    ],
     ["  psql 'postgres://reader:s3cret@db.example.com/shop'\n", { ...plain, password: "s3cret" }],
-    ["DATABASE_URL=\"postgres://reader:a%40b%2Fc%25@db.example.com/shop\"", { ...plain, password: "a@b/c%" }],
+    ['DATABASE_URL="postgres://reader:a%40b%2Fc%25@db.example.com/shop"', { ...plain, password: "a@b/c%" }],
     ["postgres://reader:a@b:c@db.example.com/shop", { ...plain, password: "a@b:c" }],
     ["jdbc:postgresql://db.example.com/shop?user=reader&password=x%20y", { ...plain, password: "x y" }],
     ["postgres://reader@[2001:db8::1]:5433/shop", { ...plain, host: "2001:db8::1", port: 5433 }],
@@ -23,7 +26,10 @@ describe("the address of a database", () => {
 
   it("never chooses a mode that can go without encryption, and says what it leaves out", () => {
     const read = readAddress("postgres://reader@db.example.com/shop?sslmode=prefer&options=project%3Dsecret");
-    expect(read).toMatchObject({ host: "db.example.com", notes: [expect.stringContaining("Choose the TLS mode"), "Its other settings are left out."] });
+    expect(read).toMatchObject({
+      host: "db.example.com",
+      notes: [expect.stringContaining("Choose the TLS mode"), "Its other settings are left out."],
+    });
     expect(read).not.toHaveProperty("tlsMode");
     expect(JSON.stringify(read)).not.toContain("secret");
   });
@@ -53,10 +59,28 @@ describe("the address of a database", () => {
   });
 
   it("is recognised whatever its kind, and other texts are not", () => {
-    for (const text of ["postgres://db", "postgresql+asyncpg://u:p@db/x", "mysql://u:p@db/x", "host=db password=x", "x postgres://u:p@db", "app:s3cret@db.internal:5432/shop", "app:s3cret@db", "app:p@ss@db", "psql app:s3cret@db"]) {
+    for (const text of [
+      "postgres://db",
+      "postgresql+asyncpg://u:p@db/x",
+      "mysql://u:p@db/x",
+      "host=db password=x",
+      "x postgres://u:p@db",
+      "app:s3cret@db.internal:5432/shop",
+      "app:s3cret@db",
+      "app:p@ss@db",
+      "psql app:s3cret@db",
+    ]) {
       expect(looksLikeAddress(text)).toBe(true);
     }
-    for (const text of ["db.example.com", "Shop: EU @ night", "Shop:EU", "night@shop.example.com", "db:5432", "2001:db8::1", "https://db.example.com"]) {
+    for (const text of [
+      "db.example.com",
+      "Shop: EU @ night",
+      "Shop:EU",
+      "night@shop.example.com",
+      "db:5432",
+      "2001:db8::1",
+      "https://db.example.com",
+    ]) {
       expect(looksLikeAddress(text)).toBe(false);
     }
   });

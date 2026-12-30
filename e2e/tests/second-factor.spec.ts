@@ -14,7 +14,11 @@ test.use({ role: "administrator" });
 /** What an authenticator app shows. `later` is in periods of 30 seconds: each code works once, and the next one works already. */
 function codeOf(key: string, later = 0): string {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  const bits = key.replaceAll(" ", "").split("").map((letter) => alphabet.indexOf(letter).toString(2).padStart(5, "0")).join("");
+  const bits = key
+    .replaceAll(" ", "")
+    .split("")
+    .map((letter) => alphabet.indexOf(letter).toString(2).padStart(5, "0"))
+    .join("");
   const secret = Buffer.from(bits.match(/.{8}/g)?.map((byte) => parseInt(byte, 2)) ?? []);
   const period = Buffer.alloc(8);
   period.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + later));
@@ -26,11 +30,21 @@ function codeOf(key: string, later = 0): string {
 const appCode = (page: Page) => page.getByLabel("Code from your authenticator app");
 
 async function signOut(page: Page) {
-  expect((await page.request.delete("/api/session", { headers: { "Content-Type": "application/json", Origin: new URL(page.url()).origin } })).status()).toBe(204);
+  expect(
+    (
+      await page.request.delete("/api/session", {
+        headers: { "Content-Type": "application/json", Origin: new URL(page.url()).origin },
+      })
+    ).status(),
+  ).toBe(204);
   await page.goto("/");
 }
 
-test("a person adds a second factor, signs in with it, and an administrator resets it", async ({ page, request, browser }) => {
+test("a person adds a second factor, signs in with it, and an administrator resets it", async ({
+  page,
+  request,
+  browser,
+}) => {
   const email = `${unique("factor").replaceAll(" ", "-").toLowerCase()}@example.com`;
   const created = await request.post("/api/users", { data: { email, name: "Fay", role: "viewer", password } });
   expect(created.status()).toBe(201);

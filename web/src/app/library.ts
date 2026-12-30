@@ -27,7 +27,8 @@ export type LibraryItem = DashboardSummary | QuestionSummary;
 
 export const isQuestion = (item: LibraryItem): item is QuestionSummary => "visualization_type" in item;
 
-export const iconOf = (item: LibraryItem): IconName => (isQuestion(item) ? visualizationIcons[item.visualization_type] : "dashboards");
+export const iconOf = (item: LibraryItem): IconName =>
+  isQuestion(item) ? visualizationIcons[item.visualization_type] : "dashboards";
 
 export const pathOfItem = (item: LibraryItem) => `/${isQuestion(item) ? "questions" : "dashboards"}/${item.id}`;
 
@@ -65,11 +66,15 @@ export function useFolders() {
 /** Takes a deleted question off the list at once, so that nothing asks for it before the list is loaded again. */
 export function withoutQuestion(questions: Library["questions"] | undefined, id: string) {
   if (questions?.data !== undefined) {
-    questions.replace({ ...questions.data, questions: questions.data.questions.filter((question) => question.id !== id) });
+    questions.replace({
+      ...questions.data,
+      questions: questions.data.questions.filter((question) => question.id !== id),
+    });
   }
 }
 
-const ofKinds = <K extends "name" | "icon">(key: K) => Object.fromEntries(visualizationTypes.map((type) => [type, kindOf(type)[key]])) as Record<VisualizationType, Kind[K]>;
+const ofKinds = <K extends "name" | "icon">(key: K) =>
+  Object.fromEntries(visualizationTypes.map((type) => [type, kindOf(type)[key]])) as Record<VisualizationType, Kind[K]>;
 export const visualizationNames = ofKinds("name");
 export const visualizationIcons = ofKinds("icon");
 
@@ -102,14 +107,23 @@ export const offeredFacets = ({ types, connections, authors }: LibraryFacets): r
     name: "type",
     title: "Shown as",
     icon: "chart",
-    values: types.map((type) => ({ ...type, name: visualizationNames[type.id as VisualizationType], icon: visualizationIcons[type.id as VisualizationType] })),
+    values: types.map((type) => ({
+      ...type,
+      name: visualizationNames[type.id as VisualizationType],
+      icon: visualizationIcons[type.id as VisualizationType],
+    })),
   },
   { name: "connection", title: "Connection", icon: "connections", values: connections },
   { name: "author", title: "Author", icon: "user", values: authors },
 ];
 
 /** The address with one choice more or less. The one of useListAddress has what was typed into the search. */
-export function withFacet(search: URLSearchParams, name: (typeof facetNames)[number] | "tag", value: string | undefined, chosen = false): string {
+export function withFacet(
+  search: URLSearchParams,
+  name: (typeof facetNames)[number] | "tag",
+  value: string | undefined,
+  chosen = false,
+): string {
   const next = new URLSearchParams(search);
   if (name === "folder" || ["archive", "others"].includes(next.get("view") ?? "")) {
     next.delete("view"); // That is another way to choose what to see, or a list without filters.
@@ -151,9 +165,14 @@ export function facetsOf(items: readonly LibraryItem[]): LibraryFacets {
 
 /** Whether something can be chosen: what is the same for all items narrows nothing. */
 export const hasChoice = ({ total, folders, tags, types, connections, authors }: LibraryFacets) =>
-  [folders, types, connections, authors].some((values) => values.length > 1) || tags.some(({ count: times }) => times < total);
+  [folders, types, connections, authors].some((values) => values.length > 1) ||
+  tags.some(({ count: times }) => times < total);
 
-export const fits = (item: LibraryItem, { author, connection, type, folder, tags = [] }: Facets, folders: readonly Folder[]) =>
+export const fits = (
+  item: LibraryItem,
+  { author, connection, type, folder, tags = [] }: Facets,
+  folders: readonly Folder[],
+) =>
   (author === undefined || item.created_by.id === author) &&
   (connection === undefined || ("connection" in item && item.connection.id === connection)) &&
   (type === undefined || ("visualization_type" in item && item.visualization_type === type)) &&

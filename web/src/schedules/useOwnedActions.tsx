@@ -31,7 +31,9 @@ export function useOwnedActions<Item extends Owned>({ kind, again, lost, onChang
   const toast = useToast();
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
   const [dialog, setDialog] = useState<{ kind: "delete" | "owner"; item: Item }>();
-  const close = () => { setDialog(undefined); };
+  const close = () => {
+    setDialog(undefined);
+  };
   const isAdministrator = user.role === "administrator";
   const pathOf = ({ id }: Item) => `/api/${kind}s/${id}`;
 
@@ -56,14 +58,58 @@ export function useOwnedActions<Item extends Owned>({ kind, again, lost, onChang
     const mayStart = item.paused?.by !== "archive" && (isAdministrator || item.paused?.by !== "administrator");
     const mayTakeOver = isAdministrator && !isOwner && item.paused?.by === "owner";
     return (
-      <Menu label={`Actions for ${item.name}`} trigger={(props) => <IconButton {...props} icon="more" label={`Actions for ${item.name}`} pending={asked.has(item.id)} />}>
+      <Menu
+        label={`Actions for ${item.name}`}
+        trigger={(props) => (
+          <IconButton {...props} icon="more" label={`Actions for ${item.name}`} pending={asked.has(item.id)} />
+        )}
+      >
         {own(isOwner)}
-        {item.paused === null
-          ? <MenuItem onSelect={() => { void change(item, `${isOwner ? path : pausePath}/pause`, "is paused."); }}>Pause</MenuItem>
-          : mayStart && <MenuItem onSelect={() => { void change(item, `${pausePath}/resume`, again); }}>Start again</MenuItem>}
-        {mayTakeOver && <MenuItem onSelect={() => { void change(item, `${pausePath}/pause`, "stays paused until an administrator starts it again."); }}>Keep the owner from starting it</MenuItem>}
-        {isAdministrator && <MenuItem onSelect={() => { setDialog({ kind: "owner", item }); }}>Give to someone else</MenuItem>}
-        <MenuItem danger onSelect={() => { setDialog({ kind: "delete", item }); }}>Delete</MenuItem>
+        {item.paused === null ? (
+          <MenuItem
+            onSelect={() => {
+              void change(item, `${isOwner ? path : pausePath}/pause`, "is paused.");
+            }}
+          >
+            Pause
+          </MenuItem>
+        ) : (
+          mayStart && (
+            <MenuItem
+              onSelect={() => {
+                void change(item, `${pausePath}/resume`, again);
+              }}
+            >
+              Start again
+            </MenuItem>
+          )
+        )}
+        {mayTakeOver && (
+          <MenuItem
+            onSelect={() => {
+              void change(item, `${pausePath}/pause`, "stays paused until an administrator starts it again.");
+            }}
+          >
+            Keep the owner from starting it
+          </MenuItem>
+        )}
+        {isAdministrator && (
+          <MenuItem
+            onSelect={() => {
+              setDialog({ kind: "owner", item });
+            }}
+          >
+            Give to someone else
+          </MenuItem>
+        )}
+        <MenuItem
+          danger
+          onSelect={() => {
+            setDialog({ kind: "delete", item });
+          }}
+        >
+          Delete
+        </MenuItem>
       </Menu>
     );
   };
@@ -72,7 +118,14 @@ export function useOwnedActions<Item extends Owned>({ kind, again, lost, onChang
     <>
       <Dialog open={dialog?.kind === "owner"} title="Give to someone else" onClose={close}>
         {dialog !== undefined && (
-          <OwnerForm schedule={{ id: dialog.item.id, title: dialog.item.name, owner: dialog.item.owner }} onClose={close} onDone={() => { close(); onChanged(); }} />
+          <OwnerForm
+            schedule={{ id: dialog.item.id, title: dialog.item.name, owner: dialog.item.owner }}
+            onClose={close}
+            onDone={() => {
+              close();
+              onChanged();
+            }}
+          />
         )}
       </Dialog>
       <DeleteDialog
