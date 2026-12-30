@@ -24,14 +24,17 @@ function Areas({ chart, room, current }: { chart: TreeChart; room: Room; current
   // A sheet can get narrower when it is printed, and the areas with it.
   const isPaper = use(PaperContext) !== undefined;
   const across = (pixels: number) => (isPaper ? `${((100 * pixels) / room.width).toFixed(3)}%` : pixels);
-  return drawn(chart, room).map(({ part, path, box, isHeading, lines, hasValue }) => {
+  const areas = drawn(chart, room);
+  // A block without room for its heading is all of its parts.
+  const isCurrent = (key: string) => current === key || (current !== undefined && key.startsWith(`${current}.`) && !areas.some(({ path }) => path.join(".") === current));
+  return areas.map(({ part, path, box, isHeading, lines, hasValue }) => {
     const key = path.join(".");
     return (
       <div
         key={key}
         {...pathMark(path)}
         className={cx(styles.area, isHeading && styles.heading)}
-        data-current={current === key || undefined}
+        data-current={isCurrent(key) || undefined}
         style={{
           left: across(box.left), top: box.top, width: across(box.width), height: box.height,
           background: tintOf(part.color, part.level), color: inkOf(part.color, part.level),
@@ -46,11 +49,15 @@ function Areas({ chart, room, current }: { chart: TreeChart; room: Room; current
 
 /** Nobody can point at an area on paper, so those without a name are listed below. */
 function Unnamed({ chart, room }: { chart: TreeChart; room: Room }) {
-  const without = drawn(chart, room).filter(({ lines }) => lines.length === 0);
+  const areas = drawn(chart, room);
+  const without = [
+    ...chart.parts.filter((part, index) => part.children.length > 0 && !areas.some(({ isHeading, path }) => isHeading && path[0] === index)),
+    ...areas.filter(({ lines }) => lines.length === 0).map(({ part }) => part),
+  ];
   const more = without.length - mostWords;
   return without.length === 0 ? null : (
     <p className={styles.unnamed}>
-      Too small for a name: {without.slice(0, mostWords).map(({ part }) => `${part.part.label ?? ""} ${chart.format.number(part.text)}`).join("; ")}{more > 0 ? `; and ${String(more)} more` : ""}.
+      Too small for a name: {without.slice(0, mostWords).map((part) => `${part.part.label ?? ""} ${chart.format.number(part.text)}`).join("; ")}{more > 0 ? `; and ${String(more)} more` : ""}.
     </p>
   );
 }

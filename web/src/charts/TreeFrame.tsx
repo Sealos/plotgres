@@ -86,6 +86,9 @@ export function TreeFrame({ chart, children, below }: { chart: TreeChart; childr
     }
   };
   const onPointerMove = (event: PointerEvent) => {
+    if (event.pointerType === "touch") { // It scrolls the page. A tap is a click.
+      return;
+    }
     const path = pathOf(elementOf(event.target));
     setPointed(path && { chart, path, at: { x: event.clientX, y: event.clientY } });
   };
@@ -113,7 +116,7 @@ export function TreeFrame({ chart, children, below }: { chart: TreeChart; childr
       onBlur={() => { setPointed(undefined); setReached(undefined); }}
       onPointerMove={onPointerMove}
       onPointerLeave={(event) => {
-        if (event.pointerType === "mouse") {
+        if (event.pointerType !== "touch") {
           setPointed(undefined);
         }
       }}

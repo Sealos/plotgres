@@ -37,7 +37,7 @@ Siblings are sorted by size. Once there are too many to tell apart, the small on
 | One level | 30 | The names tell them apart |
 | Two levels, first | 8 | Each block needs a colour, and there are eight |
 | Two levels, second | 20 in each block | More would be too small to press in a card of usual size |
-| Any | At least 0.2% of the total | About 15 by 15 pixels in such a card. A single small part keeps its name, because "Other (1)" says less |
+| Any | At least 0.2% of the total | About 15 by 15 pixels in such a card. The seven largest siblings stay anyway, or 600 customers of the same size would be one grey area. A single small part keeps its name too, because "Other (1)" says less |
 
 The first level gets its colours from `assignColors`, so a category has the same colour as in other charts. Its parts are a paler step of that colour, mixed with the ground of the chart, and `tokens.test.ts` checks that text can be read on every step. With 30 areas on one level there are not enough colours. The seven largest have one, and the others are grey like "Other".
 

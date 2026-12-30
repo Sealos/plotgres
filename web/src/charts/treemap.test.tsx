@@ -87,6 +87,12 @@ describe("a treemap", () => {
     expect(groupsOf(other?.part ?? { result: sales, rows: [], places: [] }, [0])).toEqual([{ column: 0, values: rows.slice(29).map(([name]) => name) }]);
   });
 
+  it("shows the largest parts even if all of them are small", () => {
+    const rows = Array.from({ length: 600 }, (_, row): Value[] => [`Customer ${String(row)}`, "", "1"]);
+    const { parts } = treeOf(resultOf(rows), { type: "treemap", x: "region", series: [{ column: "sales" }] });
+    expect(parts.map(({ label }) => label).slice(6)).toEqual(["Customer 6", "Other (593)"]);
+  });
+
   it("waits for all rows, and warns if some are missing", () => {
     expect(prepareChart({ ...sales, partial: true }, nested).state).toBe("waiting");
     expect(prepareChart({ ...sales, truncated: true }, nested)).toMatchObject({ notes: ["1 row is not shown because it has no value.", "Rows are missing, so the sums and shares are incomplete."] });

@@ -46,10 +46,12 @@ interface Limits {
   most: readonly number[];
   /** A share of the whole. */
   least: number;
+  /** This many of the largest siblings stay, however small they are. Otherwise 600 parts of the same size would be nothing but "Other". */
+  always: number;
 }
 
 /** With one level, names tell the parts apart. With two, colours have to, and there are eight. internal/reports/tree.go has the same limits. */
-const limitsOf = (levels: number): Limits => ({ most: levels === 1 ? [30] : [colorSlots.length, 20], least: 0.002 });
+const limitsOf = (levels: number): Limits => ({ most: levels === 1 ? [30] : [colorSlots.length, 20], least: 0.002, always: 7 });
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
 
@@ -115,7 +117,7 @@ export function prepareTree(result: ResultSet, { spec, x, group, series: [{ colu
     }).sort(bySize);
     const most = limits.most[level] ?? 0;
     const small = sized.findIndex(({ size }) => size < limits.least);
-    const shown = Math.min(sized.length > most ? most - 1 : sized.length, small < 0 || small === sized.length - 1 ? sized.length : small);
+    const shown = Math.min(sized.length > most ? most - 1 : sized.length, small < 0 || small === sized.length - 1 ? sized.length : Math.max(small, limits.always));
     const rest = sized.slice(shown);
     const colored = sized.slice(0, Math.min(shown, sized.length > colorSlots.length ? colorSlots.length - 1 : colorSlots.length));
     const colors = parent === undefined ? assignColors(colored.map(({ heading }) => nameOf(heading.value)), known) : [];

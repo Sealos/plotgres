@@ -32,6 +32,9 @@ type treePart struct {
 // leastPart is the smallest share of the whole that has a part of its own, unless it is the only one that is so small.
 const leastPart = 0.002
 
+// alwaysParts is how many of the largest siblings stay, however small they are.
+const alwaysParts = 7
+
 // mostParts is how many siblings a treemap has at most on each level. The web app has the same limits.
 func mostParts(levels int) []int {
 	if levels == 1 {
@@ -193,7 +196,7 @@ func (d divider) divide(rows []int, level int, parent *treePart) []treePart {
 		shown = d.most[level] - 1
 	}
 	if small := slices.IndexFunc(sized, func(s sizedPart) bool { return s.size < leastPart }); small >= 0 && small < len(sized)-1 {
-		shown = min(shown, small)
+		shown = min(shown, max(small, alwaysParts))
 	}
 	var colors []int
 	if parent == nil {

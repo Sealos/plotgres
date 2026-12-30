@@ -710,9 +710,9 @@ A gauge shows one number, from the [first row](#one-number-from-several-rows), b
 
 A treemap shows what a total is made of, for example revenue by category and product. Each value is a rectangle, and the larger the value, the larger its area. **Areas** is the column with the names. **Split by** is optional and divides each area once more, so that every category becomes a block with its products in it.
 
-Rows with the same names are added up, and a note says so. An area needs a value above zero, so rows that are zero, negative or empty are left out, and the note counts them too. Point at an area, or tap it, to see its value and its share of the total and of its block. Small areas have no name of their own, because half a name would be misleading.
+Rows with the same names are added up, and a note says so. An area needs a value above zero, so rows that are zero, negative or empty are left out, and the note counts them too. Point at an area to see its value and its share of the total and of its block. Small areas have no name of their own, because half a name would be misleading. On a phone, the table button shows all names and values.
 
-There can be 30 areas, or 8 blocks with 20 parts each. The smallest ones beyond that, and those below 0.2% of the total, are put together as "Other". You can click it like any other area to see what is in it. Without blocks, only the seven largest areas have a colour of their own, and the rest are grey.
+There can be 30 areas, or 8 blocks with 20 parts each. The smallest ones beyond that, and those below 0.2% of the total, are put together as "Other". The seven largest always stay. You can click it like any other area to see what is in it. Without blocks, only the seven largest areas have a colour of their own, and the rest are grey.
 
 With the keyboard, the left and right arrow keys go from one area to the next, and down and up go into a block and back out.
 
