@@ -219,6 +219,9 @@ jobs:
           cache-from: type=gha,scope=image-${{ matrix.arch }}
           cache-to: type=gha,scope=image-${{ matrix.arch }},mode=max
       - run: scripts/smoke-test.sh plotgres:ci
+      # From the last release, also in the pull request of the next one. Both architectures store the same.
+      - if: matrix.arch == 'amd64'
+        run: node scripts/test-update.mjs ghcr.io/sealos/plotgres:latest plotgres:ci
       # Both architectures have the same packages.
       - if: github.event_name == 'pull_request' && matrix.arch == 'amd64'
         run: make scan-image SCAN_IMAGE=plotgres:ci
@@ -428,6 +431,8 @@ jobs:
       - run: make packages VERSION="$VERSION" PROGRAMS="$RUNNER_TEMP/built/programs $RUNNER_TEMP/built/more-programs"
         env:
           VERSION: *version
+          # The best compression takes two minutes. Nobody gets the packages of a pull request, and unpacked they are the same.
+          QUALITY: ${{ github.event_name == 'pull_request' && '4' || '11' }}
       # These files are what people get. The folders would lose the right of the program to be executed on the way.
       - run: |
           mkdir "$RUNNER_TEMP/packed"
