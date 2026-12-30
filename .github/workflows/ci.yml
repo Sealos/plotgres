@@ -219,7 +219,7 @@ jobs:
           cache-from: type=gha,scope=image-${{ matrix.arch }}
           cache-to: type=gha,scope=image-${{ matrix.arch }},mode=max
       - run: scripts/smoke-test.sh plotgres:ci
-      # From the last release, also in the pull request of the next one. The architectures store the same.
+      # From the last release, also in the pull request of the next one. Both architectures store the same.
       - if: matrix.arch == 'amd64'
         run: node scripts/test-update.mjs ghcr.io/sealos/plotgres:latest plotgres:ci
       # Both architectures have the same packages.

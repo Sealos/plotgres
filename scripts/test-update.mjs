@@ -1,5 +1,5 @@
 // Updates an installation with data from one version of Plotgres to another, as people do, and looks whether everything is
-// still there. CI does it from the last release with every image that it builds.
+// still there. CI does it from the last release to the image for amd64.
 //
 // usage: node scripts/test-update.mjs OLD_IMAGE NEW_IMAGE [POSTGRESQL...]
 //
@@ -7,6 +7,7 @@
 // release knows. Needs Docker, and nothing from npm.
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -18,6 +19,9 @@ const docker = (...parts) => execFileSync("docker", parts, { encoding: "utf8", s
 const newKey = () => randomBytes(32).toString("base64");
 const ada = { email: "ada@example.com", password: "made-up password" };
 const bo = { email: "bo@example.com", password: "another made-up password" };
+
+/** 0.10.0 is after 0.9.1. */
+const isAfter = (a, b) => a.localeCompare(b, "en", { numeric: true }) > 0;
 
 let failures = 0;
 function check(what, good, detail) {
@@ -47,11 +51,12 @@ class Installation {
     this.database = `${this.name}-postgres`;
     this.server = `${this.name}-server`;
     this.settings = { PLOTGRES_DATABASE_URL: `postgres://plotgres:plotgres@${this.database}/plotgres?sslmode=disable`, PLOTGRES_ENCRYPTION_KEY: newKey() };
-    docker("network", "create", this.name);
-    docker("run", "--detach", "--name", this.database, "--network", this.name, "--env", "POSTGRES_USER=plotgres", "--env", "POSTGRES_PASSWORD=plotgres", `postgres:${postgres}-alpine`);
+    this.postgres = postgres;
   }
 
   async prepare() {
+    docker("network", "create", this.name);
+    docker("run", "--detach", "--name", this.database, "--network", this.name, "--env", "POSTGRES_USER=plotgres", "--env", "POSTGRES_PASSWORD=plotgres", `postgres:${this.postgres}-alpine`);
     // The image starts PostgreSQL twice, and only the second one listens to the network.
     await this.until("PostgreSQL", () => { docker("exec", this.database, "pg_isready", "--host", "127.0.0.1", "--username", "plotgres"); return true; });
     this.sql("plotgres", "CREATE DATABASE shop");
@@ -140,10 +145,13 @@ class Installation {
     return cookie;
   }
 
-  /** The rows of a saved question, which needs the password of the connection. */
+  /** The rows of a saved question, which needs the password of the connection. Otherwise the answer that has none. */
   async rows(cookie, path) {
     const { status, text } = await this.ask(cookie, "POST", `${path}/run`, {});
-    return status === 200 ? text.split("\n").filter((line) => line.startsWith("[")) : [`${status} ${text}`];
+    const lines = text.trimEnd().split("\n");
+    // An error can come after the first rows. The last line says how it ended.
+    const { row_count: count, error } = status === 200 ? JSON.parse(lines.at(-1)) : {};
+    return count === undefined || error ? [`${status} ${text}`] : lines.filter((line) => line.startsWith("["));
   }
 }
 
@@ -179,6 +187,8 @@ async function test(postgres) {
     await plotgres.prepare();
     if (await plotgres.start(before)) throw new Error(`The old version does not start:\n${plotgres.logs()}`);
     const { cookie, question, paths } = await fill(plotgres);
+    // Plotgres looks at the rights of a new connection in the background.
+    await plotgres.until("The check of the rights", async () => (await plotgres.get(cookie, "GET", paths.find((path) => path.includes("connections")))).rights_check?.checked_at !== null);
     const kept = new Map();
     for (const path of paths) kept.set(path, await plotgres.get(cookie, "GET", path));
     const rows = await plotgres.rows(cookie, `/api/questions/${question}`);
@@ -198,9 +208,16 @@ async function test(postgres) {
       check(`${what}, the database is as it was`, plotgres.fingerprint() === stored);
     }
 
-    const ended = await plotgres.start(after);
-    check("the new version starts", ended === undefined, ended);
+    // It is a valid key, so the server starts and updates the tables, and cannot read what is encrypted.
+    let ended = await plotgres.start(after, { PLOTGRES_ENCRYPTION_KEY: newKey() });
+    check("with another encryption key, the new version starts", ended === undefined, ended);
     console.log(`      with ${migrations() - known} new migrations`);
+    if (ended !== undefined) return;
+    const [refused = "no rows"] = await plotgres.rows(cookie, `/api/questions/${question}`);
+    check("with another encryption key, it cannot read the password of the connection", refused.startsWith("409 ") && refused.includes('"password_unreadable"'), refused);
+
+    ended = await plotgres.start(after);
+    check("with the right key, it starts", ended === undefined, ended);
     if (ended !== undefined) return;
     const lookAgain = async (when) => {
       for (const [path, was] of kept) {
@@ -211,11 +228,6 @@ async function test(postgres) {
       check(`${when}, the question has the same rows`, isDeepStrictEqual(found, rows), found);
     };
     await lookAgain("after the update");
-    // It is a valid key, so the server starts, and cannot read what is encrypted.
-    await plotgres.start(after, { PLOTGRES_ENCRYPTION_KEY: newKey() });
-    check("with another encryption key, the question has no rows", !(await plotgres.rows(cookie, `/api/questions/${question}`)).includes(rows[0]));
-    await plotgres.start(after);
-    await lookAgain("with the right key again");
     // Last, because it changes when they signed in.
     for (const who of [ada, bo]) check(`${who.email} signs in with the password`, await plotgres.signIn(who).then(() => true, () => false));
     check("a wrong password is still wrong", (await plotgres.ask(undefined, "POST", "/api/session", { ...ada, password: "wrong" })).status === 401);
@@ -228,6 +240,12 @@ async function test(postgres) {
 // Nothing stays on this computer, also if somebody stops it.
 process.on("exit", () => { current?.remove(); });
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exit(1));
+// An old version that is built again, or a fork that is behind. Nobody updates to an older version.
+const [released, ours] = [docker("run", "--rm", before, "version").trim(), JSON.parse(readFileSync(new URL("../.github/release-please-manifest.json", import.meta.url), "utf8"))["."]];
+if (isAfter(released, ours)) {
+  console.log(`${before} is ${released}, which is newer than ${ours} here, so there is no update to test.`);
+  process.exit();
+}
 for (const postgres of versions) await test(postgres);
 console.log(failures === 0 ? "All checks passed." : `${failures} checks failed.`);
 process.exitCode = failures === 0 ? 0 : 1;

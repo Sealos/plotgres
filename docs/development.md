@@ -1120,9 +1120,9 @@ Keep these details in mind when you change the release workflows:
 
 - Everything is as it was, the question returns the same rows, and both users can sign in.
 - With a missing or invalid setting, the new version doesn't start, names the setting and leaves the database as it was.
-- With a different encryption key, it can't read the password of the connection. With the right key, everything works again.
+- If the first start has a different encryption key, the new version updates the tables but can't read the password of the connection. With the right key, everything works.
 
-CI does this with PostgreSQL 14 and 19 for every image it builds, so also in the release pull request. If a new feature stores something in a new way, add an example to `fill`, but only once the last release has the feature.
+CI does this with PostgreSQL 14 and 19 for the amd64 image, in the release pull request as well. If a new feature stores something in a new way, add an example to `fill`, but only once the last release has the feature.
 
 ### If a release cannot be completed
 
