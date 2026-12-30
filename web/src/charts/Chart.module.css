@@ -206,6 +206,16 @@
     color var(--quick);
 }
 
+/* An entry of a legend that is only read. */
+.legend .meaning {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 1.5rem;
+  padding: 0 var(--space-2);
+  color: var(--color-text-muted);
+}
+
 .legend button:hover {
   background: var(--color-hover);
   color: var(--color-text);
@@ -280,6 +290,14 @@
 
 .key[data-mark="bar"] {
   border-radius: 2px;
+}
+
+/* As its bars are drawn. */
+.key[data-mark="striped"] {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 2px;
+  background: repeating-linear-gradient(-45deg, currentcolor 0 3px, var(--color-surface) 3px 4.5px);
 }
 
 .key[data-mark="line"],

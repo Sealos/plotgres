@@ -140,7 +140,8 @@ function ScreenCanvas({ chart, hidden, averaged, events }: ChartCanvasProps) {
     };
     /** A line is too thin to say by itself that it can be pressed. */
     const point = ({ offsetX, offsetY }: { offsetX: number; offsetY: number }) => {
-      if (drawn.current !== undefined && chart.type !== "pie" && chart.type !== "scatter" && placeBeside(created, chart, hidden, offsetX, offsetY) !== undefined) {
+      const place = drawn.current === undefined || chart.type === "pie" || chart.type === "scatter" ? undefined : placeBeside(created, chart, hidden, offsetX, offsetY);
+      if (place !== undefined && partOfPlace(chart, place) !== undefined) {
         canvas.setCursorStyle("pointer");
       }
     };
