@@ -4,6 +4,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -136,13 +137,14 @@ func TestWhatWasFoundInTimeIsSaved(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	w.exec("CREATE TABLE found (n int)")
+	tries := 0
 	s := w.instance(func(ctx context.Context, run *Run) error {
-		_, err := run.SaveLast(ctx, nil, func(tx pgx.Tx) error {
-			if ctx.Err() == nil {
+		_, err := run.SaveLast(ctx, nil, func(ctx context.Context, tx pgx.Tx) error {
+			if tries++; tries == 1 {
 				<-ctx.Done() // As if somebody held a lock.
 				return ctx.Err()
 			}
-			_, err := tx.Exec(context.Background(), "INSERT INTO found VALUES (1)")
+			_, err := tx.Exec(ctx, "INSERT INTO found VALUES (1)")
 			return err
 		})
 		return err
@@ -178,5 +180,29 @@ func TestAJobThatDidNotBeginLosesNoAttempt(t *testing.T) {
 	defer cancel()
 	if status := s.execute(over, t.Context(), run); status != "interrupted" || w.runs(id) != "waiting 0" {
 		t.Errorf("it is %s, and the runs are %s", status, w.runs(id))
+	}
+}
+
+func TestAJobThatEndsBeforeItsWorkLosesNoAttempt(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		err  error
+		want string
+	}{{ErrNotBegun, "waiting 0"}, {errors.New("broken"), "waiting 1"}} {
+		w := newWorld(t)
+		s := w.instance(func(ctx context.Context, _ *Run) error {
+			<-ctx.Done()
+			return errors.Join(test.err, ctx.Err())
+		})
+		id := w.schedule(hourly)
+		w.pass(id, "61 minutes")
+		working, cancel := context.WithTimeout(t.Context(), time.Second)
+		if _, err := s.WorkDue(working, working, Call{At: w.now()}); err != nil {
+			t.Error(err)
+		}
+		cancel()
+		if got := w.runs(id); got != test.want {
+			t.Errorf("after %v, the runs are %s", test.err, got)
+		}
 	}
 }

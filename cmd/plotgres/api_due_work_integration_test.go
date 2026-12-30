@@ -14,6 +14,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/testdb"
 	"github.com/Sealos/plotgres/internal/testsmtp"
 )
 
@@ -284,6 +285,74 @@ func TestACallTellsWhatTookTooLong(t *testing.T) {
 	}
 	if runs := a.admin.reportRuns(report); len(runs) != 1 || !strings.Contains(fmt.Sprint(runs[0]["problem"]), "PLOTGRES_CRON_SECONDS") {
 		t.Errorf("the runs of the report are %v", runs)
+	}
+}
+
+// Somebody changes an alert and a report while a call saves what it found, until its time for jobs is over.
+func TestACallSavesWhatItFoundInTime(t *testing.T) {
+	t.Parallel()
+	mail := (&testsmtp.Server{}).Start(t)
+	a := newAPI(t, withMail(mail), byRoute(15*time.Second))
+	question := a.question(a.connection(), "SELECT 1 AS n")
+	alert := a.admin.alert(question, with(returnsRows, "destinations", to("ada@example.com", "bob@example.com")))
+	report := a.admin.report(a.dashboard(cardFor(question))["id"], weekly("destinations", to("cleo@example.com", "dan@example.com")))
+	a.makeDue()
+	tx, err := testdb.Connect(t, a.metadataURL, a.config.DatabaseSchema).Begin(t.Context()) // Not the connection that looks who waits.
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	for _, table := range []string{"alerts", "reports"} {
+		if _, err := tx.Exec(t.Context(), "SELECT FROM plotgres."+table+" FOR UPDATE"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	answered := make(chan answer, 1)
+	go func() { answered <- a.cron().send("GET", "/api/due-work", nil) }()
+	// waiting returns the transactions that wait for the lock.
+	waiting := func() string {
+		return scan[string](t, a.metadata, `SELECT coalesce(string_agg(pid || ' ' || xact_start, ', ' ORDER BY pid), '') FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ~ '(alerts|reports) WHERE schedule_id = .* FOR UPDATE'`)
+	}
+	var first string
+	a.await("the call to wait for both locks", func() bool {
+		first = waiting()
+		return strings.Contains(first, ", ")
+	})
+	var got *answer
+	a.await("the call to try again", func() bool {
+		select {
+		case done := <-answered: // It gave up.
+			got = &done
+			return true
+		default:
+		}
+		now := strings.Split(waiting(), ", ")
+		return len(now) == 2 && !strings.Contains(first, now[0]) && !strings.Contains(first, now[1])
+	})
+	if err := tx.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got == nil {
+		done := <-answered
+		got = &done
+	}
+	if done := got.want(http.StatusOK).decode(); done["succeeded"] != 2.0 || done["messages_sent"] != 4.0 {
+		t.Errorf("the answer is %v", done)
+	}
+	if got := a.admin.checks(alert); len(got) != 1 || got[0] != "triggered 1 told" {
+		t.Errorf("the checks are %q", got)
+	}
+	if runs := a.admin.reportRuns(report); len(runs) != 1 || runs[0]["problem"] != nil {
+		t.Errorf("the reports are %v", runs)
+	}
+	for _, address := range []string{"ada", "bob", "cleo", "dan"} {
+		if got := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.deliveries WHERE status = 'sent' AND recipient = $1", address+"@example.com"); got != 1 {
+			t.Errorf("%d messages to %s", got, address)
+		}
+	}
+	if got := len(mail.Messages()); got != 4 {
+		t.Errorf("%d messages", got)
 	}
 }
 

@@ -113,15 +113,15 @@ func (r *Run) Save(ctx context.Context, f func(pgx.Tx) error) error {
 // another attempt after this failure, which can be nil, it does not call f, and retried is true.
 //
 // If the time of a call ends meanwhile, it begins again with some more, so f can be called twice. Otherwise what was found in
-// time would be lost because somebody held a lock.
-func (r *Run) SaveLast(ctx context.Context, failure *Failure, f func(pgx.Tx) error) (retried bool, err error) {
+// time would be lost because somebody held a lock. f must use the context that it gets, because that of the job is over then.
+func (r *Run) SaveLast(ctx context.Context, failure *Failure, f func(context.Context, pgx.Tx) error) (retried bool, err error) {
 	if retried, err = r.saveLast(ctx, failure, f); err != nil && errors.Is(context.Cause(ctx), ErrOutOfTime) {
 		return r.saveLast(r.late, failure, f)
 	}
 	return retried, err
 }
 
-func (r *Run) saveLast(ctx context.Context, failure *Failure, f func(pgx.Tx) error) (retried bool, err error) {
+func (r *Run) saveLast(ctx context.Context, failure *Failure, f func(context.Context, pgx.Tx) error) (retried bool, err error) {
 	err = r.Save(ctx, func(tx pgx.Tx) error {
 		if failure != nil && !failure.Final {
 			if again, err := r.willRetry(ctx, tx, failure); err != nil {
@@ -130,7 +130,7 @@ func (r *Run) saveLast(ctx context.Context, failure *Failure, f func(pgx.Tx) err
 				return errRetried
 			}
 		}
-		return f(tx)
+		return f(ctx, tx)
 	})
 	if errors.Is(err, errRetried) {
 		return true, nil
@@ -175,6 +175,8 @@ var (
 	errStopping = errors.New("the server is stopping")
 	errRetried  = errors.New("there will be another attempt")
 
+	// ErrNotBegun is for a job whose time was over before its work began. The run is then given back, and that is no attempt.
+	ErrNotBegun = errors.New("the job had not begun")
 	// ErrOutOfTime is why a job ends when the time of a call is over. It counts as a failure, because a job that needs
 	// longer would otherwise begin again with each call.
 	ErrOutOfTime = &Failure{Message: "It took longer than one call for due work can last. An administrator can set PLOTGRES_CRON_SECONDS higher."}
@@ -754,7 +756,7 @@ func (s *Service) execute(server, late context.Context, run *Run) string {
 	cancel(nil)
 	renewing.Wait()
 	// The claim can end after the time of the call. That says nothing about the job.
-	outOfTime := began && err != nil && run.isOutOfTime(server) && !errors.Is(cause, errOwner)
+	outOfTime := began && err != nil && !errors.Is(err, ErrNotBegun) && run.isOutOfTime(server) && !errors.Is(cause, errOwner)
 	if outOfTime && !errors.As(err, new(*Failure)) {
 		err = ErrOutOfTime
 	}
