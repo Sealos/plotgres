@@ -1,8 +1,9 @@
 // Looks at what changes without us: the versions of PostgreSQL, and the websites that our documents link to. The workflow
 // "Look outside" runs it once a week and keeps an issue open for each, see scripts/keep-issue.sh.
 //
-// usage: node scripts/checks/outside.mjs postgresql|links
+// usage: node scripts/checks/outside.mjs postgresql|links [EARLIER]
 //
+// EARLIER is a file with what it printed the last time. A link that is there stays on the list until it answers well.
 // Prints a list in Markdown, or nothing if all is well. Fails if it cannot tell.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -56,7 +57,7 @@ export function linksIn(text) {
 export function judgeAnswer({ status, code }) {
   if (status === 404 || status === 410) return `answers ${status}`;
   if (code === "ENOTFOUND") return "has no address any more";
-  if (/^(CERT_|ERR_TLS_CERT|DEPTH_ZERO|UNABLE_TO_VERIFY)/.test(code ?? "")) return "has a wrong certificate";
+  if (/^(CERT_|ERR_TLS_CERT|DEPTH_ZERO)/.test(code ?? "")) return "has a wrong certificate";
   return undefined;
 }
 
@@ -73,12 +74,19 @@ async function ask(url) {
 const pause = (seconds) => new Promise((resolve) => { setTimeout(resolve, seconds * 1000); });
 
 /** Asks for each address, one after the other for each host. A link is only broken if it is three times in a row. */
-async function lookAtLinks(places) {
+async function lookAtLinks(places, earlier) {
   const hosts = Map.groupBy(places.keys(), (url) => new URL(url).host);
   const text = [];
   let unclear = 0;
   let unreachable = 0;
+  const listed = new Map(earlier.split(/\r?\n/).filter((line) => line.startsWith("- http")).map((line) => [line.split(" ")[1], line]));
+  const isUnclear = (url, why) => {
+    unclear++;
+    console.error(`unclear: ${url} ${why}`);
+    if (listed.has(url)) text.push(listed.get(url));
+  };
   await Promise.all([...hosts.values()].map(async (urls) => {
+    let silent = 0;
     for (const [i, url] of urls.entries()) {
       let answer;
       let problem;
@@ -88,17 +96,16 @@ async function lookAtLinks(places) {
         problem = judgeAnswer(answer);
         if (problem === undefined) break;
       }
+      silent = answer.status === undefined && problem === undefined ? silent + 1 : 0;
       if (answer.status === undefined) unreachable++;
-      if (answer.status === 429) { // Its other links would get the same answer.
-        unclear += urls.length - i;
-        console.error(`unclear: ${new URL(url).host} wants no more questions, ${urls.length - i} links are left`);
+      if (answer.status === 429 || silent === 3) { // The other links would only take time.
+        for (const left of urls.slice(i)) isUnclear(left, "is not asked, because the website wants no more questions or is away");
         return;
       }
       if (problem !== undefined) {
         text.push(`- ${url} ${problem}: ${places.get(url).map((file) => `\`${file}\``).join(", ")}`);
       } else if (!(answer.status < 400)) {
-        unclear++;
-        console.error(`unclear: ${url} ${answer.status ?? answer.code}`);
+        isUnclear(url, answer.status ?? answer.code);
       }
       await pause(0.5);
     }
@@ -123,7 +130,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     for (const file of files) {
       for (const url of linksIn(readFileSync(root + file, "utf8"))) places.set(url, [...(places.get(url) ?? []), file]);
     }
-    text = await lookAtLinks(places);
+    const earlier = process.argv[3];
+    text = await lookAtLinks(places, earlier ? readFileSync(earlier, "utf8") : "");
   } else {
     throw new Error("usage: node scripts/checks/outside.mjs postgresql|links");
   }

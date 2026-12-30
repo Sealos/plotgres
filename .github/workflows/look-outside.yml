@@ -34,9 +34,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - run: node scripts/checks/outside.mjs "$WHAT" | tee "$RUNNER_TEMP/found.md"
+      - run: |
+          scripts/keep-issue.sh "$TITLE" >"$RUNNER_TEMP/earlier.md"
+          node scripts/checks/outside.mjs "$WHAT" "$RUNNER_TEMP/earlier.md" | tee "$RUNNER_TEMP/found.md"
         shell: bash # Unlike the default, it stops when a command in a pipe fails.
         env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ matrix.title }}
           WHAT: ${{ matrix.what }}
       - run: scripts/keep-issue.sh "$TITLE" "$RUNNER_TEMP/found.md"
         env:
