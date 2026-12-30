@@ -233,6 +233,7 @@ test-packages-systems: ## Install the packages of `make packages` in containers,
 .PHONY: check-node
 check-node: $(NODE_DEPS) ## Lint the npm packages, check their types and run the tests that need no server
 	$(NODE) pnpm lint
+	$(NODE) pnpm typecheck
 	$(NODE) pnpm test
 
 .PHONY: lint-chart
@@ -355,3 +356,4 @@ e2e-down: ## Remove an end-to-end environment that was killed
 .PHONY: lint-e2e
 lint-e2e: $(E2E_DEPS) ## Lint the end-to-end tests and check their types
 	$(E2E) pnpm lint
+	$(E2E) pnpm typecheck

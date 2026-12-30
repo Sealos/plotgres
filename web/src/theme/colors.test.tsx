@@ -82,7 +82,7 @@ describe("before the first paint", () => {
   function open(path: string) {
     window.history.replaceState(null, "", path);
     // As a browser runs the file.
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval, @typescript-eslint/no-unsafe-call
+    // oxlint-disable-next-line typescript/no-implied-eval, typescript/no-unsafe-call
     new Function(script)();
     const applied = Object.fromEntries(Array.from(style, (name) => [name, style.getPropertyValue(name)]));
     for (const name of Object.keys(applied)) {

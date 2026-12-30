@@ -1,4 +1,6 @@
 import { readdirSync } from "node:fs";
+import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 /**
  * The parts of the web app, the lowest layer first. A part imports only from its own layer and from those below, so that
@@ -17,7 +19,7 @@ const layers = [
   ["gallery", "main", "routes", "shared", "SignedInLayout"],
 ];
 
-/** Files that still import from a layer above, and from which parts. Add none: move down what both need. */
+/** Files that still import from a layer above, and from which parts. Add none: move down what both need. @type {Record<string, string[] | undefined>} */
 const exceptions = {
   "charts/Chart.tsx": ["print"],
   "print/Sheet.tsx": ["dashboards"],
@@ -32,37 +34,66 @@ if (unknown.length > 0) {
   throw new Error(`Put ${unknown.join(", ")} into a layer in web/layers.js.`);
 }
 
+const src = fileURLToPath(new URL("src/", import.meta.url));
+
+/** The path within src, with /, or undefined for a file elsewhere. @param {string} path */
+function within(path) {
+  const inside = relative(src, path);
+  return inside.startsWith("..") || isAbsolute(inside) ? undefined : inside.replaceAll("\\", "/");
+}
+/** @param {string} path within src */
+const layerOf = (path) => layers.findIndex((parts) => parts.includes(path.split(/[/.]/, 1)[0] ?? ""));
+
 /**
- * @param {string[]} files
- * @param {number} layer
- * @param {readonly string[]} [allowed]
- * @param {string} [src] how these files name the folder src in an import
+ * What is wrong with an import, or undefined.
+ * @param {string} file that imports
+ * @param {unknown} source what stands after "from", or undefined if it is no text
  */
-function rules(files, layer, allowed = [], src = "(\\.\\./)+") {
-  const above = layers.slice(layer + 1).flat().filter((part) => !allowed.includes(part));
-  // A path that goes in and out of a folder again could lead anywhere.
-  const regex = `^${src}(${above.join("|")})([/.]|$)|^\\./\\.|/\\.?/|[^.]/\\.\\./`;
-  const message = "This part is in a layer above, or its path has a detour, see web/layers.js. Move down what both need.";
-  return {
-    files,
-    ignores: ["**/*.test.{ts,tsx}"],
-    rules: {
-      "no-restricted-imports": /** @type {["error", object]} */ (["error", { patterns: [{ regex, message }] }]),
-      // The one above does not look at import(), also not in a type.
-      "no-restricted-syntax": /** @type {["error", ...object[]]} */ ([
-        "error",
-        { selector: `:matches(ImportExpression, TSImportType)[source.value=/${regex.replaceAll("/", "\\/")}/]`, message },
-        { selector: "ImportExpression[source.type!='Literal']", message: "Write the path as a text in quotes, so that web/layers.js can check it." },
-      ]),
-    },
-  };
+export function problemOf(file, source) {
+  const from = within(file);
+  if (from === undefined || layerOf(from) === -1) {
+    return undefined; // Such as the helpers of the tests.
+  }
+  if (typeof source !== "string") {
+    return "Write the path as a text in quotes, so that web/layers.js can check it.";
+  }
+  const to = /^\.\.?(\/|$)/.test(source) ? within(resolve(dirname(file), source)) : undefined;
+  const part = to?.split(/[/.]/, 1)[0] ?? "";
+  if (to === undefined || layerOf(to) <= layerOf(from) || exceptions[from]?.includes(part)) {
+    return undefined;
+  }
+  return `${part} is in a layer above, see web/layers.js. Move down what both need.`;
 }
 
-export const layerRules = [
-  ...layers.slice(0, -1).flatMap((parts, layer) => [
-    rules(parts.map((part) => `src/${part}/**`), layer),
-    rules(parts.map((part) => `src/${part}.{ts,tsx}`), layer, [], "\\./"),
-  ]),
-  ...Object.entries(exceptions).map(([file, allowed]) =>
-    rules([`src/${file}`], layers.findIndex((parts) => parts.some((part) => file.startsWith(`${part}/`))), allowed)),
-];
+/** @typedef {{ source?: { value?: unknown } | null, argument?: { value?: unknown, literal?: { value?: unknown } } }} Import */
+
+/** A plugin for oxlint, with one rule. It sees every way to import: also import(), export from, and types. */
+export default {
+  meta: { name: "layers" },
+  rules: {
+    imports: {
+      /** @param {{ filename: string, report: (problem: { node: object, message: string }) => void }} context */
+      create(context) {
+        /** @param {Import} node */
+        const check = (node) => {
+          const message = problemOf(context.filename, (node.source ?? node.argument?.literal ?? node.argument)?.value);
+          if (message !== undefined) {
+            context.report({ node, message });
+          }
+        };
+        return {
+          ImportDeclaration: check,
+          ExportAllDeclaration: check,
+          /** @param {Import} node */
+          ExportNamedDeclaration(node) {
+            if (node.source) {
+              check(node);
+            }
+          },
+          ImportExpression: check,
+          TSImportType: check,
+        };
+      },
+    },
+  },
+};
