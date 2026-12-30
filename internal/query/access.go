@@ -124,16 +124,22 @@ const minimumVersion = 140000
 // ROLE checks the session's role, not the current one, so one step finds them
 // all. A superuser can become anyone, but nobody can do more than it already can.
 //
-// %s is the privilege that SET ROLE requires. From version 16 a membership can
+// The parameter is the privilege that SET ROLE requires. From version 16 a membership can
 // exclude it, and before that the name SET is an error.
-const reachableRoles = `
+const reachableRoles = sessionRole + `, reachable AS MATERIALIZED (` + rolesOfSession + `pg_has_role(session.oid, r.oid, '%[1]s'))`
+
+const (
+	sessionRole = `
 WITH RECURSIVE session AS (
 	SELECT oid, rolsuper FROM pg_roles WHERE rolname = session_user
-), reachable AS MATERIALIZED (
+)`
+
+	// rolesOfSession needs another condition for the roles besides the session's own.
+	rolesOfSession = `
 	SELECT r.oid, r.rolname, r.rolsuper, r.rolbypassrls, r.rolreplication, r.rolcreaterole, r.oid <> session.oid AS other
 	FROM pg_roles r, session
-	WHERE r.oid = session.oid OR NOT session.rolsuper AND pg_has_role(session.oid, r.oid, '%s')
-)`
+	WHERE r.oid = session.oid OR NOT session.rolsuper AND `
+)
 
 // exposedRelations are those that give the content of a Plotgres metadata schema, that of
 // this installation or of any other: its own, foreign tables that lead to one, the views on them in any
@@ -289,11 +295,15 @@ func (in inspector) aboutRoles(ctx context.Context, sql string, columns int, isO
 	if isOurs {
 		answer = "yes"
 	}
-	privilege := "MEMBER"
+	return in.row(ctx, fmt.Sprintf(sql, in.switching()), columns, append(in.metadata.parameters(), answer)...)
+}
+
+// switching is the privilege that SET ROLE requires, see reachableRoles.
+func (in inspector) switching() string {
 	if in.version >= 160000 {
-		privilege = "SET"
+		return "SET"
 	}
-	return in.row(ctx, fmt.Sprintf(sql, privilege), columns, append(in.metadata.parameters(), answer)...)
+	return "MEMBER"
 }
 
 // refusal returns a *RefusedError if the connection must not be used.

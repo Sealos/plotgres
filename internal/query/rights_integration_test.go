@@ -148,6 +148,35 @@ func TestRightsThatAreOnlyInherited(t *testing.T) {
 	}
 }
 
+// The way to a role can need both: switching to one, and what that one inherits.
+func TestRightsThatASwitchLeadsTo(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	if d.version() < 160000 {
+		t.Skip("memberships have no such option")
+	}
+	d.closed()
+	first, second := d.role("first", ""), d.role("second", "BYPASSRLS")
+	d.exec("CREATE TABLE sales (a int)", "GRANT USAGE ON SCHEMA public TO "+first, "GRANT DELETE, SELECT ON sales TO "+second,
+		"GRANT "+first+" TO "+d.reader+" WITH INHERIT FALSE, SET TRUE", "GRANT "+second+" TO "+first+" WITH INHERIT TRUE, SET FALSE")
+	// PostgreSQL lets it.
+	d.exec("SET SESSION AUTHORIZATION "+d.reader, "SET ROLE "+first, "DELETE FROM sales", "RESET ROLE", "RESET SESSION AUTHORIZATION")
+	m := newManager(t, nil)
+	report := d.rights(m)
+	// Nobody inherits BYPASSRLS.
+	if got, want := d.without(report.Rights), []string{"table DELETE on public.sales from group"}; !slices.Equal(got, want) || !slices.Equal(report.Excess, []Excess{ExcessData}) {
+		t.Fatalf("rights = %q with %q, want %q", got, report.Excess, want)
+	}
+	for _, r := range report.Rights {
+		if r.Kind == RightTable {
+			d.exec(r.SQL)
+		}
+	}
+	if left := d.without(d.rights(m).Rights); len(left) > 0 {
+		t.Errorf("after the SQL, it still has %q", left)
+	}
+}
+
 // The owner of a database is in pg_database_owner, which owns the schema public from version 15 on. Nobody can leave that role.
 func TestRightsOfTheOwnerOfADatabase(t *testing.T) {
 	t.Parallel()
@@ -241,6 +270,17 @@ func TestManyRightsAreCut(t *testing.T) {
 	}
 	if want := []Excess{ExcessData, ExcessObjects, ExcessOther}; !slices.Equal(report.Excess, want) {
 		t.Errorf("the worst was cut off: %q, want %q", report.Excess, want)
+	}
+
+	// What everybody has fills the list, and counts for nothing itself.
+	d.exec("REVOKE CREATE ON SCHEMA public FROM "+d.reader, "ALTER TABLE sales RENAME TO z_sales",
+		fmt.Sprintf(`DO $$ BEGIN FOR i IN 1..%d LOOP EXECUTE format('DROP SEQUENCE s%%s; CREATE TABLE a%%s (a int); GRANT REFERENCES ON a%%s TO PUBLIC', i, i, i); END LOOP; END $$`, mostRights+5))
+	report = d.rights(newManager(t, nil))
+	if slices.ContainsFunc(report.Rights, func(r Right) bool { return slices.Contains(r.Can, "DELETE") }) {
+		t.Fatal("the list has the right, so this tests nothing")
+	}
+	if want := []Excess{ExcessData}; !slices.Equal(report.Excess, want) {
+		t.Errorf("what is not in the list is lost: %q, want %q", report.Excess, want)
 	}
 }
 
