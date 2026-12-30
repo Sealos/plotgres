@@ -89,7 +89,7 @@ async function publish(tag, folder, options) {
   if (found.length !== files.length || files.some((file) => !found.includes(file))) {
     throw new Error(`${folder} must have these files and no others:\n${files.join("\n")}\nIt has:\n${found.join("\n")}`);
   }
-  // Everything is known before the first package is published.
+  // All are compared before the first one is published. Each has the commit in it, so those of another commit differ.
   const plan = [];
   for (const [i, name] of packages.entries()) {
     const file = `${folder}/${files[i]}`;
@@ -98,12 +98,14 @@ async function publish(tag, folder, options) {
     if (there !== undefined && there.dist.integrity !== `sha512-${createHash("sha512").update(readFileSync(file)).digest("base64")}`) {
       throw new Error(`@plotgres/${name} ${version} is already there, from another build. Run the failed job of that build again, or publish a new version.`);
     }
-    plan.push({ name, file, isThere: there !== undefined, tag: tagFor(version, Object.keys(known)) });
+    plan.push({ name, file, isThere: there !== undefined });
   }
-  for (const { name, file, isThere, tag: distTag } of plan) {
+  for (const { name, file, isThere } of plan) {
     if (isThere) {
       console.log(`@plotgres/${name} ${version} is already there.`);
     } else {
+      // Looked up again, because somebody can publish another version at the same time.
+      const distTag = tagFor(version, Object.keys(await look(name)));
       console.log(`@plotgres/${name} ${version} gets the tag ${distTag}.`);
       execFileSync("npm", ["publish", file, "--access", "public", "--tag", distTag, ...options], { stdio: "inherit" });
     }
