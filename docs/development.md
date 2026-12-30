@@ -1011,7 +1011,7 @@ Each image comes with a list of its contents and a record of how it was built. I
 
 `scripts/build-programs.sh` builds archives for Linux on amd64 and arm64 and for macOS on arm64, and the file `SHA256SUMS`. Each archive has the program, the licences and `cmd/plotgres/README.txt`.
 
-The script uses the `Dockerfile` of the image, so the Linux program is byte for byte the one in the image. `push-image` compares them. Builds are reproducible: the build images are pinned by digest and the archives use the time of the commit, so the same commit and version always give the same archive.
+The script uses the `Dockerfile` of the image, so the Linux program is byte for byte the one in the image. `push-image` compares them. Both need the same kind of processor, because Brotli compresses the web app slightly differently on ARM. Builds are reproducible: the build images are pinned by digest and the archives use the time of the commit, so the same commit and version always give the same archive.
 
 `plotgres version` prints the version. It comes from the build argument `VERSION`, the tag. Everything that is not a release says `development`.
 

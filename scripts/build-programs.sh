@@ -2,7 +2,7 @@
 # Builds the archives of a release: the program for each platform with its licence
 # and a short text, and the files SHA256SUMS and VERSION. They come from the Dockerfile of the
 # image, so they have the same sources, compiler and flags. The same commit and the
-# same version give the same bytes, on any machine.
+# same version give the same bytes, on any machine with the same kind of processor.
 #
 # usage: scripts/build-programs.sh VERSION FOLDER [PLATFORM...]
 #
