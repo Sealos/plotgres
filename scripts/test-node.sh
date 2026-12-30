@@ -3,8 +3,9 @@
 #
 # usage: scripts/test-node.sh FOLDER [TEST...]
 #
-# FOLDER is what scripts/build-packages.sh wrote. The tests are files in node/test, without any those that need no large
-# framework. They have Plotgres below /analytics, or at the root of the host with an empty TEST_PATH.
+# FOLDER is what scripts/build-packages.sh wrote, or has the files that npm packed from it. The tests are files in node/test, without any those that need no large
+# framework. TEST_RUN_AS=webassembly tests the WebAssembly in place of the program. They have Plotgres below /analytics, or
+# at the root of the host with an empty TEST_PATH.
 set -euo pipefail
 
 if [[ $# -lt 1 ]]; then
@@ -15,7 +16,8 @@ cd "$(dirname "$0")/.."
 export TEST_PATH=${TEST_PATH-/analytics}
 packages=$(cd "$1" && pwd)
 shift
-if [[ $# -eq 0 ]]; then set -- whole.test.ts due-work.test.ts frameworks.test.ts; fi
+if [[ $# -eq 0 ]]; then set -- whole.test.ts due-work.test.ts frameworks.test.ts program.test.ts; fi
+export TEST_RUN_AS=${TEST_RUN_AS:-program}
 prefix="${DOCKER_PREFIX:-plotgres-dev}-packages"
 work=$(mktemp -d)
 
@@ -53,9 +55,13 @@ for _ in $(seq 240); do
 done
 
 mkdir "$work/files"
-while read -r name; do
-	npm pack --silent --pack-destination "$work/files" "$packages/$name" >/dev/null
-done <"$packages/order.txt"
+if [[ -f $packages/order.txt ]]; then
+	while read -r name; do
+		npm pack --silent --pack-destination "$work/files" "$packages/$name" >/dev/null
+	done <"$packages/order.txt"
+else
+	cp "$packages"/*.tgz "$work/files/"
+fi
 ls -l "$work/files"
 
 export TEST_DATABASE_URL="postgres://postgres:made-up@localhost:$port/postgres?sslmode=disable"
@@ -64,4 +70,10 @@ export TEST_CERTIFICATES="$work" TEST_OIDC_ISSUER="http://localhost:$oidc/dex" T
 export NODE_NO_WARNINGS=1
 node node/test/install.ts "$work/files" "$work/installed" "$@"
 cd "$work/installed"
-node --test --test-concurrency=2 --test-timeout=180000 "$@"
+# program.test.ts takes the program away for a moment, which the others need.
+together=()
+for test; do
+	if [[ $test != program.test.ts ]]; then together+=("$test"); fi
+done
+if [[ ${#together[@]} -gt 0 ]]; then node --test --test-concurrency=2 --test-timeout=180000 "${together[@]}"; fi
+if [[ ${#together[@]} -lt $# && $TEST_RUN_AS == program ]]; then node --test --test-timeout=180000 program.test.ts; fi

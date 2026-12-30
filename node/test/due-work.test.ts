@@ -8,7 +8,7 @@ import { connect as connectTo, createServer, type Socket } from "node:net";
 import { after, before, describe, test } from "node:test";
 
 import { startMailServer } from "./mail.ts";
-import { type Application, connect, isRunning, logOf, makeReader, newDatabase, password, Person, postgres, setUp, sql, startApplication, until } from "./support.ts";
+import { type Application, connect, howItRuns, isAlive, isRunning, logOf, makeReader, newDatabase, password, Person, postgres, setUp, sql, startApplication, until } from "./support.ts";
 
 const path = process.env.TEST_PATH ?? "";
 const cronSecret = "made-up-secret-of-cron";
@@ -59,6 +59,11 @@ describe("a host that stops the process between requests", () => {
   after(() => {
     for (const application of started) {
       application.process.kill("SIGKILL"); // It works on a process that stands still too.
+      for (const { pid } of logOf(application)) {
+        if (typeof pid === "number" && isAlive(pid)) {
+          process.kill(pid, "SIGCONT"); // So that the program notices, which stands still too.
+        }
+      }
     }
     mail.server.close();
   });
@@ -134,6 +139,11 @@ describe("a host that stops the process between requests", () => {
     const ending = await start();
     const answer = callRoute(ending);
     await until("the query to run", () => isRunning(mark));
+    // Such a host ends all of it at once. Alone, the program of Plotgres would notice, and hand its work back.
+    const { pid } = await howItRuns(ending);
+    if (pid !== undefined) {
+      process.kill(pid, "SIGKILL");
+    }
     ending.process.kill("SIGKILL");
     await assert.rejects(answer);
     const open = () => sql("SELECT (SELECT count(*) FROM plotgres.schedule_runs WHERE ended_at IS NULL) || ' ' || (SELECT count(*) FROM plotgres.executions WHERE status = 'running')", database.name);

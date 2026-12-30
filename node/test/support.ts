@@ -8,6 +8,9 @@ const { TEST_DATABASE_URL: databaseUrl = "", TEST_PSQL: psql = '["psql"]' } = pr
 /** The PostgreSQL of the tests, for Plotgres and for its connections. */
 export const postgres = new URL(databaseUrl);
 
+/** How Plotgres has to run in these tests: as the program, which nobody has to ask for, or as WebAssembly. */
+export const runsAs = process.env.TEST_RUN_AS === "webassembly" ? "webassembly" : "program";
+
 export const encryptionKey = Buffer.alloc(32, 7).toString("base64");
 export const password = "made-up password";
 
@@ -78,6 +81,7 @@ export async function startApplication(
       // They belong to the application.
       DATABASE_URL: "postgres://nobody:secret-of-the-application@127.0.0.1:1/elsewhere", PGHOST: "127.0.0.1", PGPORT: "1", PGPASSWORD: "secret-of-the-application",
       PGSSLMODE: "verify-full", PGSERVICE: "missing", SECRET_OF_THE_APPLICATION: "secret-of-the-application",
+      ...(runsAs === "webassembly" ? { PLOTGRES_RUN_AS: runsAs } : {}),
       ...environment,
     },
   });
@@ -230,6 +234,20 @@ export async function run(person: Person, connection: string, statement: string)
 /** Whether PostgreSQL works on a query with this text now. */
 export const isRunning = async (text: string) =>
   (await sql(`SELECT count(*) FROM pg_stat_activity WHERE state = 'active' AND usename = 'plotgres_reader' AND query LIKE '%${text}%'`)) !== "0";
+
+/** What the log says about how Plotgres runs. */
+export const howItRuns = (application: Application) =>
+  until("how it runs", () => logOf(application).find((entry) => entry.runs_as !== undefined)) as Promise<{ runs_as: string; pid?: number; reason?: string; level: string }>;
+
+/** Whether there is a process with this number. */
+export function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** What Plotgres wrote into the log. The application can write there too. */
 export const logOf = (application: Application) =>

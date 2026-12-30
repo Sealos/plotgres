@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { check, path } from "./check.ts";
-import { logOf, newDatabase, Person, startApplication, until } from "./support.ts";
+import { howItRuns, logOf, newDatabase, Person, startApplication, until } from "./support.ts";
 
 for (const { name, command, environment } of [
   { name: "Express 5", command: ["apps/express.js"] },
@@ -42,4 +43,23 @@ test("a path that is not that of publicUrl is an error that names both", async (
   assert.equal(answer.status, 500);
   assert.match(await answer.text(), /below the path \/other, but its publicUrl has /);
   await stop();
+});
+
+test("DEBUG=plotgres shows what is passed on, and the program does not get it", async () => {
+  const application = await startApplication(["apps/express.js"], { PLOTGRES_DATABASE_URL: (await newDatabase()).url, DEBUG: "express:none,plotgres" }, { path });
+  try {
+    await fetch(`${application.origin + path}/api/incoming-events/a-secret?b=a-secret`, { method: "POST" });
+    const lines = await until("lines of the package and of the server", () => {
+      const all = logOf(application).filter(({ level }) => level === "DEBUG");
+      return all.some(({ path: at }) => at === `${path}/api/incoming-events/...`) && all.some(({ route }) => route !== undefined) && all;
+    });
+    assert.ok(lines.some(({ path: at }) => at === (path || "/")));
+    assert.doesNotMatch(application.output(), /a-secret/);
+    const { pid } = await howItRuns(application);
+    if (pid !== undefined && process.platform === "linux") {
+      assert.doesNotMatch(readFileSync(`/proc/${String(pid)}/environ`, "latin1"), /DEBUG/);
+    }
+  } finally {
+    await application.stop();
+  }
 });

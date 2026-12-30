@@ -7,6 +7,7 @@ import path from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
 import { brotliDecompressSync } from "node:zlib";
 
+import { byLine } from "./lines.js";
 import { type FromWorker, type Headers, type ToWorker, transferred, type WorkerData } from "./messages.js";
 import { peer } from "./options.js";
 import { createSockets } from "./sockets.js";
@@ -82,14 +83,9 @@ let early: ToWorker[] = [];
 
 /** Go writes its log like this. The rest are files that settings name. */
 function filesWithLog() {
-  const decoder = new TextDecoder();
-  let pending = "";
+  const pass = byLine((line) => { post({ type: "log", line }); });
   const write = (bytes: Uint8Array) => {
-    const lines = (pending + decoder.decode(bytes, { stream: true })).split("\n");
-    pending = lines.pop() ?? "";
-    for (const line of lines) {
-      post({ type: "log", line });
-    }
+    pass(bytes);
     return bytes.length;
   };
   const isLog = (file: number) => file === 1 || file === 2;

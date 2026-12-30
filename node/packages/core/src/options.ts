@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import * as tls from "node:tls";
 
+import { type RunAs, waysToRun } from "./choice.js";
+import { namesPlotgres } from "./debug.js";
 import type { WorkerData } from "./messages.js";
 import { ownSettings, secretPrefix, type SettingName, settingNames } from "./settings.js";
 
@@ -28,8 +30,14 @@ export interface PlotgresOptions {
   publicUrl?: string | undefined;
   /** Every other setting by its name, such as `PLOTGRES_SMTP_HOST`. */
   settings?: Settings | undefined;
-  /** How much memory, in megabytes, the server tries to stay below, or PLOTGRES_MEMORY_LIMIT_MEGABYTES. Node itself and the code of the server come on top. */
+  /** How much memory, in megabytes, the server tries to stay below, or PLOTGRES_MEMORY_LIMIT_MEGABYTES. It is no hard limit: see docs/node.md. */
   memoryLimitMegabytes?: number | undefined;
+  /**
+   * How Plotgres runs, or PLOTGRES_RUN_AS. `auto`, the default, is a program of its own if there is one for this system and
+   * it can be started, and otherwise WebAssembly in a thread. With `program`, it is an error if that is not possible. The
+   * log says which one it is, and why.
+   */
+  runAs?: RunAs | undefined;
   /**
    * Who runs schedules, alerts and reports, or PLOTGRES_DUE_WORK: `background`, the default, for Plotgres itself, `route` for
    * whoever calls the address `/api/due-work` below publicUrl, and `off` for nobody.
@@ -44,7 +52,7 @@ export interface PlotgresOptions {
    * an email. On Vercel, this is `waitUntil` of `@vercel/functions`.
    */
   waitUntil?: ((work: Promise<unknown>) => unknown) | undefined;
-  /** Takes the log. Without it, the log goes to the standard error output, one JSON object in each line. */
+  /** Takes the log. PLOTGRES_LOG_LEVEL says how much there is, and `DEBUG=plotgres` is `debug`. Without it, the log goes to the standard error output, one JSON object in each line. */
   log?: ((entry: LogEntry) => void) | undefined;
   /** Learns that Plotgres could not start, or stopped by itself. It answers 503 from then on, until `plotgres` is called again. */
   onError?: ((error: Error) => void) | undefined;
@@ -55,7 +63,12 @@ export type Settings = Partial<Record<SettingName, Value>> & Record<`PLOTGRES_SE
 
 export interface Read {
   data: WorkerData;
+  runAs: RunAs;
+  /** Whether the log has the level `debug`. */
+  isDebug: boolean;
   publicUrl: string;
+  /** The start of the public address, for the log. */
+  origin: string;
   /** The path of the public address, without a slash at the end. */
   path: string;
   /** Which installation this is: there is one instance for each of them in a process. */
@@ -91,22 +104,41 @@ export function read(options: PlotgresOptions = {}, environment: Environment = p
   if (!URL.canParse(publicUrl) || !/^https?:\/\//i.test(publicUrl)) {
     throw new TypeError("publicUrl, or PLOTGRES_PUBLIC_URL, must start with https:// or http://, such as https://example.com/analytics");
   }
+  const { username, password, origin, pathname } = new URL(publicUrl);
+  if (username !== "" || password !== "") {
+    throw new TypeError("publicUrl, or PLOTGRES_PUBLIC_URL, must not have a user or a password");
+  }
   const memory = text(memoryName);
   if (memory !== "" && !(/^\d+$/.test(memory) && Number(memory) >= 50 && Number(memory) <= 4000)) {
     throw new TypeError(`memoryLimitMegabytes, or ${memoryName}, must be a whole number from 50 to 4000`);
   }
   values.delete(memoryName);
+  const runAs = (text(runAsName) || "auto") as RunAs;
+  if (!waysToRun.includes(runAs)) {
+    throw new TypeError(`runAs, or ${runAsName}, must be ${waysToRun.join(" or ")}`);
+  }
+  values.delete(runAsName);
+  // The only variable without PLOTGRES_ in front that counts: people who look for a fault in an application with Node set it,
+  // and it names Plotgres itself. The server gets only the level.
+  if (!values.get(levelName) && namesPlotgres(environment.DEBUG)) {
+    values.set(levelName, "debug");
+  }
   values.set("PLOTGRES_TRUSTED_PROXIES", [peer, text("PLOTGRES_TRUSTED_PROXIES")].filter((part) => part.trim() !== "").join(", "));
   const place = placeOf(text("PLOTGRES_DATABASE_URL"), text("PLOTGRES_DATABASE_SCHEMA") || "plotgres");
   return {
     data: { settings: [...values], certificates: authorities(), runtime: memory === "" ? {} : { GOMEMLIMIT: `${memory}MiB` } },
+    runAs,
+    isDebug: values.get(levelName) === "debug",
     publicUrl,
-    path: new URL(publicUrl).pathname.replace(/\/+$/, ""),
+    origin,
+    path: pathname.replace(/\/+$/, ""),
     installation: createHash("sha256").update(JSON.stringify([placeOfOrAll(text("PLOTGRES_DATABASE_URL")), place.schema])).digest("base64"),
     place,
   };
 }
 
+const levelName = "PLOTGRES_LOG_LEVEL";
+const runAsName = "PLOTGRES_RUN_AS";
 const memoryName = "PLOTGRES_MEMORY_LIMIT_MEGABYTES";
 
 const required = [
@@ -191,11 +223,16 @@ function placeOfOrAll(databaseUrl: string): string {
   return host + pathname + search;
 }
 
-/** What Node trusts, also with NODE_EXTRA_CA_CERTS and --use-system-ca. Go finds none by itself here. */
+/**
+ * What Node trusts, also with NODE_EXTRA_CA_CERTS, and what the system does. Go gets exactly these, as a program and as
+ * WebAssembly, so both trust the same.
+ */
 function authorities(): string {
   // Since Node 22.15.
   if ("getCACertificates" in tls) {
-    return tls.getCACertificates("default").join("\n");
+    // Node complains on the standard error output if it is not there, as in small images.
+    const hasSystem = process.platform !== "linux" || existsSync(process.env.SSL_CERT_DIR ?? "/etc/ssl/certs");
+    return [...new Set([...tls.getCACertificates("default"), ...(hasSystem ? tls.getCACertificates("system") : [])])].join("\n");
   }
   const { rootCertificates } = tls as { rootCertificates: readonly string[] };
   const extra = process.env.NODE_EXTRA_CA_CERTS;
