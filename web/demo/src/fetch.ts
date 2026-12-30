@@ -63,7 +63,7 @@ export function redirectFetch(server: Worker) {
         onHead: resolve,
         onError: (error) => {
           // The reason of the signal, as fetch does it.
-          // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+          // oxlint-disable-next-line typescript/prefer-promise-reject-errors
           reject(error);
           entry.body?.error(error);
         },

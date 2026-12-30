@@ -38,7 +38,7 @@ export function RowsBehind({ label, asked: { connectionId, definition, parameter
   useEffect(() => {
     void start(requestFor("run"), { connectionId, query: label, values: {} });
     // What it shows never changes while it is open.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [start]);
   const result = resultOf(execution);
   const isCut = result !== undefined && result.partial !== true && result.rowCount >= mostRows;

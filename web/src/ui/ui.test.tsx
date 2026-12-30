@@ -534,7 +534,7 @@ it("Dialog does not open the hint of the control that it gives the focus, and on
     this.setAttribute("open", "");
     this.querySelector("button")?.focus();
   });
-  // eslint-disable-next-line @typescript-eslint/unbound-method -- It is called with an element.
+  // oxlint-disable-next-line typescript/unbound-method -- It is called with an element.
   const original = Element.prototype.matches;
   const matches = vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector) {
     return selector === ":focus-visible" ? this === document.activeElement : original.call(this, selector);

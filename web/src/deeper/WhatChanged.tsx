@@ -224,7 +224,7 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
   useEffect(() => {
     begin(begun, requestWith(from));
     // Whoever chooses another period begins again.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, []);
 
   const found = new Map<number, Changed | undefined>();
