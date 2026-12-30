@@ -59,13 +59,17 @@ func try(t *testing.T, program string, stopsWell bool) (page string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var said strings.Builder // Read it after the end of the program.
+	command.Stdout = &said
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
 	}
+	var logged strings.Builder
 	tokens, read := make(chan string, 1), make(chan struct{})
 	go func() {
 		defer close(read)
 		for scanner := bufio.NewScanner(log); scanner.Scan(); {
+			logged.WriteString(scanner.Text() + "\n")
 			var entry struct {
 				Token string `json:"setup_token"`
 			}
@@ -79,6 +83,9 @@ func try(t *testing.T, program string, stopsWell bool) (page string) {
 		_ = command.Process.Kill()
 		<-read
 		_ = command.Wait()
+		if all := said.String() + logged.String(); strings.Contains(all, "made-up-secret") || !strings.Contains(all, "/api/incoming-events/{secret}") {
+			t.Errorf("the log has a secret of an address, or not the request: %s", all)
+		}
 	}()
 	var token string
 	select {
@@ -139,6 +146,11 @@ func try(t *testing.T, program string, stopsWell bool) (page string) {
 	ask("POST", "/analytics/api/session", `{"email": "ada@example.com", "password": "a made-up password"}`)
 	if account := ask("GET", "/analytics/api/account", ""); !strings.Contains(account, "ada@example.com") {
 		t.Errorf("signed in as %s", account)
+	}
+	if response, err := client.Post(origin+"/analytics/api/incoming-events/made-up-secret", "application/json", strings.NewReader("{}")); err != nil {
+		t.Error(err)
+	} else {
+		_ = response.Body.Close()
 	}
 	if stopsWell {
 		if err := command.Process.Signal(syscall.SIGTERM); err != nil {

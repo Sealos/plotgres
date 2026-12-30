@@ -4,14 +4,14 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Sealos/plotgres/internal/config"
@@ -48,6 +48,7 @@ type Embedded struct {
 	host    Host
 	path    string
 	handler http.Handler
+	grace   time.Duration // server.GracePeriod, except in tests
 	guard   *guard.Guard
 
 	// opened is closed when requests do not have to wait for the start any more, settled when it is known how that went, and
@@ -58,6 +59,7 @@ type Embedded struct {
 	life, requests       context.Context //nolint:containedctx // Both last longer than any call.
 	endLife, cutRequests context.CancelFunc
 	noAddress            sync.Once
+	isClosed             atomic.Bool // Close was called.
 
 	mu       sync.Mutex
 	stopping bool
@@ -67,7 +69,7 @@ type Embedded struct {
 
 // Embed checks the settings and begins to start. The database is only asked after it has returned.
 func Embed(cfg config.Config, host Host) (*Embedded, error) {
-	e := &Embedded{host: host, path: cfg.PublicAddress.Path(), opened: make(chan struct{}), settled: make(chan struct{}), ended: make(chan struct{})}
+	e := &Embedded{host: host, path: cfg.PublicAddress.Path(), grace: server.GracePeriod, opened: make(chan struct{}), settled: make(chan struct{}), ended: make(chan struct{})}
 	e.open = sync.OnceFunc(func() { close(e.opened) })
 	e.settle = sync.OnceFunc(func() { close(e.settled) })
 	e.guard = guard.New(func(reason any, stack []byte) {
@@ -116,7 +118,7 @@ func (e *Embedded) work(drained context.Context) {
 
 // tearDown is what serveWhileStarting does at its end, for requests that come from somebody else's server.
 func (e *Embedded) tearDown(finish func(), worked <-chan struct{}) {
-	cut := time.AfterFunc(server.GracePeriod, func() {
+	cut := time.AfterFunc(e.grace, func() {
 		e.logger.Warn("requests still running were cut off")
 		e.cutRequests()
 	})
@@ -155,7 +157,19 @@ func (e *Embedded) fail(cause error) {
 	e.cutRequests()
 	e.host.Logger.Error(err.Error())
 	if e.host.Failed != nil {
-		go e.host.Failed(err)
+		go e.tell(err)
+	}
+}
+
+// tell calls the function of the application. Nobody waits for that, because the function can call Close.
+func (e *Embedded) tell(err error) {
+	defer func() {
+		if reason := recover(); reason != nil {
+			e.host.Logger.Error("the function that the application gave to Plotgres for errors panicked", "reason", fmt.Sprint(reason), "stack", string(debug.Stack()))
+		}
+	}()
+	if !e.isClosed.Load() {
+		e.host.Failed(err)
 	}
 }
 
@@ -176,6 +190,7 @@ func (e *Embedded) Ready(ctx context.Context) error {
 
 // Close ends Plotgres. Requests that run have some seconds to end, and new ones are refused.
 func (e *Embedded) Close() error {
+	e.isClosed.Store(true)
 	e.stop(nil)
 	select {
 	case <-e.ended:
@@ -190,9 +205,7 @@ func (e *Embedded) Close() error {
 func (e *Embedded) Path() string { return e.path }
 
 func (e *Embedded) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	controller := http.NewResponseController(w)
-	// The limit of the application could be over before the start is, and HTTP/2 then ends the request. The server sets its own.
-	_ = controller.SetWriteDeadline(time.Time{})
+	visit := e.server.Visit(w, r)
 	// Health checks get their answer as soon as there is one.
 	if !server.IsHealthCheck(e.path, r) {
 		select {
@@ -205,56 +218,28 @@ func (e *Embedded) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if e.stopping {
 		failed := e.reason != nil
 		e.mu.Unlock()
-		refuse(w, r, failed)
+		if failed {
+			visit.Refuse(http.StatusServiceUnavailable, "stopped", "Plotgres stopped. The log of the application says why. It starts again with the application.")
+		} else {
+			visit.Refuse(http.StatusServiceUnavailable, "stopping", "Plotgres is stopping. Try again in a moment.")
+		}
 		return
 	}
 	e.running.Add(1)
 	e.mu.Unlock()
-	defer e.running.Done()
 	if !server.HasClientAddress(r) {
 		e.noAddress.Do(func() {
 			e.logger.Warn("the address of the client is not known, so all clients together share the limits on wrong passwords. Set RemoteAddr of the request to it")
 		})
 	}
-
 	ctx, cancel := context.WithCancel(guard.With(r.Context(), e.guard))
-	defer cancel()
-	// Whoever waits for a slow client or body does not look at the context.
-	cut := make(chan struct{})
-	isCut := context.AfterFunc(e.requests, func() {
-		defer close(cut)
+	stop := context.AfterFunc(e.requests, func() {
 		cancel()
-		_ = controller.SetReadDeadline(time.Now())
-		_ = controller.SetWriteDeadline(time.Now())
+		visit.Cut() // Whoever waits for a slow client or body does not look at the context.
 	})
-	defer func() {
-		reason := recover()
-		if !isCut() {
-			<-cut // Nothing may use the writer once this returns.
-		}
-		if reason != nil {
-			// The server aborts what was sent only in part. Some frameworks catch this panic, and would end the answer as if
-			// it were whole. After this, they cannot.
-			_ = controller.SetWriteDeadline(time.Unix(1, 0))
-			panic(reason)
-		}
-	}()
-	e.handler.ServeHTTP(w, r.WithContext(ctx))
-}
-
-func refuse(w http.ResponseWriter, r *http.Request, failed bool) {
-	code, message := "stopping", "Plotgres is stopping. Try again in a moment."
-	if failed {
-		code, message = "stopped", "Plotgres stopped. The log of the application says why. It starts again with the application."
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	if r.Header.Get("Sec-Fetch-Dest") == "document" {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.WriteHeader(http.StatusServiceUnavailable)
-		_, _ = io.WriteString(w, message+"\n")
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusServiceUnavailable)
-	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": code, "message": message}})
+	visit.Serve(r.WithContext(ctx), e.handler, func() {
+		stop()
+		cancel()
+		e.running.Done()
+	})
 }

@@ -72,7 +72,8 @@ func WithSettings(values map[string]string) Option {
 // While there are no users, the token for the first administrator is in the log, as setup_token.
 func WithLogger(logger *slog.Logger) Option { return func(s *settings) { s.logger = logger } }
 
-// WithOnError sets a function that is called if Plotgres cannot start or stops unexpectedly. It is called once, in a goroutine of its own.
+// WithOnError sets a function that is called if Plotgres cannot start or stops unexpectedly. It is called at most once, in a
+// goroutine of its own, and not after [Plotgres.Close]. Close does not wait for it, so it can still run then.
 func WithOnError(f func(error)) Option { return func(s *settings) { s.onError = f } }
 
 func with(name, value string) Option { return func(s *settings) { s.given[name] = value } }
