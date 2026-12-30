@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -18,6 +18,8 @@ import { readyThemes } from "./themes";
 const { style } = document.documentElement;
 const fjord = variablesOf(readyThemes.fjord);
 const own: ChosenTheme = { own: { id: "t1", name: "Sea", accent: "#123456", ground: "#dfe7ee", rail: "#14263c", contrast: "normal" } };
+/** The page listens to the window only a moment after it is drawn, so an event can come too early and has to be repeated. */
+const showsAfter = (event: () => void, text: string) => waitFor(() => { event(); screen.getByText(text); });
 const accent = () => style.getPropertyValue("--color-accent");
 
 beforeEach(() => {
@@ -193,13 +195,11 @@ describe("whoever is signed in", () => {
     open();
     await screen.findByText("Page of Ada");
     answers["GET /api/account"] = () => Response.json(bob);
-    fireEvent.focus(window);
-    await screen.findByText("Page of Bob");
+    await showsAfter(() => { fireEvent.focus(window); }, "Page of Bob");
     expect(style).toHaveLength(0);
     // The same person chose another one in another browser.
     answers["GET /api/account"] = () => Response.json({ ...bob, theme: own });
-    fireEvent.focus(window);
-    await expect.poll(accent).toBe("light-dark(#123456, #123456)");
+    await expect.poll(() => { fireEvent.focus(window); return accent(); }).toBe("light-dark(#123456, #123456)");
   });
 
   it("does not see the colours of somebody who signs out in another tab", async () => {
@@ -208,8 +208,7 @@ describe("whoever is signed in", () => {
     await screen.findByText("Page of Ada");
     answers["GET /api/account"] = () => new Promise(() => undefined);
     localStorage.setItem("plotgres.sign-out", `${String(Date.now() + 1000)}.1`);
-    fireEvent(window, new StorageEvent("storage", { key: "plotgres.sign-out" }));
-    await screen.findByText("Opening Plotgres");
+    await showsAfter(() => { fireEvent(window, new StorageEvent("storage", { key: "plotgres.sign-out" })); }, "Opening Plotgres");
     expect(style).toHaveLength(0);
   });
 });
