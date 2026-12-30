@@ -2,7 +2,7 @@
 
 <!--
 title: Read-only MCP server for PostgreSQL: setup and access
-description: Connect Claude or another AI application to PostgreSQL through the MCP server of Plotgres, with read-only access, a role that can only read, and limits you choose.
+description: Connect Claude or another AI application to PostgreSQL through the MCP server of Plotgres, with a role that can only read and limits that you choose.
 -->
 
 [Plotgres](../who-it-is-for.md) is a small analytics tool for PostgreSQL that you host yourself. Its MCP server lets AI applications such as Claude look at your tables, run queries and use the questions your team has already saved, without being able to change your data.
