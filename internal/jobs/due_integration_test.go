@@ -196,10 +196,13 @@ func TestAJobThatEndsBeforeItsWorkLosesNoAttempt(t *testing.T) {
 		})
 		id := w.schedule(hourly)
 		w.pass(id, "61 minutes")
-		working, cancel := context.WithTimeout(t.Context(), time.Second)
-		if _, err := s.WorkDue(working, working, Call{At: w.now()}); err != nil {
-			t.Error(err)
+		run, _, err := s.claimDue(t.Context(), &Call{At: w.now()})
+		if err != nil || run == nil {
+			t.Fatalf("nothing to claim: %v", err)
 		}
+		// The time begins with the job. Otherwise it could be over before that on a slow computer, and that is another case.
+		working, cancel := context.WithTimeout(t.Context(), time.Second)
+		s.execute(working, t.Context(), run)
 		cancel()
 		if got := w.runs(id); got != test.want {
 			t.Errorf("after %v, the runs are %s", test.err, got)

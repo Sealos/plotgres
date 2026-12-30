@@ -202,7 +202,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: &architectures
+      matrix:
         include:
           - { arch: amd64, runner: ubuntu-24.04 }
           - { arch: arm64, runner: ubuntu-24.04-arm }
@@ -591,13 +591,16 @@ jobs:
       (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
     # Not Required: a job counts as skipped if one before it was, and the website is skipped here.
     needs: [plan, lint, lint-browser-tests, unit, go-tests, web, images, browser-tests, chart, terraform, programs, try-programs, npm, try-npm, try-npm-systems, try-npm-on-windows]
-    runs-on: ${{ matrix.runner }}
+    # Both on the kind of machine that builds the programs. Brotli compresses the web app a little differently on ARM, so
+    # the program there would not be the one in the archive. Nothing in the image runs while it is built.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
       packages: write
     strategy:
-      matrix: *architectures
+      matrix:
+        arch: [amd64, arm64]
     outputs:
       amd64: ${{ steps.digest.outputs.amd64 }}
       arm64: ${{ steps.digest.outputs.arm64 }}
@@ -636,12 +639,13 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          platforms: linux/${{ matrix.arch }}
           outputs: type=image,name=ghcr.io/sealos/plotgres,push-by-digest=true,name-canonical=true,push=true
           labels: ${{ steps.metadata.outputs.labels }}
           build-args: VERSION=${{ github.ref_type == 'tag' && github.ref_name || 'development' }}
           sbom: true
           provenance: mode=max
-          cache-from: type=gha,scope=image-${{ matrix.arch }}
+          cache-from: type=gha,scope=image-amd64
       - id: digest
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
@@ -657,7 +661,7 @@ jobs:
         run: |
           cd "$RUNNER_TEMP"
           tar -xzf "programs/$NAME.tar.gz"
-          container=$(docker create "$IMAGE")
+          container=$(docker create --platform "linux/${{ matrix.arch }}" "$IMAGE")
           for file in plotgres THIRD-PARTY-LICENSES.txt; do
             docker cp "$container:/$file" "from-image-$file"
             cmp "from-image-$file" "$NAME/$file"
