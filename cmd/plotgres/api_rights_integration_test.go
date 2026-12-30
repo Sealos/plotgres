@@ -206,6 +206,25 @@ func TestOneInstanceLooksAtRights(t *testing.T) {
 	}
 	release()
 	a.wantExcess(connection, "afterwards", "creates_objects")
+
+	// An instance that takes the connection at the same moment has its row locked. Nobody waits for that.
+	a.rightsAreDue()
+	a.execData("REVOKE CREATE ON SCHEMA public FROM " + a.reader)
+	tx, err := a.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), "SELECT FROM plotgres.connections FOR NO KEY UPDATE"); err != nil {
+		t.Fatal(err)
+	}
+	soon, cancel := context.WithTimeout(t.Context(), patience)
+	defer cancel()
+	a.modules.connections.CheckRights(soon)
+	if soon.Err() != nil {
+		t.Error("it waited for the other instance")
+	}
+	a.wantExcess(connection, "while another instance has it", "creates_objects")
 }
 
 // A connection that was saved does not wait for its turn.
