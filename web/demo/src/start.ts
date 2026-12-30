@@ -210,7 +210,8 @@ async function run() {
   // Loads the web app meanwhile.
   import("../../src/routes").catch(() => undefined);
   const timeZone = keptTimeZone();
-  server.postMessage({ type: "start", persistent, timeZone } satisfies ToServer);
+  const example = new URLSearchParams(window.location.search).get("example") ?? undefined;
+  server.postMessage({ type: "start", persistent, timeZone, example } satisfies ToServer);
 }
 
 /** What some browsers tell about the connection, see the Network Information API. */

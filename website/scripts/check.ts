@@ -8,6 +8,7 @@
 //   - structured data can be read, and leads to pages that exist
 //   - the sitemap has every page but those that are left out on purpose, and llms.txt every document
 //   - the documented settings are the ones that the server reads
+//   - the page with the examples of charts has the SQL and a picture of each, and the pictures are there
 //   - the shell, YAML and JSON examples have no syntax errors, and Docker Compose accepts its files
 // Links to other websites are not opened, so that their problems do not fail a build.
 import { spawnSync } from "node:child_process";
@@ -20,6 +21,7 @@ import { ELEMENT_NODE, parse, walkSync } from "ultrahtml";
 import { parseAllDocuments } from "yaml";
 
 import { howTo, pages as documents } from "../sidebar.ts";
+import { checkPage, dashboards, pictureOf, questions, themes } from "../src/chart-examples.ts";
 import { base, docsRoot, name as product, origin, repository, repositoryRoot } from "../src/site.ts";
 
 const problems: string[] = [];
@@ -369,6 +371,22 @@ for (const name of inCode.difference(documented)) {
 }
 for (const name of documented.difference(inCode)) {
   problems.push(`docs/configuration.md: the server has no setting ${name}`);
+}
+
+const chartPage = checkPage();
+problems.push(...chartPage.problems);
+if (chartPage.text !== readFileSync(chartPage.page, "utf8")) {
+  problems.push("docs/chart-examples.md: has other SQL than docs/examples/charts. Run: make chart-examples");
+}
+for (const { id } of [...questions, ...dashboards]) {
+  for (const picture of themes.map((theme) => pictureOf(id, theme)).filter((name) => !existsSync(`${docsRoot}images/${name}`))) {
+    problems.push(`docs/images/${picture} is missing. Run: make site-images`);
+  }
+}
+for (const name of globSync("*.webp", { cwd: `${docsRoot}images/charts` })) {
+  if (![...questions, ...dashboards].some(({ id }) => themes.some((theme) => pictureOf(id, theme) === `charts/${name}`))) {
+    problems.push(`docs/images/charts/${name} belongs to no example`);
+  }
 }
 
 interface Example {

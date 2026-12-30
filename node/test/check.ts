@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
-import { afterTooLarge, type Application, connect, howItRuns, isAlive, isRunning, logOf, makeReader, newDatabase, password, Person, run, runsAs, setUp, startApplication, until } from "./support.ts";
+import { afterTooLarge, type Application, connect, howItRuns, isRunning, logOf, makeReader, newDatabase, password, Person, programEnds, run, runsAs, setUp, startApplication, until } from "./support.ts";
 
 export interface Framework {
   name: string;
@@ -146,7 +146,7 @@ export function check({ name, command, cwd, environment = {}, hasNoAddress = fal
       const { pid } = await howItRuns(application);
       const code = await application.stop();
       if (pid !== undefined) {
-        await until("the program to end", () => !isAlive(pid));
+        await programEnds(pid);
       }
       if (!isNotClosed) {
         assert.match(application.output(), /shutting down/);

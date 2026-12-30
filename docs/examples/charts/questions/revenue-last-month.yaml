@@ -1,0 +1,26 @@
+kind: question
+id: revenue-last-month
+name: Revenue in the last full month
+folder: chart-examples
+connection: Shop
+sql: |
+  SELECT coalesce(sum(total) FILTER (WHERE ordered_at >= date_trunc('month', now()) - interval '1 month'), 0) AS revenue,
+    coalesce(sum(total) FILTER (WHERE ordered_at < date_trunc('month', now()) - interval '1 month'), 0) AS "the month before"
+  FROM orders
+  JOIN customers ON customers.id = customer_id
+  WHERE status <> 'cancelled'
+    AND ordered_at >= date_trunc('month', now()) - interval '2 months'
+    AND ordered_at < date_trunc('month', now())
+    [[AND country = {{country}}]]
+parameters:
+  - name: country
+    label: Country
+    type: text
+visualization:
+  type: kpi
+  compare_column: the month before
+  number_prefix: €
+  decimals: 0
+  series:
+    - column: revenue
+      label: Revenue
