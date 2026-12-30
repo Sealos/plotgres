@@ -1,0 +1,13 @@
+{
+  "$schema": "./web/node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 120,
+  "sortPackageJson": false,
+  "ignorePatterns": [
+    "**/*.{astro,html,md,mdx,toml,svg}",
+    "**/{pnpm-lock.yaml,package-lock.json}",
+    "e2e/openid/dex.yaml",
+    "**/testdata",
+    "web/src/**/*.json",
+    "scripts/checks/times.json"
+  ]
+}

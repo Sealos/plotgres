@@ -48,6 +48,10 @@ test("code runs what it can break", () => {
   assert.ok(run("node/package.json").includes("web"), "a new package is looked up in the list of vulnerabilities");
 });
 
+test("the settings of the formatter break nothing", () => {
+  assert.deepEqual(run(".oxfmtrc.json", ".editorconfig"), []);
+});
+
 test("pull requests use the newest PostgreSQL, and master every one that is supported", () => {
   const used = (decided) => [...new Set(goMatrix(decided).map(({ postgres }) => postgres))].sort();
   assert.deepEqual(used(run("internal/auth/auth.go")), [versions.at(-1)]);

@@ -170,6 +170,13 @@ check: db-up oidc-up saml-up $(WEB_DEPS) $(E2E_DEPS) ## Run every check, in para
 	@$(MAKE) $(PARALLEL) lint-go test-unit test-integration lint-web typecheck-web test-web build-web lint-e2e check-node
 	@echo "All checks passed."
 
+# What must not change is in .oxfmtrc.json. A few long statements get their final form only in the second run.
+.PHONY: format
+format: $(WEB_DEPS) ## Format Go, TypeScript, JavaScript, CSS, JSON and YAML
+	$(GO_SHELL) -c 'gofmt -w cmd internal web/*.go web/src'
+	@web/node_modules/.bin/oxfmt web node e2e website scripts >/dev/null
+	web/node_modules/.bin/oxfmt web node e2e website scripts
+
 .PHONY: lint-go
 lint-go: ## Lint the Go code
 	docker run --rm --name "$(DOCKER_PREFIX)-$@" --volume "$(CURDIR):/src:ro" --workdir /src \

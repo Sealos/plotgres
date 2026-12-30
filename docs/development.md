@@ -24,6 +24,7 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | Command | What it does |
 |---|---|
 | `make dev` | Runs everything you need for development |
+| `make format` | [Formats](#formatting) Go, TypeScript, JavaScript, CSS, JSON and YAML in a few seconds |
 | `make check` | Runs the linters, type checks, Go tests, tests of the web app and the npm packages, and the web build, in parallel. Run it before pushing |
 | `make test-unit` | Runs the Go tests that need no database |
 | `make test-integration` | Runs all Go tests, including those that use PostgreSQL |
@@ -64,6 +65,10 @@ You can set these variables on the command line, for example `make dev PLOTGRES_
 | `PLOTGRES_DEV_SAML_PORT` | 5557 | Host port of the SAML provider |
 | `DOCKER_PREFIX` | `plotgres-dev` | Prefix of containers and volumes: lower-case letters, digits, hyphens and underscores, but not `_e2e` at the end. To run two checkouts side by side, change it and all the ports |
 | `JOBS` | 4 | Parallel jobs of `make check` |
+
+### Formatting
+
+`make format` formats Go with gofmt, and TypeScript, JavaScript, CSS, JSON and YAML in `web`, `node`, `e2e`, `website` and `scripts` with oxfmt. You can run it before you commit, but you don't have to: CI fails because of the format of Go, but not of the other files, and the workflow **Format**, which you start by hand, formats `master` and merges the result by itself. `.oxfmtrc.json` names what stays as it is, such as test data and generated files, and `.editorconfig` has the same rules for your editor.
 
 ## Layout
 

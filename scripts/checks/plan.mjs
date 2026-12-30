@@ -66,6 +66,8 @@ const rules = [
   // The website, its pictures and the demo show them, and tests in Go apply them to the shop of the demo.
   [/^docs\/examples\/charts\//, ["website", "demo", "pictures", "go-unit", "api"]],
   [/^web\/demo\/src\/shop\.sql$/, ["api"]],
+  // Only `make format`, editors and "git blame" read these.
+  [/^(\.oxfmtrc\.json|\.editorconfig|\.git-blame-ignore-revs)$/, []],
   // Documents that tests read, see checks.test.mjs.
   [/^docs\/(embedding|kubernetes|security)\.md$/, ["go-unit"]],
   [/^docs\/(files|security)\.md$/, ["api"]],
