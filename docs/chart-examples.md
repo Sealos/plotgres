@@ -328,8 +328,8 @@ A KPI card shows one number, and how it changed.
 [Revenue in the last full month in the demo](https://plotgres.com/demo/?example=revenue-last-month)
 
 ```sql
-SELECT sum(total) FILTER (WHERE ordered_at >= date_trunc('month', now()) - interval '1 month') AS revenue,
-  sum(total) FILTER (WHERE ordered_at < date_trunc('month', now()) - interval '1 month') AS "the month before"
+SELECT coalesce(sum(total) FILTER (WHERE ordered_at >= date_trunc('month', now()) - interval '1 month'), 0) AS revenue,
+  coalesce(sum(total) FILTER (WHERE ordered_at < date_trunc('month', now()) - interval '1 month'), 0) AS "the month before"
 FROM orders
 JOIN customers ON customers.id = customer_id
 WHERE status <> 'cancelled'
