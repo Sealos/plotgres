@@ -22,14 +22,13 @@ lint() (
 	files=(.)
 	if [[ -z ${ALL:-} ]]; then
 		files=()
-		while IFS= read -r -d '' file; do files+=("$file"); done < <(
-			git diff --name-only --relative --diff-filter=d -z "$since" -- '*.ts' '*.tsx' '*.js' '*.mjs'
-			git ls-files --others --exclude-standard -z -- '*.ts' '*.tsx' '*.js' '*.mjs'
-		)
+		git diff --name-only --relative --diff-filter=d -z "$since" -- '*.ts' '*.tsx' '*.js' '*.mjs' >"$log/$1.files"
+		git ls-files --others --exclude-standard -z -- '*.ts' '*.tsx' '*.js' '*.mjs' >>"$log/$1.files"
+		while IFS= read -r -d '' file; do files+=("$file"); done <"$log/$1.files"
 		if ((${#files[@]} == 0)); then exit; fi
 	fi
 	if [[ $1 == node ]]; then pnpm exec tsc --build packages/*/tsconfig.json; fi # ESLint reads the types of the packages.
-	pnpm exec eslint --fix --no-warn-ignored "${files[@]}"
+	pnpm exec eslint --fix --no-warn-ignored "${files[@]}" || [[ $? == 1 ]] # 2 is a failure of ESLint itself.
 )
 
 go() {
@@ -47,10 +46,8 @@ go >"$log/go" 2>&1 &
 jobs+=("go:$!")
 failed=0
 for job in "${jobs[@]}"; do
-	if ! wait "${job#*:}"; then
-		failed=1
-		cat "$log/${job%%:*}" >&2
-	fi
+	if ! wait "${job#*:}"; then failed=1; fi
+	cat "$log/${job%%:*}" >&2
 done
 # Last, because the corrections have no format of their own.
 web/node_modules/.bin/oxfmt web node e2e website scripts
