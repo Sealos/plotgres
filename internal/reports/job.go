@@ -52,7 +52,7 @@ func (s *Service) Run(ctx context.Context, run *jobs.Run) error {
 		return store.InTx(ctx, s.db, func(tx pgx.Tx) error { return jobs.Delete(ctx, tx, run.ScheduleID) })
 	}
 	if err != nil {
-		return err
+		return errors.Join(jobs.ErrNotBegun, err)
 	}
 	found, err := s.collect(runs.AsOwner(ctx, run.Owner), true, r.content())
 	if ctx.Err() != nil {
@@ -69,7 +69,7 @@ func (s *Service) Run(ctx context.Context, run *jobs.Run) error {
 		return failure // Ended records the last one.
 	}
 	var channels []string
-	retried, err := run.SaveLast(ctx, failure, func(tx pgx.Tx) (err error) {
+	retried, err := run.SaveLast(ctx, failure, func(ctx context.Context, tx pgx.Tx) (err error) {
 		var problem string
 		if channels, problem, err = s.record(ctx, tx, run, r, found); err == nil {
 			// The report without its last cards is sent, so the run is only over if nothing is.
