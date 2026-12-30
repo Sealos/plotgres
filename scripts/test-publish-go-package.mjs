@@ -115,8 +115,8 @@ try {
   const first = onOrigin();
   check(
     "only its tag is there",
-    first !== "" && git("ls-remote", "origin").split("\n").length === 3,
-    git("ls-remote", "origin"),
+    first !== "" && git("ls-remote", "--heads", "--tags", "origin").split("\n").length === 3,
+    git("ls-remote", "--heads", "--tags", "origin"),
   );
   env.GIT_COMMITTER_DATE = "2030-01-01T00:00:00Z";
   build();
