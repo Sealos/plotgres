@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Sealos/plotgres/internal/guard"
 	"github.com/Sealos/plotgres/internal/jobs"
 	"github.com/Sealos/plotgres/internal/server"
 )
@@ -128,17 +129,17 @@ func (m *modules) doDueWork(ctx context.Context, logger *slog.Logger) (done dueW
 		jobsErr  error
 		jobsDone = make(chan struct{})
 	)
-	wg.Go(func() {
+	wg.Go(guard.Of(ctx).Wrap(func() {
 		defer close(jobsDone)
 		ended, jobsErr = m.jobs.WorkDue(begin, working, jobs.Call{At: called, Gap: gap})
-	})
+	}))
 	// Jobs make messages, so this goes on until they are done.
-	wg.Go(func() {
+	wg.Go(guard.Of(ctx).Wrap(func() {
 		done.Messages = m.outbox.SendDue(beginSending, sending, jobsDone, times.message, timeToRecord/2)
-	})
+	}))
 	for _, f := range m.features {
 		for _, work := range f.now {
-			wg.Go(func() { work(begin) })
+			wg.Go(guard.Of(ctx).Wrap(func() { work(begin) }))
 		}
 	}
 	wg.Wait()

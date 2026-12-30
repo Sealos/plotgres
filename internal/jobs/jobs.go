@@ -19,6 +19,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/config"
+	"github.com/Sealos/plotgres/internal/guard"
 	"github.com/Sealos/plotgres/internal/retention"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -392,7 +393,7 @@ func (s *Service) work(begin, ctx context.Context, call *Call) (ended Ended, err
 		<-s.turn
 		if run != nil {
 			kind := run.kind.Name()
-			running.Go(func() {
+			running.Go(guard.Of(ctx).Wrap(func() {
 				status := s.execute(ctx, late, run)
 				s.count(kind, -1)
 				mu.Lock()
@@ -403,7 +404,7 @@ func (s *Service) work(begin, ctx context.Context, call *Call) (ended Ended, err
 				case s.ended <- struct{}{}:
 				default:
 				}
-			})
+			}))
 			continue
 		}
 		<-s.places
@@ -741,7 +742,7 @@ func (s *Service) execute(server, late context.Context, run *Run) string {
 	run.late = late
 
 	var renewing sync.WaitGroup
-	renewing.Go(func() { s.renew(ctx, run, cancel) })
+	renewing.Go(guard.Of(ctx).Wrap(func() { s.renew(ctx, run, cancel) }))
 	// Once more, because the instance may have slept since the claim.
 	err := s.extend(ctx, run, recordTimeout)
 	began := err == nil && ctx.Err() == nil

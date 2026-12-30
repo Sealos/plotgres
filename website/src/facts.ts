@@ -2,7 +2,7 @@
 export const facts = [
   [
     "Runs as",
-    "A container for x64 and ARM64, a single binary for Linux and for Macs with Apple silicon, or an npm package inside your Node.js application.",
+    "A container for x64 and ARM64, a single binary for Linux and for Macs with Apple silicon, an npm package inside your Node.js application, or a Go package inside your Go application.",
   ],
   [
     "Stores its data in",

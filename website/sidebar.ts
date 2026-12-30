@@ -37,6 +37,7 @@ export const pages = {
     "kubernetes",
     "terraform",
     "node",
+    "go",
     "configuration",
     "sign-in",
     "reverse-proxy",

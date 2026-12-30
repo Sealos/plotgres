@@ -21,6 +21,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/Sealos/plotgres/internal/config"
+	"github.com/Sealos/plotgres/internal/guard"
 )
 
 const (
@@ -238,6 +239,7 @@ type tunnels struct {
 	open map[string]*tunnel
 	// alive is tunnelAlive, except in tests.
 	alive time.Duration
+	guard *guard.Guard
 }
 
 func newTunnels() *tunnels { return &tunnels{open: map[string]*tunnel{}, alive: tunnelAlive} }
@@ -285,7 +287,7 @@ func (all *tunnels) use(d *Dialer, settings Tunnel) *tunnel {
 	ctx, cancel := context.WithTimeout(context.Background(), attemptTimeout)
 	opened := &tunnel{owner: all, key: key, users: 1, cancel: cancel, ready: make(chan struct{})}
 	all.open[key] = opened
-	go func() {
+	go all.guard.Wrap(func() {
 		defer cancel()
 		client, heard, err := d.openTunnel(ctx, settings)
 		all.mu.Lock()
@@ -303,10 +305,10 @@ func (all *tunnels) use(d *Dialer, settings Tunnel) *tunnel {
 			_ = client.Close()
 			return
 		}
-		go opened.keepAlive(all.alive)
+		go all.guard.Wrap(func() { opened.keepAlive(all.alive) })()
 		_ = client.Wait()
 		opened.broke()
-	}()
+	})()
 	return opened
 }
 
@@ -468,7 +470,7 @@ func (t *tunnel) dial(ctx context.Context, target Target) (net.Conn, error) {
 		t.broke()
 		return nil, &Error{SSHUnreachable, errors.Join(errBroken, err)}
 	}
-	return newChannelConn(channel, throughAddress(address), t.retire, t.leave), nil
+	return newChannelConn(channel, throughAddress(address), t.retire, t.leave, t.owner.guard), nil
 }
 
 // endsInNumber is for names that many systems read as an IPv4 address, such as 2852039166,
@@ -510,7 +512,7 @@ type channelConn struct {
 	copied chan struct{} // closed when nothing waits for the channel any more
 }
 
-func newChannelConn(channel net.Conn, remote throughAddress, retire, leave func()) net.Conn {
+func newChannelConn(channel net.Conn, remote throughAddress, retire, leave func(), g *guard.Guard) net.Conn {
 	ours, theirs := net.Pipe()
 	c := &channelConn{Conn: ours, channel: channel, remote: remote, leave: sync.OnceFunc(leave), retire: retire, copied: make(chan struct{})}
 	var copying sync.WaitGroup
@@ -521,8 +523,8 @@ func newChannelConn(channel net.Conn, remote throughAddress, retire, leave func(
 		_ = theirs.Close()
 		c.leave()
 	}
-	copying.Go(func() { forward(theirs, channel) })
-	copying.Go(func() { forward(channel, theirs) })
+	copying.Go(g.Wrap(func() { forward(theirs, channel) }))
+	copying.Go(g.Wrap(func() { forward(channel, theirs) }))
 	go func() {
 		copying.Wait()
 		close(c.copied)

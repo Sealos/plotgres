@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Sealos/plotgres/internal/guard"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 )
@@ -483,7 +484,7 @@ func (c Recheck) Read(r *http.Request, db *pgxpool.Pool, need Need, read func(*h
 	use := UseBy(server.CurrentUser(now.Context()), need)
 	ctx, cancel := context.WithCancelCause(now.Context())
 	defer cancel(nil)
-	go func() {
+	go guard.Of(ctx).Wrap(func() {
 		ticker := time.NewTicker(reviewInterval)
 		defer ticker.Stop()
 		for {
@@ -498,7 +499,7 @@ func (c Recheck) Read(r *http.Request, db *pgxpool.Pool, need Need, read func(*h
 				return
 			}
 		}
-	}()
+	})()
 	err = read(r.WithContext(ctx), level)
 	if !errors.Is(context.Cause(ctx), errEnded) {
 		return err

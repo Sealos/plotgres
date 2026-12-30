@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"sync/atomic"
@@ -26,7 +27,9 @@ func (w *responseWriter) WriteHeader(status int) {
 	if w.status == 0 && status >= http.StatusOK {
 		w.status = status
 	}
+	w.extendDeadline() // Middleware of an application can send it at once.
 	w.ResponseWriter.WriteHeader(status)
+	w.pause()
 }
 
 func (w *responseWriter) Write(p []byte) (int, error) {
@@ -35,6 +38,7 @@ func (w *responseWriter) Write(p []byte) (int, error) {
 	}
 	w.extendDeadline()
 	n, err := w.ResponseWriter.Write(p)
+	w.pause()
 	if !w.head {
 		w.bytes += int64(n)
 	}
@@ -47,7 +51,12 @@ func (w *responseWriter) FlushError() error {
 		w.status = http.StatusOK
 	}
 	w.extendDeadline()
-	return http.NewResponseController(w.ResponseWriter).Flush()
+	err := http.NewResponseController(w.ResponseWriter).Flush()
+	w.pause()
+	if errors.Is(err, http.ErrNotSupported) {
+		return nil // Middleware of an application holds the answer back, and passes it on at the end.
+	}
+	return err
 }
 
 func (w *responseWriter) extendDeadline() {
@@ -57,6 +66,14 @@ func (w *responseWriter) extendDeadline() {
 	}
 	// Test recorders do not support deadlines.
 	_ = http.NewResponseController(w.ResponseWriter).SetWriteDeadline(deadline)
+}
+
+// pause is for the time until the next write, which can be long while a query runs. HTTP/1 looks at a deadline only when it
+// writes, but HTTP/2 ends the answer at it.
+func (w *responseWriter) pause() {
+	if w.until.Load() == nil {
+		_ = http.NewResponseController(w.ResponseWriter).SetWriteDeadline(time.Time{})
+	}
 }
 
 // FinishBy is what the function of this name calls.

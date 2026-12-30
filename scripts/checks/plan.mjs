@@ -23,6 +23,8 @@ export const checks = {
   terraform: ["terraform"],
   programs: ["programs", "try-programs"],
   npm: ["programs", "npm", "try-npm", "try-npm-systems", "try-npm-on-windows"], // The packages have the programs inside.
+  // The package for programs in Go, which has the server inside too.
+  "go-package": ["go-package"],
   website: ["website"],
   // Parts of the website that take long.
   demo: ["website"],
@@ -36,7 +38,7 @@ const older = ["oldest", "between"];
 /** What a pull request runs if it can break anything. */
 const newest = everything.filter((name) => !older.includes(name));
 /** What has the server or the web app inside. */
-const builds = ["browser", "images", "chart", "programs", "npm", "website", "demo", "pictures"];
+const builds = ["browser", "images", "chart", "programs", "npm", "go-package", "website", "demo", "pictures"];
 
 /**
  * What a changed file can break. A file counts for every line that fits, and one that fits none makes everything run. So a new
@@ -56,6 +58,7 @@ const rules = [
   [/^e2e\/demo\//, ["browser-lint", "website", "demo"]],
   [/^e2e\/(benchmark|import|measure|quick-start)\//, ["browser-lint", "website"]],
   [/^node\//, ["npm", "website"]],
+  [/^go\//, ["go-lint", "go-package"]],
   [/^charts\//, ["chart", "go-unit", "terraform", "website"]],
   [/^terraform\//, ["terraform", "website"]],
   // The job "web" looks for known vulnerabilities in all packages.
@@ -76,6 +79,7 @@ const rules = [
   [/^docs\/(files|security)\.md$/, ["api"]],
   [/^docs\/(embedding|public-api)\.md$/, ["browser"]],
   [/^docs\/configuration\.md$/, ["npm"]],
+  [/^docs\/go\.md$|^node\/packages\/core\/src\/settings\.ts$/, ["go-package"]],
 ];
 
 /** The checks for these changed files, in the order of the list above. */

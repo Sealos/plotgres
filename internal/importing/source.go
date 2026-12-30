@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Sealos/plotgres/internal/config"
+	"github.com/Sealos/plotgres/internal/guard"
 	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/server"
 )
@@ -222,7 +223,7 @@ func each(ctx context.Context, count int, f func(ctx context.Context, i int) err
 		next atomic.Int64
 	)
 	for range min(inParallel, count) {
-		wg.Go(func() {
+		wg.Go(guard.Of(ctx).Wrap(func() {
 			for ctx.Err() == nil {
 				i := int(next.Add(1)) - 1
 				if i >= count {
@@ -232,7 +233,7 @@ func each(ctx context.Context, count int, f func(ctx context.Context, i int) err
 					cancel(err)
 				}
 			}
-		})
+		}))
 	}
 	wg.Wait()
 	return context.Cause(ctx)

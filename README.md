@@ -29,7 +29,7 @@ Plotgres only works with PostgreSQL, and you run it yourself. [Is it for you?](d
 
 You can read it here or at [plotgres.com](https://plotgres.com/).
 
-- **Install:** [Docker](docs/installation.md), [a single binary](docs/installation.md#without-docker), [Kubernetes](docs/kubernetes.md), [Terraform](docs/terraform.md), or [inside a Node.js application](docs/node.md)
+- **Install:** [Docker](docs/installation.md), [a single binary](docs/installation.md#without-docker), [Kubernetes](docs/kubernetes.md), [Terraform](docs/terraform.md), or inside an application in [Node.js](docs/node.md) or [Go](docs/go.md)
 - **Use:** [Getting started](docs/getting-started.md), [daily use](docs/daily-use.md), [an example of every chart](docs/chart-examples.md), [combining databases](docs/combine-databases.md), [dashboards as code](docs/files.md), and [importing from Metabase or Redash](docs/import.md)
 - **Run:** [Configuration](docs/configuration.md), [sign-in](docs/sign-in.md), and [security](docs/security.md), which you should read before you connect a production database
 - **Guides:** [retention in SQL, row-level security, alerts, email reports and more](docs/guides)

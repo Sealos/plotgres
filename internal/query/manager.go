@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgproto3"
 
+	"github.com/Sealos/plotgres/internal/guard"
 	"github.com/Sealos/plotgres/internal/pgdial"
 )
 
@@ -252,6 +253,8 @@ type Options struct {
 	MaxWaiting      int           // of one principal, 50
 	IdleTimeout     time.Duration // 5 minutes
 	MaxLifetime     time.Duration // 30 minutes
+
+	Guard *guard.Guard // for what goes on in the background, or nil
 }
 
 // Manager runs queries. It is safe for concurrent use.
@@ -293,6 +296,7 @@ func NewManager(options Options) (*Manager, error) {
 			dialer:         options.Dialer,
 			metadataSystem: options.MetadataSystem,
 			metadata:       options.Metadata,
+			guard:          options.Guard,
 			max:            options.MaxTotal,
 			idleTimeout:    options.IdleTimeout,
 			maxLifetime:    options.MaxLifetime,
@@ -303,7 +307,7 @@ func NewManager(options Options) (*Manager, error) {
 		running: make(map[string]*execution),
 		stop:    make(chan struct{}),
 	}
-	m.background.Go(m.closeExpired)
+	m.background.Go(options.Guard.Wrap(m.closeExpired))
 	return m, nil
 }
 
@@ -345,8 +349,10 @@ func (m *Manager) Close() {
 	}
 	close(m.stop)
 	m.mu.Unlock()
-	m.background.Wait()
+	// First those that nobody uses, because an execution can wait long for whoever takes its rows. The others are closed when it
+	// gives them back.
 	m.pools.closeAll()
+	m.background.Wait()
 }
 
 // CloseConnection closes the idle connections of a deleted connection record,
@@ -571,12 +577,12 @@ func (e *Execution) Leave() {
 	}
 	e.holds = false
 	place, clean := e.place, e.clean
-	e.manager.background.Go(func() {
+	e.manager.background.Go(e.manager.options.Guard.Wrap(func() {
 		if clean != nil {
 			<-clean
 		}
 		place.release()
-	})
+	}))
 }
 
 // End makes the execution impossible to cancel and returns how it ended, given
@@ -618,13 +624,13 @@ func (e *Execution) Run(ctx context.Context, r Request, consumer Consumer) (Summ
 	// Resetting the session can take a while and nobody has to wait for it. The
 	// slot stays taken until then, so there are never more sessions than slots.
 	// It is deferred because a consumer can panic, as net/http makes handlers do.
-	defer m.background.Go(func() {
+	defer m.background.Go(m.options.Guard.Wrap(func() {
 		defer close(clean)
 		defer cancel(nil)
 		if run.conn != nil {
 			run.finish()
 		}
-	})
+	}))
 	started := time.Now()
 	err := run.execute(ctx)
 	run.summary.Duration = time.Since(started)
@@ -843,7 +849,7 @@ func (r *run) prepare(ctx context.Context) ([]Column, *pgconn.StatementDescripti
 			return nil, nil, err
 		}
 		r.conn = nil
-		r.manager.background.Go(func() { r.manager.pools.put(c, false) })
+		r.manager.background.Go(r.manager.options.Guard.Wrap(func() { r.manager.pools.put(c, false) }))
 	}
 }
 

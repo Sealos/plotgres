@@ -42,6 +42,7 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make site-check` | Builds the website and checks its links, anchors, examples and settings, and that it loads nothing from other hosts. Needs Docker Compose for the examples |
 | `make site-images` | Takes the [website screenshots](#website-screenshots) from a container |
 | `make packages VERSION=v1.2.3` | Builds the [npm packages](#npm-packages) into `bin/packages`. `make test-packages` tests them, `make test-packages-systems` installs them on several systems, and `make check-node` lints and tests their source |
+| `make test-go-package` | Tests the [Go package](#go-package) and fetches it like a release. Run `make build-web` before, and commit your changes |
 | `make demo` | Builds [the demo](#the-demo), which `make site` then includes |
 | `make scan-go`, `make scan-packages`, `make scan-image` | Look for [known vulnerabilities](#known-vulnerabilities) |
 | `make lint-chart` | Checks the Helm chart without a cluster. Needs Helm |
@@ -135,6 +136,7 @@ You can set these variables on the command line, for example `make dev PLOTGRES_
 | `internal/store/storetest` | The same with all migrations applied, for tests that need metadata |
 | `internal/demo`, `web/demo` | The demo in the browser. See [the demo](#the-demo) |
 | `node`, `internal/nodepipe`, `internal/nodehost` | Plotgres inside a Node.js application, as a native program or as WebAssembly. See [npm packages](#npm-packages) |
+| `go`, `internal/guard` | Plotgres inside a Go application, and what keeps a panic from ending that application. See [Go package](#go-package) |
 | `internal/afterwards` | Counts work that continues after a response, for hosts that stop the process |
 | `internal/jshost` | Passes requests from JavaScript to the HTTP server, for the demo and the npm packages |
 | `internal/sockets` | Opens every outgoing connection, through the operating system or through Node |
@@ -1072,6 +1074,21 @@ There is no npm token. Each package trusts this workflow in this repository, in 
 ```sh
 npm trust github @plotgres/NAME --file npm.yml --repo Sealos/plotgres --env npm --allow-publish
 ```
+
+## Go package
+
+[In a Go application](go.md), Plotgres is an `http.Handler`. `go` is a second module with the options and the documentation of the package, and `internal/app/embedded.go` has the start, the end and what each request needs in the server of someone else. [ADR 69](adr/0069-in-a-go-program.md) explains the design.
+
+When you change the server, keep in mind:
+
+- Start goroutines and timers with `guard.Of(ctx).Wrap(…)`, or a panic in one ends the application. `TestEveryGoroutineHasAGuard` fails if one has no guard.
+- Don't change anything that exists once in a process, such as the default logger, environment variables or `http.DefaultClient`.
+- A limit in the `http.Server` of `internal/server` doesn't count there. Set it for each request in `internal/server/guest.go`, or add it to [the guide](go.md#limits-of-your-server).
+- After changing `go.mod`, run `go mod tidy` in `go` and `go/examples` too.
+
+`go/examples` is a third module, so that the frameworks are no dependencies of the package. Every piece of code in the guide has to be there as well, and a test compares them.
+
+`go/webapp` only has a page that says that the web app is missing. `scripts/go-package.sh VERSION WEB-APP LICENCES` creates the commit of a release, which contains the built web app and needs the main module in the same version. The commit is on no branch, and the tag `go/VERSION` points to it. `make test-go-package` does the same in a copy of the repository, then fetches the package from there into a new program and signs in.
 
 ## Releases
 

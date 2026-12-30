@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn/ctxwatch"
 	"github.com/jackc/pgx/v5/pgproto3"
 
+	"github.com/Sealos/plotgres/internal/guard"
 	"github.com/Sealos/plotgres/internal/pgdial"
 )
 
@@ -71,6 +72,7 @@ type pools struct {
 	dialer         *pgdial.Dialer
 	metadataSystem func(context.Context) (string, error)
 	metadata       Metadata
+	guard          *guard.Guard
 	max            int
 	idleTimeout    time.Duration
 	// maxLifetime makes the access check happen again, because privileges change.
@@ -295,7 +297,7 @@ func (p *pools) closeAll() {
 func (p *pools) close(connections []*conn) {
 	var wg sync.WaitGroup
 	for _, c := range connections {
-		wg.Go(func() { closeSession(c.pg) })
+		wg.Go(p.guard.Wrap(func() { closeSession(c.pg) }))
 	}
 	wg.Wait()
 	p.mu.Lock()

@@ -21,6 +21,7 @@ import (
 	"github.com/Sealos/plotgres/internal/catalog"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/delivery"
+	"github.com/Sealos/plotgres/internal/guard"
 	"github.com/Sealos/plotgres/internal/outbound"
 	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/secret"
@@ -242,10 +243,11 @@ func (s *Service) stream(w *lines, r *http.Request, use string, k kind, sql stri
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	done := make(chan outcome, 1)
-	go func() {
+	go guard.Of(ctx).Wrap(func() {
+		defer close(done)
 		answer, err := s.ask(ctx, out.to, out.prompt, s.limits.Time)
 		done <- outcome{answer, err}
-	}()
+	})()
 	w.write(line{State: "waiting"})
 	ticker := time.NewTicker(signOfLife)
 	defer ticker.Stop()
@@ -254,7 +256,10 @@ func (s *Service) stream(w *lines, r *http.Request, use string, k kind, sql stri
 		case <-ticker.C:
 			w.write(line{State: "waiting"})
 			continue
-		case o := <-done:
+		case o, ok := <-done:
+			if !ok {
+				return errors.New("the request to the model ended without an outcome")
+			}
 			// The model counted it, also if nobody reads the answer any more.
 			if err := s.complete(context.WithoutCancel(r.Context()), use, o.reply); err != nil {
 				s.logFailure(r, err)

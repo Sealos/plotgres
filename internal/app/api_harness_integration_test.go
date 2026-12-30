@@ -64,7 +64,7 @@ func newAPI(t *testing.T, change ...func(*config.Config)) *api {
 	metadataURL, dataURL := storetest.New(t), testdb.New(t)
 	a := &api{t: t, logs: &lockedBuffer{}, data: connect(t, dataURL)}
 
-	cfg := config.Config{EncryptionKey: config.NewSecret(make([]byte, 32)), ExportRows: 1000, ExportMegabytes: 10, HistoryDays: 90, HistoryRows: 1000, AuditDays: 365,
+	cfg := config.Config{Getenv: config.Getenv, EncryptionKey: config.NewSecret(make([]byte, 32)), ExportRows: 1000, ExportMegabytes: 10, HistoryDays: 90, HistoryRows: 1000, AuditDays: 365,
 		ResultMegabytes: 1, ResultTotalMegabytes: 10, ResultDays: 30, SchedulesPerUser: 5, AlertsPerUser: 5, ReportsPerUser: 5, VersionDays: 30, VersionCount: 20, DatabaseSchema: testdb.Schema(),
 		SQLHelpLimits: config.SQLHelpLimits{PerUser: 1000, Total: 1000, Bytes: 40_000, Time: 20 * time.Second}}
 	for _, f := range change {
@@ -109,7 +109,7 @@ func (a *api) serve() {
 	}
 	a.pool = metadata.Pool()
 	logger := slog.New(slog.NewJSONHandler(a.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	if a.modules, err = newModules(a.config, metadata, logger); err != nil {
+	if a.modules, err = newModules(a.config, metadata, logger, nil); err != nil {
 		t.Fatal(err)
 	}
 	srv, err := server.New(server.Options{Logger: logger, PublicAddress: a.config.PublicAddress, TrustedProxies: a.config.TrustedProxies, Authenticate: a.modules.authentication.Authenticate, EnterToken: a.modules.tokens.Enter,

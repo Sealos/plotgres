@@ -142,11 +142,11 @@ func requestLevel(pattern string, status int) slog.Level {
 // right, and only while each hop is a trusted proxy, because everything to the
 // left of an untrusted hop can be forged.
 func clientIP(r *http.Request, trustedProxies []netip.Prefix) string {
-	peer, err := netip.ParseAddrPort(r.RemoteAddr)
-	if err != nil {
+	// It always has a port, unless middleware of an application put another address there.
+	address, ok := parseHop(r.RemoteAddr)
+	if !ok {
 		return ""
 	}
-	address := peer.Addr().Unmap()
 	trusted := func(a netip.Addr) bool {
 		return slices.ContainsFunc(trustedProxies, func(p netip.Prefix) bool { return p.Contains(a) })
 	}

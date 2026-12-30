@@ -5,7 +5,7 @@ title: Install Plotgres with Docker or as a single binary
 description: Install Plotgres with Docker Compose or as a single binary on Linux and macOS, use your own PostgreSQL, and back up, update and remove it.
 -->
 
-Plotgres runs as one container, or as [a single binary without Docker](#without-docker). You can also run it [inside a Node.js application](node.md). It needs a PostgreSQL database, version 14 or later, for its own data: users, connections, questions, dashboards and the results of scheduled questions.
+Plotgres runs as one container, or as [a single binary without Docker](#without-docker). You can also run it inside an application in [Node.js](node.md) or [Go](go.md). It needs a PostgreSQL database, version 14 or later, for its own data: users, connections, questions, dashboards and the results of scheduled questions.
 
 If you're still deciding, [Is it for you?](who-it-is-for.md) covers who Plotgres is for and what is missing. Once it's running, [set up backups](#back-up).
 

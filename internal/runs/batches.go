@@ -6,6 +6,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Sealos/plotgres/internal/guard"
 )
 
 const (
@@ -25,9 +27,12 @@ const (
 // batches sends output in pieces that are large enough to be efficient, but
 // never keeps a row for long while the database looks for the next one.
 type batches struct {
+	guard      *guard.Guard
 	w          http.ResponseWriter
 	controller *http.ResponseController
 	ended      atomic.Bool // the query has ended
+	// giving is held while watch uses the writer, which nobody may do after end. mu would not do: a write that waits holds it.
+	giving sync.Mutex
 
 	mu       sync.Mutex
 	pending  []byte
@@ -42,18 +47,34 @@ func newBatches(w http.ResponseWriter) *batches {
 	return &batches{w: w, controller: http.NewResponseController(w)}
 }
 
+// within lets a panic at a later time be one of the instance that ctx belongs to.
+func (b *batches) within(ctx context.Context) *batches {
+	b.guard = guard.Of(ctx)
+	return b
+}
+
 // watch makes writes fail when the query should have ended but has not. Otherwise
 // a client that stopped reading would keep the slot of the query.
 func (b *batches) watch(ctx context.Context) {
-	context.AfterFunc(ctx, func() {
+	context.AfterFunc(ctx, b.guard.Wrap(func() {
 		// ctx also ends when the query succeeds. Then ended is set long before this.
 		time.Sleep(partingTime)
-		for !b.ended.Load() {
-			// Repeated, because each write starts by extending the deadline.
-			_ = b.controller.SetWriteDeadline(time.Now())
+		// Repeated, because each write starts by extending the deadline.
+		for b.giveUp() {
 			time.Sleep(partingTime / 10)
 		}
-	})
+	}))
+}
+
+// giveUp ends a write that waits, and returns false once nobody writes any more.
+func (b *batches) giveUp() bool {
+	b.giving.Lock()
+	defer b.giving.Unlock()
+	if b.ended.Load() {
+		return false
+	}
+	_ = b.controller.SetWriteDeadline(time.Now())
+	return true
 }
 
 // spill sends what appendTo has so far if it is enough, and returns the rest.
@@ -78,13 +99,13 @@ func (b *batches) add(now bool, appendTo func([]byte, spill) []byte) error {
 		b.hasRow = b.hasRow || now
 		b.flush()
 	case b.timer == nil:
-		b.timer = time.AfterFunc(batchDelay, func() {
+		b.timer = time.AfterFunc(batchDelay, b.guard.Wrap(func() {
 			b.mu.Lock()
 			defer b.mu.Unlock()
 			if b.timer != nil {
 				b.flush()
 			}
-		})
+		}))
 	}
 	return b.err
 }
@@ -118,11 +139,11 @@ func (b *batches) sendRepeated() {
 		b.life.Reset(signOfLife)
 		return
 	}
-	b.life = time.AfterFunc(signOfLife, func() {
+	b.life = time.AfterFunc(signOfLife, b.guard.Wrap(func() {
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		b.sendRepeated()
-	})
+	}))
 }
 
 // flush needs the mutex.
@@ -146,7 +167,9 @@ func (b *batches) stopTimer() {
 // end is called when the query has ended. The response belongs to the caller
 // from then on, except for what finish still sends.
 func (b *batches) end() {
+	b.giving.Lock()
 	b.ended.Store(true)
+	b.giving.Unlock()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.stopTimer()
