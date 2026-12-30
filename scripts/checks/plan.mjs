@@ -82,7 +82,7 @@ export function checksFor(files) {
   let reason = `What ${files.length === 1 ? "the changed file" : `the ${files.length} changed files`} can break runs.`;
   if (unknown.length > 0 || files.length === 0) {
     newest.forEach((name) => wanted.add(name)); // The older versions still only if a file asks for them.
-    reason = files.length === 0 ? "No file changed, so everything runs." : `Nothing says what \`${unknown[0]}\` can break, so everything runs.`;
+    reason = files.length === 0 ? "No file changed, so everything runs with the newest PostgreSQL." : `Nothing says what \`${unknown[0]}\` can break, so everything runs with the newest PostgreSQL.`;
   }
   return { run: everything.filter((name) => wanted.has(name)), reason };
 }
@@ -110,7 +110,11 @@ const goKinds = [
 ];
 
 /** The other server of the tests with foreign tables: the newest for the oldest, and so on. Without older versions, it is the same. */
-const elsewhere = (postgres, run) => (run.includes("between") ? versions.at(-1 - versions.indexOf(postgres)) : run.includes("oldest") && postgres === newestVersion ? oldestVersion : newestVersion);
+export function elsewhere(postgres, run, all = versions) {
+  if (!run.includes("between")) return run.includes("oldest") && postgres === newestVersion ? oldestVersion : newestVersion;
+  const opposite = all.at(-1 - all.indexOf(postgres));
+  return opposite === postgres ? all.at(-1) : opposite; // With an odd number of versions, the one in the middle has no other.
+}
 
 export function goMatrix(run) {
   return [["api", "API tests"], ["packages", "Package tests"]].filter(([group]) => run.includes(group)).flatMap(([group, label]) =>

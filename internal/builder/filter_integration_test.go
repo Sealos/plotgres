@@ -458,7 +458,7 @@ func TestQuotesLikePostgreSQL(t *testing.T) {
 	conn, _ := database(t, "")
 	version := mustRun(t, conn, "SELECT current_setting('server_version_num')::integer / 10000")[0][0]
 	for _, row := range mustRun(t, conn, "SELECT word, quote_ident(word) FROM pg_get_keywords()") {
-		if got := quoteIdentifier(row[0]); got != row[1] && (version == "18" || got == row[0]) {
+		if got := quoteIdentifier(row[0]); got != row[1] && (version == "19" || got == row[0]) {
 			t.Errorf("quoteIdentifier(%q) = %s, PostgreSQL has %s", row[0], got, row[1])
 		}
 	}

@@ -23,7 +23,7 @@ title="master is red"
 export GH_REPO=$GITHUB_REPOSITORY
 run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 # Only one of a workflow counts, because everybody can open an issue with this title.
-number=$(gh issue list --state open --author app/github-actions --limit 100 --json number,title \
+number=$(gh issue list --state open --author 'github-actions[bot]' --limit 100 --json number,title \
 	--jq "[.[] | select(.title == \"$title\")][0].number // empty")
 
 if [[ $1 == success ]]; then

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { GoOutput } from "./go-output.mjs";
 import { least, readTimes, share } from "./parts.mjs";
-import { browserMatrix, checks, checksFor, goMatrix, plan, versions } from "./plan.mjs";
+import { browserMatrix, checks, checksFor, elsewhere, goMatrix, plan, versions } from "./plan.mjs";
 import { judge } from "./required.mjs";
 import { combine, format, outdated } from "./times.mjs";
 
@@ -61,6 +61,7 @@ test("pull requests use the newest PostgreSQL, and master every one that is supp
   const kinds = onMaster.go.filter(({ race, other }) => !other || race);
   assert.ok(kinds.every(({ postgres, elsewhere }) => postgres !== elsewhere));
   assert.deepEqual([...new Set(kinds.map(({ elsewhere }) => elsewhere))].sort(), versions);
+  for (const version of [14, 15, 16]) assert.notEqual(elsewhere(version, ["between"], [14, 15, 16]), version);
   const servers = read("compose.test.yaml");
   for (const version of versions) {
     assert.match(servers, new RegExp(`^  tested-${version}:\\n.*\\n    image: postgis/postgis:${version}-[^@]*@sha256:`, "m"));
