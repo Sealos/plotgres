@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// Excess is a sort of rights that a role which should only read does not need. ADR 67 says what belongs to which, and what
+// Excess is a sort of rights that a role which should only read does not need. ADR 68 says what belongs to which, and what
 // counts at all.
 type Excess string
 

@@ -328,7 +328,7 @@ export interface ConnectionDetails extends ConnectionSummary, ConnectionSettings
   rights_check?: RightsCheck;
 }
 
-/** The sorts of rights that a database user for reading does not need, the worst first. docs/adr/0067-watching-database-users.md says what belongs to each. */
+/** The sorts of rights that a database user for reading does not need, the worst first. docs/adr/0068-watching-database-users.md says what belongs to each. */
 export type ExcessKind = "controls_server" | "changes_data" | "creates_objects" | "other";
 
 /** What Plotgres found when it last looked at the rights of the user of a connection. */

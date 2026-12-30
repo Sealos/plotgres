@@ -20,7 +20,7 @@ import (
 )
 
 // This looks regularly at what the user of each connection may do besides reading, and keeps the result for administrators.
-// docs/adr/0067-watching-database-users.md has the reasons.
+// docs/adr/0068-watching-database-users.md has the reasons.
 
 const (
 	// rightsInterval is about the time between two looks at a connection.
