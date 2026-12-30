@@ -36,7 +36,7 @@ export function OwnerForm({ schedule: { id, title, owner }, onClose, onDone }: {
     <ResourceView resource={users} loading="Loading the users" failed="The users could not be loaded">
       {({ users: everyone }) => (
         <Form pending={pending} errors={errors} onSubmit={(values) => { void give(values); }}>
-          <p>{`${title} then runs with the access of the new owner. If they may not use the connection, it fails.`}</p>
+          <p>{`${title} then runs with the access of the new owner. If they cannot use the connection, it fails.`}</p>
           <FormFields saving={pending}>
             <Select
               name="owner"

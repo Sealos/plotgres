@@ -65,7 +65,8 @@ export function inOrder(headings: readonly Heading[], type: string, compare = co
   );
 }
 
-function headingsOf(result: ResultSet, column: number, written: Format) {
+/** The different values of a column, and which one each row has. */
+export function headingsOf(result: ResultSet, column: number, written: Format) {
   const format = written.forPeriod(result.columns[column]?.period);
   const type = result.columns[column]?.type ?? "";
   const known = new Map<string, Heading>();

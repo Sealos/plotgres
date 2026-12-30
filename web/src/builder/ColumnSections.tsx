@@ -244,7 +244,7 @@ function ColumnItem({ section, column, index }: { section: "columns" | "summarie
       part={`columns[${String(index)}]`}
       name={words}
       text={<span className={styles.words}>{words}{column.label !== "" && <span className={styles.muted}>{` as ${column.label}`}</span>}</span>}
-      waitsFor={needsPath ? "Choose a value inside of it." : undefined}
+      waitsFor={needsPath ? "Choose a value inside it." : undefined}
       remedy={
         canCountOnce && key !== undefined && (
           <Button onClick={() => { change({ alias: definition.source.alias, column: key, aggregate: "count_distinct" }); }}>

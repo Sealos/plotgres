@@ -14,10 +14,10 @@ export const hasCohorts = ({ columns }: Pick<ResultSet, "columns">) =>
   });
 
 /** Whether a kind can draw them too. A slice, a single number or a place would say nothing about them. */
-export const drawsCohorts = (type: ChartType) => type === "cohort" || (kindOf(type).groups !== undefined && !kindOf(type).located && !kindOf(type).flows);
+export const drawsCohorts = (type: ChartType) => type === "cohort" || (kindOf(type).groups !== undefined && !kindOf(type).located && kindOf(type).series !== 1);
 
 /** Said where the kinds are chosen, and in place of a chart that would be wrong. */
-export const whyNotCohorts = "Pies, KPI cards, maps, stacks and totals are not for cohorts: percents of different cohorts cannot be added up, and one number does not stand for all.";
+export const whyNotCohorts = "Pies, treemaps, KPI cards, maps, stacks and totals are not for cohorts: percents of different cohorts cannot be added up, and one number does not stand for all.";
 
 /** Whether a chart gives every cohort and period a mark of its own. FitsCohorts in internal/questions/visualization.go is the same. */
 export function fitsCohorts({ type, x, group, stacked, totals }: Pick<ChartSpec, "type" | "x" | "group" | "stacked" | "totals">): boolean {

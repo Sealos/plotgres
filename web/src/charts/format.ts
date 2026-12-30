@@ -248,7 +248,7 @@ export const nullLabel = "NULL";
 const emptyLabel = "(empty)";
 
 /** Whether different dates would have the same name, because only their month or their year is written. */
-export function areDatesTooShort(texts: readonly (string | null)[], type: string, { dates }: Format): boolean {
+function areDatesTooShort(texts: readonly (string | null)[], type: string, { dates }: Format): boolean {
   if (!isTemporal(type) || (dates !== "month" && dates !== "year")) {
     return false;
   }
@@ -262,6 +262,11 @@ export function areDatesTooShort(texts: readonly (string | null)[], type: string
     known.set(start, first);
     return first !== text;
   });
+}
+
+/** Says that the settings of dates were not followed, because different dates would look the same. */
+export function shortDateNotes(texts: readonly (string | null)[], type: string, format: Format): string[] {
+  return areDatesTooShort(texts, type, format) ? [`Several dates are in the same ${format.dates}, so they are written in full.`] : [];
 }
 
 /** Names for dates and times, never the same for two different ones. */

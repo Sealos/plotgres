@@ -215,15 +215,20 @@ programs: ## Build the archives of a release into bin/programs, with VERSION=v1.
 	rm -rf bin/programs
 	scripts/build-programs.sh "$(VERSION)" bin/programs
 
+# PROGRAMS are folders with programs that are built already.
 .PHONY: packages
 packages: ## Build the npm packages into bin/packages, each in a folder of its own, with VERSION=v1.2.3
 	rm -rf bin/packages
-	scripts/build-packages.sh "$(VERSION)" bin/packages
+	scripts/build-packages.sh "$(VERSION)" bin/packages $(PROGRAMS)
 
-# TESTS are files in node/test. An empty TEST_PATH puts Plotgres at the root of the host, and not below /analytics.
+# TESTS are files in node/test. TEST_RUN_AS=webassembly tests the WebAssembly in place of the program. An empty TEST_PATH puts Plotgres at the root of the host, and not below /analytics.
 .PHONY: test-packages
 test-packages: ## Install the packages of `make packages` into a new folder, and test them with the common frameworks
 	scripts/test-node.sh bin/packages $(TESTS)
+
+.PHONY: test-packages-systems
+test-packages-systems: ## Install the packages of `make packages` in containers, in all the ways that can go wrong
+	scripts/test-node-systems.sh bin/packages
 
 .PHONY: check-node
 check-node: $(NODE_DEPS) ## Lint the npm packages, check their types and run the tests that need no server
@@ -272,7 +277,7 @@ benchmark: test-benchmark ## Measure what Plotgres needs, beside its last releas
 
 .PHONY: test-checks
 test-checks: ## Test which checks run for a change, and how tests are shared out among machines
-	node --test --test-reporter=dot scripts/checks/checks.test.mjs
+	node --test --test-reporter=dot scripts/checks/*.test.mjs
 
 .PHONY: test-benchmark
 test-benchmark: ## Test how the benchmark judges and publishes numbers

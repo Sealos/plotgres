@@ -98,7 +98,7 @@ it("offers a link for a forgotten password only if there is email", async () => 
   fireEvent.click(await screen.findByRole("link", { name: "Get a link by email" }));
   fireEvent.input(await screen.findByLabelText("Email"), { target: { value: " bo@example.com " } });
   fireEvent.click(screen.getByRole("button", { name: "Send link" }));
-  expect(await screen.findByRole("heading", { name: "Look at your email" })).toBeDefined();
+  expect(await screen.findByRole("heading", { name: "Check your email" })).toBeDefined();
   // It must not sound as if there were an account.
   expect(screen.getByText(/^If there is an account for/)).toBeDefined();
   expect(server.sent("POST /api/password-reset")).toEqual([{ email: "bo@example.com" }]);

@@ -51,7 +51,7 @@ export function screenState({ now, updatedAt, seconds, online, error, failed }: 
   }
   // One refresh can be missing, and queries need their time.
   if (seconds !== null && now - updatedAt > (2 * seconds + 30) * 1000) {
-    return { isWarning: true, text: `These numbers are old: from ${timeOf(updatedAt, now)}.` };
+    return { isWarning: true, text: `These numbers are out of date. They are from ${timeOf(updatedAt, now)}.` };
   }
   return { isWarning: false, text: `Updated ${timeOf(updatedAt, now)}, ${seconds === null ? "does not refresh itself" : intervalOf(seconds)}` };
 }

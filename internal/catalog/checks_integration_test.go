@@ -266,8 +266,12 @@ func TestChecksOfWideTables(t *testing.T) {
 // The settings of a role change how PostgreSQL writes a condition.
 func TestChecksWithOtherSettings(t *testing.T) {
 	t.Parallel()
-	_, databaseURL := database(t, `CREATE TABLE t (x text CHECK (x IN ('a\b', 'it''s')))`)
-	for _, settings := range [][]string{{"standard_conforming_strings", "off"}, {"quote_all_identifiers", "on"}, {"search_path", "public"}} {
+	admin, databaseURL := database(t, `CREATE TABLE t (x text CHECK (x IN ('a\b', 'it''s')))`)
+	all := [][]string{{"quote_all_identifiers", "on"}, {"search_path", "public"}}
+	if scalar[int](t, admin, "SELECT current_setting('server_version_num')::int") < 190000 { // Later versions have no other value than on.
+		all = append(all, []string{"standard_conforming_strings", "off"})
+	}
+	for _, settings := range all {
 		conn := connect(t, databaseURL, settings...)
 		equal(t, settings[0], find(t, mustLoad(t, conn), "public", "t").Columns[0].Allowed, []string{`a\b`, "it's"})
 		equal(t, settings[0]+" afterwards", scalar[string](t, conn, "SHOW "+settings[0]), settings[1])

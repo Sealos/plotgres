@@ -122,8 +122,8 @@ test("a link that expired or was replaced does not work", async ({ page, library
   await page.getByRole("button", { name: "Reset password" }).click();
   await askForLink(page, "Reset password");
   const first = await takeLink(page, user.name);
-  await page.getByRole("button", { name: "Make a new link" }).click();
-  await askForLink(page, "Make link");
+  await page.getByRole("button", { name: "Create a new link" }).click();
+  await askForLink(page, "Create link");
   const second = await takeLink(page, user.name);
 
   await using other = await elsewhere(browser);
@@ -153,13 +153,13 @@ test("a link does not survive a corrected email, nor a new link a password chose
   await other.page.goto(wrong);
   await expect(brokenLink(other.page)).toBeVisible();
 
-  await page.getByRole("button", { name: "Make a new link" }).click();
+  await page.getByRole("button", { name: "Create a new link" }).click();
   const question = page.getByRole("alertdialog");
-  await question.getByRole("button", { name: "Make link" }).click();
+  await question.getByRole("button", { name: "Create link" }).click();
   await choosePassword(other.page, await takeLink(page, user.name), password);
   // This page still says that there is no password.
-  await page.getByRole("button", { name: "Make a new link" }).click();
-  await question.getByRole("button", { name: "Make link" }).click();
+  await page.getByRole("button", { name: "Create a new link" }).click();
+  await question.getByRole("button", { name: "Create link" }).click();
   await expect(question).toContainText("This user has chosen a password");
   await expect(question).toContainText("Their password stops working");
   await question.getByRole("button", { name: "Cancel" }).click();

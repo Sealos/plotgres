@@ -268,7 +268,7 @@ test.describe("from programs", () => {
     await form.getByLabel("Name").fill(program);
     await form.getByLabel("Folder").selectOption(folder.id);
     await screenshot(page, "event-address-new", { fullPage: false });
-    await form.getByRole("button", { name: "Make address" }).click();
+    await form.getByRole("button", { name: "Create address" }).click();
     const made = page.getByRole("dialog", { name: `The secret of ${program}` });
     const secret = await made.getByLabel("Secret", { exact: true }).inputValue();
     const whole = await made.getByLabel("Address with the secret in it").inputValue();

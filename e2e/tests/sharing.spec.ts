@@ -72,9 +72,9 @@ test.describe("as an administrator", () => {
     await page.goto(`/dashboards/${dashboard.id}`);
     await page.getByRole("button", { name: "Share" }).click();
     await expect(page.getByText("Public links are turned off.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Make public link" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Create public link" })).toHaveCount(0);
 
-    await page.getByRole("region", { name: "Everybody with a public link" }).getByRole("link", { name: "settings" }).click();
+    await page.getByRole("region", { name: "Anyone with a public link" }).getByRole("link", { name: "settings" }).click();
     const settings = page.getByRole("region", { name: "Public links" });
     await settings.getByLabel("Allow public links").check();
     await settings.getByLabel("Sites that may show dashboards in a frame").fill("https://intranet.example.com/path");
@@ -91,7 +91,7 @@ test.describe("as an administrator", () => {
 test.describe("as an editor", () => {
   test.use({ role: "editor" });
 
-  test("visitors and other sites get funnels, gauges, boxes and regions, and no other columns", async ({ page, library }) => {
+  test("visitors and other sites get funnels, gauges, boxes, regions and treemaps, and no other columns", async ({ page, library }) => {
     let frame = "";
     const site = await otherSite(() => frame);
     try {
@@ -103,10 +103,11 @@ test.describe("as an editor", () => {
         { title: "Score", question: await question("select 72 as score, 'secret' as note", { type: "gauge", series: [{ column: "score", label: "" }], y_max: 100, ranges: [{ from: 50, label: "Good", color: "green" }] }), x: 6, width: 6, height: 4 },
         { title: "Totals", question: await question("select 'Rome' as shop, 'secret' as note, 1 as low, 2 as q1, 3 as median, 4 as q3, 5 as high, array[9] as outliers, 1 as outlier_count, 70 as value_count", { type: "boxplot", x_column: "shop", series: [] }), y: 4, width: 6, height: 5 },
         { title: "Where", question: await question("select 'IT' as country, 5 as orders, 'secret' as note", chart("regions", "country", "orders").visualization), x: 6, y: 4, width: 6, height: 5 },
+        { title: "Areas", question: await question("select 'North' as region, 'Hats' as product, 5 as orders, 'secret' as note", { ...chart("treemap", "region", "orders").visualization, group_column: "product" }), y: 9, width: 6, height: 5 },
       ], { name: unique("Kinds") });
       await page.goto(`/dashboards/${dashboard.id}`);
       await page.getByRole("button", { name: "Share" }).click();
-      await page.getByRole("dialog").getByRole("button", { name: "Make public link" }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Create public link" }).click();
       const address = await page.getByRole("dialog").getByLabel("Public link", { exact: true }).inputValue();
       frame = `<iframe src="${address.replace("/shared#", "/embed#")}" title="Kinds" style="width: 100%; height: 900px"></iframe>`;
       await page.goto(site.origin);
@@ -115,10 +116,11 @@ test.describe("as an editor", () => {
       await expect(card(inside, "Score").getByText("Good: 50 to 100").first()).toBeVisible();
       await expect(card(inside, "Totals").getByText("Half from 2 to 4, whiskers from 1 to 5, 1 outlier, 70 values")).toBeVisible();
       await expect(card(inside, "Where").getByRole("application", { name: /1 place/ })).toBeVisible();
+      await expect(card(inside, "Areas").getByText("Hats")).toBeVisible();
       await screenshot(page, "shared-kinds");
       const headers = { "Plotgres-Link": address.split("#")[1] ?? "" };
       const { version, cards } = (await (await page.request.get("/api/public/dashboard", { headers })).json()) as { version: number; cards: { key: string }[] };
-      expect(cards).toHaveLength(4);
+      expect(cards).toHaveLength(5);
       for (const { key } of cards) {
         const rows = await (await page.request.post(`/api/public/cards/${key}/run`, { headers, data: { version, filters: {} } })).text();
         expect(rows).toContain("row_count");
@@ -137,7 +139,7 @@ test.describe("as an editor", () => {
     await page.getByRole("button", { name: "Share" }).click();
     const dialog = page.getByRole("dialog");
     await screenshot(page, "sharing-dialog-new");
-    await dialog.getByRole("button", { name: "Make public link" }).click();
+    await dialog.getByRole("button", { name: "Create public link" }).click();
     const address = await dialog.getByLabel("Public link", { exact: true }).inputValue();
     expect(address).toMatch(/\/shared#[\w-]{43}$/);
     await expect(dialog.getByLabel("Code for another site")).toHaveValue(/<iframe src=/);
@@ -197,9 +199,9 @@ test.describe("as an editor", () => {
     await page.getByRole("button", { name: "Share" }).click();
     const dialog = page.getByRole("dialog");
     const make = async () => {
-      await dialog.getByRole("button", { name: "Make public link" }).click();
+      await dialog.getByRole("button", { name: "Create public link" }).click();
       const address = await dialog.getByLabel("Public link", { exact: true }).inputValue();
-      await dialog.getByRole("button", { name: "Make another link" }).click();
+      await dialog.getByRole("button", { name: "Create another link" }).click();
       return address;
     };
     const plain = await make();
@@ -252,7 +254,7 @@ test.describe("as an editor", () => {
     await expect(dialog.getByText("Visitors cannot change this filter: Country.")).toBeVisible();
     await screenshot(page, "sharing-dialog-strict-list");
     const share = async () => {
-      await dialog.getByRole("button", { name: "Make public link" }).click();
+      await dialog.getByRole("button", { name: "Create public link" }).click();
       return dialog.getByLabel("Public link", { exact: true }).inputValue();
     };
     const context = await stranger(browser);
@@ -265,7 +267,7 @@ test.describe("as an editor", () => {
     await screenshot(visitor, "shared-fixed-filter");
     await expectAccessible(visitor, async () => { await expect(card(visitor, "Customers").getByRole("gridcell", { name: "IT", exact: true })).toBeVisible(); });
 
-    await dialog.getByRole("button", { name: "Make another link" }).click();
+    await dialog.getByRole("button", { name: "Create another link" }).click();
     await dialog.getByLabel("Visitors may see the lists of the filters").check();
     const open = await context.newPage();
     await open.goto(`${await share()}?country=FR`);
@@ -412,7 +414,7 @@ test.describe("as an editor", () => {
     const { dashboard } = await sales(library);
     await page.goto(`/dashboards/${dashboard.id}`);
     await page.getByRole("button", { name: "Share" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Make public link" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Create public link" }).click();
     const address = await page.getByLabel("Public link", { exact: true }).inputValue();
     const context = await stranger(browser);
     const visitor = await context.newPage();
@@ -481,7 +483,7 @@ test.describe("with an editor who explores the database", () => {
     await screenshot(page, "public-tables-dialog");
     await dialog.getByLabel("Show", { exact: true }).selectOption({ label: "Only Newest orders" });
     await expect(tables.getByRole("listitem")).toHaveText(["customers", "orders"]);
-    await dialog.getByRole("button", { name: "Make public link" }).click();
+    await dialog.getByRole("button", { name: "Create public link" }).click();
     await expect(dialog.getByLabel("Public link", { exact: true })).toBeVisible();
 
     await page.goto(`/questions/new?connection=${connection.id}`);
@@ -536,7 +538,7 @@ test.describe("with an editor who explores the database", () => {
     await dialog.getByLabel("Visitors may see the lists of the filters").check();
     await expect(tables).toHaveText(["orders", "products"]);
     await screenshot(page, "public-tables-lists");
-    await dialog.getByRole("button", { name: "Make public link" }).click();
+    await dialog.getByRole("button", { name: "Create public link" }).click();
     await expect(dialog.getByLabel("Public link", { exact: true })).toBeVisible();
     await page.goto(`/questions/new?connection=${connection.id}`);
     await page.getByRole("treeitem", { name: /^products\b.*, used by a public link/ }).click();

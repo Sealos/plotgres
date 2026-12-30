@@ -29,7 +29,7 @@ export function AlertList({ alerts, isWhole = false, onEdit, onChanged }: AlertL
   const [history, setHistory] = useState<Alert>();
   const isAdministrator = user.role === "administrator";
   const { change, menu, dialogs, pathOf } = useOwnedActions<Alert>({
-    kind: "alert", again: "is checked again.", lost: <p>Its history is deleted too, and nobody is told any more. This cannot be undone.</p>, onChanged,
+    kind: "alert", again: "is checked again.", lost: <p>Its history is deleted too, and it sends no more messages. This cannot be undone.</p>, onChanged,
   });
 
   const toast = useToast();

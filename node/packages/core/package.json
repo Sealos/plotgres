@@ -3,7 +3,7 @@
   "version": "0.0.0-development",
   "description": "Simply PostgreSQL analytics, in your Node.js application",
   "license": "SEE LICENSE IN LICENSE",
-  "homepage": "https://plotgres.com/",
+  "homepage": "https://plotgres.com/node/",
   "type": "module",
   "repository": {
     "type": "git",
@@ -22,6 +22,7 @@
     "server",
     "THIRD-PARTY-LICENSES.txt"
   ],
+  "preferUnplugged": true,
   "engines": {
     "node": ">=22"
   },

@@ -17,7 +17,7 @@ export function AppSetup({ setup, onSubmit, pending, errors }: {
       <p>
         Or enter this key there: <code className={styles.secret}>{setup.secret.match(/.{1,4}/g)?.join(" ")}</code>, or <a href={setup.address}>open it in an app on this device</a>.
       </p>
-      <TextField name="code" label="Code that the app shows" code inputMode="numeric" autoComplete="one-time-code" hint="It proves that the app has the key. Nothing is stored before." data-autofocus />
+      <TextField name="code" label="Code that the app shows" code inputMode="numeric" autoComplete="one-time-code" hint="This proves that the app has the key. Nothing is stored until then." data-autofocus />
       <div><Button type="submit" variant="primary" pending={pending}>Turn on</Button></div>
     </Form>
   );

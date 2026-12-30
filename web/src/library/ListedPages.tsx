@@ -111,8 +111,8 @@ export function OthersPage() {
   return (
     <ListedPage
       title="Private to others"
-      note="What is in the personal folders of others. When someone leaves, take it over or give it to a colleague."
-      empty="Nobody else has something private."
+      note="Items in other people's personal folders. When someone leaves, take them over or give them to a colleague."
+      empty="Nobody else has private items."
       items={items}
       canOpen
       buttons={(selected) => transfer(act, selected)}
@@ -150,7 +150,7 @@ export function ArchivePage() {
   return (
     <ListedPage
       title="Archive"
-      note="What was deleted, as far as you may change it. Restored, it is where it was, with its cards, its schedule, its alerts and its reports. Public links of a dashboard work again too, for everybody who has them."
+      note="Deleted items that you can restore. They go back to where they were, with their cards, schedules, alerts and reports. Public links to a dashboard work again too, for everyone who has them."
       empty="Nothing was deleted."
       items={items}
       canOpen={false}

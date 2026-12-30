@@ -19,6 +19,8 @@ func TestOnlyBuildsForJavaScriptHaveTheirHosts(t *testing.T) {
 	}{
 		// The tag alone changes nothing.
 		{"linux", "amd64", "nodehost", nil}, {"linux", "arm64", "", nil}, {"darwin", "arm64", "", nil},
+		// The npm packages have these too, and start them with inNode.
+		{"darwin", "amd64", "", nil}, {"windows", "amd64", "", nil}, {"windows", "arm64", "", nil},
 		{"js", "wasm", "", []string{"jshost", "demo"}}, {"js", "wasm", "nodehost", []string{"jshost", "nodehost", "saml", "importing"}},
 	} {
 		list := exec.CommandContext(t.Context(), "go", "list", "-tags", platform.tags, "-deps", ".")
@@ -31,9 +33,9 @@ func TestOnlyBuildsForJavaScriptHaveTheirHosts(t *testing.T) {
 		}
 		wanted := platform.javaScript
 		if platform.os != "js" {
-			wanted = []string{"saml", "importing"}
+			wanted = []string{"nodepipe", "saml", "importing"}
 		}
-		for _, name := range []string{"jshost", "demo", "nodehost", "saml", "importing"} {
+		for _, name := range []string{"jshost", "demo", "nodehost", "nodepipe", "saml", "importing"} {
 			want := slices.Contains(wanted, name)
 			if got := slices.Contains(strings.Fields(string(packages)), "github.com/Sealos/plotgres/internal/"+name); got != want {
 				t.Errorf("%s/%s with the tags %q has the package %s: %t, want %t", platform.os, platform.architecture, platform.tags, name, got, want)

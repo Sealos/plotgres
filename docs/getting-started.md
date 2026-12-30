@@ -2,18 +2,18 @@
 
 <!--
 title: Getting started: a PostgreSQL dashboard from SQL
-description: Connect a PostgreSQL database, write a first query, draw it as a chart, put it on a dashboard and share it with a colleague, step by step.
+description: Connect a PostgreSQL database, write your first query, turn it into a chart, put it on a dashboard and invite a colleague, step by step.
 -->
 
-From a new installation to a dashboard that a colleague can open. You need a [running Plotgres](installation.md) and its administrator.
+This guide takes you from a new installation to a dashboard that a colleague can open. You need a [running Plotgres](installation.md) and an administrator account.
 
 ## A database to ask
 
-Plotgres reads a PostgreSQL database that you already have. For this guide you can also use a small example: a sample shop with made-up orders.
+Plotgres reads a PostgreSQL database that you already have. If you'd rather try it with sample data first, use the example: a small shop with made-up orders.
 
 ### The example
 
-If you installed Plotgres [with Compose](installation.md#with-a-new-postgresql), run this in the same folder. It downloads [a short file with SQL](https://github.com/Sealos/plotgres/blob/master/docs/examples/shop.sql) and runs it. That creates a database called `shop` beside that of Plotgres, and a role that can only read it:
+If you installed Plotgres [with Compose](installation.md#with-a-new-postgresql), run this in the same folder. It downloads and runs [a short SQL file](https://github.com/Sealos/plotgres/blob/master/docs/examples/shop.sql), which creates a database called `shop` next to the one Plotgres uses, and a role that can only read it:
 
 ```sh
 curl --fail --silent --show-error --location --output plotgres-example.sql \
@@ -21,23 +21,25 @@ curl --fail --silent --show-error --location --output plotgres-example.sql \
   docker compose exec -T postgres psql -U plotgres --quiet --set ON_ERROR_STOP=1 < plotgres-example.sql
 ```
 
-It prints nothing if it worked. Then [connect it](#connect-it) with the values there. Plotgres runs without Compose? First replace the password `change-me` in the file. Then run it with `psql` on a PostgreSQL for tests, as an administrator of that server.
+If the command prints nothing, it worked, and you can [connect the database](#connect-it).
 
-If there is a database `shop` or a role `plotgres_reader` already, the file stops and changes nothing. If they are from an earlier try, [remove the example](#remove-the-example) and begin again. If they are your own, write other names in the file.
+Without Compose, download the file and replace the password `change-me` in it. Then run it with `psql` on a test server, as a role that can create databases and roles.
 
-The password `change-me` is acceptable here only because nobody else can reach this PostgreSQL and its data is sample data. [Remove the example](#remove-the-example) when you are done.
+The file stops without changing anything if a database `shop` or a role `plotgres_reader` already exists. If they are left over from an earlier try, [remove the example](#remove-the-example) and start again. If they are your own, use other names in the file.
+
+Keep the password `change-me` only with Compose, where PostgreSQL can't be reached from outside Docker's private network and the data is made up. [Remove the example](#remove-the-example) when you're done.
 
 ### Your own database
 
-Create a role that can only read, as in [A read-only role](security.md#a-read-only-role-for-your-data). Do not use a superuser or the role of your application: what the role may do in PostgreSQL is the real limit.
+Create [a read-only role](security.md#a-read-only-role-for-your-data) for Plotgres. Don't use a superuser or your application's own role: people who can write SQL in Plotgres can do whatever the role can do in PostgreSQL.
 
-If PostgreSQL runs on the same machine as Plotgres, `localhost` does not work, because it is the container itself. [A database on the same machine](configuration.md#a-database-on-the-same-machine) says what to do with Docker Desktop, with Docker on Linux and with OrbStack.
+If PostgreSQL runs on the same machine as Plotgres, `localhost` won't work, because inside the container it means the container itself. See [A database on the same machine](configuration.md#a-database-on-the-same-machine) for Docker Desktop, Docker on Linux and OrbStack.
 
 ## Connect it
 
-The start page lists the **First steps**: connect a database, ask a question, put it on a dashboard and, for administrators, share it with a teammate. Each is ticked off once it is done, and the list goes away after the last one. Hide it if you do not need it.
+The start page has a checklist, **First steps**, that covers the same steps as this guide and ticks them off as you go. It disappears after the last one, or when you close it.
 
-Open **Connections**, then **New connection**. For the example, enter:
+Open **Connections**, then **New connection**. For the example with Compose, enter the values below. If you ran the file on another server, use its host, port and TLS mode, and the password you chose.
 
 | Field | Value |
 |---|---|
@@ -49,28 +51,29 @@ Open **Connections**, then **New connection**. For the example, enter:
 | Password | `change-me` |
 | TLS mode | Not encrypted (disable) |
 
-If you have the whole address of a database, such as `postgres://user:password@host:5432/database`, paste it into **Address**. It fills in the other fields. The password goes only into the field for the password, and Plotgres does not keep the address itself.
+If you have a connection string such as `postgres://user:password@host:5432/database`, paste it into **Address** to fill in the other fields. Plotgres doesn't store the string itself, and the password ends up only in the password field.
 
-What few connections need is folded away: **SSH tunnel**, **CA certificate**, **Client certificate**, **More rules** and **Limits**.
+For your own database, keep the TLS mode `verify-full` if you can. If the server's certificate comes from a private CA, such as your company's or your cloud provider's, paste the CA's certificate into **CA certificate**. Use `disable` only on a network that you trust, such as the private Docker network of the example.
 
-For your own database, keep the TLS mode `verify-full` if you can. If your own authority or your cloud provider's signed the certificate of the server, paste the certificate of that authority into **CA certificate**. Use `disable` only on a network that you trust. The example is on the private network of Docker.
+Leave **Default access level** at **None**, so that only administrators can use the connection until you give access to someone else. The other settings are in collapsed sections, and most connections don't need them: **SSH tunnel**, **CA certificate**, **Client certificate**, **More rules** and **Limits**.
 
-Leave **Default access level** at **None**. Then only administrators can use the connection, until you give access to someone.
-
-Press **Test connection**. Plotgres signs in and looks at what the role may do.
+Press **Test connection**. Plotgres signs in and checks what the role may do.
 
 ![The form for a connection in Plotgres. The host, the database and the user are filled in, and a green box at the end says that the connection works.](images/connection.webp)
 
-- **The connection does not work**: the message says why, and what usually helps. For `localhost`, see [a database on the same machine](configuration.md#a-database-on-the-same-machine).
-- **The connection works**, and nothing else: go on with **Save connection**.
-- **This database user can do more than read**: you can save it, but a role that can only read is safer. The test finds the usual dangers, not all of them. [This query](security.md#check-what-the-role-can-do) shows more.
-- If Plotgres refuses the role because it can read the data of Plotgres itself or the files of that server, or because it can control the database server, use another role.
+- **The connection works**, without a warning below it: press **Save connection**.
+- **The connection does not work**: the message gives the reason and what usually helps. If the host is `localhost`, see [A database on the same machine](configuration.md#a-database-on-the-same-machine).
+- **This database user can do more than read**: you can still save the connection, but a read-only role is safer. The test finds the usual dangers, but not all of them. [This query](security.md#check-what-the-role-can-do) shows more.
 
-After you save it, the list of connections says what its default access means, and whether it was tested. **Ask a question** starts one on it, and **Give people access** opens its settings for that.
+Plotgres refuses a role that can control the database server or read Plotgres's own data. On the server that stores this data, it also refuses roles that can read the server's files. Use another role in these cases.
+
+After you save, a box above the list of connections says who can use the new one by default. From there, **Ask a question** opens the visual query builder, and **Give people access** opens the access settings.
 
 ## Ask a first question
 
-A question is a saved query, with a table or a chart. This one is written in SQL. **New question** beside the connection [builds one without SQL](daily-use.md#visual-query-builder). Press **Write SQL** beside the connection. On the left you see the tables. Enter:
+A question is a saved query, shown as a table or a chart. This guide uses SQL. If you'd rather not write any, **New question** opens the [visual query builder](daily-use.md#visual-query-builder).
+
+In the list of connections, press **Write SQL** next to `Shop`. The tables are on the left. Enter:
 
 ```sql
 SELECT date_trunc('month', ordered_at)::date AS month, count(*) AS orders
@@ -80,26 +83,26 @@ GROUP BY month
 ORDER BY month
 ```
 
-`{{since}}` is a parameter: a value that people can change without changing the SQL. Say what it is:
+`{{since}}` is a parameter, a value that people can change without touching the SQL. Set it up:
 
 1. Press **Parameters** below the editor.
-2. Write `Since` as the label, choose the type **Date**, and set the default to 1 July 2025 (`2025-07-01`).
+2. Enter `Since` as the label, choose the type **Date**, and set the default to 1 July 2025 (`2025-07-01`).
 3. Press **Done**.
 
-Now press **Run**, or Ctrl+Enter (⌘+Enter on a Mac). The table has 12 rows. Open **Chart**: Plotgres suggests a line, because the result has a column with dates. You can choose another type, another axis and other values.
+Press **Run**, or Ctrl+Enter (⌘+Enter on a Mac). The table has 12 rows. Open **Chart**: Plotgres suggests a line because the result has a date column. You can change the type, the axis and the values.
 
 ![A question in Plotgres. The tables of the database are on the left, the SQL with the parameter is above, and a line chart of orders per month is below.](images/question-light.webp)
 
-Press **Save** and name it `Orders per month`. **Show it as** decides what a dashboard shows. Choose the chart.
+Press **Save** and name the question `Orders per month`. Under **Show it as**, choose the chart, so that dashboards show it instead of the table.
 
 ## Make a dashboard
 
-1. On the page of the question, press **Add to dashboard**. Choose **New dashboard** and name it `Sales`.
-2. **Open the dashboard**, and press **Edit**. **Add question** adds others, also several at once.
-3. Drag the card by its title, and change its size at the corner. **Add text** adds a card with an explanation.
+1. On the page of the question, press **Add to dashboard**. Choose **New dashboard**, name it `Sales` and press **Add**.
+2. Press **Open the dashboard**, then **Edit**. With **Add question** you can add more questions, several at once if you like.
+3. Drag a card by its title to move it, and by its corner to resize it. **Add text** adds a card for an explanation.
 4. Press **Save**.
 
-A dashboard runs its questions again each time somebody opens it, except those that have [a schedule](daily-use.md#schedules). **Edit**, then **Name and refresh**, lets it refresh by itself while somebody looks at it. To change the start for all cards at once, [add a filter](daily-use.md#filters-of-a-dashboard).
+A dashboard runs its questions each time someone opens it, except for questions with [a schedule](daily-use.md#schedules). To refresh it automatically while it's open, press **Edit**, then **Name and refresh**. To change the start date of several cards at once, [add a filter](daily-use.md#filters-of-a-dashboard) that sets their date parameters.
 
 This is the same dashboard with three more questions:
 
@@ -107,85 +110,95 @@ This is the same dashboard with three more questions:
 
 ## Invite a colleague
 
-The last of the first steps is done when someone else has opened a dashboard in a team folder and seen a result. Until then, it offers what is missing: add a person, give them access to the data, or send them the address. Your own look [as somebody else](#see-what-somebody-sees) does not count. Plotgres stores only when that first happened, not who it was or on which dashboard, and tells only administrators. If you use Plotgres alone, press **I work alone**.
+If you set up [email](configuration.md#email), Plotgres can send new users a link to choose a password. Otherwise you pass the link on yourself. People can also [sign in through a provider](sign-in.md), such as Google.
 
-Each person gets a link to choose a password. Plotgres sends it if you set up [email](configuration.md#email). Otherwise you give it to them yourself. People can also [sign in through a provider](sign-in.md), such as Google.
+If you copy links yourself, open Plotgres at the address that your colleagues will use, because a copied link starts with the address in your browser. A link with `http://localhost:8080` works only on your own machine, so put Plotgres [behind a reverse proxy](reverse-proxy.md) first.
 
-1. Open **Users**, then **Add user**. Enter the name and the email, and choose a role.
-2. With email, Plotgres sends the link. Without it, or if you do not want that, Plotgres shows the link once. Copy it, and send it in a way that only this person can read: whoever has it can use it.
-3. With the link, the person chooses a password. It works once and for 24 hours. If it is lost, open the user and press **Make a new link**.
+1. Open **Users**, then **Add user**. Enter the name and email, and choose a role.
+2. Under **What they can use**, choose an access level for each connection. For `Shop`, choose **View**. If you leave it at the default, **None**, your colleague sees no data. Administrators don't need this, because they can use every connection.
+3. Press **Add user**. With email set up, Plotgres sends the link unless you untick **Send the link by email**. Otherwise it shows the link once. Copy it and send it privately, because anyone who has it can use it.
 
-A link that you copy starts with the address in your browser. If that is `http://localhost:8080`, it works only on your own machine. Put Plotgres [behind a reverse proxy](reverse-proxy.md) before you invite others.
+The link works once, within 24 hours. If it gets lost, open the user and press **Create a new link**. Once your colleague has chosen a password, and set up two-factor authentication if the server requires it, they are signed in.
 
-The person is signed in then, after their second factor if the server asks for one. An administrator can use every connection at once. Anyone else sees no data yet, because the default access level of the connection is **None**. Choose another level under **What they can use** when you add the user, or later on the page of the user under **Access**. **Share** on a dashboard also says who does not see its data, and lets you give them access there:
+Then press **Share** on the dashboard to get its address. Administrators also see who has no access to its data, and can grant it there. To change someone's access later, open the user, then **Access**:
 
 ![The access of a user in Plotgres. For each connection, the page shows the level that applies and lets an administrator choose another one.](images/access.webp)
 
+The last item in **First steps** is ticked off when someone else has opened a dashboard in a team folder and seen a result. Until then, it tells you what is missing. [Previewing the dashboard as another user](#see-what-somebody-sees) doesn't count. Plotgres stores only when this first happened, not who it was or which dashboard they opened, and only administrators can see it. If nobody else will use Plotgres, press **I work alone**.
+
+Create a second administrator too. If the only one forgets their password and email isn't set up, the way back in is [a command on the server](sign-in.md#if-no-administrator-can-sign-in).
+
 ### Roles and access levels
 
-The role says what someone may do in Plotgres. The access level says what they may do with one connection. The lower of the two decides.
+A role applies to the whole of Plotgres, and an access level to one connection. The more restrictive of the two decides what someone can do.
 
 | Role | Can |
 |---|---|
-| Viewer | open dashboards and questions, and make [alerts](daily-use.md#alerts) and [reports](daily-use.md#reports) |
-| Editor | also create and change dashboards, and questions where the level allows it, and put these questions on a [schedule](daily-use.md#schedules) |
-| Administrator | do everything, on every connection, and manage connections and users |
+| Viewer | open dashboards and questions, and create [alerts](daily-use.md#alerts) and [reports](daily-use.md#reports) |
+| Editor | also create and edit dashboards. Where the access level allows it, create, edit and [schedule](daily-use.md#schedules) questions |
+| Administrator | do everything on every connection, and manage connections and users |
 
 | Level | Allows |
 |---|---|
-| None | nothing. On a dashboard, a card of this connection says "No access" |
-| View | open and run saved questions, enter values for their parameters, export the result, and make alerts and reports. The SQL stays hidden |
-| Explore | for editors, also see the tables and columns, and build questions without SQL. They see the SQL of those questions |
+| None | nothing. On a dashboard, cards of this connection say "No access" |
+| View | open and run saved questions, enter values for their parameters, export results, and create alerts and reports. The SQL stays hidden |
+| Explore | for editors, also see the tables and columns, and build questions in the visual query builder. They see the SQL of those questions |
 | SQL | for editors, also write and run their own SQL, and save, change and delete questions |
 
-- A viewer never gets more than View, whatever the level says.
-- If several people need the same, [make a group](#groups).
-- Whoever has the level SQL can read everything that the role of the connection can read. Give that role only what these people may see.
-- Everyone who can sign in sees the names, descriptions and texts of all dashboards. See [what everyone may see](security.md#what-everyone-who-signs-in-can-see).
+Viewers never get more than View, even if their level is higher. Someone with the level SQL can read everything that the connection's role can read, so give that role only what these people may see.
+
+Everyone who can sign in sees the names, descriptions and texts of all dashboards outside personal folders, even without access to their data. See [What everyone who signs in can see](security.md#what-everyone-who-signs-in-can-see).
 
 ### Groups
 
-A group gives everyone in it access to connections, so that you choose it once and not for each person.
+If several people need the same access, put them in a group:
 
-1. Open **Users**, then **Groups**, and make a group.
+1. Open **Users**, then **Groups**, and create a group.
 2. Press **Add people**, and choose who is in it.
 3. Under **Access to connections**, choose a connection and a level.
 
-- **The highest level counts**: that of any group, or what the person has without one. A group never takes access away, and an exception for a person does not take away what a group gives, also not None. To take it from somebody, take them out of the group.
-- **To give data only to a group**, set the default access of the connection to **None**.
-- Everything applies at once. If you take somebody out, what they run with this access stops.
-- A group gives no role. Viewers never get more than View from it.
-- The page of a user, under **Access**, says for each connection which group gives the access. The page of a connection has all its groups and the people in them.
+People get the highest level that applies to them, whether it comes from one of their groups or is the one they have without a group. Setting a person to **None** therefore doesn't remove what a group gives them. To do that, take them out of the group. These groups don't change anyone's role, so viewers stay limited to View.
 
-[Groups at a sign-in provider](sign-in.md#groups) are in the same list. There, the provider decides who is in them.
+To give data only to one group, set the connection's default access level to **None**, and check that no other group or person has access to it.
 
-[Folders](daily-use.md#the-library) are for order and restrict nothing. For data that only some may see, make a connection of its own, with [a role](security.md#a-read-only-role-for-your-data) that can read only that, and give it to a group.
+Changes apply immediately. If you take someone out of a group, queries that they are running with its access stop.
 
-### See what somebody sees
+To see where someone's access comes from, open the user, then **Access**. The page of a connection lists all its groups and the people in them.
 
-Somebody says that a dashboard is empty? As an administrator, you can look at it as they do:
+[Groups from a sign-in provider](sign-in.md#groups) are in the same list, but the provider decides who is in them.
 
-1. Open **Users**, then the user, and press **See as this user**.
-2. Look at the library, the dashboards and the questions. You see what this person sees, with their access and, with [row-level security](security.md#tell-the-database-who-runs-a-query), their rows. The bar at the top says as whom you look.
-3. Press **Exit preview** in the bar. It also ends by itself after 15 minutes.
+[Folders](daily-use.md#the-library) don't restrict access to data. If only some people may see certain data, create a separate connection for it with [a role](security.md#a-read-only-role-for-your-data) that can read only that data, and give a group access to it.
 
-You can only look, and what is private to the person is not shown. The audit log says that you did it. [What it does exactly](security.md#see-plotgres-as-somebody-else).
+<a id="see-what-somebody-sees"></a>
 
-Then **create a second administrator**. If the only one forgets the password, [nobody can set a new one](security.md#users-and-passwords).
+### See Plotgres as another user
+
+If someone tells you that a dashboard is empty, you can look at it as that person. Only administrators can do this:
+
+1. Open **Users**, then the user, and press **See as this user**. Confirm with **Start looking**.
+2. Open the dashboard. You see it with their access and, if you use [row-level security](security.md#tell-the-database-who-runs-a-query), with their rows. The bar at the top names the user.
+3. Press **Exit preview** in the bar. The preview also ends after 15 minutes.
+
+The preview shows the library, dashboards and questions, and is read-only. The person's private items stay hidden, and the audit log records the preview. You can't preview as another administrator. [Security](security.md#see-plotgres-as-somebody-else) has the details.
 
 ## Remove the example
 
-First delete it in Plotgres: the dashboard and the questions, then the same in the **Archive** of the library with **Delete permanently**, and then the connection. A connection that still has questions cannot be deleted. Then run this in the folder of `compose.yaml`. It deletes the example database:
+1. In Plotgres, delete the dashboard and the questions.
+2. In the library, open **Archive**, select them and press **Delete permanently**.
+3. Delete the connection. This works only once it has no questions left.
+4. Run the command below in the folder of `compose.yaml`. It deletes the database `shop` and the role `plotgres_reader`. If you used other names, change them here too, or you may delete a database of your own.
 
 ```sh
 docker compose exec -T postgres psql -U plotgres --set ON_ERROR_STOP=1 \
   --command 'DROP DATABASE IF EXISTS shop WITH (FORCE)' --command 'DROP ROLE IF EXISTS plotgres_reader'
 ```
 
+Without Compose, run the two `DROP` commands with `psql` on the server where you created the example.
+
 ## Next
 
-- [Daily use](daily-use.md): shortcuts, questions without SQL, charts, filters, folders, schedules, alerts, reports and exports.
+- [Daily use](daily-use.md): shortcuts, the visual query builder, charts, filters, folders, schedules, alerts, reports and exports.
 - [Move from Metabase or Redash](import.md): what is imported, and what is different here.
-- [Combine databases](combine-databases.md): tables of several databases in one question.
+- [Combine databases](combine-databases.md): use tables from several databases in one question.
 - [Security](security.md): the role for your data, users and the encryption key.
 - [Back up](installation.md#back-up) before you update.

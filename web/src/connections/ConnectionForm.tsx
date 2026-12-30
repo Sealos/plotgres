@@ -45,8 +45,8 @@ const tlsModes: readonly { value: TlsMode; label: string }[] = [
 const tlsHints: Record<TlsMode, string> = {
   "verify-full": "The safest choice. The certificate must be valid and issued for this host.",
   "verify-ca": "The certificate must come from a trusted authority, but may be for another host.",
-  require: "Protects against listeners, but not against someone who pretends to be your server.",
-  disable: "The password and all data can be read on the way. Only for a network you trust.",
+  require: "Protects against eavesdropping, but not against someone who impersonates your server.",
+  disable: "Anyone on the way can read the password and all data. Only for a network you trust.",
 };
 
 export const accessLevels: readonly { value: AccessLevel; label: string }[] = [
@@ -150,7 +150,7 @@ function findProblems(form: FormData, initial: ConnectionValues, editing: Connec
   }
   for (const field of ["name", "host", "database", "username"] as const) {
     if (looksLikeAddress(values[field])) {
-      problems[field] = "This looks like a whole address, which can have a password. Paste it here to fill in all fields.";
+      problems[field] = "This looks like a connection URL, which can contain a password. Paste it here to fill in all fields.";
     }
   }
   if (problems.host === undefined && /[/:@\s]/.test(values.host) && !ipv6.test(values.host)) {
@@ -324,7 +324,7 @@ export function ConnectionForm({
                   label="Remove the stored password"
                   checked={removesPassword}
                   onChange={(event) => { setRemovesPassword(event.target.checked); }}
-                  hint="For a database that lets this user in without one."
+                  hint="For databases that do not require a password for this user."
                 />
               )}
               <Fold title="SSH tunnel" open={initial.sshHost !== ""}>
@@ -333,7 +333,7 @@ export function ConnectionForm({
             </AddressFields>
           </Section>
 
-          <Section title="Encryption" description="How Plotgres and the database protect what they send each other.">
+          <Section title="Encryption" description="How the traffic between Plotgres and the database is protected.">
             <Select
               name="tlsMode"
               label="TLS mode"
@@ -356,13 +356,13 @@ export function ConnectionForm({
                   spellCheck={false}
                   defaultValue={initial.caCertificate}
                   placeholder="-----BEGIN CERTIFICATE-----"
-                  hint="Needed if your own authority, or your cloud provider's, signed the server's certificate."
+                  hint="Needed if the server's certificate was signed by your own CA or your cloud provider's."
                 />
               </Fold>
             </div>
             <div hidden={tlsMode === "disable"}>
               <Fold title="Client certificate" open={initial.clientCertificate !== ""} state={<CertificateState expires={certificateExpires} />}>
-                <p>For a database that wants a certificate from whoever connects. Most do not.</p>
+                <p>For databases that require a client certificate. Most do not.</p>
                 <TextArea
                   name="clientCertificate"
                   label="Certificate"
@@ -395,7 +395,7 @@ export function ConnectionForm({
               label="Default access level"
               options={accessLevels}
               defaultValue={initial.defaultAccess}
-              hint="For users without a grant of their own. Viewers never get more than View."
+              hint="For users who have no grant of their own. Viewers never get more than View."
             />
             <Fold title="More rules" open={hasRules(initial)}>
               <IdentityFields initial={initial} onPrepare={onPrepareIdentity} />
@@ -403,7 +403,7 @@ export function ConnectionForm({
                 name="forbidStoredResults"
                 label="Do not store results"
                 defaultChecked={initial.forbidStoredResults}
-                hint="Questions on this connection cannot be scheduled then. Results that are stored now are deleted."
+                hint="Questions on this connection can then no longer be scheduled, and stored results are deleted."
               />
               <Checkbox
                 name="forbidPublicLinks"
@@ -415,7 +415,7 @@ export function ConnectionForm({
                 name="forbidValueSuggestions"
                 label="Do not suggest values of the data"
                 defaultChecked={initial.forbidValueSuggestions}
-                hint="People who may write SQL here otherwise see the values of columns that have only a few, such as countries, while they write. Values that the schema fixes are suggested anyway."
+                hint="Otherwise, people who can write SQL here see suggestions from columns with few distinct values, such as countries. Values defined in the schema are always suggested."
               />
               {sqlHelp !== undefined && (
                 <>
@@ -424,7 +424,7 @@ export function ConnectionForm({
                     name="allowSqlHelp"
                     label="Let the AI SQL assistant send its schema"
                     defaultChecked={initial.allowSqlHelp}
-                    hint={`When somebody who may write SQL here asks for help, the names, types, keys and comments of the tables go to the model ${sqlHelp.model} at ${sqlHelp.host}, with their words and the SQL in the editor. Rows and results never do.`}
+                    hint={`When someone who can write SQL here asks for help, the names, types, keys and comments of the tables go to the model ${sqlHelp.model} at ${sqlHelp.host}, with their words and the SQL in the editor. Rows and results never do.`}
                   />
                 </>
               )}
@@ -432,16 +432,16 @@ export function ConnectionForm({
                 name="allowServerPrograms"
                 label="Allow a user that can control the database server"
                 defaultChecked={initial.allowServerPrograms}
-                hint="Otherwise Plotgres refuses superusers, and users that can run programs or write files on that server. Everyone who may write SQL here could do the same."
+                hint="Otherwise Plotgres refuses superusers, and users that can run programs or write files on that server. Everyone who can write SQL here could do the same."
               />
             </Fold>
           </Section>
 
-          <Section title="Time and limits" description="How dates are read, and how much one query may do.">
+          <Section title="Time and limits" description="How dates are interpreted, and how much a query can use.">
             <TimeZoneField
               value={timeZone}
               onChange={setTimeZone}
-              hint="Used to show times, to group them by day, and for periods such as “today”."
+              hint="Used to display times, to group by day, and for periods such as “today”."
             />
             <Select
               name="firstWeekday"
@@ -532,7 +532,7 @@ function TestResult({ test, outdated }: { test: ConnectionTest; outdated: boolea
   if (test.state === "running") {
     return <p className={styles.running}>Connecting to the database…</p>;
   }
-  const note = outdated && <p className={styles.outdated}>You changed something since this test.</p>;
+  const note = outdated && <p className={styles.outdated}>You have changed something since this test.</p>;
   if (test.state === "failed") {
     return (
       <div className={styles.result} data-tone="danger">
@@ -561,7 +561,7 @@ function TestResult({ test, outdated }: { test: ConnectionTest; outdated: boolea
           <Icon name="warning" />
           <div>
             <h3>This database has keys that no connection here uses</h3>
-            <p>They are from SQL that was run but never saved, from a connection that was deleted, or of another Plotgres. Whoever has one can act as anybody. If no other Plotgres uses this database, its owner can remove them:</p>
+            <p>They come from SQL that was run but never saved, from a deleted connection, or from another Plotgres. Anyone who has one of these keys can act as any user. If no other Plotgres uses this database, its owner can remove them:</p>
             <pre className={styles.example}><code>{`DELETE FROM plotgres_identity.keys\nWHERE id IN (${unusedKeys.map((id) => `'${id}'`).join(", ")});`}</code></pre>
           </div>
         </div>

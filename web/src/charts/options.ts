@@ -9,6 +9,7 @@ import { kindOf } from "./kinds";
 import { endsOf, isBlank, manyPoints, percentage, type PieChart, type Series, type SeriesChart, shareDecimals } from "./model";
 import { categoryLabelSize } from "./names";
 import { buildTooltip } from "./tooltip";
+import { drawWaterfall, waterfallLayout, waterfallTooltip } from "./waterfallOption";
 
 type AnySeries = LineSeriesOption | BarSeriesOption | ScatterSeriesOption | PieSeriesOption;
 export type ChartOption = ComposeOption<AnySeries | GridComponentOption | MarkLineComponentOption | TooltipComponentOption>;
@@ -169,7 +170,8 @@ function horizontalAxis(chart: SeriesChart, colors: ChartColors, width: number):
         type: "category",
         data: [...x],
         boundaryGap: type === "bar",
-        axisLabel: { ...axisLabel, ...categoryLabelSize(x, width, keepWhole) },
+        // The name of the total stays when others are left out.
+        axisLabel: { ...axisLabel, ...categoryLabelSize(x, width, keepWhole), ...(chart.waterfall?.at(-1)?.isTotal === true ? { showMaxLabel: true } : {}) },
       };
     case "number": {
       const { label, ...interval } = numberAxis(x.map(Number), false, createFormat());
@@ -232,6 +234,7 @@ export function layoutOf(chart: SeriesChart | PieChart, width: number, height: n
     // Names are cut to the width, each time at another letter.
     labels && [labels, labels.formatter && x.map((name, index) => labels.formatter?.(String(name), index))],
     // The names of goals keep away from each other, and from the edges. Titles are cut to the height.
+    chart.waterfall && waterfallLayout(chart.waterfall, width),
     goals.length > 0 && [width, height],
     (titles.y !== "" || titles.right !== "") && height,
     // Labels in a stack are left out where they do not fit, which ECharts decides again by itself.
@@ -261,7 +264,7 @@ export function seriesOption(
     ...baseOption(colors, animate && !many),
     // Positions are clock times, see parseTime.
     useUTC: true,
-    grid: { top: (chart.goals.length > 0 ? 18 : 12) + (hasEvents ? 14 : 0), right: 12, bottom: 4, left: 4, outerBoundsMode: "same", outerBoundsContain: "all" },
+    grid: { top: (chart.goals.length > 0 || chart.waterfall !== undefined ? 18 : 12) + (hasEvents ? 14 : 0), right: 12, bottom: 4, left: 4, outerBoundsMode: "same", outerBoundsContain: "all" },
     xAxis: horizontalAxis(chart, colors, width),
     yAxis: verticalAxes(chart, series, colors, splitNumber, width, height),
     tooltip: {
@@ -275,6 +278,11 @@ export function seriesOption(
         const index = indexOf(params);
         if (index === undefined) {
           return "";
+        }
+        const title = `${chart.overTime ? "" : `${chart.xLabel}: `}${chart.xText(index)}${index === chart.goingOn ? " (not over yet)" : ""}`;
+        const step = chart.waterfall?.[index];
+        if (step !== undefined) {
+          return buildTooltip(step.isTotal ? chart.xLabel : title, waterfallTooltip(step, colors));
         }
         // A point of a scatter chart stands for one series, a position on an axis for all.
         const id = type === "scatter" ? seriesIdOf(params) : undefined;
@@ -298,13 +306,13 @@ export function seriesOption(
           }
         }
         return buildTooltip(
-          `${chart.overTime ? "" : `${chart.xLabel}: `}${chart.xText(index)}${index === chart.goingOn ? " (not over yet)" : ""}`,
+          title,
           rows,
           rows.some(({ change }) => change !== undefined) ? `Change since ${chart.xText(index - 1)}` : undefined,
         );
       },
     },
-    series: [
+    series: chart.waterfall !== undefined ? drawWaterfall(chart, chart.waterfall, colors, width) : [
       ...series.flatMap((item) => drawSeries(chart, item, colors, many, averaged.has(item.key)).map((drawn) => (item.right ? { ...drawn, yAxisIndex: 1 } : drawn))),
       ...goals.flatMap((goal, index) => drawGoal(chart, goal, index, colors, width, avoid(index))),
     ],

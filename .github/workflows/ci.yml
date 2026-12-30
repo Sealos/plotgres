@@ -26,6 +26,7 @@ jobs:
       jobs: ${{ steps.plan.outputs.jobs }}
       go: ${{ steps.plan.outputs.go }}
       browser: ${{ steps.plan.outputs.browser }}
+      postgres: ${{ steps.plan.outputs.postgres }}
       demo: ${{ steps.plan.outputs.demo }}
       pictures: ${{ steps.plan.outputs.pictures }}
     steps:
@@ -136,7 +137,7 @@ jobs:
           docker compose --file compose.test.yaml up --detach --wait --quiet-pull "${servers[@]}"
         env:
           TESTED: ${{ matrix.postgres }}
-          ELSEWHERE: ${{ matrix.postgres == 14 && 18 || 14 }}
+          ELSEWHERE: ${{ matrix.elsewhere }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -358,6 +359,19 @@ jobs:
           if-no-files-found: error
           # GitHub can run failed jobs again for 30 days, also those of a release.
           retention-days: ${{ github.event_name == 'pull_request' && 3 || 30 }}
+      # Only the npm packages have these. They are apart, because a release has exactly the files above.
+      - if: contains(fromJSON(needs.plan.outputs.jobs), 'npm')
+        run: scripts/build-programs.sh "$VERSION" "$RUNNER_TEMP/more-programs" darwin/amd64 windows/amd64 windows/arm64
+        env:
+          VERSION: *version
+      - if: contains(fromJSON(needs.plan.outputs.jobs), 'npm')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: more-programs
+          path: ${{ runner.temp }}/more-programs
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 30 }}
 
   try-programs:
     name: Programs / try on ${{ matrix.platform }}
@@ -382,14 +396,16 @@ jobs:
       - env:
           VERSION: *version
           ARCHIVE: ${{ matrix.archive }}
+          POSTGRES: ${{ needs.plan.outputs.postgres }}
         run: |
-          scripts/test-program.sh "$RUNNER_TEMP/programs/plotgres_$ARCHIVE.tar.gz" "$VERSION" 14 18
+          # shellcheck disable=SC2086 # One argument for each version.
+          scripts/test-program.sh "$RUNNER_TEMP/programs/plotgres_$ARCHIVE.tar.gz" "$VERSION" $POSTGRES
 
-  # The npm packages: see docs/node.md. Nothing publishes them yet.
+  # The npm packages: see docs/node.md. They have the programs of the job "programs".
   npm:
     name: npm packages / build
     if: contains(fromJSON(needs.plan.outputs.jobs), 'npm')
-    needs: plan
+    needs: [plan, programs]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -405,15 +421,14 @@ jobs:
           cache: pnpm
           cache-dependency-path: node/pnpm-lock.yaml
       - run: make check-node
-      - run: make packages VERSION="$VERSION"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: '*programs' # Each into a folder with its name.
+          path: ${{ runner.temp }}/built
+      - run: make packages VERSION="$VERSION" PROGRAMS="$RUNNER_TEMP/built/programs $RUNNER_TEMP/built/more-programs"
         env:
           VERSION: *version
-      - run: make test-packages
-      # The oldest version of Node that the packages allow, and the root of the host.
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-      - run: TEST_PATH='' make test-packages TESTS=frameworks.test.ts
+      # These files are what people get. The folders would lose the right of the program to be executed on the way.
       - run: |
           mkdir "$RUNNER_TEMP/packed"
           while read -r name; do
@@ -422,16 +437,14 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages
-          path: |
-            bin/packages
-            ${{ runner.temp }}/packed
+          path: ${{ runner.temp }}/packed
           compression-level: 0 # They are compressed.
           if-no-files-found: error
           retention-days: ${{ github.event_name == 'pull_request' && 3 || 30 }} # As for the programs.
 
-  # Each of these frameworks brings hundreds of packages, so they do not hold up the job above.
+  # Both versions of the server do everything, on their own machines. So do the two frameworks that bring hundreds of packages.
   try-npm:
-    name: npm packages / try with ${{ matrix.framework }}
+    name: npm packages / ${{ matrix.name }}
     if: contains(fromJSON(needs.plan.outputs.jobs), 'try-npm')
     needs: [plan, npm]
     runs-on: ubuntu-24.04
@@ -440,8 +453,42 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { framework: NestJS, test: nestjs }
-          - { framework: Next.js, test: next }
+          - { name: program, runs: program, tests: '' }
+          - { name: 'program, Node 22', runs: program, tests: frameworks.test.ts, node: 22 }
+          - { name: WebAssembly, runs: webassembly, tests: '' }
+          - { name: 'WebAssembly, Node 22', runs: webassembly, tests: frameworks.test.ts, node: 22 }
+          - { name: NestJS, runs: program webassembly, tests: nestjs.test.ts }
+          - { name: Next.js, runs: program webassembly, tests: next.test.ts }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node || 24 }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: ${{ runner.temp }}/packages
+      - env:
+          RUNS: ${{ matrix.runs }}
+          TESTS: ${{ matrix.tests }}
+          NODE: ${{ matrix.node }}
+        run: |
+          # The oldest version of Node that the packages allow also has Plotgres at the root of the host.
+          if [[ -n $NODE ]]; then export TEST_PATH=''; fi
+          for TEST_RUN_AS in $RUNS; do
+            export TEST_RUN_AS
+            scripts/test-node.sh "$RUNNER_TEMP/packages" ${TESTS:+"$TESTS"}
+          done
+
+  # The ways in which people install the packages, and in which it goes wrong.
+  try-npm-systems:
+    name: npm packages / ways to install
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'try-npm-systems')
+    needs: [plan, npm]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -453,13 +500,11 @@ jobs:
         with:
           name: packages
           path: ${{ runner.temp }}/packages
-      - run: scripts/test-node.sh "$(dirname "$(find "$RUNNER_TEMP/packages" -name order.txt)")" "$NAME.test.ts"
-        env:
-          NAME: ${{ matrix.test }}
+      - run: scripts/test-node-systems.sh "$RUNNER_TEMP/packages"
 
   # Starts Plotgres, sets it up and asks a question, with the PostgreSQL that the machine has.
   try-npm-on-windows:
-    name: npm packages / try on Windows
+    name: npm packages / Windows
     if: contains(fromJSON(needs.plan.outputs.jobs), 'try-npm-on-windows')
     needs: [plan, npm]
     runs-on: windows-2025
@@ -495,10 +540,13 @@ jobs:
           export TEST_PATH=/analytics
           export MSYS2_ENV_CONV_EXCL=TEST_PATH # Otherwise this shell makes C:/Program Files/Git/analytics of it.
           export TEST_PSQL='["psql", "--host", "localhost"]'
-          packed=$(dirname "$(find "$RUNNER_TEMP/packages" -name 'plotgres-core-*.tgz')")
-          node node/test/install.ts "$(cygpath --windows "$packed")" "$(cygpath --windows "$RUNNER_TEMP/installed")" windows.test.ts
+          node node/test/install.ts "$(cygpath --windows "$RUNNER_TEMP/packages")" "$(cygpath --windows "$RUNNER_TEMP/installed")" windows.test.ts program.test.ts
           cd "$RUNNER_TEMP/installed"
-          node --test windows.test.ts
+          for TEST_RUN_AS in program webassembly; do
+            export TEST_RUN_AS
+            node --test windows.test.ts
+          done
+          TEST_RUN_AS=program node --test program.test.ts
 
   # On master, website.yml does it, which also publishes.
   website:
@@ -515,7 +563,7 @@ jobs:
   required:
     name: Required
     if: always()
-    needs: [plan, lint, lint-browser-tests, unit, go-tests, web, images, browser-tests, chart, terraform, programs, try-programs, npm, try-npm, try-npm-on-windows, website]
+    needs: [plan, lint, lint-browser-tests, unit, go-tests, web, images, browser-tests, chart, terraform, programs, try-programs, npm, try-npm, try-npm-systems, try-npm-on-windows, website]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -535,7 +583,7 @@ jobs:
       github.repository == 'Sealos/plotgres' && github.event_name != 'pull_request' &&
       (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
     # Not Required: a job counts as skipped if one before it was, and the website is skipped here.
-    needs: [plan, lint, lint-browser-tests, unit, go-tests, web, images, browser-tests, chart, terraform, programs, try-programs, npm, try-npm, try-npm-on-windows]
+    needs: [plan, lint, lint-browser-tests, unit, go-tests, web, images, browser-tests, chart, terraform, programs, try-programs, npm, try-npm, try-npm-systems, try-npm-on-windows]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     permissions:
@@ -810,6 +858,26 @@ jobs:
           fi
           docker buildx imagetools inspect "${tags[0]}"
 
+  # Pushes to master have nobody who waits for them, so a failure has to say so.
+  tell:
+    name: Publish / tell if master is red
+    if: ${{ !cancelled() && github.repository == 'Sealos/plotgres' && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+    needs: [required, push-image, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/tell-master.sh "$RESULT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.required.result == 'success' && needs.publish.result == 'success' && 'success' || 'failure' }}
+
   # A job of its own, because only this one may change the release.
   publish-image-sizes:
     name: Publish / image sizes
@@ -827,6 +895,22 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/publish-image-sizes.sh "$GITHUB_REF_NAME"
+
+  # The packages that this run has tested. It is another workflow, because npm trusts one file, and that one can also publish
+  # a version before a release.
+  publish-npm:
+    name: Publish / npm packages
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # To start it.
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: gh workflow run npm.yml --ref "$GITHUB_REF_NAME" --field "version=$GITHUB_REF_NAME" --field "run=$GITHUB_RUN_ID"
 
   # Runs after the images, so that a published chart can always be installed.
   publish-chart:

@@ -35,8 +35,8 @@ export function ListSettings({ parameter: { name, choices }, others, connectionI
   if (choices?.hidden === true) {
     return (
       <div className={styles.settings}>
-        <p className={styles.note}>People choose from a list. You may not see where it comes from, so you can only keep it or take it away.</p>
-        <Button onClick={() => { onChange(undefined); }}>Take the list away</Button>
+        <p className={styles.note}>People choose from a list. You cannot see where it comes from, so you can only keep or remove it.</p>
+        <Button onClick={() => { onChange(undefined); }}>Remove the list</Button>
       </div>
     );
   }
@@ -97,7 +97,7 @@ function Written({ name, values, onChange }: { name: string; values: readonly Ch
       name={`${name}-values`}
       label="Values"
       className={styles.wide}
-      hint="One on each line. To show something else than the value, write IT = Italy."
+      hint="One per line. To show something other than the value, write IT = Italy."
       rows={5}
       spellCheck={false}
       value={text}
@@ -210,7 +210,7 @@ function OfQuestion({ name, choices, others, onChange }: SourceProps) {
         <span aria-hidden="true">Question</span>
         <Picker
           label="Search questions"
-          empty={found === undefined || loading ? "Loading the questions" : search === "" ? "There are no questions." : "No question has these words."}
+          empty={found === undefined || loading ? "Loading the questions" : search === "" ? "There are no questions." : "No question matches."}
           groups={[{
             label: "Questions",
             options: found?.map((each) => ({ key: each.id, label: each.name, detail: each.connection.name })) ?? [],
@@ -240,7 +240,7 @@ function OfQuestion({ name, choices, others, onChange }: SourceProps) {
         onChange={(event) => { onChange({ label_column: event.target.value }); }}
       />
       <Dependencies name={name} choices={choices} others={others} targets={question.data?.parameters.map((each) => each.name) ?? []} onChange={onChange} />
-      <p className={cx(styles.note, styles.wide)}>Only people who can see that question get the list. Everybody sees what they get if they run it themselves.</p>
+      <p className={cx(styles.note, styles.wide)}>Only people who can see that question get the list. They see the values that they would get by running it themselves.</p>
     </>
   );
 }

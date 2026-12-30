@@ -42,7 +42,7 @@ const press = (name: string) => { fireEvent.click(screen.getByRole("button", { n
 const share = async () => { fireEvent.click(await screen.findByRole("button", { name: "Share" })); };
 /** Presses the button once it does not wait for the tables any more. */
 const makeLink = async () => {
-  const button = await screen.findByRole("button", { name: "Make public link" });
+  const button = await screen.findByRole("button", { name: "Create public link" });
   await waitFor(() => { expect(button.getAttribute("aria-disabled")).not.toBe("true"); });
   fireEvent.click(button);
 };
@@ -51,14 +51,14 @@ it("gives a viewer only the address for people with an account", async () => {
   const { sent } = open("/dashboards/d1", "viewer");
   await share();
   expect(await screen.findByLabelText("Address")).toBeDefined();
-  expect(screen.queryByText("Everybody with a public link")).toBeNull();
+  expect(screen.queryByText("Anyone with a public link")).toBeNull();
   expect(sent(`GET ${path}`)).toEqual([]);
 });
 
 it("says who can open the address, and that others need another one than that of this computer", async () => {
   open("/dashboards/d1", "viewer");
   await share();
-  expect(await screen.findByText("Everybody with an account can open it. Each person sees only the data that they have access to.")).toBeDefined();
+  expect(await screen.findByText("Everyone with an account can open it. Each person sees only the data that they have access to.")).toBeDefined();
   expect(screen.getByText(/^This address works only on this computer/)).toBeDefined();
 });
 
@@ -108,13 +108,13 @@ it("says who will not see a card, and lets an administrator change that at once"
     "PUT /api/connections/c1/grants/u3": () => Response.json({ error: { code: "forbidden", message: "Not any more." } }, { status: 403 }),
   });
   await share();
-  const list = within(await screen.findByRole("list", { name: "Who does not see all cards" }));
+  const list = within(await screen.findByRole("list", { name: "Who cannot see all cards" }));
   expect(list.getByText(/^2 people/).parentElement?.textContent).toBe("2 people with an account have no access to Shop, so they do not see the data of By city.");
   press("Give Vic access to Shop");
   expect(await screen.findByText(/^1 person/)).toBeDefined();
   expect(sent("PUT /api/connections/c1/grants/u2")).toEqual([{ access: "view" }]);
   press("Give Eve access to Shop");
-  expect((await screen.findAllByText("The access was not changed. Not any more.")).length).toBeGreaterThan(0);
+  expect((await screen.findAllByText("Access was not changed. Not any more.")).length).toBeGreaterThan(0);
 });
 
 it("names everybody before all of them get access, and asks once", async () => {
@@ -130,7 +130,7 @@ it("names everybody before all of them get access, and asks once", async () => {
   });
   const granted = () => people.flatMap(({ id }) => sent(`PUT /api/connections/c1/grants/${id}`));
   await share();
-  await screen.findByRole("list", { name: "Who does not see all cards" });
+  await screen.findByRole("list", { name: "Who cannot see all cards" });
   press("Give all 8 access");
   const dialog = within(screen.getByRole("dialog", { name: "Give 8 people access to Shop?" }));
   expect(within(dialog.getByRole("list", { name: "Who gets access" })).getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual(people.map(({ name }) => name));
@@ -151,12 +151,12 @@ it("says how many got access if it fails in between", async () => {
     "PUT /api/connections/c1/grants/Cleo": () => Response.json({ error: { code: "not_found", message: "This person is gone." } }, { status: 404 }),
   });
   await share();
-  await screen.findByRole("list", { name: "Who does not see all cards" });
+  await screen.findByRole("list", { name: "Who cannot see all cards" });
   press("Give all 3 access");
   fireEvent.click(within(screen.getByRole("dialog", { name: /^Give 3 people/ })).getByRole("button", { name: "Give access" }));
   expect(await screen.findByText("Only 2 of 3 people got access. This person is gone.", { selector: "div:not(.visually-hidden) > p" })).toBeDefined();
   press("Give Cleo access to Shop");
-  expect(await screen.findByText("The access was not changed. This person is gone.", { selector: "div:not(.visually-hidden) > p" })).toBeDefined();
+  expect(await screen.findByText("Access was not changed. This person is gone.", { selector: "div:not(.visually-hidden) > p" })).toBeDefined();
 });
 
 it("tells an editor how many people do not see a card, and who can help", async () => {
@@ -188,7 +188,7 @@ it("says who can allow public links", async () => {
   open("/dashboards/d1", "editor", { [`GET ${path}`]: () => Response.json(off) });
   await share();
   expect(await screen.findByText(/An administrator can allow them/)).toBeDefined();
-  expect(screen.queryByRole("button", { name: "Make public link" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Create public link" })).toBeNull();
 });
 
 it("lists the tables before a link is made, for the cards that it shows", async () => {
@@ -286,11 +286,11 @@ it("asks before it makes a link without knowing the tables", async () => {
     "GET /api/dashboards/d1/public-tables": () => Response.json({ error: { code: "internal_error", message: "Something went wrong." } }, { status: 500 }),
   });
   await share();
-  expect(await screen.findByText(/^Plotgres does not know now which tables that are/)).toBeDefined();
+  expect(await screen.findByText(/^Plotgres cannot tell which tables these are at the moment/)).toBeDefined();
   await makeLink();
-  const question = screen.getByRole("alertdialog", { name: "Make the link without knowing its tables?" });
+  const question = screen.getByRole("alertdialog", { name: "Create the link without knowing its tables?" });
   expect(sent(`POST ${path}`)).toHaveLength(0);
-  fireEvent.click(within(question).getByRole("button", { name: "Make it anyway" }));
+  fireEvent.click(within(question).getByRole("button", { name: "Create it anyway" }));
   expect(await screen.findByLabelText("Public link")).toBeDefined();
   expect(sent(`POST ${path}`)).toHaveLength(1);
 });
@@ -310,7 +310,7 @@ it("asks too if the database could not be looked at, and lets people try again",
   const tryAgain = () => within(screen.getByRole("dialog", { name: "Share Sales" })).queryByRole("button", { name: "Try again" });
   expect(await screen.findByText(/could not be looked at/)).toBeDefined();
   await makeLink();
-  fireEvent.click(within(screen.getByRole("alertdialog", { name: "Make the link without knowing its tables?" })).getByRole("button", { name: "Cancel" }));
+  fireEvent.click(within(screen.getByRole("alertdialog", { name: "Create the link without knowing its tables?" })).getByRole("button", { name: "Cancel" }));
   expect(sent(`POST ${path}`)).toHaveLength(0);
   // Of the other card, everything is known.
   fireEvent.change(screen.getByLabelText("Show"), { target: { value: "b" } });
@@ -333,15 +333,15 @@ it("waits a few seconds for the tables before a link can be made, and then asks"
       "GET /api/dashboards/d1/public-tables": () => new Promise<Response>((resolve) => { answer = resolve; }),
     });
     await share();
-    const button = await screen.findByRole("button", { name: "Make public link" });
-    const status = screen.getByText("Looking for the tables that it uses");
+    const button = await screen.findByRole("button", { name: "Create public link" });
+    const status = screen.getByText("Finding the tables that it uses");
     expect(button.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(button);
     expect(screen.queryByRole("alertdialog")).toBeNull();
     act(() => { vi.advanceTimersByTime(5000); });
     expect(button.getAttribute("aria-disabled")).not.toBe("true");
     fireEvent.click(button);
-    expect(screen.getByRole("alertdialog", { name: "Make the link without knowing its tables?" })).toBeDefined();
+    expect(screen.getByRole("alertdialog", { name: "Create the link without knowing its tables?" })).toBeDefined();
     await act(async () => { answer(Response.json({ connections: [] })); await Promise.resolve(); });
     await waitFor(() => { expect(screen.queryByRole("alertdialog")).toBeNull(); });
     // The same element, so that a screen reader says it.
@@ -383,7 +383,7 @@ it("makes a link, shows it once with the code for other sites, and revokes it", 
   press("Revoke link");
   await waitFor(() => { expect(screen.queryByText("Public")).toBeNull(); });
   expect(screen.queryByLabelText("Public link")).toBeNull();
-  expect(screen.getByRole("button", { name: "Make public link" })).toBeDefined();
+  expect(screen.getByRole("button", { name: "Create public link" })).toBeDefined();
 });
 
 it("asks before a click outside takes a new link away, and keeps it when another one is revoked", async () => {
@@ -407,7 +407,7 @@ it("asks before a click outside takes a new link away, and keeps it when another
     fireEvent.click(dialog, { clientX: 5, clientY: 5 });
   };
   await share();
-  await screen.findByRole("button", { name: "Make public link" });
+  await screen.findByRole("button", { name: "Create public link" });
   clickOutside(); // Nothing is lost yet.
   expect(screen.queryByRole("dialog")).toBeNull();
 
@@ -427,17 +427,17 @@ it("asks before a click outside takes a new link away, and keeps it when another
   press("Close anyway");
   expect(screen.queryByRole("dialog")).toBeNull();
   await share();
-  expect(await screen.findByRole("button", { name: "Make public link" })).toBeDefined();
+  expect(await screen.findByRole("button", { name: "Create public link" })).toBeDefined();
 });
 
 it("says that a private dashboard has no public link, and why old ones do not work", async () => {
   open("/dashboards/d1", "editor", { [`GET ${path}`]: () => Response.json({ ...off, enabled: true, private: true, links: [{ ...link, works: false, stopped: "private" }] }) });
   await share();
-  expect(await screen.findByText(/Move it to a folder of the team first/)).toBeDefined();
-  expect(screen.queryByRole("button", { name: "Make public link" })).toBeNull();
+  expect(await screen.findByText(/Move it to a team folder first/)).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Create public link" })).toBeNull();
   const line = screen.getByRole("row", { name: /The whole dashboard/ });
   expect(line.textContent).toContain("Stopped");
-  expect(line.textContent).toContain("It works again when that is shared.");
+  expect(line.textContent).toContain("It works again once the dashboard is shared.");
 });
 
 it("writes code that a title cannot break out of", () => {
@@ -508,7 +508,7 @@ it("does not offer to change what the server sets", async () => {
 
 it("describes the events of the audit log", () => {
   const event = { id: "1", occurred_at: "", actor: null, connection: null, ip_address: null, changes: [], target: { kind: "dashboard", id: "d1", name: "Sales" } };
-  expect(describeEvent({ ...event, action: "share_link_created" })).toBe("Made a public link to Sales");
+  expect(describeEvent({ ...event, action: "share_link_created" })).toBe("Created a public link to Sales");
   expect(describeChange({ field: "public_links", old: "false", new: "true" })).toBe("Public links: from no to yes");
   expect(describeChange({ field: "embed_origins", old: "", new: "https://a.example" })).toBe("Sites that may show dashboards: from nobody to https://a.example");
 });

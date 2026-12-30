@@ -128,6 +128,9 @@ function measure(card: PaperCard): LaidCard & { shape: Shape; drawing: number; r
     if (content.kind === "rows" && content.spec?.type === "regions") {
       height += Math.ceil(Math.min(content.result.rowCount, mostWords) / 4) * 16; // The numbers of the countries.
     }
+    if (content.kind === "rows" && content.spec?.type === "treemap") {
+      height += Math.ceil(Math.min(content.result.rowCount, mostWords) / 6) * 16; // The names that have no room in it.
+    }
   } else if (content.kind === "rows" && shape === "funnel") {
     needs = 4;
     height = around + Math.min(content.result.rowCount, mostSteps) * 48; // A line with its numbers, and its bar.

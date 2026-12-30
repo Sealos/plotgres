@@ -44,10 +44,10 @@ export function GroupList() {
       <PageHeader
         title="Users"
         actions={known.length === 0 ? (
-          <Button icon="plus" variant="primary" onClick={() => { setAdding("here"); }}>Make a group</Button>
+          <Button icon="plus" variant="primary" onClick={() => { setAdding("here"); }}>Create a group</Button>
         ) : (
           <Menu label="Add a group" trigger={(props) => <Button icon="plus" variant="primary" {...props}>Add a group</Button>}>
-            <MenuItem onSelect={() => { setAdding("here"); }}>Make a group here</MenuItem>
+            <MenuItem onSelect={() => { setAdding("here"); }}>Create a group here</MenuItem>
             <MenuItem onSelect={() => { setAdding("provider"); }}>Use a group of {known.length === 1 ? known[0]?.name : "a sign-in provider"}</MenuItem>
           </Menu>
         )}
@@ -73,7 +73,7 @@ export function GroupList() {
               {rows.length === 0 && providers.data === undefined && !inDemo ? (
                 providers.error === undefined && <LoadingState>Loading the groups</LoadingState>
               ) : rows.length === 0 ? (
-                <EmptyState title="No groups yet">Make a group, put people into it, and choose what they can use. Whoever joins later gets the same.</EmptyState>
+                <EmptyState title="No groups yet">Create a group, add people to it, and choose what they can use. People who join later get the same access.</EmptyState>
               ) : found.length === 0 ? (
                 <EmptyState title="No group found">No group has these words in its name or its connections.</EmptyState>
               ) : (

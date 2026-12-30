@@ -64,7 +64,7 @@ it("shows the default once another value took its place, and which cards change"
   const hint = (label: RegExp) => screen.getByLabelText(label).getAttribute("aria-describedby")?.split(" ").map((id) => document.getElementById(id)?.textContent).join("");
   render(<FilterBar filters={filters} values={{ city: "Milan" }} expensive={false} hints={{ size: "Shoes" }} reach={{ city: { filtered: ["Orders"], others: ["Places"] }, size: { filtered: [], others: ["Orders", "Places"] } }} onApply={vi.fn()} />);
   expect(hint(/^City/)).toBe("Default: Rome · All cards except Places");
-  expect(hint(/^Size/)).toBe("Shoes · Filters no cards here");
+  expect(hint(/^Size/)).toBe("Shoes · Does not filter any cards here");
 });
 
 it("offers no empty choice for a filter that needs a value", () => {

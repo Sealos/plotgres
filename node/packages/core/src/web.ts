@@ -99,7 +99,7 @@ export function answerWeb(server: Server, base: string, request: Request, contex
       void (isAnswered ? skip(reader) : reader.cancel()).catch(() => undefined);
     }
   };
-  const one = exchange(server, { method: request.method, url: address.pathname + address.search, headers, body }, {
+  const one = exchange(server, { method: request.method, url: address.pathname + address.search, base, headers, body }, {
     head(status, answered) {
       const received = new Headers();
       for (const [name, value] of answered) {

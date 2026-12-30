@@ -31,7 +31,7 @@ export function Audience({ dashboard }: { dashboard: Dashboard }) {
   const [asking, setAsking] = useState<{ connection: Named; people: readonly Named[] }>();
   const { data } = audience;
   if (data === undefined) {
-    return audience.error === undefined ? null : <p className={styles.muted}>{`Who sees all cards is not known. ${describeError(audience.error)}`}</p>;
+    return audience.error === undefined ? null : <p className={styles.muted}>{`Plotgres could not find out who can see all cards. ${describeError(audience.error)}`}</p>;
   }
   if (data.connections.length === 0) {
     return null;
@@ -47,7 +47,7 @@ export function Audience({ dashboard }: { dashboard: Dashboard }) {
       }
       toast("success", `${people.length === 1 ? (people[0]?.name ?? "") : `${String(people.length)} people`} can see the data of ${connection.name} now.`);
     } catch (error) {
-      toast("error", `${given === 0 ? "The access was not changed." : `Only ${String(given)} of ${String(people.length)} people got access.`} ${describeError(error)}`);
+      toast("error", `${given === 0 ? "Access was not changed." : `Only ${String(given)} of ${String(people.length)} people got access.`} ${describeError(error)}`);
     }
     setPending(undefined);
     audience.reload();
@@ -71,7 +71,7 @@ export function Audience({ dashboard }: { dashboard: Dashboard }) {
   };
   return (
     <>
-      <ul className={styles.audience} aria-label="Who does not see all cards">
+      <ul className={styles.audience} aria-label="Who cannot see all cards">
         {data.connections.map((blind) => {
           const { connection, count, people = [] } = blind;
           return (

@@ -24,9 +24,9 @@ interface LinkTableProps {
   onRevoked: (id: string) => void;
 }
 
-const whyStopped = { private: "Its dashboard is private. It works again when that is shared.", archive: "Its dashboard is in the archive. It works again when that is restored." } as const;
+const whyStopped = { private: "Its dashboard is private. It works again once the dashboard is shared.", archive: "Its dashboard is in the archive. It works again once the dashboard is restored." } as const;
 
-const describeEnd = ({ expires_at }: ShareLink) => (expires_at === null ? "Without an end" : `Until ${exactTime(expires_at)}`);
+const describeEnd = ({ expires_at }: ShareLink) => (expires_at === null ? "No end date" : `Until ${exactTime(expires_at)}`);
 
 /** Public links, and what can be done about them. */
 export function LinkTable({ links, cardName, isWhole = false, enabled, onRevoked }: LinkTableProps) {
@@ -111,7 +111,7 @@ function RevokeDialog({ link, onClose, onRevoked }: { link: ShareLink | undefine
       onConfirm={() => { if (link !== undefined) { void revoke(link.id); } }}
     >
       {link !== undefined && link.created_by.id !== user.id && `${link.created_by.name} made it. `}
-      It stops working at once, everywhere, also in pages of other sites that show it. This cannot be undone, but you can make a new link.
+      It stops working immediately, including on other sites that show it. This cannot be undone, but you can create a new link.
     </ConfirmDialog>
   );
 }

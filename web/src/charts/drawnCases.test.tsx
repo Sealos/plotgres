@@ -7,6 +7,7 @@ import saved from "./drawnCases.json";
 import { readCountries } from "./countries";
 import shapes from "./countries.json";
 import { prepareChart, type PreparedChart } from "./model";
+import type { TreePart } from "./treeModel";
 
 // Visitors with a public link get only what a chart draws. The server decides that with
 // questions.Visualization.Drawn, whose test has the same cases: a chart needs all of it, and nothing else.
@@ -37,6 +38,8 @@ function resultOf(names: readonly string[], rows: number): ResultSet {
   );
 }
 
+const treeOf = (parts: readonly TreePart[]): unknown[] => parts.map(({ label, text, ofWhole, ofParent, color, children }) => [label, text, ofWhole, ofParent, color, treeOf(children)]);
+
 /** What a person sees of a chart. */
 function seen(prepared: PreparedChart): unknown {
   if (prepared.state !== "ready") {
@@ -52,6 +55,8 @@ function seen(prepared: PreparedChart): unknown {
       return chart.rows.map((row) => chart.columns.map((column) => chart.values.map((name, value) => [row.label, column.label, name, chart.cell(row, column, value)])));
     case "funnel":
       return chart.steps.map(({ label, value, ofFirst, ofBefore }) => [label, value, ofFirst, ofBefore]);
+    case "treemap":
+      return [chart.levels, chart.total, treeOf(chart.parts)];
     case "gauge":
       return [chart.label, chart.value, chart.goal, chart.low, chart.high];
     case "boxplot":

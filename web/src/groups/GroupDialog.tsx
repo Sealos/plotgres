@@ -117,10 +117,10 @@ function GroupForm({ mapping, providers, connections, onClose, onSaved }: Omit<G
           disabled={mapping?.role_from_environment === true}
           options={[{ value: "", label: "None: only access to connections" }, ...roles]}
           hint={mapping?.role_from_environment === true
-            ? "An environment variable of the server gives it, so it cannot be changed here."
+            ? "An environment variable on the server sets it, so it cannot be changed here."
             : provider?.administrators === false
             ? "Groups may not make administrators, unless whoever runs Plotgres allows it with the setting that ends in ADMINISTRATORS_FROM_GROUPS."
-            : "It takes the place of the role that you give by hand. With several groups, the highest counts."}
+            : "It replaces the role that you set by hand. If someone is in several groups, the highest role counts."}
         />
         {connections.length > 0 && (
           <fieldset className={styles.levels}>

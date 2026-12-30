@@ -35,7 +35,7 @@ type Visualization struct {
 	// places of a map.
 	XColumn *string `json:"x_column"`
 	// GroupColumn splits the values into one series for each of its values. In a
-	// pivot table these are the columns, and on a map the colours.
+	// pivot table these are the columns, on a map the colours, and in a treemap the parts of each area.
 	GroupColumn *string `json:"group_column"`
 	// CompareColumn has the number that a KPI card compares its own with.
 	CompareColumn *string `json:"compare_column"`
@@ -134,7 +134,7 @@ func (v Visualization) FitsCohorts() bool {
 	is := func(column *string, name string) bool { return column != nil && *column == name }
 	areInPlace := is(v.XColumn, builder.CohortLater) && is(v.GroupColumn, builder.CohortStart) ||
 		v.Type == Pivot && is(v.XColumn, builder.CohortStart) && is(v.GroupColumn, builder.CohortLater)
-	return kind.Groups && !kind.Located && !kind.Flows && areInPlace && !v.Stacked && (v.Type != Pivot || !v.ShowTotals)
+	return kind.Groups && !kind.Located && kind.Series != 1 && areInPlace && !v.Stacked && (v.Type != Pivot || !v.ShowTotals)
 }
 
 // IsForVisitors reports whether somebody without an account gets a column of the result with this name, if there is one.
@@ -235,6 +235,8 @@ func (v *Visualization) checkColumns() error {
 		}
 	case kind.Flows && (v.XColumn == nil || v.GroupColumn == nil || len(v.Series) == 0):
 		return invalidVisualization("A Sankey diagram needs a column that says where its flows start, one that says where they end, and one with their values.")
+	case v.Type == Treemap && (v.XColumn == nil || len(v.Series) == 0):
+		return invalidVisualization("A treemap needs a column that names its areas, and one with their sizes.")
 	case v.XColumn == nil || len(v.Series) == 0:
 		return invalidVisualization("A chart needs a column for its axis and at least one with values.")
 	}
@@ -242,7 +244,7 @@ func (v *Visualization) checkColumns() error {
 		return invalidVisualization("Only a map has a latitude, a longitude and a size.")
 	}
 	if v.GroupColumn != nil && !kind.Groups && v.Type != Pie { // A pie ignores them.
-		return invalidVisualization("Only lines, areas, bars, dots, pivot tables, maps and Sankey diagrams have groups.")
+		return invalidVisualization("Only lines, areas, bars, dots, treemaps, pivot tables, maps and Sankey diagrams have groups.")
 	}
 	if v.CompareColumn != nil && !kind.Compares {
 		return invalidVisualization("Only a KPI card compares its value with another one.")

@@ -20,7 +20,7 @@ const aboutTheTest: Record<Tested, string> = {
   untested: "It was not tested with these settings before it was saved.",
 };
 const whoCanUseIt: Record<AccessLevel, string> = {
-  none: "Its default access is None: only administrators can use it, and people to whom you give access.",
+  none: "Its default access is None: only administrators and people you give access to can use it.",
   view: "Its default access is View: everyone can see the results of shared questions on it.",
   explore: "Its default access is Explore: everyone can see the results of shared questions on it, and editors can also build their own.",
   sql: "Its default access is SQL: everyone can see the results of shared questions on it, and editors can also build their own and write SQL.",

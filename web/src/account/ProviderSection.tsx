@@ -116,7 +116,7 @@ function ConnectForm({ provider: { id, name }, needsCode }: { provider: SignInPr
       validate={(values) => requireFields(values, proofRequired(values))}
       onSubmit={(values) => { void start(values); }}
     >
-      <p>You go to {name} and sign in there. From then on, that account opens yours here too.</p>
+      <p>Sign in to {name} to connect that account. After that, you can use it to sign in here.</p>
       <OwnProof needsCode={needsCode} autoFocus />
       <div><Button type="submit" variant="primary" pending={pending}>Go to {name}</Button></div>
     </Form>

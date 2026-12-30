@@ -74,6 +74,7 @@ export const kinds = {
   area: { ...chart, name: "Area chart", short: "Area", icon: "chart-area", fromZero: true, stacks: true, secondAxis: true },
   bar: { ...chart, name: "Bar chart", short: "Bar", icon: "chart-bar", fromZero: true, stacks: true, lines: true, secondAxis: true },
   pie: { ...chart, name: "Pie chart", short: "Pie", icon: "chart-pie", places: "Slices", groups: undefined, axes: false, inOrder: false, combines: "never", series: 1 },
+  treemap: { ...chart, name: "Treemap", short: "Treemap", icon: "chart-treemap", drawnAs: "treemap", places: "Areas", groups: "Split by", axes: false, inOrder: false, combines: "never", series: 1 },
   scatter: { ...chart, name: "Scatter chart", short: "Scatter", icon: "chart-scatter", combines: "never" },
   kpi: { ...chart, name: "KPI card", short: "KPI", icon: "figure", drawnAs: "KPI card", places: undefined, groups: undefined, compares: true, axes: false, inOrder: false, combines: "never", series: 1, rows: 1 },
   pivot: { ...chart, name: "Pivot table", short: "Pivot", icon: "pivot", drawnAs: "pivot table", places: "Rows", groups: "Columns", axes: false, shades: true, combines: "always", totals: true, series: Infinity },
@@ -84,6 +85,7 @@ export const kinds = {
   boxplot: { ...chart, name: "Box plot", short: "Boxes", icon: "chart-box", drawnAs: "box plot", places: "Boxes", whole: true, groups: undefined, axes: false, inOrder: false, combines: "never", series: 0, reads: boxColumns },
   histogram: { ...chart, name: "Histogram", short: "Histogram", icon: "chart-histogram", drawnAs: "histogram", places: undefined, groups: undefined, axes: false, inOrder: false, combines: "never", series: 0, reads: binColumns },
   sankey: { ...chart, name: "Sankey diagram", short: "Sankey", icon: "chart-sankey", drawnAs: "Sankey diagram", places: "From", groups: "To", flows: true, axes: false, inOrder: false, combines: "never", series: 1 },
+  waterfall: { ...chart, name: "Waterfall chart", short: "Waterfall", icon: "chart-waterfall", places: "Steps", groups: undefined, axes: false, fromZero: true, combines: "never", totals: true, series: 1 },
   regions: { ...chart, name: "Map of regions", short: "Regions", icon: "globe", drawnAs: "map", places: "Countries", groups: undefined, axes: false, inOrder: false, combines: "always", series: 1 },
 } as const satisfies Record<string, Kind>;
 

@@ -50,7 +50,9 @@ func main() {
 func run(ctx context.Context, args []string, getenv func(string) string, output, logs io.Writer) error {
 	switch {
 	case len(args) == 0:
-		return serve(ctx, getenv, logs)
+		return serve(ctx, getenv, logs, surroundings{listen, whenAnswered})
+	case len(args) == 1 && args[0] == inNode:
+		return serveInNode(ctx)
 	case len(args) == 1 && args[0] == "version":
 		_, err := fmt.Fprintln(output, version)
 		return err
@@ -67,7 +69,19 @@ func run(ctx context.Context, args []string, getenv func(string) string, output,
 	}
 }
 
-func serve(ctx context.Context, getenv func(string) string, logs io.Writer) error {
+// surroundings are what differs between an operating system and a Node process that has started this program.
+type surroundings struct {
+	open func(ctx context.Context, address string) (net.Listener, error)
+	// whenAnswered gets a function that waits until nothing goes on any more that an answer has left behind.
+	whenAnswered func(wait func(context.Context))
+}
+
+// listen opens a port.
+func listen(ctx context.Context, address string) (net.Listener, error) {
+	return new(net.ListenConfig).Listen(ctx, "tcp", address)
+}
+
+func serve(ctx context.Context, getenv func(string) string, logs io.Writer, around surroundings) error {
 	cfg, err := config.Load(getenv)
 	if err != nil {
 		return fmt.Errorf("invalid configuration:\n%w", err)
@@ -87,7 +101,7 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 		return err
 	}
 	defer app.close()
-	whenAnswered(app.settle)
+	around.whenAnswered(app.settle)
 	var started atomic.Bool
 	srv, err := server.New(server.Options{
 		Logger:         logger,
@@ -106,7 +120,7 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 	if err != nil {
 		return err
 	}
-	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", cfg.ListenAddress)
+	listener, err := around.open(ctx, cfg.ListenAddress)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}

@@ -116,7 +116,7 @@ it("shows administrators the address in the settings, and offers a service token
   press("New service token");
   type("Role", "editor");
   expect(screen.getByLabelText("Change questions and dashboards")).toBeDefined();
-  expect(screen.queryByLabelText("Schedule questions and make alerts")).toBeNull();
+  expect(screen.queryByLabelText("Schedule questions and create alerts")).toBeNull();
 });
 
 it("says nothing about tokens while nobody may have one, except to who can change that", async () => {
@@ -167,13 +167,13 @@ it("lets an administrator allow tokens and make one for nobody", async () => {
   expect(await screen.findByDisplayValue("plotgres_svc_SECRET")).toBeDefined();
   expect(sent("POST /api/tokens")).toEqual([{ name: "Warehouse", role: "editor", scopes: ["library:read", "sql:run"], expires_in_days: 20, grants: [{ connection_id: "c1", access: "sql" }], password: "a long password" }]);
   press("Done");
-  expect(await screen.findByText("Service token, editor, made by Ada")).toBeDefined();
+  expect(await screen.findByText("Service token, editor, created by Ada")).toBeDefined();
 
   // The dialog goes away together with the list that it belongs to, and its message stays.
   fireEvent.click(screen.getByRole("button", { name: "Revoke the token Warehouse" }));
   press("Revoke token");
   expect((await screen.findAllByText("The token Warehouse does not work any more.")).length).toBeGreaterThan(0);
-  await waitFor(() => { expect(screen.queryByText("Service token, editor, made by Ada")).toBeNull(); });
+  await waitFor(() => { expect(screen.queryByText("Service token, editor, created by Ada")).toBeNull(); });
 });
 
 it("does not offer what the server decided", async () => {
@@ -224,7 +224,7 @@ it("offers no end later than what is allowed", () => {
 
 it("describes what happened to tokens", () => {
   const event = { id: "e", occurred_at: "", actor: null, connection: null, ip_address: null, changes: [] };
-  expect(describeEvent({ ...event, action: "token_created", target: { kind: "token", id: "t1", name: "Nightly" } })).toBe("Made the access token Nightly");
+  expect(describeEvent({ ...event, action: "token_created", target: { kind: "token", id: "t1", name: "Nightly" } })).toBe("Created the access token Nightly");
   expect(describeChange({ field: "scopes", old: null, new: "library:read, sql:run" })).toBe("Used for: Open and run questions and dashboards, Run SQL");
   expect(describeChange({ field: "mcp", old: "false", new: "true" })).toBe("MCP server: from no to yes");
 });
