@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-import { compareVersions } from "./publish-packages.mjs";
+import { compareVersions, packages } from "./publish-packages.mjs";
 
 const repository = "repos/Sealos/plotgres";
 const manifest = ".github/release-please-manifest.json";
@@ -22,13 +22,17 @@ const manifest = ".github/release-please-manifest.json";
  */
 export const isForPeople = (message) => /^(fix|feat)(\([^)]*\))?!?: /.test(message);
 
+/** Without "v", such as 1.2.0-beta.3. Other tags, which somebody may push, count for nothing. */
+const isPreRelease = (version) => /^\d+\.\d+\.\d+-(alpha|beta|rc)\.\d+$/.test(version);
+const isVersion = (version) => /^\d+\.\d+\.\d+$/.test(version) || isPreRelease(version);
+
 /**
  * The number after all that are known, without "v". released is the last release, and proposed the version of the release pull
  * request. It never goes back: if somebody chose a higher pre-release, this goes on from there.
  */
 export function nextVersion(released, proposed, known) {
   const highest = known
-    .filter((version) => /^\d+\.\d+\.\d+-(alpha|beta|rc)\.\d+$/.test(version) && compareVersions(version, released) > 0)
+    .filter((version) => isPreRelease(version) && compareVersions(version, released) > 0)
     .sort(compareVersions)
     .at(-1);
   if (highest === undefined || compareVersions(highest, `${proposed}-beta.0`) < 0) return `${proposed}-beta.1`;
@@ -57,8 +61,9 @@ function versionAt(ref) {
   return JSON.parse(Buffer.from(file.content, "base64").toString())["."];
 }
 
+/** The versions of the package that is published first, so also those of which the others are missing. */
 async function onNpm() {
-  const address = `${process.env.NPM_REGISTRY ?? "https://registry.npmjs.org"}/@plotgres%2fcore`;
+  const address = `${process.env.NPM_REGISTRY ?? "https://registry.npmjs.org"}/@plotgres%2f${packages[0]}`;
   const response = await fetch(address, { signal: AbortSignal.timeout(20_000) });
   if (!response.ok) throw new Error(`npm answered ${response.status}, so nobody knows which versions it has.`);
   return Object.keys((await response.json()).versions);
@@ -76,28 +81,31 @@ async function decide(commit) {
   const commitOf = (version) => ask(`commits/refs/${tags.get(version)}`).sha;
   if (!tags.has(released) || commitOf(released) === commit) return none(`It is the release ${released}.`);
 
-  const before = [...tags.keys()].filter((version) => version.includes("-") && compareVersions(version, released) > 0);
+  const before = [...tags.keys()].filter((version) => isPreRelease(version) && compareVersions(version, released) > 0);
   const published = askAll("releases?per_page=100")
     .filter(({ draft }) => !draft)
-    .map(({ tag_name }) => tag_name.slice(1));
+    .map(({ tag_name }) => tag_name.slice(1))
+    .filter(isVersion)
+    .sort(compareVersions);
+  const own = before.find((version) => published.includes(version) && commitOf(version) === commit);
+  if (own !== undefined) return none(`It is published as v${own}.`);
   const highest = before.sort(compareVersions).at(-1);
   if (highest !== undefined) {
     const { status } = ask(`compare/${commitOf(highest)}...${commit}?per_page=1`);
     if (status === "identical") {
-      return published.includes(highest)
-        ? none(`It is published as v${highest}.`)
-        : { version: `v${highest}`, reason: "It has this version already, which is not published yet." };
+      return { version: `v${highest}`, reason: "It has this version already, which is not published yet." };
     }
-    if (status !== "ahead") return none(`v${highest} is newer and contains it.`);
+    if (status === "behind") return none(`v${highest} is newer and contains it.`);
   }
 
-  // All commits since what people could get, because GitHub drops the runs of some. A pre-release that was never published does
-  // not count, so its changes are not lost.
-  const last = before.filter((version) => published.includes(version)).at(-1) ?? released;
-  const commits = askAll(`compare/${commitOf(last)}...${commit}?per_page=100`).flatMap((page) => page.commits);
-  if (!commits.some((one) => isForPeople(one.commit.message))) {
-    return none(`There is no fix or feature since v${last}.`);
-  }
+  // All commits since what people could get, because GitHub drops the runs of some. A version that was never published does not
+  // count, also not a release that was given up, so its changes are not lost.
+  const hasNews = (version) =>
+    askAll(`compare/${commitOf(version)}...${commit}?per_page=100`)
+      .flatMap(({ commits }) => commits)
+      .some((one) => isForPeople(one.commit.message));
+  const last = published.at(-1);
+  if (!hasNews(last)) return none(`There is no fix or feature since v${last}.`);
 
   const [pull] = askAll("pulls?state=open&base=master&per_page=100").filter(
     ({ head, user }) =>
@@ -105,10 +113,11 @@ async function decide(commit) {
       head.repo?.full_name === "Sealos/plotgres" &&
       user.login === "github-actions[bot]",
   );
-  if (pull === undefined) {
+  if (pull === undefined && hasNews(released)) {
     throw new Error("There is a fix or a feature, but no release pull request. Did the workflow Release fail?");
   }
-  const proposed = versionAt(pull.head.sha);
+  // Without one, all that is new was in a release that was given up. The next one is then a patch.
+  const proposed = pull ? versionAt(pull.head.sha) : released.replace(/\d+$/, (patch) => Number(patch) + 1);
   const version = nextVersion(released, proposed, [...tags.keys(), ...(await onNpm())]);
   return { version: `v${version}`, reason: `There is a fix or a feature since v${last}.` };
 }

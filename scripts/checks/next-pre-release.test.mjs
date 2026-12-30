@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { isForPeople, nextVersion } from "../next-pre-release.mjs";
-import { compareVersions } from "../publish-packages.mjs";
+import { compareVersions, packages } from "../publish-packages.mjs";
 
 test("the next pre-release is higher than all before, and lower than its release", () => {
   for (const [released, proposed, known, expected] of [
@@ -21,6 +22,11 @@ test("the next pre-release is higher than all before, and lower than its release
     assert.ok(compareVersions(next, released) > 0);
     assert.ok(compareVersions(next, next.split("-")[0]) < 0);
   }
+});
+
+test("npm is asked for the package that is published first", () => {
+  const script = readFileSync(new URL("../pre-release.sh", import.meta.url), "utf8");
+  assert.ok(script.includes(`/@plotgres%2f${packages[0]}/`));
 });
 
 test("only fixes and features make a pre-release", () => {

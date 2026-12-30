@@ -153,7 +153,7 @@ const routes = [
     ([base, head]) => {
       const [from, to] = [base, head].map((sha) => history.indexOf(at(sha)));
       return {
-        status: from === to ? "identical" : from < to ? "ahead" : "behind",
+        status: from < 0 ? "diverged" : from === to ? "identical" : from < to ? "ahead" : "behind",
         commits: history.slice(from + 1, to + 1).map(({ message }) => ({ commit: { message } })),
       };
     },
@@ -173,10 +173,10 @@ const routes = [
   ],
   [
     "GET",
-    /^\/@plotgres%2fcore$/,
+    /^\/@plotgres%2flinux-x64$/,
     () => onNpm && { versions: Object.fromEntries(onNpm.map((version) => [version, {}])) },
   ],
-  ["GET", /^\/@plotgres%2fcore\/(.+)$/, ([version]) => onNpm.includes(version) && {}],
+  ["GET", /^\/@plotgres%2flinux-x64\/(.+)$/, ([version]) => onNpm.includes(version) && {}],
   [
     "POST",
     /^\/repos\/Sealos\/plotgres\/releases\/generate-notes$/,
@@ -489,16 +489,31 @@ try {
   tags.set("v0.10.0", merged);
   proposed = undefined;
   add({ tag_name: "v0.10.0" });
-  await next("after a release, documents get none", merge("0.10.0", "docs: eight"), "feature since v0.10.0");
+  const repaired = merge("0.10.0", "ci: eight");
+  await next("what was in a release that was given up is not lost", repaired, "becomes v0.10.1-beta.1");
   proposed = "0.10.1";
   const after = merge("0.10.0", "fix!: nine");
   await next("after a release, it is the version after that", after, "becomes v0.10.1-beta.1");
   await publishNext("v0.10.1-beta.1", after);
   check("notes have what a draft kept from people", releases.at(-1).body.endsWith("Changes since v0.10.0-beta.10"));
+
+  tags.set("v0.10.2", merge("0.10.2", "chore(master): release 0.10.2"));
+  add({ tag_name: "v0.10.2", draft: false });
+  await next("after a release, documents get none", merge("0.10.2", "docs: ten"), "feature since v0.10.2");
+  proposed = "0.11.0";
+  const older = merge("0.10.2", "fix: eleven");
+  const twelfth = merge("0.10.2", "feat: twelve");
+  await publishNext("v0.11.0-beta.1", twelfth);
+  await publishNext("v0.11.0-rc.1", older);
+  await next("a commit gets no second one after one of an older commit", twelfth, "It is published as v0.11.0-beta.1");
+  tags.set("v2-old", older);
+  tags.set("v0.11.0-rc.2", "e".repeat(40)); // On no commit of master.
+  const thirteenth = merge("0.10.2", "fix: thirteen");
+  await next("tags that somebody pushed stop nothing", thirteenth, "becomes v0.11.0-rc.3");
   onNpm = undefined;
   await expect(
     "without an answer of npm, it fails",
-    [merge("0.10.0", "fix: ten")],
+    [merge("0.10.0", "fix: fourteen")],
     1,
     "npm answered",
     commit,
