@@ -349,8 +349,10 @@ func (m *Manager) Close() {
 	}
 	close(m.stop)
 	m.mu.Unlock()
-	m.background.Wait()
+	// First those that nobody uses, because an execution can wait long for whoever takes its rows. The others are closed when it
+	// gives them back.
 	m.pools.closeAll()
+	m.background.Wait()
 }
 
 // CloseConnection closes the idle connections of a deleted connection record,
