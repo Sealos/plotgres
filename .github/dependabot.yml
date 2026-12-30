@@ -50,10 +50,6 @@ updates:
     cooldown: { default-days: 3 }
     groups:
       npm: { patterns: ["*"], update-types: [minor, patch] }
-    ignore:
-      # typescript-eslint does not support TypeScript 7 yet.
-      - dependency-name: typescript
-        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: npm
     # The packages, and the applications that test them.
@@ -64,10 +60,6 @@ updates:
     cooldown: { default-days: 3 }
     groups:
       node: { patterns: ["*"], update-types: [minor, patch] }
-    ignore:
-      # typescript-eslint does not support TypeScript 7 yet.
-      - dependency-name: typescript
-        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: npm
     directory: /website

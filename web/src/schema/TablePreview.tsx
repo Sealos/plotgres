@@ -32,7 +32,7 @@ function Rows({ connectionId, schema, table: { name, kind } }: Previewed & { con
   const { answer: { execution }, start, cancel } = useRun();
   const ask = () => { void start({ path: `/api/connections/${connectionId}/preview`, body: { schema, table: name } }, { connectionId, query: `${schema}.${name}`, values: {} }); };
   // Once, when it opens. The table stays the same.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // oxlint-disable-next-line react/exhaustive-deps
   useEffect(ask, []);
   const running = execution.state === "running" || execution.state === "idle";
   return (

@@ -239,7 +239,7 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep, onWidth }:
   };
 
   // The React Compiler, which this rule prepares for, is not in use.
-  // eslint-disable-next-line react-hooks/incompatible-library
+  // oxlint-disable-next-line react/incompatible-library
   const rows = useVirtualizer({
     count: rowCount,
     getScrollElement: () => scroller.current,

@@ -35,6 +35,7 @@ function InWindow(props: Omit<LongListProps, "scroller" | "reveal">) {
     observer.observe(document.body);
     return () => { observer.disconnect(); };
   }, [list]);
+  // oxlint-disable-next-line react/incompatible-library -- As below.
   const lines = useWindowVirtualizer({ count, estimateSize: () => size, measureElement: heightOr(size), overscan, scrollMargin: margin });
   return <Lines {...props} lines={lines} margin={margin} />;
 }
@@ -42,7 +43,7 @@ function InWindow(props: Omit<LongListProps, "scroller" | "reveal">) {
 function InScroller({ scroller, reveal, ...props }: Omit<LongListProps, "scroller"> & { scroller: RefObject<HTMLElement | null> }) {
   const { count, size } = props;
   // The React Compiler, which this rule prepares for, is not in use.
-  // eslint-disable-next-line react-hooks/incompatible-library
+  // oxlint-disable-next-line react/incompatible-library
   const lines = useVirtualizer({ count, estimateSize: () => size, measureElement: heightOr(size), overscan, getScrollElement: () => scroller.current });
   const line = reveal?.line ?? -1;
   const bring = useEffectEvent(() => { lines.scrollToIndex(line); });

@@ -71,7 +71,7 @@ export async function copyText(text: string): Promise<void> {
   document.addEventListener("copy", onCopy, { capture: true });
   try {
     // Deprecated, but the only way without a secure context.
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    // oxlint-disable-next-line typescript/no-deprecated
     document.execCommand("copy");
   } finally {
     document.removeEventListener("copy", onCopy, { capture: true });

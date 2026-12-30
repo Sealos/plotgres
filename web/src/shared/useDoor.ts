@@ -31,7 +31,7 @@ export function useDoor(token: string, signed: boolean, sites: RefObject<readonl
       onOther(next);
     });
     return { door, key: first, current: door.current, signedDoor: door };
-  }, [signed, signed ? first : token, onOther]); // eslint-disable-line react-hooks/exhaustive-deps -- A signed one keeps its door while its token is renewed.
+  }, [signed, signed ? first : token, onOther]); // oxlint-disable-line react/exhaustive-deps -- A signed one keeps its door while its token is renewed.
   const { signedDoor } = open;
   const before = useRef(token);
   useEffect(() => {

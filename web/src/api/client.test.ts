@@ -162,7 +162,7 @@ describe("a request that was sent ahead", () => {
     let answer: (response: Response) => void = () => undefined;
     const set = setUp((_, { signal }) => new Promise((resolve, reject) => {
       answer = resolve;
-      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+      // oxlint-disable-next-line typescript/prefer-promise-reject-errors
       signal?.addEventListener("abort", () => { reject(signal.reason); });
     }));
     return { ...set, answer: (response: Response) => { answer(response); } };

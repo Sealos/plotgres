@@ -712,7 +712,7 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 
 ### Structure
 
-- The folders of `web/src` form layers, and import only from their own layer and those below. `web/layers.js` lists them, and `pnpm lint` checks the imports. Add every new folder there. If a lower layer needs something from a higher one, move that code down, usually to `app`. The few files that break this rule are listed next to the layers. Tests may import everything.
+- The folders of `web/src` form layers, and import only from their own layer and those below. `web/layers.js` lists them, and is also the rule with which oxlint checks the imports in `pnpm lint`. Add every new folder there. If a lower layer needs something from a higher one, move that code down, usually to `app`. The few files that break this rule are listed next to the layers. Tests may import everything.
 - `make dev` serves a gallery of all components with test data at `/gallery`. Production builds do not contain it. `/status` shows whether the server is ready, without signing in.
 - Pages that need the editor, charts or the grid are loaded with `lazy` in `routes.tsx`. The lists and the sign-in are part of the first load. You can import `charts/Chart` freely, but load `results/ResultsTable` with `lazy`.
 - `web/loading.ts` joins small modules that several pages share, and limits how many files and bytes a first visit to each kind of page may load. The build fails above the limit. Load a new part with `lazy` if it can come later. Raise the limit only if the part is worth the wait on a slow phone. Background: [ADR 62](adr/0062-files-of-the-web-app.md).
