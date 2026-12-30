@@ -93,3 +93,11 @@ cards:
     height: 6
     parameters:
       device: device
+  - id: sales-after-returns
+    question: sales-after-returns
+    x: 0
+    y: 27
+    width: 12
+    height: 6
+    parameters:
+      country: country
