@@ -6,6 +6,7 @@
 #
 # VERSION is the tag of a release, such as v1.2.3, or "development". It is the version of all of them. PROGRAMS are
 # folders that scripts/build-programs.sh wrote for the same version and commit. It builds the programs that are missing.
+# With QUALITY=4, the packages are ready a minute or two earlier and a quarter larger, for trying something.
 set -euo pipefail
 
 if [[ $# -lt 2 || ! $1 =~ ^(v[0-9]+\.[0-9]+\.[0-9]+.*|development)$ ]]; then
@@ -46,6 +47,6 @@ if [[ ${#missing[@]} -gt 0 ]]; then
 	scripts/build-programs.sh "$version" "$work/new" "${missing[@]}"
 	mv "$work"/new/*.tar.gz "$work/programs/"
 fi
-docker buildx build --target packages --provenance=false --build-arg "VERSION=$version" --build-arg "COMMIT=${wanted#* }" \
+docker buildx build --target packages --provenance=false --build-arg "VERSION=$version" --build-arg "COMMIT=${wanted#* }" ${QUALITY:+--build-arg "QUALITY=$QUALITY"} \
 	--build-context "programs=$work/programs" --output "type=local,dest=$folder" .
 du -sh "$folder"/*/

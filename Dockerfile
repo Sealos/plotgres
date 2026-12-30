@@ -71,6 +71,8 @@ COPY --from=node-server /server /server
 COPY --from=programs / /programs/
 ARG VERSION=development
 ARG COMMIT=""
+# How tightly the WebAssembly is compressed, see pack.ts.
+ARG QUALITY=11
 RUN pnpm build && node scripts/pack.ts "${VERSION#v}" /server /programs /packages
 
 FROM scratch AS packages
