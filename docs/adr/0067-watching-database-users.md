@@ -12,7 +12,7 @@ Plotgres needs a database user that can only read. The test of a connection warn
 
 **Every instance can do it, and one does.** `rights_due_at` says when to look next. An instance moves it into the future before it begins, and skips rows that somebody else has locked. When the result is stored, the time must still be the one from the beginning. Otherwise somebody saved the connection or looked in the meantime, and the result could be about another user, so it is thrown away. Schedules of `internal/jobs` belong to a person, with whose access they run and to whom failures are shown. This has neither.
 
-**Where nothing runs by itself** ([ADR 65](0065-due-work-by-a-route.md)), a call of the route looks at what is due, with the same code. With `off`, each start does. Nothing looks right after saving there, but the test of the connection and the tab do.
+**Where nothing runs by itself** ([ADR 65](0065-due-work-by-a-route.md)), a call of the route looks at what is due, with the same code. With `off`, each start does. If a call ends in the middle of a look, the connection is due again with the next call. A database that needs longer than a very short call is only looked at when somebody opens the tab. Nothing looks right after saving there, but the test of the connection and the tab do.
 
 **It takes little from the database**: one session at a time in each instance, as background work that waits for people, 30 seconds at most, and only the system catalogs. The next look is after 18 to 23 hours. The time varies so that connections that were made together drift apart, and is below a day so that one call a day of the route is enough.
 
@@ -35,7 +35,7 @@ A warning that is always there is worth nothing. So these are the kinds, and onl
 - **What only reads does not count**: `pg_read_all_data`, `pg_monitor`, `BYPASSRLS` and `CONNECT` on another database. The test of a connection warns about some of them, because they can show more than somebody wanted. That is another question.
 - **A function that runs with the rights of its owner does not count** if somebody gave it to this user. Only a person can know whether it does more than read. The tab lists it.
 - **A table in a schema that the user cannot use does not count**, because it cannot reach it. Some extensions give everybody rights on such tables.
-- Plotgres looks at 2,000 rights at most. Those on tables, sequences and functions come last, because only they can be so many.
+- The tab lists 2,000 rights at most. If there are more, a second query asks for the kinds of all of them, so the warning misses none.
 
 ### Hiding it
 
