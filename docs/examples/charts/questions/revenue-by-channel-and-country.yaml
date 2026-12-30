@@ -1,0 +1,31 @@
+kind: question
+id: revenue-by-channel-and-country
+name: Who buys what through which channel
+description: Revenue by channel, country and category, the last 90 days
+folder: chart-examples
+connection: Shop
+sql: |
+  SELECT channel, country, category, sum(quantity * unit_price) AS revenue
+  FROM order_lines
+  JOIN orders ON orders.id = order_id
+  JOIN products ON products.id = product_id
+  JOIN customers ON customers.id = customer_id
+  WHERE status <> 'cancelled'
+    AND ordered_at >= now() - interval '90 days'
+    [[AND country = {{country}}]]
+  GROUP BY channel, country, category
+  ORDER BY revenue DESC
+parameters:
+  - name: country
+    label: Country
+    type: text
+visualization:
+  type: sunburst
+  x_column: channel
+  group_column: country
+  level_columns: [category]
+  number_prefix: €
+  decimals: 0
+  series:
+    - column: revenue
+      label: Revenue

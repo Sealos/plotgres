@@ -90,6 +90,10 @@ func drawnColumns(visualization object) (names []string) {
 			names = append(names, name)
 		}
 	}
+	levels, _ := visualization["level_columns"].([]any)
+	for _, level := range levels {
+		names = append(names, level.(string))
+	}
 	for _, list := range []string{"series", "goals", "columns"} {
 		entries, _ := visualization[list].([]any)
 		for _, entry := range entries {
