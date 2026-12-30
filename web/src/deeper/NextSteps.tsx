@@ -94,7 +94,7 @@ function Steps({ chosen: { part, at, load, rowsOnly = false }, onClose }: { chos
     });
     return () => { controller.abort(); };
     // Whoever chooses another part gets another one of these.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, []);
 
   const go = (step: NextStep) => {

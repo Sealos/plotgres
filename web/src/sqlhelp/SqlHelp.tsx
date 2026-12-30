@@ -67,7 +67,7 @@ export function SqlHelp({ connectionId, wanted, onTake, onClose }: SqlHelpProps)
     // With a question, there is more to read once it is written.
     void first.current("", (sending) => wanted.kind !== "describe" && mustRead(sending));
     return () => { request.current?.abort(); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only once: each opening has a component of its own.
+    // oxlint-disable-next-line react/exhaustive-deps -- Only once: each opening has a component of its own.
   }, []);
 
   const asked = question.trim();

@@ -11,7 +11,7 @@ const optionsToken = Symbol("options of Plotgres");
 export interface PlotgresAsyncOptions extends Pick<ModuleMetadata, "imports"> {
   /** What `useFactory` gets, for example `ConfigService`. */
   inject?: NonNullable<Extract<Provider, { useFactory: unknown }>["inject"]>;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- As NestJS does: they depend on `inject`.
+  // oxlint-disable-next-line typescript/no-explicit-any -- As NestJS does: they depend on `inject`.
   useFactory: (...parameters: any[]) => PlotgresOptions | Promise<PlotgresOptions>;
 }
 
@@ -50,7 +50,7 @@ export class PlotgresService implements OnModuleInit, OnApplicationShutdown {
 
 /** Plotgres as a module: `imports: [PlotgresModule.forRoot()]`. */
 @Module({})
-// eslint-disable-next-line @typescript-eslint/no-extraneous-class -- As every module of NestJS with options.
+// oxlint-disable-next-line typescript/no-extraneous-class -- As every module of NestJS with options.
 export class PlotgresModule {
   static forRoot(options: PlotgresOptions = {}): DynamicModule {
     return { module: PlotgresModule, providers: [{ provide: optionsToken, useValue: options }, PlotgresService], exports: [PlotgresService] };

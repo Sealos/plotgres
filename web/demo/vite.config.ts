@@ -62,7 +62,7 @@ const withoutUncompressedFiles: Plugin = {
   generateBundle(_, bundle) {
     for (const [name, { type }] of Object.entries(bundle)) {
       if (type === "asset" && /\b(?:pglite|initdb)-[\w-]+\.(?:wasm|data)$/.test(name)) {
-        // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+        // oxlint-disable-next-line typescript/no-dynamic-delete
         delete bundle[name];
       }
     }
