@@ -5,6 +5,7 @@ import { tableVisualization, toChartSpec } from "../questions/visualization";
 import { type ResultColumn, resultFromColumns, type Value } from "../results/resultSet";
 import { allCountries } from "./countries";
 import { prepareChart, type PreparedChart } from "./model";
+import type { TreePart } from "./treeModel";
 import saved from "./pictureCases.json";
 
 // The pictures of charts in an email are drawn by internal/reports. Its tests have the same cases, so that a picture never
@@ -26,6 +27,9 @@ const countries = allCountries();
 
 const stepOf = (color: unknown) => (typeof color === "string" && color.startsWith("step-") ? Number(color.slice(5)) : 0);
 
+/** The rows of a part are those that somebody sees who presses it. */
+const treeOf = (parts: readonly TreePart[]): unknown[] => parts.map(({ label, text, size, ofWhole, ofParent = "", color, children, part }) => ({ label, text, size, ofWhole, ofParent, color: color === "other" ? 0 : color, rows: [...part.rows].sort((a, b) => a - b), parts: treeOf(children) }));
+
 /** What decides a picture. */
 function seen(prepared: PreparedChart): unknown {
   if (prepared.state !== "ready") {
@@ -36,6 +40,8 @@ function seen(prepared: PreparedChart): unknown {
   switch (chart.type) {
     case "funnel":
       return { notes, steps: chart.steps.map(({ label, value, size, ofFirst = "", ofBefore = "" }) => ({ label, value, size, ofFirst, ofBefore })) };
+    case "treemap":
+      return { notes, tree: { total: chart.total, parts: treeOf(chart.parts) } };
     case "gauge": {
       const { value, low, high, ranges, current = -1, goal } = chart;
       return { notes, gauge: { value, low, high, ranges, current, goal: goal?.text ?? null, goalName: goal?.label ?? "" } };

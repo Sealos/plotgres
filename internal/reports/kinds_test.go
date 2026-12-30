@@ -23,6 +23,21 @@ type markCase struct {
 	Text string
 }
 
+type partCase struct {
+	Label, Text       string
+	Size              float64
+	OfWhole, OfParent string
+	Color             int
+	Rows              []int
+	Parts             []partCase
+}
+
+func (want partCase) is(got treePart) bool {
+	rows := slices.Sorted(slices.Values(got.rows))
+	return got.label == want.Label && got.text == want.Text && isClose(got.size, want.Size) && got.ofWhole == want.OfWhole && got.ofParent == want.OfParent &&
+		got.color == want.Color && slices.Equal(rows, want.Rows) && slices.EqualFunc(want.Parts, got.parts, partCase.is)
+}
+
 // moreKinds is what the web app shows of the kinds of kinds.go.
 type moreKinds struct {
 	Notes []string
@@ -54,6 +69,10 @@ type moreKinds struct {
 		Names    []string
 		Counts   []float64
 		From, To float64
+	}
+	Tree *struct {
+		Total string
+		Parts []partCase
 	}
 	Words   []string
 	Shades  [][]any
@@ -97,6 +116,12 @@ func (want moreKinds) check(t *testing.T, table *table) {
 		notes, same = said, slices.Equal(h.names, w.Names) && slices.Equal(h.counts, w.Counts) && isClose(h.from, w.From) && isClose(h.to, w.To)
 		if !same {
 			t.Errorf("histogram\n%+v, want\n%+v", h, w)
+		}
+	case want.Tree != nil:
+		whole, said, _ := p.tree(table.columns)
+		notes, same = said, whole.total == want.Tree.Total && slices.EqualFunc(want.Tree.Parts, whole.parts, partCase.is)
+		if !same {
+			t.Errorf("tree\n%+v, want\n%+v", whole, want.Tree)
 		}
 	case want.Boxes != nil:
 		s, said, _ := p.spreads(table.columns, table.count)
