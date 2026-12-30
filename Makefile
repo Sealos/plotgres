@@ -170,6 +170,11 @@ check: db-up oidc-up saml-up $(WEB_DEPS) $(E2E_DEPS) ## Run every check, in para
 	@$(MAKE) $(PARALLEL) lint-go test-unit test-integration lint-web typecheck-web test-web build-web lint-e2e check-node
 	@echo "All checks passed."
 
+# With ALL=1, eslint looks at every file, and not only at those that differ from master.
+.PHONY: format
+format: $(WEB_DEPS) $(E2E_DEPS) $(NODE_DEPS) ## Format the code, and correct what the linters can correct
+	@DOCKER_PREFIX="$(DOCKER_PREFIX)" ALL="$(ALL)" scripts/format.sh
+
 .PHONY: lint-go
 lint-go: ## Lint the Go code
 	docker run --rm --name "$(DOCKER_PREFIX)-$@" --volume "$(CURDIR):/src:ro" --workdir /src \

@@ -24,6 +24,7 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | Command | What it does |
 |---|---|
 | `make dev` | Runs everything you need for development |
+| `make format` | [Formats the code](#formatting) in a few seconds, and corrects what the linters can correct |
 | `make check` | Runs the linters, type checks, Go tests, tests of the web app and the npm packages, and the web build, in parallel. Run it before pushing |
 | `make test-unit` | Runs the Go tests that need no database |
 | `make test-integration` | Runs all Go tests, including those that use PostgreSQL |
@@ -63,6 +64,10 @@ You can set these variables on the command line, for example `make dev PLOTGRES_
 | `PLOTGRES_DEV_SAML_PORT` | 5557 | Host port of the SAML provider |
 | `DOCKER_PREFIX` | `plotgres-dev` | Prefix of containers and volumes: lower-case letters, digits, hyphens and underscores, but not `_e2e` at the end. To run two checkouts side by side, change it and all the ports |
 | `JOBS` | 4 | Parallel jobs of `make check` |
+
+### Formatting
+
+Don't think about formatting: run `make format` before you commit, or leave it. CI never fails because of it, and the workflow **Format** formats `master` and merges the result by itself. oxfmt formats TypeScript, JavaScript, CSS, JSON and YAML, and golangci-lint formats Go. `.oxfmtrc.json` names what stays as it is, such as test data and generated files, and `.editorconfig` has the same rules for your editor.
 
 ## Layout
 
