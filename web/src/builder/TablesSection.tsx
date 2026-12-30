@@ -91,7 +91,7 @@ export function TablesSection({ catalog, publicTables }: { catalog: Catalog | un
           <div className={styles.line}>
             <span className={styles.text}>{source.question_id === "" && source.table !== ""
               ? <><Icon name="table" size={14} /><strong>{source.table}</strong></>
-              : <><Icon name="questions" size={14} /><strong>{sourceName ?? "A question that no longer exists"}</strong><small className={styles.kind}>question</small></>}<PublicMark status={publicTables?.statusOf(source.schema, source.table) ?? "no"} />{source.alias !== source.table && source.table !== "" && <small>{source.alias}</small>}</span>
+              : <><Icon name="questions" size={14} /><strong>{sourceName ?? "A question that is not available"}</strong><small className={styles.kind}>question</small></>}<PublicMark status={publicTables?.statusOf(source.schema, source.table) ?? "no"} />{source.alias !== source.table && source.table !== "" && <small>{source.alias}</small>}</span>
             <Picker
               label="Search tables"
               {...sources}

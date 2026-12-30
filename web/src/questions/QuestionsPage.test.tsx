@@ -20,7 +20,7 @@ const open = (connections: readonly object[]) => {
 it("tells a person without access whom to ask, and not that there are no questions", async () => {
   open([]);
   expect(await screen.findByText("You do not have access to any connection yet. Ask an administrator for it.")).toBeDefined();
-  expect(screen.queryByText(/^Nobody has saved a question/)).toBeNull();
+  expect(screen.queryByText(/^There are no saved questions/)).toBeNull();
   expect(screen.queryByText("No questions yet")).toBeNull();
 });
 

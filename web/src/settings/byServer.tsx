@@ -5,7 +5,7 @@ export const fromVariables = "Values from environment variables";
 
 /** What a setting does, and only then the variable of the server that decides it, if one does. */
 export const explained = (text: ReactNode, variable: string | false): ReactNode =>
-  variable === false ? text : <>{text} It is set where Plotgres runs, with <code>{variable}</code>, so it cannot be changed here.</>;
+  variable === false ? text : <>{text} It is set on the server, with <code>{variable}</code>, so it cannot be changed here.</>;
 
 /** What the settings of sign-in providers are, by the end of their variables. */
 const providerSettings: readonly (readonly [end: string, name: string])[] = [

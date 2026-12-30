@@ -51,8 +51,8 @@ function Settings() {
               <PageSection id="email" title="Email" description="For links to choose a password, and to tell people that they have an account.">
                 {settings === null ? (
                   <p>
-                    Email is not set up, so Plotgres sends no messages, and you have to tell people yourself how to sign in. To set it up, configure a mail server on the server (<code>PLOTGRES_SMTP_HOST</code>),
-                    the address that messages come from (<code>PLOTGRES_SMTP_FROM</code>) and its own public address for the links in them (<code>PLOTGRES_PUBLIC_URL</code>).
+                    Email is not set up, so Plotgres sends no emails, and you have to tell people yourself how to sign in. To set it up, whoever runs Plotgres sets the mail server (<code>PLOTGRES_SMTP_HOST</code>),
+                    the address that messages come from (<code>PLOTGRES_SMTP_FROM</code>) and the public address of Plotgres for the links in them (<code>PLOTGRES_PUBLIC_URL</code>).
                   </p>
                 ) : (
                   <Email settings={settings} />

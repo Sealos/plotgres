@@ -286,7 +286,7 @@ function DashboardFields({ link, column, columns, names, onChange }: LinkFieldsP
         label="Dashboard"
         value={chosen ?? ""}
         options={[
-          ...(chosen === null ? [{ value: "", label: "Choose a dashboard" }] : isKnown ? [] : [{ value: chosen, label: link.dashboard_name ?? "One that no longer exists" }]),
+          ...(chosen === null ? [{ value: "", label: "Choose a dashboard" }] : isKnown ? [] : [{ value: chosen, label: link.dashboard_name ?? "One that is not available" }]),
           ...list.map(({ id, name }) => ({ value: id, label: name })),
         ]}
         onChange={(event) => { choose(list.find(({ id }) => id === event.target.value)); }}
@@ -331,7 +331,7 @@ function DashboardFields({ link, column, columns, names, onChange }: LinkFieldsP
 function DashboardPicker({ link, onChoose }: { link: TableLink; onChoose: (dashboard: DashboardSummary | undefined) => void }) {
   const [search, setSearch] = useState("");
   const { items: found, loading, onMore } = useSearched("dashboards", search);
-  const label = link.dashboard_id === null ? "Choose a dashboard" : (link.dashboard_name ?? "One that no longer exists");
+  const label = link.dashboard_id === null ? "Choose a dashboard" : (link.dashboard_name ?? "One that is not available");
   return (
     <div className={styles.picker}>
       <span aria-hidden="true">Dashboard</span>

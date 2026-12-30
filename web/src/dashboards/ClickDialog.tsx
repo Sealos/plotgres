@@ -135,7 +135,7 @@ function ClickForm({ card, filters, columns: shown, onClose, onChange }: ClickDi
       {kind === "steps" && isBuilt && !isCohort && <p className={styles.hint}>Opens a menu: the rows behind the value, a finer period, a split by another column. Only people who may explore the connection see it. For everyone else, a click does nothing.</p>}
       {kind === "rows" && !isCohort && <p className={styles.hint}>Only people who may explore the connection see the rows, because they have every column of the tables. For everyone else, a click does nothing. To show rows to everyone, let a click open a question that lists them.</p>}
       {!isBuilt && !isCohort && <p className={styles.hint}>This question is written in SQL. Plotgres does not guess from SQL which rows are behind a value, so it cannot show them or offer drill-down. Create a question that lists the rows, with a parameter for the value, and let a click open it.</p>}
-      {click.hidden === true && <p className={styles.warning}>It opens something that you cannot see. It stays that way unless you choose something else.</p>}
+      {click.hidden === true && <p className={styles.warning}>It leads to something that you cannot see. It stays that way unless you choose something else.</p>}
       {click.archived === true && <p className={styles.warning}>This {click.kind} is in the archive, so a click does nothing. It works again once someone restores it. You can also choose another one.</p>}
       {(click.kind === "dashboard" || click.kind === "question") && (
         <TargetPicker

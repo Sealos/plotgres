@@ -425,7 +425,7 @@ it("suggests to summarize raw rows, and still draws them if somebody chooses a t
 it("offers the first step also for rows without any number", () => {
   show(result({ name: "text", city: "text" }, ["Ada", "Rome"]), undefined, { rows: "listed" });
   expect(screen.getByRole("heading", { name: "Summarize the rows first" })).toBeDefined();
-  expect(screen.queryByText(/choose a chart in its settings/)).toBeNull();
+  expect(screen.queryByText(/choose a chart in the settings/)).toBeNull();
 });
 
 it("says that the columns of a chart are gone also if nothing else is suggested, with a way out", () => {

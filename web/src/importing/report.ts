@@ -101,7 +101,7 @@ export function describePlan({ action, moves }: ImportedItem): string {
   if (action === "changed_here") {
     return "Moved to a team folder, with the changes that someone made here";
   }
-  return action === "update" ? "Updated, and moved to a folder of the team" : "Moved to a folder of the team";
+  return action === "update" ? "Updated, and moved to a team folder" : "Moved to a team folder";
 }
 
 /** What it means to take something from there although it was left alone. */

@@ -229,7 +229,7 @@ describe("a target that is in the archive or gone", () => {
   it("says nothing more of one that is hidden, and can be applied as it is", async () => {
     start(written, { kind: "question", hidden: true }, { path: "/dashboards/d1/edit" });
     const dialog = await open();
-    expect(within(dialog).getByText(/^It opens something that you cannot see/)).toBeDefined();
+    expect(within(dialog).getByText(/^It leads to something that you cannot see/)).toBeDefined();
     fireEvent.click(within(dialog).getByRole("button", { name: "Apply" }));
     await waitFor(() => { expect(screen.queryByRole("dialog", { name: /^What a click/ })).toBeNull(); });
   });

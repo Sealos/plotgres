@@ -73,7 +73,7 @@ function People({ group, onChanged }: { group: Details; onChanged: () => void })
   const [adding, setAdding] = useState(false);
   const { pending, region, send } = useRowChange(onChanged);
   return (
-    <PageSection title="People" description="People you remove immediately lose the access that only this group gives them, and their queries that depend on it stop.">
+    <PageSection title="People" description="When you remove people, they immediately lose the access that only this group gives them, and what they run with it, such as schedules and public links, stops.">
       <div ref={region} tabIndex={-1} className={styles.list}>
         {group.people.length === 0 ? (
           <EmptyState title="Nobody yet">Add the people who need the same access.</EmptyState>
@@ -229,7 +229,7 @@ function DeleteDialog({ open, group, onClose }: { open: boolean; group: Details;
       <p>
         {affected === 0
           ? "Nobody loses access."
-          : `${countPeople(affected)} ${affected === 1 ? "loses" : "lose"} the access that only this group gives, and their queries that depend on it stop.`}
+          : `${countPeople(affected)} ${affected === 1 ? "immediately loses" : "immediately lose"} the access that only this group gives, and what they run with it, such as schedules and public links, stops.`}
         {" "}Their accounts stay, and so does the access that you gave them by hand. This cannot be undone.
       </p>
     </ConfirmDialog>

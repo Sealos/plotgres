@@ -76,7 +76,7 @@ test.describe("as an administrator", () => {
     await expectAccessible(page, async () => { await expect(page.getByRole("table", { name: "Groups", exact: true })).toBeVisible(); });
     await page.getByRole("table", { name: "Groups", exact: true }).getByRole("link", { name, exact: true }).click();
     await page.getByRole("button", { name: "Delete" }).click();
-    await expect(page.getByRole("alertdialog")).toContainText("1 person loses the access that only this group gives");
+    await expect(page.getByRole("alertdialog")).toContainText("1 person immediately loses the access that only this group gives");
     await page.getByRole("button", { name: "Delete group" }).click();
     await expect(page).toHaveURL(/\/users\/groups$/);
     await page.goto("/activity/audit");

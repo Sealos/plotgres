@@ -59,7 +59,7 @@ function GroupsEnded({ identities }: { identities: readonly Identity[] }) {
   const names = identities.filter((identity) => identity.groups_ended_by_password).map((identity) => identityName(identity, identities)).join(" or ");
   return names !== "" && (
     <p className={styles.notice}>
-      <strong>You no longer have the access that your groups at {names} gave you,</strong> because you signed in with your password. To get it back, sign out and sign in through {names}.
+      <strong>You no longer have the access that your groups at {names} gave you,</strong> because you signed in with your password. To get back what they still give, sign out and sign in through {names}.
     </p>
   );
 }

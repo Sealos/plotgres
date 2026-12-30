@@ -150,7 +150,7 @@ function Keys({ keys, onDeleted }: { keys: readonly EmbedKey[]; onDeleted: () =>
           }
         }}
       >
-        Every page that uses it stops within a second. To replace a key without interruption, create a new one first, give it to the site, and delete the old one when nothing uses it any more.
+        Within a second, no page can load anything with it any more. To replace a key without interruption, create a new one first, give it to the site, and delete the old one when nothing uses it any more.
       </ConfirmDialog>
     </>
   );

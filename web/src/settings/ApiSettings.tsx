@@ -105,7 +105,7 @@ function SettingsForm({ settings, onChange }: { settings: Settings; onChange: (s
           label="Allow access tokens"
           defaultChecked={settings.enabled}
           disabled={isFixed}
-          hint={explained("If you turn this off, no token works and running requests stop. Tokens work again when you turn it back on.", isFixed && "PLOTGRES_API_TOKENS")}
+          hint={explained("If you turn this off, no token works and running queries stop. Tokens work again when you turn it back on.", isFixed && "PLOTGRES_API_TOKENS")}
         />
         <Checkbox
           name="mcp"

@@ -239,7 +239,7 @@ function NewLink({ dashboard, sharing, onCreated }: { dashboard: Dashboard; shar
     >
       <p>
         Anyone who has the link can see the texts and the data of these cards, including later changes. They need no account, and can
-        change the filters. The link runs with your access. It stops working if you lose that access, and while the dashboard is private or in the archive.
+        change the filters. The link runs with your access: if you lose access to a connection, its cards disappear, and the link stops when no card with data is left. It also stops while the dashboard is private or in the archive.
       </p>
       <p>
         <strong>All columns of a table that are not hidden can be read</strong>, and a hidden one too if a visible link needs its value. If something must

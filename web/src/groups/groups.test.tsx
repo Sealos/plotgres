@@ -118,7 +118,7 @@ it("says how many people lose something before a group is deleted", async () => 
   // Neither of the others has anything from the group.
   answers["GET /api/people-groups/s"] = () => Response.json({ ...sales, members: 3, people: [person("1", "Ada", "administrator"), person("2", "Bo"), { ...person("4", "Gone"), active: false }] });
   fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-  expect(screen.getByText(/1 person loses the access that only this group gives/)).toBeDefined();
+  expect(screen.getByText(/1 person immediately loses the access that only this group gives/)).toBeDefined();
   press("Delete group");
   await waitFor(() => { expect(router.state.location.pathname).toBe("/users/groups"); });
   expect(sent("DELETE /api/people-groups/s")).toHaveLength(1);

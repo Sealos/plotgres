@@ -112,8 +112,8 @@ function Present({ dashboard, data, embed, onEdit, onChanged }: { dashboard: Das
           <span>
             <strong>Visitors see nothing now.</strong>{" "}
             {lost.length > 0
-              ? `${lostNames.length === 0 ? "A filter" : `The filter ${list.format(lostNames)}`} was deleted, and it decided whose rows a visitor sees. Choose the filters again.`
-              : `It runs with the access of ${embed.saved_by.name}, who is not active or no editor any more. Save it again to let it run with yours.`}
+              ? `${lostNames.length > 1 ? `The filters ${list.format(lostNames)} were deleted, and they` : `${lostNames.length === 0 ? "A filter" : `The filter ${list.format(lostNames)}`} was deleted, and it`} decided whose rows a visitor sees. Choose the filters again.`
+              : `It runs with the access of ${embed.saved_by.name}, who is deactivated or no longer an editor. Save it again to let it run with yours.`}
           </span>
         </p>
       )}
@@ -152,7 +152,7 @@ function Present({ dashboard, data, embed, onEdit, onChanged }: { dashboard: Das
         onCancel={() => { setAsked(false); }}
         onConfirm={() => { void remove(); }}
       >
-        Every page that shows this dashboard with a token stops within a second. If you allow it again, it gets a new identifier, which the other site has to use.
+        Within a second, no page can load this dashboard with a token any more. A page that is already open keeps what it shows until it loads something again. If you allow it again, it gets a new identifier, which the other site has to use.
       </ConfirmDialog>
     </>
   );
@@ -244,7 +244,7 @@ function Choices({ dashboard, data: { filters, embed }, onSaved, onOutdated, onC
       </FormFields>
       <p>
         It runs with your access and stops when you lose it. In tables, visitors can read every column that is not hidden, and a hidden one if a visible link needs its value. They get a list of values only if it depends
-        on every signed filter. Otherwise it would show them the names of other customers.
+        on every signed filter. Otherwise it could show them values that belong to others.
       </p>
       <ShownTables
         resource={tables}
