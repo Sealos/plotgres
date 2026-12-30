@@ -77,17 +77,25 @@ func (t telling) isOver(pause time.Duration, since, at time.Time) bool {
 // correct finds out what a recipient really knows. A message that was cancelled before it was
 // sent, for example because the alert was muted, or that failed for good, told nothing. They
 // then know what the one before it said.
+//
+// A webhook can have the name of one that was deleted. It is another recipient, so it knows nothing of what that one was
+// told, and what could not be sent there says nothing about it.
 func (a *alert) correct(ctx context.Context, tx pgx.Tx, d destination) error {
-	const messages = `
+	const (
+		// There is none for a channel or an address that has no row.
+		since    = `(SELECT w.created_at FROM plotgres.webhooks w WHERE w.channel = $1 AND w.name = $2)`
+		messages = `
 		FROM plotgres.deliveries m JOIN plotgres.alert_checks k ON k.id = m.subject_id
-		WHERE m.kind = 'alert' AND m.channel = $1 AND m.recipient = $2 AND k.alert_id = $3 `
+		WHERE m.kind = 'alert' AND m.channel = $1 AND m.recipient = $2 AND k.alert_id = $3 AND m.created_at >= coalesce(` + since + `, '-infinity') `
+	)
 	var (
 		known     = a.known[d]
 		untold    bool
 		failedFor *time.Time
 	)
 	err := tx.QueryRow(ctx, `
-		SELECT EXISTS (SELECT `+messages+` AND k.scheduled_for = $4 AND m.status IN ('cancelled', 'failed')),
+		SELECT EXISTS (SELECT `+messages+` AND k.scheduled_for = $4 AND m.status IN ('cancelled', 'failed'))
+				OR $4 < `+since+` IS TRUE AND NOT EXISTS (SELECT `+messages+` AND k.scheduled_for = $4),
 			(SELECT CASE WHEN m.status = 'failed' THEN k.scheduled_for END `+messages+` AND m.status <> 'cancelled' ORDER BY k.scheduled_for DESC LIMIT 1)`,
 		d.Channel, d.Recipient, a.id, known.toldFor).Scan(&untold, &failedFor)
 	if err != nil {

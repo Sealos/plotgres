@@ -112,10 +112,10 @@ Respond within 15 seconds, and do any longer work afterwards. The status code de
 | 408, 425, 429, 500 and above, or no response | Retries after 1, 5 and 15 minutes, then after 1 hour, then every 3 hours |
 | Anything else, including redirects | Gives up on the message |
 
-With a 429 or 503, you can send a `Retry-After` header with a number of seconds, up to an hour. Plotgres then waits at least that long before the next attempt, or for the usual delay if that is longer. Other messages to the same address wait too, including new ones. If an administrator changes the address, they no longer wait.
+With a 429 or 503, you can send a `Retry-After` header with a number of seconds, up to an hour. Plotgres then waits at least that long before the next attempt, or for the usual delay if that is longer. Other messages to the same address wait too, including new ones. If an administrator changes the address under **Settings**, they no longer wait. An address in an environment variable keeps the pause after you change it, for up to an hour.
 
 Plotgres retries alerts and reports for up to a day, and sends tests only once. It drops a waiting message if there is a newer one for the same alert or report to the same address, if the alert or report has been paused, or if its owner has lost access to the data.
 
-If an administrator deletes a webhook, the messages waiting for it fail. A new webhook with the same name doesn't get them, but it gets the later messages of the alerts and reports that use this name.
+If an administrator deletes a webhook, the messages waiting for it fail. A new webhook with the same name doesn't get them, but it gets the later messages of the alerts and reports that use this name. If the condition of an alert is still met, the new webhook gets a message at the next check, even if the old one already had one.
 
 The same message can arrive twice, for example if your response got lost, which is why you should check the `Webhook-Id`. Messages can also arrive out of order. Compare `checked_at` or `ran_at` to find the latest one.
