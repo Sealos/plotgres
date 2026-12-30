@@ -245,7 +245,6 @@ With [signed tokens](embedding.md), another site can show a dashboard to its own
 
 Before you allow it:
 
-- If a visitor changes, removes or adds a signed value, Plotgres refuses the request.
 - **The key of a site opens the data of all its customers**, in every dashboard that other sites can show, because whoever has it can sign for anyone. Keep it on a server, and delete it if it reached the wrong people.
 - The site decides who a visitor is. If it takes the customer from the address or a form, visitors can choose it themselves.
 - The SQL has to filter by the signed value. Plotgres makes sure that the value reaches each query, but cannot know whether the query uses it as a filter.
@@ -253,6 +252,7 @@ Before you allow it:
 
 How Plotgres limits an embed:
 
+- If a visitor changes, removes or adds a signed value, Plotgres refuses the request.
 - It accepts only tokens signed with HS256 that are valid for at most 10 minutes. They need a value for every signed filter, and an empty value is refused.
 - A card that a signed filter does not affect is never shown, even if someone changes the dashboard or the question later. If a signed filter is deleted, the whole dashboard is no longer shown.
 - Lists that could contain the names of other customers are not shown.
