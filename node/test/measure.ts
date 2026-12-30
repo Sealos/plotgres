@@ -1,7 +1,8 @@
 // Measures a running Plotgres, to compare the packages with the program. docs/adr/0064-in-a-node-process.md has results.
 //
-// usage: node node/test/measure.ts ADDRESS PID TOKEN HOST PORT
+// usage: node node/test/measure.ts ADDRESS PIDS TOKEN HOST PORT
 //
+// PIDS are the numbers of the processes whose memory counts, such as 12,34: the application, and its program of Plotgres.
 // It needs a new Plotgres, whose log has the TOKEN, and a PostgreSQL at HOST and PORT with the table that this makes:
 //   CREATE TABLE orders AS SELECT i AS id, now() - i * interval '1 minute' AS ordered_at, (array['DE','FR','IT','ES'])[1 + i % 4] AS country,
 //     (i % 1000)::numeric(10,2) AS total, 'customer ' || i AS customer, i % 7 AS quantity, md5(i::text) AS note, i % 2 = 0 AS paid
@@ -10,7 +11,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
-const [address = "", pid = "", token = "", host = "", port = ""] = process.argv.slice(2);
+const [address = "", pids = "", token = "", host = "", port = ""] = process.argv.slice(2);
 const person = { email: "ada@example.com", password: "made-up password" };
 let cookie = "";
 
@@ -30,11 +31,14 @@ async function time(work: () => Promise<unknown>): Promise<number> {
   return performance.now() - start;
 }
 const median = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1] ?? 0;
-const memory = () => Math.round((process.platform === "linux"
+const memoryOf = (pid: string) => Math.round((process.platform === "linux"
   ? Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, "utf8"))?.[1])
   : Number(execFileSync("ps", ["-o", "rss=", "-p", pid]).toString())) / 1000);
 
-const result: Record<string, number> = { "memory at the start, MB": memory() };
+const memory = (when: string) =>
+  Object.fromEntries(pids.split(",").map((pid, index) => [`memory ${when}, ${index === 0 ? "first" : "second"} process, MB`, memoryOf(pid)]));
+
+const result: Record<string, number> = memory("at the start");
 await call("POST", "/api/setup", { token, name: "Ada", ...person });
 result["sign-in, ms"] = median([await time(() => call("POST", "/api/session", person)), await time(() => call("POST", "/api/session", person)), await time(async () => {
   const { response } = await call("POST", "/api/session", person);
@@ -72,5 +76,5 @@ await Promise.all(Array.from({ length: 6 }, async () => {
   }
 }));
 result["queries a second, six at a time"] = (count - before) / 8;
-result["memory at the end, MB"] = memory();
+Object.assign(result, memory("at the end"));
 console.log(JSON.stringify(Object.fromEntries(Object.entries(result).map(([name, value]) => [name, Math.round(value * 10) / 10]))));
