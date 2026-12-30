@@ -205,9 +205,11 @@ An [AI application in the cloud](public-api.md#connect-by-signing-in) must be ab
 
 Some proxies handle `/.well-known/` themselves, for example for certificates. Make sure that yours forwards the two addresses above. If Plotgres is [below a path](#below-a-path), use the two from the table there instead.
 
-## In a Node.js application
+<a id="in-a-nodejs-application"></a>
 
-If Plotgres is [part of your application](node.md), the proxy is in front of that application. Forward the same addresses, and [set the trusted proxy](node.md#the-address-of-the-client) in Plotgres or in your framework.
+## Inside your application
+
+If Plotgres is part of your application in [Node.js](node.md) or [Go](go.md), the proxy is in front of that application. Forward the same addresses, and set the trusted proxy, [in Plotgres or in your framework](node.md#the-address-of-the-client) for Node.js and [in Plotgres](go.md#the-address-of-the-client) for Go.
 
 ## Check it
 

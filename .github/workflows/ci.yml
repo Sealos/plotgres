@@ -55,7 +55,15 @@ jobs:
       - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           version-file: .golangci-lint-version
-      - run: go mod tidy -diff
+      # The Go package and its examples are modules of their own. They need what the main one needs.
+      - run: |
+          for module in . go go/examples; do
+            (cd "$module" && go mod tidy -diff)
+          done
+      - run: |
+          for module in go go/examples; do
+            (cd "$module" && golangci-lint run)
+          done
       # The scans run only for pull requests here: a new advisory must not stop the
       # publication of a version. scan.yml looks at master once a week.
       - if: github.event_name == 'pull_request'
@@ -404,6 +412,33 @@ jobs:
           # shellcheck disable=SC2086 # One argument for each version.
           scripts/test-program.sh "$RUNNER_TEMP/programs/plotgres_$ARCHIVE.tar.gz" "$VERSION" $POSTGRES
 
+  # The Go package: see docs/go.md. The script fetches it from a repository on the machine, with the tag of a release.
+  go-package:
+    name: Go package
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'go-package')
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: make build-web
+      - run: |
+          for version in $POSTGRES; do
+            make test-go-package TEST_POSTGRES="$version"
+          done
+        env:
+          POSTGRES: ${{ needs.plan.outputs.postgres }}
+
   # The npm packages: see docs/node.md. They have the programs of the job "programs".
   npm:
     name: npm packages / build
@@ -570,7 +605,7 @@ jobs:
   required:
     name: Required
     if: always()
-    needs: [plan, lint, lint-browser-tests, unit, go-tests, web, images, browser-tests, chart, terraform, programs, try-programs, npm, try-npm, try-npm-systems, try-npm-on-windows, website]
+    needs: [plan, lint, lint-browser-tests, unit, go-tests, web, images, browser-tests, chart, terraform, programs, try-programs, npm, try-npm, try-npm-systems, try-npm-on-windows, go-package, website]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -590,7 +625,7 @@ jobs:
       github.repository == 'Sealos/plotgres' && github.event_name != 'pull_request' &&
       (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
     # Not Required: a job counts as skipped if one before it was, and the website is skipped here.
-    needs: [plan, lint, lint-browser-tests, unit, go-tests, web, images, browser-tests, chart, terraform, programs, try-programs, npm, try-npm, try-npm-systems, try-npm-on-windows]
+    needs: [plan, lint, lint-browser-tests, unit, go-tests, web, images, browser-tests, chart, terraform, programs, try-programs, npm, try-npm, try-npm-systems, try-npm-on-windows, go-package]
     # Both on the kind of machine that builds the programs. Brotli compresses the web app a little differently on ARM, so
     # the program there would not be the one in the archive. Nothing in the image runs while it is built.
     runs-on: ubuntu-24.04

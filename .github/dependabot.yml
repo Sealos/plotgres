@@ -35,7 +35,8 @@ updates:
         update-types: ["version-update:semver-major"]
 
   - package-ecosystem: gomod
-    directory: /
+    # The Go package needs what the main module needs, and the last one has the frameworks of its examples.
+    directories: [/, /go, /go/examples]
     schedule: { interval: weekly }
     commit-message: { prefix: chore }
     cooldown: { default-days: 3 }

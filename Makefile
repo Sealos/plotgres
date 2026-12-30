@@ -173,7 +173,7 @@ check: db-up oidc-up saml-up $(WEB_DEPS) $(E2E_DEPS) ## Run every check, in para
 # What must not change is in .oxfmtrc.json. A few long statements get their final form only in the second run.
 .PHONY: format
 format: $(WEB_DEPS) ## Format Go, TypeScript, JavaScript, CSS, JSON and YAML
-	$(GO_SHELL) -c 'gofmt -w cmd internal web/*.go web/src'
+	$(GO_SHELL) -c 'gofmt -w cmd internal go web/*.go web/src'
 	@web/node_modules/.bin/oxfmt web node e2e website scripts >/dev/null
 	web/node_modules/.bin/oxfmt web node e2e website scripts
 
@@ -181,7 +181,7 @@ format: $(WEB_DEPS) ## Format Go, TypeScript, JavaScript, CSS, JSON and YAML
 lint-go: ## Lint the Go code
 	docker run --rm --name "$(DOCKER_PREFIX)-$@" --volume "$(CURDIR):/src:ro" --workdir /src \
 		--volume "$(DOCKER_PREFIX)-lint:/root/.cache" \
-		golangci/golangci-lint:v$(LINT_VERSION)-alpine golangci-lint run
+		golangci/golangci-lint:v$(LINT_VERSION)-alpine sh -euc 'for module in . go go/examples; do (cd $$module && golangci-lint run); done'
 
 .PHONY: test-unit
 test-unit: ## Run the Go tests that need no database
@@ -236,6 +236,11 @@ test-packages: ## Install the packages of `make packages` into a new folder, and
 .PHONY: test-packages-systems
 test-packages-systems: ## Install the packages of `make packages` in containers, in all the ways that can go wrong
 	scripts/test-node-systems.sh bin/packages
+
+# TEST_POSTGRES is a version of PostgreSQL. It takes what is in the last commit.
+.PHONY: test-go-package
+test-go-package: ## Test the Go package, and fetch it like a release after `make build-web`
+	scripts/test-go-package.sh
 
 .PHONY: check-node
 check-node: $(NODE_DEPS) ## Lint the npm packages, check their types and run the tests that need no server

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Fetches the Go package as people do, from a Git repository with the tags of a release, builds the example with net/http of the
-# guide with it, and signs in there. What it fetches is the last commit of this repository, and nothing leaves the computer.
+# Tests the Go package and its examples, and then fetches it as people do, from a Git repository with the tags of a release, builds the example with net/http of the
+# guide with it, and signs in there. What it fetches is the last commit of this repository, and
+# no tag or commit leaves the computer.
 #
 # usage: scripts/test-go-package.sh    After "make build-web". TEST_POSTGRES is a version of PostgreSQL, 19 without it.
 set -euo pipefail
@@ -48,6 +49,9 @@ within "apk add --quiet bash git
 	git config --global user.email test@example.com
 	git config --global advice.detachedHead false
 	git config --global url.file:///work/repository.insteadOf https://github.com/Sealos/plotgres"
+echo "The package and its examples, with PostgreSQL ${TEST_POSTGRES:-19}:"
+within 'cd /src/go && go test -count=1 -tags integration ./... && cd examples && go test -count=1 -tags integration . && go vet ./...'
+
 # A cache of its own, because the version is another one each time. The other modules can come from the usual one.
 modules='export GOMODCACHE=/modules GOPRIVATE=github.com/Sealos/plotgres GOPROXY=file:///downloads/cache/download,https://proxy.golang.org,direct'
 within "$modules; /work/repository/scripts/go-package.sh $version /work/built/webapp /work/built/web-licences.txt"
@@ -61,6 +65,7 @@ within "$modules; cd /work/program
 	ls -l program | awk '{ print \"The program has \" int(\$5 / 1000000) \" MB\" }'
 	folder=\$(go list -m -f '{{.Dir}}' github.com/Sealos/plotgres/go)
 	cmp \"\$folder/LICENSE\" /src/LICENSE
+	diff -r \"\$folder/webapp\" /work/built/webapp
 	grep -q MIT \"\$folder/THIRD-PARTY-LICENSES.txt\"
 	du -sm /modules/cache/download/github.com/\!sealos | awk '{ print \"Both modules are \" \$1 \" MB to download\" }'"
 echo "The program with a database of its own:"

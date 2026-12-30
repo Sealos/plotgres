@@ -78,7 +78,7 @@ func WithOnError(f func(error)) Option { return func(s *settings) { s.onError = 
 func with(name, value string) Option { return func(s *settings) { s.given[name] = value } }
 
 // optionOf has the settings with an option of their own, and those that mean nothing here, with what to do.
-var optionOf = map[string]string{
+var optionOf = map[string]string{ //nolint:gosec // They are names.
 	"PLOTGRES_DATABASE_URL":           "Use WithDatabaseURL.",
 	"PLOTGRES_ENCRYPTION_KEY":         "Use WithEncryptionKey.",
 	"PLOTGRES_PUBLIC_URL":             "Use WithPublicURL.",
@@ -97,7 +97,7 @@ const (
 	schemaName    = "PLOTGRES_DATABASE_SCHEMA"
 	ownPrefix     = "PLOTGRES_"
 	// secretPrefix begins the names that files with connections choose, see docs/files.md.
-	secretPrefix = "PLOTGRES_SECRET_" //nolint:gosec // It is no secret.
+	secretPrefix = "PLOTGRES_SECRET_" //nolint:gosec // It is the beginning of names.
 )
 
 type settings struct {
