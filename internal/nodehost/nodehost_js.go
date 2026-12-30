@@ -50,6 +50,19 @@ func Connect() {
 	}))
 }
 
+// WhenAnswered gives JavaScript the function settled. It gets a callback, which is called when wait returns: when nothing
+// goes on any more that an answer has left behind.
+func WhenAnswered(wait func(context.Context)) {
+	js.Global().Get("plotgresHost").Set("settled", js.FuncOf(func(_ js.Value, arguments []js.Value) any {
+		callback := arguments[0]
+		go func() {
+			wait(context.Background())
+			callback.Invoke()
+		}()
+		return nil
+	}))
+}
+
 // UntilStopped returns a context that ends when JavaScript calls stop.
 func UntilStopped(parent context.Context) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(parent)

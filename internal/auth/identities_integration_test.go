@@ -64,7 +64,7 @@ func TestWhoeverHasOnlyAProviderGetsNoLink(t *testing.T) {
 	admin.invite("invited@example.com", server.RoleViewer)
 	// This one connects a provider while the message waits.
 	later, _ := admin.invite("later@example.com", server.RoleViewer)
-	a.sendResetLink(t.Context(), forgottenPassword{t.Context(), "later@example.com"})
+	a.sendResetLink(t.Context(), forgottenPassword{t.Context(), "later@example.com", func() {}})
 	a.connect(later, issuer)
 
 	unknown := a.client().forgot("nobody@example.com").want(http.StatusNoContent)

@@ -28,6 +28,7 @@ Use this page when you write text for the app, its messages or these docs. For h
 | **Alert** | notification, monitor | A condition checked on a schedule, and whom to tell. What people receive is a **message** |
 | **Check failed** | no answer | Plotgres could not tell whether an alert's condition is met. This never counts as normal |
 | **Schedule** | cron, timer | When a question, an alert or a report runs. A schedule is **paused**; it never "stands still" |
+| **Due work** | cron, background tasks | What Plotgres has to do now: schedules, waiting messages and old records. Use it only in texts for people who run the server |
 | **Connection** | data source | A PostgreSQL database that Plotgres can query. The **database** is the one behind it |
 | **Refresh schema** | read again, sync | Reads the tables and columns of a connection again. Running a query again **refreshes** its result |
 | **Library** | collection, home | All questions and dashboards, in folders |

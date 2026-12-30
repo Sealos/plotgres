@@ -1015,7 +1015,7 @@ Above the result you see how old it is, such as "From 07:00 today", and when the
 - The schedule runs with the current access of its owner, who is the last person to save it. If you lose access to the connection, it fails. If you are deactivated, it is paused until an administrator gives it to someone else.
 - Connections that tell the database who runs a query can't have schedules.
 
-Administrators see all schedules under **Activity**, with their runs and failures. They can pause one, restart it or give it to someone else. An editor can still remove a paused schedule and make a new one. To forbid schedules for a connection, choose **Do not store results** in its settings.
+Administrators see all schedules under **Activity**, with their runs and failures. On some hosts, Plotgres [runs schedules only when something calls it](configuration.md#due-work), and the form for a schedule tells you so. They can pause one, restart it or give it to someone else. An editor can still remove a paused schedule and make a new one. To forbid schedules for a connection, choose **Do not store results** in its settings.
 
 ## Alerts
 

@@ -352,21 +352,26 @@ func (s *Service) Authenticate(r *http.Request) (server.User, error) {
 // CleanUp deletes ended sessions and expired password links until ctx ends. Every instance can run it.
 func (s *Service) CleanUp(ctx context.Context) {
 	for {
-		deleted, err := s.deleteEndedSessions(ctx)
-		if err != nil && ctx.Err() == nil {
-			s.logger.LogAttrs(ctx, slog.LevelError, "session cleanup failed", slog.Any("error", err))
-		} else if deleted > 0 {
-			s.logger.LogAttrs(ctx, slog.LevelInfo, "ended sessions deleted", slog.Int64("count", deleted))
-		}
-		if err := s.endWeakSessions(ctx); err != nil && ctx.Err() == nil {
-			s.logger.LogAttrs(ctx, slog.LevelError, "sessions without a second factor not ended", slog.Any("error", err))
-		}
-		if err := s.deleteExpiredLinks(ctx); err != nil && ctx.Err() == nil {
-			s.logger.LogAttrs(ctx, slog.LevelError, "password link cleanup failed", slog.Any("error", err))
-		}
+		s.CleanUpNow(ctx)
 		if sleep(ctx, cleanupInterval) != nil {
 			return
 		}
+	}
+}
+
+// CleanUpNow does once what CleanUp does regularly.
+func (s *Service) CleanUpNow(ctx context.Context) {
+	deleted, err := s.deleteEndedSessions(ctx)
+	if err != nil && ctx.Err() == nil {
+		s.logger.LogAttrs(ctx, slog.LevelError, "session cleanup failed", slog.Any("error", err))
+	} else if deleted > 0 {
+		s.logger.LogAttrs(ctx, slog.LevelInfo, "ended sessions deleted", slog.Int64("count", deleted))
+	}
+	if err := s.endWeakSessions(ctx); err != nil && ctx.Err() == nil {
+		s.logger.LogAttrs(ctx, slog.LevelError, "sessions without a second factor not ended", slog.Any("error", err))
+	}
+	if err := s.deleteExpiredLinks(ctx); err != nil && ctx.Err() == nil {
+		s.logger.LogAttrs(ctx, slog.LevelError, "password link cleanup failed", slog.Any("error", err))
 	}
 }
 

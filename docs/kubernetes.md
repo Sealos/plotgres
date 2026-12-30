@@ -235,6 +235,11 @@ Every Plotgres setting has a value in the chart. The chart leaves out empty valu
 | `sqlHelp.total` | `PLOTGRES_SQL_HELP_TOTAL` | 1000 | Maximum requests from all people together in a day |
 | `sqlHelp.maxKilobytes` | `PLOTGRES_SQL_HELP_MAX_KILOBYTES` | 40 | Maximum size of one request |
 | `sqlHelp.timeoutSeconds` | `PLOTGRES_SQL_HELP_TIMEOUT_SECONDS` | 120 | Maximum time for an answer, in seconds |
+| `dueWork.mode` | `PLOTGRES_DUE_WORK` | `background` | `route` or `off` if Plotgres shouldn't run [schedules](configuration.md#due-work) by itself |
+| `dueWork.cronSecret` or `dueWork.cronSecretSecret` | `PLOTGRES_CRON_SECRET` | required with `route` | The secret that a caller of the route sends |
+| `dueWork.cronSecretFile` | `PLOTGRES_CRON_SECRET_FILE` | none | Path of a file with the secret, instead of the two above |
+| `dueWork.cronSeconds` | `PLOTGRES_CRON_SECONDS` | 50 | How many seconds one call can take |
+
 
 [values.yaml](../charts/plotgres/values.yaml) documents all other values, such as the image, resources, scheduling, security and the Service. Helm reports an error if you misspell a value.
 

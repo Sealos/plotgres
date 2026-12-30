@@ -127,6 +127,7 @@ You can set these variables on the command line, for example `make dev PLOTGRES_
 | `internal/store/storetest` | The same with all migrations applied, for tests that need metadata |
 | `internal/demo`, `web/demo` | The demo in the browser. See [the demo](#the-demo) |
 | `node`, `internal/nodehost` | Plotgres in a Node process. See [npm packages](#npm-packages) |
+| `internal/afterwards` | Counts work that continues after a response, for hosts that stop the process |
 | `internal/jshost` | Passes requests from JavaScript to the HTTP server, for the demo and the npm packages |
 | `internal/sockets` | Opens every outgoing connection, through the operating system or through Node |
 | `internal/testrace` | Skips tests that only draw when the race detector runs, because they would take minutes |
@@ -321,6 +322,8 @@ What to consider in the implementation:
 - Return soon after the context ends, and set a time limit for everything that waits.
 - Return a `jobs.Failure` for errors that people should know about, with `Final` if another attempt is pointless. Its message is stored and shown, so it must not quote a PostgreSQL error, which can contain SQL and values. Do not wrap such texts in other errors either, because all errors are logged.
 - Test with several instances, as in `internal/jobs/jobs_integration_test.go`. Tests advance time with an `UPDATE` of `due_at` and `next_run_at`.
+
+Some hosts stop the process between requests. There, a [route](configuration.md#due-work) does the due work, as [ADR 65](adr/0065-due-work-by-a-route.md) explains. If a feature has regular work, add it in `cmd/plotgres/modules.go` twice: as `background`, a loop, and as `now`, which does the same once. Work that an instance does only for itself, such as reloading a provider's keys, goes into `own`. Count work that continues after a response with `Outbox.Afterwards`, otherwise the host may stop the process before it is done.
 
 ## Add a kind of visualization
 

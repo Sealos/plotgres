@@ -14,6 +14,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
+	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/paging"
 	"github.com/Sealos/plotgres/internal/server"
 )
@@ -114,9 +115,46 @@ func (s *Service) listSchedules(w http.ResponseWriter, r *http.Request) {
 		server.WriteFailure(w, r, s.logger, err)
 		return
 	}
+	due, err := s.calls(r.Context())
+	if err != nil {
+		server.WriteFailure(w, r, s.logger, err)
+		return
+	}
 	server.WriteJSON(w, http.StatusOK, struct {
 		Schedules []State `json:"schedules"`
-	}{schedules})
+		// DueWork is there only if nothing runs by itself.
+		DueWork *calls `json:"due_work,omitempty"`
+	}{schedules, due})
+}
+
+// calls tells administrators whether what is due gets done, where nothing runs by itself.
+type calls struct {
+	Mode config.DueWorkMode `json:"mode"`
+	// CalledAt is when the route was called last, or nil if it never was.
+	CalledAt *time.Time `json:"called_at"`
+	// WaitingSince is since when a schedule is due that nobody ran, or nil if there is none.
+	WaitingSince *time.Time `json:"waiting_since"`
+}
+
+func (s *Service) calls(ctx context.Context) (*calls, error) {
+	if s.DueWork == config.DueInBackground || s.DueWork == "" {
+		return nil, nil //nolint:nilnil // There is nothing to tell.
+	}
+	c := calls{Mode: s.DueWork}
+	err := s.db.QueryRow(ctx, "SELECT (SELECT due_work_called_at FROM plotgres.instance_settings), (SELECT min(s.due_at)"+waiting+" AND s.due_at <= now())", s.names).
+		Scan(&c.CalledAt, &c.WaitingSince)
+	if err != nil {
+		return nil, fmt.Errorf("find when somebody last did what is due: %w", err)
+	}
+	return &c, nil
+}
+
+// NoteCall records that somebody called the route for what is due.
+func (s *Service) NoteCall(ctx context.Context) error {
+	if _, err := s.db.Exec(ctx, "UPDATE plotgres.instance_settings SET due_work_called_at = now()"); err != nil {
+		return fmt.Errorf("record a call for what is due: %w", err)
+	}
+	return nil
 }
 
 func (s *Service) schedules(ctx context.Context) ([]State, error) {
@@ -358,6 +396,9 @@ func (s *Service) pause(w http.ResponseWriter, r *http.Request) {
 // resume starts a paused schedule again. If it is overdue, it runs soon.
 func (s *Service) resume(w http.ResponseWriter, r *http.Request) {
 	s.change(w, r, "schedule resumed", func(ctx context.Context, tx pgx.Tx, id string) error {
+		if err := RefuseIfOff(ctx); err != nil {
+			return err
+		}
 		if _, err := lock(ctx, tx, id); err != nil {
 			return err
 		}
@@ -392,6 +433,9 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request, done string, f 
 }
 
 func (s *Service) changeOwner(ctx context.Context, tx pgx.Tx, id, ownerID string) error {
+	if err := RefuseIfOff(ctx); err != nil { // It would also start one that is paused.
+		return err
+	}
 	previous, err := lock(ctx, tx, id)
 	if err != nil {
 		return err
