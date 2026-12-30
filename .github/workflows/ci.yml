@@ -378,6 +378,14 @@ jobs:
           if-no-files-found: error
           # GitHub can run failed jobs again for 30 days, also those of a release.
           retention-days: ${{ github.event_name == 'pull_request' && 3 || 30 }}
+      # The web app that is inside them, for the Go package. The builder still has it, so nothing is built again.
+      - run: docker buildx build --target web-app --output "type=local,dest=$RUNNER_TEMP/web-app" .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-app
+          path: ${{ runner.temp }}/web-app
+          if-no-files-found: error
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 30 }}
       # Only the npm packages have these. They are apart, because a release has exactly the files above.
       - if: contains(fromJSON(needs.plan.outputs.jobs), 'npm')
         run: scripts/build-programs.sh "$VERSION" "$RUNNER_TEMP/more-programs" darwin/amd64 windows/amd64 windows/arm64
@@ -1047,6 +1055,105 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/release.sh publish "$GITHUB_REF_NAME"
+
+  # The commit of the Go package, and a try of it before anybody can see it: Go never forgets a version. This job runs code of
+  # others, so it cannot change the repository. See "Go package" in docs/development.md.
+  prepare-go-package:
+    name: Publish / prepare Go package
+    if: >-
+      !cancelled() && needs.push-image.result == 'success' &&
+      startsWith(github.ref, 'refs/tags/v')
+    needs: push-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-app
+          path: ${{ runner.temp }}/web-app
+      - run: |
+          mkdir -p bin
+          rm -rf web/dist
+          cp -R "$RUNNER_TEMP/web-app/dist" web/dist
+          cp "$RUNNER_TEMP/web-app/web-licences.txt" bin/
+          # The same version always gives the same commit.
+          date=$(git log -1 --format=%cI)
+          export GIT_AUTHOR_DATE=$date GIT_COMMITTER_DATE=$date
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          scripts/go-package.sh "$GITHUB_REF_NAME" web/dist bin/web-licences.txt
+          git checkout --quiet --detach "$GITHUB_SHA"
+          git bundle create "$RUNNER_TEMP/go-package.bundle" "refs/tags/go/$GITHUB_REF_NAME" "^$GITHUB_SHA"
+      - run: scripts/test-go-package.sh "$GITHUB_REF_NAME"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-package
+          path: ${{ runner.temp }}/go-package.bundle
+          compression-level: 0 # It is compressed.
+          if-no-files-found: error
+          retention-days: 30
+
+  # Only this job can push the tag, and it runs only Git and a script of ours.
+  publish-go-package:
+    name: Publish / Go package
+    if: >-
+      !cancelled() && needs.publish-release.result == 'success' && needs.prepare-go-package.result == 'success' &&
+      startsWith(github.ref, 'refs/tags/v')
+    needs: [publish-release, prepare-go-package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # For the tag.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-app
+          path: ${{ runner.temp }}/web-app
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: go-package
+          path: ${{ runner.temp }}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh auth setup-git
+          scripts/publish-go-package.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/go-package.bundle" "$RUNNER_TEMP/web-app/dist"
+
+  check-go-package:
+    name: Publish / try go get
+    if: >-
+      !cancelled() && needs.publish-go-package.result == 'success' &&
+      startsWith(github.ref, 'refs/tags/v')
+    needs: publish-go-package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-app
+          path: ${{ runner.temp }}/web-app
+      - run: scripts/check-go-package.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/web-app/dist"
 
   # GitHub starts no workflow for a release that a workflow's own token publishes. The
   # release is complete here, and whatever happens to the benchmark changes nothing.
