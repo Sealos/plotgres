@@ -365,7 +365,7 @@ More pods do not make queries faster, because PostgreSQL does the heavy work, so
 
 Read the [release notes](https://github.com/Sealos/plotgres/releases) and back up the database of Plotgres first. The chart has the same version number as Plotgres.
 
-If the release notes ask for [`Recreate`](#versions-that-need-recreate), add `--set strategy.type=Recreate` to the command.
+If the release notes ask for [`Recreate`](#versions-that-need-recreate), or tell you to stop the old version first, add `--set strategy.type=Recreate` to the command.
 
 ```sh
 helm upgrade plotgres oci://ghcr.io/sealos/charts/plotgres --namespace plotgres --version VERSION --values values.yaml
@@ -379,7 +379,7 @@ If the upgrade takes longer than `progressDeadlineSeconds` or Helm's `--timeout`
 
 ### Versions that need Recreate
 
-Use `Recreate` when the release notes ask for it, because old pods work with a changed database until they are replaced. Plotgres is unavailable during such an upgrade.
+Use `Recreate` when the release notes ask for it, or tell you to stop the old version first. This also applies to the notes of versions that you skip. Otherwise, old pods work with a changed database until they are replaced. Plotgres is unavailable during such an upgrade.
 
 ## Replace the encryption key
 

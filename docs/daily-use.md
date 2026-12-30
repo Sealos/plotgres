@@ -137,7 +137,7 @@ Unsaved questions and dashboard changes stay in the browser tab, even after a re
 
 After `status = '` or in `status IN ('`, the editor suggests values that the column can have. Enter or Tab inserts the value with its closing quote. Before you've typed the quote, press Ctrl+Space. A line beside the list says where the values come from:
 
-- **Allowed by the type** or **by a check of the table**: the schema defines them. These are enums, booleans, and columns or domains with a `CHECK` such as `status IN ('new', 'paid')`. The list is complete, in the order of the enum or the check. Checks that are `NOT VALID` don't count.
+- **Allowed by the type** or **by a check of the table**: the schema defines them. These are enums, booleans, and columns or domains with a `CHECK` such as `status IN ('new', 'paid')`. The list is complete, in the order of the enum or the check. Checks that are `NOT VALID` don't count, and only the first 80 columns of a table are searched for them.
 - **One of the most common values**: the column has at most 50 different values, all of them short, such as countries. They come from PostgreSQL's statistics. If there are none, as for a view, Plotgres reads the column once, provided that takes less than a second. New or rare values can be missing. Plotgres keeps the list for five minutes, only for you, or until someone refreshes the schema. It never reads a foreign table that hasn't been analyzed.
 
 Columns with many different values, such as names and emails, get no suggestions. Neither does a column with few values if:
@@ -376,7 +376,7 @@ In the visual query builder, you find the lists under **Add a table**, and filte
 
 To change a list, replace it by pasting all of it again. The columns keep their types.
 
-When you delete a list, the questions that use it stop working until there is a list with the same name. Only administrators and people with the access level **SQL** can give a new team list the name of a deleted one.
+When you delete a list, the questions that use it stop working until there is a list with the same name. Only administrators and people with the access level **SQL** can give a new team list the name of a deleted one. A private list can't have the name of a team list.
 
 A list belongs to one connection, and everyone who can explore that connection can use its team lists. Only the owner, administrators and people with the access level **SQL** can replace, share or delete a list. **If you use someone else's list, your question changes when they change it.**
 
@@ -1058,7 +1058,7 @@ If the result is a time series, a new alert reads the row with the **latest** da
 
 A time series is a result with periods from the visual query builder, a chart over dates, or dates in order with only numbers, money and durations beside them. If there is a text or a boolean beside the dates, it could be a list, so a new alert reads the first row. If you want the newest one instead, choose the latest row or sort the question.
 
-The latest date means the latest one up to now. Future dates, for example from a forecast, or a calendar that runs to the end of the month, don't count. A period that has started counts even if it is not over yet. Charts and reports use the same rule.
+The latest date means the latest one up to now. Future dates, for example from a forecast, or a calendar that runs to the end of the month, don't count, except if they are less than a minute ahead. A period that has started counts even if it is not over yet. Charts and reports use the same rule.
 
 An alert on a number **below** a limit can therefore be met at the start of each month, when little has happened yet. If you don't want that, filter out the current month in the question.
 

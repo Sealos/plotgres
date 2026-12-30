@@ -323,7 +323,7 @@ If your server's certificate comes from a private authority, put the certificate
 
 **Retries.** If a message can't be sent, Plotgres tries again after 1, 5 and 15 minutes, then after 1 hour and every 3 hours, until shortly before a day has passed. It tries for one hour to send a link for a forgotten password. If the server rejects the message or the recipient, Plotgres doesn't try again. **Settings** lists the messages of the last 30 days, with the reason for each failure.
 
-**Limits.** Each instance sends at most one message a second. A person gets at most 3 links for a forgotten password per hour. One IP address can ask 10 times, then has to wait between requests.
+**Limits.** Each instance sends at most one message a second. A person gets at most 3 links for a forgotten password per hour. After 10 failed attempts to send one, asking again has no effect until the hour is over. One IP address can ask 10 times, then has to wait between requests.
 
 To send email only to your organization, set `PLOTGRES_SMTP_ALLOWED_DOMAINS`. Administrators can still pass on a link to anyone else.
 

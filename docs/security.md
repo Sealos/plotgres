@@ -314,7 +314,7 @@ People can [connect an application by signing in](public-api.md#connect-by-signi
 
 - You trust the host, and everything on it. An application describes itself in a document at its host. The page shows that host, and an application cannot use a name such as Claude from a host that you did not allow. Do not add a host where anyone can upload files.
 - Plotgres sends the response only to an address on that host, or to a program on the person's computer. It cannot tell which program that is.
-- If a code or a refresh token is used twice, someone else may have it, so Plotgres ends the connection and logs a warning.
+- If a code or a refresh token is used twice, someone else may have it, so Plotgres ends the connection and logs a warning. A refresh token that was just replaced still works for a minute.
 - Plotgres opens only `https://` addresses on the listed hosts, and only if the name leads to a public address. These hosts don't need to be in `PLOTGRES_ALLOWED_HOSTS`.
 
 <a id="help-with-sql-leaves-plotgres"></a>
@@ -602,7 +602,7 @@ Such a connection has no schedules, stored results, alerts, reports, public link
 
 ##### When people share the result of a query
 
-On a connection without this setting, if someone opens a question while the same query is already running for another person, both get its result, and the database runs it once. The history has an entry for each person. PostgreSQL sees one query, with the identifier of whoever asked first in its `application_name`.
+On a connection without this setting, if someone opens a question while the same query is already running for another person, both get its result, and the database runs it once. It has to be the same version of the question on the same dashboard, with the same values. The history has an entry for each person. PostgreSQL sees one query, with the identifier of whoever asked first in its `application_name`.
 
 Nothing is shared between people on a connection that tells the database who runs a query. The same goes for access tokens, for exports, for SQL that is not saved, and while an administrator [sees Plotgres as someone else](#see-plotgres-as-someone-else).
 
@@ -877,7 +877,7 @@ The address of a dashboard contains the values of its filters. Plotgres does not
 
 ## Check what you install
 
-Every version is signed on GitHub by the workflow that built it. With the [GitHub CLI](https://cli.github.com), you can check that an image was built from the code of its version in this repository. Replace `1.2.3`, twice:
+Releases are signed on GitHub by the workflow that built it. With the [GitHub CLI](https://cli.github.com), you can check that an image was built from the code of its version in this repository. Replace `1.2.3`, twice:
 
 ```sh
 gh attestation verify oci://ghcr.io/sealos/plotgres:1.2.3 --repo Sealos/plotgres \
