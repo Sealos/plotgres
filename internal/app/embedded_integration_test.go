@@ -369,8 +369,9 @@ func TestCloseWaitsForTheFunctionForErrors(t *testing.T) {
 	closed := make(chan error, 1)
 	go func() { closed <- e.Close() }()
 	select {
-	case <-closed:
-		t.Error("Close does not wait")
+	case err := <-closed:
+		close(goOn)
+		t.Fatalf("Close does not wait, and says %v", err)
 	case <-time.After(time.Second):
 	}
 	close(goOn)
