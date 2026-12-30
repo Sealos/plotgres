@@ -173,6 +173,32 @@ func TestStuckConsumerLosesItsSession(t *testing.T) {
 	}
 }
 
+// Whoever takes the rows can wait for a client that does nothing. Close ends all sessions meanwhile, also those that nobody uses.
+func TestCloseEndsSessionsWhileARowIsStuck(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	m := newManager(t, nil)
+	other := d.request("SELECT 1")
+	other.Connection.ID = "other"
+	value(t, m, other)
+	stuck, unblock := make(chan struct{}), make(chan struct{})
+	done := background(t.Context(), m, d.request("SELECT 1"), &table{onRow: func(context.Context) error {
+		close(stuck)
+		<-unblock
+		return nil
+	}})
+	<-stuck
+	if open := d.sessions(); open != "2" {
+		t.Errorf("%s sessions are open, want that of each connection", open)
+	}
+	closed := make(chan struct{})
+	go func() { m.Close(); close(closed) }()
+	d.await("the end of all sessions", "SELECT NOT EXISTS (SELECT FROM pg_stat_activity WHERE usename = '"+d.reader+"')")
+	close(unblock)
+	_ = wait(t, done)
+	<-closed
+}
+
 func TestCancelByIdentifier(t *testing.T) {
 	t.Parallel()
 	d := newDatabase(t)
