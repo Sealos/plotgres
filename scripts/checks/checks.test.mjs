@@ -57,6 +57,20 @@ test("master and a version run everything, and the website has its own workflow 
   );
 });
 
+test("a pre-release only builds what master has tested", () => {
+  const ref = "refs/tags/v1.2.0-beta.3";
+  const tested = plan({ event: "workflow_dispatch", ref, files: [], isTested: true });
+  assert.deepEqual(tested.jobs, ["programs", "try-programs", "npm", "try-npm-systems"]);
+  assert.deepEqual(tested.go, []);
+  const complete = plan({ event: "push", ref: "refs/heads/master", files: [] });
+  assert.deepEqual(plan({ event: "workflow_dispatch", ref, files: [] }), complete, "without a green run of master");
+  assert.deepEqual(
+    plan({ event: "workflow_dispatch", ref: "refs/tags/v1.2.0", files: [], isTested: true }),
+    complete,
+    "a release always runs everything",
+  );
+});
+
 test("code runs what it can break", () => {
   assert.deepEqual(
     newest.filter((name) => !run("internal/auth/auth.go").includes(name)),
@@ -283,11 +297,11 @@ function jobsOf(file) {
 }
 const needsOf = (job) => (/^    needs: \[?([^\]\n]*)\]?$/m.exec(job)?.[1] ?? "").split(", ").filter(Boolean);
 
-test("the job Required waits for every check, and publishing for every one that runs on master", () => {
+test("the job Required waits for every check, and publishing for Required", () => {
   const jobs = jobsOf(".github/workflows/ci.yml");
   const planned = [...new Set(Object.values(checks).flat())];
   assert.deepEqual(needsOf(jobs.required).sort(), ["plan", ...planned].sort());
-  assert.deepEqual(needsOf(jobs["push-image"]).sort(), ["plan", ...planned].filter((job) => job !== "website").sort());
+  assert.deepEqual(needsOf(jobs["push-image"]), ["required"]);
   // Whatever is no check is for publishing, and says so in its name.
   for (const [id, job] of Object.entries(jobs)) {
     if (["plan", "required", ...planned].includes(id)) continue;
@@ -299,6 +313,18 @@ test("the job Required waits for every check, and publishing for every one that 
   }
   for (const id of planned) {
     assert.ok(jobs[id].includes(`contains(fromJSON(needs.plan.outputs.jobs), '${id}')`), `${id} has to ask the plan`);
+  }
+});
+
+test("publishing goes on after jobs that the plan left out, but not after one that failed", () => {
+  const jobs = Object.entries(jobsOf(".github/workflows/ci.yml")).filter(([, job]) => job.includes("name: Publish / "));
+  assert.ok(jobs.length > 8);
+  for (const [id, job] of jobs.filter(([id, job]) => needsOf(job).length > 0 && id !== "tell")) {
+    const [, condition] = /^    if: (.*\n(?: {6}.*\n)*)/m.exec(job);
+    assert.ok(condition.includes("!cancelled() && "), `${id} is skipped if any job before it was`);
+    for (const need of needsOf(job)) {
+      assert.ok(condition.includes(`needs.${need}.result == 'success'`), `${id} has to ask for the result of ${need}`);
+    }
   }
 });
 

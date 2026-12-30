@@ -1,4 +1,5 @@
-// Tests scripts/release.sh and scripts/pre-release.sh, which otherwise run only when a version is released. It uses the real GitHub CLI
+// Tests scripts/release.sh, scripts/pre-release.sh and scripts/next-pre-release.mjs, which otherwise run only when a version is
+// published. It uses the real GitHub CLI
 // with a small imitation of GitHub on this computer, which behaves as GitHub does with drafts: only the list
 // of the releases and GraphQL have them, several can have the same tag, and a published release is locked.
 //
@@ -24,9 +25,14 @@ let canStart = true;
 /** The commits from before the workflow Pre-release, and the versions on npm. */
 let before = [];
 let onNpm = [];
+/** The commits of master, the oldest first, with the version in the manifest of each and the files that it changed. */
+let history = [];
+/** The version of the release pull request, if there is one. */
+let proposed;
 /** Called with each file that arrives, to damage it. */
 let whileUploading = (content) => content;
 
+const at = (sha) => (sha === "master" ? history.at(-1) : history.find((one) => one.sha === sha));
 const find = (id) => releases.find((release) => release.id === Number(id));
 const show = ({ files, ...release }) => ({
   name: release.tag_name,
@@ -133,6 +139,40 @@ const routes = [
     /^\/repos\/Sealos\/plotgres\/contents\/\.github\/workflows\/pre-release\.yml\?ref=(.+)$/,
     ([sha]) => !before.includes(sha) && {},
   ],
+  [
+    "GET",
+    /^\/repos\/Sealos\/plotgres\/contents\/\.github\/release-please-manifest\.json\?ref=(.+)$/,
+    ([ref]) => {
+      const version = ref === "proposed" ? proposed : at(ref)?.version;
+      return version && { content: Buffer.from(JSON.stringify({ ".": version })).toString("base64") };
+    },
+  ],
+  [
+    "GET",
+    /^\/repos\/Sealos\/plotgres\/compare\/(\w+)\.\.\.(\w+)/,
+    ([base, head]) => {
+      const [from, to] = [base, head].map((sha) => history.indexOf(at(sha)));
+      const files = history.slice(from + 1, to + 1).flatMap((one) => one.files);
+      return {
+        status: from === to ? "identical" : from < to ? "ahead" : "behind",
+        files: files.slice(0, 300).map((filename) => ({ filename })),
+      };
+    },
+  ],
+  [
+    "GET",
+    /^\/repos\/Sealos\/plotgres\/pulls\?/,
+    () => {
+      const pull = (ref, sha, login, full_name) => ({ head: { ref, sha, repo: { full_name } }, user: { login } });
+      const name = "release-please--branches--master";
+      return [
+        pull("fix-a-typo", "1", "github-actions[bot]", "Sealos/plotgres"),
+        pull(name, "2", "somebody", "somebody/plotgres"),
+        ...(proposed ? [pull(name, "proposed", "github-actions[bot]", "Sealos/plotgres")] : []),
+      ];
+    },
+  ],
+  ["GET", /^\/@plotgres%2fcore$/, () => onNpm && { versions: Object.fromEntries(onNpm.map((version) => [version, {}])) }],
   ["GET", /^\/@plotgres%2fcore\/(.+)$/, ([version]) => onNpm.includes(version) && {}],
   [
     "POST",
@@ -213,7 +253,7 @@ const run = (command, sha = commit, script = "release.sh") =>
         GITHUB_SHA: sha,
         http_proxy: `http://127.0.0.1:${port}`,
         GH_NO_UPDATE_NOTIFIER: "1",
-        NPM_REGISTRY: "http://npm.localhost",
+        NPM_REGISTRY: `http://127.0.0.1:${port}`,
       },
     });
     let output = "";
@@ -301,6 +341,7 @@ try {
 
   const [old, newer, newest] = ["1", "2", "3"].map((digit) => digit.repeat(40));
   releases = [];
+  add({ tag_name: "v1.10.0", draft: false });
   tags = new Map([
     ["v1.10.0", old],
     ["v1.9.0", old],
@@ -336,7 +377,7 @@ try {
   onNpm = ["1.11.0-beta.1"];
   await prepare("a version that is only on npm is refused", ["v1.11.0-beta.1"], 1, "is already on npm");
   onNpm = [];
-  check("nothing was made", tags.size === 2 && releases.length === 0 && started.length === 0);
+  check("nothing was made", tags.size === 2 && releases.length === 1 && started.length === 0);
 
   before = [];
   canStart = false;
@@ -345,10 +386,10 @@ try {
   canStart = true;
   onNpm = ["1.11.0-beta.1"]; // From this attempt.
   await prepare("a second attempt goes on", ["v1.11.0-beta.1"], 0, `is the tag of ${newer}`);
-  const [first] = releases;
+  const first = releases.at(-1);
   check(
     "the tag stays at its commit, with one draft",
-    tags.get("v1.11.0-beta.1") === newer && releases.length === 1 && started.join() === "v1.11.0-beta.1",
+    tags.get("v1.11.0-beta.1") === newer && releases.length === 2 && started.join() === "v1.11.0-beta.1",
   );
   check(
     "the draft is a pre-release with the changes since the last release",
@@ -367,6 +408,83 @@ try {
   check("its notes begin after the pre-release before", releases.at(-1).body.endsWith("Changes since v1.11.0-beta.1"));
   tags.set("v1.11.0", newest);
   await prepare("after the release there are no more", ["v1.11.0-rc.1"], 1, "would come before v1.11.0");
+  add({ tag_name: "v1.11.0", draft: false });
+  await prepare("one after it is made", ["v1.11.1-beta.1", newest], 0, `is the tag of ${newest}`);
+  check("its notes begin after the release", releases.at(-1).body.endsWith("Changes since v1.11.0"));
+
+  // By itself, after each green run of master. 0.9.0 was given up: its draft is still there, and nobody got it.
+  const sha = (number) => number.toString(16).padStart(40, "c");
+  const merge = (version, ...files) => {
+    history.push({ sha: sha(history.length), version, files });
+    return history.at(-1).sha;
+  };
+  releases = [];
+  tags = new Map();
+  onNpm = ["0.0.0-stage", "0.8.0-beta.1", "0.8.0"];
+  const release = (version, draft) => {
+    const merged = merge(version, "CHANGELOG.md", "charts/plotgres/Chart.yaml");
+    tags.set(`v${version}`, merged);
+    add({ tag_name: `v${version}`, draft });
+    return merged;
+  };
+  const next = (what, merged, text) =>
+    expect(what, [merged], 0, text, commit, "next-pre-release.mjs");
+  const none = "becomes no pre-release.";
+  /** What the workflow does with a version, and then CI. */
+  const publishNext = async (version, merged) => {
+    green = [merged];
+    await prepare(`${version} is made`, [version, merged], 0, `is the tag of ${merged}`);
+    releases.find(({ tag_name }) => tag_name === version).draft = false;
+    onNpm.push(version.slice(1));
+  };
+
+  release("0.8.0", false);
+  release("0.9.0", true);
+  merge("0.9.0", "internal/alerts/notify.go");
+  const stable = release("0.9.1", false);
+  await next("the commit of a release gets none", stable, "It is the release 0.9.1");
+  await next("a commit that a release contains gets none", history[2].sha, "a release that was merged since");
+  const text = merge("0.9.1", "docs/writing.md", "e2e/tests/maps.spec.ts", "internal/auth/auth_test.go");
+  await next("documents and tests get none", text, `${none} Nothing that people get has changed since v0.9.1`);
+
+  const library = merge("0.9.1", "go.sum");
+  await next("without a release pull request, it is the next patch", library, "becomes v0.9.2-beta.1");
+  proposed = "0.10.0";
+  const feature = merge("0.9.1", "web/src/app/App.tsx");
+  await next("it is the version of the release pull request", feature, "becomes v0.10.0-beta.1");
+  canStart = false;
+  green = [feature];
+  await prepare("if it stops halfway, there is a tag and a draft", ["v0.10.0-beta.1", feature], 1, "Run the job again");
+  await next("a second attempt has the same version", feature, "becomes v0.10.0-beta.1");
+  canStart = true;
+  const later = merge("0.9.1", "docs/writing.md");
+  await next("what nobody got yet is in the next one, whatever changed since", later, "becomes v0.10.0-beta.2");
+  await publishNext("v0.10.0-beta.1", feature);
+  check("its notes begin after the last release", releases.at(-1).body.endsWith("Changes since v0.9.1"));
+  await next("a published one is not made again", feature, `${none} It is published as v0.10.0-beta.1`);
+  await next("afterwards, documents get none", later, `${none} Nothing that people get has changed since v0.10.0-beta.1`);
+  await next("an older commit gets none", library, "v0.10.0-beta.1 is newer and contains it");
+  const fix = merge("0.9.1", "internal/auth/auth.go");
+  await next("the number goes up", fix, "becomes v0.10.0-beta.2");
+  onNpm.push("0.10.0-beta.9"); // Published by hand, with only the packages.
+  await next("it is higher than all on npm", fix, "becomes v0.10.0-beta.10");
+  const many = merge("0.9.1", ...Array.from({ length: 300 }, (_, i) => `docs/${i}.md`), "internal/last.go");
+  await publishNext("v0.10.0-beta.10", fix);
+  await next("GitHub names at most 300 files", many, "becomes v0.10.0-beta.11");
+
+  const merged = merge("0.10.0", "CHANGELOG.md", "charts/plotgres/Chart.yaml");
+  await next("a release without a tag yet gets none", merged, "It is the release 0.10.0");
+  await next("nor does the commit before it", many, "a release that was merged since");
+  tags.set("v0.10.0", merged);
+  proposed = undefined;
+  add({ tag_name: "v0.10.0" });
+  await next("after a release, documents get none", merge("0.10.0", "README.md"), "changed since v0.10.0");
+  const after = merge("0.10.0", "node/packages/core/src/create.ts");
+  await next("after a release, it is the version after that", after, "becomes v0.10.1-beta.1");
+  await publishNext("v0.10.1-beta.1", after);
+  check("notes have what a draft kept from people", releases.at(-1).body.endsWith("Changes since v0.10.0-beta.10"));
+  onNpm = undefined;
+  await expect("without an answer of npm, it fails", [merge("0.10.0", "go.mod")], 1, "npm answered", commit, "next-pre-release.mjs");
 } finally {
   server.close();
   server.closeAllConnections();

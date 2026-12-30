@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Makes the tag and the draft of a pre-release, and starts CI for the tag, which publishes it as it does a release.
-# The workflow Pre-release runs this. See "Pre-releases" in docs/development.md.
+# The workflow Pre-release runs this, with a version from scripts/next-pre-release.mjs or from a person. See "Pre-releases" in docs/development.md.
 #
 # usage: scripts/pre-release.sh VERSION [COMMIT]
 #
@@ -64,11 +64,14 @@ if [[ -z ${has_tag:-} ]]; then
 	gh api "repos/$GH_REPO/git/refs" --raw-field "ref=refs/tags/$version" --raw-field "sha=$commit" --silent
 fi
 if [[ $(jq length <<<"$releases") == 0 ]]; then
-	# The notes begin after the pre-release before this one that people could get, or after the last release.
-	previous=$(jq --raw-output --arg start "$target-" 'map(select((.draft | not) and (.tag_name | startswith($start))) | .tag_name)[]' <<<"$all" | sort --version-sort | tail -n 1)
+	# The notes begin after the version before this one that people could get. A release comes after its pre-releases, which
+	# sort would turn around without the "-z".
+	previous=$({ jq --raw-output 'map(select(.draft | not) | .tag_name)[]' <<<"$all"; echo "$version-this"; } |
+		sed -E 's/^(v[0-9.]+)$/\1-z/' | sort --version-sort | sed '/-this$/,$d' | tail -n 1)
+	previous=${previous%-z}
 	previous=${previous:-$stable}
 	changes=$(gh api "repos/$GH_REPO/releases/generate-notes" --raw-field "tag_name=$version" --raw-field "previous_tag_name=$previous" --jq .body)
-	notes="This version is for trying what comes in ${target#v}. It has passed the same checks as a release, but can still change. Nobody gets it without asking for it.
+	notes="This version is for trying what comes in ${target#v}. Its commit has passed the same checks as a release, but what is new can still change. Nobody gets it without asking for it.
 
 **Make a [backup](https://plotgres.com/installation/#back-up) first.** Plotgres updates its tables when it starts, and the only way back to an older version is to restore a backup.
 
