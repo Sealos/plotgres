@@ -51,6 +51,15 @@ func treemapExample() Treemap {
 	}}
 }
 
+func TestSmallAreasStayInside(t *testing.T) {
+	for _, b := range []box{{16, 16, 416, 216}, {16, 16, 216, 416}} {
+		small := divided([]Portion{{Size: 0.999}, {Size: 0.001}}, b, areaGap)[1]
+		if small.left < b.left || small.top < b.top || small.right > b.right || small.bottom > b.bottom || small.width() < 1 || small.height() < 1 {
+			t.Errorf("%v is not in %v", small, b)
+		}
+	}
+}
+
 func TestATreemap(t *testing.T) {
 	testrace.SkipDrawing(t)
 	if p, _ := drawn(t, "treemap", treemapExample()); p.NamesLeftOut {
@@ -62,6 +71,11 @@ func TestATreemap(t *testing.T) {
 	}
 	if p, _ := drawn(t, "treemap-flat", flat); !p.NamesLeftOut {
 		t.Error("every name has room")
+	}
+	long := treemapExample()
+	long.Portions[2].Name = "Repairs, inspections and everything else in the workshop"
+	if p, _ := drawn(t, "treemap-long-heading", long); !p.NamesLeftOut {
+		t.Error("a heading is cut, and nobody hears of it")
 	}
 	hidden := treemapExample()
 	hidden.Portions[3] = Portion{Name: "東京", Text: "1", Size: 0.0001}

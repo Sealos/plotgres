@@ -47,12 +47,12 @@ function Areas({ chart, room, current }: { chart: TreeChart; room: Room; current
   });
 }
 
-/** Nobody can point at an area on paper, so those without a name are listed below. */
+/** Nobody can point at an area on paper, so those without their whole name are listed below. */
 function Unnamed({ chart, room }: { chart: TreeChart; room: Room }) {
   const areas = drawn(chart, room);
   const without = [
     ...chart.parts.filter((part, index) => part.children.length > 0 && !areas.some(({ isHeading, path }) => isHeading && path[0] === index)),
-    ...areas.filter(({ lines }) => lines.length === 0).map(({ part }) => part),
+    ...areas.filter(({ isNamed }) => !isNamed).map(({ part }) => part),
   ];
   const more = without.length - mostWords;
   return without.length === 0 ? null : (

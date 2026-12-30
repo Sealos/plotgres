@@ -51,6 +51,20 @@ describe("the areas of a treemap", () => {
     }
   });
 
+  it("stay inside when they are smaller than the gap", () => {
+    for (const [width, height] of [[400, 200], [200, 400]] as const) {
+      const rows: Value[][] = [["Large", "", "999"], ["Small", "", "1"]];
+      const [, small] = layoutTreemap(treeOf(resultOf(rows), { type: "treemap", x: "region", series: [{ column: "sales" }] }), width, height);
+      expect(small?.box).toMatchObject(width > height ? { left: 399, width: 1, height: 200 } : { top: 399, width: 200, height: 1 });
+    }
+  });
+
+  it("say when a heading is cut", () => {
+    const rows: Value[][] = [["Everything for the garden and the balcony", "Pots", "1"], ["Toys", "Bricks", "1"]];
+    const headings = layoutTreemap(treeOf(resultOf(rows)), 240, 200).filter(({ isHeading }) => isHeading);
+    expect(headings.map(({ isNamed }) => isNamed)).toEqual([false, true]);
+  });
+
   it("lose their values first, and then their names", () => {
     const seen = (width: number, height: number, chart = treeOf(sales)) => {
       const drawn = layoutTreemap(chart, width, height);
