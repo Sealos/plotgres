@@ -2,25 +2,23 @@
 
 <!--
 title: Dashboards as code: keep Plotgres in git
-description: Keep questions, dashboards, connections and access as YAML files in git, review changes there, and let a pipeline apply them to Plotgres.
+description: Keep Plotgres questions, dashboards, connections and access as YAML files in git, review changes in pull requests and apply them from a pipeline.
 -->
 
-*Keep content in files, in your git repository.* Plotgres does not watch the repository by itself: a pipeline or a person starts `plotgres export` and `plotgres apply`.
+You can keep questions, dashboards, folders, events, connections, groups and people as YAML files in a git repository, review changes there, and let a pipeline apply them to Plotgres.
 
-Questions, dashboards, folders and events can be kept in files, and so can connections, groups and people. Then a change goes through your git repository: someone proposes it, others read it, and a pipeline applies it.
+- `plotgres export` writes what is in Plotgres to a directory.
+- `plotgres apply` updates Plotgres to match the files. It shows you the changes first.
 
-- `plotgres export` writes what is in Plotgres into a directory.
-- `plotgres apply` makes Plotgres like the files. Before it does anything, it shows what it would do.
+Plotgres doesn't watch the repository, so you run these commands yourself or in a pipeline. They are part of the `plotgres` program, which is also the server, but you can run them on any computer. They connect to your server with an [access token](public-api.md).
 
-Both are commands of the same program as the server. They work from any computer, and talk to your server with an [access token](public-api.md).
-
-You do not have to keep everything in files. What no file has stays as it is.
+You don't have to keep everything in files. Items without a file are left alone, and if you remove a file, its item stays in Plotgres by default.
 
 ## Start with what you have
 
-1. **Allow access tokens.** An administrator does that under **Settings**, **API and MCP server**.
-2. **Make a token** in your account, under **Access tokens**. Choose [what it may do](#what-the-token-may-do).
-3. **Export.** With the image of Plotgres, you need to install nothing:
+1. As an administrator, open **Settings**, go to **API and MCP server** and turn on **Allow access tokens**.
+2. Create a token in your account, under **Access tokens**. [What the token may do](#what-the-token-may-do) lists the scopes you need.
+3. Run the export. With the Docker image, there is nothing to install:
 
 ```sh
 export PLOTGRES_URL=https://plotgres.example.com # Or with a path: https://example.com/analytics
@@ -30,19 +28,22 @@ docker run --rm --user "$(id -u)" --env PLOTGRES_URL --env PLOTGRES_TOKEN \
   --volume "$PWD/plotgres:/files" ghcr.io/sealos/plotgres:latest export /files
 ```
 
-With [the program without Docker](installation.md#without-docker), it is `plotgres export plotgres`.
+If you run Plotgres [without Docker](installation.md#without-docker), the command is `plotgres export plotgres`.
 
-Commit the directory. When you export again later, each item keeps its file, and only what changed is another one. Files that are not from Plotgres are never overwritten.
+Commit the directory. Later exports keep the names and places of your files, and only write those whose content has changed. Files that don't belong to Plotgres are never overwritten.
 
-- **`--source analytics`** gives these files a name. Without it, an export takes the one in the `plotgres.yaml` of the directory, or `plotgres`.
-- **`--only-managed`** leaves out what did not come from the files of this source, such as a dashboard that somebody has just made in Plotgres.
-- **`PLOTGRES_TOKEN_FILE`**, in place of `PLOTGRES_TOKEN`, is the path of a file with the token.
+Options for the export:
 
-If the server is in the same Docker network, or on your computer, give the container that network, for example with `--network host` on Linux.
+- `--source analytics` gives this set of files a name. The default is the `source` in the directory's `plotgres.yaml`, or `plotgres` if that file doesn't exist.
+- `--only-managed` exports only what this source already manages. A dashboard that someone has just created in Plotgres is left out, for example.
+
+To read the token from a file, set `PLOTGRES_TOKEN_FILE` to its path instead of setting `PLOTGRES_TOKEN`.
+
+If the server runs on your computer or in a Docker network, give the container access to the same network, for example with `--network host` on Linux.
 
 ## An example
 
-This is a repository with one dashboard, and everything that it needs. You can write such files by hand. `plotgres.yaml` says that they belong together:
+These files describe one dashboard and everything it needs. You can write them by hand or start from an export. `plotgres.yaml` is required and names the source that all files in the directory belong to:
 
 ```yaml
 # plotgres.yaml
@@ -52,7 +53,7 @@ source: analytics
 repository: https://github.com/example/analytics
 ```
 
-A connection, with who may use it. The password is not in it, only [where the server finds it](#secrets):
+The connection gives the group Sales the access level `view` and Ana `sql`. It doesn't contain the password, only [where the server finds it](#secrets):
 
 ```yaml
 # connections/shop.yaml
@@ -73,7 +74,7 @@ people:
   ana@example.com: sql
 ```
 
-A group and the two people:
+A group and two people:
 
 ```yaml
 # groups/sales.yaml
@@ -169,14 +170,14 @@ cards:
       country: country
 ```
 
-Look at what it would do, and then do it:
+Check what would change, then apply it:
 
 ```sh
 plotgres apply --dry-run plotgres
 plotgres apply plotgres
 ```
 
-The second command shows the same, and asks before it begins.
+The second command shows the changes again and asks you to confirm:
 
 ```
 + user "Ana" (people/ana.yaml)
@@ -190,7 +191,7 @@ The second command shows the same, and asks before it begins.
 
 ### In a pipeline
 
-For GitHub Actions, save this as `.github/workflows/plotgres.yml`. A pull request shows what would change, and a merge applies it. Other systems work in the same way.
+For GitHub Actions, save this as `.github/workflows/plotgres.yml`. It shows the changes for each pull request and applies them when you merge into `main`. Other CI systems work the same way.
 
 ```yml
 name: Plotgres
@@ -227,12 +228,15 @@ jobs:
           PLOTGRES_TOKEN: ${{ secrets.PLOTGRES_TOKEN_APPLY }}
 ```
 
-- **The pipeline has to reach your server.** The runners of GitHub cannot, if only your own network can. Then use a runner of your own inside it.
-- **Use two tokens.** Whoever can open a pull request can change what the first job runs, so its token should only read. Keep the second one in an environment that only the main branch can use.
-- Use the version of the image that your server has, in place of `latest`.
-- A pipeline has nobody who answers a question, so it needs `--yes`. What it did is in its log. The command ends with an error if anything is wrong, and then nothing was applied.
-- **Make an account for the pipeline.** Files make things in the name of a person, so a service token cannot apply them. When a person leaves, their token ends.
-- A token ends after [the time that an administrator allows](public-api.md#allow-it). Write down when to make the next one.
+Before you use it:
+
+- Create an account in Plotgres for the pipeline, and create its tokens there. Service tokens can't apply files, because everything they create needs a person as its owner. If you use someone's own account, the pipeline stops working when they leave.
+- Use two tokens. Anyone who can open a pull request can change what the first job runs, so give that job a token that can only read. Keep the other token in an environment that only the main branch can use.
+- Make sure that the pipeline can reach your server. If the server is only reachable from your own network, you need a self-hosted runner inside it.
+- Replace `latest` with the version that your server runs.
+- Note when the tokens expire. An administrator sets [the maximum lifetime](public-api.md#allow-it).
+
+`--yes` skips the confirmation, because nobody can answer it in a pipeline. The log shows what was changed. If anything is wrong, the command exits with an error and applies nothing.
 
 ## What the token may do
 
@@ -241,82 +245,95 @@ jobs:
 | Export, and `--dry-run` | `library:read` | `admin:read` |
 | Apply | `files:write` | `admin:write` |
 
-- Choose only what you need. If the token has no scope for some of the files, nothing is applied. Then run the command with `--part library`, which leaves out connections, groups and people, or with `--part administration`, which has only these.
-- **`files:write` also changes what people outside see**, on a dashboard with a public link or in another site. Other tokens cannot do that. The dry run says it before.
-- Only administrators can make a token with `admin:read` or `admin:write`. It works only for files, and only while its person is an administrator. **Whoever has one with `admin:write` decides who can see which data.** Keep it as you keep a password of an administrator.
-- For questions and dashboards, the token can do what its person can, with the rights of an editor. What is in a personal folder is not in an export, and what is private to others looks as if it did not exist.
+Choose only the scopes you need. If the token lacks the scope for some of the files, nothing is applied. To apply only one part of a directory, use `--part library` for questions, dashboards, folders and events, or `--part administration` for connections, groups and people. `--part` works for the export too.
+
+**`files:write` can change what people outside Plotgres see**, on dashboards with a public link and on dashboards embedded in other sites. Other tokens can't do that. The dry run shows these changes.
+
+**Anyone who has a token with `admin:write` decides who can see which data**, so protect it like an administrator's password. Only administrators can create tokens with `admin:read` or `admin:write`. These scopes work only for files, and only while the token's owner is an administrator.
+
+For questions and dashboards, the token can do what its owner can, but never more than an editor. Exports leave out personal folders. Private items of other people are treated as if they didn't exist.
 
 ## What is in a file
 
-- **`kind`** says what it is. The directories and the names of the files are up to you. All files that end in `.yaml` or `.yml` count, except those whose name, or that of a directory, begins with a point.
-- **`id`** never changes. With it, an item stays the same when it gets another name, another file or another folder. It has letters, digits, hyphens, points and underscores. Exported items have the identifier that they have in Plotgres. People have none, because their email says who they are.
-- **Files name each other by `id`**: a card names its question, and a question its folder and its connection. A connection can also be named by its name. So the same files work for a test server and for the real one, each with a connection of its own.
-- **Cards** need an `id` too, which counts only on their dashboard. Public links to a single card stay with it. A **filter** can have one, so that it can get another name.
-- What has its usual value can be left out. A field that does not exist is an error, so that a typing error does not go unnoticed.
+The easiest way to learn the fields is to create something in Plotgres and export it.
 
-- **A new `repository` address** in `plotgres.yaml` counts only once a run may write everything that the source manages. Until then, Plotgres keeps the one that it has.
+- `kind` says what the file describes. You can name and arrange the files as you like. Plotgres reads all `.yaml` and `.yml` files, and skips files and directories whose names begin with a dot.
+- `id` identifies an item and must never change. It lets you rename the item, or move it to another file or folder. An `id` can have letters, digits, hyphens, dots and underscores. Exported items use their identifier from Plotgres. People have no `id`, because their email identifies them.
+- Files refer to each other by `id`. A card names its question this way, and a question names its folder and connection. You can also refer to a connection by its name, so the same files work on a test server and in production, each with its own connection.
+- Cards need an `id` that is unique on their dashboard. Public links to a single card depend on it. A filter can have an `id` too, which lets you rename the filter.
+- You can leave out fields that have their default value. Unknown fields are an error, so typing errors don't go unnoticed.
+- `repository` in `plotgres.yaml` is the address that Plotgres links to from items that come from files. If you change it, Plotgres keeps the old address until you apply the files with a token that can write everything the source manages.
 
-The easiest way to learn a field is to make something in Plotgres and export it.
+These are never in files:
 
-**Never in files:** results, the values of [lookup tables](daily-use.md#lookup-tables-csv), secrets, what is in personal folders, events that [programs send](daily-use.md#event-markers) with the addresses for them, and what sends or publishes something: schedules, alerts, reports, public links and dashboards in other sites. Questions whose rows are events, groups at a sign-in provider, and the settings of Plotgres, such as the model and the key for the AI SQL assistant, are not in files either.
+- results, the values of [lookup tables](daily-use.md#lookup-tables-csv), and secrets
+- anything in a personal folder
+- events that [programs send](daily-use.md#event-markers), and the addresses they are sent to
+- schedules, alerts, reports, public links and dashboards embedded in other sites
+- questions whose rows are used as events
+- groups at a sign-in provider
+- the settings of Plotgres, such as the model and the key for the AI SQL assistant
 
 ## What happens when
 
 | | What `plotgres apply` does |
 |---|---|
-| Someone changed an item in Plotgres | It becomes like the file again. For a question or a dashboard, the report says that someone changed it, and the change is in the [history](daily-use.md#version-history) |
-| It was deleted in Plotgres | It is made again |
-| It is in the archive, or somebody moved it to their own personal folder | It stays there, and the report says so |
-| The file is gone | The item stays, and the files do not manage it any more. With `--archive-missing`, a question or a dashboard goes to the archive. Nothing else is ever removed |
-| Another source has the same item | It is refused. With `--take-over`, it belongs to these files from then on |
-| One file has a mistake | Nothing is applied. The report has all mistakes |
-| Something changed since the dry run, or two pipelines run at once | Nothing is applied by the second one. Run it again |
+| Someone changed an item in Plotgres | Changes it back to match the file. For a question or a dashboard, the report says that someone changed it, and their version stays in the [version history](daily-use.md#version-history) |
+| It was deleted in Plotgres, or is now in someone else's personal folder | Creates it again. The one in the personal folder stays there too |
+| It is in the archive, or in the personal folder of the token's owner | Leaves it there and says so in the report |
+| The file is gone | Keeps the item, but no longer manages it. With `--archive-missing`, questions and dashboards move to the archive. Nothing else is ever removed |
+| Another source has the same item | Applies nothing and names the other source. With `--take-over`, the item belongs to these files from then on |
+| One file has a mistake | Applies nothing. The report lists the mistakes in all files |
+| Something changes after the command has listed the changes, for example because two pipelines run at once | Applies nothing. Run it again |
 
-In Plotgres, a question, dashboard, connection or group from files says so, with the name of the file. It can still be changed there, for example when something is wrong and has to work again at once. Put the change into the file too, or the next run replaces it.
+When you open a question, dashboard, connection or group that comes from files, Plotgres shows the name of its file. You can still change it in Plotgres, for example for an urgent fix. Make the same change in the file, or the next run overwrites yours.
 
-**Public links, dashboards in other sites, reports and alerts** stay with their dashboard or question. What a change ends for them, and what people outside see of it, is in the report, in lines that begin with `Ends` and `Outside`.
+Public links, embedded dashboards, reports and alerts stay with their dashboard or question. In the report, lines that begin with `Ends` tell you what stops working, and lines that begin with `Outside` tell you what changes for people who see a public link or an embedded dashboard. Changes to connections, groups and people can have such effects too. If a connection is no longer allowed in public links, or the person who created a link now has less access, the report names each dashboard on which visitors see fewer cards.
 
-That is so for connections, groups and people too. If a connection may not be in public links any more, the report names each dashboard whose visitors see fewer cards. The same happens if the person who made the link has less access.
-
-**The databases are not asked.** If a question names a column that does not exist, you see that when it runs.
+`plotgres apply` doesn't check your SQL against the database. If a question uses a column that doesn't exist, you see the error when the question runs.
 
 ## Connections, groups and people
 
-- **People who are not in the files stay as they are.** Files never delete or deactivate anybody.
-- **Files make no administrators, and do not change them.** Do that in Plotgres. A new person with the role administrator in a file becomes an editor.
-- **A new person from a file cannot sign in with a password yet**, and gets none by asking for one at the sign-in. An administrator has to send them an invitation or a password link under **Users**. Otherwise whoever has the token could let anybody in. With a [provider](sign-in.md), they can sign in at once.
-- **`members`, `groups` and `people` are complete lists.** Whoever is missing in one loses what it gives, and the report names them. If you leave the field out, nothing about it changes. So you can declare a connection, and still give access to it in Plotgres.
-- **Deactivated accounts do not count in these lists.** What such a person had stays with the account, and works again if you activate it.
-- One run takes up to 5,000 files with 20 MB together. For more, use several directories, each with another `source`.
-- One run can add databases on about 20 new servers. For more, wait a minute and run it again with the others.
+Files never delete or deactivate anyone, and people without a file keep their account. Files can't create or change administrators either, so do that in Plotgres. A new person whose file has the role administrator becomes an editor.
+
+A new person from a file can't sign in with a password until an administrator sends them an invitation or a password link under **Users**. They can't request a password on the sign-in page. Otherwise, anyone with the token could let people in. With a [sign-in provider](sign-in.md), new people can sign in at once.
+
+`members`, `groups` and `people` are complete lists. **Anyone missing from a list loses the access that it gives**, and the report names them. If you leave out the whole field, nothing changes, so you can keep a connection in a file and still manage its access in Plotgres.
+
+Deactivated accounts are ignored in these lists. They keep their memberships and access, which work again when you reactivate the account.
+
+One run can apply up to 5,000 files with a total of 20 MB. For more, use several directories, each with its own `source`. A run can also add connections to about 20 new database servers. If you have more, wait a minute before you apply the rest.
 
 ### Secrets
 
-A file with a password in it is refused. It names a place where the server finds it:
+Plotgres refuses files that contain a password. Give the name of an environment variable instead:
 
 ```yaml
 password:
   env: PLOTGRES_SECRET_SHOP
 ```
 
-This is an environment variable of the **server**, not of the command. Its name has to begin with `PLOTGRES_SECRET_`. Or it is a file:
+This variable is read by the **server**, not by the command. Its name has to begin with `PLOTGRES_SECRET_`. You can also name a file:
 
 ```yaml
 password:
   file: shop-password
 ```
 
-It has to be in the directory that [`PLOTGRES_SECRETS_DIRECTORY`](configuration.md#all-settings) names, such as one that Docker or Kubernetes fills from its own secrets. `client_key`, `ssh_key`, `ssh_key_passphrase` and `identity_key` work in the same way.
+The file has to be in the directory set in [`PLOTGRES_SECRETS_DIRECTORY`](configuration.md#all-settings), for example one with mounted Docker or Kubernetes secrets. `client_key`, `ssh_key`, `ssh_key_passphrase` and `identity_key` work the same way.
 
-- Set the secret before you apply the file. A new variable needs a restart of the server.
-- When the secret changes at its place, the next run stores the new one. The connection does not read it by itself.
-- An export proposes a name for the secret of a connection that you made in Plotgres. Until the server has it, the stored one stays.
+Set the secret before you apply the file. If you add or change an environment variable, restart the server.
+
+Plotgres stores the secret with the connection when you apply the files. If you change the secret later, run `plotgres apply` again to store the new one.
+
+For a connection that you created in Plotgres, the export suggests a variable name for each secret. Until you set that variable on the server, Plotgres keeps using the stored secret.
 
 ## Move everything to another server
 
-1. Export with `library:read` and `admin:read`.
-2. Set the secrets that the connections name at the other server.
-3. If questions read [lookup tables](daily-use.md#lookup-tables-csv), run `plotgres apply --part administration` there first, and paste the lists. Their values are not in the files.
-4. Run `plotgres apply`.
+1. Export with a token that has `library:read` and `admin:read`.
+2. On the new server, set the secrets that the connections name, and create a token with `files:write` and `admin:write`.
+3. Set `PLOTGRES_URL` and `PLOTGRES_TOKEN` to the new server and its token.
+4. If questions read [lookup tables](daily-use.md#lookup-tables-csv), run `plotgres apply --part administration plotgres` first, then paste the tables into the new server. Their values aren't in the files.
+5. Run `plotgres apply plotgres`.
 
-This is no [backup](installation.md#back-up): the history, results, schedules, alerts and links are not in the files.
+This doesn't replace a [backup](installation.md#back-up): the history, results, schedules, alerts and links aren't in the files.

@@ -5,9 +5,9 @@ title: How much memory a self-hosted BI tool needs, measured
 description: How much RAM Metabase, Redash and Plotgres use on your own server: official requirements, benchmark results, and how to measure it yourself.
 -->
 
-If your dashboards share a server with your application and its database, memory decides which server you need. This page compares Metabase, Redash and Plotgres.
+Use these requirements and benchmark results to choose a server for Metabase, Redash or Plotgres, or to check whether one of them fits next to your application and its database.
 
-We make Plotgres, so [the benchmark, its limits and the raw results](../benchmarks.md) are public.
+We make Plotgres and ran the benchmark ourselves. [Its method, limits and raw results](../benchmarks.md) are public, and you can repeat it.
 
 ## Official requirements
 
@@ -19,7 +19,7 @@ We make Plotgres, so [the benchmark, its limits and the raw results](../benchmar
 
 ## Benchmark results
 
-Ten people opened dashboards and ran queries at the same time. Each application had 2 CPUs:
+Ten simulated users opened a dashboard and ran queries at the same time. Each application had 2 CPUs:
 
 | | Plotgres 0.6.1 | Metabase 0.66.3 | Redash 26.9.0 |
 |---|---:|---:|---:|
@@ -28,23 +28,19 @@ Ten people opened dashboards and ran queries at the same time. Each application 
 | Image size, compressed | 14.3 MB | 859 MB | 537 MB |
 | Containers | 1 | 1 | 5, plus its queue |
 
-These numbers are for the application only. Each one also needs a PostgreSQL database for its own data, which used 80 to 142 MB, and the most with Plotgres.
+These numbers are for the application only. Each tool also needs a PostgreSQL database for its own data. Under load, that database used up to 142 MB with Plotgres and 121 MB with Metabase. Redash's database and queue used up to 80 MB together.
 
-**What to keep in mind:**
+Metabase runs on Java, so its memory use depends mostly on the heap size you choose. We set the heap to 2 GB, which [its documentation](https://www.metabase.com/docs/latest/troubleshooting-guide/running) recommends for a server with 4 GB. A smaller heap uses less memory. Redash also needs less if you run fewer worker processes; we used the number from its [official setup](https://github.com/getredash/setup).
 
-- **Metabase can use less.** It runs on Java, which reserves a fixed amount of memory. We gave it 2 GB, as [its documentation](https://www.metabase.com/docs/latest/troubleshooting-guide/running) recommends for a server with 4 GB.
-- **Redash can use less** with fewer worker processes. We used the numbers from its [official setup](https://github.com/getredash/setup).
-- **This was a short test** with ten people and one dashboard. It does not show what happens with 100 people, or after a month.
+The test was short, with ten people and one dashboard, so it doesn't tell you how much memory the tools use with 100 people or after a month.
 
 ## On a server with 1 GB
 
-We repeated the test with 1 CPU and 1 GB for everything together, which is less than Metabase and Redash ask for:
+We repeated the test with 1 CPU and 1 GB shared by all of a tool's containers, including its own database. That is less than Metabase and Redash recommend.
 
-- **Plotgres** completed the test.
-- **Metabase** did not get through its setup. We tried a Java heap of 300, 400 and 512 MB.
-- **Redash** completed it with errors, because some of its processes ran out of memory.
+Plotgres completed the test. Metabase didn't get through its setup, whether we gave it a Java heap of 300, 400 or 512 MB. Redash's five containers don't fit on a server this small, so we ran it with three: one web process, the scheduler and one worker. It finished with errors, because some of its processes ran out of memory.
 
-Your server also needs memory for the operating system, and often for your own database.
+On a real server, you also need memory for the operating system, and for your application and its database if they run there.
 
 ## Measure it yourself
 
@@ -54,10 +50,12 @@ Your server also needs memory for the operating system, and often for your own d
 docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}'
 ```
 
-Do this after a few hours of real use, and add up all containers of the tool, including its queue and database.
+Run it after a few hours of real use, and add up the memory of all the tool's containers, including its queue and database.
 
-To protect your database, give the tool a limit, for example `mem_limit: 512m` in a Compose file. For Metabase, keep the Java heap below that limit: `JAVA_OPTS=-Xmx1g` for a limit of 2 GB.
+If the tool shares a server with your database, give the tool a memory limit, for example `mem_limit: 512m` in a Compose file. Otherwise it can take memory that the database needs. Metabase needs memory beyond the Java heap, so keep the heap well below the limit: `JAVA_OPTS=-Xmx1g` for a limit of 2 GB, for example.
 
-## Is memory the right reason?
+<a id="is-memory-the-right-reason"></a>
 
-It is easy to compare, but rarely the only thing that matters. See how Plotgres compares with [Metabase](metabase-alternative.md) and [Redash](redash-alternative.md), or [who Plotgres is for](../who-it-is-for.md).
+## Other differences
+
+To compare features and licences, see how Plotgres differs from [Metabase](metabase-alternative.md) and [Redash](redash-alternative.md), or read [who Plotgres is for](../who-it-is-for.md).

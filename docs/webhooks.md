@@ -2,23 +2,25 @@
 
 <!--
 title: Webhooks: send alerts and reports to your program
-description: The JSON that Plotgres sends to your program for alerts and reports, how to check its signature, and what happens after a failed attempt.
+description: The JSON that Plotgres sends to your program for alerts and reports, how to verify its signature, and when failed messages are retried.
 -->
 
-Plotgres can send [alerts](daily-use.md#alerts) and [reports](daily-use.md#reports) to any program that takes a POST request with HTTPS. This page is for whoever writes that program. [Configuration](configuration.md#webhooks) says how an administrator adds its address.
+Plotgres can send [alerts](daily-use.md#alerts) and [reports](daily-use.md#reports) as JSON to any HTTPS endpoint. An administrator first [adds the address](configuration.md#webhooks) and gives you the signing secret, which you need to verify the requests.
 
 ## The request
 
-Each message is one POST request with a JSON body and these headers:
+Each message is a POST request with a JSON body and these headers:
 
 | Header | Contents |
 |---|---|
 | `Content-Type` | `application/json; charset=utf-8` |
-| `Webhook-Id` | Identifier of the message, the same at every attempt |
-| `Webhook-Timestamp` | When this attempt was made, in seconds since 1970 |
-| `Webhook-Signature` | `v1,` and the signature |
+| `Webhook-Id` | ID of the message, the same for every attempt |
+| `Webhook-Timestamp` | Time of this attempt, as a Unix timestamp in seconds |
+| `Webhook-Signature` | `v1,` followed by the signature |
 
-The names and the signature follow [Standard Webhooks](https://www.standardwebhooks.com), for which there are libraries in many languages.
+The headers and the signature follow [Standard Webhooks](https://www.standardwebhooks.com), which has libraries for many languages.
+
+This is the body for an alert:
 
 ```json
 {
@@ -41,26 +43,40 @@ The names and the signature follow [Standard Webhooks](https://www.standardwebho
 }
 ```
 
-- `version` is 1. New fields can appear without another version, so ignore those that you do not know. If a field goes away or changes its meaning, the version changes.
-- `type` is `alert`, `report` or `test`. A test comes from **Send a test** in the settings.
-- `alert` is there only for an alert. `state` is `triggered`, `normal` or `failed`, which means that Plotgres could not check it. `value` is a text, so that no digit of a large number is lost. It is null if there is none, or if the owner of the alert does not send it.
-- `report` is there only for a report, with `id`, `name` and `ran_at`.
-- `title`, `heading`, `paragraphs`, `fields`, `link` and `note` are the message as people read it in an email. Their words can change, so do not build on them.
-- `sections` has the cards of a report, in the order of the dashboard. Each has a `title`, and what the card has of `text` (as plain text, also if it is formatted on the dashboard), `figures` (`name`, `value`, sometimes `detail`, and `row` if the number is from one of several rows, such as “Jul 2024, the oldest of 24 months”), `trend`, `table` and `note`. A `table` has `columns`, up to 20 `rows` of texts, and `omitted`, which says in words what is not there. For whole results, use the [API](public-api.md). If the dashboard has tabs, the first card of each has the name of the tab in `group`.
+- `version` is currently 1. It only changes when a field is removed or gets a different meaning. New fields can appear at any time, so ignore any that you don't know.
+- `id` is the same as `Webhook-Id`.
+- `type` is `alert`, `report` or `test`. You get a `test` when an administrator presses **Send a test** under **Settings**. It has neither an `alert` nor a `report` field.
+- `alert` is only present for alerts. Its `state` is `triggered` if the condition is met, `normal` if it isn't, and `failed` if Plotgres couldn't check it. `value` is a string, so large numbers keep all their digits. It is null if there is no value or the owner of the alert chose not to send it.
+- `report` is only present for reports, with `id`, `name` and `ran_at`.
+- `title`, `heading`, `paragraphs`, `fields`, `link` and `note` hold the text that people see in the email. The wording can change, so don't parse it.
+- `sections` lists the cards of a report in the same order as on the dashboard. It is an empty array for alerts and tests.
 
-All texts are plain text from people and databases. Escape them before you put them into HTML or a chat.
+All strings are plain text, and some come from users or from your database. Escape them before you put them into HTML or a chat message.
+
+Each section of a report has a `title`. The other fields are optional and depend on the card:
+
+| Field | Contents |
+|---|---|
+| `group` | Name of the dashboard tab, on the first card of each tab |
+| `text` | Text of the card, without its formatting |
+| `figures` | Single numbers, each with `name` and `value`. `detail` is optional. `row` is present if the number comes from one of several rows, for example “Jul 2024, the oldest of 24 months” |
+| `trend` | How a number changed over time, in words |
+| `table` | `columns` with the names, and up to 20 `rows`, each an array of strings. If rows or columns were left out, `omitted` describes them |
+| `note` | Additional remarks, such as why a card is missing |
+
+Figures and tables are formatted for reading. To get complete results, use the [API](public-api.md).
 
 ## Check the signature
 
-Do this for every request, before you use the body. Otherwise anybody who finds the address can send you messages.
+Verify every request before you use its body. Otherwise anyone who finds the address can send you fake messages. A Standard Webhooks library can do steps 1 to 4 for you.
 
-1. Take the signing secret, remove `whsec_` and decode the rest as base64. That is the key.
-2. Join `Webhook-Id`, `Webhook-Timestamp` and the body with a dot between them. Use the body as it arrived, byte for byte.
-3. Calculate HMAC-SHA256 of that with the key, and encode it as base64. It has to be what follows `v1,`. Compare in constant time.
-4. Refuse the request if the time is more than 5 minutes away from now. The time is signed, so nobody can send you an old message again later.
-5. Remember each `Webhook-Id`, and ignore a message that you have already.
+1. Remove `whsec_` from the signing secret and decode the rest as base64. The result is the key.
+2. Join `Webhook-Id`, `Webhook-Timestamp` and the raw request body with dots. Use the exact bytes you received, before any JSON parsing.
+3. Compute the HMAC-SHA256 of that string with the key and encode it as base64. Compare it in constant time with the part of `Webhook-Signature` after `v1,`.
+4. Reject the request if the timestamp is more than 5 minutes from the current time. The timestamp is part of the signed string, so nobody can replay an old message with a new time.
+5. Store the `Webhook-Id` of each message you process, and ignore the message if it arrives again.
 
-In Python, without a library:
+This Python function does steps 1 to 4 with the standard library:
 
 ```python
 import base64, hashlib, hmac, time
@@ -74,18 +90,30 @@ def is_from_plotgres(secret: str, headers, body: bytes) -> bool:
     return is_new and hmac.compare_digest(expected, headers["Webhook-Signature"])
 ```
 
-To try yours, this must be true: with the secret `whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw`, the identifier `msg_p5jXN8AQM9LWM0D4loKWxJek`, the time `1614265330` and the body `{"test": 2432232314}`, the signature is `v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=`.
+You can test your own implementation with these values:
 
-## Answers and attempts
+- Secret: `whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw`
+- ID: `msg_p5jXN8AQM9LWM0D4loKWxJek`
+- Timestamp: `1614265330`
+- Body: `{"test": 2432232314}`
+- Expected signature: `v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=`
 
-Answer within 15 seconds, and do longer work afterwards. Plotgres looks only at the status:
+The timestamp is from 2021, so leave out the time check (`is_new` in the Python function) for this test.
+
+<a id="answers-and-attempts"></a>
+
+## Responses and retries
+
+Respond within 15 seconds, and do any longer work afterwards. The status code decides what happens next. Plotgres ignores the response body.
 
 | Status | What Plotgres does |
 |---|---|
-| 200 to 299 | The message has arrived |
-| 408, 425, 429, from 500 on, or no answer | Tries again after 1, 5 and 15 minutes, then after 1 hour and every 3 hours. With 429 or 503, `Retry-After` in seconds can make this later, by up to an hour, also for the other messages to the same address |
-| Anything else, also a redirect | Makes no other attempt |
+| 200 to 299 | Marks the message as sent |
+| 408, 425, 429, 500 and above, or no response | Retries after 1, 5 and 15 minutes, then after 1 hour, then every 3 hours |
+| Anything else, including redirects | Gives up on the message |
 
-- Attempts end after a day. Before each one, Plotgres checks again whether the message is still wanted. So one about an old check does not arrive after a newer one, and nothing arrives if the owner of the alert lost the access.
-- **A message can arrive twice**, if your answer got lost. `Webhook-Id` is then the same.
-- Messages can arrive in another order. `checked_at` and `ran_at` say what is newer.
+With a 429 or 503, you can send a `Retry-After` header with a number of seconds, up to an hour. Plotgres then waits at least that long before the next attempt, or for the usual delay if that is longer. Other messages that are already waiting for the same address are held back too.
+
+Plotgres retries alerts and reports for up to a day, and sends tests only once. It drops a waiting message if there is a newer one for the same alert or report to the same address, if the alert or report has been paused, or if its owner has lost access to the data.
+
+The same message can arrive twice, for example if your response got lost, which is why you should check the `Webhook-Id`. Messages can also arrive out of order. Compare `checked_at` or `ran_at` to find the latest one.

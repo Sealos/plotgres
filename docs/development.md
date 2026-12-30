@@ -1,178 +1,191 @@
 # Development
 
 <!--
-title: Work on the code of Plotgres
-description: How to build, test and change Plotgres: the commands, the layout of the code, the rules for routes and migrations, and how a release is made.
+title: Plotgres development guide
+description: How to build, test and change Plotgres: commands, code layout, rules for routes, migrations and the web app, what CI checks, and how to release.
 -->
+
+Set up a development environment, find your way around the code, and test and release your changes.
 
 ## Setup
 
-You need Docker, Make, Node 24 and [pnpm](https://pnpm.io/installation). Go is optional: without it, the Makefile runs the Go version from `go.mod` in a container, with its caches in Docker volumes.
+You need Docker, Make, Node 24 and [pnpm](https://pnpm.io/installation). Go is optional: without it, the Makefile runs the Go version from `go.mod` in a container and keeps its caches in Docker volumes.
 
 ```sh
 make dev
 ```
 
-This starts PostgreSQL, the server and the web app. Open http://localhost:5173. The server log shows the token that creates the first administrator. Changes to the web app appear at once; restart the command after changing Go code. The Vite server forwards `/api`, `/healthz` and `/readyz` to the Go server on port 8080.
+This starts PostgreSQL, the server and the web app. Open http://localhost:5173. The server log shows the token for creating the first administrator. Changes to the web app appear immediately, but after changing Go code you have to restart the command. Vite forwards `/api`, `/healthz` and `/readyz` to the Go server on port 8080.
 
 ## Commands
 
-`make help` lists every command. The main ones:
+`make help` lists every command. These are the main ones:
 
 | Command | What it does |
 |---|---|
-| `make dev` | Runs everything needed for development |
-| `make check` | Runs every lint, type check, test and the web build, in parallel. Run it before pushing |
-| `make test-unit` | Go tests that need no database |
-| `make test-integration` | All Go tests, including those that use PostgreSQL |
+| `make dev` | Runs everything you need for development |
+| `make check` | Runs the linters, type checks, Go tests, tests of the web app and the npm packages, and the web build, in parallel. Run it before pushing |
+| `make test-unit` | Runs the Go tests that need no database |
+| `make test-integration` | Runs all Go tests, including those that use PostgreSQL |
 | `make build` | Builds `bin/plotgres` with the web app inside |
 | `make e2e-up` | Runs Plotgres with sample data and accounts. See [end-to-end tests](#end-to-end-tests) |
 | `make e2e` | Runs the browser tests in a new environment |
 | `make smoke-test` | Builds the container image and tests it against a fresh PostgreSQL |
 | `make import-examples` | Tests the [import](#import-from-other-products) with a real Metabase and Redash |
-| `make quick-start` | Follows the [installation](installation.md) and the [first steps](getting-started.md) with the released image, see [below](#the-guides-on-a-clean-machine) |
-| `make measure BEFORE=image AFTER=image` | [Compares two versions](#how-quick-it-is) with a large library and many people |
-| `make benchmark` | Measures what Plotgres needs, beside its last release or beside other products. See [benchmarks](benchmarks.md) |
+| `make quick-start` | Follows the [installation](installation.md) and [getting started](getting-started.md) guides with the released image. See [below](#test-the-guides-on-a-clean-machine) |
+| `make measure BEFORE=image AFTER=image` | [Compares two versions](#compare-performance) with a large library and many people |
+| `make benchmark` | Measures the resources that Plotgres needs, compared with its last release or with other products. See [benchmarks](benchmarks.md) |
 | `make programs VERSION=v1.2.3` | Builds the [archives of a release](#programs-without-docker) into `bin/programs` |
 | `make site` | Builds the public website. See [Website](#website) |
-| `make site-check` | Builds the website and checks its links, anchors, examples and settings, and that it loads nothing from other hosts. Needs Docker Compose for its examples |
-| `make site-images` | Takes [the pictures of the website](#its-pictures) from a container |
-| `make packages VERSION=v1.2.3` | Builds [the npm packages](#npm-packages) into `bin/packages`. `make test-packages` tests them, and `make check-node` checks their JavaScript |
+| `make site-check` | Builds the website and checks its links, anchors, examples and settings, and that it loads nothing from other hosts. Needs Docker Compose for the examples |
+| `make site-images` | Takes the [website screenshots](#website-screenshots) from a container |
+| `make packages VERSION=v1.2.3` | Builds the [npm packages](#npm-packages) into `bin/packages`. `make test-packages` tests them, and `make check-node` lints and tests their source |
 | `make demo` | Builds [the demo](#the-demo), which `make site` then includes |
 | `make scan-go`, `make scan-packages`, `make scan-image` | Look for [known vulnerabilities](#known-vulnerabilities) |
 | `make lint-chart` | Checks the Helm chart without a cluster. Needs Helm |
-| `make test-chart` | Installs the chart with a new image into a new kind cluster, and deletes the cluster. Needs Helm, kubectl and kind |
+| `make test-chart` | Installs the chart with a new image into a new kind cluster, then deletes the cluster. Needs Helm, kubectl and kind |
 | `make test-terraform` | Checks the Terraform module and its examples without a cluster. Needs Terraform, or OpenTofu with `TERRAFORM=tofu` |
-| `make oidc-up`, `make saml-up` | Start an identity provider for `make test-integration`, or to [try one](#sign-in-providers) |
+| `make oidc-up`, `make saml-up` | Start an identity provider for `make test-integration`, or to [try one yourself](#sign-in-providers) |
 | `make db-down` | Stops the development PostgreSQL and keeps its data |
-| `make clean` | Removes build output and every development container, volume and cache |
+| `make clean` | Removes build output and all development containers, volumes and caches |
 
 `make dev` passes every `PLOTGRES_` variable of your shell to the server, except the listen address and the encryption key.
 
-Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
+You can set these variables on the command line, for example `make dev PLOTGRES_DEV_PORT=9000`:
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `PLOTGRES_DEV_PORT` | 8080 | Host port of the server |
 | `PLOTGRES_DEV_WEB_PORT` | 5173 | Port of the web app |
 | `PLOTGRES_DEV_DB_PORT` | 54329 | Host port of PostgreSQL |
-| `PLOTGRES_DEV_OIDC_PORT` | 5556 | Host port of the identity provider |
-| `PLOTGRES_DEV_SAML_PORT` | 5557 | Host port of the one with SAML |
-| `DOCKER_PREFIX` | `plotgres-dev` | Prefix of containers and volumes: lower-case letters, digits, hyphens and underscores, but not `_e2e` at the end. Change it, and the five ports, to run two checkouts side by side |
+| `PLOTGRES_DEV_POOLER_PORT` | 54331 | Host port of PgBouncer, which the integration tests use |
+| `PLOTGRES_DEV_OIDC_PORT` | 5556 | Host port of the OpenID Connect provider |
+| `PLOTGRES_DEV_SAML_PORT` | 5557 | Host port of the SAML provider |
+| `DOCKER_PREFIX` | `plotgres-dev` | Prefix of containers and volumes: lower-case letters, digits, hyphens and underscores, but not `_e2e` at the end. To run two checkouts side by side, change it and all the ports |
 | `JOBS` | 4 | Parallel jobs of `make check` |
 
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `cmd/plotgres` | The program: reads the configuration, connects the packages, runs the server or the health check |
+| `cmd/plotgres` | The program: reads the configuration, wires the packages together, runs the server or the health check |
 | `internal/auth` | Setup, sign-in, sessions and users |
-| `internal/signin` | What sign-in providers of every protocol share: the sign-in that a browser started, requests to the provider, the rule for emails |
-| `internal/oauth` | What an application may ask for that people connect to the MCP server by signing in, and who it is |
-| `internal/openid` | Signing in through Google, Microsoft and other providers with OpenID Connect |
-| `internal/saml` | Signing in with SAML 2.0 |
+| `internal/signin` | What sign-in providers of every protocol share: sign-ins in progress, requests to the provider and the rule for email addresses |
+| `internal/oauth` | Applications that connect to the MCP server by letting people sign in: who they are and what they may request |
+| `internal/openid` | Sign-in with Google, Microsoft and other OpenID Connect providers |
+| `internal/saml` | Sign-in with SAML 2.0 |
 | `internal/delivery` | Messages to people: the table, retries and the list. Independent of email |
-| `internal/email` | Sends messages with SMTP, shows its settings and tests them |
-| `internal/slack` | Sends messages to channels of Slack, and stores, shows and tests its settings |
-| `internal/webhooks` | Sends messages to Microsoft Teams and to webhooks, and stores, shows and tests their addresses |
-| `internal/sqlhelp`, `web/src/sqlhelp` | The AI SQL assistant: the settings, what is sent, the limits, and the dialog |
-| `internal/outbound` | The HTTP client of every channel, with the policy for addresses, and errors without addresses |
+| `internal/email` | Sends messages over SMTP, shows the settings and tests them |
+| `internal/slack` | Sends messages to Slack channels, and stores, shows and tests the settings |
+| `internal/webhooks` | Sends messages to Microsoft Teams and webhooks, and stores, shows and tests their addresses |
+| `internal/sqlhelp`, `web/src/sqlhelp` | The AI SQL assistant: settings, what is sent, limits, and the dialog |
+| `internal/outbound` | The HTTP client of every channel, with the policy for addresses. Its errors never contain addresses |
 | `internal/config` | Environment variables and their validation |
-| `internal/access` | The access level of a user on a connection. Every handler that touches one asks it |
-| `internal/groups` | Groups of people that are made in Plotgres: who is in them, and what they give |
+| `internal/address` | The public address of Plotgres: its origin, path and cookies |
+| `internal/access` | The access level of a user on a connection. Every handler that touches a connection checks it here |
+| `internal/groups` | Groups created in Plotgres: their members and what they grant |
 | `internal/connections` | Stored connections, their tests and grants |
 | `internal/parameters` | `{{name}}` in SQL, and the validation of values |
-| `internal/readable` | Dates of periods in words, for messages |
-| `internal/richtext`, `web/src/richtext` | The part of Markdown that texts on dashboards can have. Both have the same rules, and their tests read the same `cases.json` |
-| `internal/timeline` | Whether a result is a time series, and which of its rows is the latest. `web/src/results/timeline.ts` has the same rules |
-| `internal/library` | Folders and tags of questions and dashboards, and what is done with several of them |
-| `internal/events` | What happened, for charts over time: written events, questions that give some, and which ones visitors see |
+| `internal/choices` | The lists of values that people choose parameters and filters from |
+| `internal/calendar` | The current day for a connection, which decides what "last 7 days" means |
+| `internal/readable` | Formats the dates of periods for messages |
+| `internal/richtext`, `web/src/richtext` | The subset of Markdown for texts on dashboards. Both follow the same rules, and their tests read the same `cases.json` |
+| `internal/timeline` | Whether a result is a time series, and which row is the latest. `web/src/results/timeline.ts` has the same rules |
+| `internal/library` | Folders and tags of questions and dashboards, and bulk actions |
+| `internal/browse` | The pages of the library, with questions and dashboards together |
+| `internal/events` | Event markers for charts over time: written events, questions that supply events, and which ones visitors see |
 | `internal/questions`, `internal/dashboards` | Saved questions and dashboards |
-| `internal/lists`, `web/src/pasted` | Lists that people paste, to use them like tables: reading the text, storing it, and which one a name means. `web/src/lists` is about the lists of values of parameters |
-| `internal/versions` | Keeps what they were before each change |
+| `internal/lists`, `web/src/pasted` | Lookup tables that people paste: parsing the text, storing it, and resolving names. `web/src/lists` is about something else, the lists of values of parameters |
+| `internal/versions` | Stores the state of questions and dashboards before each change |
 | `internal/runs` | Running queries over HTTP, exports to files and the history |
-| `internal/xlsx` | Writes a workbook of Excel, row by row |
-| `internal/audit` | Audit events: recording and listing them |
+| `internal/xlsx` | Writes an Excel workbook row by row |
+| `internal/audit` | Records and lists audit events |
 | `internal/retention` | The job that deletes old records |
-| `internal/paging` | The pages of long lists, the newest entries first |
-| `internal/jobs` | Work on a schedule: when, as whom, retries and history |
+| `internal/paging` | Pagination of long lists, newest entries first |
+| `internal/jobs` | Scheduled work: when it runs, as whom, retries and history |
 | `internal/results` | Schedules of questions, and their stored results |
-| `internal/alerts` | Alerts on the results of questions: conditions, checks and their messages |
-| `internal/reports` | Scheduled reports of dashboards: what they have, and their messages |
+| `internal/alerts` | Alerts on the results of questions: conditions, checks and messages |
+| `internal/reports` | Scheduled reports of dashboards: their content and messages |
 | `internal/pictures` | Draws charts as PNG for emails. `internal/reports` decides what they show |
-| `internal/recipients` | To whom alerts and reports go |
-| `internal/themes` | The colour themes that people made, and which one they use |
-| `internal/tokens` | Access tokens: who makes them, the settings, the limits, and whose request it is |
+| `internal/recipients` | Who receives alerts and reports |
+| `internal/themes` | Custom colour themes, and which theme each person uses |
+| `internal/tokens` | Access tokens: who can create them, settings, limits, and whose request it is |
 | `internal/publicapi` | The versioned API for programs, and its OpenAPI description |
-| `internal/mcp` | The MCP server, and its tools |
-| `internal/sharing` | Public links, and dashboards in other sites: the settings, links, keys and embeds, and what visitors can ask for |
+| `internal/mcp` | The MCP server and its tools |
+| `internal/sharing` | Public links and embedded dashboards: settings, links, keys, embeds, and what visitors can request |
 | `internal/store` | Metadata database: connection pool and migrations |
-| `internal/catalog` | What a connection's role can read: tables, columns, types, keys, the cache of it and its routes |
-| `internal/files` | [Files](files.md) with questions, dashboards, connections and more: how they are written and read, the export, and what applying them does |
+| `internal/catalog` | What a connection's role can read: tables, columns, types and keys, with its cache and routes |
+| `internal/files` | [Files](files.md) with questions, dashboards, connections and more: reading, writing, exporting and applying them |
 | `internal/importing` | Import from Metabase and Redash: a reader for each, and the plan that both share |
 | `internal/foreign` | Combining databases: the SQL for `postgres_fdw` and its check |
 | `internal/builder` | Turns the definition of a visual question into SQL |
 | `internal/server` | HTTP: routes, access policies, middleware, web app files |
 | `internal/secret` | Encryption of connection passwords and stored results |
 | `internal/pgdial` | Connections to data servers: allowed addresses, SSH tunnels, TLS and error categories |
-| `internal/query` | Runs SQL on data servers: pools, limits, streaming, cancellation and the check of the role |
+| `internal/query` | Runs SQL on data servers: pools, limits, streaming, cancellation and the role check |
 | `internal/testdb` | A database for each integration test |
-| `internal/store/storetest` | The same with every migration, for tests that need metadata |
+| `internal/store/storetest` | The same with all migrations applied, for tests that need metadata |
 | `internal/demo`, `web/demo` | The demo in the browser. See [the demo](#the-demo) |
-| `node`, `internal/nodehost` | Plotgres in a Node process. See [the npm packages](#npm-packages) |
-| `internal/jshost` | Passes requests from JavaScript to the HTTP server. The demo and the npm packages use it |
-| `internal/sockets` | Opens every connection to the outside, with the operating system or with Node |
+| `node`, `internal/nodehost` | Plotgres in a Node process. See [npm packages](#npm-packages) |
+| `internal/jshost` | Passes requests from JavaScript to the HTTP server, for the demo and the npm packages |
+| `internal/sockets` | Opens every outgoing connection, through the operating system or through Node |
+| `internal/testrace` | Skips tests that only draw when the race detector runs, because they would take minutes |
 | `internal/testsmtp` | An SMTP server for tests, which can also misbehave |
-| `internal/testslack` | The same for Slack, and with other hosts for Microsoft Teams and webhooks. No test may reach the real one |
+| `internal/testslack` | The same for Slack and, with other hosts, for Microsoft Teams and webhooks. Tests must never reach the real services |
 | `internal/testssh` | The same for SSH tunnels |
 | `e2e` | End-to-end tests and the sample database |
 | `charts/plotgres` | Helm chart |
-| `terraform` | Terraform module that installs the chart, its examples and tests |
+| `terraform` | Terraform module that installs the chart, with examples and tests |
 | `web` | React app, and the Go package that embeds its build |
 | `web/src/ui` | Core components: buttons, fields, dialogs, menus, states |
 | `web/src/shell` | Navigation, user menu and page header |
 | `web/src/results`, `web/src/charts` | Results table and charts, both drawn from a `ResultSet` |
-| `web/src/screens` | The screens for signing in and setting up, given data and callbacks as props |
-| `web/src/api` | API client, the types of its answers, errors and NDJSON streams |
-| `web/src/routes.tsx`, `web/src/SignedInLayout.tsx`, `web/src/app` | The addresses of the web app, what is around its pages, and what they share |
+| `web/src/screens` | The screens for sign-in and setup, which get data and callbacks as props |
+| `web/src/api` | API client, response types, errors and NDJSON streams |
+| `web/src/routes.tsx`, `web/src/SignedInLayout.tsx`, `web/src/app` | The routes of the web app, the layout around its pages, and what pages share |
+| `web/src/pages` | The status page, the page for unknown addresses, and their layout |
+| `web/src/gallery` | The [gallery of all components](#structure), only for development |
 | `web/src/session` | Setup, sign-in, the signed-in user and unsaved work |
 | `web/src/connections`, `web/src/questions`, `web/src/dashboards` | The pages of each area, connected to the API |
+| `web/src/editor`, `web/src/sql`, `web/src/schema`, `web/src/workspace` | Writing SQL: the editor and its parameter fields, completion and formatting, the schema browser, and the screens around them |
+| `web/src/plan` | Shows the execution plan of a query |
+| `web/src/print` | Printing and saving charts as images. See [printing and images](#printing-and-images) |
 | `web/src/versions` | Comparing and restoring earlier versions of questions and dashboards |
-| `web/src/events` | The page with events, their forms, and loading them once for all charts of a page |
+| `web/src/events` | The page and forms for events, and loading them once for all charts of a page |
 | `web/src/library` | The page with all folders, and the dialogs for moving and deleting |
-| `web/src/sharing` | The dialog to share a dashboard, the list of public links, and what other sites show |
+| `web/src/sharing` | The dialog for sharing a dashboard, the list of public links, and the embedding settings |
 | `web/src/tokens` | Access tokens in the account and in the settings |
-| `web/src/shared` | The page for visitors with a public link. `shared.html` starts it, without the rest of the app |
-| `web/src/secondFactor` | Setting up an authenticator app, its codes and the recovery codes, for the sign-in and the account |
-| `web/src/theme` | Light and dark, and the colour themes: what they are made of, all other colours, and their file |
-| `web/src/groups` | The list of the groups of both kinds, and their pages |
-| `web/src/users`, `web/src/account` | The administration of users, and what everyone changes about themselves |
-| `web/src/builder` | The visual query builder: the definition, its words, and the panel that changes it |
-| `web/src/deeper` | What a click on a part of a chart does: next steps, the rows behind it, and going to another page |
-| `web/src/files` | What says that something comes from files |
-| `web/src/importing` | The page for an import, with its report |
+| `web/src/shared` | The page for visitors with a public link. `shared.html` starts it without the rest of the app |
+| `web/src/secondFactor` | Setting up an authenticator app, its codes and the recovery codes, for sign-in and the account |
+| `web/src/theme` | Light and dark mode, and colour themes: their base colours, the colours derived from them, and the theme file |
+| `web/src/groups` | The list of both kinds of groups, and their pages |
+| `web/src/users`, `web/src/account` | User administration, and the account settings of each person |
+| `web/src/builder` | The visual query builder: the definition, its wording, and the panel for editing it |
+| `web/src/deeper` | Drill-down in charts: next steps, the rows behind a value, and links to other pages |
+| `web/src/files` | The notes that something is managed by files |
+| `web/src/importing` | The import page and its report |
 | `web/src/schedules` | When a question runs, in words and as a form, and how old its result is |
-| `web/src/alerts` | The list of alerts, the form for one, and its history |
-| `web/src/reports` | The list of reports, the form for one with its preview, and its history |
-| `web/src/recipients` | The fields for whom alerts and reports tell |
-| `web/src/settings` | What the server is configured with, and the messages that it sent |
-| `web/src/activity` | What everybody does and did, for administrators |
-| `web/src/runs` | Running a query and exporting it from the browser, and what an answer is about |
+| `web/src/alerts` | The list of alerts, the alert form and the history |
+| `web/src/reports` | The list of reports, the report form with its preview, and the history |
+| `web/src/recipients` | The recipient fields of alerts and reports |
+| `web/src/settings` | The server configuration, and the messages that the server sent |
+| `web/src/activity` | Current and past activity of all users, for administrators |
+| `web/src/runs` | Running a query and exporting it from the browser, and which query a result belongs to |
 | `website` | Public website. Its documentation is this folder, `docs` |
 
-Each product area gets its own package under `internal`, for example `internal/connections`. It may import `server`, `store` and the areas it builds on. They must not import it: `newModules` in `cmd/plotgres/modules.go` connects them. There, `add` registers what belongs to an area right after it is made: its routes, its job, its work in the background, and how long its old records are kept.
+Each product area gets its own package under `internal`, for example `internal/connections`. It may import `server`, `store` and the areas it builds on, but those must not import it. `newModules` in `cmd/plotgres/modules.go` connects them. There, `add` registers everything that belongs to an area right after creating it: its routes, job, background work, and how long its old records are kept.
 
 ## Server configuration
 
-[Configuration](configuration.md) describes every variable. When you add one to `internal/config`, add it there too: `make site-check` compares it with the chart, which has all of them.
+[Configuration](configuration.md) describes every variable. When you add one to `internal/config`, add it there too: `make site-check` compares the page with the chart, which has all of them.
 
 Hold secrets in `config.Secret`, which prints as `[redacted]`.
 
-A new setting also needs a value in the Helm chart, or `make test-unit` fails: add it to `templates/_env.tpl` (twice: where it is set, and in the list below it), `values.yaml`, `values.schema.json` and `ci/full-values.yaml` in `charts/plotgres`, and to [kubernetes.md](kubernetes.md).
+A new setting also needs a value in the Helm chart, or `make test-unit` fails. In `charts/plotgres`, add it to `templates/_env.tpl` (twice: where it is set, and in the list below), `values.yaml`, `values.schema.json` and `ci/full-values.yaml`. Document it in [kubernetes.md](kubernetes.md), and add it to the settings of the [npm packages](#npm-packages).
 
 ## Add a route
 
-A package returns its routes, `modules.go` registers them with the area, and they get to `server.New` in `Options.Routes`:
+Each package returns its routes. `modules.go` registers them with the area and passes them to `server.New` in `Options.Routes`:
 
 ```go
 server.Route{
@@ -183,238 +196,334 @@ server.Route{
 }
 ```
 
-- `Access` is required: `Public`, `SignedIn`, `Editor`, `Administrator`, or `PublicLink` for visitors, where nobody looks at the session. The server refuses to start if a route has none, so the integration tests fail too. Without a session they answer 401, and with a role that is too low 403. If the request [names another user](api.md#routes) than the one of the session, every route answers 409.
-- **While an administrator [looks as somebody else](adr/0052-see-as-somebody-else.md), a route is refused unless it has `WhileLooking`.** Set it only if people need the route for looking at the library, a dashboard or a question, and it changes nothing, gives no file and hides what is private: `server.User.ID` is nobody's then, so whatever compares an owner with it finds nothing private. Where the access of the person counts, use `server.User.AccessID`, and never to decide who owns something. `TestWhileLookingOnlyLookingWorks` has the list of these routes, and `TestLookingHidesWhatIsPrivate` tries all of them with what `quietRoutes` says about them. In the web app, `user.look` is there then, and the role is that of a viewer.
-- With `Scopes`, a route is for [access tokens](#the-public-api) and nothing else. Without, it knows no tokens.
-- A role is only the first check. Handlers still check the access level on the connection with `internal/access`, as described in the [domain model](domain-model.md#permissions).
-- Add the route to the table in `cmd/plotgres/api_access_integration_test.go`, which tests it for every role and level and fails if one is missing, and to [the API](api.md).
-- `server.CurrentUser(r.Context())` is the user who sent the request. It panics on a `Public` route, which has no user.
-- Read something that is spread over tables with `store.InSnapshot`. Use `store.InTx` for changes. It works the same whatever isolation level the database defaults to.
-- The answers to `GET` are compressed, and others only with `OnlyReads`. Never set it on a route that changes something, or whose answer has a secret beside what somebody typed. `TestCompressedRoutes` has a list of both. [ADR 31](adr/0031-many-questions-and-small-servers.md) says why.
-- `GET` handlers must not change anything. Every other method is refused with 403 when it comes from another site, and with 415 unless its content type is `application/json`, even without a body. `FormFromAnySite` lifts both for one route. Only the answers of SAML have it: such a handler must change nothing. With `ErrorPage`, a refusal is a page in place of JSON.
-- Never remove or extend the time limit for reading a request while its body is not complete, also not after an error: the server would wait for the rest without a limit. `net/http` ends the limit itself at the end of a body.
-- A body can arrive half a minute after the session was checked. A change therefore calls `access.Recheck` first in its transaction, and goes on with the context that it returns. It refuses whoever lost the role that the route needs. `Recheck.AsAdministrator` is the whole transaction for a change of an administrator, and refuses tokens and visitors too. Changes to users have their own `asAdministrator` and `asOneself`. What changes nothing in the metadata, such as sending a test message, calls `Recheck.Again` once the body is there. `TestLateRequestsDoNothing` takes the access away while a request is on its way, for every route that is not a `GET`: describe a new one there, or say why it cannot be tried.
-- What reads from a data server for somebody, and is not a query in the history, goes through `Recheck.Read`. It checks the access, and stops the reading when the access ends. Use the request that it gives, also to decide what the person may see.
-- Read the body with `server.ReadJSON`, and answer errors with `server.WriteFailure`. Return a `server.APIError` for expected ones. For any other, it logs the cause and hides it from the client. Start other log entries with `server.RequestAttrs`.
-- For a long list with the newest entries first, `paging.Newest` gives the condition, the order and the limit of its statement, and `paging.Cut` the `next_before` of the answer.
-- Answer with `server.WriteJSON` and `server.WriteError`, so that all errors look the same: `{"error": {"code", "message", "request_id"}}`.
-- During startup, routes under `/api` answer 503 until the migrations finish, so handlers can rely on the schema. Known paths called with another method answer 405.
-- Request bodies are limited to 1 MiB and 30 seconds. Routes that need no session, which are `Public` and `PublicLink`, accept 16 KiB within 10 seconds, and with `GET` none at all. Such a handler has to check its limits before it reads the body: use `auth.Service.ReadPublic` in place of `server.ReadJSON`, or a limit of its own. `TestNothingIsReadBeforeTheLimits` tries every route. The server keeps at most 2,000 connections open. To accept another, it closes the one that has been idle longest. If all have a request in progress, new ones wait. A response can last as long as it needs, but each write must finish within 30 seconds. `server.FinishBy` adds a limit for all of it. Flush streams with `http.NewResponseController`.
-- To send statements of Plotgres itself to a data server, borrow a session with `query.Manager.Borrow`, which counts within the limits of the connection. If they read rows for a person and not only the system catalogs, call `ApplySettings` in their transaction, so that row-level security knows who asks. SQL that a person wrote always goes through `Execute`. The only exception is `catalog.LoadReads`, which lets PostgreSQL parse it and never runs it.
-- `internal/runs/shared.go` runs identical queries once: those of a person always, and those of several people if the connection does not tell the database who asks. Others join only a query that runs already, so nobody waits for the limits of someone else. What decides that two are identical is `flightKey`: add everything there that can change the rows or who may see them. `keysOf` decides who may share: whatever makes the rows depend on the person belongs there.
+Then add the route to the table in `cmd/plotgres/api_access_integration_test.go`, which tests it for every role and level and fails if a route is missing, and document it in [the API](api.md).
+
+### Access to a route
+
+`Access` is required, and the server refuses to start if a route has none:
+
+- `Public` needs no session.
+- `SignedIn`, `Editor` and `Administrator` answer 401 without a session and 403 if the role is too low.
+- `PublicLink` is for visitors, and `Secret` is for programs with a secret for this one route. Neither looks at the session, so the handler checks the link or the secret.
+
+If a request [names a different user](api.md#routes) from the one of the session, every route answers 409.
+
+A route with `Scopes` accepts only [access tokens](#the-public-api). A route without `Scopes` accepts none.
+
+The role is only the first check. Handlers still have to check the access level on the connection with `internal/access`, as described in the [domain model](domain-model.md#permissions). `server.CurrentUser(r.Context())` returns the user who sent the request. It panics on a `Public` route, which has no user.
+
+While an administrator [sees Plotgres as another user](adr/0052-see-as-somebody-else.md), a route is refused unless it sets `WhileLooking`. Set it only on routes that people need for viewing the library, a dashboard or a question, and only if the route changes nothing, returns no file and hides private items. `EndsLooking` is only for the routes that end this mode. In this mode:
+
+- `server.User.ID` belongs to nobody, so comparing it with an owner never reveals anything private. Use `server.User.AccessID` where the person's access counts, but never to decide who owns something.
+- In the web app, `user.look` is set and the role is viewer.
+- `TestWhileLookingOnlyLookingWorks` lists the routes that work. `TestLookingHidesWhatIsPrivate` tries all of them, using what `quietRoutes` says about each.
+
+### Requests and responses
+
+- Read the body with `server.ReadJSON` and answer errors with `server.WriteFailure`. Return a `server.APIError` for expected errors. For any other error, `WriteFailure` logs the cause and hides it from the client. Start other log entries with `server.RequestAttrs`.
+- Answer with `server.WriteJSON` and `server.WriteError`, so that all errors have the same format: `{"error": {"code", "message", "request_id"}}`.
+- `GET` handlers must not change anything. All other methods are refused with 403 when the request comes from another site, and with 415 unless the content type is `application/json`, even without a body. `FormFromAnySite` lifts both checks for one route. Only the SAML response route uses it, and such a handler must change nothing. With `ErrorPage`, a refusal is an HTML page instead of JSON.
+- Responses to `GET` are compressed. Other methods need `OnlyReads` for that. Never set it on a route that changes something, or whose response contains a secret next to user input. `TestCompressedRoutes` checks the list of these routes. Background: [ADR 31](adr/0031-many-questions-and-small-servers.md).
+- Request bodies are limited to 1 MiB and 30 seconds. Routes that need no session accept 16 KiB within 10 seconds, and no body at all with `GET`. Their handlers have to check their rate limits before reading the body: use `auth.Service.ReadPublic` instead of `server.ReadJSON`, or a limit of your own. `TestNothingIsReadBeforeTheLimits` tries every route.
+- `MaxBody` changes the size limit for a route without a session, and `MaxTokenBody` for a route with `Scopes`. The handler then has to limit how many of these bodies are read at once.
+- Never remove or extend the read deadline while the body is incomplete, even after an error, or the server waits for the rest without a limit. `net/http` removes the deadline itself at the end of a body.
+- A response can take as long as it needs, but each write must finish within 30 seconds. `server.FinishBy` limits the whole response. Flush streams with `http.NewResponseController`.
+- The server keeps at most 2,000 connections open. To accept another one, it closes the connection that has been idle longest. If all of them have a request in progress, new ones wait.
+- During startup, routes under `/api` answer 503 until the migrations finish, so handlers can rely on the schema. A known path called with the wrong method answers 405.
+- For a long list with the newest entries first, `paging.Newest` returns the condition, order and limit for the statement, and `paging.Cut` the `next_before` of the response.
 - A request that was cut off is logged as `request aborted`, without a status.
-- PostgreSQL can use one plan of a prepared statement for all values of its parameters. That plan has no use for a partial index, and is slow for values that are rare. Write a constant, such as a status, into the SQL. `TestListsFindWhatIsRareWithAnIndex` checks the lists.
-- What runs with every card must be planned once for a connection, and not each time. An array in a parameter prevents that, so write `store.Array` around it there. `TestCardIsPlannedOnce` finds what is planned again.
-- A question or a dashboard can be private. `questions.Open` and `dashboards.open` know that. A built question can read others: `questions.Open` adds them to its definition, as the user may see them, and `questions.Compiler.Nest` does so for one that is not saved. `library.ReadersOf` knows the other direction: ask it when something that you add to a question matters for those that read it. Whatever reads their tables in another way asks `library.MaySee`, or `library.RequireQuestion` in the transaction that stores or sends something about one, and uses `library.Listed` for lists. In other SQL, `library.MaySeeSQL` is the same rule as `MaySee`, and `access.Shared` says what the whole team and visitors may see: never write out the folder, the owner and the archive again. `TestPrivateItemsAreHidden` has every route that people use who are no administrators: add new ones there, with a request about something hidden, with a list that stays the same, or with the reason why it says nothing. `TestEveryPartAgreesWhoSeesWhat` compares all places that decide who sees something, for every role, level, folder and state: add a new place there too.
-- Record what administrators would want to know later with `audit.Record`, in the transaction of the change. A new action needs a kind in `internal/audit/audit.go` and words in `web/src/activity/audit.ts`. Never give it the value of something that can be a secret.
-- To tell someone something, add a kind to `internal/delivery` and a composer that writes the message when it is sent, then call `Outbox.Add` in the transaction of the change and `Outbox.Wake` after it. Never store what the message says: if it is about more than the user, name that in `Request.SubjectID`, which the composer gets. `Outbox.Accepts` tells whether a `Destination`, an address, a channel of Slack or the name of a webhook, may be used now. Ask it before the transaction. When a message that is no email fails for good, `Request.UserID` is who gets an email about it. Another way to send is a `delivery.Channel`, given to `delivery.New` in `modules.go`. If it uses HTTP, take the client of `internal/outbound`. `Message.About` is for channels that programs read. [Webhooks](webhooks.md) promises its fields: add some, but never remove or rename one.
-- A long message has `Sections`, such as figures and tables, and `Files`. Each channel decides how much of it fits. If its content has to be stored until then, delete it with `Outbox.WhenFinished`.
-- A table that only grows needs a `retention.Rule`, among the `records` of its feature in `cmd/plotgres/modules.go`.
-- Logs contain the route pattern, not the path, because paths can contain secrets such as share tokens. Do not log query strings, bodies, credentials, SQL or values. `TestSecretsStayOutOfLogsAndEvents` sends a marker through the main flows and looks for it: add new flows there.
+- Logs contain the route pattern instead of the path, because paths can contain secrets such as share tokens. Do not log query strings, bodies, credentials, SQL or values. `TestSecretsStayOutOfLogsAndEvents` sends a marker through the main flows and looks for it: add new flows there.
 
-## A rule in Go and in TypeScript
+### Read and change metadata
 
-Some rules exist twice, because the server and the browser both need them, such as how a period is read or how a chart is drawn. Most have one JSON file with examples beside the TypeScript, such as `web/src/results/formulaCases.json`, and the tests of both sides read it. When you write such a rule a second time, make a file like this, and name the other side in the comments of both.
+- Use `store.InSnapshot` to read something that is spread over several tables, and `store.InTx` for changes. Both work the same with any default isolation level of the database.
+- A request body can take up to 30 seconds to arrive after the session was checked. Every handler that changes something therefore calls `access.Recheck` first in its transaction and continues with the context it returns. `Recheck` refuses anyone who has lost the required role in the meantime. For changes by administrators, `Recheck.AsAdministrator` wraps the whole transaction and also refuses tokens and visitors. Changes to users have their own `asAdministrator` and `asOneself`.
+- Handlers that change no metadata, such as sending a test message, call `Recheck.Again` once the body has arrived.
+- `TestLateRequestsDoNothing` takes the access away during a request, for every route that is not a `GET`. Describe new routes there, or say why one cannot be tested.
+- PostgreSQL can use one plan of a prepared statement for all values of its parameters. That plan cannot use a partial index and is slow for rare values. Write constants, such as a status, into the SQL. `TestListsFindWhatIsRareWithAnIndex` checks the lists.
+- Statements that run for every card should be planned once per connection. An array parameter prevents that, so wrap it in `store.Array`. `TestCardIsPlannedOnce` finds statements that are planned repeatedly.
+- Record what administrators may want to look up later with `audit.Record`, in the transaction of the change. A new action needs a kind in `internal/audit/audit.go` and words in `web/src/activity/audit.ts`. Never pass it a value that could be a secret.
+- A table that only grows needs a `retention.Rule` among the `records` of its feature in `cmd/plotgres/modules.go`.
+
+### Query data servers
+
+- SQL that a person wrote always goes through `Execute`. The only exception is `catalog.LoadReads`, which lets PostgreSQL parse the SQL and never runs it.
+- For statements of Plotgres itself, borrow a session with `query.Manager.Borrow`, which counts towards the limits of the connection. If they read rows for a person, and more than the system catalogs, call `ApplySettings` in their transaction, so that row-level security knows who is asking.
+- Reading from a data server for someone, outside the query history, goes through `Recheck.Read`. It checks the access, and stops reading when the access ends. Use the request that it passes to your function for everything, including the decision about what the person may see.
+- `internal/runs/shared.go` runs identical queries once. This always applies to queries of one person, and to those of several people if the connection does not tell the database who is asking. Others join only a query that is already running, so nobody waits because of someone else's limits. `flightKey` decides whether two queries are identical: add everything that can change the rows or who may see them. `keysOf` decides who can share: add everything that makes the rows depend on the person.
+
+### Private questions and dashboards
+
+Questions and dashboards can be private, and a built question can read other questions. Always use the existing functions, and never write out the rule about folder, owner and archive again:
+
+| To do this | Use |
+|---|---|
+| Open one | `questions.Open` and `dashboards.open`. `questions.Open` also adds the questions that the opened one reads, as the user may see them |
+| Open a built question that is not saved | `questions.Compiler.Nest` |
+| Find the questions that read a question | `library.ReadersOf`. Ask it when something you add to a question affects them |
+| Check whether someone may see one | `library.MaySee`, or `library.MaySeeSQL` inside other SQL |
+| Store or send something about a question | `library.RequireQuestion` in the same transaction |
+| List them | `library.Listed` |
+| Check what the whole team and visitors may see | `access.Shared` |
+
+`TestPrivateItemsAreHidden` covers every route that people who are not administrators use. Add new routes there with a request about something hidden, with a list that stays the same, or with the reason why the route reveals nothing. `TestEveryPartAgreesWhoSeesWhat` compares all the places that decide who sees something, for every role, level, folder and state. Add new places there too.
+
+### Send messages
+
+1. Add a kind to `internal/delivery`, and a composer that writes the message when it is sent.
+2. Before the transaction, call `Outbox.Accepts` to check whether the `Destination` can be used now. A destination is an email address, a Slack channel or the name of a webhook.
+3. Call `Outbox.Add` in the transaction of the change, and `Outbox.Wake` after it.
+
+Never store the text of the message. If it is about more than the user, name the subject in `Request.SubjectID`, which the composer receives. `Request.UserID` is the person who gets an email when a message through another channel fails for good.
+
+Long messages have `Sections`, such as figures and tables, and `Files`. Each channel decides how much of them fits. If content has to be stored until the message is sent, delete it with `Outbox.WhenFinished`.
+
+To add another way of sending, implement `delivery.Channel` and pass it to `delivery.New` in `modules.go`. If it uses HTTP, take the client of `internal/outbound`. `Message.About` is for channels that programs read. [Webhooks](webhooks.md) promises its fields, so you can add fields but never remove or rename one.
+
+<a id="a-rule-in-go-and-in-typescript"></a>
+
+## Rules shared by Go and TypeScript
+
+Some rules exist twice because both the server and the browser need them, such as how to read a period or draw a chart. Most have a JSON file with examples next to the TypeScript, such as `web/src/results/formulaCases.json`, which the tests of both sides read. When you write such a rule a second time, add a file like this and mention the other side in the comments of both.
 
 ## Add a setting to a question or a dashboard
 
-Earlier versions have to have it too. [ADR 39](adr/0039-versions.md) has the reasons.
+A new setting also has to work in the version history. Background: [ADR 39](adr/0039-versions.md).
 
-1. Read it from the database into `questions.Question`, or into the card, filter or `content` of the package `dashboards`. `contentOf` in `versions.go` of each package makes the document of a version. If the setting is a new field of the question itself, add it there.
-2. For a dashboard, `restoring.input` in `internal/dashboards/versions.go` says what comes back, and `restoring.card` does for a card. A filter and a tab come back as a whole.
-3. If it refers to something that can be deleted, forget that in `readContents` or `forgetDeleted`, as the foreign key does. Never store the name of what it refers to: add it in `nameLinks` or `show`, for whoever may see it now. If saving refuses it, leave it out in `input.leaveOut` or `restoring`, and say so. If somebody can restore it who may not see it, treat it as the list of a filter.
-4. Use it in `everySetting` in `cmd/plotgres/api_versions_integration_test.go`, with a value that is not the default, and twice if it has an order. If a request that leaves it out keeps what is there, empty it in `emptied`. `TestEveryColumnIsInTheVersions` fails until it is in the versions, and `TestEverythingComesBack` until it can be restored. What is no part of a version goes into `notInVersions`, with the reason.
-5. Give it words in `web/src/versions/question.ts` or `dashboard.ts`. The types ask for them.
+1. Read it from the database into `questions.Question`, or into the card, filter or `content` of the package `dashboards`. `contentOf` in `versions.go` of each package creates the document of a version. If the setting is a new field of the question itself, add it there.
+2. For dashboards, `restoring.input` in `internal/dashboards/versions.go` decides what is restored, and `restoring.card` does so for a card. Filters and tabs are restored as a whole.
+3. If the setting refers to something that can be deleted, drop the reference in `readContents` or `forgetDeleted`, as the foreign key does. Never store the name of the referenced item: `nameLinks` or `show` adds it for people who may see the item now. If saving would refuse the reference, leave it out in `input.leaveOut` or `restoring`, and tell the user. If someone could restore a reference to an item that they may not see, handle it like the list of a filter.
+4. Use it in `everySetting` in `cmd/plotgres/api_versions_integration_test.go`, with a value that is not the default, and twice if it has an order. If a request that omits the setting keeps the existing value, clear it in `emptied`. `TestEveryColumnIsInTheVersions` fails until the setting is in the versions, and `TestEverythingComesBack` until it can be restored. If something does not belong in a version, add it to `notInVersions` with the reason.
+5. Add words for it in `web/src/versions/question.ts` or `dashboard.ts`. The types require them.
 
-If something else refers to a card, a filter or a tab, and goes or stops with it, compare it in `internal/dashboards/effects.go`. People read that before they restore a version.
+If something else refers to a card, filter or tab and is deleted or stops along with it, add it to the comparison in `internal/dashboards/effects.go`. People see that before they restore a version.
 
-Whatever changes the row of a question or a dashboard and its `version` in another place first calls `Keeper.Keep`, or `dashboards.KeepVersion`, and sets `restored_from` to null.
+Any other code that changes the row of a question or dashboard and its `version` must first call `Keeper.Keep` or `dashboards.KeepVersion`, and set `restored_from` to null.
 
 ## Add a kind of job
 
-`internal/jobs` runs work on schedules. [ADR 11](adr/0011-scheduled-jobs.md) has the rules. `internal/results/job.go`, `internal/alerts/job.go` and `internal/reports/job.go` are examples. To add one:
+`internal/jobs` runs scheduled work by the rules in [ADR 11](adr/0011-scheduled-jobs.md). See `internal/results/job.go`, `internal/alerts/job.go` and `internal/reports/job.go` for examples. To add a kind:
 
 1. Create a table for what the schedules are about, with `schedule_id uuid PRIMARY KEY REFERENCES plotgres.schedules ON DELETE CASCADE`.
 2. Implement `jobs.Kind`, and name it as the `job` of its feature in `cmd/plotgres/modules.go`.
-3. Call `jobs.Create`, `jobs.Change` and `jobs.Delete` in the transaction that changes your table. They validate the schedule. Who may do it is up to you.
+3. Call `jobs.Create`, `jobs.Change` and `jobs.Delete` in the transaction that changes your table. They validate the schedule, but you have to check who may do it.
 
-- `Run` acts as `run.Owner`. Check with `internal/access` what that user may do now, as for a request. Do it in every run: it may have changed since the last one.
-- Send queries with `Background: true`, and borrow sessions with a context of `query.InBackground`, so that people go first.
-- A job has no session. `server.WithOwner` makes the owner the current user, and `access.Recheck` then checks their role and access without one.
-- Store results with `run.Save`. It refuses if another instance has the run by now, or if the owner changed. Keep its transaction short, because the run cannot be renewed meanwhile. A run can be repeated, so replace what an earlier one stored.
-- If you record failures, store with `run.SaveLast` in place of `run.Save`, so that only the last attempt counts. A repeated run has the same `run.ID`.
-- If your kind has a history of its own, implement `jobs.Recorder`, which hears of failures, and of times that were missed.
-- If there can be very many of a kind, call `KeepToHalf`, so that they leave half of the workers to the others. For one that takes long, call `KeepToOne`. Its owners then take turns.
-- What a job is about can go to the archive. Call `jobs.Suspend` and `jobs.Restore` then, from `kept` in `modules.go`, and check with `internal/library` whether the owner may still see it, in each run and again before anything leaves Plotgres.
-- Return soon after the context ends. Set a time limit for everything that waits.
-- Return a `jobs.Failure` for what people should know, with `Final` if another attempt is useless. Its message is stored and shown, so it must not quote an error of PostgreSQL, which can contain SQL and values. Any error is also logged, so do not wrap such texts either.
-- Test it with several instances as in `internal/jobs/jobs_integration_test.go`. Tests let time go by with an `UPDATE` of `due_at` and `next_run_at`.
+What to consider in the implementation:
+
+- `Run` acts as `run.Owner`. In every run, check with `internal/access` what that user may do now, as you would for a request.
+- Send queries with `Background: true`, and borrow sessions with a context from `query.InBackground`, so that people take priority.
+- A job has no session. `server.WithOwner` makes the owner the current user, and `access.Recheck` then checks their role and access without a session.
+- Store results with `run.Save`. It refuses if another instance has taken over the run, or if the owner has changed. Keep its transaction short, because the run cannot be renewed during it. A run can be repeated, so replace what an earlier attempt stored.
+- If you record failures, use `run.SaveLast` instead of `run.Save`, so that only the last attempt counts. A repeated run has the same `run.ID`.
+- If your kind has its own history, implement `jobs.Recorder`, which is told about failures and missed times.
+- If your kind can have a large number of jobs, call `KeepToHalf` to leave half of the workers to other kinds. For long-running jobs, call `KeepToOne`: each instance then runs one at a time, and their owners take turns.
+- The subject of a job can be archived. Call `jobs.Suspend` and `jobs.Restore` from `kept` in `modules.go` when that happens. Check with `internal/library` whether the owner may still see it, in each run and again before anything leaves Plotgres.
+- Return soon after the context ends, and set a time limit for everything that waits.
+- Return a `jobs.Failure` for errors that people should know about, with `Final` if another attempt is pointless. Its message is stored and shown, so it must not quote a PostgreSQL error, which can contain SQL and values. Do not wrap such texts in other errors either, because all errors are logged.
+- Test with several instances, as in `internal/jobs/jobs_integration_test.go`. Tests advance time with an `UPDATE` of `due_at` and `next_run_at`.
 
 ## Add a kind of visualization
 
-A kind, such as `bar` or `pivot`, is described once on the server and once in the web app. [ADR 38](adr/0038-kinds-of-charts.md) says why.
+Each kind, such as `bar` or `pivot`, is described once on the server and once in the web app. Background: [ADR 38](adr/0038-kinds-of-charts.md).
 
-1. Add a row to `chartKinds` in `internal/questions/kinds.go`. Access of visitors, reports, sizes of cards, time series, checks, the public API and the tools of MCP follow it.
-2. Add a row to `kinds` in `web/src/charts/kinds.ts`. Names, icons, lists, settings and the rules for series follow it.
-3. Add the same facts to `web/src/charts/kinds.json`, an example to `drawnCases.json`, and with `Picture` also some to `pictureCases.json`. The tests of both sides read these files. `TestKindsAreThoseOfTheWebApp` names each file that lacks a kind.
-4. Add a migration that lets the constraints of `visualizations` take it. `kinds_integration_test.go` fails until then.
-5. Say which rows of the result each part stands for, as `partAt` and `part` do in `web/src/charts/model.ts`, and hand it to the `PartContext` when somebody presses it, also with the keyboard. See [going deeper](#going-deeper-with-a-click).
-6. Write what only this kind has: an entry in `prepare` in `web/src/charts/model.ts`, which the compiler asks for, and how it is drawn, in `options.ts` for a canvas or as a component beside `Pivot.tsx`.
+1. Add a row to `chartKinds` in `internal/questions/kinds.go`. Visitor access, reports, card sizes, time series, checks, the public API and the MCP tools all use it.
+2. Add a row to `kinds` in `web/src/charts/kinds.ts`. Names, icons, lists, settings and the rules for series come from there.
+3. Add the same facts to `web/src/charts/kinds.json` and an example to `drawnCases.json`. A kind with `Picture` also needs examples in `pictureCases.json`. The tests of both sides read these files, and `TestKindsAreThoseOfTheWebApp` names each file that lacks a kind.
+4. Add a migration that allows the kind in the constraints of `visualizations`. `kinds_integration_test.go` fails until then.
+5. Define which rows of the result each part stands for, as `partAt` and `part` do in `web/src/charts/model.ts`. Pass that to the `PartContext` when someone activates the part, with the mouse or the keyboard. See [drill-down](#drill-down).
+6. Write what is unique to this kind: an entry in `prepare` in `web/src/charts/model.ts`, which the compiler asks for, and the drawing code. That goes into `options.ts` for a canvas, or into a component next to `Pivot.tsx`.
 
-The kinds with `Picture` in `kinds.go` are also drawn for [emails](adr/0058-pictures-in-emails.md), in `internal/pictures`. `chart.go` and `kinds.go` in `internal/reports` decide what they show. The server finds countries by `web/src/charts/countryNames.json`: run `node scripts/country-names.ts` after a change of `countries.json` or `countries.ts`. If you change which series, order, colours or sums they show, change both, and add an example to `web/src/charts/pictureCases.json`, which the tests of both read. `PICTURES_DIR=/tmp/pictures go test ./internal/pictures ./internal/reports` saves pictures and an email, to look at them. A new kind has no picture until it has `Picture`, and a function in `picture` of `internal/reports/picture.go` that draws it.
+If a kind needs a property that no other kind has, add the property to both descriptions, and do not check for the kind's name elsewhere. `go test ./internal/publicapi -update` writes the new OpenAPI description.
 
-`go test ./internal/publicapi -update` writes the new OpenAPI description. If a kind needs a property that no other one has, add it to both descriptions and do not ask for its name elsewhere.
+### Pictures in emails
 
-## Going deeper with a click
+The kinds with `Picture` in `kinds.go` are also drawn for [emails](adr/0058-pictures-in-emails.md) by `internal/pictures`. `chart.go` and `kinds.go` in `internal/reports` decide what they show. For a new kind, set `Picture` and add a function that draws it to `picture` in `internal/reports/picture.go`.
 
-[ADR 46](adr/0046-going-deeper-with-a-click.md) has the reasons.
+If you change which series, order, colours or sums these charts show, change both the Go code and the web app, and add an example to `web/src/charts/pictureCases.json`, which the tests of both read. To look at the results, `PICTURES_DIR=/tmp/pictures go test ./internal/pictures ./internal/reports` saves the pictures and an email.
 
-- A `ChartPart` in `web/src/charts/part.ts` names rows of the result, and never a label. `partValues.ts` makes of it the groups of a definition or the values of filters. If the rows do not say exactly which groups are meant, it returns a sentence, and never the nearest guess.
-- `PartContext` has what a press does. Where nobody provides it, a chart does nothing. So a new place that shows charts has to decide it.
-- `internal/builder/behind.go` finds the rows with the same expression that makes the groups. If a column can form groups in a new way, add it there. `checkEveryPart` in `behind_integration_test.go` compares the rows behind every group with a list of all rows, for every type: add a new type to its table.
-- `compare.go` splits a change between two periods. What adds up is decided by `addsUp`. `compareAll` in `compare_integration_test.go` calculates each answer again from the rows behind both periods: use it for every new case. In the web app, `deeper/changes.ts` reads the answer. [ADR 50](adr/0050-what-changed-between-two-periods.md) has the reasons.
-- A question about how values spread is `internal/builder/box.go`. `TestRandomBoxes` compares its SQL with boxes that Go works out. Its columns are the groups, so `behind.go` and `steps.go` need to know nothing else of it.
-- Cohorts have no parts: `prepareCohorts` in `web/src/charts/cohorts.ts` gives none, and the server refuses `behind` and `compare` for them. [ADR 51](adr/0051-cohorts.md) says why.
-- `steps.go` has only ordinary filters. `needOf` returns false where none says exactly the same as the group.
-- `internal/dashboards/clicks.go` decides who may choose a target, who hears of it, and what visitors get. If a click learns something new, visitors do not get it until `clickForVisitor` says so. `TestClicksOfVisitors` and `TestClicksInOtherSites` have the attempts to get more.
+The server finds countries with `web/src/charts/countryNames.json`. Run `node scripts/country-names.ts` after changing `countries.json` or `countries.ts`.
+
+<a id="going-deeper-with-a-click"></a>
+
+## Drill-down
+
+Background: [ADR 46](adr/0046-going-deeper-with-a-click.md).
+
+- A `ChartPart` in `web/src/charts/part.ts` names rows of the result, never a label. `partValues.ts` turns it into the groups of a definition or the values of filters. If the rows do not identify the groups exactly, it returns a sentence that says so instead of guessing.
+- `PartContext` defines what a click does. Without a provider, a chart does nothing, so every new place that shows charts has to decide.
+- `internal/builder/behind.go` finds the rows with the same expression that creates the groups. If a column can form groups in a new way, add it there. `checkEveryPart` in `behind_integration_test.go` compares the rows behind every group with a list of all rows, for every type. Add new types to its table.
+- `compare.go` splits a change between two periods ([ADR 50](adr/0050-what-changed-between-two-periods.md)). `addsUp` decides which values can be added up. `compareAll` in `compare_integration_test.go` recalculates each result from the rows behind both periods: use it for every new case. In the web app, `deeper/changes.ts` reads the response.
+- `internal/builder/box.go` handles questions about distributions. `TestRandomBoxes` compares its SQL with boxes calculated in Go. The columns are the groups, so `behind.go` and `steps.go` need no special case.
+- Cohorts have no parts: `prepareCohorts` in `web/src/charts/cohorts.ts` returns none, and the server refuses `behind` and `compare` for them ([ADR 51](adr/0051-cohorts.md)).
+- `steps.go` uses only ordinary filters. `needOf` returns false if no filter means exactly the same as the group.
+- `internal/dashboards/clicks.go` decides who may choose a target, who is told about it, and what visitors get. New information in a click stays hidden from visitors until `clickForVisitor` includes it. `TestClicksOfVisitors` and `TestClicksInOtherSites` try to get more than allowed.
 
 ## Stored results
 
-`internal/results` stores the results of questions with a schedule. [ADR 14](adr/0014-stored-results.md) has the reasons.
+`internal/results` stores the results of questions with a schedule. Background: [ADR 14](adr/0014-stored-results.md).
 
-- A result is about a `Source`: one version of what the question asks, on one version of its connection. Read it in the snapshot from which you read the question, with `SourceOf`. If you add something that changes what a question returns, increase one of the two versions with it, in `sameQuery` or in `source` of a connection.
-- A `Recorder` is a `query.Consumer`, so it can stand beside another one. What it stores is visible only after `Complete`.
-- `Stored.Read` gives a result to a `query.Consumer`, as if it had just been queried. The caller has checked the access before.
-- `Runner` runs a question for a job, with any `query.Consumer`. The checks of [alerts](adr/0016-alerts.md) use it too, and store no result. [Reports](adr/0021-scheduled-reports.md) use `RunCard`, which does the same for a card with its filters.
+- A result belongs to a `Source`: one version of what the question asks, on one version of its connection. Read it with `SourceOf`, in the same snapshot as the question. If you add something that changes what a question returns, make sure that it increases one of the two versions, in `sameQuery` or in `source` of a connection.
+- A `Recorder` is a `query.Consumer`, so it can run next to another one. What it stores becomes visible only after `Complete`.
+- `Stored.Read` passes a result to a `query.Consumer` as if it had just been queried. The caller must check the access first.
+- `Runner` runs a question for a job, with any `query.Consumer`. The checks of [alerts](adr/0016-alerts.md) also use it, without storing a result. [Reports](adr/0021-scheduled-reports.md) use `RunCard`, which does the same for a card with its filters.
 
-## Pasted lists
+<a id="pasted-lists"></a>
 
-[ADR 49](adr/0049-pasted-lists.md) has the reasons.
+## Lookup tables
 
-- `parameters.Template.WithLists` gives SQL its lists, and `parameters.ReadLists` does so for SQL that Plotgres made. Nothing else puts them in. Whatever parses SQL to run it needs them, or `Bind` refuses it.
-- `lists.Find` decides which lists somebody may use in SQL that is not saved, and `lists.QueueOfQuestions` for saved questions. `questions.Open` adds them.
-- No answer may depend on whether a private list or a private question has a name. `TestNamesOfListsTellNothing` compares a name in use with one that nobody uses. Add each new address that takes the name of a list.
-- Whatever gives the team a question calls `library.CheckReaders`, which also looks for lists that the team never had.
-- Call `questions.Service.ListChanged` in the transaction of whatever changes a list.
-- `internal/lists/reading_test.go` has a line for each way to write a number or a day. Add one before you change how something is read.
+The code calls them lists. Background: [ADR 49](adr/0049-pasted-lists.md).
+
+- `parameters.Template.WithLists` adds the lists to SQL, and `parameters.ReadLists` does so for SQL that Plotgres generated. Nothing else adds them. Any code that parses SQL in order to run it has to add the lists, or `Bind` refuses the SQL.
+- `lists.Find` decides which lists someone may use in unsaved SQL, and `lists.QueueOfQuestions` in saved questions. `questions.Open` adds them.
+- No response may reveal whether a private list or question has a certain name. `TestNamesOfListsTellNothing` compares a used name with an unused one. Add each new endpoint that takes the name of a list.
+- Code that makes a question available to the team calls `library.CheckReaders`, which also looks for lists that were never shared with the team.
+- Call `questions.Service.ListChanged` in every transaction that changes a list.
+- `internal/lists/reading_test.go` has a line for each way to write a number or a day. Add one before you change how something is parsed.
 
 <a id="help-with-sql"></a>
 
 ## AI SQL assistant
 
-[ADR 54](adr/0054-help-with-sql.md) has the reasons.
+Background: [ADR 54](adr/0054-help-with-sql.md).
 
-- **Only `compose` in `internal/sqlhelp/prompt.go` writes what is sent.** It gets an `input`, which has no field for data, and a catalog. If a catalog learns something new, `describeTable` leaves it out until you add it. `TestOnlyNamesTypesKeysAndComments` and `TestOnlyTheSchemaIsSent` compare all of it.
-- A preview and a request come from the same function, `prepare`. Keep it so: people read the one and agree to the other.
-- An answer is text. Never show it as HTML or Markdown, and never run it.
-- `e2e/model/server.ts` is the model of the end-to-end tests, and `testslack` with another host that of the integration tests. **No test may ask a real one.**
-- To try it with `make dev`, start that program with `node e2e/model/server.ts`, and pass `PLOTGRES_SQL_HELP_PROVIDER=chat_completions`, `PLOTGRES_SQL_HELP_URL=http://host.docker.internal:8000/v1` and `PLOTGRES_SQL_HELP_MODEL=made-up`. If Go is installed on your computer, write `localhost`.
+- Only `compose` in `internal/sqlhelp/prompt.go` writes what is sent. It receives an `input`, which has no field for data, and a catalog. If the catalog gains new information, `describeTable` omits it until you add it. `TestOnlyNamesTypesKeysAndComments` and `TestOnlyTheSchemaIsSent` compare everything that is sent.
+- The preview and the request must keep coming from the same function, `prepare`, because people read the preview and agree to the request.
+- An answer is plain text. Never render it as HTML or Markdown, and never run it.
+- Tests must never call a real model. The end-to-end tests use `e2e/model/server.ts`, and the integration tests use `testslack` with another host.
+- To try it with `make dev`, start the test model with `node e2e/model/server.ts` and pass `PLOTGRES_SQL_HELP_PROVIDER=chat_completions`, `PLOTGRES_SQL_HELP_URL=http://host.docker.internal:8000/v1` and `PLOTGRES_SQL_HELP_MODEL=made-up`. If Go is installed on your computer, use `localhost` as the host.
 
 ## Maps
 
-[ADR 30](adr/0030-maps.md) has the reasons.
+Background: [ADR 30](adr/0030-maps.md).
 
-- `query.Request.ConvertPlaces` puts a statement around the one of the person, which makes GeoJSON of the values of PostGIS: see `internal/query/places.go`. Everything but an export and the public API asks for it. A new way to run a query should too, unless it is for a file or a program: `exact` in `internal/runs`.
-- If the statement around needs another function of PostGIS, call it with all arguments and exactly their types, and add it to `placeFunctions`. `TestConvertingPlacesRunsNothingOfOthers` then tries it with functions of somebody else.
-- A value that could not be converted stays as PostGIS writes it. The web app reads from its first bytes whether the reference system is missing.
-- `prepareMap` in `web/src/charts/mapModel.ts` decides what is drawn, and needs no browser. `MapCanvas.tsx` draws it with Leaflet, and is loaded only then.
-- Never give Leaflet a string from a result: it takes it for HTML. Give it an element with `textContent`.
-- `scripts/map-outlines.ts` makes the coastlines and borders from two files of Natural Earth. `scripts/map-countries.ts` makes the shapes of the countries from another one, and says where to get it.
-- A map of regions is a map whose places are countries: `prepareRegions` in `web/src/charts/regionModel.ts` makes the same `MapChart`, with what is below it. `web/src/charts/countries.ts` finds a country by a text. Add a name that people use to `otherNames` there. All of this is loaded only for such a map, so `prepareChart` gets it as an argument, and says `loading` without it.
-- The tests with PostGIS begin with `testdb.NeedPostGIS(t)`, which skips them where PostgreSQL does not have it, as in `make db-up`. CI has it, and sets `PLOTGRES_TEST_NEEDS_POSTGIS`, with which they fail instead. To run them, start a server from [compose.test.yaml](../compose.test.yaml), such as `docker compose --file compose.test.yaml up --detach --wait tested-18`, and set `PLOTGRES_TEST_DATABASE_URL` to it. Its port is 25432. The image exists only for amd64, so it is slow on other machines.
+- `query.Request.ConvertPlaces` wraps the person's statement in another one that converts PostGIS values to GeoJSON, see `internal/query/places.go`. Everything except exports and the public API sets it. A new way to run a query should too, unless it is for a file or a program: see `exact` in `internal/runs`.
+- If the wrapper needs another PostGIS function, call it with all arguments and their exact types, and add it to `placeFunctions`. `TestConvertingPlacesRunsNothingOfOthers` then tries it with functions that someone else defined.
+- A value that could not be converted stays in the PostGIS format. The web app can tell from its first bytes whether the reference system is missing.
+- `prepareMap` in `web/src/charts/mapModel.ts` decides what is drawn, and needs no browser. `MapCanvas.tsx` draws it with Leaflet and is loaded only when needed.
+- Never pass Leaflet a string from a result, because it treats strings as HTML. Pass an element with `textContent`.
+- `scripts/map-outlines.ts` creates the coastlines and borders from two Natural Earth files. `scripts/map-countries.ts` creates the country shapes from another one, and says where to get it.
+- A region map is a map whose places are countries: `prepareRegions` in `web/src/charts/regionModel.ts` creates the same `MapChart`, with the regions below it. `web/src/charts/countries.ts` finds a country by its name or code. Add other common names to `otherNames` there. This code is loaded only for region maps, so `prepareChart` takes it as an argument and returns `loading` without it.
 
-## Paper and pictures
+Tests that need PostGIS begin with `testdb.NeedPostGIS(t)`. It skips them if PostgreSQL does not have PostGIS, as with `make db-up`. CI has it and sets `PLOTGRES_TEST_NEEDS_POSTGIS`, which makes them fail instead. To run them locally, start a server from [compose.test.yaml](../compose.test.yaml), for example with `docker compose --file compose.test.yaml up --detach --wait tested-18`, and point `PLOTGRES_TEST_DATABASE_URL` to it on port 25432. The image exists only for amd64, so it is slow on other machines.
 
-[ADR 35](adr/0035-dashboards-as-a-file.md) has the reasons.
+<a id="paper-and-pictures"></a>
 
-- `print/usePrinting.tsx` prints a sheet that is drawn beside the page, so nothing on the screen changes. It gets a function that makes the sheet from the answers that the page has. Never load anything for it.
-- `PaperContext` in `charts/paper.ts` tells what is inside that it is on paper or in a picture. Nobody can press, point or scroll there: leave out buttons, say in words what a tooltip says, and never let anything scroll. Draw at once, in a `useLayoutEffect`: if the menu of the browser prints, it waits for nothing. What cannot be there at once has `waitingMark` until it is.
-- What somebody chose on the screen, such as a series that is switched off, goes into the `ShownMemory` of the card, and paper reads it there.
-- `print/layout.ts` decides which cards stay beside each other. A new kind of chart says in `measure` of `print/Sheet.tsx` how much room it needs.
-- Units of containers, such as `cqi`, do not work on paper in Firefox. `usePaperWidth` has the width. WebKit takes `vw` from the window and not from the paper. So no size of letters follows the paper: what is too wide for a narrow one breaks into lines.
-- Paper does not depend on the device. `print/sizes.module.css` has the sizes of the tokens in pixels. A rule in `rem` that paper uses needs one in pixels under `[data-paper]`, and queries of containers do not count there.
-- `print/toCanvas.ts` draws the elements of a chart on a canvas for a picture. It knows grounds, borders, texts, canvases and the shapes of maps. If a chart uses something else, such as a gradient, add it there.
-- `savedPdf` in `e2e/printing.ts` returns the texts of each page of the PDF that Chromium makes. `print.spec.ts` has a card of every kind: add new ones. Look at the pages yourself too: a text can be there and be covered.
+## Printing and images
+
+Background: [ADR 35](adr/0035-dashboards-as-a-file.md).
+
+- `print/usePrinting.tsx` prints a sheet that is drawn beside the page, so nothing on the screen changes. It takes a function that creates the sheet from the results that the page already has. Never load anything for it.
+- `PaperContext` in `charts/paper.ts` tells components that they are on paper or in an image, where nobody can click, hover or scroll. Leave out buttons, write tooltip content as text, and never let anything scroll. Draw immediately in a `useLayoutEffect`, because printing from the browser menu waits for nothing. Anything that is not ready immediately has `waitingMark` until it is.
+- What someone changed on the screen, such as a series that is switched off, goes into the `ShownMemory` of the card, where the print code reads it.
+- `print/layout.ts` decides which cards stay next to each other. A new kind of chart declares how much space it needs in `measure` of `print/Sheet.tsx`.
+- Container units such as `cqi` do not work on paper in Firefox, so use the width from `usePaperWidth`. WebKit calculates `vw` from the window instead of the paper. For these reasons, font sizes never depend on the paper, and text that is too wide wraps.
+- Paper does not depend on the device. `print/sizes.module.css` has the token sizes in pixels. If paper uses a rule in `rem`, add one in pixels under `[data-paper]`. Container queries have no effect there.
+- `print/toCanvas.ts` draws the elements of a chart on a canvas for an image. It supports backgrounds, borders, text, canvases and map shapes. If a chart uses something else, such as a gradient, add it there.
+- `savedPdf` in `e2e/printing.ts` returns the text of each page of the PDF that Chromium creates. `print.spec.ts` has a card of every kind: add new ones. Look at the pages yourself too, because the text can be there but covered.
 
 ## Public links
 
-[ADR 18](adr/0018-public-links.md) has the reasons. A visitor is `server.WithVisitor`: the person who made the link, with `User.Link` in the place of a session.
+A visitor is `server.WithVisitor`: the person who created the link, with `User.Link` instead of a session. Background: [ADR 18](adr/0018-public-links.md).
 
-- They have the role `viewer`. `internal/access` looks up the role of the person who made the link, because the levels depend on it.
-- What is done for a visitor has a context of `store.ForVisitor`, which keeps it to half of the connections of the metadata database. Requests with a link have it already.
-- A result for visitors is complete in memory before it is sent, see `runs/answers.go`. That counts what all of them take. `forVisitor` cuts it for each delivery: `questions.Visualization.Drawn` says which columns a chart draws, from [the description of its kind](#add-a-kind-of-visualization). Change it together with `prepareChart` in `web/src/charts/model.ts`.
-- `internal/access` decides what that means. If you check access in the usual ways, with `access.Recheck`, `Recheck.Read` or the levels, it holds for visitors too.
-- Everything that a visitor gets is a field of `dashboards.VisitorView` or a line of `runs/visitor.go`. Before you add one, think of a stranger who reads it. `TestPublicAnswersContainNothingElse` lists all of them.
-- Events are chosen one by one for each link, see [ADR 48](adr/0048-events-on-charts.md). Never replace that by a rule that later events can fit.
-- A link never tells whether a value is in a list that it does not show. `internal/dashboards/fixed.go` refuses such values before anything is looked up, and an embed does not ask the list, see [ADR 43](adr/0043-lists-that-a-link-does-not-show.md).
-- A new error reaches visitors as `card_failed`, unless you add it to `toVisitor`.
-- If a dashboard, a card or a connection gets a new rule for who may see it, visitors have to follow it. `api_sharing_integration_test.go` has a test for each way in which a link ends.
-- [Which tables are public](adr/0028-public-tables.md) goes down from the link to the table. If a link can show something new, add it to `linkedOn` and `cardsShown` in `internal/sharing/tables.go`. If a question can read data in a new way, add it to `questions.Source`. `internal/catalog/reads.go` asks PostgreSQL about the rest. Whatever it cannot know has to be a `Doubt`, and never an answer without that table.
-- **An embed is a link with `Signed`.** [ADR 40](adr/0040-signed-embedding.md) has the reasons. What asks only whether `User.Link` is there holds for both. What differs is in `internal/sharing/embed_*.go` and `internal/dashboards/embed.go`.
-- A signed value decides whose rows somebody sees. Whatever gives values to a question goes through `CardQuery.SignedParameters`, and `given.needed` in `internal/runs` names the parameters that must not get lost. If SQL gets another way to leave a part out, `parameters.Template.Drops` has to know it. What is kept for visitors uses `User.Principal`, which has the signed values. `api_embedding_integration_test.go` has a test for each attack: add new ones there.
-- What `web/src/shared` imports gets into the page for visitors. The build fails if that is the router, the session, the shell or the editor.
+- Visitors have the role `viewer`. `internal/access` looks up the role of the person who created the link, because the levels depend on it. If you check access in the usual ways, with `access.Recheck`, `Recheck.Read` or the levels, the checks work for visitors too.
+- Work for a visitor uses a context from `store.ForVisitor`, which limits visitors to half of the connections to the metadata database. Requests with a link already have it.
+- A result for visitors is complete in memory before it is sent, and the memory of all visitors together is limited, see `runs/answers.go`. `forVisitor` trims the result for each delivery: `questions.Visualization.Drawn` returns the columns that a chart draws, from [the description of its kind](#add-a-kind-of-visualization). Change it together with `prepareChart` in `web/src/charts/model.ts`.
+- Everything that a visitor receives is a field of `dashboards.VisitorView` or a line of `runs/visitor.go`. Before you add something, consider that strangers will read it. `TestPublicAnswersContainNothingElse` lists all of it.
+- Events are selected one by one for each link, see [ADR 48](adr/0048-events-on-charts.md). Never replace that with a rule that future events could match.
+- A link never reveals whether a value is in a list that it does not show. `internal/dashboards/fixed.go` refuses such values before looking anything up, and an embed does not query the list, see [ADR 43](adr/0043-lists-that-a-link-does-not-show.md).
+- Visitors see a new error as `card_failed` unless you add it to `toVisitor`.
+- If a dashboard, card or connection gets a new rule about who may see it, apply it to visitors too. `api_sharing_integration_test.go` tests each way in which a link ends.
+- The list of [public tables](adr/0028-public-tables.md) is derived from the links. If a link can show something new, add it to `linkedOn` and `cardsShown` in `internal/sharing/tables.go`. If a question can read data in a new way, add it to `questions.Source`. `internal/catalog/reads.go` asks PostgreSQL about the rest. Report what it cannot know as a `Doubt`, and never leave the table out silently.
+- The build fails if `web/src/shared` imports the router, the session, the shell or the editor, because everything that it imports ends up in the page for visitors.
+
+An embed is a link with `Signed` ([ADR 40](adr/0040-signed-embedding.md)). Code that checks only for `User.Link` applies to both. The differences are in `internal/sharing/embed_*.go` and `internal/dashboards/embed.go`.
+
+A signed value decides whose rows someone sees. All code that passes values to a question goes through `CardQuery.SignedParameters`, and `given.needed` in `internal/runs` names the parameters that must not get lost. If SQL gets another way to omit a part, `parameters.Template.Drops` has to recognize it. Anything cached for visitors uses `User.Principal`, which includes the signed values. `api_embedding_integration_test.go` has a test for each attack: add new ones there.
 
 ## Import from other products
 
-[ADR 41](adr/0041-import-from-other-products.md) has the reasons.
+Background: [ADR 41](adr/0041-import-from-other-products.md).
 
-- `metabase*.go` and `redash*.go` in `internal/importing` read a product and make a `found`, which knows neither. `plan.go` compares it with what is here, and `write.go` carries out the plan. Only `source.go` opens a connection.
-- **When Plotgres learns something**, such as another chart or tabs, change the function that converts it, and remove its note. What was imported before is updated with the next import, because its hash is another one.
-- Say with `approximate` what is different, and with `skip` what would give other numbers without an error.
-- What a plan has must be the same each time that it is made, or the import refuses. So never let the order of a map decide something.
-- `testdata` has answers of real installations, with only the fields that Plotgres reads. The tests replay them, also in `cmd/plotgres/api_import_integration_test.go` and, in the browser, in `e2e/tests/import.spec.ts`. If a reader asks for something new, record them again:
+- `metabase*.go` and `redash*.go` in `internal/importing` read a product and create a `found`, which is independent of both. `plan.go` compares it with what exists in Plotgres, and `write.go` carries out the plan. Only `source.go` opens a connection.
+- When Plotgres gains a feature, such as another chart type, update the function that converts it and remove its note. Content that was imported before is updated by the next import, because its hash changes.
+- Use `approximate` to report what is different after the import, and `skip` for what would silently give other numbers.
+- A plan must be identical each time it is created, or the import refuses it. Never let the order of a map decide something.
+- `testdata` has responses of real installations, with only the fields that Plotgres reads. The tests replay them, also in `cmd/plotgres/api_import_integration_test.go` and, in the browser, in `e2e/tests/import.spec.ts`. If a reader requests something new, record them again:
 
 ```sh
 make import-examples
 ```
 
-This starts a sample database and first Metabase, then Redash, fills them through their APIs, reads them, runs every question that was converted, and writes `testdata`. It needs 3 GB of memory and a few minutes, and is not a part of CI. `IMPORT_PRODUCTS=redash` takes only one of them. `IMPORT_METABASE` and `IMPORT_REDASH` choose the versions, for example `make import-examples IMPORT_METABASE=v0.58-lts IMPORT_REDASH=10.1.0.b50633`. Add a new version to `isTested`, the tests and [the guide](import.md).
+This starts a sample database and then Metabase and Redash, one after the other. It fills them through their APIs, reads them, runs every converted question and writes `testdata`. It needs 3 GB of memory and a few minutes, and does not run in CI.
+
+`IMPORT_PRODUCTS=redash` runs only one of them. `IMPORT_METABASE` and `IMPORT_REDASH` choose the versions, for example `make import-examples IMPORT_METABASE=v0.58-lts IMPORT_REDASH=10.1.0.b50633`. Add a new version to `isTested`, the tests and [the guide](import.md).
 
 ## Files
 
-[ADR 55](adr/0055-content-in-files.md) has the reasons.
+Background: [ADR 55](adr/0055-content-in-files.md).
 
-- `model.go` in `internal/files` has a type for each kind of file, and `yaml.go` writes and reads all of them by their fields. **A new setting of a question or a dashboard needs nothing here**, if it is in the types that the API has: `TestEveryFieldSurvives` tries every field. If its usual value is not the zero value, add it to `usual`. If it names something by an identifier, both `export.go` and `apply_library.go` have to translate that. Add it to `everything` in `cmd/plotgres/api_files_integration_test.go`, which exports, applies to an empty installation and exports again.
-- A dry run is the run itself, taken back at the end. What a report says must be the same each time, so never let the order of a map decide something, and do not name an identifier that was just made.
-- What a person can correct is a `wrong` or a `server.APIError`, which `applying.try` puts into the report. Every other error ends the run.
-- What the person may not know of is `absent`, exactly like something that does not exist.
-- The example in the guide is applied by `TestTheGuideForFiles`.
-- If a field gets another meaning, raise `Format` and convert older files in `parseAll`.
+- `model.go` in `internal/files` has a type for each kind of file, and `yaml.go` writes and reads all of them by their fields. A new setting of a question or dashboard works without changes here if it is in the API types, and `TestEveryFieldSurvives` tries every field. There are two exceptions. If the usual value is not the zero value, add it to `usual`. If the setting refers to something by an identifier, both `export.go` and `apply_library.go` have to translate it.
+- Add new settings to `everything` in `cmd/plotgres/api_files_integration_test.go`, which exports, applies to an empty installation and exports again.
+- A dry run is a real run that is rolled back at the end. Its report must be the same each time, so never let the order of a map decide something, and do not mention an identifier that was just created.
+- Errors that a person can correct are a `wrong` or a `server.APIError`, which `applying.try` puts into the report. Every other error ends the run.
+- Report something that the person may not know about as `absent`, exactly as if it did not exist.
+- `TestTheGuideForFiles` applies the example in the guide.
+- If the meaning of a field changes, raise `Format` and convert older files in `parseAll`.
 
 ## The public API
 
-[ADR 23](adr/0023-public-api.md) has the reasons.
+Background: [ADR 23](adr/0023-public-api.md).
 
-- **`internal/publicapi` is a promise.** Add addresses and fields, but never remove or rename one. To add an address, add it to `endpoints` and to the table in `cmd/plotgres/api_tokens_integration_test.go`, and write the description again with `go test ./internal/publicapi -update`.
-- A request with a token has a `server.User` with `Token` in the place of a session. `internal/access` knows what that means. If you check access in the usual ways, it holds for tokens too.
-- With a service token, `User.ID` is that of the token, and is in no table of users. Use `User.PersonID()` for a column that refers to a person: it is nil then. `audit.CurrentUser` does so too.
-- No token has the role of an administrator, so a check for that role always refuses them. `access.RequireAdministratorFor` is the only exception, for [files](#files).
-- What ends all sessions of a person has to end their tokens. `revokeSessions` does both.
-- `internal/access/tokens.go` is the only place that decides whether a token works: `TokenState`. Whatever else has to end or pause a token belongs there. Requests, changes and what runs all ask it.
-- With `InspectsToken`, a route has limits of its own, so that it also answers a token that is at those for its other requests.
-- **What programs build** is in `internal/publicapi/building.go`: the types and one method for each operation. The addresses and the tools of the MCP server both use them, so neither has rules of its own. The rules are in `questions`, `dashboards`, `library`, `results` and `alerts`, in the file `api.go` where there is one.
-- What a token must not change is in `library.KeepInside`: whatever leaves Plotgres by itself. If there is another way in which something leaves it, such as a new kind of message, add it there. `TestATokenPublishesNothing` tries each way. `keepForOthers` beside it has what others lose when something becomes private: add new ways to use a question there.
-- Whoever can save a question that asks something new, and run it, can read everything. So all that does this needs `sql:run`: call `server.RequireScope`.
-- The tag `input` is for the schema of a tool: `optional` for what only answers always have, and `-` for what a program cannot send.
-- A tool of the MCP server needs its scopes, what it `does` and the sentence `asData` in its description. It returns an `answer` made of parts, with `long` or `list` for whatever can be long. `answer.encode` marks it as data and keeps the limit in bytes, for every tool. `encodeError` does so for errors.
-- The end-to-end tests also run the site in `docs/embedding.md` as it stands there, in `e2e/tests/sharing.spec.ts`.
-- The end-to-end tests run every example of `docs/public-api.md` with `curl` and `python3`, in `e2e/tests/tokens.spec.ts`. They replace the address, the token and the identifier of the question that stand there.
-- **Applications that sign in** are in `internal/oauth`, which has the rules of the protocol and no database, and `internal/tokens/applications.go`. [ADR 34](adr/0034-sign-in-for-applications.md) has the reasons. Their tokens work only on routes with `ForApplications`. A route with `Form` takes a form from a program. To try it with `make dev`, set `PLOTGRES_PUBLIC_URL=http://localhost:5173`: then an application can be on your computer too, with an address such as `http://localhost:9000/client.json`. `e2e/application.ts` is a small one.
-- `TestTokensWorkNowhereElse` sends a token to every other route. The rest of what must not be possible is in the tests that begin with `Attack`.
+`internal/publicapi` is a promise to users. You can add endpoints and fields, but never remove or rename one. To add an endpoint, add it to `endpoints` and to the table in `cmd/plotgres/api_tokens_integration_test.go`, then update the description with `go test ./internal/publicapi -update`.
+
+### Tokens
+
+- A request with a token has a `server.User` with `Token` instead of a session. If you check access through `internal/access` in the usual ways, it works for tokens too.
+- With a service token, `User.ID` is the ID of the token and is not in any table of users. For a column that refers to a person, use `User.PersonID()`, which is nil in that case. `audit.CurrentUser` does so too.
+- No token has the administrator role, so a check for that role always refuses tokens. The only exception is `access.RequireAdministratorFor`, for [files](#files).
+- Whatever ends all sessions of a person has to end their tokens. `revokeSessions` does both.
+- `TokenState` in `internal/access/tokens.go` is the only place that decides whether a token works. Requests, changes and running queries all ask it, so add any new reason to end or pause a token there.
+- A route with `InspectsToken` has its own limits, so it still answers a token that has reached the limits for its other requests.
+- `TestTokensWorkNowhereElse` sends a token to every other route. The other attacks have tests marked with an `// Attack:` comment or named `TestAttack…`.
+
+### Create and change content
+
+- `internal/publicapi/building.go` has the types and one method for each operation. Both the endpoints and the MCP tools use them, so neither has rules of its own. The rules are in `questions`, `dashboards`, `library`, `results` and `alerts`, in `api.go` where that file exists.
+- Tokens must not change anything that sends data out of Plotgres by itself. `library.KeepInside` lists these things: add new ones there, such as a new kind of message. `TestATokenPublishesNothing` tries each of them. `keepForOthers` next to it covers what others lose when something becomes private: add new ways to use a question there.
+- Anyone who can save a question with a new query and run it can read everything, so all operations that do this need `sql:run`. Call `server.RequireScope`.
+- The tag `input` is for the schema of a tool: `optional` for a field that responses always have but requests can omit, and `-` for one that a program cannot send.
+- An MCP tool needs its scopes, what it `does`, and the sentence `asData` in its description. It returns an `answer` made of parts, with `long` or `list` for anything that can be long. For every tool, `answer.encode` marks the content as data and enforces the limit in bytes, and `encodeError` does so for errors.
+
+### Applications that sign in
+
+`internal/oauth` has the rules of the protocol and uses no database. The rest is in `internal/tokens/applications.go`. Background: [ADR 34](adr/0034-sign-in-for-applications.md).
+
+The tokens of these applications work only on routes with `ForApplications`. A route with `Form` accepts a form from a program. To try it with `make dev`, set `PLOTGRES_PUBLIC_URL=http://localhost:5173`. The application can then run on your computer too, with an address such as `http://localhost:9000/client.json`. `e2e/application.ts` is a small example.
+
+### Examples in the documentation
+
+The end-to-end tests run the examples of two pages, so keep them working. `e2e/tests/tokens.spec.ts` runs every example of `docs/public-api.md` with `curl` and `python3`, after replacing the address, the token and the question's identifier. `e2e/tests/sharing.spec.ts` runs the site in `docs/embedding.md` as it is written there.
 
 ## Users and sessions
 
-[ADR 7](adr/0007-authentication.md) has the reasons. What it leaves open is set in `internal/auth`:
+Background: [ADR 7](adr/0007-authentication.md). `internal/auth` sets these limits:
 
-- A session ends after 7 days without use, and 30 days after signing in or changing the password. `access.ValidSession` is the only condition for that: use it wherever a session is read. Changing a role applies to the next request, and ends what the person may not run any more.
-- A link to choose a password works for 24 hours, and one that somebody asked for at the sign-in for 1 hour.
-- One address can ask for a forgotten password 10 times, and then has to wait between requests, from half a minute to 10 minutes. One user gets at most 3 of these links in an hour, which all work until one is used. If they do not arrive, requests cause at most 10 attempts in an hour. At most 100 requests wait to be looked at; more get 503, whoever they are about.
-- At most 2 passwords are hashed at once, in each instance. Others wait up to 20 seconds, then get 503.
-- After 20 failed attempts from one address (one /64 network for IPv6), further ones are refused with 429 for a time that doubles from 1 second to 1 minute. One address can have 100 attempts in progress, or one after too many failures. In total, 1,000 can be in progress; more get 503. Many fresh addresses together can still fill that limit, so nobody can sign in until their attempts end. People who are signed in are not affected. After 5 failures on one account, from anywhere, attempts on it are not refused but wait first, from half a second to 8 seconds. Failures are forgotten after 15 minutes without an attempt. Each instance counts separately, in memory. An attacker with very many addresses can still guess in parallel and keep the hashing busy, because stopping that would also lock people out.
-- Behind a reverse proxy, set `PLOTGRES_TRUSTED_PROXIES`. Otherwise everyone shares the proxy's address, and one attacker can block sign-in for all.
-- Events such as failed sign-ins are in the server log. They identify users by id, and never contain the email that was tried.
+- A session ends after 7 days without use, and 30 days after signing in or changing the password. `access.ValidSession` is the only condition for that: use it wherever a session is read. A changed role applies from the next request, and stops running queries that the person may no longer run.
+- An invitation or reset link from an administrator works for 24 hours. A link that someone requested on the sign-in page works for 1 hour.
+- One address can request a forgotten password 10 times. After that it has to wait between requests, from 30 seconds up to 10 minutes. One user gets at most 3 of these links per hour, which all work until one is used. If they cannot be delivered, requests cause at most 10 attempts per hour. At most 100 requests wait to be processed, and further ones get 503, whichever user they are for.
+- Each instance hashes at most 2 passwords at once. Others wait up to 20 seconds, then get 503.
+- After 20 failed attempts from one address (one /64 network for IPv6), further ones are refused with 429 for a time that doubles from 1 second to 1 minute. One address can have 100 attempts in progress, or 1 after too many failures.
+- After 5 failures on one account, from any address, attempts on it are delayed by half a second, doubling up to 8 seconds. They are not refused.
+- In total, 1,000 attempts can be in progress, and further ones get 503.
+- Failures are forgotten after 15 minutes without an attempt. Each instance counts separately, in memory.
 
-To call the API with curl, sign in and send the cookie back. curl sends no `Origin`, so it is not taken for another site:
+Many different addresses together can still reach the total limit. Until those attempts end, nobody can sign in, but people who are already signed in are not affected. An attacker with very many addresses can also guess in parallel and keep the hashing busy, because stopping that would lock out users as well.
+
+Behind a reverse proxy, set `PLOTGRES_TRUSTED_PROXIES`. Otherwise everyone shares the proxy's address, and one attacker can block sign-in for all.
+
+The server log has events such as failed sign-ins. They identify users by ID and never contain the email that was tried.
+
+To call the API with curl, sign in and send the cookie back. curl sends no `Origin`, so its requests are not treated as coming from another site:
 
 ```sh
 curl -c cookies -H 'Content-Type: application/json' -d '{"email": "...", "password": "..."}' localhost:8080/api/session
@@ -423,27 +532,12 @@ curl -b cookies localhost:8080/api/account
 
 ### Sign-in providers
 
-[ADR 13](adr/0013-sign-in-providers.md) has the reasons.
+Background: [ADR 13](adr/0013-sign-in-providers.md).
 
-- `internal/openid` finds out who someone is, and hands an `auth.Person` to `internal/auth`, which decides which account they get. Another protocol does the same from a package of its own.
-- `Email` of a person is empty unless the provider verified it, and `MayConnect` is set only if the operator listed its domain. Keep it so: together they connect people to accounts.
-- Names of providers are only shown. Look for a provider by its ID or its issuer.
-- The tests use two providers. A real one, [Dex](https://dexidp.io), runs in a container, configured by `e2e/openid/dex.yaml`, for the integration and end-to-end tests. For what no real one does, such as wrong tokens and the claims of Google and Microsoft, `internal/openid` has a server that signs whatever a test wants.
-
-[ADR 24](adr/0024-groups-of-providers.md) has the reasons for groups.
-
-- `auth.Person.Groups` is nil if groups are not read. If they are not known, set `Problem`, and never give a part of them. No names at all means that the person is in no group.
-- `internal/auth/groups.go` stores who is in which group, and `roles.go` decides the role. Whatever ends a group or an identity calls `settleRoles` in the same transaction, after `lockAdministrators`. `users.role` is always the role that applies, so nothing else has to know about groups. If the provider did not say that the person left, end groups with `endUnconfirmed`, which holds a lower role. Every new way to sign in has to call `applyGroups` with `signsIn`, because each sign-in ends what it does not confirm.
-- `access.HasGroups` and `access.GroupsUntil` say who has something from groups, and until when. Sessions and the pause of tokens use them.
-- `internal/access` adds what groups give to each level. `access.GroupAccess` is the only place that knows who has something from a group, of a provider or [made in Plotgres](adr/0033-groups-of-people.md). Nothing else may read `connection_grants` or the tables of the groups to decide something. A test about access from groups should try both kinds: see `bothKinds` in `cmd/plotgres/api_groups_integration_test.go`.
-- Dex sends groups for `greta@example.org`, with the scope `groups`. For Microsoft Graph and for wrong claims, the server in `internal/openid` answers what a test wants.
-
-[ADR 20](adr/0020-saml.md) has the reasons for SAML.
-
-- `inspect` in `internal/saml/document.go` refuses what no plain answer has, before the library sees it. If a real provider needs more, allow exactly that, and add the document to the tests.
-- `internal/saml/attacks_test.go` has one test for each known attack. They need no database. An update of `crewjam/saml` must pass them, and its advisories are worth reading.
-- `internal/saml/idp_test.go` signs whatever a test wants. A real provider, [Mock SAML](https://github.com/ory/mocksaml), runs in a container for the integration and end-to-end tests. It has other code for signatures, lets anyone in as anyone, and gets a new key at each start.
-- To try it with `make dev`, run `make saml-up` and set `PLOTGRES_SAML_METADATA_URL=http://saml.localhost:5557/api/saml/metadata`, `PLOTGRES_SAML_ID_ATTRIBUTE=id`, `PLOTGRES_SAML_ALLOWED_DOMAINS=example.org` and `PLOTGRES_SAML_DEFAULT_ROLE=viewer`.
+- `internal/openid` finds out who someone is and passes an `auth.Person` to `internal/auth`, which decides which account they get. A package for another protocol does the same.
+- `Email` of a person is empty unless the provider verified it, and `MayConnect` is set only if the operator listed its domain. Keep both rules, because together they connect people to existing accounts.
+- Provider names are only for display. Look up a provider by its ID or issuer.
+- The integration and end-to-end tests use [Dex](https://dexidp.io), a real provider, in a container configured by `e2e/openid/dex.yaml`. For cases that no real provider produces, such as invalid tokens, and for the claims of Google and Microsoft, `internal/openid` has a server that signs whatever a test wants.
 
 To try OpenID Connect with `make dev`, start Dex and pass the settings. Sign in as `nele@example.org` with `made-up password`:
 
@@ -454,45 +548,68 @@ PLOTGRES_OIDC_ISSUER=http://oidc.localhost:5556/dex PLOTGRES_OIDC_CLIENT_ID=plot
   PLOTGRES_OIDC_DEFAULT_ROLE=viewer make dev
 ```
 
-If Go is installed on your computer, write `localhost` in place of `oidc.localhost`.
+If Go is installed on your computer, use `localhost` instead of `oidc.localhost`.
+
+#### Groups
+
+Background: [ADR 24](adr/0024-groups-of-providers.md).
+
+- `auth.Person.Groups` is nil if groups are not read. If the groups could not be determined, set `Problem`, and never pass only some of them. An empty list means that the person is in no group.
+- `internal/auth/groups.go` stores who is in which group, and `roles.go` decides the role. Code that ends a group or an identity calls `settleRoles` in the same transaction, after `lockAdministrators`. `users.role` is always the effective role, so nothing else has to know about groups.
+- If the provider did not confirm that the person left, end the memberships with `endUnconfirmed`. It makes sure that losing a group this way never gives anyone a higher role.
+- Every new way to sign in has to call `applyGroups` with `signsIn`, because each sign-in ends the memberships that it does not confirm.
+- `access.HasGroups` and `access.GroupsUntil` return who gets something from groups, and until when. Sessions and the pausing of tokens use them.
+- `internal/access` adds what groups grant to each level. `access.GroupAccess` is the only place that knows who gets something from a group, whether it comes from a provider or was [created in Plotgres](adr/0033-groups-of-people.md). No other code may use `connection_grants` or the tables of the groups to decide something. Tests about access from groups should cover both kinds, see `bothKinds` in `cmd/plotgres/api_groups_integration_test.go`.
+- Dex sends groups for `greta@example.org`, with the scope `groups`. For Microsoft Graph and invalid claims, use the server in `internal/openid`.
+
+#### SAML
+
+Background: [ADR 20](adr/0020-saml.md).
+
+- `inspect` in `internal/saml/document.go` refuses everything that an ordinary response does not contain, before the library sees it. If a real provider needs more, allow exactly that, and add the document to the tests.
+- `internal/saml/attacks_test.go` has one test for each known attack, and needs no database. An update of `crewjam/saml` must pass them. Read its security advisories too.
+- `internal/saml/idp_test.go` signs whatever a test wants. The integration and end-to-end tests also use [Mock SAML](https://github.com/ory/mocksaml), a separate implementation in a container. It lets anyone sign in as anyone, and gets a new key at each start.
+- To try it with `make dev`, run `make saml-up` and set `PLOTGRES_SAML_METADATA_URL=http://saml.localhost:5557/api/saml/metadata`, `PLOTGRES_SAML_ID_ATTRIBUTE=id`, `PLOTGRES_SAML_ALLOWED_DOMAINS=example.org` and `PLOTGRES_SAML_DEFAULT_ROLE=viewer`.
 
 ## Add a migration
 
 Add the next numbered file to `internal/store/migrations`, for example `0003_create_connections.sql`.
 
+- Never edit or renumber a migration that has been released. Its checksum is recorded, and the server refuses to start if it changed. Add a new one instead.
 - Each file runs in its own transaction, so it must not contain `BEGIN`, `COMMIT` or statements that cannot run in a transaction, such as `CREATE INDEX CONCURRENTLY`.
 - A migration has no time limit, except that it fails after waiting 60 seconds for a table lock.
 - Name the schema explicitly: `plotgres.users`. See [the name of the schema](#the-name-of-the-schema).
-- Never edit or renumber a migration that has been released. Its checksum is recorded, and the server refuses to start if it changed. Add a new one instead.
-- There are no down migrations. While developing, `make clean` gives you an empty database.
+- There are no down migrations. During development, `make clean` gives you an empty database.
 
 ## The name of the schema
 
-People can [choose the name](configuration.md#the-schema) of the schema of Plotgres, but our SQL never sees it. Write `plotgres.` before every table, in queries and migrations. If the name is another one, `internal/store/schema` puts it there on the way to the server. [ADR 19](adr/0019-name-of-the-schema.md) has the reasons.
+People can [choose the name](configuration.md#the-schema) of the Plotgres schema, but in the code it is always `plotgres`. Write `plotgres.` before every table, in queries and migrations. If the configured name is different, `internal/store/schema` replaces it on the way to the server. Background: [ADR 19](adr/0019-name-of-the-schema.md).
 
-- It replaces `plotgres.`, `"plotgres".` and `SCHEMA plotgres`, written exactly so. The rest of a statement stays as it is, and so do strings, comments and values.
+- It replaces `plotgres.`, `"plotgres".` and `SCHEMA plotgres`, in exactly this form. The rest of a statement stays unchanged, including strings, comments and values.
 - In a string, it replaces `plotgres` only at the start of an argument written directly in `to_regclass('plotgres…')`, `to_regnamespace('plotgres…')` or `hashtextextended('plotgres …')`. Do not write `'plotgres.users'::regclass`.
-- **Take advisory locks with a text that starts with `plotgres `**: `pg_advisory_xact_lock(hashtextextended('plotgres schedules of ' || $1, 0))`. So two installations in one database do not wait for each other. A number written in the SQL also works, but only as the single argument: `pg_advisory_xact_lock(7203684113)`. A key that is a parameter, or made of two numbers, would be the same for both. Never change the key of a lock that a release has, because two versions run at the same time during an update.
-- Do not write strings with backslashes, `E'it\'s'`: it would take the wrong part for a string.
-- It works only on connections of `store.Open`. A test that connects itself uses `testdb.Connect`. Give `testdb.Schema()` to both: the tests can then run with another name, as CI does for the packages that open a store:
+- Do not write strings with backslashes, such as `E'it\'s'`, because `internal/store/schema` would misjudge where the string ends.
+- It works only on connections from `store.Open`. A test that opens its own connection uses `testdb.Connect`. Pass `testdb.Schema()` to both, so that the tests can run with another name, as CI does for the packages that open a store:
 
   ```sh
   make test-integration PLOTGRES_TEST_DATABASE_SCHEMA='My "BI" data'
   ```
 
-- Data servers are different: there, `schema.Installations` finds every Plotgres by its tables `schema_migrations` and `instance_settings`. If a migration changes the columns that it looks for, versions before and after it must still recognise each other.
+- Data servers are different: there, `schema.Installations` finds every Plotgres by its tables `schema_migrations` and `instance_settings`. If a migration changes the columns that it looks for, versions before and after it must still recognize each other.
+
+Take advisory locks with a text that starts with `plotgres `: `pg_advisory_xact_lock(hashtextextended('plotgres schedules of ' || $1, 0))`. Two installations in one database then do not block each other. A number in the SQL also works, but only as the single argument: `pg_advisory_xact_lock(7203684113)`. A key that is a parameter or consists of two numbers would be the same for both installations. Never change the key of a released lock, because two versions run at the same time during an update.
 
 ## The public address
 
-`address.Public` is where people open Plotgres. It can have a path, and most code should not know: `internal/server/path.go` takes it off each request, so routes have none. What leaves the server needs it.
+`address.Public` is where people open Plotgres. It can include a path, but most code does not need to know: `internal/server/path.go` removes it from each request, so routes have none. Everything that leaves the server needs it:
 
-- **`To("/questions/1")`** is for a link, and for everything else that people or programs open.
-- **`Origin()`** is for what browsers compare: the header `Origin`, or the content security policy. It has another type than a text, and never a path.
-- **`Cookie` and `CookieName`** make every cookie. Never write one by hand.
-- In the web app, `src/address.ts` has the same: `onServer` for a request, `fromElsewhere` for what people copy, and `storageName` for a name in the storage of the browser. Links of the router need nothing. Never write `fetch("/api/…")` or `window.location.origin`.
-- The build does not know the path. Scripts and styles find each other from where they are, and the server puts the path into the pages when it starts. [ADR 63](adr/0063-below-a-path.md) has the reasons.
+- `To("/questions/1")` is for links, and everything else that people or programs open.
+- `Origin()` is for what browsers compare: the `Origin` header and the content security policy. It has its own type and never includes a path.
+- `Cookie` and `CookieName` create every cookie. Never write one by hand.
+- In the web app, `src/address.ts` does the same: `onServer` for requests, `fromElsewhere` for addresses that people copy, and `storageName` for keys in browser storage. Router links need nothing. Never write `fetch("/api/…")` or `window.location.origin`.
 
-The integration tests that have a public address can all run below a path, as CI does together with another name of the schema:
+The build does not know the path. Scripts and styles find each other with relative addresses, and the server inserts the path into the pages when it starts. Background: [ADR 63](adr/0063-below-a-path.md).
+
+To run the integration tests that have a public address below a path, as CI does together with another schema name:
 
 ```sh
 make test-integration PLOTGRES_TEST_PATH=/team/analytics
@@ -500,45 +617,51 @@ make test-integration PLOTGRES_TEST_PATH=/team/analytics
 
 ## Tests
 
-Files that need PostgreSQL start with `//go:build integration`. Call `testdb.New(t)` to get the URL of an empty database that is dropped when the test ends. Such tests can use `t.Parallel()`. Tests of the API as a whole are in `cmd/plotgres/api_*_integration_test.go`: `newAPI(t)` starts everything behind a real HTTP server, with one database for the metadata and one to query.
+Files that need PostgreSQL start with `//go:build integration`. Call `testdb.New(t)` to get the URL of an empty database that is dropped when the test ends. These tests can use `t.Parallel()`. Tests of the whole API are in `cmd/plotgres/api_*_integration_test.go`: `newAPI(t)` starts everything behind a real HTTP server, with one database for the metadata and one to query.
 
-Most of the time of these tests is waiting, so what they wait for counts:
+Databases and servers for tests:
 
-- `storetest.New(t)` returns a metadata database that has every migration already. The migrations run once in each package, and each test gets a copy. The package needs `func TestMain(m *testing.M) { storetest.Main(m) }`. Use `testdb.New(t)` for the databases that people query, and where the migrations are what is tested.
-- `make pooler-up` starts PgBouncer in transaction mode, and `PLOTGRES_TEST_POOLER` is its host and port. `make test-integration` does both. Tests of what depends on a transaction or a session use `everyWay` in `internal/query`, which runs them directly and through the pooler.
-- The SQL that `internal/query/rights.go` writes is for the databases of others. `TestTheSQLTakesTheRightAway` runs it and looks again: add each new right there. Names in it come from the database, so they are always quoted, and never in a comment.
-- The SQL of `internal/query/identity.go` runs in the databases of others and has to hold against any SQL. Add each new idea to get around it to `TestSignedIdentityCannotBeChanged`.
-- `testdb.NewForeign(t)` returns a database on another server, for tests of foreign tables. CI gives a PostgreSQL 14 to the tests with 18, and the other way round, with `PLOTGRES_TEST_FOREIGN_DATABASE_URL`, and with `PLOTGRES_TEST_FOREIGN_ADDRESS` for the host and port that the first server has to use. Without them, it is the same server, which then connects to itself.
-- Wait for a signal, such as a line in the log or a row, with `await`, and never for a time. A time is right only to show that something does *not* happen.
-- PostgreSQL sends rows when it has 8 kB of them. A slow query with short rows seems to hang until then: add `repeat('x', 9000)`.
-- Failed sign-ins to one account wait longer each time, up to 8 seconds. Use a new e-mail address for each.
-- Each session of a role starts with the settings of the role. Take back a short `statement_timeout` before the test goes on to something else.
-- A test that measures memory must not use `t.Parallel()`. Everything else should.
+- `storetest.New(t)` returns a metadata database with all migrations applied. They run once per package, and each test gets a copy. The package needs `func TestMain(m *testing.M) { storetest.Main(m) }`. Use `testdb.New(t)` for databases that people query, and for testing the migrations themselves.
+- `make pooler-up` starts PgBouncer in transaction mode, and `PLOTGRES_TEST_POOLER` is its host and port. `make test-integration` does both. Tests of behaviour that depends on a transaction or session use `everyWay` in `internal/query`, which runs them directly and through the pooler.
+- `testdb.NewForeign(t)` returns a database on another server, for tests of foreign tables. CI pairs PostgreSQL 14 with 18 and the other way round, using `PLOTGRES_TEST_FOREIGN_DATABASE_URL`, and `PLOTGRES_TEST_FOREIGN_ADDRESS` for the host and port that the first server has to use. Without these variables, it is the same server, which then connects to itself.
 
-Tests of the web app wait for what they expect, with `findBy…` or `waitFor`, and never for a time: the limits in `vite.config.ts` and `test/setup.ts` only stop what hangs. Effects can run after what they belong to has appeared. That something is fast enough is measured with `test/growth.ts`, which counts only the processor time of the test.
+Security tests to extend:
+
+- `internal/query/rights.go` writes SQL that people run in their own databases. `TestTheSQLTakesTheRightAway` runs it and checks the result: add each new right there. Names in that SQL come from the database, so always quote them and never put them in a comment.
+- The SQL of `internal/query/identity.go` runs in the databases of others and has to withstand any SQL. Add each new idea for getting around it to `TestSignedIdentityCannotBeChanged`.
+
+Integration tests spend most of their time waiting, so avoid unnecessary waits:
+
+- Wait for a signal, such as a line in the log or a row, with `await`, and never for a fixed time. A fixed time is right only to show that something does *not* happen.
+- PostgreSQL sends rows once it has 8 kB of them, so a slow query with short rows seems to hang until then. Add `repeat('x', 9000)`.
+- Failed sign-ins to one account take longer each time, up to 8 seconds. Use a new email address for each.
+- Each session of a role starts with the settings of that role. Undo a short `statement_timeout` before the test continues with something else.
+- Use `t.Parallel()` in every test except those that measure memory.
+
+Tests of the web app wait for what they expect with `findBy…` or `waitFor`, and never for a fixed time. The limits in `vite.config.ts` and `test/setup.ts` exist only to stop tests that hang. An effect can run after its component has appeared. To check that something is fast enough, use `test/growth.ts`, which counts only the CPU time of the test.
 
 ## End-to-end tests
 
-New screens and endpoints come with end-to-end tests. They run the production image with a real PostgreSQL, in Chrome, and nothing in Plotgres is mocked. CI runs them on every pull request. `make check` does not, so run `make e2e` too before pushing.
+New screens and endpoints need end-to-end tests. These run the production image with a real PostgreSQL, in Chrome, with nothing in Plotgres mocked. CI runs them on every pull request that could affect them. `make check` does not include them, so run `make e2e` too before pushing.
 
 | Command | What it does |
 |---|---|
-| `make e2e-up` | Builds and starts everything from nothing, then prints the address, one account per role and the logins of the sample database. Ctrl-C removes everything |
-| `make e2e-up DEV=1` | The same, with the web app from Vite, so that changes to it appear at once. Restart after changing Go code. Other values of `DEV` do nothing |
+| `make e2e-up` | Builds and starts everything from scratch, then prints the address, one account per role and the logins of the sample database. Ctrl-C removes everything |
+| `make e2e-up DEV=1` | The same, with the web app from Vite, so that changes to it appear immediately. Restart after changing Go code. Other values of `DEV` have no effect |
 | `make e2e` | Starts a new environment, runs the tests in it and removes it. The first test completes the setup in the browser |
-| `make e2e-ui` | The same, in the interactive test runner. It also takes `DEV=1` |
+| `make e2e-ui` | The same, in the interactive test runner. It also accepts `DEV=1` |
 | `make e2e-test` | Runs the tests against a running `make e2e-up`. Give both the same variables |
 | `make e2e-down` | Removes the containers of an environment that was killed before it could clean up. A Vite server started with `DEV=1` must be stopped by hand |
 
-`ARGS` goes to Playwright: `make e2e ARGS='tests/session.spec.ts --headed'`. The tests use the installed Google Chrome, and Playwright's own Chromium when `CI` is set.
+`ARGS` is passed to Playwright: `make e2e ARGS='tests/session.spec.ts --headed'`. The tests use the installed Google Chrome, or Playwright's own Chromium when `CI` is set.
 
 To run several environments at the same time, give each its own `DOCKER_PREFIX` and ports: `E2E_PORT` (8090), `E2E_DB_PORT` (25439), `E2E_OIDC_PORT` (5566), `E2E_SAML_PORT` (5567) and, with `DEV=1`, `E2E_WEB_PORT` (5183). `E2E_IMAGE` runs an existing image instead of building one.
 
-`make e2e E2E_PATH=/analytics` runs the same tests with Plotgres [below that path](reverse-proxy.md#below-a-path). They write addresses without it, such as `page.goto("/questions")`, and `e2e/path.ts` puts it before them. A script that a test runs in the page has to use `url` or `path` of `environment.ts` itself. **Every test then fails if a page asks for something outside of the path.** CI runs a few files like that. It does not work with `DEV=1`.
+`make e2e E2E_PATH=/analytics` runs the same tests with Plotgres [below that path](reverse-proxy.md#below-a-path). Tests write addresses without the path, such as `page.goto("/questions")`, and `e2e/path.ts` adds it. A script that a test runs in the page has to use `url` or `path` of `environment.ts` itself. With `E2E_PATH`, every test fails if a page requests something outside the path. CI runs a few files this way. It does not work with `DEV=1`.
 
 ### Results
 
-`e2e/test-results/<DOCKER_PREFIX>` has the results of the last run. For each failed test, `failures` has a trace, a screenshot and the server log from that time. `report` is the same as a web page. In CI, the artifacts `browser-tests-…` have them if a test failed, even if it passed when repeated. A test that passes only when repeated is reported as flaky: find the cause.
+`e2e/test-results/<DOCKER_PREFIX>` has the results of the last run. For each failed test, `failures` has a trace, a screenshot and the server log from that time. `report` shows the same as a web page. In CI, they are in the artifacts `browser-tests-…` if a test failed, even if it passed when repeated. A test that passes only when repeated is reported as flaky: find the cause.
 
 ### Add a test
 
@@ -559,114 +682,146 @@ test.describe("as a viewer", () => {
 - Tests run in parallel, in any order, on one server. Create what the test changes, with a unique name, and do not rely on lists being empty.
 - The fixture `library` creates connections, questions, dashboards and users through the API as the administrator, whoever `page` is.
 - Tests of the same role share a session. A test that signs out or changes a password starts its own with `signIn`.
-- Select by role, label or text, and wait with `expect(...)`. Lint refuses CSS selectors and fixed waits.
+- Select by role, label or text, and wait with `expect(...)`. The linter refuses CSS selectors and fixed waits.
 - Console errors, uncaught exceptions and violations of the content security policy fail the test. If one is part of the test, use `browserErrors.expect(/status of 401/)`.
-- `screenshot(page, name)` saves a light and a dark version in `e2e/test-results/<DOCKER_PREFIX>/screenshots`, which can be given to `scripts/publish-screenshots.sh`.
-- `mailTo` in `mail.ts` waits for an email and returns it. Everything that Plotgres sends goes to [Mailpit](https://mailpit.axllent.org), a real SMTP server that asks for TLS and a password. Only `example.com` may get email.
-- `expectAccessible(page, ready)` in `accessibility.ts` looks at a screen with [axe](https://github.com/dequelabs/axe-core), on a desktop and on a phone, in light and dark. `tests/accessibility.spec.ts` does it for the main screens: add new ones there. Repair what it finds. If something has to stay, exclude it by its rule and its place, with the reason beside it. Where axe cannot decide whether the contrast is enough, the output of the test names the place, and the test does not fail: look at it yourself. A program finds only a part of the problems, so also try a new screen with the keyboard.
-- After 20 failed sign-ins from one address the server refuses more for a while. A test that fails to sign in on purpose sends an `X-Forwarded-For` header with a random address, as in `session.spec.ts`.
+- `screenshot(page, name)` saves a light and a dark version in `e2e/test-results/<DOCKER_PREFIX>/screenshots`. You can pass that folder to `scripts/publish-screenshots.sh`.
+- `mailTo` in `mail.ts` waits for an email and returns it. Everything that Plotgres sends goes to [Mailpit](https://mailpit.axllent.org), a real SMTP server that requires TLS and a password. Only addresses at `example.com` can receive email.
+- After 20 failed sign-ins from one address, the server refuses more for a while. A test that fails to sign in on purpose sends an `X-Forwarded-For` header with a random address, as in `session.spec.ts`.
+
+`expectAccessible(page, ready)` in `accessibility.ts` checks a screen with [axe](https://github.com/dequelabs/axe-core), at desktop and phone size, in light and dark mode. `tests/accessibility.spec.ts` does this for the main screens: add new ones there and fix what it finds. If something has to stay, exclude it by rule and place, with the reason next to it. Where axe cannot judge the contrast, the test passes and its output names the place, so check it yourself. Also try each new screen with the keyboard, because axe finds only some of the problems.
 
 ### Sample database
 
 `e2e/sample/shop.sql` creates `shop`, a fictional shop with data from July 2024 to June 2026. It is the same on every run, so tests can compare exact values, but "the last 30 days" is empty. Plotgres reaches it at host `postgres`, with or without TLS. `reader` can only read, `writer` can also write, and neither can read `salaries`.
 
 - `customers`, `products`, `orders` and `order_lines` are linked by foreign keys. `customers.referred_by` points to its own table, and `warehouse.returns` has a composite key.
-- `events` has 500,000 rows, with a `session_id` too large for a JavaScript number. All events of a session have the same customer, or none.
+- `events` has 500,000 rows, with a `session_id` that is too large for a JavaScript number. All events of a session have the same customer, or none.
 - `monthly_sales` is a materialized view, and `"Kundenwünsche 2025"` has names that need quotes.
-- Some `orders.note` contain HTML, line breaks or a spreadsheet formula.
+- Some values of `orders.note` contain HTML, line breaks or a spreadsheet formula.
 
 Never use `now()` or `random()` there. Changing existing data can break tests that compare values.
 
 ## Web app
 
-- What things are called, and how a text, a button and an error are written, is in [Words and writing](writing.md).
-- The folders of `web/src` are in layers, and import only from their own and from those below: `web/layers.js` lists them, and `pnpm lint` checks it. Put a new folder there. If a lower layer needs something from a higher one, move that down, usually to `app`. The few files that do not follow this yet are listed beside the layers. Tests may import everything.
-- `SessionGate` shows the setup or the sign-in in place of the page, without another address. When a session ends, it asks for the password in a dialog, so the page behind it keeps its state. Pages get the user and the API client from `useSession`. The client belongs to that user: once someone else signs in at the same browser, the server refuses its requests and the page changes to the new user.
-- `/sign-in/<provider>` has the button that goes to an identity provider, and `/sign-in/<provider>/callback` receives its answer. Both are outside of `SessionGate` too. When a session ended, a provider opens in another tab, and this one notices the new session.
-- `/choose-password` is outside of `SessionGate`, because a link to choose a password must work whoever is signed in at that browser. Its requests name no user.
-- Load something with `useResource` and show it with `ResourceView`, which has the loading and error states. There is no cache and no state library: what the server says is loaded again when a page opens. It is also loaded again when the role changes, and after a change to a lower one the old answer is not shown meanwhile. An answer of 403 or 404 also removes it. If a change is refused like that, pass the error to `fail`, so that nothing about a person stays on the screen of someone who may not see it any more.
-- People go on working while a request runs. What an answer does when it arrives goes through `app/late.ts`: `useLatest` tells whether it still counts, `settle` keeps the fields that were changed meanwhile, `holdFocus` does not take the focus from someone who went on, and `usePageNavigate` does not move someone who already left. A form that is left after saving puts its fields in `FormFields`, which cannot be edited while it saves.
-- Every result of a query carries what it is about: the connection, the SQL or the version of the question, and the values. For a saved question the server says which version ran. If it is newer than what the page has, the page loads the question again and shows the rows with it. Only `runs/answer.ts` compares that with what is on the screen. Rows of earlier SQL or values are marked. Those of another connection, or of another version in a card, are not shown.
-- Unsaved questions and unsaved changes of a dashboard stay in the session storage of the tab, see `useKeepDraft` and `session/drafts.ts`. They are removed on saving, on discarding and on signing out, then in every tab. A sign-out removes only what was written before it, and `session/tabs.test.tsx` lists the orders in which tabs can sign in and out. If the question or the dashboard was deleted or may not be changed any more, `UnsavedQuestion` and `UnsavedDashboard` offer them as a new one. If the browser cannot store them, a message says so and they stay in memory until the tab is reloaded. Dashboards and other forms also ask before they are left with `useUnsavedChanges`.
-- Every kind of question is saved, restored and deleted by `useQuestionDraft` and `QuestionControls`. `SqlQuestion` and `BuilderQuestion` add only how it is asked.
-- The server knows what a definition of the builder can have: `builder/choices.ts` has its answer. Do not repeat these rules in the web app. Changes to a definition are functions in `builder/definition.ts`. They keep the sorts at their columns.
-- An answer of the builder follows each change, unless the last one was slow or was cancelled. Then it waits for Run. So does unsaved work that was made on another connection than the one that was chosen now: `isMoved` in its draft says so. A query that is already slow is not replaced by a change.
-- What runs, exports or saves with the values of fields goes through `useSettling` in `editor/settling.ts`, and its button has `takesTyped`. It takes over what is typed, and waits for lists that depend on it. The action gets the values that count, and must use what the page has then and not what it had when the button was pressed.
-- Hide what the role or the access level does not allow, but only as a courtesy: the server decides.
-- Cancelling a query closes its connection, which works with any number of instances. `runs/run.ts` reads every result, also the lines that say what a query waits for. A dashboard runs at most 3 cards at once on each connection and 5 in all, see `dashboards/useCardRuns.ts`. The others wait in the browser.
-- Show a long list with `PagedView`, which loads more on request. On the server, `server.Cursor` marks where a page ended.
-- Pages that need the editor, charts or the grid are loaded with `lazy` in `routes.tsx`. The lists and the sign-in are part of the first load.
-- `web/loading.ts` joins small modules that several pages share, and has a limit for how much a first visit to each kind of page may load, in files and in bytes. The build fails above it. Load a new part with `lazy` if it can come later, and raise the limit only if it is worth the wait on a slow phone. [ADR 62](adr/0062-files-of-the-web-app.md) says how it works.
-- `routes.tsx` asks who is signed in while the code of the first page loads, and `SessionGate` takes that answer, see `api/ahead.ts`. Only the first request does this. The code that draws a chart is in `charts/code.ts`, and a dashboard loads it as soon as it knows the kinds of its cards.
-- The values of the filters of a dashboard are only in the address, and `dashboards/filters.ts` reads them. A name of a filter has no hyphen, so an address can have other settings whose names have one.
-- Dashboards are drawn with CSS. Only editing them loads react-grid-layout. It cannot move cards with the keyboard, so `dashboards/layout.ts` does, with the same rules.
-- Colours, spacing and type come from the variables in `web/src/styles/tokens.css`. Each colour has a light and a dark value. The browser follows the system setting unless the user chose light or dark. `tokens.test.ts` checks contrast, in every theme, and that chart colours can be told apart with colour vision deficiency.
-- `tokens.css` has the colours of Butter. For another [theme](daily-use.md#colour-themes), `theme/derive.ts` works them out from three, and `theme/colors.ts` sets them on the root element. [ADR 47](adr/0047-colour-themes.md) says why. A new colour that is not the same in every theme goes into both files, and `tokens.test.ts` compares them. What draws with colours itself, such as a canvas, reads them again when `useColors` changes. What is on the rail uses `--color-rail-accent` for the accent. A selected line has `--color-selected-mark` too, because its ground alone is only a grey in some themes. What is filled with the accent has `--color-accent-outline`, and selected text uses `--color-selection`, because an accent can be as dark as the sheet.
-- `public/theme.js` runs before the first paint. It has the last colours from the local storage, because nobody knows yet who is signed in, and accepts nothing but colours. A page for people who are not signed in needs its address there: `colors.test.tsx` looks for those that are missing. `SessionGate` shows the colours of whoever is signed in, and removes them with the sign-out.
-- A new ready theme goes into `theme/themes.ts`, `internal/themes/themes.go` and a migration for the check of `users.ready_theme`.
-- `make dev` serves a gallery of all components with test data at `/gallery`. Production builds do not contain it. `/status` shows whether the server is ready, without signing in. To check the compiled and compressed result under the real content security policy, run `pnpm build:gallery` in `web`, then build the binary with `go build -tags webapp ./cmd/plotgres` without another `make build`.
-- `AppShell` has two layouts: `page` for lists and forms, `workspace` for screens made of panes, which get the full height and width. Lists of things to open use `ListTable`, one line each.
-- The shell is a rail, a column beside the page and the line of open tabs. The current tab is the title of the page, so pages put their title, their status and their buttons there with `PageHeader`, and a workspace its panes into the column: see `shell/frame.ts`. All of it is inside `<main>`. Without the shell, as in tests of one page, `PageHeader` shows them itself. Below 48rem, which is also a wide window at 200 %, `useWide` is false: the navigation is at the bottom, and a query and its result take turns.
-- Four grounds replace lines: the frame, a quiet sheet, a white sheet or cards, and what floats. `data-sheet="quiet"` on a part of a page gives its sheet and its tab the quiet ground, for cards to lie on.
-- The shell loads the lists of dashboards, questions and folders once and shares them with `useDashboards`, `useQuestions` and `useFolders`. What is done with an item in a list goes through `useItemActions`, whose dialogs load when they are needed.
-- A link to a question or a dashboard can be dropped on whatever uses `useDropTarget`. There has to be a way with the keyboard that does the same. Open tabs are kept in the session storage, and what was opened last in the local storage. Both have only addresses. The names come from the lists, which know what a person may see.
-- Keys that act on the page are declared with `useShortcuts`, listed in `shell/shortcuts.ts`, and shown on their button with `keys`. They do nothing while somebody types or a dialog is open.
-- Charts and the results table are large, so import `charts/Chart` freely, but load `results/ResultsTable` with `lazy`.
-- Values from a database are untrusted text. Never build HTML from them, and do not convert numbers: use PostgreSQL's text except to place a mark in a chart. `charts/decimal.ts` adds them up exactly, and `charts/format.ts` writes them in the language of the browser.
-- The server gives the columns of a built question a `title` and a `period` for people, see `internal/builder/headings.go`. Show `headingOf(column)`, and send, save and copy the `name`. `results/readable.ts` and `internal/readable` write the dates of a period, and `results/readableCases.json` has cases for both.
-- `results/looks.ts` decides what the settings of a table do: which columns there are, where a cell leads, its colour and how it is written. `internal/questions/table.go` and `links.go` do the same for reports, files and visitors, and `results/tableCases.json` has cases for both. Every address of a cell comes from `addressOf`, and every link in a cell from `results/links.tsx`.
-- Names decide the colours of groups and slices, see `charts/colors.ts`. Columns have those of the palette in their order. Colours that look alike with colour vision deficiency are not given to neighbours, nor to any two of up to four series. Names that a filter leaves keep theirs all the same.
-- Bars that compare one number of things with names are a list of HTML, `charts/Bars.tsx`. They need no ECharts, and everyone can read them. The names of slices are a list too.
-- `charts/events.ts` decides where a chart shows events, and `events.test.ts` has the cases around a change of the clocks. A page gives them to its charts with `EventsContext`. `EventLines.tsx` draws them as buttons over the canvas.
-- `charts/model.ts` decides what can be drawn. If a chart leaves out, combines or cannot place a value, it says so in a note.
-- One API client, created with `createApiClient`, reacts to an ended session. Requests outside it would miss that.
-- The content security policy forbids inline scripts and every other origin. Inline styles are allowed because the chart and editor libraries need them.
+[Words and writing](writing.md) defines the terms, and how to write texts, buttons and errors.
+
+### Structure
+
+- The folders of `web/src` form layers, and import only from their own layer and those below. `web/layers.js` lists them, and `pnpm lint` checks the imports. Add every new folder there. If a lower layer needs something from a higher one, move that code down, usually to `app`. The few files that break this rule are listed next to the layers. Tests may import everything.
+- `make dev` serves a gallery of all components with test data at `/gallery`. Production builds do not contain it. `/status` shows whether the server is ready, without signing in.
+- Pages that need the editor, charts or the grid are loaded with `lazy` in `routes.tsx`. The lists and the sign-in are part of the first load. You can import `charts/Chart` freely, but load `results/ResultsTable` with `lazy`.
+- `web/loading.ts` joins small modules that several pages share, and limits how many files and bytes a first visit to each kind of page may load. The build fails above the limit. Load a new part with `lazy` if it can come later. Raise the limit only if the part is worth the wait on a slow phone. Background: [ADR 62](adr/0062-files-of-the-web-app.md).
+- `routes.tsx` asks who is signed in while the code of the first page loads, and `SessionGate` uses that response, see `api/ahead.ts`. Only the first request does this. The code that draws charts is in `charts/code.ts`, and a dashboard loads it as soon as it knows the kinds of its cards.
+- The content security policy forbids inline scripts and all other origins. Inline styles are allowed because the chart and editor libraries need them.
 - Production files are compressed during the build. The binary contains the web app only when compiled with `-tags webapp`, so Go tests do not need a web build.
-- pnpm refuses package versions younger than three days.
-- `packageManager` in each `package.json` has the hash of pnpm, which Corepack checks when it builds the image. Dependabot does not update pnpm: run `corepack use pnpm@<version>` in `web`, `website`, `e2e` and `node`.
+- To check the compiled and compressed gallery under the real content security policy, run `pnpm build:gallery` in `web`. Then build the binary with `go build -tags webapp ./cmd/plotgres`, without running `make build` again.
+- pnpm refuses package versions younger than three days. `packageManager` in each `package.json` has the hash of pnpm, which Corepack checks when it builds the image. Dependabot does not update pnpm, so run `corepack use pnpm@<version>` in `web`, `website`, `e2e` and `node`.
 
-## The guides on a clean machine
+### Sign-in and API requests
 
-`make quick-start` does what [installation](installation.md) and [getting started](getting-started.md) say, on machines on which nothing was installed before. Each is a container with a Docker of its own, so it needs a Docker that allows `--privileged`, and downloads the images each time. It takes about five minutes.
+- `SessionGate` shows the setup or the sign-in instead of the page, at the same address. When a session ends, it asks for the password in a dialog, so the page behind it keeps its state.
+- Pages get the user and the API client from `useSession`. The client belongs to that user: if someone else signs in with the same browser, the server refuses its requests and the page switches to the new user. Create clients only with `createApiClient`, because other requests would not notice when a session ends.
+- `/sign-in/<provider>` has the button that leads to an identity provider, and `/sign-in/<provider>/callback` receives the response. `/choose-password` is for links to choose a password. All three are outside `SessionGate`. A password link must work no matter who is signed in, so the requests of that page name no user. When a session has ended, a provider opens in another tab, and the original tab notices the new session.
+- Hide what the role or access level does not allow, but only as a convenience: the server decides.
+- Load data with `useResource` and show it with `ResourceView`, which has the loading and error states. There is no cache and no state library. Data is loaded again when a page opens and when the role changes. After a change to a lower role, the old data is hidden while loading. A 403 or 404 also removes it. If a change is refused with one of these, pass the error to `fail`, so that nothing stays on the screen of someone who may no longer see it.
+- Show long lists with `PagedView`, which loads more on request. On the server, `server.Cursor` marks where a page ended.
 
-- Every command comes from the documents. Only the example database is made from `docs/examples/shop.sql` in the working copy, and not from the address in the text. `e2e/quick-start/run.ts` only says in which order, and what to replace where the text asks for it. If the text to replace is gone, or if an example is new and nothing follows it, the run fails.
-- It uses the image `latest`, as readers do: once with Compose, once with a PostgreSQL 18 that is there already, once with a database that Plotgres shares on PostgreSQL 14, and once without Docker, as a service of systemd on Debian. Each time it makes a backup, restores it, updates and removes everything.
-- What people do in the browser is done with the API. The server that is there already has no certificate of a public authority, so that part uses a private network and `sslmode=disable`, as the document allows.
-- A machine has all rights on your computer. So its Docker has only a socket and does not listen on the network, and a process of its own removes the machine however the run ends, also with Ctrl-C or with its terminal. The run checks both.
-- `make quick-start PARTS=without-docker PROGRAMS=bin/programs` follows only one part, with programs that you built. Without `PROGRAMS` it takes those of the newest release. Nobody follows the part about macOS, which needs a Mac.
-- `quick-start.yml` runs it once a week, and by hand: `gh workflow run quick-start.yml`. No pull request waits for it. Run it yourself when you change one of the two documents.
+### Forms and unsaved work
 
-## How quick it is
+- People continue to work while a request runs, so handle its response through `app/late.ts`. `useLatest` says whether the response still counts, and `settle` keeps fields that were changed in the meantime. `holdFocus` leaves the focus alone if the person has moved on, and `usePageNavigate` does not navigate if they have already left. A form that closes after saving puts its fields in `FormFields`, which cannot be edited while it saves.
+- Unsaved questions and unsaved changes to a dashboard stay in the session storage of the tab, see `useKeepDraft` and `session/drafts.ts`. They are removed on saving and discarding, and in every tab on signing out. A sign-out removes only what was written before it. `session/tabs.test.tsx` lists the orders in which tabs can sign in and out.
+- If the question or dashboard was deleted or can no longer be edited, `UnsavedQuestion` and `UnsavedDashboard` offer the changes as a new one. If the browser cannot store them, a message says so and they stay in memory until the tab is reloaded.
+- Dashboards and other forms also use `useUnsavedChanges` to ask before someone leaves.
+- All kinds of questions are saved, restored and deleted by `useQuestionDraft` and `QuestionControls`. `SqlQuestion` and `BuilderQuestion` add only how the question is written.
 
-`make measure BEFORE=image AFTER=image` compares two versions of Plotgres, by default the newest release and `plotgres:dev`. It fills each one with 10,000 questions, 500 dashboards and 41 people, and prints a table. It takes about five minutes, and removes its containers at the end.
+### Queries and results
 
-- `PARTS="pages cards crowd turns"` chooses what is measured: what a page loads in a browser, how often a card waits for the database of Plotgres, 40 people who open a dashboard at the same moment, and how long somebody new waits.
-- **Bytes, elements of the page, files, round trips and the order of queries** are the same on every computer, so these are what to compare. The seconds are not. For them both versions take turns, `REPEATS` times (5), and only the two medians of one run can be compared.
-- Both servers have one processor. In the part with 40 people, each round trip to the database of Plotgres takes 5 ms longer, as if it was on another machine.
-- It uses three ports from `MEASURE_PORT` (8092) on, and the browser of Playwright, or the one at `BROWSER_PATH`.
-- `make measure-browser` is the same with other parts, for what people wait for in the browser, see [below](#in-the-browser).
-- Nothing in CI runs it. `TestCardNeedsFewRoundTrips` has a limit for the round trips of a card, and `TestCardOfVisitorNeedsFewRoundTrips` for one of a visitor, so that they do not become more unnoticed. If it fails, look for a statement that could go with others: a `pgx.Batch`, and `store.SendLast` for the last one of a transaction.
+- Every query result says what it belongs to: the connection, the SQL or the version of the question, and the values. For a saved question, the server says which version ran. If that is newer than the one on the page, the page loads the question again and shows the rows with it. Only `runs/answer.ts` compares this with what is on the screen. Rows from earlier SQL or values are marked. Rows from another connection, or from another version in a card, are not shown.
+- `runs/run.ts` reads every result, including the lines that say what a query is waiting for. Cancelling a query closes its connection, which works with any number of instances.
+- A dashboard runs at most 3 cards at once on each connection, and 5 in total, or 6 over HTTP/2. The others wait in the browser, see `dashboards/useCardRuns.ts`.
+- Anything that runs, exports or saves with the values of fields goes through `useSettling` in `editor/settling.ts`, and its button has `takesTyped`. This applies what is typed, and waits for lists that depend on it. The action receives the final values. It must use the state of the page at that time instead of the state when the button was pressed.
+- The server decides what a builder definition can contain, and `builder/choices.ts` has its response. Do not repeat these rules in the web app. Changes to a definition are functions in `builder/definition.ts`, which keep the sort rules on their columns.
+- The builder updates its result after each change, unless the last run was slow or cancelled. In that case it waits for Run. The same applies to unsaved work that was started on a different connection from the selected one, which `isMoved` in its draft indicates. If a query is already slow, a change does not replace it.
+- Values from a database are untrusted text. Never build HTML from them. Do not convert numbers either: use PostgreSQL's text, except to position a mark in a chart. `charts/decimal.ts` adds them up exactly, and `charts/format.ts` formats them for the browser's language.
+- The server gives the columns of a built question a `title` and a `period` for display, see `internal/builder/headings.go`. Show `headingOf(column)`, and send, save and copy the `name`. `results/readable.ts` and `internal/readable` format the dates of a period, and `results/readableCases.json` has cases for both.
+- `results/looks.ts` applies the settings of a table: the columns, the links, colours and formats of cells. `internal/questions/table.go` and `links.go` do the same for reports, files and visitors, and `results/tableCases.json` has cases for both. Every address of a cell comes from `addressOf`, and every link in a cell from `results/links.tsx`.
+
+### Dashboards and charts
+
+- The values of dashboard filters are stored only in the address, and `dashboards/filters.ts` reads them. Filter names have no hyphen, so other settings in the address can use names with one.
+- Dashboards are laid out with CSS, and only editing loads react-grid-layout. That library cannot move cards with the keyboard, so `dashboards/layout.ts` does it with the same rules.
+- `charts/model.ts` decides what can be drawn. If a chart leaves out, combines or cannot place a value, it says so in a note.
+- Names decide the colours of groups and slices, see `charts/colors.ts`. Columns use the colours of the palette in order. Colours that look alike with colour vision deficiency are not given to neighbours, or to any two of up to four series. Names that remain after filtering always keep their colours.
+- Bar charts that compare one number between named items are an HTML list, `charts/Bars.tsx`, which needs no ECharts and works with screen readers. The names of slices are a list too.
+- `charts/events.ts` decides where a chart shows events, and `events.test.ts` covers the cases around clock changes. A page passes events to its charts with `EventsContext`. `EventLines.tsx` draws them as buttons over the canvas.
+
+### Colours and themes
+
+- Colours, spacing and type come from the variables in `web/src/styles/tokens.css`. Each colour has a light and a dark value. The browser follows the system setting unless the user chose light or dark. `tokens.test.ts` checks the contrast in every theme, and that chart colours can be told apart with colour vision deficiency.
+- `tokens.css` has the colours of Butter. For other [themes](daily-use.md#colour-themes), `theme/derive.ts` calculates them from three colours, and `theme/colors.ts` sets them on the root element. A new colour that differs between themes goes into both files, and `tokens.test.ts` compares them. Background: [ADR 47](adr/0047-colour-themes.md).
+- Code that draws with colours itself, such as a canvas, reads them again when `useColors` changes.
+- The accent can be as dark as the sheet, and in some themes the background of a selected row is only grey. So use `--color-rail-accent` for the accent on the rail, `--color-selected-mark` in addition for a selected row, `--color-accent-outline` around anything filled with the accent, and `--color-selection` for selected text.
+- `public/theme.js` runs before the first paint, when nobody knows yet who is signed in. It reads the last colours from local storage and accepts nothing but colours. A page for people who are not signed in needs its address there, and `colors.test.tsx` finds missing ones. `SessionGate` shows the colours of the signed-in user and removes them on sign-out.
+- To add a built-in theme, add it to `theme/themes.ts` and `internal/themes/themes.go`, and write a migration for the check of `users.ready_theme`.
+
+### Shell and navigation
+
+- `AppShell` has two layouts: `page` for lists and forms, and `workspace` for screens made of panes, which get the full height and width. Lists of things to open use `ListTable`, one line each.
+- The shell consists of a rail, a column beside the page and the line of open tabs, all inside `<main>`. The current tab is the title of the page, so pages put their title, status and buttons there with `PageHeader`. A workspace puts its panes into the column, see `shell/frame.ts`. Without the shell, as in tests of a single page, `PageHeader` shows them itself.
+- Below 48rem, which includes a wide window at 200% zoom, `useWide` is false. The navigation is then at the bottom, and the page shows either the query or its result.
+- Four backgrounds are used instead of lines: the frame, a quiet sheet, a white sheet or cards, and floating elements. `data-sheet="quiet"` on a part of a page gives its sheet and tab the quiet background, for cards to lie on.
+- The shell loads the lists of dashboards, questions and folders once and shares them with `useDashboards`, `useQuestions` and `useFolders`. Actions on an item in a list go through `useItemActions`, whose dialogs load when needed.
+- A link to a question or dashboard can be dropped on anything that uses `useDropTarget`. Always provide a way to do the same with the keyboard.
+- Open tabs are kept in session storage, and recently opened items in local storage. Both contain only addresses. The names come from the lists, which know what a person may see.
+- Declare keyboard shortcuts with `useShortcuts`, list them in `shell/shortcuts.ts`, and show them on their button with `keys`. They do nothing while someone types or a dialog is open.
+
+<a id="the-guides-on-a-clean-machine"></a>
+
+## Test the guides on a clean machine
+
+`make quick-start` follows [installation](installation.md) and [getting started](getting-started.md) on machines with nothing installed. Run it when you change one of the two pages, because pull requests do not. `quick-start.yml` runs it once a week, and you can start it with `gh workflow run quick-start.yml`.
+
+Each machine is a container with its own Docker, so your Docker has to allow `--privileged`. The images are downloaded each time, and a run takes about five minutes.
+
+- Every command comes from the pages. Only the example database is created from `docs/examples/shop.sql` in your working copy instead of the address in the text. `e2e/quick-start/run.ts` defines the order, and what to replace where the text asks for it. The run fails if the text to replace is gone, or if a new example is not used.
+- It uses the image `latest`, as readers do: once with Compose, once with an existing PostgreSQL 18, once with a shared database on PostgreSQL 14, and once without Docker, as a systemd service on Debian. Each time it creates a backup, restores it, updates and removes everything.
+- Steps in the browser are done through the API. The existing server has no certificate from a public authority, so that part uses a private network and `sslmode=disable`, as the page allows.
+- These containers are privileged, so they have root access to your computer. Their Docker therefore listens only on a socket and never on the network, and a separate process removes the machine however the run ends, including with Ctrl-C or a closed terminal. The run checks both.
+- `make quick-start PARTS=without-docker PROGRAMS=bin/programs` runs a single part, with programs that you built. Without `PROGRAMS`, it uses those of the newest release. The macOS section is not tested, because it needs a Mac.
+
+<a id="how-quick-it-is"></a>
+
+## Compare performance
+
+`make measure BEFORE=image AFTER=image` compares two versions of Plotgres, by default the newest release and `plotgres:dev`. It fills each one with 10,000 questions, 500 dashboards and 41 people, and prints a table. It takes about five minutes and removes its containers at the end.
+
+- `PARTS="pages cards crowd turns"` selects what is measured: what a page loads in a browser, how often a card waits for the metadata database, 40 people opening a dashboard at the same moment, and how long a new person waits.
+- Compare bytes, page elements, files, round trips and the order of queries: they are the same on every computer. Times are not. For times, both versions take turns `REPEATS` times (5), and you can only compare the two medians of one run.
+- Both servers have one CPU. In the part with 40 people, each round trip to the metadata database takes 5 ms longer, as if it were on another machine.
+- It uses three ports, starting at `MEASURE_PORT` (8092), and Playwright's browser or the one at `BROWSER_PATH`.
+
+CI does not run it. Instead, `TestCardNeedsFewRoundTrips` limits the round trips of a card, and `TestCardOfVisitorNeedsFewRoundTrips` those of a card for a visitor. If one fails, look for a statement that can be sent together with others: use a `pgx.Batch`, and `store.SendLast` for the last statement of a transaction.
 
 ### In the browser
 
-`make measure-browser BEFORE=image AFTER=image` opens a dashboard of 24 cards in Chrome, whose queries take 0.2 seconds each. It takes about two minutes on a quiet computer, and with all parts and more turns several times as long: `PARTS="routes start board filter result slow" REPEATS=5`. The table has the median of `REPEATS` turns (3), and in brackets the lowest and the highest value if they differ.
+`make measure-browser BEFORE=image AFTER=image` opens a dashboard in Chrome with 24 cards, whose queries take 0.2 seconds each. It takes about two minutes on an idle computer, and several times as long with all parts and more turns: `PARTS="routes start board filter result slow" REPEATS=5`. The table shows the median of `REPEATS` turns (3), with the lowest and highest value in brackets if they differ.
 
 | `PARTS` (`routes board filter`) | What it measures |
 |---|---|
-| `routes` | JavaScript and styles that the most important pages load when they are the first one |
-| `start` | Opening the dashboard with an empty cache and again: JavaScript and styles as they were sent, and when the first chart, the cards on the screen and all cards are drawn |
-| `board` | On a desktop and on a phone: the same times, the memory of JavaScript, the work of the page, canvases and elements. Then someone opens it and scrolls to its end at once |
-| `filter` | A changed filter, at the top and at the end of the page, and 10 quick changes: how many requests and queries begin, and how many of these PostgreSQL stopped |
+| `routes` | JavaScript and styles that the most important pages load on a first visit |
+| `start` | Opening the dashboard with an empty cache and again: the transferred JavaScript and styles, and when the first chart, the cards on the screen and all cards are drawn |
+| `board` | On a desktop and on a phone: the same times, JavaScript memory, the work of the page, canvases and elements. Then the dashboard is opened and scrolled to its end immediately |
+| `filter` | Changing a filter at the top and at the end of the page, and 10 quick changes: how many requests and queries begin, and how many of these PostgreSQL stopped |
 | `result` | 20,000 rows as a table and as a chart |
-| `slow` | `start` with a processor that is 4 times slower and the values of Chrome for "Slow 4G" |
+| `slow` | `start` with a CPU that is 4 times slower and Chrome's "Slow 4G" values |
 
-- **Bytes, canvases, elements, requests and the order of the cards** hardly depend on the computer. "Queries for other cards before the last of these" is the best figure for the order: it counts what ran first although nobody could see it.
-- **Times and memory do.** A difference that is smaller than the values in brackets are apart says nothing. Close other programs, and raise `REPEATS`.
-- The log of PostgreSQL says how many queries began and were stopped, because a request that the browser gave up can still run there.
+- Bytes, canvases, elements, requests and the order of the cards hardly depend on the computer. "Queries for other cards before the last of these" is the best figure for the order: it counts the queries that ran first although nobody could see their cards.
+- Times and memory do depend on the computer. A difference that is smaller than the range in brackets means nothing. Close other programs and raise `REPEATS`.
+- The number of started and stopped queries comes from the PostgreSQL log, because a request that the browser cancelled can still run there.
 
 ## Known vulnerabilities
 
-CI looks for known vulnerabilities in the Go code, in the packages of `web`, `website`, `e2e` and `node`, and in the image. `scripts/scan.sh` decides what to do about them:
+CI looks for known vulnerabilities in the Go code, in the packages of `web`, `website`, `e2e` and `node`, and in the image. `scripts/scan.sh` decides what happens:
 
 | Vulnerability | Pull request | Once a week |
 |---|---|---|
@@ -674,69 +829,71 @@ CI looks for known vulnerabilities in the Go code, in the packages of `web`, `we
 | Any other with a fix, for example in a development tool | Warning | Fails |
 | Without a fix | Warning | Warning |
 
-An advisory can appear at any time, so a pull request fails only for what reaches users and can be repaired. A development tool sees only our own files, and waiting a few days for its update is safe. The weekly run (`scan.yml`) looks at `master` and at the newest published image. It blocks nothing, and GitHub tells the person who last changed its schedule when it fails. Pushes and releases are not scanned, because an advisory must not stop the publication of a version, which may itself be the fix.
+If a pull request fails, update the package, in the same pull request or a separate one. If an indirect dependency holds back the update, add an override to `pnpm-workspace.yaml`. To accept a vulnerability that does not affect Plotgres, add it to `.github/scanner/accepted.txt` with a reason and an expiry date. After that date it counts again.
 
-If a pull request fails, update the package, in the same pull request or in one of its own. If a package that you do not use directly holds back the update, add an override to `pnpm-workspace.yaml`. To accept a vulnerability that does not affect Plotgres, add it to `.github/scanner/accepted.txt` with a reason and a date. After that date it counts again.
+The weekly run (`scan.yml`) checks `master` and the newest published image. It blocks nothing. When it fails, GitHub notifies the person who last changed its schedule. Pushes and releases are not scanned, so that an advisory cannot stop a version that may contain the fix.
 
 If a scan cannot run, a pull request only gets a warning, unless it changes the scanner or something that can break it.
 
 ## What CI runs
 
-A new commit in a pull request stops the runs for the commit before it. Every run begins with the check **Plan** and ends with **Required**:
+A new commit in a pull request stops the runs for the previous commit. Every run begins with the check **Plan** and ends with **Required**:
 
-- **Plan** looks at the changed files and decides what runs. Its summary says what, and why. Documents need only the website. A file that no rule knows makes everything run. So does every push to `master`, except for the website: its own workflow checks and publishes it, if something changed that it shows.
-- **Required** passes if every check passed that the plan asked for. It is the only check that the rules of `master` need. [ADR 66](adr/0066-one-required-check.md) has the reasons.
+- **Plan** decides from the changed files what runs, and its summary gives the reasons. Most documentation changes need only the website. A file that no rule covers makes everything run. So does every push to `master`, except for the website, which has its own workflow that checks and publishes it if its content changed.
+- **Required** passes if every check that the plan selected has passed. It is the only check that the rules of `master` require. Background: [ADR 66](adr/0066-one-required-check.md).
 
 | Check | What it does |
 |---|---|
-| Lint / Go, Lint / browser tests, Web app | Lint, types, the tests of the web app, and known vulnerabilities |
-| Unit tests | Tests in Go that need no database |
+| Lint / Go, Lint / browser tests, Web app | Linting, types, the tests of the web app, and known vulnerabilities |
+| Unit tests | Go tests that need no database |
 | API tests | The tests of `cmd/plotgres`, with a real PostgreSQL |
-| Package tests | Those of all other packages |
-| Browser tests | The [end-to-end tests](#end-to-end-tests), and a few of them once more with Plotgres below a path |
+| Package tests | The tests of all other packages, also with PostgreSQL |
+| Browser tests | The [end-to-end tests](#end-to-end-tests), and a few of them again with Plotgres below a path |
 | Images, Helm chart, Terraform module, Programs, npm packages | Build and try what people install |
-| Website | Builds the website and checks its links. If something changed that the demo is made of, also the demo and its tests |
+| Website | Builds the website and checks its links. If the change affects the demo, also the demo and its tests |
 | Publish | Only on `master` and for a version |
 
-The API and package tests run in four kinds. The plain one has PostgreSQL 18 and looks for data races (`-race`), which is slow. The others have PostgreSQL 14, or **other schema**: a name that needs quotes, with Plotgres below a path.
+The API and package tests run in four variants. The plain one uses PostgreSQL 18 and the race detector (`-race`), which is slow. The others use PostgreSQL 14, **other schema**, or both. "Other schema" means a schema name that needs quotes, with Plotgres below a path.
 
 ### Change what runs
 
-Everything about this is in `scripts/checks`, and `make test-checks` tests it.
+The rules are in `scripts/checks`, and `make test-checks` tests them.
 
-- **A new folder** makes everything run until `rules` in `plan.mjs` says what a change in it can break. If a test reads a file from somewhere else, such as a guide, the rules need that too. For most of them, a test says so.
-- **A new job** belongs into `checks` in `plan.mjs`, into the list of `required` and, if a version must not be published without it, into that of `push-image`. It asks the plan with `if: contains(fromJSON(needs.plan.outputs.jobs), …)`. A test fails if one of these is missing.
-- **More parts** are a number in `plan.mjs`. Each part also needs about a minute to start, and GitHub gives us 20 jobs at once.
-- **A new test** needs nothing. `parts.mjs` puts each into exactly one part, so that all take about the same time by `times.json`. The workflow **Times of the checks** renews that file once a week if the parts become uneven. `scripts/update-check-times.sh --print` does it on your computer.
-- **A workflow that changes `master`** uses `scripts/change-master.sh`. Nobody can push there without the check **Required**.
+- A new folder makes everything run until `rules` in `plan.mjs` says what a change in it can break. If a test reads a file from somewhere else, such as a guide, the rules need that too. A test reports most of the missing ones.
+- Add a new job to `checks` in `plan.mjs` and to the list of `required`. If a version must not be published without it, also add it to the list of `push-image`. The job asks the plan with `if: contains(fromJSON(needs.plan.outputs.jobs), …)`. A test fails if one of these is missing.
+- The number of parts that a check is split into is set in `plan.mjs`. Each part needs about a minute to start, and GitHub runs at most 20 of our jobs at once.
+- New tests need no configuration. `parts.mjs` puts each into exactly one part and balances the parts with `times.json`. The workflow **Times of the checks** updates that file once a week if the parts become uneven. `scripts/update-check-times.sh --print` does it on your computer.
+- Workflows that change `master` use `scripts/change-master.sh`, because nobody can push there without the check **Required**.
 
-### Their database
+<a id="their-database"></a>
 
-- Their PostgreSQL does not wait for the disk (`fsync=off` and similar), does not compile queries (`jit=off`) and accepts 300 connections. This is only for tests: a crash destroys the data. `make db-up` has the connections, but keeps its data safe, so the tests are slower there. If that is a problem, start a PostgreSQL with the settings in `compose.test.yaml` and set `PLOTGRES_TEST_DATABASE_URL`.
-- They have PostGIS, from the images `postgis/postgis`. `compose.test.yaml` names them with their digest, and the automatic updates renew it. A new version of PostGIS or PostgreSQL is a change by hand.
-- 8 tests run at once in each package, because most tests wait.
-- The machines of GitHub differ: the same tests can take almost twice as long on another one, and `timeout-minutes` leaves room for that. If the jobs come near it, look for what waits with `go test -json` before you raise it.
+### The test database in CI
 
-If a run is complete but GitHub still shows one of its jobs in progress, and the steps of the job are all done, GitHub lost its end. Run the workflow again. Nothing in the workflow causes this.
+- PostgreSQL runs with `fsync=off` and similar settings, `jit=off` and 300 connections. This is only for tests: a crash destroys the data. `make db-up` has the same number of connections but keeps its data safe, so tests are slower there. If that is a problem, start a PostgreSQL with the settings in `compose.test.yaml` and set `PLOTGRES_TEST_DATABASE_URL`.
+- PostGIS comes from the `postgis/postgis` images. `compose.test.yaml` pins them by digest, and Dependabot updates the digests. A new version of PostGIS or PostgreSQL has to be set by hand.
+- Each package runs 8 tests at once, because they spend most of their time waiting.
+- The same tests can take almost twice as long on another GitHub machine, and `timeout-minutes` leaves room for that. If jobs come close to the limit, look for waiting tests with `go test -json` before you raise it.
+
+If GitHub shows a job in progress although the run is complete and all steps of the job are done, GitHub missed the end of the job. Run the workflow again.
 
 ## Website
 
-The public website, <https://plotgres.com/>, is built from `website` with [Astro Starlight](https://starlight.astro.build). Its documentation is the Markdown in `docs`, so write for both GitHub and the website:
+The public website, <https://plotgres.com/>, is built from `website` with [Astro Starlight](https://starlight.astro.build). Its documentation is the Markdown in `docs`, so write for both GitHub and the website.
 
-- Start each file with one `#` heading, which people see on the page. After it comes a comment, which GitHub hides, with a `title:` and a `description:` for search results and for the tab of the browser. Look at the first lines of any file. Write them for someone who has a question and does not know Plotgres, say only what is on the page, and end no sentence in the middle. Without "Plotgres" in it, the title gets it at its end. `make site-check` checks that both are there only once, and their lengths.
-- Link to other files with relative paths, also to source files: `[config.go](../internal/config/config.go)`. The build fails if the file does not exist.
-- Mermaid diagrams are drawn during the build. An `accTitle:` line describes the diagram to people who cannot see it. Flowcharts, state, sequence, class and entity relationship diagrams work.
-- Add new pages to `website/sidebar.ts`. The build fails if one is missing. That list also decides what is in the sitemap, `llms.txt` and the structured data. An address never changes afterwards, so choose the name of the file well. Files in `docs/adr` and `docs/research` stay on GitHub, and links lead there.
-- Give each code block its language. `make site-check` parses `sh`, `yaml` and `json`. Write "Save this as `compose.yaml`" before a Compose file: `docker compose config` then checks it, and an override together with the file that it extends.
-- `docs/guides` answers questions that people also have without Plotgres. Each guide has something that they can use without it, and its SQL and commands were tried on PostgreSQL 14 and 18. Facts about other products have a link and the day on which someone read them. There is no page that only says the same with other words, for a search engine.
-- Programs can read each page as Markdown, at its address with `index.md` behind it. `llms.txt` lists them all, [as proposed](https://llmstxt.org), and `llms-full.txt` has the text of those for users.
-- The website allows no request to other hosts: no remote fonts, images or scripts.
+`make site-dev` shows the website at http://localhost:5200/ and follows your changes. Only the search needs a full build. Run `make site-check` before pushing, because renaming any file can break a link. A push to `master` that changes the website or its content publishes it.
 
-`make site-dev` shows the website at http://localhost:5200/ and follows your changes. Only its search needs a full build. Every pull request runs `make site-check`, because renaming any file can break a link. A push to `master` that changes the website or what it shows publishes it.
+- Start each file with one `#` heading, followed by a comment with a `title:` and a `description:` for search results and the browser tab. GitHub hides the comment. See the first lines of any file for an example. Write both for someone who has a question and does not know Plotgres, describe only what is on the page, and use complete sentences. If the title does not contain "Plotgres", the build adds the name at the end. `make site-check` checks that both are unique, and their lengths.
+- Link to other files with relative paths, including source files: `[config.go](../internal/config/config.go)`. The build fails if the file does not exist.
+- Mermaid diagrams are drawn during the build. An `accTitle:` line describes the diagram for people who cannot see it. Flowcharts and state, sequence, class and entity relationship diagrams work.
+- Add new pages to `website/sidebar.ts`. The build fails if one is missing. That list also decides what is in the sitemap, `llms.txt` and the structured data. The address of a page never changes later, so choose the file name carefully. Files in `docs/adr` and `docs/research` stay on GitHub, and links to them lead there.
+- Give each code block its language. `make site-check` parses `sh`, `yaml` and `json`. Write "Save this as `compose.yaml`" before a Compose file, and `docker compose config` checks it. An override is checked together with the file that it extends.
+- `docs/guides` answers questions that people also have without Plotgres. Each guide has something that readers can use without it. Try its SQL and commands on PostgreSQL 14 and 18, and link facts about other products to their source. Do not add pages that only repeat another one in different words for search engines.
+- Programs can read each page as Markdown by adding `index.md` to its address. `llms.txt` lists all pages, [as proposed](https://llmstxt.org), and `llms-full.txt` has the full text of the pages for users.
+- The website allows no requests to other hosts: no remote fonts, images or scripts.
 
 ### The demo
 
-<https://plotgres.com/demo/> is the whole of Plotgres in the browser: the server as WebAssembly, and PGlite in the place of PostgreSQL. [ADR 15](adr/0015-demo.md) explains how. It is built from the same source, so new features reach it by themselves.
+<https://plotgres.com/demo/> runs all of Plotgres in the browser: the server as WebAssembly, and PGlite instead of PostgreSQL. It is built from the same source, so it gets new features automatically. Background: [ADR 15](adr/0015-demo.md).
 
 ```sh
 make demo site
@@ -744,32 +901,34 @@ make demo-test
 make demo-up
 ```
 
-The first command builds the demo and the website around it. The second tests it in Chrome, and with `DEMO_BROWSERS="firefox webkit"` in others that Playwright has installed. The last one shows it at <http://localhost:8091/demo/>.
+The first command builds the demo and the website around it. The second tests it in Chrome, or with `DEMO_BROWSERS="firefox webkit"` in other browsers that Playwright has installed. The third shows it at <http://localhost:8091/demo/>.
 
-- `internal/demo` connects the server with JavaScript, and `web/demo` has the page, the workers, the shop (`shop.sql`), its support (`support.sql`) and the example questions (`example.ts`), and two people who see other rows (`people.sql` and `people.ts`). `bridge.ts` lets the shop read the support, in the place of `postgres_fdw`. `web/src/demo.ts` is the only place where the web app knows about it.
-- If a change of the API breaks what `example.ts` sends, the test fails: adapt it there.
-- A request must not take a second connection to the metadata while it has one, for example by using the pool inside `store.InTx`. The demo has only one and would wait forever.
-- What visitors made stays in their browser when a new version is published, and migrations run there as in an installation. If the SQL of the databases, `support.ts`, `example.ts`, `people.ts` or the major version of PostgreSQL in PGlite changes, the demo starts again for them, because old questions or files may not fit. `storeMark` in `web/demo/vite.config.ts` decides this.
-- The first dashboard leads visitors through three steps. `demo.spec.ts` follows them with a mouse, a finger and the keyboard, and `shop.test.ts` checks what the text says about the data.
-- `support.sql` makes tickets in which something can be found, such as a product that often breaks. A test calculates the numbers of the questions a second time from the single tables.
-- The demo is built without a few large areas that nobody can reach in it, see `cmd/plotgres/heavy.go`. If you change what the rest calls there, change the file for `js` beside it too. `make demo` prints how large each file is.
-- At the end `make demo` opens the demo in Chrome, or in the Chromium that `CHROME` names, and takes the pictures that visitors see while it loads. `website/scripts/demo-pictures.ts` waits for a figure and two charts of the first dashboard by name.
-- `renew.js` loads the page again if a visitor still has an old one, whose files are gone. `e2e/demo/server.ts` can be such a website, see there.
-- `web/demo/licences.ts` publishes the licences of everything in the demo as `licences.txt`, with the parts that [the program](#programs-without-docker) has too. The build fails if a package has none, also for packages inside the JavaScript of PGlite. It cannot know which libraries are inside its WebAssembly or were copied into its source, so check the list `insidePGlite` when you update it.
+- `internal/demo` connects the server with JavaScript. `web/demo` has the page, the workers and the sample data: the shop (`shop.sql`), its support tickets (`support.sql`), the example questions (`example.ts`), and two people who see different rows (`people.sql` and `people.ts`). `bridge.ts` lets the shop read the support data, instead of `postgres_fdw`. In the web app, only `web/src/demo.ts` knows about the demo.
+- If an API change breaks what `example.ts` sends, the test fails: update it there.
+- A request must not take a second connection to the metadata while it holds one, for example by using the pool inside `store.InTx`. The demo has only one connection and would wait forever.
+- What visitors created stays in their browser when a new version is published, and migrations run there as in any installation. If the SQL of the databases, `support.ts`, `example.ts`, `people.ts` or the major version of PostgreSQL in PGlite changes, their demo starts from scratch, because old questions or files may no longer fit. `storeMark` in `web/demo/vite.config.ts` decides this.
+- The first dashboard leads visitors through three steps. `demo.spec.ts` follows them with mouse, touch and keyboard, and `shop.test.ts` checks what the text says about the data.
+- `support.sql` generates tickets with patterns to find, such as a product that often breaks. A test recalculates the numbers of the questions from the individual tables.
+- The demo is built without a few large parts that visitors cannot reach, see `cmd/plotgres/heavy.go`. If you change what other code calls there, change `heavy_js.go` too. `make demo` prints the size of each file.
+- At the end, `make demo` opens the demo in Chrome, or in the Chromium that `CHROME` names, and takes the pictures that visitors see while it loads. `website/scripts/demo-pictures.ts` waits for a figure and two charts of the first dashboard by name.
+- `renew.js` reloads the page if a visitor still has an old one whose files are gone. `e2e/demo/server.ts` can simulate that.
+- `web/demo/licences.ts` publishes the licences of everything in the demo as `licences.txt`, including the parts that it shares with [the program](#programs-without-docker). The build fails if a package has none, also for packages inside the JavaScript of PGlite. It cannot detect libraries inside PGlite's WebAssembly or copied into its source, so check the list `insidePGlite` when you update PGlite.
 
-### Its pictures
+<a id="its-pictures"></a>
 
-**The pictures of Plotgres are taken again whenever the website is published**, from a container with the same code. So they always show the present interface. `make site-images` does the same on your computer. It needs Docker and Google Chrome:
+### Website screenshots
 
-- `scripts/website-images.sh` starts Plotgres as the [installation](installation.md#with-a-new-postgresql) says, with the [example](getting-started.md#the-example) of the guide, and removes both afterwards. The commands and the Compose file come from these documents, so a mistake in them is noticed too.
-- `website/scripts/images.ts` makes the questions and the dashboard, also with the data and the SQL of two of the guides, and says what is on each picture. It waits until a page shows what it should. If something is missing, it fails, and the website is not published.
-- `make site-images SITE_IMAGE=ghcr.io/sealos/plotgres:latest` takes them from an image that is there already.
+The screenshots of Plotgres are taken again whenever the website is published, from a container with the same code. `make site-images` does the same on your computer. It needs Docker and Google Chrome.
 
-`docs/images` has the pictures for people who read the guides on GitHub, and for a website that you build yourself. They can be older. Commit new ones when the interface looks different. The README shows the one of the website.
+- `scripts/website-images.sh` starts Plotgres as described in [installation](installation.md#with-a-new-postgresql), with the [example](getting-started.md#the-example) of the guide, and removes both afterwards. The commands and the Compose file come from these pages, so it also notices mistakes in them.
+- `website/scripts/images.ts` creates the questions and the dashboard, also with the data and SQL of two of the guides, and defines what each screenshot shows. If a page does not show what it should, the script fails and the website is not published.
+- `make site-images SITE_IMAGE=ghcr.io/sealos/plotgres:latest` uses an existing image.
+
+`docs/images` has the screenshots for people who read the guides on GitHub, and for websites that you build yourself. They can be older. Commit new ones when the interface looks different. The README shows the one from the website.
 
 ## Screenshots in pull requests
 
-A pull request that changes what people see shows it in its Artifacts tab. Put the images or short videos in a folder outside the repository, then run:
+A pull request that changes the interface shows it in its Artifacts tab. Put the images or short videos in a folder outside the repository, then run:
 
 ```sh
 gh extension install github/gh-pr-artifact # Once.
@@ -780,20 +939,23 @@ scripts/publish-screenshots.sh <pull request> <folder>
 - Running it again replaces the artifact, so publish again after changing the interface.
 - The repository is public. Use only made-up data, and check every image for real names, addresses and hosts first.
 
-## Updates of dependencies
+<a id="updates-of-dependencies"></a>
 
-Dependabot proposes updates every week: Go modules, npm packages, images and GitHub Actions. A version must be at least 3 days old, unless it closes a known security hole.
+## Dependency updates
 
-- **Minor and patch versions** are merged by themselves once the check **Required** has passed. This includes steps such as 0.4 to 0.5.
-- **Major versions** come one by one and wait for a maintainer.
-- **GitHub Actions** wait for a maintainer too, because GitHub does not let a workflow change workflows.
-- If somebody adds a commit to an update, it also waits.
+Dependabot proposes updates every week for Go modules, npm packages, images and GitHub Actions. A version must be at least 3 days old, unless it closes a known security hole.
 
-This changes `master` and the image `edge`, never a release: a maintainer decides when to publish a version. GitHub starts no other workflow after such a merge, so `edge` and the release pull request follow with the next change that a person merges.
+Minor and patch versions, including steps such as 0.4 to 0.5, are merged automatically once the check **Required** has passed. These updates wait for a maintainer:
+
+- major versions, which come one by one
+- GitHub Actions, because GitHub does not let a workflow change workflows
+- updates to which someone added a commit
+
+Automatic merges change `master`, but never publish a release. GitHub starts no other workflow after such a merge, so `edge` and the release pull request are updated with the next change that a person merges.
 
 ## Container images
 
-CI publishes images for amd64 and arm64 to `ghcr.io/sealos/plotgres`, after every other check has passed.
+CI publishes images for amd64 and arm64 to `ghcr.io/sealos/plotgres`, after all other checks have passed.
 
 | Tag | Contents |
 |---|---|
@@ -805,27 +967,38 @@ Each image comes with a list of its contents and a record of how it was built. I
 
 ## Programs without Docker
 
-`scripts/build-programs.sh` builds an archive for Linux on amd64 and arm64 and for macOS on arm64, with the program, the licences and `cmd/plotgres/README.txt`, and the file `SHA256SUMS`. It uses the `Dockerfile` of the image, so the program for Linux is the same file as in the image, byte for byte. `push-image` compares them. Everything is made in images with a fixed digest, and the times in the archive are that of the commit, so everybody who builds the same commit with the same version gets the same archive.
+`scripts/build-programs.sh` builds archives for Linux on amd64 and arm64 and for macOS on arm64, and the file `SHA256SUMS`. Each archive has the program, the licences and `cmd/plotgres/README.txt`.
+
+The script uses the `Dockerfile` of the image, so the Linux program is byte for byte the one in the image. `push-image` compares them. Builds are reproducible: the build images are pinned by digest and the archives use the time of the commit, so the same commit and version always give the same archive.
 
 `plotgres version` prints the version. It comes from the build argument `VERSION`, the tag. Everything that is not a release says `development`.
 
-The image and the archives have `THIRD-PARTY-LICENSES.txt`, because whoever passes on a copy of other software has to pass on its licence. `scripts/go-licences.sh` writes the part of Go and of the modules that are in the program for that platform, and `web/licences.ts` that of the packages in the files of the web app. The demo uses both too. The build fails if something has no licence, or one that is not on the short list in these two files. They allow licences that ask only for their text and the file `NOTICE`, which is included. Before you add another, read what it asks for: MPL-2.0 also wants a way to the source.
+The job `programs` builds the archives, and `try-programs` starts the Linux ones, each on its own architecture. They run in an otherwise empty container, with PostgreSQL 14 and 18, through setup, sign-in and one question. The macOS program is not tested in CI. **Try it on your own Mac before a release**, with `scripts/test-program.sh`. It has no Apple certificate and is not notarized, see [installation](installation.md#macos).
 
-The job `programs` builds the archives, and `try-programs` starts those for Linux, each on its own kind of machine. It runs in a container without anything else, with PostgreSQL 14 and 18: setup, sign-in and one question. Nothing tries the program for macOS on GitHub, which can take hours to find such a machine. **So try it on your own Mac before a release**, with `scripts/test-program.sh`. The programs for macOS have no certificate of Apple and are not notarised, which costs an account at Apple. [Installation](installation.md#macos) says what that means.
+### Licences of dependencies
+
+The image and the archives contain `THIRD-PARTY-LICENSES.txt`. `scripts/go-licences.sh` writes the part for Go and the modules in the program for that platform, and `web/licences.ts` the part for the packages in the web app. The demo uses both too.
+
+The build fails if something has no licence, or one that is not on the short list in these two files. The list allows licences that only require including their text and the file `NOTICE`. Before you add another one, read what it requires: MPL-2.0, for example, also requires a way to get the source.
 
 ## npm packages
 
-[In a Node.js application](node.md), the server runs as WebAssembly in a worker thread. [ADR 64](adr/0064-in-a-node-process.md) says why and how. It is the same source, so new features reach it by themselves. Nothing publishes the packages yet.
+[In a Node.js application](node.md), the server runs as WebAssembly in a worker thread. It is the same source, so the packages get new features automatically. They are not published yet. Background: [ADR 64](adr/0064-in-a-node-process.md).
 
-- `node/packages/core` has the server and the two forms of the handler: `node.ts` for the request and response of Node, and `web.ts` for those of the web standards. Both use `exchange.ts`. The other packages are adapters for one framework each. They have no dependency, and only what the framework needs.
-- **Every connection to the outside goes through `internal/sockets`**, because Go's `net` package connects only within the program there. Use a `pgdial.Dialer`, which does so. An `http.Client` without a dialer does not work in Node, which is better than one that nobody checks.
-- The build tag `nodehost`, together with `GOOS=js`, chooses the files for Node: `node_js.go` in `cmd/plotgres` and `internal/sockets`. Without the tag, `GOOS=js` is the demo. A test checks that no other program has either.
-- A new setting belongs in `node/packages/core/src/settings.ts` too, or a test fails.
-- `scripts/build-packages.sh VERSION FOLDER` builds all of them with one version, that of Plotgres, each in a folder. `order.txt` names the folders in the order in which they can be published.
-- `make test-packages` installs the packed files into an empty folder with npm, and runs small applications there, one for each framework, with the same check (`node/test/check.ts`). `whole.test.ts` goes through everything that Plotgres connects to. `make test-packages TESTS=next.test.ts` and `nestjs.test.ts` are apart, because these two bring hundreds of packages. Add `TEST_PATH=` in front to test at the root of the host.
-- `KEEP=1` leaves the folder with the installed packages, to look at something.
-- CI also starts the packages on Windows, with the PostgreSQL that the machine has. Nobody has tried them on a Windows desktop.
-- `node node/test/measure.ts` compares them with the program.
+- `node/packages/core` has the server and two forms of the handler: `node.ts` for Node's request and response, and `web.ts` for the web standard ones. Both use `exchange.ts`. The other packages are adapters for one framework each. Adapters have no dependencies, and contain only what the framework needs.
+- Every outgoing connection goes through `internal/sockets`, because Go's `net` package can connect only within the program there. Use a `pgdial.Dialer`, which does this. An `http.Client` without a dialer fails in Node, so no connection can get around the checks.
+- The build tag `nodehost`, together with `GOOS=js`, selects the files for Node: `node_js.go` in `cmd/plotgres` and `internal/sockets`. Without the tag, `GOOS=js` builds the demo. A test checks that no other program contains either.
+- Add new settings to `node/packages/core/src/settings.ts` too, or a test fails.
+- `scripts/build-packages.sh VERSION FOLDER` builds all packages with the same version as Plotgres, each in its own folder. `order.txt` lists the folders in the order in which they can be published.
+- `node node/test/measure.ts` compares the packages with the program.
+
+`make test-packages` installs the packed files into an empty folder with npm. It runs a small application for each framework there, all with the same check (`node/test/check.ts`). `whole.test.ts` covers everything that Plotgres connects to.
+
+- `next.test.ts` and `nestjs.test.ts` run only when you ask for them, because they install hundreds of packages: `make test-packages TESTS=next.test.ts`.
+- Add `TEST_PATH=` in front to test at the root of the host.
+- `KEEP=1` keeps the folder with the installed packages, so that you can inspect it.
+
+CI also starts the packages on Windows, with the PostgreSQL of that machine. They have not been tried on a Windows desktop.
 
 ## Releases
 
@@ -838,58 +1011,68 @@ Pull requests are squashed, and their title becomes the commit on `master`. It s
 | `feat!: require PostgreSQL 15` | Major, or minor before version 1.0. Explain what to do in the pull request. |
 | `docs:`, `refactor:`, `test:`, `build:`, `ci:`, `chore:`, `perf:` | `perf` is a patch, the others have none |
 
-Write titles for the people who read the changelog. After each merge, release-please updates a pull request that contains the next version and its changelog. It also sets the version of the Helm chart and of the Terraform module, which is always that of Plotgres, and the numbers in the documents that `release-please-config.json` names. Merging that pull request [releases the version](#what-happens-when-a-version-is-released). The checks of the release pull request wait until a maintainer approves them on GitHub, because a workflow created it.
-
-### What happens when a version is released
-
-GitHub locks the files of a release when it is published, and [recommends](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) to create a draft, attach all files, and then publish it. So the release is a draft until everything else is there. Only people who may write to the repository see a draft.
-
-| | Step | If it fails |
-|---|---|---|
-| 1 | `release.yml`: release-please creates the tag and the draft with the changelog, and starts CI for the tag | If the step of release-please failed, run the job again. Do not leave it, or the next push to `master` does the same. If two drafts are there afterwards, delete one. If only the start of CI failed, running it again does nothing, so start CI: `gh workflow run ci.yml --ref v1.2.3` |
-| 2 | `ci.yml`: all checks, as for `master`. `programs` builds the archives, and `try-programs` starts them | Nothing is public. Run the failed jobs again |
-| 3 | `push-image` uploads the images without a version, and refuses a tag that is not on `master` | The same |
-| 4 | `find-draft` has looked for the draft, right at the start. `attest-programs` signs the archives, and checks the signatures with the command of the installation | The same |
-| 5 | `attach-programs` uploads the archives to the draft, downloads them again and compares them | The same. It replaces what is there |
-| 6 | `publish` signs the images and gives them their versions, also `latest`. **From here on, the version is public as an image** | Run the failed jobs again. The version of an image is set last, so one that has it is complete and stays |
-| 7 | `publish-chart` signs and publishes the chart to `oci://ghcr.io/sealos/charts/plotgres`. `publish-image-sizes` writes the sizes of the images into the draft | Run the failed jobs again |
-| 8 | `publish-release` checks the tag and the files again, and publishes the draft | Run the failed job again. The release is still a draft, and complete |
-| 9 | `start-benchmark` starts the [benchmark](benchmarks.md#the-runs) for the tag. No release waits for it | Nothing is missing. `gh workflow run benchmark.yml --ref v1.2.3` starts it by hand |
-
-"Run the failed jobs again" is **Re-run failed jobs** on the page of the run. It works for 30 days, and as long as the archives of the run are kept. After that, or if in doubt, `gh workflow run ci.yml --ref v1.2.3` starts from step 2. What is already published stays as it is.
-
-What makes this safe:
-
-- **A draft has no tag, but release-please needs one.** Its [documentation](https://github.com/googleapis/release-please/blob/main/docs/manifest-releaser.md) says about `draft`: "By default, GitHub does not create a Git tag for draft releases until they are published." Without the tag, it would put every change since the beginning into the next changelog. CI also runs for the tag. So `release-please-config.json` has `force-tag-creation` next to `draft`: the tag is created first, then the draft. If the tag is already there, a second attempt goes on with the draft.
-- **A tag that a workflow creates starts no CI.** [GitHub](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow) makes an exception for `workflow_dispatch`, which `release.yml` uses.
-- **GitHub accepts several drafts for one tag.** This can happen if release-please fails between the draft and the label of its pull request. The next run then makes another draft, also one for a push to `master`. `scripts/release.sh` then stops and shows their addresses. Delete all but one, not the tag, and run the failed jobs again.
-- **The address of a release answers only when it is published.** The [REST API](https://docs.github.com/en/rest/releases/releases) shows drafts only in the list, and only to a token that may write. So the jobs that need the draft have `contents: write`, and those that sign do not.
-- **Until it is published, the tag is not locked.** So the last step compares it with the commit that was built.
-
-`node scripts/test-release.mjs` tests `scripts/release.sh` with an imitation of GitHub. CI runs it for every pull request, because the script itself runs only for releases.
+Write titles for the people who read the changelog. After each merge, release-please updates a pull request with the next version and its changelog. It also sets the version of the Helm chart and the Terraform module, which is always that of Plotgres, and the version numbers in the documents that `release-please-config.json` names. Merging that pull request [releases the version](#what-happens-when-a-version-is-released).
 
 ### When you release
 
-1. Look at the last run of CI for `master`: it must be green. It has built the same programs and started those for Linux. Try the one for macOS on a Mac: `scripts/build-programs.sh development FOLDER darwin/arm64`, then `scripts/test-program.sh FOLDER/plotgres_darwin_arm64.tar.gz development 18`. So what is new at the release is only the signature, the draft and the publication.
-2. Approve the checks of the release pull request, read its changelog and merge it.
-3. In **Actions**, the run **Release** must be green after a minute, and a run of **CI** for the tag must have started. On the page of the releases there is one draft, which only maintainers see.
-4. CI takes about 20 minutes. If a job fails, read its error, and see the table above.
-5. When it is green, look at the release: it says **Immutable** and **Latest**, and has four files and the sizes of the images. Try one: `gh release download v1.2.3 --pattern 'plotgres_linux_amd64.tar.gz'` and the [command for the signature](security.md#check-what-you-install).
+1. Check that the last CI run for `master` is green. It has built the same programs and started those for Linux. Try the macOS program on a Mac: `scripts/build-programs.sh development FOLDER darwin/arm64`, then `scripts/test-program.sh FOLDER/plotgres_darwin_arm64.tar.gz development 18`.
+2. Approve the checks of the release pull request on GitHub. They wait for a maintainer because a workflow created the pull request. Read its changelog and merge it.
+3. In **Actions**, the run **Release** must be green after a minute, and a **CI** run for the tag must have started. The releases page has one draft, which only people with write access can see.
+4. CI takes about 20 minutes. If a job fails, read its error and see the table below.
+5. When it is green, check the release: it says **Immutable** and **Latest**, and has four files and the sizes of the images. Try one: `gh release download v1.2.3 --pattern 'plotgres_linux_amd64.tar.gz'` and the [command for the signature](security.md#check-what-you-install).
 
-If a job fails because of a mistake in the repository, running it again does not help: CI for a tag uses the files of the tag.
+### What happens when a version is released
 
-- **Before step 6**, give up this version: delete the draft, keep the tag, correct the mistake on `master` and release the next version. Never move the tag.
-- **If `publish` or `publish-chart` cannot succeed**, give it up in the same way. Images that already have the number stay, and nothing announces them. `latest` can point to them until the next version is out, so do not wait with it.
-- **If only the sizes or `publish-release` cannot succeed**, everything is there, so finish the version. On your computer, at the newest `master`, `scripts/publish-image-sizes.sh v1.2.3` writes the sizes, and `scripts/release.sh publish v1.2.3 <commit>` publishes the release. The commit is the one that CI built: `gh run list --repo Sealos/plotgres --workflow ci.yml --branch v1.2.3 --json headSha,conclusion,url`. Compare it with the merge of the release pull request on `master`. You can also write the sizes later, because GitHub does not lock the notes.
+GitHub locks the files of a release when it is published, so the release stays a draft until everything is attached, as [GitHub recommends](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
 
-A tag that somebody pushes by hand has no draft, so `find-draft` fails, and CI signs and publishes nothing. If it is on `master`, its images are uploaded without a version, as for every commit. Versions come only from the release pull request.
+| | Step | If it fails |
+|---|---|---|
+| 1 | `release.yml`: release-please creates the tag and the draft with the changelog, and starts CI for the tag | If the release-please step failed, run the job again soon, because the next push to `master` also runs release-please. If there are two drafts afterwards, delete one. If only starting CI failed, running the job again does nothing, so start CI yourself: `gh workflow run ci.yml --ref v1.2.3` |
+| 2 | `ci.yml`: all checks, as for `master`. `programs` builds the archives, and `try-programs` starts them | Nothing is public. Run the failed jobs again |
+| 3 | `push-image` uploads the images without a version, and refuses a tag that is not on `master` | The same |
+| 4 | `find-draft` has looked for the draft, right at the start. `attest-programs` signs the archives, and checks the signatures with the command from the installation guide | The same |
+| 5 | `attach-programs` uploads the archives to the draft, downloads them again and compares them | The same. It replaces existing files |
+| 6 | `publish` signs the images and gives them their versions, including `latest`. **From here on, the version is public as an image** | Run the failed jobs again. The version of an image is set last, so an image that has one is complete and stays |
+| 7 | `publish-chart` signs and publishes the chart to `oci://ghcr.io/sealos/charts/plotgres`. `publish-image-sizes` writes the sizes of the images into the draft | Run the failed jobs again |
+| 8 | `publish-release` checks the tag and the files again, and publishes the draft | Run the failed job again. The release is still a draft, and complete |
+| 9 | `start-benchmark` starts the [benchmark](benchmarks.md#the-runs) for the tag. The release does not wait for it | Nothing is missing. Start it by hand with `gh workflow run benchmark.yml --ref v1.2.3` |
 
-The comment of release-please in its pull request links to the draft. That link stops working when the release is published.
+To run the failed jobs again, use **Re-run failed jobs** on the page of the run. This works for 30 days, and as long as the archives of the run are kept. After that, or if in doubt, `gh workflow run ci.yml --ref v1.2.3` starts from step 2. Anything already published stays as it is.
 
-### What never changes
+Keep these details in mind when you change the release workflows:
 
-Published versions never change. GitHub locks the tag and the files of a release, though not its notes, and CI refuses to replace an image or chart that has a version number. To correct a release, publish the next one. Only `latest`, `edge` and tags such as `1.2` move, always forward. To pin an image for good, use its digest.
+- release-please needs a tag, but GitHub [creates none for a draft](https://github.com/googleapis/release-please/blob/main/docs/manifest-releaser.md). Without it, the next changelog would contain every change since the beginning, and CI could not run for the tag. `release-please-config.json` therefore has `force-tag-creation` next to `draft`: the tag is created first, then the draft. If the tag already exists, a second attempt continues with the draft.
+- A tag created by a workflow does not start CI. `release.yml` uses `workflow_dispatch`, for which [GitHub makes an exception](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow).
+- GitHub accepts several drafts for one tag. This can happen if release-please fails between creating the draft and labelling its pull request, because the next run, even one for a push to `master`, creates another draft. `scripts/release.sh` then stops and prints their addresses. Delete all but one, keep the tag, and run the failed jobs again.
+- The [REST API](https://docs.github.com/en/rest/releases/releases) shows drafts only in the list of releases, and only to a token with write access. The jobs that need the draft therefore have `contents: write`, and those that sign do not.
+- The tag is not locked until the release is published, so the last step compares it with the commit that was built.
 
-CI publishes a version only if its tag points to a commit on `master`.
+`node scripts/test-release.mjs` tests `scripts/release.sh` against a mock of GitHub. CI runs it, because the script itself runs only for releases.
 
-The repository needs these settings: releases are immutable, GitHub Actions may create pull requests, and squash commits take the title of the pull request. Without the second there is no release pull request; without the third, a pull request with a single commit takes the title of that commit and can be missing from the changelog. After the first release, make the package `charts/plotgres` public in its settings on GitHub: new packages are private, and nobody else could install the chart.
+### If a release cannot be completed
+
+CI for a tag uses the files of the tag, so running a job again does not help if the mistake is in the repository. What to do depends on the step:
+
+- **Before step 6**, give up this version: delete the draft, keep the tag, fix the mistake on `master` and release the next version. Never move the tag.
+- **If `publish` or `publish-chart` cannot succeed**, give up the version in the same way. Images that already have the number stay, but nothing announces them. `latest` can point to them until the next version is out, so do not wait long with that release.
+- **If only the sizes or `publish-release` cannot succeed**, everything is there, so finish the version from your computer, on the newest `master`. `scripts/publish-image-sizes.sh v1.2.3` writes the sizes, and `scripts/release.sh publish v1.2.3 <commit>` publishes the release. The commit is the one that CI built: `gh run list --repo Sealos/plotgres --workflow ci.yml --branch v1.2.3 --json headSha,conclusion,url`. Compare it with the merge of the release pull request on `master`. You can also write the sizes later, because GitHub does not lock the release notes.
+
+Versions come only from the release pull request. A tag pushed by hand has no draft, so `find-draft` fails, and CI signs and publishes nothing. If the tag is on `master`, its images are uploaded without a version, as for every commit.
+
+release-please links to the draft in a comment on its pull request. That link stops working when the release is published.
+
+<a id="what-never-changes"></a>
+
+### Published versions are immutable
+
+GitHub locks the tag and the files of a release, but not its notes. CI refuses to replace an image or chart that has a version number, and publishes a version only if its tag points to a commit on `master`. To correct a release, publish the next one. Only `latest`, `edge` and tags such as `1.2` move, always forward. To pin an image permanently, use its digest.
+
+### Repository settings
+
+The repository needs these settings on GitHub:
+
+- Releases are immutable.
+- GitHub Actions may create pull requests. Otherwise there is no release pull request.
+- Squash commits take the title of the pull request. Otherwise a pull request with a single commit takes the title of that commit, and can be missing from the changelog.
+
+After the first release, make the package `charts/plotgres` public in its settings on GitHub. New packages are private, and nobody else could install the chart.
