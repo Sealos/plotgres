@@ -62,8 +62,10 @@ if [[ -z ${1:-} ]]; then
 	within 'cd /src/go && go test -count=1 -tags integration ./... && cd examples && go test -count=1 -tags integration . && go vet ./...'
 fi
 
-# A cache of its own, because the version is another one each time. The other modules can come from the usual one.
-modules='export GOMODCACHE=/modules GOPRIVATE=github.com/Sealos/plotgres GOPROXY=file:///downloads/cache/download,https://proxy.golang.org,direct'
+# A cache of its own, because this version has other code each time. The name differs too: Go remembers what is in a folder of a
+# module, which never changes otherwise. The other modules can come from the usual cache.
+folder=/modules-$(date +%s)
+modules='export GOMODCACHE='$folder' GOPRIVATE=github.com/Sealos/plotgres GOPROXY=file:///downloads/cache/download,https://proxy.golang.org,direct'
 if [[ -z ${1:-} ]]; then
 	within "$modules; /work/repository/scripts/go-package.sh $version /work/built/webapp /work/built/web-licences.txt"
 fi
@@ -79,6 +81,6 @@ within "$modules; cd /work/program
 	cmp \"\$folder/LICENSE\" /src/LICENSE
 	diff -r \"\$folder/webapp\" /work/built/webapp
 	grep -q MIT \"\$folder/THIRD-PARTY-LICENSES.txt\"
-	du -sm /modules/cache/download/github.com/\!sealos | awk '{ print \"Both modules are \" \$1 \" MB to download\" }'"
+	du -sm $folder/cache/download/github.com/\!sealos | awk '{ print \"Both modules are \" \$1 \" MB to download\" }'"
 echo "The program with a database of its own:"
 within 'cd /src/go/examples && PLOTGRES_TEST_PROGRAM=/work/program/program go test -count=1 -tags integration -run TestTheProgramOfARelease -v .' </dev/null

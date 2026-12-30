@@ -31,6 +31,8 @@ type batches struct {
 	w          http.ResponseWriter
 	controller *http.ResponseController
 	ended      atomic.Bool // the query has ended
+	// giving is held while watch uses the writer, which nobody may do after end. mu would not do: a write that waits holds it.
+	giving sync.Mutex
 
 	mu       sync.Mutex
 	pending  []byte
@@ -57,12 +59,22 @@ func (b *batches) watch(ctx context.Context) {
 	context.AfterFunc(ctx, b.guard.Wrap(func() {
 		// ctx also ends when the query succeeds. Then ended is set long before this.
 		time.Sleep(partingTime)
-		for !b.ended.Load() {
-			// Repeated, because each write starts by extending the deadline.
-			_ = b.controller.SetWriteDeadline(time.Now())
+		// Repeated, because each write starts by extending the deadline.
+		for b.giveUp() {
 			time.Sleep(partingTime / 10)
 		}
 	}))
+}
+
+// giveUp ends a write that waits, and returns false once nobody writes any more.
+func (b *batches) giveUp() bool {
+	b.giving.Lock()
+	defer b.giving.Unlock()
+	if b.ended.Load() {
+		return false
+	}
+	_ = b.controller.SetWriteDeadline(time.Now())
+	return true
 }
 
 // spill sends what appendTo has so far if it is enough, and returns the rest.
@@ -155,7 +167,9 @@ func (b *batches) stopTimer() {
 // end is called when the query has ended. The response belongs to the caller
 // from then on, except for what finish still sends.
 func (b *batches) end() {
+	b.giving.Lock()
 	b.ended.Store(true)
+	b.giving.Unlock()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.stopTimer()

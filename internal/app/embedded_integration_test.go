@@ -3,12 +3,16 @@
 package app
 
 import (
+	"context"
+	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -37,6 +41,13 @@ func embed(t *testing.T, failed func(error)) (*Embedded, *lockedBuffer) {
 		t.Fatal(err)
 	}
 	return e, logs
+}
+
+func clientOf(version int) *http.Client {
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(version == 1)
+	protocols.SetHTTP2(version == 2)
+	return &http.Client{Transport: &http.Transport{Protocols: protocols, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
 }
 
 // A panic outside of a request would end the application.
@@ -84,13 +95,9 @@ func TestAnAnswerThatWasCutOffDoesNotLookWhole(t *testing.T) {
 	web.StartTLS()
 	defer web.Close()
 	for _, version := range []int{1, 2} {
-		transport := web.Client().Transport.(*http.Transport).Clone()
-		transport.Protocols = new(http.Protocols)
-		transport.Protocols.SetHTTP1(version == 1)
-		transport.Protocols.SetHTTP2(version == 2)
-		response, err := (&http.Client{Transport: transport}).Get(web.URL + "/analytics/file")
+		response, err := clientOf(version).Get(web.URL + "/analytics/file")
 		if err != nil {
-			continue // Nothing arrived, which is as good.
+			t.Fatal(err)
 		}
 		content, err := io.ReadAll(response.Body)
 		_ = response.Body.Close()
@@ -119,4 +126,156 @@ func TestTheStartCanTakeLongerThanTheHostWaits(t *testing.T) {
 	if response.StatusCode != http.StatusUnauthorized || response.ProtoMajor != 2 {
 		t.Errorf("%s with %s", response.Status, response.Proto)
 	}
+}
+
+type onlyFlushes struct{ http.ResponseWriter }
+
+func (w onlyFlushes) Flush() { w.ResponseWriter.(http.Flusher).Flush() }
+
+type onlyWrites struct{ http.ResponseWriter }
+
+// Whatever an application puts around Plotgres, and whatever a client does: a request gets its answer, and Close ends all of
+// Plotgres, with its connections to the database.
+func TestAClientThatStallsKeepsNothing(t *testing.T) {
+	t.Parallel()
+	const signIn = `{"email": "nobody@example.com", "password": "a made-up password"}`
+	around := map[string]func(http.ResponseWriter) http.ResponseWriter{
+		"nothing":            func(w http.ResponseWriter) http.ResponseWriter { return w },
+		"no deadlines":       func(w http.ResponseWriter) http.ResponseWriter { return onlyFlushes{w} },
+		"nothing but writes": func(w http.ResponseWriter) http.ResponseWriter { return onlyWrites{w} },
+	}
+	for _, when := range []string{"while it starts", "while it refuses", "at Close, with a body", "at Close, with an answer", "at Close, during the start"} {
+		for middleware, wrap := range around {
+			for _, version := range []int{1, 2} {
+				t.Run(fmt.Sprintf("%s/%s/HTTP %d", when, middleware, version), func(t *testing.T) {
+					t.Parallel()
+					e, _ := embed(t, nil)
+					e.grace = 100 * time.Millisecond
+					web := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { e.ServeHTTP(wrap(w), r) }))
+					web.Config.ErrorLog = slog.NewLogLogger(slog.DiscardHandler, slog.LevelError)
+					web.EnableHTTP2 = true
+					starting := when == "while it starts" || when == "at Close, during the start"
+					if starting {
+						e.opened = make(chan struct{})
+						e.open = sync.OnceFunc(func() { close(e.opened) })
+						if middleware == "nothing" { // Nobody else can lift them.
+							web.Config.ReadTimeout, web.Config.WriteTimeout = 200*time.Millisecond, 200*time.Millisecond
+						}
+					}
+					if when == "at Close, with an answer" {
+						e.handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+							for {
+								if _, err := w.Write(make([]byte, 64<<10)); err != nil {
+									return
+								}
+							}
+						})
+					}
+					if when == "while it refuses" {
+						e.fail(errors.New("made up"))
+					}
+					web.StartTLS()
+					defer web.Close()
+					defer web.CloseClientConnections()
+
+					ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+					defer cancel()
+					body, more := io.Pipe()
+					defer func() { _ = more.Close() }()
+					go func() {
+						_, _ = io.WriteString(more, signIn[:10])
+						if when == "at Close, with an answer" { // HTTP/1 waits for the body before it sends one.
+							_ = more.Close()
+						}
+					}()
+					r, err := http.NewRequestWithContext(ctx, "POST", web.URL+"/analytics/api/session", body)
+					if err != nil {
+						t.Fatal(err)
+					}
+					r.Header.Set("Content-Type", "application/json")
+					type answer struct {
+						status int
+						err    error
+					}
+					answered := make(chan answer, 1)
+					go func() {
+						response, err := clientOf(version).Do(r)
+						if err != nil {
+							answered <- answer{0, err}
+							return
+						}
+						if when != "at Close, with an answer" { // There, the client reads only the status.
+							_ = response.Body.Close()
+						}
+						answered <- answer{response.StatusCode, nil}
+					}()
+					want := func(status int) {
+						t.Helper()
+						select {
+						case got := <-answered:
+							if got.status != status {
+								t.Errorf("the client got %d, %v, want %d", got.status, got.err, status)
+							}
+						case <-time.After(5 * time.Second):
+							t.Error("the client gets no answer")
+						}
+					}
+
+					switch when {
+					case "while it starts":
+						time.Sleep(600 * time.Millisecond) // Longer than the limits of the application.
+						e.open()
+						_, _ = io.WriteString(more, signIn[10:])
+						_ = more.Close()
+						want(http.StatusUnauthorized)
+					case "while it refuses":
+						want(http.StatusServiceUnavailable)
+					case "at Close, with an answer":
+						want(http.StatusOK)
+						time.Sleep(200 * time.Millisecond) // Until everything on the way is full.
+					default:
+						time.Sleep(200 * time.Millisecond)
+					}
+					began := time.Now()
+					if err := e.Close(); err != nil || time.Since(began) > 5*time.Second {
+						t.Errorf("Close: %v after %s", err, time.Since(began))
+					}
+					if left := e.metadata.Pool().Stat().TotalConns(); left != 0 {
+						t.Errorf("%d connections to the database are left", left)
+					}
+					if when == "at Close, during the start" {
+						want(http.StatusServiceUnavailable)
+					}
+				})
+			}
+		}
+	}
+}
+
+// Nobody waits for the function of the application, so it can come late.
+func TestAMistakeInTheFunctionForErrors(t *testing.T) {
+	t.Parallel()
+	called, goOn := make(chan struct{}), make(chan struct{})
+	e, logs := embed(t, func(error) {
+		close(called)
+		<-goOn
+		panic("a mistake of the application") // Such as sending on a channel that it has closed.
+	})
+	e.fail(errors.New("made up"))
+	<-called
+	if err := e.Close(); err != nil {
+		t.Error(err)
+	}
+	close(goOn)
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(logs.String(), "a mistake of the application"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the log is %s", logs)
+		}
+	}
+	// After Close, nobody wants to hear of it any more.
+	closed, _ := embed(t, func(error) { t.Error("the application is told after Close") })
+	if err := closed.Close(); err != nil {
+		t.Error(err)
+	}
+	closed.tell(errors.New("late"))
 }

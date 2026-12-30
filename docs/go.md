@@ -112,9 +112,12 @@ router.Mount("/analytics", analytics)
 ### Gin
 
 ```go
-router := gin.Default()
+router := gin.New()
 router.Any("/analytics/*path", gin.WrapH(analytics))
+own := router.Group("/", gin.Logger(), gin.Recovery())
 ```
+
+`gin.Default()` adds an access log to every route, which would contain [secrets](#middleware).
 
 ### Echo
 
@@ -132,6 +135,10 @@ Keep middleware that compresses responses, sets security headers or reads reques
 router.Group(func(own chi.Router) {
 	own.Use(middleware.Compress(5), middleware.Recoverer)
 ```
+
+Leave Plotgres out of access logs that contain the whole path. Some of its paths are secrets, such as the [addresses for events from programs](daily-use.md#events-from-a-program). Plotgres logs its own requests, without these secrets.
+
+If middleware replaces the `http.ResponseWriter`, its writer should have a method `Unwrap`, as `http.ResponseController` expects. Without it, Plotgres still ends its own work in time, but it can't lift your `ReadTimeout` and `WriteTimeout` or close the connection of a client that stalls, and your framework may end a response that was cut off as if it were complete.
 
 Don't wrap Plotgres in `http.TimeoutHandler`. It would cut off long queries, and hold every result in memory until it is complete.
 

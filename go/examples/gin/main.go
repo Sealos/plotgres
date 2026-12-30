@@ -18,8 +18,9 @@ func main() {
 	}
 	defer analytics.Close()
 
-	router := gin.Default()
+	router := gin.New()
 	router.Any("/analytics/*path", gin.WrapH(analytics))
-	router.GET("/hello", func(c *gin.Context) { c.String(http.StatusOK, "Hello from the application") })
+	own := router.Group("/", gin.Logger(), gin.Recovery())
+	own.GET("/hello", func(c *gin.Context) { c.String(http.StatusOK, "Hello from the application") })
 	log.Print(router.Run(":8080"))
 }

@@ -30,10 +30,13 @@ Applications in Node.js can have Plotgres below a path. Those in Go could not, a
 |---|---|
 | Time for a body, 30 seconds | The same, for each request |
 | Time for each write, 30 seconds, and none for the whole answer | The same. It replaces the limits of the application, which would cut queries |
-| Cancelling requests at the end | The same, with a context for each request |
+| Cancelling requests at the end | The same, with a context for each request, and no more waiting for its client |
 | Time for the header, for connections without a request, size of the header | Only the application can set them, see [the guide](../go.md#limits-of-your-server) |
 | At most 2,000 connections, of which the one that was idle longest goes first | As above |
 
+- **Plotgres works on a request in a goroutine of its own, and that of the application only passes on what is written** (`internal/server/visit.go`). Middleware often has a writer that hides the deadlines of the connection. Then no deadline ends a read or a write, and with one goroutine `Close` would wait for a client that stalls, with the connections to the database open. Now the time limits are kept twice: by Plotgres itself, which always ends in time, and on the connection where it can be reached, which only that frees. What is left without deadlines is the goroutine of the application, until the client goes away.
+- Between two writes there is no deadline. HTTP/2 ends an answer at its deadline even if nobody writes, and a query can pause for longer than 30 seconds. The program speaks only HTTP/1.1, where a deadline counts only during a write, so this never happened there.
+- If the application's function for errors panics, the log says so. It is called from a goroutine of Plotgres, where the application could not catch it.
 - A framework can catch the panic with which a handler tells `net/http` to cut an answer off, and end the answer as if it were whole. So the connection cannot be written to any more before that panic goes on. Otherwise a part of an export would look like all of it.
 - A path that `http.StripPrefix` took off comes back, but only if it is exactly that of `PLOTGRES_PUBLIC_URL`, by the address as it was sent.
 - Middleware can put an address without a port into `RemoteAddr`. It counts. The program never sees one.
