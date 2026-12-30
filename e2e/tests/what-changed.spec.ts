@@ -23,12 +23,12 @@ const monthly = {
 };
 const states = { name: "states", label: "States", type: "text", default_value: null, multiple: true, required: false };
 
-async function sales(library: Library, level: "explore" | "view" = "explore") {
+async function sales(library: Library, level: "explore" | "view" = "explore", numbers: Record<string, unknown> = {}) {
   const connection = await library.connection({ default_access: level });
   const question = await library.built(connection, monthly, {
     name: "Orders by month",
     parameters: [states],
-    ...chart("line", "ordered_at_month", "count"),
+    visualization: { ...chart("line", "ordered_at_month", "count").visualization, ...numbers },
   });
   const dashboard = await library.dashboard(
     [{ question, width: 12, height: 6, mappings: [{ parameter: "states", filter: "state" }] }],
@@ -158,13 +158,30 @@ test.describe("as an editor", () => {
 
   test("it fits a phone", async ({ page, library }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    const { dashboard } = await sales(library);
+    // As wide as an amount of money with thousands and cents.
+    const { dashboard } = await sales(library, "explore", { number_prefix: "€10,", decimals: 2 });
     await page.goto(`/dashboards/${dashboard.id}`);
     const dialog = await ask(page);
     const table = dialog.getByRole("table");
     await expect(table).toBeVisible();
     const box = await table.boundingBox();
     expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(390);
+    // Only the padding of a button stands out, so that its number is below the others.
+    expect(await table.evaluate((all) => all.scrollWidth - all.clientWidth)).toBeLessThanOrEqual(4);
+    const sideways = await dialog.evaluate(
+      (all) =>
+        [all, ...all.querySelectorAll("*")].filter(
+          (each) =>
+            /auto|scroll/.test(getComputedStyle(each).overflowX) &&
+            each.scrollWidth > each.clientWidth &&
+            each.contains(all.querySelector("table")),
+        ).length,
+    );
+    expect(sideways).toBe(0);
+    // The names are not broken between their letters to make room for the numbers.
+    for (const name of await table.getByRole("rowheader").all()) {
+      expect((await name.boundingBox())?.height).toBeLessThan(40);
+    }
     await screenshot(page, "changed-phone");
   });
 });

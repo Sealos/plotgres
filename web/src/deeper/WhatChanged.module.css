@@ -168,12 +168,49 @@
     display: none;
   }
 
-  .parts th,
-  .parts td {
-    padding-inline: var(--space-1);
+  /* Four columns have no room. The change stands beside the name, and the two periods below them. */
+  .parts,
+  .parts thead,
+  .parts tbody,
+  .parts tfoot {
+    display: block;
   }
 
-  .parts td:last-of-type {
-    padding-right: 0;
+  .parts tr {
+    display: grid;
+    grid-template: "name change" "before now" / 1fr auto;
+    align-items: center;
+    column-gap: var(--space-3);
+    padding-block: var(--space-1);
+  }
+
+  .parts th,
+  .parts td {
+    padding-inline: 0;
+  }
+
+  .parts tr > :nth-child(1) {
+    grid-area: name;
+  }
+
+  .parts tr > :nth-child(2) {
+    grid-area: before;
+    text-align: left;
+  }
+
+  .parts tr > :nth-child(3) {
+    grid-area: now;
+  }
+
+  .parts tr > :nth-child(4) {
+    grid-area: change;
+  }
+
+  .parts button {
+    margin-inline: calc(-1 * var(--space-1));
+  }
+
+  .word {
+    width: auto;
   }
 }
