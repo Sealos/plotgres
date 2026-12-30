@@ -73,6 +73,9 @@ async function ask(url) {
 
 const pause = (seconds) => new Promise((resolve) => { setTimeout(resolve, seconds * 1000); });
 
+/** A website that is there if the network is. */
+const reference = "https://www.postgresql.org/";
+
 /** Asks for each address, one after the other for each host. A link is only broken if it is three times in a row. */
 async function lookAtLinks(places, earlier) {
   const hosts = Map.groupBy(places.keys(), (url) => new URL(url).host);
@@ -95,6 +98,8 @@ async function lookAtLinks(places, earlier) {
         answer = await ask(url);
         problem = judgeAnswer(answer);
         if (problem === undefined) break;
+        // Without a network here, no website has an address.
+        if (answer.code === "ENOTFOUND" && (await ask(reference)).status === undefined) throw new Error("The network is away, so nobody knows which links are broken.");
       }
       silent = answer.status === undefined && problem === undefined ? silent + 1 : 0;
       if (answer.status === undefined) unreachable++;
