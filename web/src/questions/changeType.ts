@@ -58,10 +58,19 @@ function flowsFrom(result: ResultSet, { x, group }: NamedChartSpec): { x: string
   return { x: start, ...(end === undefined ? {} : { group: end }) };
 }
 
+/** The chart with the columns that it had before it showed flows, unless a person chose others since. */
+function withoutFlows(result: ResultSet, spec: NamedChartSpec, before: NamedChartSpec | undefined): NamedChartSpec {
+  if (before === undefined || !kindOf(spec.type).flows || kindOf(before.type).flows) {
+    return spec;
+  }
+  const ends = flowsFrom(result, before);
+  return ends.x === spec.x && ends.group === spec.group ? withOptional({ ...spec, x: before.x }, "group", before.group) : spec;
+}
+
 /** changeType between two kinds that are no map. */
 function changeChart(result: ResultSet, spec: NamedChartSpec, type: ChartType): NamedChartSpec {
   const { formerly, ...now } = spec;
-  const full = whole(result, now, formerly?.chart);
+  const full = whole(result, type === spec.type ? now : withoutFlows(result, now, formerly?.chart), formerly?.chart);
   const start = suggestSeries(result);
   // A card has no axis, so what comes after it needs one.
   // Countries most likely have a column of that name.
@@ -80,7 +89,8 @@ function changeChart(result: ResultSet, spec: NamedChartSpec, type: ChartType): 
   if (type !== "boxplot" && type !== "histogram" && !kindOf(type).flows && moreLevels(type) === 0 && start !== undefined && start.x !== "" && fits(result, now) && !fits(result, next)) {
     return { ...start, ...look(now), type }; // What comes to light belongs to columns that are gone.
   }
-  const isLess = (moreLevels(type) > 0 && group !== undefined && full.group === undefined) || next.stacked !== (full.stacked === true) ||
+  const isLess = (kindOf(type).flows && (next.x !== full.x || next.group !== full.group)) ||
+    (moreLevels(type) > 0 && group !== undefined && full.group === undefined) || next.stacked !== (full.stacked === true) ||
     full.series.some(({ asLine, rightAxis }, index) => next.series[index] === undefined || next.series[index].asLine !== asLine || next.series[index].rightAxis !== rightAxis);
   return isLess ? { ...next, formerly: { chart: full } } : next;
 }

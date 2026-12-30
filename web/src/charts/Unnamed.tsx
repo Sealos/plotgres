@@ -1,10 +1,8 @@
+import { mostWords } from "./mapParts";
 import styles from "./TreeFrame.module.css";
 import type { TreeChart, TreePart } from "./treeModel";
 
-/** Four rings can have hundreds, and the table has them all. */
-const mostWords = 30;
-
-/** Nobody can point at an area on paper, so those without a name are listed below. */
+/** Nobody can point at an area on paper, so those without their whole name are listed below. */
 export function Unnamed({ chart, parts }: { chart: TreeChart; parts: readonly TreePart[] }) {
   const more = parts.length - mostWords;
   return parts.length === 0 ? null : (

@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, use, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, use, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import chartStyles from "./Chart.module.css";
 import { type Measure, measureIn } from "./measure";
@@ -59,8 +59,10 @@ export function TreeFrame({ chart, children, below }: { chart: TreeChart; childr
     return () => { window.removeEventListener("scroll", close, { capture: true }); };
   }, [isPointed]);
   const current = reached?.chart === chart ? reached.path : undefined;
-  const room = size === undefined || measure === undefined ? undefined : { ...size, measure };
-  const drawing = room === undefined ? null : children(room, current?.join("."));
+  const room = useMemo(() => (size === undefined || measure === undefined ? undefined : { ...size, measure }), [size, measure]);
+  const currentKey = current?.join(".");
+  // The tooltip follows the pointer, and there can be thousands of parts that stay as they are.
+  const drawing = useMemo(() => (room === undefined ? null : children(room, currentKey)), [children, room, currentKey]);
   const picture = <div role="img" aria-label={describeTree(chart)} className={styles.picture} style={paperHeight === undefined ? undefined : { height: "auto", minHeight: paperHeight }}>{drawing}</div>;
   if (paper !== undefined) {
     return <div ref={container} className={styles.paper} {...(room === undefined ? waitingMark : {})}>{picture}{room === undefined ? null : below?.(room)}</div>;

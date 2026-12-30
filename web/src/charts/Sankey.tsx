@@ -128,8 +128,8 @@ function Diagram({ chart, back, layers, size }: DiagramProps) {
   const shapes = useMemo(() => shapesOf(chart, back, layers, size), [chart, back, layers, size]);
   const { layout, paths, leftOf, labelRoom, last, height } = shapes;
   const area = useRef<HTMLDivElement>(null);
-  const [reached, setReached] = useState<{ chart: SankeyChart; place: SankeyPlace }>();
-  const [pointed, setPointed] = useState<{ place: SankeyPlace; x: number; y: number }>();
+  const [reached, setReached] = useState<{ chart: SankeyChart; place: SankeyPlace; isLow: boolean }>();
+  const [pointed, setPointed] = useState<{ place: SankeyPlace; x: number; y: number; isLow: boolean }>();
   const [hasFocus, setHasFocus] = useState(false);
   const current = reached?.chart === chart ? reached.place : undefined;
   const active = pointed?.place ?? (hasFocus ? current : undefined);
@@ -159,6 +159,8 @@ function Diagram({ chart, back, layers, size }: DiagramProps) {
     const top = flow === undefined || !("flow" in place) ? (node?.top ?? 0) + (node?.height ?? 0) / 2 : (place.side === "out" ? flow.fromTop : flow.toTop) + flow.height / 2;
     return { x: leftOf(node?.layer ?? 0) + nodeWidth / 2, y: top };
   };
+  /** Whether that is in the lower half of what can be seen. A tooltip has room above it then. */
+  const isLowAt = (y: number) => area.current !== null && y - area.current.scrollTop > area.current.clientHeight / 2;
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.altKey || event.ctrlKey || event.metaKey) {
       return;
@@ -167,13 +169,13 @@ function Diagram({ chart, back, layers, size }: DiagramProps) {
       event.preventDefault();
       const next = nextSankeyPlace(chart, layout, current, event.key);
       setPointed(undefined);
-      setReached(next && { chart, place: next });
       if (next !== undefined && area.current !== null) {
         const { scrollTop, clientHeight } = area.current;
         const { y } = middleOf(next);
         if (y < scrollTop + 20 || y > scrollTop + clientHeight - 20) {
           area.current.scrollTop = y - clientHeight / 2;
         }
+        setReached({ chart, place: next, isLow: isLowAt(y) });
       }
     } else if ((event.key === "Enter" || event.key === " ") && current !== undefined) {
       event.preventDefault();
@@ -185,7 +187,8 @@ function Diagram({ chart, back, layers, size }: DiagramProps) {
   const pointerAt = (place: SankeyPlace) => (event: PointerEvent) => {
     const box = area.current?.getBoundingClientRect();
     if (box !== undefined) {
-      setPointed({ place, x: event.clientX - box.left, y: event.clientY - box.top + (area.current?.scrollTop ?? 0) });
+      const y = event.clientY - box.top + (area.current?.scrollTop ?? 0);
+      setPointed({ place, x: event.clientX - box.left, y, isLow: isLowAt(y) });
     }
   };
   const mark = (place: SankeyPlace) => (isPaper ? {} : {
@@ -195,7 +198,7 @@ function Diagram({ chart, back, layers, size }: DiagramProps) {
     "data-part": (handler !== undefined && partOf(place) !== undefined) || undefined,
   });
   const colorOf = (node: number) => `var(--chart-${String(nodes[node]?.color ?? "other")})`;
-  const tip = active === undefined ? undefined : { ...wordsOf(chart, active), at: pointed ?? middleOf(active) };
+  const tip = active === undefined ? undefined : { ...wordsOf(chart, active), at: pointed ?? { ...middleOf(active), isLow: reached?.isLow === true } };
 
   const drawing = (
     <div className={styles.drawing} style={{ height }} role="img" aria-label={`${describe(chart)}.`}>
@@ -230,7 +233,7 @@ function Diagram({ chart, back, layers, size }: DiagramProps) {
         </span>
       ))}
       {tip !== undefined && (
-        <span className={styles.tip} style={{ top: tip.at.y, ...(tip.at.x > size.width / 2 ? { right: size.width - tip.at.x + 14 } : { left: tip.at.x + 14 }) }} data-low={tip.at.y > height / 2 || undefined}>
+        <span className={styles.tip} style={{ top: tip.at.y, ...(tip.at.x > size.width / 2 ? { right: size.width - tip.at.x + 14 } : { left: tip.at.x + 14 }) }} data-low={tip.at.isLow || undefined}>
           <strong>{tip.title}</strong>
           <span>{tip.value}</span>
           <span className={styles.more}>{tip.more}</span>

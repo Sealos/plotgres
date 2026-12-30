@@ -154,8 +154,15 @@ export function sizesOf(count: number, flows: readonly Flow[]): number[] {
 /** How high a drawing has to be for the fullest layer, if each node needs this much on average. */
 export const heightFor = (layers: readonly (readonly number[])[], room: number) => Math.max(...layers.map(({ length }) => length)) * room;
 
+/** The flows with values up to 1, so that a height divided by them is a number even where all of them are tiny. */
+function upToOne(flows: readonly Flow[]): readonly Flow[] {
+  const largest = flows.reduce((most, { value }) => Math.max(most, value), 0);
+  return largest > 0 ? flows.map((flow) => ({ ...flow, value: flow.value / largest })) : flows;
+}
+
 /** Places everything between 0 and `height`, with at least `gap` between two nodes of a layer. `height` has to be more than all gaps of a layer. */
-export function placeFlows(count: number, flows: readonly Flow[], back: ReadonlySet<number>, height: number, gap: number, layers = orderNodes(count, flows, back)): FlowLayout {
+export function placeFlows(count: number, given: readonly Flow[], back: ReadonlySet<number>, height: number, gap: number, layers = orderNodes(count, given, back)): FlowLayout {
+  const flows = upToOne(given);
   const sizes = sizesOf(count, flows);
   const sumOf = (layer: readonly number[]) => layer.reduce((sum, node) => sum + (sizes[node] ?? 0), 0);
   const scale = Math.max(Math.min(...layers.map((layer) => (height - (layer.length - 1) * gap) / sumOf(layer))), 0);

@@ -179,8 +179,25 @@ type (
 	PlacedFlow struct{ FromTop, ToTop, Height float64 }
 )
 
+// upToOne returns the flows with values up to 1, so that a height divided by them is a number even where all of them are tiny.
+func upToOne(flows []Flow) []Flow {
+	largest := 0.0
+	for _, f := range flows {
+		largest = max(largest, f.Value)
+	}
+	if largest <= 0 {
+		return flows
+	}
+	flows = slices.Clone(flows)
+	for i := range flows {
+		flows[i].Value /= largest
+	}
+	return flows
+}
+
 // PlaceFlows places everything between 0 and the height, with at least this gap between two nodes of a layer.
 func PlaceFlows(count int, flows []Flow, layers [][]int, height, gap float64) ([]PlacedNode, []PlacedFlow) {
+	flows = upToOne(flows)
 	incoming, outgoing := make([]float64, count), make([]float64, count)
 	for _, f := range flows {
 		outgoing[f.From] += f.Value

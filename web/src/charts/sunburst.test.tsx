@@ -112,4 +112,16 @@ describe("a sunburst", () => {
     fireEvent.click(screen.getByText("60%")); // In the legend.
     expect(choose).toHaveBeenLastCalledWith(expect.objectContaining({ rows: [0, 1, 2], places: [0], label: "Europe" }), expect.anything());
   });
+
+  it("keeps the only row of its legend for a total that is too long for the middle", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(700);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(40);
+    const long: ChartSpec = { ...spec, format: { suffix: " visits of people from everywhere" } };
+    const { total, legend } = layoutSunburst(treeOf(long), 700, 40);
+    expect([total, legend.rows]).toEqual([undefined, 1]);
+    const { container } = render(<Chart result={visits} spec={long} label="Visits" />);
+    await screen.findByRole("application");
+    expect(container.textContent).toContain("Total");
+    expect(container.textContent).not.toContain("more");
+  });
 });

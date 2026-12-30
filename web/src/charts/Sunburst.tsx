@@ -29,8 +29,9 @@ function Rings({ chart, room, current }: { chart: TreeChart; room: Room; current
   const reached = arcs.find(({ path }) => path.join(".") === current);
   // A total that is too long for the middle is a row of its own.
   const rows = total === undefined && !isPaper ? Math.max(legend.rows - 1, 0) : legend.rows;
-  const missing = chart.parts.length - rows;
-  const shown = missing > 0 ? Math.max(rows - 1, 0) : rows;
+  // Without any row for the parts, nothing says how many are missing either.
+  const missing = rows === 0 ? 0 : chart.parts.length - rows;
+  const shown = missing > 0 ? rows - 1 : rows;
   return (
     <div className={cx(styles.sunburst, legend.isBeside && styles.beside)}>
       <svg className={styles.rings} width={diameter} height={diameter} viewBox={[-diameter / 2, -diameter / 2, diameter, diameter].join(" ")}>

@@ -256,23 +256,58 @@ func (v rdVisualization) convertFunnel(q *foundQuestion) {
 	}
 }
 
-// sqlName finds the names in SQL. What is in a text or a comment is none.
-var sqlName = regexp.MustCompile(`'[^']*'|--[^\n]*|(?s:/\*.*?\*/)|"([^"]*)"|\b([A-Za-z_][A-Za-z0-9_]*)`)
+// sqlToken finds the names and everything else in SQL: a comment, a text, a name in quotes, a name, or another sign.
+var sqlToken = regexp.MustCompile(`(--[^\n]*|(?s:/\*.*?\*/))|'[^']*'|"([^"]*)"|\b([A-Za-z_][A-Za-z0-9_]*)|\S`)
+
+// afterColumns are the words that end the list of columns of a SELECT.
+var afterColumns = []string{"from", "into", "where", "group", "having", "window", "union", "intersect", "except", "order", "limit", "offset", "fetch", "for"}
+
+// returnedNames are the names of the columns that a SELECT returns, as far as its text says them. Those of SELECT * are not known.
+func returnedNames(sql string) map[string]bool {
+	names := map[string]bool{}
+	depth, isInList, last := 0, false, ""
+	for _, match := range sqlToken.FindAllStringSubmatch(sql, -1) {
+		if match[1] != "" {
+			continue
+		}
+		word := strings.ToLower(match[3]) // PostgreSQL writes names without quotes in small letters.
+		switch sign := match[0]; {
+		case sign == "(":
+			depth++
+		case sign == ")":
+			depth--
+		case depth > 0: // A subquery, or what a function gets.
+			continue
+		case !isInList:
+			isInList = word == "select"
+			continue
+		case sign == ",":
+			names[last] = true
+		case sign == ";" || slices.Contains(afterColumns, word):
+			names[last] = true
+			delete(names, "")
+			return names
+		}
+		last = match[2] + word // The last name of a column is what it is called: "kind AS stage1", "kind stage1" or "p.stage1".
+	}
+	if isInList {
+		names[last] = true
+	}
+	delete(names, "")
+	return names
+}
 
 // convertStages makes a sunburst of what Redash draws as one. It has no settings there: it finds its columns by their names once it
-// has the rows. So the SQL has to say them.
+// has the rows. So the list of columns in the SQL has to say them.
 func (q *foundQuestion) convertStages() {
 	const todo = "Return one row for each path, with a column for each ring and one with the number, and choose the sunburst in the question."
-	found := map[string]bool{}
-	for _, match := range sqlName.FindAllStringSubmatch(q.SQL, -1) {
-		found[match[1]+strings.ToLower(match[2])] = true // PostgreSQL writes names without quotes in small letters.
-	}
+	found := returnedNames(q.SQL)
 	var rings []string
 	for i := 1; found["stage"+strconv.Itoa(i)]; i++ {
 		rings = append(rings, "stage"+strconv.Itoa(i))
 	}
 	if len(rings) < 2 || !found["value"] {
-		q.asTable("Redash finds the rings of its sunburst by the names of the columns, and the SQL does not name stage1, stage2 and value. Rows with sequence, stage and node have another form, which Plotgres cannot draw. It is a table here.", todo)
+		q.asTable("Redash finds the rings of its sunburst by the names of the columns, and the SQL does not name stage1, stage2 and value among the columns that it returns. Rows with sequence, stage and node have another form, which Plotgres cannot draw. It is a table here.", todo)
 		return
 	}
 	if len(rings) > 4 {

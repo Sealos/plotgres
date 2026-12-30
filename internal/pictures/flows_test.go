@@ -74,6 +74,9 @@ func TestFlowsKeepTheRules(t *testing.T) {
 	if countBack(one) != 0 || countBack(mutual) != 1 || !mutual[1].Back || !self[0].Back || self[1].Back {
 		t.Errorf("%v %v %v", one, mutual, self)
 	}
+	for _, size := range []float64{1e-310, 1e308} {
+		check(t, "very small or large flows", 3, []Flow{{From: 0, To: 1, Value: size}, {From: 1, To: 2, Value: size}, {From: 0, To: 2, Value: size}})
+	}
 	chain := make([]Flow, 999)
 	for i := range chain {
 		chain[i] = Flow{From: i, To: i + 1, Value: float64(1 + i%7)}

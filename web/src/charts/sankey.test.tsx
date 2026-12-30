@@ -143,3 +143,16 @@ it("writes names as text", () => {
   expect(screen.getByText("<b>B</b>")).toBeDefined();
   expect(container.querySelector("img, b")).toBeNull();
 });
+
+it("has its tooltip above the pointer in the lower half of what can be seen", () => {
+  sized(800, 200);
+  const flows = Array.from({ length: 40 }, (_, index): [string, string, string] => [`From ${String(index)}`, `To ${String(index)}`, "1"]);
+  const { container } = render(<Sankey chart={ready(flows)} />);
+  const node = container.querySelector("[data-active] path, svg path");
+  const isLow = (clientY: number) => {
+    fireEvent.pointerMove(node ?? container, { clientX: 10, clientY });
+    return container.querySelector("strong")?.parentElement?.hasAttribute("data-low");
+  };
+  expect(parseFloat(container.querySelector("svg")?.getAttribute("height") ?? "")).toBeGreaterThan(400);
+  expect([isLow(20), isLow(180)]).toEqual([false, true]);
+});
