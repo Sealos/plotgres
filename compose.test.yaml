@@ -1,5 +1,6 @@
-# The PostgreSQL servers of the integration tests in CI: one that is tested, and one of the other version for foreign
-# tables. They are here and not in ci.yml, because the automatic updates read this file. PostGIS exists only for amd64.
+# The PostgreSQL servers of the integration tests in CI: one that is tested, and one of another version for foreign tables.
+# There are both for every version that Plotgres supports, and scripts/checks/plan.mjs chooses. They are here and not in
+# ci.yml, because the automatic updates read this file. PostGIS exists only for amd64.
 # Their ports are below 32768: Linux gives those above to outgoing connections, and then one can be taken already.
 x-server: &server
   environment:
@@ -34,12 +35,36 @@ services:
   tested-14:
     <<: *tested
     image: postgis/postgis:14-3.5-alpine@sha256:503ff53dc63fafb3b00ecfafc2c171b5168862456e1faba4f8539c9ba91cf8f2
+  tested-15:
+    <<: *tested
+    image: postgis/postgis:15-3.5-alpine@sha256:4642d856c2a6c06c7f643e0afc30c50ee7a2ba38a1837b8b28968e3c1725db25
+  tested-16:
+    <<: *tested
+    image: postgis/postgis:16-3.6-alpine@sha256:d5955943c6e633219d80bd1d7fd986a097fdd44f3979c53d4839d62647bba478
+  tested-17:
+    <<: *tested
+    image: postgis/postgis:17-3.6-alpine@sha256:cd2ae468934722d6f61691198ab29d4d2fd94f3a8684bc3ee6f79459e374c1b0
   tested-18:
     <<: *tested
     image: postgis/postgis:18-3.6-alpine@sha256:c53a483fc274072dfa02cd491efa79f3c8ae0a10774a0ece6c9c53b6a632cdef
+  tested-19:
+    <<: *tested
+    image: postgis/postgis:19-3.7-alpine@sha256:dcf5c5c627cbbc1335676690aa9efb57221f25b93092a1433218741adc3eaccc
   elsewhere-14:
     <<: *elsewhere
     image: postgres:14-alpine
+  elsewhere-15:
+    <<: *elsewhere
+    image: postgres:15-alpine
+  elsewhere-16:
+    <<: *elsewhere
+    image: postgres:16-alpine
+  elsewhere-17:
+    <<: *elsewhere
+    image: postgres:17-alpine
   elsewhere-18:
     <<: *elsewhere
     image: postgres:18-alpine
+  elsewhere-19:
+    <<: *elsewhere
+    image: postgres:19-alpine

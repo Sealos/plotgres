@@ -407,7 +407,7 @@ Background: [ADR 30](adr/0030-maps.md).
 - `scripts/map-outlines.ts` creates the coastlines and borders from two Natural Earth files. `scripts/map-countries.ts` creates the country shapes from another one, and says where to get it.
 - A region map is a map whose places are countries: `prepareRegions` in `web/src/charts/regionModel.ts` creates the same `MapChart`, with the regions below it. `web/src/charts/countries.ts` finds a country by its name or code. Add other common names to `otherNames` there. This code is loaded only for region maps, so `prepareChart` takes it as an argument and returns `loading` without it.
 
-Tests that need PostGIS begin with `testdb.NeedPostGIS(t)`. It skips them if PostgreSQL does not have PostGIS, as with `make db-up`. CI has it and sets `PLOTGRES_TEST_NEEDS_POSTGIS`, which makes them fail instead. To run them locally, start a server from [compose.test.yaml](../compose.test.yaml), for example with `docker compose --file compose.test.yaml up --detach --wait tested-18`, and point `PLOTGRES_TEST_DATABASE_URL` to it on port 25432. The image exists only for amd64, so it is slow on other machines.
+Tests that need PostGIS begin with `testdb.NeedPostGIS(t)`. It skips them if PostgreSQL does not have PostGIS, as with `make db-up`. CI has it and sets `PLOTGRES_TEST_NEEDS_POSTGIS`, which makes them fail instead. To run them locally, start a server from [compose.test.yaml](../compose.test.yaml), for example with `docker compose --file compose.test.yaml up --detach --wait tested-19`, and point `PLOTGRES_TEST_DATABASE_URL` to it on port 25432. The image exists only for amd64, so it is slow on other machines.
 
 <a id="paper-and-pictures"></a>
 
@@ -626,7 +626,7 @@ Databases and servers for tests:
 
 - `storetest.New(t)` returns a metadata database with all migrations applied. They run once per package, and each test gets a copy. The package needs `func TestMain(m *testing.M) { storetest.Main(m) }`. Use `testdb.New(t)` for databases that people query, and for testing the migrations themselves.
 - `make pooler-up` starts PgBouncer in transaction mode, and `PLOTGRES_TEST_POOLER` is its host and port. `make test-integration` does both. Tests of behaviour that depends on a transaction or session use `everyWay` in `internal/query`, which runs them directly and through the pooler.
-- `testdb.NewForeign(t)` returns a database on another server, for tests of foreign tables. CI pairs PostgreSQL 14 with 18 and the other way round, using `PLOTGRES_TEST_FOREIGN_DATABASE_URL`, and `PLOTGRES_TEST_FOREIGN_ADDRESS` for the host and port that the first server has to use. Without these variables, it is the same server, which then connects to itself.
+- `testdb.NewForeign(t)` returns a database on another server, for tests of foreign tables. When CI [runs all versions](#postgresql-versions), it pairs the oldest with the newest: 14 with 19, 15 with 18, 16 with 17. In a pull request that tests only 19, both servers are 19. CI sets `PLOTGRES_TEST_FOREIGN_DATABASE_URL`, and `PLOTGRES_TEST_FOREIGN_ADDRESS` for the host and port that the first server has to use. Without these variables, it is the same server, which then connects to itself.
 
 Security tests to extend:
 
@@ -856,7 +856,22 @@ A new commit in a pull request stops the runs for the previous commit. Every run
 | Website | Builds the website and checks its links. If the change affects the demo, also the demo and its tests |
 | Publish | Only on `master` and for a version |
 
-The API and package tests run in four variants. The plain one uses PostgreSQL 18 and the race detector (`-race`), which is slow. The others use PostgreSQL 14, **other schema**, or both. "Other schema" means a schema name that needs quotes, with Plotgres below a path.
+The API and package tests run in several variants. The plain one uses the newest PostgreSQL and the race detector (`-race`), which is slow. "Other schema" means a schema name that needs quotes, with Plotgres below a path. The remaining ones use an older PostgreSQL.
+
+### PostgreSQL versions
+
+Plotgres supports PostgreSQL 14 to 19. Testing all of them takes a lot of machine time, so pull requests normally use only the newest:
+
+| Run | PostgreSQL |
+|---|---|
+| Pull request | 19 |
+| Pull request that changes the query builder, the schema browser, foreign tables, how queries run, or migrations | 19 and 14 |
+| Pull request that changes `compose.test.yaml` | All |
+| Push to `master`, or a version | All. No image is published until they have all passed |
+
+- To run all versions for a branch, start CI by hand: `gh workflow run ci.yml --ref BRANCH`.
+- A problem with an older version can show up only after the merge. If CI fails on `master`, a workflow opens the issue "master is red", lists the failed jobs and assigns it to the repository owner. It closes the issue once `master` passes again.
+- To add a version, add it to `versions` in `scripts/checks/plan.mjs` and its two servers to `compose.test.yaml`. Then update `compose.dev.yaml`, `compose.e2e.yaml` and the scripts that start a PostgreSQL.
 
 ### Change what runs
 
@@ -976,7 +991,7 @@ The script uses the `Dockerfile` of the image, so the Linux program is byte for 
 
 `plotgres version` prints the version. It comes from the build argument `VERSION`, the tag. Everything that is not a release says `development`.
 
-The job `programs` builds the archives, and `try-programs` starts the Linux ones, each on its own architecture. They run in an otherwise empty container, with PostgreSQL 14 and 18, through setup, sign-in and one question. The macOS program is not tested in CI. **Try it on your own Mac before a release**, with `scripts/test-program.sh`. It has no Apple certificate and is not notarized, see [installation](installation.md#macos).
+The job `programs` builds the archives, and `try-programs` starts the Linux ones, each on its own architecture. They run in an otherwise empty container, through setup, sign-in and one question, with the newest PostgreSQL and, when CI tests older versions, also with the oldest. The macOS program is not tested in CI. **Try it on your own Mac before a release**, with `scripts/test-program.sh`. It has no Apple certificate and is not notarized, see [installation](installation.md#macos).
 
 ### Licences of dependencies
 

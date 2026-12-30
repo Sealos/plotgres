@@ -38,7 +38,7 @@ chmod -R a+rX "$work"
 version=$(tar -xzOf "$work"/files/plotgres-core-*.tgz package/package.json | node -p 'JSON.parse(fs.readFileSync(0, "utf8")).version')
 
 docker network create "$prefix" >/dev/null
-docker run --detach --name "$prefix-postgres" --network "$prefix" --env POSTGRES_PASSWORD=made-up postgres:18-alpine >/dev/null
+docker run --detach --name "$prefix-postgres" --network "$prefix" --env POSTGRES_PASSWORD=made-up postgres:19-alpine >/dev/null
 docker run --detach --name "$prefix-registry" --network "$prefix" --volume "$work/files:/files:ro" --volume "$PWD/node/test:/test:ro" \
 	node:24-alpine node /test/registry.ts /files 4873 >/dev/null
 for _ in $(seq 240); do

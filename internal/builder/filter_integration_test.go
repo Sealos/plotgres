@@ -49,8 +49,12 @@ func TestTextFilters(t *testing.T) {
 		StartsWith:  func(a, b int) bool { return strings.HasPrefix(lower(a), lower(b)) },
 		EndsWith:    func(a, b int) bool { return strings.HasSuffix(lower(a), lower(b)) },
 	}
-	for _, conforming := range []string{"on", "off"} {
-		exec(t, conn, "SET standard_conforming_strings = "+conforming+"; SET backslash_quote = off; SET escape_string_warning = off")
+	ways := []string{"SET standard_conforming_strings = on"}
+	if mustRun(t, conn, "SHOW server_version_num")[0][0] < "190000" { // Later versions know no other way.
+		ways = append(ways, "SET standard_conforming_strings = off; SET backslash_quote = off; SET escape_string_warning = off")
+	}
+	for _, way := range ways {
+		exec(t, conn, way)
 		for _, f := range []Field{field("facts", "text"), field("facts", "varchar"), field("facts", "document", `it's "\ {{p}}`)} {
 			for operator, match := range matches {
 				for searched, text := range hostileTexts {
@@ -454,7 +458,7 @@ func TestQuotesLikePostgreSQL(t *testing.T) {
 	conn, _ := database(t, "")
 	version := mustRun(t, conn, "SELECT current_setting('server_version_num')::integer / 10000")[0][0]
 	for _, row := range mustRun(t, conn, "SELECT word, quote_ident(word) FROM pg_get_keywords()") {
-		if got := quoteIdentifier(row[0]); got != row[1] && (version == "18" || got == row[0]) {
+		if got := quoteIdentifier(row[0]); got != row[1] && (version == "19" || got == row[0]) {
 			t.Errorf("quoteIdentifier(%q) = %s, PostgreSQL has %s", row[0], got, row[1])
 		}
 	}
