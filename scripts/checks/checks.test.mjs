@@ -54,6 +54,7 @@ test("pull requests use the newest PostgreSQL, and master every one that is supp
   assert.deepEqual(used(run("Makefile")), [versions.at(-1)]);
   assert.deepEqual(used(run("internal/query/access.go")), [versions[0], versions.at(-1)]);
   assert.deepEqual(used(run("compose.test.yaml")), versions);
+  assert.deepEqual(used(run("Makefile", "compose.test.yaml")), versions);
   const onMaster = plan({ event: "push", ref: "refs/heads/master", files: [] });
   assert.deepEqual(used(onMaster.run), versions);
   // Foreign tables are between different versions there, and each version is on both sides.

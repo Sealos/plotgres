@@ -210,6 +210,9 @@ func TestSignedIdentityWithAnySetting(t *testing.T) {
 		"standard_conforming_strings": "off", "transform_null_equals": "on", "quote_all_identifiers": "on", "plan_cache_mode": "force_generic_plan",
 		"search_path": "nowhere", "array_nulls": "off", "backslash_quote": "off", "enable_seqscan": "off",
 	}
+	if d.version() >= 190000 {
+		delete(settings, "standard_conforming_strings") // It is always on there.
+	}
 	for name, setting := range settings {
 		got := outcome(t, m, d.as("alice", after(name, "'"+setting+"'", "SELECT plotgres_identity.email() AS e, count(*) AS n FROM public.orders")))
 		if !strings.Contains(got, "<e>alice</e>") || !strings.Contains(got, "<n>20001</n>") {

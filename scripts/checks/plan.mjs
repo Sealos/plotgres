@@ -73,16 +73,18 @@ const rules = [
 /** The checks for these changed files, in the order of the list above. */
 export function checksFor(files) {
   const wanted = new Set();
+  const unknown = [];
   for (const file of files) {
     const fitting = rules.filter(([pattern]) => pattern.test(file));
-    if (fitting.length === 0) {
-      return { run: newest, reason: `Nothing says what \`${file}\` can break, so everything runs, with the newest PostgreSQL.` };
-    }
+    if (fitting.length === 0) unknown.push(file);
     fitting.forEach(([, names]) => names.forEach((name) => wanted.add(name)));
   }
-  return files.length === 0
-    ? { run: newest, reason: "No file changed, so everything runs, with the newest PostgreSQL." }
-    : { run: everything.filter((name) => wanted.has(name)), reason: `What ${files.length === 1 ? "the changed file" : `the ${files.length} changed files`} can break runs.` };
+  let reason = `What ${files.length === 1 ? "the changed file" : `the ${files.length} changed files`} can break runs.`;
+  if (unknown.length > 0 || files.length === 0) {
+    newest.forEach((name) => wanted.add(name)); // The older versions still only if a file asks for them.
+    reason = files.length === 0 ? "No file changed, so everything runs." : `Nothing says what \`${unknown[0]}\` can break, so everything runs.`;
+  }
+  return { run: everything.filter((name) => wanted.has(name)), reason };
 }
 
 /** The parts of one kind of tests, as entries of a matrix. */
