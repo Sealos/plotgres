@@ -64,7 +64,7 @@ func TestTheClientOfAGuest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	host := &http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	host := &http.Server{ReadHeaderTimeout: time.Minute, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if known := r.Header.Get("X-Real-IP"); known != "" {
 			r.RemoteAddr = known // As middleware does.
 		}

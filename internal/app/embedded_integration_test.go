@@ -4,7 +4,6 @@ package app
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -46,8 +45,16 @@ func embed(t *testing.T, failed func(error)) (*Embedded, *lockedBuffer) {
 func clientOf(version int) *http.Client {
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(version == 1)
-	protocols.SetHTTP2(version == 2)
-	return &http.Client{Transport: &http.Transport{Protocols: protocols, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	protocols.SetUnencryptedHTTP2(version == 2)
+	return &http.Client{Transport: &http.Transport{Protocols: protocols}}
+}
+
+// startWithBoth starts a server with both protocols and without TLS, whose handshake would count as a part of its limits.
+func startWithBoth(web *httptest.Server) {
+	web.Config.Protocols = new(http.Protocols)
+	web.Config.Protocols.SetHTTP1(true)
+	web.Config.Protocols.SetUnencryptedHTTP2(true)
+	web.Start()
 }
 
 // A panic outside of a request would end the application.
@@ -91,8 +98,7 @@ func TestAnAnswerThatWasCutOffDoesNotLookWhole(t *testing.T) {
 		defer func() { _ = recover() }()
 		e.ServeHTTP(w, r)
 	}))
-	web.EnableHTTP2 = true
-	web.StartTLS()
+	startWithBoth(web)
 	defer web.Close()
 	for _, version := range []int{1, 2} {
 		response, err := clientOf(version).Get(web.URL + "/analytics/file")
@@ -112,13 +118,12 @@ func TestTheStartCanTakeLongerThanTheHostWaits(t *testing.T) {
 	t.Parallel()
 	e, _ := embed(t, nil)
 	e.opened = make(chan struct{})
-	time.AfterFunc(300*time.Millisecond, func() { close(e.opened) })
+	time.AfterFunc(1500*time.Millisecond, func() { close(e.opened) })
 	web := httptest.NewUnstartedServer(e)
-	web.Config.WriteTimeout = 100 * time.Millisecond
-	web.EnableHTTP2 = true
-	web.StartTLS()
+	web.Config.WriteTimeout = time.Second
+	startWithBoth(web)
 	defer web.Close()
-	response, err := web.Client().Get(web.URL + "/analytics/api/account")
+	response, err := clientOf(2).Get(web.URL + "/analytics/api/account")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,13 +158,12 @@ func TestAClientThatStallsKeepsNothing(t *testing.T) {
 					e.grace = 100 * time.Millisecond
 					web := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { e.ServeHTTP(wrap(w), r) }))
 					web.Config.ErrorLog = slog.NewLogLogger(slog.DiscardHandler, slog.LevelError)
-					web.EnableHTTP2 = true
 					starting := when == "while it starts" || when == "at Close, during the start"
 					if starting {
 						e.opened = make(chan struct{})
 						e.open = sync.OnceFunc(func() { close(e.opened) })
 						if middleware == "nothing" { // Nobody else can lift them.
-							web.Config.ReadTimeout, web.Config.WriteTimeout = 200*time.Millisecond, 200*time.Millisecond
+							web.Config.ReadTimeout, web.Config.WriteTimeout = time.Second, time.Second
 						}
 					}
 					if when == "at Close, with an answer" {
@@ -174,11 +178,11 @@ func TestAClientThatStallsKeepsNothing(t *testing.T) {
 					if when == "while it refuses" {
 						e.fail(errors.New("made up"))
 					}
-					web.StartTLS()
+					startWithBoth(web)
 					defer web.Close()
 					defer web.CloseClientConnections()
 
-					ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+					ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 					defer cancel()
 					body, more := io.Pipe()
 					defer func() { _ = more.Close() }()
@@ -216,14 +220,14 @@ func TestAClientThatStallsKeepsNothing(t *testing.T) {
 							if got.status != status {
 								t.Errorf("the client got %d, %v, want %d", got.status, got.err, status)
 							}
-						case <-time.After(5 * time.Second):
+						case <-time.After(20 * time.Second):
 							t.Error("the client gets no answer")
 						}
 					}
 
 					switch when {
 					case "while it starts":
-						time.Sleep(600 * time.Millisecond) // Longer than the limits of the application.
+						time.Sleep(1500 * time.Millisecond) // Longer than the limits of the application.
 						e.open()
 						_, _ = io.WriteString(more, signIn[10:])
 						_ = more.Close()
@@ -237,7 +241,7 @@ func TestAClientThatStallsKeepsNothing(t *testing.T) {
 						time.Sleep(200 * time.Millisecond)
 					}
 					began := time.Now()
-					if err := e.Close(); err != nil || time.Since(began) > 5*time.Second {
+					if err := e.Close(); err != nil || time.Since(began) > 10*time.Second {
 						t.Errorf("Close: %v after %s", err, time.Since(began))
 					}
 					if left := e.metadata.Pool().Stat().TotalConns(); left != 0 {

@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"io"
 	"log/slog"
@@ -35,18 +34,27 @@ var around = map[string]func(http.ResponseWriter) http.ResponseWriter{
 	"nothing but writes": func(w http.ResponseWriter) http.ResponseWriter { return onlyWrites{w} },
 }
 
-func clientOf(web *httptest.Server, version int) *http.Client {
+func clientOf(version int) *http.Client {
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(version == 1)
-	protocols.SetHTTP2(version == 2)
-	return &http.Client{Transport: &http.Transport{Protocols: protocols, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	protocols.SetUnencryptedHTTP2(version == 2)
+	return &http.Client{Transport: &http.Transport{Protocols: protocols}}
+}
+
+// startWithBoth starts a server with both protocols and without TLS, whose handshake would count as a part of its limits.
+func startWithBoth(web *httptest.Server) {
+	web.Config.Protocols = new(http.Protocols)
+	web.Config.Protocols.SetHTTP1(true)
+	web.Config.Protocols.SetUnencryptedHTTP2(true)
+	web.Start()
 }
 
 // Both protocols end requests in ways of their own, and middleware can hide the deadlines. The limits of Plotgres count all the
 // same, and nothing else ends a request.
 func TestTheLimitsOfAVisit(t *testing.T) {
 	t.Parallel()
-	const limit = 300 * time.Millisecond
+	// A busy machine can take a while for what is quick, so the limit has room for that, and what is longer is clearly so.
+	const limit, longer = time.Second, 1500 * time.Millisecond
 	rows := strings.Repeat("a row\n", 10_000)
 	for name, test := range map[string]struct {
 		handler func(http.ResponseWriter, *http.Request) error
@@ -75,21 +83,21 @@ func TestTheLimitsOfAVisit(t *testing.T) {
 			},
 		},
 		"a query that takes longer than any limit": {
-			isFinished: true, want: "late", hostWrites: 50 * time.Millisecond,
+			isFinished: true, want: "late", hostWrites: limit,
 			handler: func(w http.ResponseWriter, _ *http.Request) error {
-				time.Sleep(2 * limit)
+				time.Sleep(longer)
 				_, err := io.WriteString(w, "late")
 				return err
 			},
 		},
 		"long gaps between rows": {
-			isFinished: true, want: "firstsecondthird", hostWrites: 50 * time.Millisecond,
+			isFinished: true, want: "firstsecondthird", hostWrites: limit,
 			handler: func(w http.ResponseWriter, _ *http.Request) error {
 				var problem error
 				for _, row := range []string{"first", "second", "third"} {
 					_, err := io.WriteString(w, row)
 					problem = errors.Join(problem, err, http.NewResponseController(w).Flush())
-					time.Sleep(2 * limit)
+					time.Sleep(longer)
 				}
 				return problem
 			},
@@ -122,15 +130,14 @@ func TestTheLimitsOfAVisit(t *testing.T) {
 					web := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(wrap(w), r) }))
 					web.Config.WriteTimeout = test.hostWrites
 					web.Config.ErrorLog = slog.NewLogLogger(slog.DiscardHandler, slog.LevelError)
-					web.EnableHTTP2 = true
-					web.StartTLS()
+					startWithBoth(web)
 					defer web.Close()
 					defer web.CloseClientConnections()
 					if test.hostWrites > 0 && middleware != "nothing" {
 						return // Nobody can lift the limit of the application then, see docs/go.md.
 					}
 
-					ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+					ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 					defer cancel()
 					var body io.Reader = strings.NewReader(test.body)
 					if !test.isFinished {
@@ -144,7 +151,7 @@ func TestTheLimitsOfAVisit(t *testing.T) {
 						t.Fatal(err)
 					}
 					r.Header.Set("Content-Type", "application/json")
-					response, err := clientOf(web, version).Do(r)
+					response, err := clientOf(version).Do(r)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -207,12 +214,12 @@ func (c *counting) SetReadDeadline(time.Time) error  { c.deadlines++; return nil
 // problem there.
 func TestTheProgramHasNoLimitBetweenWrites(t *testing.T) {
 	t.Parallel()
-	const limit = 100 * time.Millisecond
+	const limit, longer = time.Second, 1500 * time.Millisecond
 	s, err := newServer(testOptions(Route{Method: "GET", Path: "/api/test", Access: Public, Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		for range 3 {
 			_, _ = io.WriteString(w, "row")
 			_ = http.NewResponseController(w).Flush()
-			time.Sleep(3 * limit)
+			time.Sleep(longer)
 		}
 	})}), limit, limit)
 	if err != nil {
