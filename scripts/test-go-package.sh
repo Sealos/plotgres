@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Fetches the Go package as people do, from a Git repository with the tags of a release, builds the example with net/http of the
+# guide with it, and signs in there. What it fetches is the last commit of this repository, and nothing leaves the computer.
+#
+# usage: scripts/test-go-package.sh    After "make build-web". TEST_POSTGRES is a version of PostgreSQL, 19 without it.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ -d web/dist && -f bin/web-licences.txt ]] || {
+	echo "Run make build-web first." >&2
+	exit 1
+}
+prefix="${DOCKER_PREFIX:-plotgres-dev}"
+name="$prefix-go-package"
+version=v0.99.0 # A number that no release has.
+work=$(mktemp -d)
+image=golang:$(sed -n 's/^go //p' go.mod)-alpine
+
+cleanup() {
+	docker rm --force --volumes "$name-postgres" "$name-go" >/dev/null 2>&1 || true
+	docker network rm "$name" >/dev/null 2>&1 || true
+	# The files of the container belong to root on Linux.
+	docker run --rm --volume "$work:/work" "$image" sh -c 'rm -rf /work/*' || true
+	rm -rf "$work"
+}
+trap cleanup EXIT
+docker rm --force --volumes "$name-postgres" "$name-go" >/dev/null 2>&1 || true
+docker network rm "$name" >/dev/null 2>&1 || true
+docker network create "$name" >/dev/null
+
+git clone --quiet --no-hardlinks . "$work/repository"
+git -C "$work/repository" tag --force "$version" >/dev/null
+mkdir "$work/program" "$work/built"
+cp -R web/dist "$work/built/webapp"
+cp bin/web-licences.txt "$work/built/"
+cp go/examples/nethttp/main.go "$work/program/"
+
+docker run --detach --name "$name-postgres" --network "$name" --env POSTGRES_PASSWORD=made-up \
+	"postgres:${TEST_POSTGRES:-19}-alpine" -c fsync=off >/dev/null
+docker run --detach --init --name "$name-go" --network "$name" --volume "$work:/work" --volume "$PWD:/src:ro" \
+	--volume "$prefix-go-mod:/downloads" --volume "$prefix-go-build:/root/.cache/go-build" --env CGO_ENABLED=0 \
+	--env "PLOTGRES_TEST_DATABASE_URL=postgres://postgres:made-up@$name-postgres:5432/postgres?sslmode=disable" \
+	"$image" sleep 3600 >/dev/null
+within() { docker exec "$name-go" sh -euc "$1"; }
+
+within "apk add --quiet bash git
+	git config --global safe.directory '*'
+	git config --global user.name Test
+	git config --global user.email test@example.com
+	git config --global advice.detachedHead false
+	git config --global url.file:///work/repository.insteadOf https://github.com/Sealos/plotgres"
+# A cache of its own, because the version is another one each time. The other modules can come from the usual one.
+modules='export GOMODCACHE=/work/modules GOPRIVATE=github.com/Sealos/plotgres GOPROXY=file:///downloads/cache/download,https://proxy.golang.org,direct GOFLAGS=-modcacherw'
+within "$modules; /work/repository/scripts/go-package.sh $version /work/built/webapp /work/built/web-licences.txt"
+[[ -z $(git -C "$work/repository" diff --name-only "$version" "go/$version" | grep -v '^go/') ]]
+
+echo "A new program fetches $version, without a build tag:"
+within "$modules; cd /work/program
+	go mod init example.com/program 2>/dev/null
+	go get github.com/Sealos/plotgres/go@$version 2>&1 | grep -v downloading
+	go build -o program .
+	ls -l program | awk '{ print \"The program has \" int(\$5 / 1000000) \" MB\" }'
+	folder=\$(go list -m -f '{{.Dir}}' github.com/Sealos/plotgres/go)
+	cmp \"\$folder/LICENSE\" /src/LICENSE
+	grep -q MIT \"\$folder/THIRD-PARTY-LICENSES.txt\"
+	du -sm /work/modules/cache/download/github.com/\!sealos | awk '{ print \"Both modules are \" \$1 \" MB to download\" }'"
+echo "The program with a database of its own:"
+within 'cd /src/go/examples && PLOTGRES_TEST_PROGRAM=/work/program/program go test -count=1 -tags integration -run TestTheProgramOfARelease -v .' </dev/null
