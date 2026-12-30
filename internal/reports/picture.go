@@ -107,6 +107,8 @@ func (t *table) picture(ctx context.Context, title string, summary query.Summary
 		drawn, alt, notes, err = t.drawSpreads(ctx)
 	case questions.Histogram:
 		drawn, alt, notes, err = t.drawHistogram(ctx)
+	case questions.Sankey:
+		drawn, alt, notes, err = t.drawSankey(ctx)
 	case questions.Regions:
 		drawn, alt, notes, err = t.drawRegions(ctx)
 	case questions.Pie:

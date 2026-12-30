@@ -5,6 +5,7 @@ export const loadCanvas = () => import("./ChartCanvas");
 export const loadMap = () => import("./MapCanvas");
 export const loadBoxes = () => import("./Boxes");
 export const loadFunnel = () => import("./Funnel");
+export const loadSankey = () => import("./Sankey");
 export const loadGauge = () => import("./Gauge");
 
 /**
@@ -23,6 +24,7 @@ const partOf: Partial<Record<VisualizationType, () => Promise<unknown>>> = {
   funnel: loadFunnel,
   histogram: loadCanvas,
   gauge: loadGauge,
+  sankey: loadSankey,
 };
 
 /** Loads what these kinds need while their rows are still on the way. The chart itself says so if it cannot be loaded. */

@@ -86,6 +86,9 @@ func (t *table) planOf() *plan {
 		}
 		used = append(used, column)
 	}
+	if kind.Flows && v.GroupColumn == nil {
+		return nil
+	}
 	most := kind.Series
 	if kind.Groups && v.GroupColumn != nil {
 		p.group, most = t.indexOf(v.GroupColumn), 1

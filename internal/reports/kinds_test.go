@@ -55,6 +55,11 @@ type moreKinds struct {
 		Counts   []float64
 		From, To float64
 	}
+	Sankey *struct {
+		// Nodes have their name, value, colour, layer, upper edge and height. Flows have the places of both nodes, their value, their share, whether
+		// they go back, and their upper edges at both nodes.
+		Nodes, Flows [][]any
+	}
 	Words   []string
 	Shades  [][]any
 	Regions [][]any
@@ -98,6 +103,10 @@ func (want moreKinds) check(t *testing.T, table *table) {
 		if !same {
 			t.Errorf("histogram\n%+v, want\n%+v", h, w)
 		}
+	case want.Sankey != nil:
+		s, said, _ := p.sankey(table.columns)
+		notes = said
+		want.checkSankey(t, s)
 	case want.Boxes != nil:
 		s, said, _ := p.spreads(table.columns, table.count)
 		is := func(got spreadMark, w markCase) bool { return isClose(got.at, w.At) && got.text == w.Text }
@@ -143,6 +152,33 @@ func (want moreKinds) check(t *testing.T, table *table) {
 	}
 	if !slices.Equal(notes, want.Notes) {
 		t.Errorf("notes %q, want %q", notes, want.Notes)
+	}
+}
+
+// checkSankey also checks where everything is, for a drawing that is 300 high.
+func (want moreKinds) checkSankey(t *testing.T, s sankey) {
+	t.Helper()
+	flows := make([]pictures.Flow, len(s.flows))
+	for i, f := range s.flows {
+		flows[i] = f.Flow
+	}
+	placed, ends := pictures.PlaceFlows(len(s.nodes), flows, pictures.OrderFlows(len(s.nodes), flows), 300, 4)
+	same := func(got, want []any) bool {
+		return slices.EqualFunc(got, want, func(a, b any) bool {
+			x, isNumber := a.(float64)
+			y, _ := b.(float64)
+			return isNumber && math.Abs(x-y) < 1e-5 || !isNumber && a == b
+		})
+	}
+	var nodes, drawn [][]any
+	for i, n := range s.nodes {
+		nodes = append(nodes, []any{n.label, n.text, float64(n.color), float64(placed[i].Layer), placed[i].Top, placed[i].Height})
+	}
+	for i, f := range s.flows {
+		drawn = append(drawn, []any{float64(f.From), float64(f.To), f.text, f.share, f.Back, ends[i].FromTop, ends[i].ToTop})
+	}
+	if !slices.EqualFunc(nodes, want.Sankey.Nodes, same) || !slices.EqualFunc(drawn, want.Sankey.Flows, same) {
+		t.Errorf("sankey\n%v\n%v, want\n%v\n%v", nodes, drawn, want.Sankey.Nodes, want.Sankey.Flows)
 	}
 }
 

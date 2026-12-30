@@ -204,7 +204,8 @@ function Data({ result, spec, onChange }: SettingsProps) {
           options={[...(kind.whole ? [{ value: "", label: "A single one" }] : spec.x === "" ? [{ value: "", label: "Choose a column" }] : []), ...toOptions(having(spec.x, named))]}
           onChange={(event) => {
             const x = event.target.value;
-            onChange(withOptional({ ...spec, x }, "group", spec.group === x ? undefined : spec.group));
+            // Flows need both ends, so they trade places.
+            onChange(withOptional({ ...spec, x }, "group", spec.group !== x ? spec.group : kind.flows && spec.x !== "" ? spec.x : undefined));
           }}
         />
       )}
@@ -213,7 +214,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
           name="chart-group"
           label={kind.groups}
           value={spec.group ?? ""}
-          options={[none, ...toOptions(having(spec.group, named.filter((name) => name !== spec.x)))]}
+          options={[...(!kind.flows ? [none] : spec.group === undefined ? [{ value: "", label: "Choose a column" }] : []), ...toOptions(having(spec.group, named.filter((name) => name !== spec.x)))]}
           onChange={(event) => { choose("group", event.target.value); }}
         />
       )}
@@ -532,7 +533,7 @@ function Details({ result, spec, onChange }: SettingsProps) {
   const isDrawn = hasAxes(type) || type === "pie";
   const { located } = kindOf(type);
   // Groups are named by their values, and everything that shows one series has one name.
-  const named = hasAxes(type) && spec.group !== undefined ? [] : kindOf(type).rows === 1 ? series.slice(0, 1) : type === "pie" || type === "cohort" || type === "boxplot" || located ? [] : series;
+  const named = hasAxes(type) && spec.group !== undefined ? [] : kindOf(type).rows === 1 ? series.slice(0, 1) : type === "pie" || type === "cohort" || type === "boxplot" || located || kindOf(type).flows ? [] : series;
   const positions = [spec.x, ...(canGroup(type) && spec.group !== undefined ? [spec.group] : []), ...(located ? series.map(({ column }) => column) : [])];
   const hasDates = kindOf(type).places !== undefined && columns.some(({ name, type: columnType }) => positions.includes(name) && isTemporal(columnType));
 

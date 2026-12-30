@@ -14,7 +14,7 @@ export const hasCohorts = ({ columns }: Pick<ResultSet, "columns">) =>
   });
 
 /** Whether a kind can draw them too. A slice, a single number or a place would say nothing about them. */
-export const drawsCohorts = (type: ChartType) => type === "cohort" || (kindOf(type).groups !== undefined && !kindOf(type).located);
+export const drawsCohorts = (type: ChartType) => type === "cohort" || (kindOf(type).groups !== undefined && !kindOf(type).located && !kindOf(type).flows);
 
 /** Said where the kinds are chosen, and in place of a chart that would be wrong. */
 export const whyNotCohorts = "Pies, KPI cards, maps, stacks and totals are not for cohorts: percents of different cohorts cannot be added up, and one number does not stand for all.";

@@ -56,6 +56,8 @@ function seen(prepared: PreparedChart): unknown {
       return [chart.label, chart.value, chart.goal, chart.low, chart.high];
     case "boxplot":
       return chart.boxes.map(({ part, ...box }) => [box, part.rows]);
+    case "sankey":
+      return [chart.nodes.map(({ label, text }) => [label, text]), chart.flows.map(({ from, to, text, share, isBack }) => [from, to, text, share, isBack])];
     case "map":
       return chart.places.map((place) => [place.shapes, place.group.label, place.size, chart.describe(place)]);
     default:

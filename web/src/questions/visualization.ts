@@ -130,8 +130,8 @@ export function toVisualization(spec: NamedChartSpec | undefined, before: Visual
 }
 
 /** Whether it has all that it needs to be drawn. */
-export const isWhole = ({ type, x, latitude, longitude, series }: NamedChartSpec) =>
-  (kindOf(type).located ? x !== "" || ((latitude ?? "") !== "" && (longitude ?? "") !== "") : (x !== "" || !hasPlaces(type) || kindOf(type).whole) && (series.length > 0 || kindOf(type).reads !== undefined));
+export const isWhole = ({ type, x, group, latitude, longitude, series }: NamedChartSpec) =>
+  (kindOf(type).located ? x !== "" || ((latitude ?? "") !== "" && (longitude ?? "") !== "") : (x !== "" || !hasPlaces(type) || kindOf(type).whole) && (!kindOf(type).flows || (group ?? "") !== "") && (series.length > 0 || kindOf(type).reads !== undefined));
 
 /**
  * The chart after its columns changed. Its axis, its series and the columns that group and
@@ -203,6 +203,7 @@ export function hasColumnsOf(result: ResultSet, spec: NamedChartSpec): boolean {
     (!isPair || (has(latitude, isNumeric) && has(longitude, isNumeric))) &&
     (!located || has(size, isNumeric)) &&
     (!canGroup(type) || has(group)) &&
+    (!kindOf(type).flows || (group ?? "") !== "") &&
     (!kindOf(type).compares || has(compare, isNumeric)) &&
     goals.slice(0, mostGoals(type)).every(({ column }) => has(column, isNumeric)) &&
     (hasOneSeries(spec) ? series.slice(0, 1) : series).every(({ column }) => has(column, located ? undefined : isNumeric))
@@ -297,16 +298,37 @@ export function suggestChart(result: ResultSet, rows?: RowKind): NamedChartSpec 
   if (hasBoxes(result)) {
     return boxesOf(groupOfBoxes(result));
   }
+  const flows = suggestFlows(result);
+  if (flows !== undefined) {
+    return flows;
+  }
   const map = suggestMap(result);
   const start = map === undefined ? suggestSeries(result, (column) => rows === "summarized" || !isUnclear(result, column, rows)) : undefined;
   return map ?? (start !== undefined && isClear(result, start, rows) ? start : undefined);
+}
+
+const startName = /^(from|source|origin)([_ ]|$)/i;
+const endName = /^(to|target|destination)([_ ]|$)/i;
+
+/** The two columns that say from where to where, by their names. Periods and numbers can have such names too, and are none. */
+export function endsOfFlows(result: ResultSet): readonly [from: string, to: string] | undefined {
+  const names = namedColumns(result.columns).filter(({ type }) => !isNumeric(type) && !isTemporal(type)).map(({ name }) => name);
+  const [from, to] = [names.find((name) => startName.test(name)), names.find((name) => endName.test(name))];
+  return from === undefined || to === undefined ? undefined : [from, to];
+}
+
+/** A Sankey diagram for a result that is nothing else: from where, to where, and how much. */
+function suggestFlows(result: ResultSet): NamedChartSpec | undefined {
+  const ends = endsOfFlows(result);
+  const value = namedColumns(result.columns).find((column) => isNumeric(column.type) && !isIdentifier(column));
+  return ends === undefined || value === undefined || result.columns.length !== 3 ? undefined : { type: "sankey", x: ends[0], group: ends[1], series: [{ column: value.name }] };
 }
 
 /** The same as rowKindOf for SQL, which nobody here understands: only that it groups. If that is in a comment, the suggestion is less strict. */
 export const rowKindOfSql = (sql: string | undefined): RowKind | undefined => (/\bgroup\s+by\b/i.test(sql ?? "") ? "summarized" : undefined);
 
 /** The same for people who cannot change the question: whatever can be drawn, because nobody there can summarize the rows. */
-export const suggestAny = (result: ResultSet): NamedChartSpec | undefined => (hasCohorts(result) || hasBoxes(result) || hasBins(result) ? suggestChart(result) : suggestMap(result) ?? suggestSeries(result));
+export const suggestAny = (result: ResultSet): NamedChartSpec | undefined => (hasCohorts(result) || hasBoxes(result) || hasBins(result) ? suggestChart(result) : suggestFlows(result) ?? suggestMap(result) ?? suggestSeries(result));
 
 function hasRepeats(result: ResultSet, column: ResultColumn): boolean {
   const index = result.columns.indexOf(column);
