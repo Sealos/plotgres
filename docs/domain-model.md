@@ -5,7 +5,7 @@ title: Domain model of Plotgres: terms, tables and permissions
 description: What the terms in Plotgres mean, which tables its metadata database has, and which role and access level each operation needs.
 -->
 
-Use this page to look up what a term in Plotgres means, how its metadata is stored, and who is allowed to do what. It is mainly for people who work on the code. For the wording of the interface, see [Words and writing](writing.md).
+Look up what a term in Plotgres means, how its metadata is stored, and who is allowed to do what. For the wording of the interface, see [Words and writing](writing.md).
 
 ## Vocabulary
 
@@ -122,7 +122,7 @@ erDiagram
 
 All tables are in one schema of the metadata database, called `plotgres` unless [the configuration](configuration.md#the-schema) names another. Tables with an `id` use a `uuid`, except `saml_answers`. Most child tables use their parent's ID plus a position or name as the primary key. Times are `timestamptz`.
 
-Definitions are stored in typed columns and child tables. Only the [earlier versions](adr/0039-versions.md) of questions and dashboards are JSON, because they are always read and written as a whole. The table leaves out most `id`, `created_at` and `updated_at` columns.
+Definitions are stored in typed columns and child tables. Only the [earlier versions](adr/0039-versions.md) of questions and dashboards are JSON. The table leaves out most `id`, `created_at` and `updated_at` columns.
 
 | Table | Main columns |
 |---|---|
@@ -151,7 +151,8 @@ Definitions are stored in typed columns and child tables. Only the [earlier vers
 | `identity_groups` | identity_id, mapping_id. The mapped groups that the provider last reported for a person. A sign-in that does not confirm a membership ends it. Groups without a mapping are not stored |
 | `saml_answers` | id of a request to a SAML provider, used_at. Kept for a day, so that no response can be used twice |
 | `saml_provider` | metadata_url, issuer (the last known issuer of the SAML provider). At most one row |
-| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, client_certificate, client_key_ciphertext, client_key_key_id, ssh_host (empty without a tunnel), ssh_port, ssh_username, ssh_host_key, ssh_key_ciphertext, ssh_key_key_id, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, first_weekday, default_access, expose_user_identity, allow_server_programs, forbid_stored_results, forbid_public_links, forbid_value_suggestions, allow_sql_help, source_version |
+| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, client_certificate, client_key_ciphertext, client_key_key_id, ssh_host (empty without a tunnel), ssh_port, ssh_username, ssh_host_key, ssh_key_ciphertext, ssh_key_key_id, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, first_weekday, default_access, expose_user_identity, allow_server_programs, forbid_stored_results, forbid_public_links, forbid_value_suggestions, allow_sql_help, source_version, rights_due_at (when to check the rights of the database user next), rights_checked_at |
+| `connection_excess_rights` | connection_id, kind (`controls_server`, `changes_data`, `creates_objects` or `other`), hidden. What the database user can do besides reading, from the last check |
 | `connection_identity_keys` | connection_id, name, ciphertext, key_id. The encrypted key with which the database checks who runs a query. At most one per connection |
 | `connection_grants` | connection_id, user_id, access |
 | `folders` | parent_id (null only for the top folder), name |
@@ -243,7 +244,7 @@ The code also enforces these rules, which the schema does not show.
 - `y_min` and `y_max` are also the lowest and highest values of a gauge, and the ends of a box plot's scale.
 - A map takes its places from `x_column`, or from `latitude_column` and `longitude_column`. `group_column` sets the colours. The series are the columns shown for a place, and can have any type.
 - A `jsonb` path yields text, so `json_type` records the type to cast it to before filtering or aggregating.
-- Definitions refer to tables and columns by name, because OIDs change when a database is restored from a dump. If a table or column is missing, the question says which one, and an editor can repair it.
+- Definitions refer to tables and columns by name. If a table or column is missing, the question says which one, and an editor can repair it.
 - Window functions need no extra columns: they are ordered by the question's time bucket and partitioned by its other groups.
 - Questions that read each other cannot form a cycle. If a source question is permanently deleted, `source_question_id` becomes null in the `builder_sources` rows that referred to it, and their `schema_name` and `table_name` are null too. See [ADR 32](adr/0032-calculations-and-questions-as-a-source.md).
 - List names in `question_lists`, `builder_joins` and `builder_filters` are not foreign keys. Which list a name refers to depends on who runs the question. See [ADR 49](adr/0049-pasted-lists.md).
@@ -258,7 +259,7 @@ The code also enforces these rules, which the schema does not show.
 - Folders form a tree with at most 4 levels below the top one. Changes to the tree run one at a time. See [ADR 17](adr/0017-library.md).
 - `archived_at` marks items in the archive. Their schedules, alerts and reports have `suspended_at` set and do not run.
 - A connection cannot be deleted while it has questions, including archived ones. Deleting a question that is on a dashboard leaves a card that says so, without its title.
-- Questions and dashboards have a `version`. Saving with an outdated version fails, so nobody overwrites someone else's edit.
+- Questions and dashboards have a `version`. Saving with an outdated version fails.
 - `question_versions` and `dashboard_versions` hold only the states that were replaced, and those rows never change. The current state is in the tables of the question or dashboard. See [ADR 39](adr/0039-versions.md).
 - The search columns of `questions` and `dashboards` are generated. `sql_search` is used only for people with the level `sql`, because matches would reveal what the SQL contains.
 
@@ -269,7 +270,7 @@ The code also enforces these rules, which the schema does not show.
 - An expired public link is deleted after 7 days, and a revoked one immediately. A link is also deleted with its card, its creator, or its dashboard when that is permanently deleted. While the dashboard is private or archived, the link only stops working.
 - `token_id` in `executions` and `audit_events` is not a foreign key, because the history outlives revoked tokens. `token_name` keeps the name from that time.
 - `executions` does not store parameter values, because they may be personal data.
-- The instance that runs an execution keeps renewing its `last_seen_at`. An execution that is no longer renewed ends as `interrupted`, so a crash leaves none marked as running.
+- The instance that runs an execution keeps renewing its `last_seen_at`. An execution that is no longer renewed ends as `interrupted`.
 - Only the instance that runs an execution can cancel it. Other instances ask it to by setting `cancel_requested_at`.
 - The instance that runs an execution stops it as soon as its user would no longer be allowed to start it, because the session ended or expired, the user was deactivated, or their access level is now too low.
 - Audit events have no foreign keys to what they describe, because they outlive it. Each one is stored in the same transaction as the change.
@@ -373,7 +374,7 @@ A private question or dashboard is one in a personal folder. For every operation
 
 ### Public links and embeds
 
-- Every request through a public link checks that public links are enabled, that the link has not expired, that its dashboard is neither private nor archived, and that its creator is still an active editor or administrator. Turning public links off therefore stops existing links too.
+- Every request through a public link checks that public links are enabled, that the link has not expired, that its dashboard is neither private nor archived, and that its creator is still an active editor or administrator.
 - Visitors always have the role `viewer`. A public link runs with its creator's current access, capped at `view`. If the creator loses access to a connection, its cards are left out, and a link with no questions left to show stops working.
 - For an embed, the signed token replaces the link. Plotgres checks its key, its expiry, the embed, and a value for each signed filter. Visitors can change only the filters that the embed leaves open to them. They see a card with a question only if every signed filter applies to it.
 - Visitors can use the click of a card only if all it does is set filters that they can see and change.

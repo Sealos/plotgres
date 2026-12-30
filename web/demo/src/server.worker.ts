@@ -3,6 +3,7 @@
  * for its own data, one with the shop and one with its support. internal/demo is its other half.
  */
 import wasmExec from "../generated/wasm_exec.js?url";
+import { findChartExample } from "./chartExamples";
 import { createEmpty, Database, isMissing, isStopped } from "./database";
 import { type Call, findHome, operator, signIn, visitor } from "./example";
 import { loadFiles } from "./files";
@@ -120,7 +121,7 @@ function readLog(onSetupToken: (token: string) => void) {
   };
 }
 
-async function start(persistent: boolean, timeZone: string) {
+async function start(persistent: boolean, timeZone: string, example: string | undefined) {
   const files = loadFiles((loaded, total) => { scope.postMessage({ type: "loading", loaded, total }); });
   files.server.catch(() => undefined); // Waited for below.
   const postgres = await files.postgres;
@@ -199,7 +200,8 @@ async function start(persistent: boolean, timeZone: string) {
   }
   await signIn(call, setupToken, timeZone);
   await metadata.stored();
-  scope.postMessage({ type: "ready", home: await findHome(call), updated: outdated });
+  const home = (example === undefined ? undefined : await findChartExample(call, example)) ?? await findHome(call);
+  scope.postMessage({ type: "ready", home, updated: outdated });
   if (persistent) {
     // Last, so that somebody who leaves before still learns about it at the next visit.
     deleteOldStores().catch((error: unknown) => { console.warn("Data of an older demo could not be deleted.", error); });
@@ -209,7 +211,7 @@ async function start(persistent: boolean, timeZone: string) {
 scope.onmessage = ({ data }) => {
   switch (data.type) {
     case "start":
-      start(data.persistent, data.timeZone).catch((error: unknown) => {
+      start(data.persistent, data.timeZone, data.example).catch((error: unknown) => {
         console.error(error);
         scope.postMessage({ type: "failed", reason: reasonOf(error) });
       });

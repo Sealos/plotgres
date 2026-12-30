@@ -1,0 +1,41 @@
+kind: question
+id: next-purchase
+name: What customers buy next
+description: The main category of the first three orders of each customer
+folder: chart-examples
+connection: Shop
+sql: |
+  WITH categories AS (
+    SELECT DISTINCT ON (order_id) order_id, category
+    FROM order_lines
+    JOIN products ON products.id = product_id
+    GROUP BY order_id, category
+    ORDER BY order_id, sum(quantity * unit_price) DESC, category
+  ), numbered AS (
+    SELECT category,
+      row_number() OVER (PARTITION BY customer_id ORDER BY ordered_at, orders.id) AS nth,
+      lead(category) OVER (PARTITION BY customer_id ORDER BY ordered_at, orders.id) AS next
+    FROM orders
+    JOIN categories ON order_id = orders.id
+    JOIN customers ON customers.id = customer_id
+    WHERE status <> 'cancelled'
+      [[AND country = {{country}}]]
+  )
+  SELECT nth || '. ' || category AS bought,
+    nth + 1 || '. ' || coalesce(next, 'No order') AS bought_next,
+    count(*) AS customers
+  FROM numbered
+  WHERE nth <= 2
+  GROUP BY 1, 2
+  ORDER BY 1, 2
+parameters:
+  - name: country
+    label: Country
+    type: text
+visualization:
+  type: sankey
+  x_column: bought
+  group_column: bought_next
+  series:
+    - column: customers
+      label: Customers

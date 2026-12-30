@@ -18,7 +18,7 @@ To send email, Plotgres needs [an SMTP server](../configuration.md#email), which
 5. To attach the results as CSV files, tick **Add a CSV file for each result**.
 6. Check the email with **Preview**, or click **Send a test to me** to get it in your own inbox. Then click **Save report**.
 
-The email shows the key figures, images of the charts and up to 20 rows of each table. The images are embedded, so nothing is loaded from a server when someone opens the email.
+The email shows the key figures, images of the charts and up to 20 rows of each table.
 
 Reports can also go to Slack, Microsoft Teams or a [webhook](../webhooks.md), but without chart images or CSV files. See [Reports](../daily-use.md#reports) for all options and limits.
 

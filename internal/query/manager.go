@@ -444,7 +444,8 @@ func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 	return report, nil
 }
 
-// enterCheck waits for a place for a session that is only for looking at a connection. leave gives it back.
+// enterCheck waits for a place for a session that is only for looking at a connection. leave gives it back. With a context of
+// InBackground, everybody else goes first.
 func (m *Manager) enterCheck(ctx context.Context, c Connection, cancel context.CancelCauseFunc) (leave func(), err error) {
 	end, err := m.start("check "+rand.Text(), &execution{cancel: cancel})
 	if err != nil {
@@ -455,7 +456,11 @@ func (m *Manager) enterCheck(ctx context.Context, c Connection, cancel context.C
 	if c.ID != "" {
 		demands = append(demands, demand{limitKey{LimitConnection, c.ID}, most})
 	}
-	place, err := m.limits.acquire(ctx, m.patience(), claim{demands: demands}, nil)
+	background := IsBackground(ctx)
+	if background {
+		demands = append(demands, m.backgroundDemands(c)...)
+	}
+	place, err := m.limits.acquire(ctx, m.patience(), claim{demands: demands, background: background}, nil)
 	if err != nil {
 		end()
 		return nil, waitError(ctx, err)

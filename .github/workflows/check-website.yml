@@ -46,6 +46,7 @@ jobs:
           path: |
             docs/images/access.webp
             docs/images/alert.webp
+            docs/images/charts/*.webp
             docs/images/connection.webp
             docs/images/dashboard-dark.webp
             docs/images/dashboard-light.webp
@@ -53,15 +54,21 @@ jobs:
             docs/images/question-light.webp
             docs/images/retention.webp
             website/public/social.png
-          key: pictures-${{ hashFiles('.github/workflows/check-website.yml', 'Dockerfile', 'Makefile', 'cmd/**', 'docs/examples/**', 'docs/getting-started.md', 'docs/guides/postgresql-alerts.md', 'docs/guides/retention-cohorts.md', 'docs/installation.md', 'go.mod', 'go.sum', 'internal/**', 'scripts/picture-fonts.sh', 'scripts/website-images.sh', 'web/**', 'website/scripts/**', 'website/src/examples.ts', 'website/src/site.ts') }}
+          key: pictures-${{ hashFiles('.github/workflows/check-website.yml', 'Dockerfile', 'Makefile', 'cmd/**', 'docs/examples/**', 'docs/getting-started.md', 'docs/guides/postgresql-alerts.md', 'docs/guides/retention-cohorts.md', 'docs/installation.md', 'go.mod', 'go.sum', 'internal/**', 'scripts/picture-fonts.sh', 'scripts/website-images.sh', 'web/**', 'website/package.json', 'website/pnpm-lock.yaml', 'website/scripts/**', 'website/src/chart-examples.ts', 'website/src/examples.ts', 'website/src/site.ts') }}
       - id: take
         env:
           NEEDED: ${{ steps.before.outputs.cache-hit != 'true' }}
         run: echo "needed=$NEEDED" >>"$GITHUB_OUTPUT"
       - if: steps.take.outputs.needed == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: website/package.json
+      - if: steps.take.outputs.needed == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          cache: pnpm
+          cache-dependency-path: website/pnpm-lock.yaml
       - if: steps.take.outputs.needed == 'true'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # CI writes the cache, see ci.yml. Waiting for it would take longer than compiling again.
@@ -83,6 +90,7 @@ jobs:
           path: |
             docs/images/access.webp
             docs/images/alert.webp
+            docs/images/charts/*.webp
             docs/images/connection.webp
             docs/images/dashboard-dark.webp
             docs/images/dashboard-light.webp
@@ -123,7 +131,7 @@ jobs:
         with:
           path: web/demo/dist
           # The website is part of it, because the tests come from there to the demo.
-          key: demo-${{ steps.date.outputs.month }}-${{ hashFiles('.github/workflows/check-website.yml', 'LICENSE', 'Makefile', 'cmd/**', 'e2e/demo/**', 'e2e/package.json', 'e2e/pnpm-*.yaml', 'go.mod', 'go.sum', 'internal/**', 'scripts/build-demo-server.sh', 'scripts/go-licences.sh', 'scripts/picture-fonts.sh', 'web/**', 'website/**') }}
+          key: demo-${{ steps.date.outputs.month }}-${{ hashFiles('.github/workflows/check-website.yml', 'LICENSE', 'Makefile', 'cmd/**', 'docs/examples/charts/**', 'e2e/demo/**', 'e2e/package.json', 'e2e/pnpm-*.yaml', 'go.mod', 'go.sum', 'internal/**', 'scripts/build-demo-server.sh', 'scripts/go-licences.sh', 'scripts/picture-fonts.sh', 'web/**', 'website/**') }}
       - id: demo
         env:
           NEEDED: ${{ inputs.demo && steps.tested.outputs.cache-hit != 'true' }}

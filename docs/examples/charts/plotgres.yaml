@@ -1,0 +1,6 @@
+# An example of each chart, and four dashboards with them. docs/chart-examples.md shows them, and the demo has them.
+# They are about the shop in web/demo/src/shop.sql.
+kind: plotgres
+format: 1
+source: chart-examples
+repository: https://github.com/Sealos/plotgres/tree/master/docs/examples/charts

@@ -1,0 +1,103 @@
+kind: dashboard
+id: sales-overview
+name: Sales overview
+description: How sales go, against last year and the plan, and when and where people buy
+folder: chart-examples
+filters:
+  - name: country
+    label: Country
+    type: text
+    choices:
+      from: column
+      connection_id: Shop
+      schema: public
+      table: customers
+      value_column: country
+      only: true
+  - name: device
+    label: Device
+    type: text
+    choices:
+      from: column
+      connection_id: Shop
+      schema: public
+      table: web_visits
+      value_column: device
+      only: true
+cards:
+  - id: revenue-last-month
+    question: revenue-last-month
+    x: 0
+    y: 0
+    width: 3
+    height: 4
+    parameters:
+      country: country
+  - id: revenue-against-last-year
+    question: revenue-against-last-year
+    x: 3
+    y: 0
+    width: 9
+    height: 5
+    parameters:
+      country: country
+  - id: channel-share
+    question: channel-share
+    x: 0
+    y: 4
+    width: 3
+    height: 6
+    parameters:
+      country: country
+  - id: revenue-against-target
+    question: revenue-against-target
+    x: 3
+    y: 5
+    width: 9
+    height: 5
+  - id: orders-by-channel
+    question: orders-by-channel
+    x: 0
+    y: 10
+    width: 6
+    height: 6
+    parameters:
+      country: country
+  - id: orders-per-day
+    question: orders-per-day
+    x: 6
+    y: 10
+    width: 6
+    height: 6
+  - id: orders-by-weekday-and-hour
+    question: orders-by-weekday-and-hour
+    x: 0
+    y: 16
+    width: 12
+    height: 5
+    parameters:
+      country: country
+  - id: visit-to-payment
+    question: visit-to-payment
+    x: 0
+    y: 21
+    width: 6
+    height: 6
+    parameters:
+      device: device
+  - id: visits-and-conversion
+    question: visits-and-conversion
+    x: 6
+    y: 21
+    width: 6
+    height: 6
+    parameters:
+      device: device
+  - id: sales-after-returns
+    question: sales-after-returns
+    x: 0
+    y: 27
+    width: 12
+    height: 6
+    parameters:
+      country: country

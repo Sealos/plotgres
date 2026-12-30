@@ -1,0 +1,29 @@
+kind: question
+id: orders-by-weekday-and-hour
+name: Orders by weekday and hour
+description: The last 26 weeks. Hours are blocks of two
+folder: chart-examples
+connection: Shop
+sql: |
+  SELECT to_char(ordered_at, 'FMDay') AS weekday,
+    to_char(floor(extract(hour FROM ordered_at) / 2) * 2, 'FM00') || ' h' AS hour,
+    count(*) AS orders
+  FROM orders
+  JOIN customers ON customers.id = customer_id
+  WHERE ordered_at >= date_trunc('week', now()) - interval '26 weeks'
+    AND ordered_at < date_trunc('week', now())
+    [[AND country = {{country}}]]
+  GROUP BY extract(isodow FROM ordered_at), weekday, hour
+  ORDER BY extract(isodow FROM ordered_at), hour
+parameters:
+  - name: country
+    label: Country
+    type: text
+visualization:
+  type: pivot
+  x_column: weekday
+  group_column: hour
+  show_shading: true
+  series:
+    - column: orders
+      label: Orders

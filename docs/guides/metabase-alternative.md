@@ -5,7 +5,7 @@ title: A Metabase alternative for PostgreSQL: when it fits
 description: Compare Metabase and Plotgres for PostgreSQL: features, prices, memory and licences. See when to stay with Metabase, and how to move your dashboards.
 -->
 
-Plotgres is a small, self-hosted analytics tool for PostgreSQL. Like Metabase, it lets you build queries visually or write SQL, put the results on dashboards, and set up alerts and reports. It's newer, has fewer features and works only with PostgreSQL. You can import your questions and dashboards from Metabase.
+Plotgres is a small, self-hosted analytics tool for PostgreSQL. Like Metabase, it lets you build queries visually or write SQL, put the results on dashboards, and set up alerts and reports. It has fewer features and works only with PostgreSQL. You can import your questions and dashboards from Metabase.
 
 We make Plotgres and are not affiliated with Metabase. This comparison covers Metabase 0.66.
 
@@ -47,12 +47,12 @@ See also how Plotgres [compares with Redash, Superset, Grafana and Lightdash](..
 
 ## Move step by step
 
-You can run both side by side on the same database. The import only reads from Metabase and changes nothing there.
+You can run both side by side on the same database. The import only reads from Metabase.
 
 1. [Install Plotgres](../installation.md), and create [a database user that can only read](../security.md#a-read-only-role-for-your-data) for it.
 2. In Metabase, create an API key for the group **Administrators**.
 3. In Plotgres, open **Library**, then the menu with the three dots, and choose **Import from Metabase or Redash**. Enter the address of Metabase and the key, then press **Preview import**. The Plotgres server must be able to reach that address. Use HTTPS if you can, because plain HTTP exposes the key on the network.
-4. Read the report. It marks each question and dashboard as *Converted*, *Approximated* or *Skipped*, and explains the differences. Nothing has been imported yet.
+4. Read the report. It marks each question and dashboard as *Converted*, *Approximated* or *Skipped*, and explains the differences.
 5. Press **Import**, then enter the passwords of the new connections.
 6. Compare the results with those in Metabase, starting with everything marked *Approximated*. When you no longer need the API key, delete it in Metabase.
 

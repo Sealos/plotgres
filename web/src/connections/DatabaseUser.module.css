@@ -11,32 +11,13 @@
   max-width: 60rem;
 }
 
-.note {
+.actions {
   display: flex;
-  gap: var(--space-3);
-  max-width: 60rem;
-  padding: var(--space-3) var(--space-4);
-  border-left: 3px solid var(--color-warning);
-  background: var(--color-warning-soft);
-  overflow-wrap: anywhere;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
 }
 
-.note > svg {
-  flex: none;
-  margin-top: 0.2rem;
-  color: var(--color-warning);
-}
-
-.note[data-tone="danger"] {
-  border-color: var(--color-danger);
-  background: var(--color-danger-soft);
-}
-
-.note[data-tone="danger"] > svg {
-  color: var(--color-danger);
-}
-
-.note h2,
 .rights h3 {
   font-size: var(--text-body);
 }

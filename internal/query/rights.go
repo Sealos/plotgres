@@ -73,6 +73,8 @@ type Right struct {
 type RightsReport struct {
 	Role   string
 	Rights []Right
+	// Excess has the sorts of these that are too much for a role that should only read, the worst first.
+	Excess []Excess
 	// Cut is whether there are more than were looked at.
 	Cut bool
 	// Refusal is why the connection cannot be used, or nil.
@@ -84,20 +86,28 @@ type RightsReport struct {
 // privilegeOrder is that in which PostgreSQL names them.
 var privilegeOrder = []string{"INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER", "MAINTAIN", "CREATE", "CONNECT", "TEMPORARY", "USAGE"}
 
-// mostRights is how many privileges on objects are looked at.
+// mostRights is how many privileges on objects are looked at. What can be there thousands of times comes last, the least dangerous at the end.
 const mostRights = 2000
 
-// rightsSQL lists what the role has, one line for each object and place that it comes from. The roles are those that
-// it can switch to and those that it inherits from: from version 16 on, a membership can allow only one of the two. Names that become a part of SQL are quoted here.
-const rightsSQL = reachableRoles + `, grantee (oid, name, source) AS (
+// rolesWithRights has every role whose rights the session can use: those that it can switch to, and all that one of these
+// inherits from. From version 16 on, a membership can allow only one of the two, so that the way to a role can need both.
+const rolesWithRights = sessionRole + `, switchable AS MATERIALIZED (` + rolesOfSession + `pg_has_role(session.oid, r.oid, '%[1]s')
+), reachable AS MATERIALIZED (` + rolesOfSession + `EXISTS (SELECT FROM switchable s WHERE pg_has_role(s.oid, r.oid, 'USAGE')))`
+
+// foundRights lists what the role has, one line for each object and place that it comes from. Names that become a part of SQL
+// are quoted here.
+const foundRights = rolesWithRights + `, grantee (oid, name, source) AS (
 	-- Whoever owns the database is in pg_database_owner without a membership, and leaves it only with the database. So what
 	-- that role has is no right of its own.
 	SELECT oid, rolname, CASE WHEN other THEN 'group' ELSE 'itself' END FROM reachable WHERE rolname <> 'pg_database_owner'
 	UNION ALL SELECT 0, '', 'public'
+), usable AS MATERIALIZED (
+	-- What is in any other schema is out of reach, whatever was given there.
+	SELECT n.oid, n.nspname FROM pg_namespace n WHERE EXISTS (SELECT FROM reachable r WHERE has_schema_privilege(r.oid, n.oid, 'USAGE'))
 ), relation AS (
 	SELECT c.oid, format('%%I.%%I', n.nspname, c.relname) AS name, c.relowner AS owner, c.relkind = 'S' AS is_sequence,
 		coalesce(c.relacl, acldefault(CASE WHEN c.relkind = 'S' THEN 's' ELSE 'r' END::"char", c.relowner)) AS acl
-	FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+	FROM pg_class c JOIN usable n ON n.oid = c.relnamespace
 	WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
 ), given (kind, object, owner, acl, wanted) AS (
 	SELECT 'database', quote_ident(datname), datdba, coalesce(datacl, acldefault('d', datdba)),
@@ -118,14 +128,13 @@ const rightsSQL = reachableRoles + `, grantee (oid, name, source) AS (
 		coalesce(p.proacl, acldefault('f', p.proowner)), ARRAY['EXECUTE']
 	FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
 	WHERE CASE WHEN n.nspname = 'pg_catalog' THEN p.proname IN ('pg_read_file', 'pg_read_binary_file', 'lo_export', 'pg_file_write', 'pg_file_rename')
-		ELSE p.prosecdef AND p.prorettype NOT IN ('trigger'::regtype, 'event_trigger'::regtype) AND n.nspname <> 'plotgres_identity'
-			AND EXISTS (SELECT FROM reachable r WHERE has_schema_privilege(r.oid, n.oid, 'USAGE')) END
+		ELSE p.prosecdef AND p.prorettype NOT IN ('trigger'::regtype, 'event_trigger'::regtype) AND n.nspname <> 'plotgres_identity' AND n.oid IN (SELECT oid FROM usable) END
 ), found (kind, can, object, source, holder, run_as, by_other, passes_on) AS (
 	SELECT 'attribute', attribute, '', g.source, g.name, '', '', ''
 	FROM reachable r JOIN grantee g ON g.oid = r.oid, LATERAL (VALUES
 		('SUPERUSER', r.rolsuper), ('CREATEROLE', r.rolcreaterole), ('REPLICATION', r.rolreplication), ('BYPASSRLS', r.rolbypassrls),
 		('CREATEDB', (SELECT rolcreatedb FROM pg_roles d WHERE d.oid = r.oid))) AS a (attribute, has)
-	WHERE has AND (NOT r.other OR pg_has_role(session_user, r.oid, '%[2]s')) -- Nobody inherits an attribute.
+	WHERE has AND r.oid IN (SELECT oid FROM switchable) -- Nobody inherits an attribute.
 	UNION ALL
 	SELECT 'member', p.rolname, '', g.source, g.name, CASE WHEN m.grantor = 10 THEN '' ELSE pg_get_userbyid(m.grantor) END, '', ''
 	FROM pg_auth_members m JOIN grantee g ON g.oid = m.member JOIN reachable p ON p.oid = m.roleid
@@ -141,11 +150,22 @@ const rightsSQL = reachableRoles + `, grantee (oid, name, source) AS (
 	SELECT v.kind, a.privilege_type, v.object, g.source, g.name, pg_get_userbyid(a.grantor), CASE WHEN a.grantor <> v.owner THEN 'yes' ELSE '' END, CASE WHEN a.is_grantable THEN 'yes' ELSE '' END
 	FROM given v, LATERAL aclexplode(v.acl) a JOIN grantee g ON g.oid = a.grantee
 	WHERE a.privilege_type = ANY (v.wanted) AND a.grantee <> v.owner
-)
-SELECT DISTINCT kind, can, object, source, holder, run_as, by_other, passes_on FROM found ORDER BY kind, object, source, holder, run_as, can LIMIT ` // mostRights follows.
+)`
+
+const rightsSQL = foundRights + `
+SELECT * FROM (SELECT DISTINCT kind, can, object, source, holder, run_as, by_other, passes_on FROM found) once
+ORDER BY can = 'CONNECT', kind IN ('owner', 'table', 'sequence', 'function'), kind NOT IN ('owner', 'table'), kind, object, source, holder, run_as, can LIMIT ` // mostRights follows.
+
+// sortsOfRightsSQL has all of them without their objects, which is a short list however many there are. Only of the functions
+// that reach files the name counts.
+const sortsOfRightsSQL = foundRights + `
+SELECT DISTINCT kind, can, CASE kind WHEN 'file_function' THEN object ELSE '' END, source FROM found LIMIT `
+
+// mostSorts is far above what there can be.
+const mostSorts = 1000
 
 // waysSQL says through which memberships of its own the role reaches each group.
-const waysSQL = reachableRoles + `
+const waysSQL = rolesWithRights + `
 SELECT DISTINCT g.rolname, d.rolname, CASE WHEN m.grantor = 10 THEN '' ELSE pg_get_userbyid(m.grantor) END
 FROM session s JOIN pg_auth_members m ON m.member = s.oid JOIN reachable d ON d.oid = m.roleid JOIN reachable g ON g.oid = d.oid OR pg_has_role(d.oid, g.oid, 'MEMBER')
 WHERE NOT s.rolsuper
@@ -156,16 +176,12 @@ type membership struct{ role, grantor string }
 
 // rights reads what the role has.
 func (in inspector) rights(ctx context.Context) (role string, rights []Right, cut bool, err error) {
-	switches, reaches := "MEMBER", "MEMBER"
-	if in.version >= 160000 {
-		switches, reaches = "SET", "SET, USAGE" // One of the two.
-	}
 	name, err := in.row(ctx, "SELECT session_user::text", 1)
 	if err != nil {
 		return "", nil, false, err
 	}
 	role = name[0]
-	lines, err := ownQuery(ctx, in.pg, fmt.Sprintf(waysSQL, reaches), 3, 500)
+	lines, err := ownQuery(ctx, in.pg, fmt.Sprintf(waysSQL, in.switching()), 3, 500)
 	if err != nil {
 		return "", nil, false, err
 	}
@@ -173,7 +189,7 @@ func (in inspector) rights(ctx context.Context) (role string, rights []Right, cu
 	for _, line := range lines {
 		ways[line[0]] = append(ways[line[0]], membership{line[1], line[2]})
 	}
-	lines, err = ownQuery(ctx, in.pg, fmt.Sprintf(rightsSQL, reaches, switches)+fmt.Sprint(mostRights+1), 8, mostRights+1)
+	lines, err = ownQuery(ctx, in.pg, fmt.Sprintf(rightsSQL, in.switching())+fmt.Sprint(mostRights+1), 8, mostRights+1)
 	if err != nil {
 		return "", nil, false, err
 	}
@@ -222,6 +238,21 @@ func (in inspector) rights(ctx context.Context) (role string, rights []Right, cu
 	}
 	slices.SortStableFunc(rights, func(a, b Right) int { return a.weight() - b.weight() })
 	return role, rights, cut, nil
+}
+
+// excess returns the sorts of rights that are too much, see excessOf. If not all rights were read, it asks for all sorts.
+func (in inspector) excess(ctx context.Context, rights []Right, cut bool) ([]Excess, error) {
+	if cut {
+		lines, err := ownQuery(ctx, in.pg, fmt.Sprintf(sortsOfRightsSQL, in.switching())+fmt.Sprint(mostSorts), 4, mostSorts)
+		if err != nil {
+			return nil, err
+		}
+		rights = make([]Right, len(lines))
+		for i, line := range lines {
+			rights[i] = Right{Kind: RightKind(line[0]), Can: line[1:2], Objects: line[2:3], Source: Source(line[3])}
+		}
+	}
+	return excessOf(rights, in.version < 160000), nil
 }
 
 // weight sorts what is worst first, and what every role has last: it is there unless somebody took it away.
@@ -306,6 +337,9 @@ func (m *Manager) Rights(ctx context.Context, c Connection) (report RightsReport
 	defer leave()
 	session, err := m.pools.connectWith(ctx, c, func(ctx context.Context, in inspector) (err error) {
 		if report.Role, report.Rights, report.Cut, err = in.rights(ctx); err != nil {
+			return err
+		}
+		if report.Excess, err = in.excess(ctx, report.Rights, report.Cut); err != nil {
 			return err
 		}
 		if report.Warnings, err = in.warnings(ctx, c.ExposeUserIdentity); err != nil {

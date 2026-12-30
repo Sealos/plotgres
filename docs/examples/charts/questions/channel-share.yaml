@@ -1,0 +1,26 @@
+kind: question
+id: channel-share
+name: Where orders come from
+description: The last 90 days
+folder: chart-examples
+connection: Shop
+sql: |
+  SELECT channel, count(*) AS orders
+  FROM orders
+  JOIN customers ON customers.id = customer_id
+  WHERE ordered_at >= now() - interval '90 days'
+    [[AND country = {{country}}]]
+  GROUP BY channel
+  ORDER BY orders DESC
+parameters:
+  - name: country
+    label: Country
+    type: text
+visualization:
+  type: pie
+  x_column: channel
+  show_legend: true
+  show_labels: true
+  series:
+    - column: orders
+      label: Orders

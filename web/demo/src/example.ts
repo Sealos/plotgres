@@ -1,4 +1,6 @@
 /* Signs the visitor in, and fills a new Plotgres with what the demo shows, all through its API. */
+import { addChartExamples } from "./chartExamples";
+import { eventOf, events } from "./events";
 import { addPeople } from "./people";
 
 export type Call = (method: string, path: string, body?: object) => Promise<{ status: number; body: object }>;
@@ -9,10 +11,9 @@ export const visitor = { email: "visitor@example.com", password: "also only in t
 
 /* The server checks what is sent, so these types only help to write it. docs/api.md has all of it. */
 interface Visualization {
-  type: "table" | "line" | "area" | "bar" | "pie" | "kpi" | "map" | "cohort" | "funnel" | "gauge" | "boxplot" | "histogram" | "sankey" | "sunburst" | "treemap" | "waterfall" | "regions";
+  type: "table" | "line" | "area" | "bar" | "pie" | "kpi" | "map" | "cohort" | "funnel" | "gauge" | "boxplot" | "regions";
   x_column: string | null;
   group_column: string | null;
-  level_columns?: readonly string[];
   latitude_column?: string;
   longitude_column?: string;
   size_column?: string;
@@ -27,8 +28,6 @@ interface Visualization {
   stacked: boolean;
   show_legend: boolean;
   show_labels: boolean;
-  show_totals?: boolean;
-  decimals?: number;
   series: { column: string; label: string; color: number | null }[];
 }
 
@@ -211,96 +210,6 @@ ORDER BY day`,
     place: [0, 6, 6, 7],
   },
   {
-    name: "Orders by value",
-    description: "How many orders are worth how much",
-    definition: {
-      source: orders,
-      joins: [joinCustomers],
-      columns: [],
-      filters: [notCancelled, ofCountry],
-      histogram: { alias: "orders", column: "total" },
-    },
-    parameters: [country],
-    visualization: { ...table, type: "histogram", number_prefix: "€" },
-    tab: "Sales",
-    place: [0, 13, 12, 6],
-  },
-  {
-    name: "Revenue by category and product",
-    definition: {
-      source: { alias: "order_lines", schema: "public", table: "order_lines" },
-      joins: [
-        { type: "inner", left_alias: "order_lines", alias: "orders", schema: "public", table: "orders", left_columns: ["order_id"], right_columns: ["id"] },
-        { type: "inner", left_alias: "order_lines", alias: "products", schema: "public", table: "products", left_columns: ["product_id"], right_columns: ["id"] },
-        joinCustomers,
-      ],
-      formulas: [{
-        name: "revenue",
-        operands: [{ alias: "order_lines", column: "quantity" }, { operator: "times", alias: "order_lines", column: "unit_price" }],
-      }],
-      columns: [
-        { alias: "products", column: "category", label: "Category" },
-        { alias: "products", column: "name", label: "Product" },
-        { formula: "revenue", aggregate: "sum", label: "Revenue" },
-      ],
-      filters: [notCancelled, ofCountry],
-      sorts: [{ column: 2, descending: true }],
-    },
-    parameters: [country],
-    visualization: chart("treemap", "Category", { Revenue: "" }, { group_column: "Product", number_prefix: "€" }),
-    tab: "Sales",
-    place: [0, 25, 12, 7],
-  },
-  {
-    name: "Where last month's revenue came from",
-    description: "Starts with the month before and adds the change in each country. The total is last month.",
-    sql: `WITH months AS (
-  SELECT country,
-    coalesce(sum(total) FILTER (WHERE ordered_at < date_trunc('month', now()) - interval '1 month'), 0) AS before,
-    coalesce(sum(total) FILTER (WHERE ordered_at >= date_trunc('month', now()) - interval '1 month'), 0) AS after
-  FROM orders
-  JOIN customers ON customers.id = customer_id
-  WHERE status <> 'cancelled'
-    AND ordered_at >= date_trunc('month', now()) - interval '2 months'
-    AND ordered_at < date_trunc('month', now())
-    AND ({{country}}::text IS NULL OR country = {{country}})
-  GROUP BY country
-)
-SELECT step, change FROM (
-  SELECT 0 AS place, 'Month before' AS step, sum(before) AS change FROM months
-  UNION ALL SELECT 1, country, after - before FROM months
-) AS steps
-ORDER BY place, change DESC`,
-    parameters: [country],
-    visualization: chart("waterfall", "step", { change: "Revenue" }, { show_legend: true, show_totals: true, decimals: 0, number_prefix: "€" }),
-    tab: "Sales",
-    place: [0, 19, 12, 6],
-  },
-  {
-    name: "Where orders come from",
-    description: "Channel, country and category, from the middle outwards",
-    definition: {
-      source: { alias: "order_lines", schema: "public", table: "order_lines" },
-      joins: [
-        { type: "inner", left_alias: "order_lines", alias: "orders", schema: "public", table: "orders", left_columns: ["order_id"], right_columns: ["id"] },
-        { type: "inner", left_alias: "order_lines", alias: "products", schema: "public", table: "products", left_columns: ["product_id"], right_columns: ["id"] },
-        joinCustomers,
-      ],
-      columns: [
-        { alias: "orders", column: "channel", label: "Channel" },
-        { alias: "customers", column: "country", label: "Country" },
-        { alias: "products", column: "category", label: "Category" },
-        { alias: "order_lines", column: "quantity", aggregate: "sum", label: "Items sold" },
-      ],
-      filters: [notCancelled, ofCountry],
-      sorts: [{ column: 3, descending: true }],
-    },
-    parameters: [country],
-    visualization: chart("sunburst", "Channel", { "Items sold": "" }, { group_column: "Country", level_columns: ["Category"] }),
-    tab: "Sales",
-    place: [0, 32, 12, 7],
-  },
-  {
     name: "Revenue by country on a map",
     definition: {
       source: orders,
@@ -424,23 +333,6 @@ WHERE ordered_at BETWEEN now() - interval '6 weeks' AND now() - interval '2 week
     place: [0, 7, 12, 6],
   },
   {
-    name: "What became of the orders",
-    description: "From the channel to the customer, and some of them back",
-    sql: `WITH chosen AS (
-  SELECT channel, status FROM orders JOIN customers ON customers.id = customer_id
-  WHERE {{country}}::text IS NULL OR country = {{country}}
-)
-SELECT channel AS source, CASE status WHEN 'new' THEN 'Not sent yet' WHEN 'cancelled' THEN 'Cancelled' ELSE 'Sent' END AS target, count(*) AS orders
-FROM chosen GROUP BY 1, 2
-UNION ALL
-SELECT 'Sent', CASE status WHEN 'shipped' THEN 'On the way' WHEN 'delivered' THEN 'Delivered' ELSE 'Returned' END, count(*)
-FROM chosen WHERE status IN ('shipped', 'delivered', 'returned') GROUP BY 1, 2`,
-    parameters: [country],
-    visualization: chart("sankey", "source", { orders: "Orders" }, { group_column: "target" }),
-    tab: "Delivery",
-    place: [0, 13, 12, 7],
-  },
-  {
     name: "Orders of a customer",
     description: "Not on a dashboard, because it needs a name",
     sql: `SELECT customers.name, country, ordered_at, channel, status, total
@@ -544,12 +436,6 @@ ORDER BY month`,
 /** The folder that everybody sees. It is there from the beginning. */
 const teamFolder = "00000000-0000-4000-8000-000000000001";
 
-/** What happened to the sample shop, this many days ago. The charts over time show it. */
-const events = [
-  { daysAgo: 47, name: "New packaging", description: "Fewer broken teapots, we hope" },
-  { daysAgo: 130, name: "Opened the phone app to everyone", description: "" },
-];
-
 /** The dashboards that a text can lead to, by their identifiers. */
 interface Others { visits: string; combined: string }
 interface Text { body: (others: Others) => string; tab?: string; place: Place }
@@ -572,7 +458,7 @@ const home: Dashboard = {
     {
       tab: "Delivery",
       body: ({ combined }) => `Tickets about late and damaged parcels are in another database. The dashboard [Shop and support](/dashboards/${combined}) joins the two.`,
-      place: [0, 20, 12, 2],
+      place: [0, 13, 12, 2],
     },
   ],
   questions,
@@ -616,10 +502,10 @@ async function fill(call: Call, timeZone: string) {
   const visits = await addPeople(request, connection(shop, zone));
 
   await request("POST", "/api/session", visitor);
-  for (const { daysAgo, ...event } of events) {
-    const day = new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10);
-    await request("POST", "/api/events", { ...event, day, folder_id: teamFolder });
+  for (const event of events) {
+    await request("POST", "/api/events", { ...eventOf(event), folder_id: teamFolder });
   }
+  await addChartExamples(request, connectionId);
   const add = async ({ name, description, tabs = [], texts, questions }: Dashboard, others: Others) => {
     const cards: object[] = texts.map(({ body, tab, place: [x, y, width, height] }) => ({ kind: "text", title: "", body: body(others), tab: tab ?? tabs[0], x, y, width, height }));
     for (const { place, tab, click, ...question } of questions) {

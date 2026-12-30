@@ -5,7 +5,7 @@ title: Configuration: every environment variable of Plotgres
 description: Every environment variable of Plotgres with its default, and how to set up the database, public address, email, Slack, Teams, webhooks and limits.
 -->
 
-Plotgres is configured with environment variables, which it reads when it starts. There is no configuration file. See [how to add or change a setting](#add-or-change-a-setting) for Compose, `docker run` and Kubernetes.
+Plotgres is configured with environment variables, which it reads when it starts. See [how to add or change a setting](#add-or-change-a-setting) for Compose, `docker run` and Kubernetes.
 
 Only the address of the database and the encryption key are required. If one of them is missing, or any setting is invalid, Plotgres refuses to start and logs all the problems, without printing secrets.
 
@@ -83,7 +83,6 @@ Only the address of the database and the encryption key are required. If one of 
 | `PLOTGRES_CRON_SECRET` | required with `route`, or the file | The secret that a caller of the route sends, at least 16 characters. Create one with `openssl rand -hex 32` |
 | `PLOTGRES_CRON_SECRET_FILE` | none | Path of a file that contains the secret. Set either this or the variable above, not both |
 | `PLOTGRES_CRON_SECONDS` | 50 | How many seconds one call of the route can take, from 15 to 3600 |
-
 | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
 ### Sign-in providers
@@ -140,7 +139,7 @@ Query limits, such as the timeout and the row limit, aren't environment variable
 
 ## Add or change a setting
 
-After a change, recreate the container, because a restart keeps the old values. Your data is in PostgreSQL and isn't affected. On Kubernetes, use the [values of the chart](kubernetes.md#settings). If you [run Plotgres without Docker](installation.md#install-the-service), edit `/etc/plotgres/plotgres.env` and restart the service.
+After a change, recreate the container, because a restart keeps the old values. On Kubernetes, use the [values of the chart](kubernetes.md#settings). If you [run Plotgres without Docker](installation.md#install-the-service), edit `/etc/plotgres/plotgres.env` and restart the service.
 
 **With Compose**, add a line under `environment:` of the service `plotgres` in `compose.yaml`, with the value in quotes:
 
@@ -208,7 +207,7 @@ Special characters in the password must be percent-encoded: `@` becomes `%40`, a
 head -n 1 | tr -d '\n' | od -An -v -tx1 | tr -d ' \n' | sed 's/../%&/g'; echo
 ```
 
-It encodes every character, which is longer than necessary but always valid, and it keeps the password out of your shell history.
+It encodes every character, which is always valid.
 
 `sslmode` sets how the connection is protected:
 
@@ -224,7 +223,7 @@ The image contains the public certificate authorities. If your server uses a pri
 
 ## Connections to the database of Plotgres
 
-Plotgres opens up to 20 connections to its own database as it needs them, and closes those that have been idle for 5 minutes. The databases that you analyse have [a separate limit](security.md#what-plotgres-does) for each connection. Each page and card needs only a few short queries to Plotgres's own database, so 20 connections are enough for hundreds of people, even on a server with one CPU.
+Plotgres opens up to 20 connections to its own database as it needs them, and closes those that have been idle for 5 minutes. The databases that you analyse have [a separate limit](security.md#what-plotgres-does) for each connection. 20 connections are enough for hundreds of people.
 
 Change the number with `PLOTGRES_DATABASE_CONNECTIONS`, from 1 to 1,000. You can set `pool_max_conns` in `PLOTGRES_DATABASE_URL` instead, but not both.
 
@@ -241,8 +240,6 @@ Plotgres keeps its tables in a schema of its own, called `plotgres`. Set `PLOTGR
 - The name can have up to 63 bytes. Plotgres refuses `public`, `information_schema`, names that start with `pg_`, an empty value, spaces at the start or the end, control characters and `$$`.
 - Don't use a schema that contains tables of another program. Plotgres refuses connections whose role can read anything in its schema.
 
-**Before you use another name, update every Plotgres installation that connects to this database to a version after 0.2.0**, including those on other servers. Older versions protect the tables of Plotgres only in a schema called `plotgres`. With any other name, they accept a role that can read the schema, and show its tables. Anyone who writes SQL there could then read password and session hashes, the email addresses of users, saved questions and the query history. Connection passwords and stored results are encrypted. Version 0.2.0 and older also ignore the setting, so rename the schema back to `plotgres` before you downgrade to one of them.
-
 Plotgres creates the schema if its role is allowed to. Otherwise, create it as an administrator, here for the role `plotgres`. Plotgres needs no other privileges in the database to run:
 
 ```sql
@@ -254,7 +251,7 @@ If this role should also [restore backups](installation.md#restore-a-backup), ma
 
 ### Rename the schema
 
-If you only change the setting, Plotgres creates a new schema and starts empty. Your data is still in the old one, and you get it back by restoring the old name. Until the first user exists, Plotgres logs a warning at each start that the database has the data of another Plotgres.
+If you only change the setting, Plotgres creates a new schema and starts empty. Your data is still in the old one, and you get it back by restoring the old name.
 
 To keep your data under the new name, [make a backup](installation.md#back-up) and stop every instance of Plotgres. Then rename the schema, either as a superuser or as its owner with the right to create schemas in the database. A name with capital letters, spaces or other special characters needs double quotes here:
 
@@ -275,10 +272,10 @@ The key protects the passwords of the databases that you connect. [Security](sec
 `PLOTGRES_PUBLIC_URL` is the address where people open Plotgres. It is optional if they use HTTPS, except in these cases:
 
 - You use plain HTTP, for example `http://localhost:8080` for a test. Browsers don't send a protected cookie over plain HTTP, so signing in fails with an explanation until you set the address. When you [add a proxy](reverse-proxy.md) later, change it to the `https://` address, because with `http://` the session cookie isn't protected.
-- A reverse proxy changes the `Host` header. Plotgres can then mistake requests from older browsers for cross-site requests and refuse them, so people can't sign in or save anything. Current browsers send another header that prevents this.
+- A reverse proxy changes the `Host` header. Plotgres can then mistake requests from older browsers for cross-site requests and refuse them, so people can't sign in or save anything.
 - Plotgres runs below a path, such as `https://example.com/analytics`.
 - People sign in through a [provider](sign-in.md), which sends them back to this address.
-- Plotgres sends email, or messages to Slack, Microsoft Teams or a webhook. Their links start with this address. Plotgres never takes it from a request, because the sender of a request can put any address in it.
+- Plotgres sends email, or messages to Slack, Microsoft Teams or a webhook. Their links start with this address.
 
 With an `https://` address, Plotgres sends the header `Strict-Transport-Security`. Browsers that have opened Plotgres then use only HTTPS for this host name for one year, on every port, so don't run anything over plain HTTP under the same name. Other host names, including subdomains, are not affected.
 
@@ -304,8 +301,6 @@ Some addresses are treated differently:
 
 With an [SSH tunnel](security.md#ssh-tunnels), list both the SSH server and the database. Plotgres can't see which address the database has behind the tunnel, so list the host exactly as you enter it in the connection, whether that is a name or an address. A name that can be read as an address, such as `2852039166`, is refused there.
 
-If an address is refused, administrators see a message with the reason and what to do.
-
 ## Email
 
 With an SMTP server, Plotgres emails new users a link to choose a password, lets people reset a forgotten one, and can send [alerts](daily-use.md#alerts) and [reports](daily-use.md#reports) to email addresses. You can use the SMTP server of any email provider. Without one, administrators pass on the password links themselves, and alerts and reports can only go to [Slack](#slack), [Microsoft Teams](#microsoft-teams) and [webhooks](#webhooks). While [passwords are turned off](sign-in.md#turn-off-passwords), new users get an email that says how to sign in, and no password links are sent.
@@ -320,15 +315,15 @@ You usually need four settings, plus the [public address](#the-public-address):
       PLOTGRES_SMTP_FROM: "Plotgres <plotgres@example.com>"
 ```
 
-Then open **Settings** in Plotgres and send yourself a test. If it fails, the page shows what the server answered. It also shows the settings, without the password, but you can only change them with environment variables.
+Then open **Settings** in Plotgres and send yourself a test. If it fails, the page shows what the server answered. The settings themselves can only be changed with environment variables.
 
 **Encryption.** `starttls` is for servers that begin unencrypted and then switch, usually on port 587. If the server doesn't offer STARTTLS, or someone in between strips it from the answer, Plotgres sends nothing. `tls` is for servers that expect TLS from the start, usually on port 465. Both check the certificate. Use `disable` only for a server on the same machine or network that needs no password, because anyone in between can read the links.
 
 If your server's certificate comes from a private authority, put the certificate of that authority into a folder, mount the folder in the same way as the file for [a setting that ends in `_FILE`](#add-or-change-a-setting), and set `SSL_CERT_DIR` to its path in the container. The public authorities stay trusted.
 
-**Retries.** If a message can't be sent, Plotgres tries again after 1, 5 and 15 minutes, then after 1 hour and every 3 hours, until shortly before a day has passed. It tries for one hour to send a link for a forgotten password, at least every 15 minutes, and at once if the person asks again. If the server rejects the message or the recipient, Plotgres doesn't try again. **Settings** lists the messages of the last 30 days, with the reason for each failure.
+**Retries.** If a message can't be sent, Plotgres tries again after 1, 5 and 15 minutes, then after 1 hour and every 3 hours, until shortly before a day has passed. It tries for one hour to send a link for a forgotten password. If the server rejects the message or the recipient, Plotgres doesn't try again. **Settings** lists the messages of the last 30 days, with the reason for each failure.
 
-**Limits.** Each instance sends at most one message a second. A person gets at most 3 links for a forgotten password per hour, and all of them work. Messages that couldn't be sent don't count, but after 10 failed attempts within an hour, asking again has no effect until the hour is over. A message that is still waiting is retried as usual. One IP address can ask 10 times, then has to wait between requests.
+**Limits.** Each instance sends at most one message a second. A person gets at most 3 links for a forgotten password per hour. After 10 failed attempts to send one, asking again has no effect until the hour is over. One IP address can ask 10 times, then has to wait between requests.
 
 To send email only to your organization, set `PLOTGRES_SMTP_ALLOWED_DOMAINS`. Administrators can still pass on a link to anyone else.
 
@@ -361,11 +356,11 @@ Then send a test under **Settings**. If it fails, the page shows what Slack answ
 - Values from your databases are sent as plain text, so they can't mention people or channels, or become links.
 - Plotgres connects only to `slack.com` and `hooks.slack.com` on port 443. You don't need to add them to `PLOTGRES_ALLOWED_HOSTS`. Outgoing proxies and GovSlack aren't supported.
 
-If Slack asks for a pause, all messages to Slack wait at least that long. After other temporary errors, Plotgres retries as it does for [email](#email). It doesn't retry if the token was revoked, or the channel was archived or removed. **Settings** then lists the message with the reason, and its owner gets an email if email is set up, at most once a day for each channel. A message can arrive twice if Slack accepted it but the answer got lost.
+If Slack asks for a pause, all messages to Slack wait at least that long. After other temporary errors, Plotgres retries as it does for [email](#email). It doesn't retry if the token was revoked, or the channel was archived or removed. **Settings** then lists the message with the reason, and its owner gets an email if email is set up, at most once a day for each channel.
 
 ## Microsoft Teams
 
-Plotgres can send [alerts](daily-use.md#alerts) and [reports](daily-use.md#reports) to channels and chats in Teams, through a workflow that receives the message and posts it. The older connectors, with addresses at `webhook.office.com`, no longer work: Microsoft [turned them off in May 2026](https://devblogs.microsoft.com/microsoft365dev/retirement-of-office-365-connectors-within-microsoft-teams/).
+Plotgres can send [alerts](daily-use.md#alerts) and [reports](daily-use.md#reports) to channels and chats in Teams, through a workflow that receives the message and posts it. The older connectors, with addresses at `webhook.office.com`, no longer work.
 
 Do this in Teams, once for each channel:
 
@@ -414,8 +409,6 @@ Set the [public address](#the-public-address), then add the webhook under **Sett
 
 ## AI SQL assistant
 
-*A language model of your choice helps people write SQL.*
-
 The [AI SQL assistant](daily-use.md#ai-sql-assistant) proposes SQL from a description, and explains or corrects existing SQL. It is off, and sends nothing, until you do two things:
 
 1. Set up a model, with environment variables or as an administrator under **Settings**.
@@ -445,7 +438,6 @@ An address without HTTPS works only in the environment variables, where its host
 
 - **Request size:** choose `PLOTGRES_SQL_HELP_MAX_KILOBYTES` so that a request fits the context window of the model. The default of 40 kB is about 10,000 to 15,000 tokens. Some programs for self-hosted models use a smaller window by default and drop the rest without an error. In Ollama, raise `num_ctx`.
 - **Cost:** you pay the provider directly. The limits count requests across all instances, including those that failed or were stopped. **Settings** shows the number of requests in the last 30 days, or for as long as [the history](#history-and-audit-log) is kept if that is shorter, and the tokens that the model counted.
-- **Slow models:** Plotgres sends a keep-alive every 10 seconds, so a reverse proxy doesn't end the request while the model is working.
 
 ## Trusted proxies
 
@@ -453,15 +445,15 @@ Set `PLOTGRES_TRUSTED_PROXIES` only if a reverse proxy is in front of Plotgres. 
 
 ## History and audit log
 
-Plotgres stores every query with the person who ran it. The audit log records what people do, such as signing in, changing users, access or connections, starting an export or deleting something. Administrators see both under **Activity**. Old entries are deleted once an hour, including those that expired while Plotgres was stopped.
+Plotgres stores every query with the person who ran it. The audit log records what people do, such as signing in, changing users, access or connections, starting an export or deleting something. Administrators see both under **Activity**. Old entries are deleted once an hour.
 
-**The query history** is kept for 90 days and has at most 500,000 queries, whichever limit is reached first. 500,000 queries of 400 characters take about 400 MB in the database of Plotgres. The SQL of all queries together is limited to `PLOTGRES_HISTORY_MAX_ROWS` times 2,000 bytes, which is 1 GB by default. If long queries need more, the oldest are deleted earlier. Between two clean-ups, the history can grow beyond its limits.
+**The query history** is kept for 90 days and has at most 500,000 queries, whichever limit is reached first. 500,000 queries of 400 characters take about 400 MB in the database of Plotgres. The SQL of all queries together is limited to `PLOTGRES_HISTORY_MAX_ROWS` times 2,000 bytes, which is 1 GB by default. If long queries need more, the oldest are deleted earlier.
 
 - If several people [shared one query](security.md#who-runs-a-query-that-several-people-ask-for), each has an entry, although the database ran it once. The list of the slowest queries can therefore show it several times.
-- Dashboards that refresh by themselves can fill at most a fifth of the history, so they don't push out the queries that people run. One with 20 cards that refreshes every 10 seconds adds 172,800 entries a day, of which the newest 100,000 stay by default. These entries name the question and its version, and have no SQL. Visitors with [public links](sharing.md) and lists of values each have a separate limit of the same size.
-- Runs of [schedules](adr/0011-scheduled-jobs.md), checks of [alerts](daily-use.md#alerts) and runs of [reports](daily-use.md#reports) have the same limits as the history, each counted separately. 20 alerts that are checked every 5 minutes add 5,760 runs and 5,760 checks a day.
+- Dashboards that refresh by themselves can fill at most a fifth of the history, which is 100,000 entries by default. These entries name the question and its version, and have no SQL. Visitors with [public links](sharing.md) and lists of values each have a separate limit of the same size.
+- Runs of [schedules](adr/0011-scheduled-jobs.md), checks of [alerts](daily-use.md#alerts) and runs of [reports](daily-use.md#reports) have the same limits as the history, each counted separately.
 
-**The audit log** is kept for a year. Its size has no limit, except that only the newest 100,000 failed sign-ins stay, because strangers can cause those.
+**The audit log** is kept for a year. Its size has no limit, except that only the newest 100,000 failed sign-ins stay.
 
 To keep entries for as long as possible, set `PLOTGRES_HISTORY_DAYS` or `PLOTGRES_AUDIT_DAYS` to the maximum of 36500, which is 100 years. The other limits still apply. 0 is refused. PostgreSQL reuses the space of deleted entries, but doesn't return it to the disk by itself.
 
@@ -486,7 +478,7 @@ Some hosts, such as serverless platforms, stop the process between requests. Set
 |---|---|
 | `background` | Plotgres does the work itself. This is the default, and the right choice for a container |
 | `route` | Plotgres does the work only when something calls it, such as cron |
-| `off` | Plotgres refuses new schedules, alerts and reports, and says why. It deletes old records when it starts |
+| `off` | Plotgres refuses new schedules, alerts and reports, and says why. Questions that already have a schedule keep showing their last stored result, also in public links, until it is deleted. Plotgres deletes old records and checks the [rights of database users](security.md#check-what-the-role-can-do) when it starts |
 
 With `route`, set `PLOTGRES_CRON_SECRET` too, and call `/api/due-work` regularly. This crontab line does it every 5 minutes:
 
@@ -502,13 +494,17 @@ The response contains only numbers:
 
 The interval of your calls limits how often anything can run. If you call once a day, a schedule set to every 5 minutes also runs once a day. The forms for schedules, alerts and reports mention this, and administrators can see the time of the last call under **Activity**, **Schedules**. After a longer gap, each schedule runs once for the latest time it missed.
 
-A call ends after `PLOTGRES_CRON_SECONDS` at the latest, so set this below the time limits of your host and of the caller. Questions start in the first half of that time. One that is still running after about two thirds is stopped, counted as `interrupted`, and started again by the next call, so a question that needs longer than that never finishes. The rest of the time is for sending messages. Each can take up to a fifth of the total, and at most 45 seconds.
+A call ends after `PLOTGRES_CRON_SECONDS` at the latest, so set this below the time limits of your host and of the caller. With the default of 50 seconds, questions start in the first 25 seconds, and one that is still running after 33 is stopped and counted as `interrupted`. With 300 seconds, that is 186 and 248. The rest of the time is for sending messages. Each can take up to a fifth of the total, and at most 45 seconds.
 
-Calls can overlap, and a container can use the same database at the same time. Nothing runs twice. If the host kills the process during a call, the work is picked up again by the next call after two minutes. In rare cases, a message is then sent twice.
+The next call starts a stopped question again. After five attempts the run fails, and an alert tells its recipients. For a report, the time counts for all its cards together. If it isn't enough, nothing is sent, and the history of the report says why. Set `PLOTGRES_CRON_SECONDS` higher then.
+
+If a database can't be reached, the next calls try again before an alert says that it failed, or a report is sent without the card. They don't wait if calls are an hour or more apart and the next one would come too late, or if the previous run of the schedule failed too.
+
+Calls can overlap, and a container can use the same database at the same time. If the host kills the process during a call, the work is picked up again by the next call after two minutes. In rare cases, a message is then sent twice.
 
 Invitations and password reset links don't wait for a call. Other messages that couldn't be sent are retried with the next call, but only for 24 hours, which can be too short if you call once a day.
 
-Send the secret in the `Authorization` header. It isn't accepted in the URL, because servers log URLs. A wrong secret returns 401 and counts as a failed attempt. Without `route`, the endpoint returns 404.
+Send the secret in the `Authorization` header. It isn't accepted in the URL. A wrong secret returns 401 and counts as a failed attempt. Without `route`, the endpoint returns 404.
 
 With GitHub Actions, store the secret in the repository's secrets. GitHub may start a scheduled workflow several minutes late:
 
@@ -539,12 +535,10 @@ PLOTGRES_MAP_ATTRIBUTION=© OpenStreetMap contributors https://www.openstreetmap
 [Maps of regions](daily-use.md#maps-of-regions) always show only the countries.
 
 - The address needs `{z}`, `{x}` and `{y}`, and can have `{r}` for high-resolution tiles. The host can't have a placeholder. The tiles have to be images of 256 pixels in the usual Web Mercator projection. Vector tiles don't work.
-- The attribution credits the makers of the map, as its licence requires. An address in it becomes a link on the words before it.
+- An address in the attribution becomes a link on the words before it.
 - Don't use `tile.openstreetmap.org`. It is [not meant for this](https://operations.osmfoundation.org/policies/tiles/), and it refuses pages that don't say where they come from, which includes those of Plotgres.
 - The browser of everyone who sees a map loads the tiles directly from this server, including visitors with a public link or on [other sites](embedding.md). The server therefore learns their IP addresses and which places they look at. To avoid that, run your own, for example with [your own OpenStreetMap tiles](https://switch2osm.org/serving-tiles/).
 - Don't put a secret key in the address. Everyone who is signed in, and every visitor with a working public link or token, can read all of it. The host is visible to anyone, because it is in the content security policy of every page, even the sign-in page. A key that is restricted to a website doesn't work, because browsers don't tell the server which page asks.
-
-Plotgres adds this one host to the image sources that its pages may use.
 
 ## Logs
 
