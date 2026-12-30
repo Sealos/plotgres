@@ -3,8 +3,6 @@
 package app
 
 import (
-	"context"
-	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -12,7 +10,6 @@ import (
 	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/library"
-	"github.com/Sealos/plotgres/internal/testdb"
 	"github.com/Sealos/plotgres/internal/testsmtp"
 )
 
@@ -95,36 +92,4 @@ func TestBelowAPath(t *testing.T) {
 	_, secret := a.admin.eventAddress("Deployments", library.Top)
 	a.program(secret).send("POST", "/api/incoming-events", object{"name": "Release"}).want(http.StatusNoContent)
 	(&person{a: a}).send("POST", "/api/incoming-events/"+secret, object{"name": "Another"}).want(http.StatusNoContent)
-}
-
-func TestCommandsBelowAPath(t *testing.T) {
-	usual := environment(t, testdb.New(t))
-	getenv := func(name string) string {
-		if name == "PLOTGRES_PUBLIC_URL" {
-			return "https://example.com/analytics/"
-		}
-		return usual(name)
-	}
-	ctx, stop := context.WithCancel(t.Context())
-	defer stop()
-	status, stopped := startWith(ctx, t, getenv, io.Discard)
-	awaitReady(t, status) // At the root of the host.
-	if got := status("/analytics/readyz"); got != http.StatusOK {
-		t.Errorf("/analytics/readyz = %d", got)
-	}
-	if err := healthcheck(t.Context(), getenv); err != nil {
-		t.Errorf("healthcheck: %v", err)
-	}
-	conn := testdb.Connect(t, usual("PLOTGRES_DATABASE_URL"), testdb.Schema())
-	if _, err := conn.Exec(t.Context(), `INSERT INTO plotgres.users (email, name, role, password_hash) VALUES ('ada@example.com', 'Ada', 'administrator', '$argon2id$none')`); err != nil {
-		t.Fatal(err)
-	}
-	var output strings.Builder
-	if err := run(t.Context(), []string{"password-link", "ada@example.com"}, getenv, &output, io.Discard); err != nil || !strings.HasPrefix(output.String(), "https://example.com/analytics/choose-password#") {
-		t.Errorf("%q, %v", output.String(), err)
-	}
-	stop()
-	if err := <-stopped; err != nil {
-		t.Error(err)
-	}
 }

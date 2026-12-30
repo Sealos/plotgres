@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/filecommands"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/testsmtp"
@@ -32,9 +33,9 @@ func (p *person) command(args ...string) (string, error) {
 	}
 	var err error
 	if args[0] == "export" {
-		err = exportFiles(p.a.t.Context(), args[1:], getenv, &output)
+		err = filecommands.Export(p.a.t.Context(), args[1:], getenv, &output)
 	} else {
-		err = applyFiles(p.a.t.Context(), args[1:], getenv, strings.NewReader("no\n"), &output)
+		err = filecommands.Apply(p.a.t.Context(), args[1:], getenv, strings.NewReader("no\n"), &output)
 	}
 	return output.String(), err
 }
@@ -60,7 +61,7 @@ func (p *person) mustFail(args ...string) string {
 
 func contentsOf(t *testing.T, directory string) map[string]string {
 	t.Helper()
-	found, err := readFiles(directory)
+	found, err := filecommands.Read(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -995,7 +996,7 @@ func TestExportDoesNotTrustTheServer(t *testing.T) {
 		getenv := func(name string) string {
 			return map[string]string{"PLOTGRES_URL": web.URL, "PLOTGRES_TOKEN": "x"}[name]
 		}
-		err := exportFiles(t.Context(), []string{directory}, getenv, io.Discard)
+		err := filecommands.Export(t.Context(), []string{directory}, getenv, io.Discard)
 		web.Close()
 		entries, readErr := os.ReadDir(directory)
 		if err == nil || readErr != nil || len(entries) != 1 {

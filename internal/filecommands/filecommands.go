@@ -1,3 +1,5 @@
+// Package filecommands has the commands plotgres export and plotgres apply, which keep questions, dashboards and settings in
+// files. They talk to a server from any computer. What a server does with the files is in internal/files.
 package filecommands
 
 import (
@@ -16,13 +18,12 @@ import (
 	"net/url"
 	"os"
 	"path"
-	"slices"
 	"strings"
 
 	"github.com/Sealos/plotgres/internal/files"
 )
 
-const filesUsage = `usage: plotgres export [options] DIRECTORY
+const usage = `usage: plotgres export [options] DIRECTORY
        plotgres apply [options] DIRECTORY
 
 These commands keep questions, dashboards and settings in files. They talk to the server at PLOTGRES_URL
@@ -63,17 +64,17 @@ func readFileCommand(name string, args []string) (c fileCommand, err error) {
 	// The directory can also come first.
 	for len(args) > 0 {
 		if err := flags.Parse(args); err != nil {
-			return c, errors.New(filesUsage)
+			return c, errors.New(usage)
 		}
 		if args = flags.Args(); len(args) > 0 {
 			if c.directory != "" {
-				return c, errors.New(filesUsage)
+				return c, errors.New(usage)
 			}
 			c.directory, args = args[0], args[1:]
 		}
 	}
 	if c.directory == "" {
-		return c, errors.New(filesUsage)
+		return c, errors.New(usage)
 	}
 	return c, nil
 }
@@ -154,8 +155,8 @@ func printable(text string) string {
 	}, text)
 }
 
-// readFiles returns the files below a directory, but not those in hidden ones.
-func readFiles(directory string) ([]files.File, error) {
+// Read returns the files below a directory, but not those in hidden ones.
+func Read(directory string) ([]files.File, error) {
 	root, err := os.OpenRoot(directory)
 	if err != nil {
 		return nil, fmt.Errorf("open the directory: %w", err)
@@ -188,7 +189,8 @@ func readFiles(directory string) ([]files.File, error) {
 	return found, nil
 }
 
-func exportFiles(ctx context.Context, args []string, getenv func(string) string, output io.Writer) error {
+// Export is the command of this name, with the arguments after it.
+func Export(ctx context.Context, args []string, getenv func(string) string, output io.Writer) error {
 	command, err := readFileCommand("export", args)
 	if err != nil {
 		return err
@@ -200,7 +202,7 @@ func exportFiles(ctx context.Context, args []string, getenv func(string) string,
 	if err := os.MkdirAll(command.directory, 0o755); err != nil { //nolint:gosec // It has no secrets.
 		return fmt.Errorf("make the directory: %w", err)
 	}
-	present, err := readFiles(command.directory)
+	present, err := Read(command.directory)
 	if err != nil {
 		return err
 	}
@@ -344,7 +346,8 @@ func addFile(root *os.Root, f files.File) (string, error) {
 	}
 }
 
-func applyFiles(ctx context.Context, args []string, getenv func(string) string, input io.Reader, output io.Writer) error {
+// Apply is the command of this name, with the arguments after it. If somebody has to agree, they do so in input.
+func Apply(ctx context.Context, args []string, getenv func(string) string, input io.Reader, output io.Writer) error {
 	command, err := readFileCommand("apply", args)
 	if err != nil {
 		return err
@@ -353,7 +356,7 @@ func applyFiles(ctx context.Context, args []string, getenv func(string) string, 
 	if err != nil {
 		return err
 	}
-	found, err := readFiles(command.directory)
+	found, err := Read(command.directory)
 	if err != nil {
 		return err
 	}
@@ -399,9 +402,4 @@ func applyFiles(ctx context.Context, args []string, getenv func(string) string, 
 		_, err = fmt.Fprintln(output, "Applied.")
 	}
 	return err
-}
-
-// isFileCommand reports whether the arguments begin with one of these commands.
-func isFileCommand(args []string) bool {
-	return len(args) > 0 && slices.Contains([]string{"export", "apply"}, args[0])
 }
