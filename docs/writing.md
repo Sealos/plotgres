@@ -40,7 +40,7 @@ Use this page when you write text for the app, its messages or these docs. For h
 | **Visitor** | guest, user | Someone who opens a public link or an embed |
 | **People** | users | Those who sign in. A **database user** is the one a connection signs in with |
 | **Retention** | who comes back | The chart of how many people come back. Each group in it is a **cohort**, so a heading can say "Retention (cohorts)" |
-| **Distribution** | boxes, how values spread | How numbers spread within each group. The chart is a **box plot**, so a heading can say "Distribution (box plot)" |
+| **Distribution** | boxes, how values spread | How numbers spread within each group. The chart is a **box plot** or a **histogram**, so a heading can say "Distribution (box plot)" |
 | **Version history** | revisions, backups | The earlier versions of a question or a dashboard |
 | **Two-factor authentication (2FA)** | MFA, second factor as the name of the setting | The setting that asks for a **code** from an app after the password. What a person sets up or resets, the app with its key, is their **second factor** |
 | **Drill-down** | go deeper, next steps | What you can do by clicking a part of a chart: see the rows behind it, or take a closer look. The button is **Drill down** |

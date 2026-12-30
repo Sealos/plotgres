@@ -3,6 +3,7 @@ import { type Column, columnNames, newPlaces, type RowKind } from "../builder/de
 import { isWholeGoal, placeSeries } from "../charts/axes";
 import { colorSlots } from "../charts/colors";
 import { groupOfBoxes, hasBoxes } from "../charts/boxModel";
+import { hasBins } from "../charts/histogramModel";
 import { hasCohorts } from "../charts/cohorts";
 import { combineOf, defaultCombine } from "../charts/decimal";
 import { kindOf, mostGoals } from "../charts/kinds";
@@ -191,6 +192,9 @@ export function hasColumnsOf(result: ResultSet, spec: NamedChartSpec): boolean {
   if (type === "cohort") {
     return hasCohorts(result);
   }
+  if (type === "histogram") {
+    return hasBins(result);
+  }
   if (type === "boxplot") {
     return hasBoxes(result) && has(x === "" ? undefined : x);
   }
@@ -207,6 +211,9 @@ export function hasColumnsOf(result: ResultSet, spec: NamedChartSpec): boolean {
 
 /** How cohorts are shown at first. */
 export const cohortChart: NamedChartSpec = { type: "cohort", x: "", series: [{ column: "percent" }] };
+
+/** The groups that PostgreSQL counted, whose columns have fixed places. */
+export const histogramChart: NamedChartSpec = { type: "histogram", x: "", series: [] };
 
 /** Boxes for each value of a column, or a single one. */
 export const boxesOf = (x = ""): NamedChartSpec => ({ type: "boxplot", x, series: [] });
@@ -284,6 +291,9 @@ export function suggestChart(result: ResultSet, rows?: RowKind): NamedChartSpec 
   if (hasCohorts(result)) {
     return cohortChart;
   }
+  if (hasBins(result)) {
+    return histogramChart;
+  }
   if (hasBoxes(result)) {
     return boxesOf(groupOfBoxes(result));
   }
@@ -296,7 +306,7 @@ export function suggestChart(result: ResultSet, rows?: RowKind): NamedChartSpec 
 export const rowKindOfSql = (sql: string | undefined): RowKind | undefined => (/\bgroup\s+by\b/i.test(sql ?? "") ? "summarized" : undefined);
 
 /** The same for people who cannot change the question: whatever can be drawn, because nobody there can summarize the rows. */
-export const suggestAny = (result: ResultSet): NamedChartSpec | undefined => (hasCohorts(result) || hasBoxes(result) ? suggestChart(result) : suggestMap(result) ?? suggestSeries(result));
+export const suggestAny = (result: ResultSet): NamedChartSpec | undefined => (hasCohorts(result) || hasBoxes(result) || hasBins(result) ? suggestChart(result) : suggestMap(result) ?? suggestSeries(result));
 
 function hasRepeats(result: ResultSet, column: ResultColumn): boolean {
   const index = result.columns.indexOf(column);

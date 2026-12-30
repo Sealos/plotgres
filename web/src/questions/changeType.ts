@@ -57,8 +57,8 @@ function changeChart(result: ResultSet, spec: NamedChartSpec, type: ChartType): 
   // What is on the right among bars has to be a line.
   const series = kindOf(type).lines ? shown.map((item) => (item.rightAxis === true ? { ...item, asLine: true } : item)) : shown;
   const next = withoutHidden({ ...full, type, x, series, stacked: full.stacked === true && canStack(type) });
-  // A box plot reads columns that few results have, and people try it all the same. Nothing of the chart before may be lost.
-  if (type !== "boxplot" && start !== undefined && start.x !== "" && fits(result, now) && !fits(result, next)) {
+  // A box plot and a histogram read columns that few results have, and people try it all the same. Nothing of the chart before may be lost.
+  if (type !== "boxplot" && type !== "histogram" && start !== undefined && start.x !== "" && fits(result, now) && !fits(result, next)) {
     return { ...start, ...look(now), type }; // What comes to light belongs to columns that are gone.
   }
   const isLess = next.stacked !== (full.stacked === true) ||

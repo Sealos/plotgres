@@ -50,6 +50,11 @@ type moreKinds struct {
 		Outliers                 []float64
 		OutlierCount, ValueCount float64
 	}
+	Histogram *struct {
+		Names    []string
+		Counts   []float64
+		From, To float64
+	}
 	Words   []string
 	Shades  [][]any
 	Regions [][]any
@@ -85,6 +90,13 @@ func (want moreKinds) check(t *testing.T, table *table) {
 		}
 		if !same {
 			t.Errorf("gauge\n%+v, want\n%+v", g, w)
+		}
+	case want.Histogram != nil:
+		h, said, _ := p.histogram(table.columns)
+		w := want.Histogram
+		notes, same = said, slices.Equal(h.names, w.Names) && slices.Equal(h.counts, w.Counts) && isClose(h.from, w.From) && isClose(h.to, w.To)
+		if !same {
+			t.Errorf("histogram\n%+v, want\n%+v", h, w)
 		}
 	case want.Boxes != nil:
 		s, said, _ := p.spreads(table.columns, table.count)

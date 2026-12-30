@@ -128,6 +128,18 @@ function timeTicks({ x, format: { dates }, areDays }: SeriesChart, most: number)
   return next !== undefined && next - first < (0.8 * (last - first)) / most ? ticks : [first, ...ticks];
 }
 
+/**
+ * Which borders of groups of equal width are written below them: every one, or every second, fifth, tenth and so on, at round
+ * numbers. They are counted from the first border, because adding to a large number can leave it as it was. The same as in
+ * internal/reports/histogram.go.
+ */
+export function edgeTicks(from: number, to: number, groups: number, most: number): number[] {
+  const every = [1, 2, 5, 10, 20, 50, 100].find((count) => groups / count <= most) ?? 200;
+  const before = Math.round(from / ((to - from) / groups));
+  const first = Math.abs(before) < 2 ** 52 ? before : 0;
+  return Array.from({ length: groups + 1 }, (_, index) => index).filter((index) => (first + index) % every === 0);
+}
+
 function horizontalAxis(chart: SeriesChart, colors: ChartColors, width: number): NonNullable<ChartOption["xAxis"]> {
   const { type, xAxis, x, titles, format, keepWhole } = chart;
   const common = {
@@ -137,6 +149,19 @@ function horizontalAxis(chart: SeriesChart, colors: ChartColors, width: number):
     ...axisTitle(titles.x, colors, 30),
   };
   const axisLabel = axisText(colors);
+  if (chart.joined !== undefined) {
+    // The groups have their places, and the numbers between them an axis of their own.
+    const { from, to } = chart.joined;
+    const ticks = edgeTicks(from, to, x.length, Math.max(Math.floor(width / 70), 2));
+    const label = (index: number) => chart.joined?.edge(index) ?? "";
+    return [
+      { type: "category", data: [...x], show: false },
+      {
+        ...common, type: "value", min: 0, max: x.length, position: "bottom",
+        axisTick: { show: true, length: 4, lineStyle: { color: colors.axis }, customValues: ticks }, axisPointer: { show: false }, axisLabel: { ...axisLabel, customValues: ticks, formatter: label },
+      },
+    ];
+  }
   switch (xAxis) {
     case "category":
       return {
@@ -525,8 +550,7 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
           ...base,
           type: "bar",
           // Wide enough for a number inside.
-          barMaxWidth: stacked && labelled(chart) ? 48 : 32,
-          barCategoryGap: "32%",
+          ...(chart.joined === undefined ? { barMaxWidth: stacked && labelled(chart) ? 48 : 32, barCategoryGap: "32%" } : { barCategoryGap: x.length > 100 ? 0 : 1 }),
           barGap: "6%",
           ...(stacked ? { stack } : {}),
           large: many,
@@ -539,7 +563,7 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
                 // The end of a bar below zero is its lower one.
                 ...(labelled(chart) && !stacked && (value ?? 0) < 0 ? { label: { position: "bottom" as const } } : {}),
                 itemStyle: {
-                  borderRadius: stacked ? 0 : (value ?? 0) < 0 ? [0, 0, 3, 3] : [3, 3, 0, 0],
+                  borderRadius: stacked || chart.joined !== undefined ? 0 : (value ?? 0) < 0 ? [0, 0, 3, 3] : [3, 3, 0, 0],
                   // Not a whole one yet.
                   ...(index === chart.goingOn ? { opacity: 0.45, borderColor: color, borderWidth: 1, borderType: "dashed" as const } : {}),
                 },

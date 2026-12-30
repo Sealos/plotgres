@@ -73,6 +73,41 @@ test.describe("as an editor", () => {
     await expect(page.getByRole("grid")).toBeVisible();
   });
 
+  test("asks how often values occur, without SQL, and leads to the rows of a group", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "sql" });
+    await page.goto(`/questions/build?connection=${connection.id}`);
+    await page.getByRole("combobox", { name: "Search tables" }).fill("products");
+    await page.getByRole("option", { name: /^products/ }).click();
+    await page.getByRole("button", { name: "Add histogram" }).click();
+    await expect(page.getByRole("combobox", { name: "Values of" })).toBeFocused();
+    await page.getByRole("combobox", { name: "Values of" }).selectOption("price");
+    await expect(page.getByRole("img", { name: /^Histogram of price, with \d+ groups from / })).toBeVisible();
+    await page.getByRole("combobox", { name: "Groups" }).selectOption("Of this width");
+    await page.getByRole("textbox", { name: "Width of each group" }).fill("-3");
+    await expect(page.getByText("A number above zero, such as 10 or 0.5.")).toBeVisible();
+    await page.getByRole("textbox", { name: "Width of each group" }).fill("25");
+    const [, from = "", count = ""] = (await library.export(connection, "select (floor(min(price) / 25) * 25)::int, count(*) filter (where price < floor((select min(price) from products) / 25) * 25 + 25) from products")).trim().split("\r\n").join(",").split(",").slice(1);
+    const first = `${from} to ${String(Number(from) + 25)}`;
+    const drawn = page.getByRole("img", { name: new RegExp(`^Histogram of price, with \\d+ groups from ${first}`) });
+    await expect(drawn).toBeVisible();
+    await screenshot(page, "histogram-builder");
+    await expectAccessible(page, async () => { await expect(page.getByRole("combobox", { name: "Values of" }).or(page.getByRole("button", { name: "Change the question" })).or(drawn).first()).toBeVisible(); });
+
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("textbox", { name: "Name" }).fill(unique("How often prices occur"));
+    await page.getByRole("button", { name: "Save question" }).click();
+    await expect(page).toHaveURL(/\/questions\/[\da-f-]{36}$/);
+    const id = page.url().split("/").at(-1) ?? "";
+    const dashboard = await library.dashboard([{ question: { id, name: "Often" }, title: "Often", width: 12, height: 6 }], { name: unique("Prices") });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    const parts = card(page, "Often").getByRole("application", { name: /^Parts of the chart/ });
+    await parts.press("Home");
+    await expect(card(page, "Often").getByRole("status").filter({ hasText: first })).toBeAttached();
+    await parts.press("Enter");
+    await page.getByRole("menuitem", { name: "Show the rows behind it" }).click();
+    await expect(page.getByRole("dialog", { name: /^The rows behind / }).getByText(new RegExp(`^${count} rows?`))).toBeVisible();
+  });
+
   test("chooses the ranges of a gauge for SQL, and finds them again", async ({ page, library }) => {
     const question = await library.question(await library.connection({ default_access: "sql" }), "select 30 as score", { name: unique("Score"), visualization: { type: "kpi", series: [{ column: "score", label: "" }] } });
     await page.goto(`/questions/${question.id}`);

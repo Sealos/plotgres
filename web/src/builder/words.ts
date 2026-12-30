@@ -9,6 +9,7 @@ import {
   type Column,
   type Definition,
   type Field,
+  type Histogram,
   type Filter,
   filterUnits,
   type Formula,
@@ -258,7 +259,7 @@ export const cohortWords = ({ who, time, period, periods }: Cohort, definition: 
 
 /** What a definition does, step by step, for places that do not show the builder. */
 export function stepsOf(definition: Definition): readonly { step: string; does: string }[] {
-  const { source, joins, formulas, columns, filters, match_any: matchAny, sorts, row_limit, fill_periods, cohort, box } = definition;
+  const { source, joins, formulas, columns, filters, match_any: matchAny, sorts, row_limit, fill_periods, cohort, box, histogram } = definition;
   const nameOf = (column: Column) => columnName(column, definition, "other");
   const named = (all: readonly Column[]) => all.map(nameOf).join(", ");
   const isSum = isSummary(definition);
@@ -275,6 +276,7 @@ export function stepsOf(definition: Definition): readonly { step: string; does: 
     { step: "Table", does: [source.question_id === "" ? source.table : `the question ${source.alias}`, ...joins.map(({ table, list }) => (list === undefined ? table : `the list ${list}`))].join(", ") },
     ...formulas.map((formula) => ({ step: "Formula", does: `${formula.name} = ${formulaWords(formula, definition)}` })),
     ...(cohort !== undefined ? [{ step: "Retention (cohorts)", does: cohortWords(cohort, definition) }]
+      : histogram !== undefined ? [{ step: "Distribution (histogram)", does: histogramWords(histogram, definition) }]
       : box !== undefined ? [{ step: "Distribution (box plot)", does: fieldName(box, definition) }]
       : isSum ? [{ step: "Summarize", does: named(columns.filter(({ aggregate }) => aggregate !== "")) }] : [{ step: "Columns", does: named(columns) }]),
     ...(isSum && groups.length > 0 ? [{ step: "For each", does: `${named(groups)}${fill_periods && hasPeriods(definition) ? ", also periods without rows" : ""}` }] : []),
@@ -283,6 +285,10 @@ export function stepsOf(definition: Definition): readonly { step: string; does: 
     ...(row_limit > 0 ? [{ step: "Limit", does: `${row_limit.toLocaleString("en")} rows` }] : []),
   ];
 }
+
+/** "total, about 30 groups" */
+export const histogramWords = ({ groups, width, ...field }: Histogram, definition: Definition) =>
+  `${fieldName(field, definition)}${width > 0 ? `, groups of ${String(width)}` : groups > 0 ? `, about ${String(groups)} groups` : ""}`;
 
 /** A definition in one text. */
 export const describeDefinition = (definition: Definition) => stepsOf(definition).map(({ step, does }) => `${step}: ${does}`).join("\n");

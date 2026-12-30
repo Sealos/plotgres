@@ -477,10 +477,10 @@ The [Git sync guide](files.md) describes the file format and the scopes, and [AD
 
 The `visualization` of a question refers to columns of its result by name. Whether the result has them only shows when the question runs. Any setting you leave out is off, empty or the first of its choices.
 
-`type` is `table`, `line`, `area`, `bar`, `pie`, `scatter`, `kpi`, `pivot`, `map`, `cohort`, `funnel`, `gauge`, `boxplot` or `regions`. These fields say what is drawn:
+`type` is `table`, `line`, `area`, `bar`, `pie`, `scatter`, `kpi`, `pivot`, `map`, `cohort`, `funnel`, `gauge`, `boxplot`, `histogram` or `regions`. These fields say what is drawn:
 
-- `series` is a list of `{"column", "label", "color", "as_line", "right_axis"}`. It is required for every type except `map`, `boxplot` and `table`. A `table` can't have any.
-- `x_column` is required for every type except `table`, `kpi`, `gauge`, `map`, `boxplot` and `cohort`.
+- `series` is a list of `{"column", "label", "color", "as_line", "right_axis"}`. It is required for every type except `map`, `boxplot`, `histogram` and `table`. A `table` can't have any.
+- `x_column` is required for every type except `table`, `kpi`, `gauge`, `map`, `boxplot`, `histogram` and `cohort`.
 - `group_column` splits the values into groups. `combine` says what to do with several rows for the same place on the chart, such as the same x value and group: `none`, `sum`, `average`, `min` or `max`.
 - `compare_column` is for `kpi`, `show_totals` and `show_shading` are for `pivot`, and `stacked` is for `area` and `bar`.
 
@@ -489,6 +489,7 @@ The `visualization` of a question refers to columns of its result by name. Wheth
 - `funnel`: the steps are in `x_column`, in the order of the rows. It has one series.
 - `gauge` shows its only series from the first row, between `y_min` and `y_max`. If one of them is missing, the number decides that end. `ranges` divides the gauge into up to 8 parts, `{"from", "label", "color"}`, sorted from the lowest to the highest `from`. Each part ends where the next one starts. `color` is `red`, `orange`, `green`, `blue` or `gray`. A gauge can have one entry in `goals`.
 - `boxplot` draws a result with the columns `low`, `q1`, `median`, `q3`, `high`, `outliers`, `outlier_count` and `value_count`. You don't name them, and `series` is empty. `x_column` has the names of the boxes. Without it there is one box, from the first row. `y_min` and `y_max` are the ends of its scale.
+- `histogram` draws a result with the columns `bin_from`, `bin_to` and `value_count`, one row per group. You don't name them, `series` is empty, and there is no `x_column`. All groups need the same width, and empty ones can be left out.
 - `regions`: `x_column` has countries, by ISO code or name. It has one series, and `combine` applies if a country has several rows.
 - `cohort` draws a result with the columns `cohort`, `people_in_cohort`, `periods_later`, `people`, `percent` and `is_over`. You don't name them, except for the only series, which is `percent` or `people`.
 - `map` has its places in `x_column`, or in `latitude_column` and `longitude_column`. `size_column` sets the size of the points, `group_column` their colours, and `series` what is shown for a place.
@@ -887,6 +888,7 @@ A question has the `kind` `sql`, with its `sql`, or `builder`, with a `definitio
 - `fill_periods` adds periods without rows between two that have some, if they are at most 1,000 periods apart and all periods and groups together are at most a million. It only has an effect if exactly one column has a `time_bucket` and another has an `aggregate`.
 - `cohort` calculates retention, and replaces `columns`, `sorts`, `row_limit` and `fill_periods`: `{"who": {"alias": "orders", "column": "customer_id"}, "time": {"alias": "orders", "column": "ordered_at"}, "period": "month", "periods": 12}`. `period` is `week` or `month`, and `periods` is from 2 to 60. The result has a row for each cohort and each period that has begun. Filters on the `time` column only select which cohorts are shown, and can't be combined with others by "or". It doesn't support `behind` or drill-down. [ADR 51](adr/0051-cohorts.md) has the rules.
 - `box` calculates the distribution of a number: `{"alias": "orders", "column": "total"}`, or `{"formula": "gross"}`. It replaces aggregates, `sorts`, `row_limit` and `fill_periods`. `columns` has at most one column, which forms the groups. The result has that column and those a `boxplot` draws. It supports `behind`, but not `compare`.
+- `histogram` counts how often the values of a number occur, in groups of equal width: `{"alias": "orders", "column": "total", "groups": 30}`. `groups` is the approximate number of groups, from 2 to 200, and `width` sets the width of each one instead. With neither, there are about 20. It replaces `columns`, `sorts`, `row_limit` and `fill_periods`. The result has the columns a `histogram` draws. If some rows have no value, a last row without borders counts them. In `behind`, columns 0 and 1 are `bin_from` and `bin_to`, and you need both.
 
 The definition is compiled against what the role of the connection can read, and a question that doesn't work isn't saved: 422 `invalid_definition` says why. This check is skipped if a change leaves the connection, the definition and the parameters as they are, such as a new name. A question that stops working because a table or column is gone can still be opened, and gives the same error when it runs. Only users with `explore` are told the names.
 

@@ -280,10 +280,16 @@ func (b *compiler) warnings() []Warning {
 	if b.definition.Box != nil { // A row that is there twice moves quartiles as it does an average.
 		columns = append(columns, Column{Field: b.definition.Box.Field, Aggregate: Average})
 	}
+	if b.definition.Histogram != nil { // Each row counts.
+		columns = append(columns, Column{Field: b.definition.Histogram.Field, Aggregate: Count})
+	}
 	for i, c := range columns {
 		part := fmt.Sprintf("columns[%d]", i)
 		if i == len(b.definition.Columns) {
 			part = "box"
+			if b.definition.Histogram != nil {
+				part = "histogram"
+			}
 		}
 		if c.Aggregate != Count && c.Aggregate != Sum && c.Aggregate != Average {
 			continue

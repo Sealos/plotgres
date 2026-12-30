@@ -116,6 +116,7 @@ type compiler struct {
 	several    map[string]bool  // the parameters that can have several values
 	formulas   map[string]*term // nil for one that is wrong
 	isListing  bool             // whether it lists every column of the tables, see lister
+	elements   string           // the last line of FROM, if the values of a list come from there, see element
 }
 
 // expression is a field as SQL.
@@ -146,7 +147,7 @@ func compile(c *catalog.Catalog, d Definition, margin string) (*Query, error) {
 	var chosen Part
 	switch {
 	case d.Cohort != nil: // It has no parts, and says so itself.
-	case d.Box != nil && d.Comparison != nil: // This cannot be, and it says so itself too.
+	case (d.Box != nil || d.Histogram != nil) && d.Comparison != nil: // This cannot be, and it says so itself too.
 	case summary.Comparison != nil:
 		if d, chosen = b.compared(summary); len(b.errors) > 0 {
 			return nil, b.errors
@@ -167,6 +168,9 @@ func compile(c *catalog.Catalog, d Definition, margin string) (*Query, error) {
 	b.checkFormulas()
 	if d.Cohort != nil {
 		return b.cohort(query, from)
+	}
+	if d.Histogram != nil {
+		return b.histogram(query, from)
 	}
 	if d.Box != nil {
 		return b.box(query, from)
@@ -200,6 +204,9 @@ func compile(c *catalog.Catalog, d Definition, margin string) (*Query, error) {
 	}
 	// Names can have line breaks, so this is not indented afterwards.
 	line := "\n" + query.margin
+	if b.elements != "" {
+		from = append(from, b.elements)
+	}
 	query.head = query.margin + "SELECT" + line + "  " + strings.Join(list.selected, ","+line+"  ") + line + "FROM "
 	if source == nil {
 		query.head += strings.Join(from, line)
@@ -441,6 +448,9 @@ func (b *compiler) checkPaths() {
 	}
 	if b.definition.Box != nil {
 		count(b.definition.Box.Field)
+	}
+	if b.definition.Histogram != nil {
+		count(b.definition.Histogram.Field)
 	}
 	for _, f := range b.definition.Filters {
 		count(f.Field)

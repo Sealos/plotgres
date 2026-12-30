@@ -50,8 +50,12 @@ func ready(c *catalog.Catalog, d Definition, part Part) (*compiler, error) {
 	b.catalog = WithLists(b.catalog, d)
 	b.from()
 	b.checkFormulas()
-	for i := range part.Groups {
-		d.checkGroup(b, fmt.Sprintf("behind.groups[%d]", i), i, part)
+	if d.Histogram != nil {
+		d.Histogram.ends(b, part)
+	} else {
+		for i := range part.Groups {
+			d.checkGroup(b, fmt.Sprintf("behind.groups[%d]", i), i, part)
+		}
 	}
 	if len(b.errors) > 0 {
 		return nil, b.errors
@@ -80,6 +84,19 @@ func Steps(c *catalog.Catalog, d Definition, part Part) ([]Step, error) {
 			s.Definition = next
 			steps = append(steps, s)
 		}
+	}
+	if d.Histogram != nil {
+		// Its rows by another column. There is no other group to keep.
+		n, ok := d.Histogram.needOf(b, part)
+		counted := d
+		counted.Histogram, counted.Columns = nil, []Column{{Aggregate: Count}}
+		for _, field := range b.others(d) {
+			if !ok || len(steps) == maxSplits {
+				break
+			}
+			add(Step{Kind: StepSplit, SplitBy: field.Column, Column: -1, Definition: counted.regrouped(Column{Field: field}, nil)}, []need{n})
+		}
+		return steps, nil
 	}
 	all, isWhole := []need{}, true
 	for _, g := range part.Groups {

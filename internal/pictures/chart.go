@@ -76,9 +76,16 @@ type Across struct {
 	// At are the positions on an axis of numbers or times, from the least on. Then Ticks has its marks, and there are no Names.
 	At    []float64
 	Ticks []Tick
+	// Joined is whether At has the ends of bars that touch each other. There is one more of them than there are bars.
+	Joined bool
 }
 
-func (a Across) places() int { return max(len(a.Names), len(a.At)) }
+func (a Across) places() int {
+	if a.Joined {
+		return len(a.At) - 1
+	}
+	return max(len(a.Names), len(a.At))
+}
 
 // Up is a vertical axis.
 type Up struct {
@@ -251,6 +258,9 @@ func (*drawing) write(axis Up, t ticks, place float64) string {
 
 // x is where a place is.
 func (d *drawing) x(place int) float64 {
+	if d.Across.Joined {
+		return d.plot.left + (float64(place)+0.5)*d.plot.width()/float64(d.Across.places())
+	}
 	if at := d.Across.At; at != nil {
 		if first, last := at[0], at[len(at)-1]; last > first {
 			return d.xAt(at[place])
@@ -305,7 +315,7 @@ func (d *drawing) drawAxes(names []named) {
 	}
 	d.rect(axis, box{d.plot.left, d.plot.bottom - 0.5, d.plot.right, d.plot.bottom + 0.5})
 	for _, n := range names {
-		if !d.hasBars() {
+		if !d.hasBars() || d.Across.Joined {
 			d.rect(axis, box{n.mark - 0.5, d.plot.bottom, n.mark + 0.5, d.plot.bottom + 4})
 		}
 		d.text(d.pen, muted, n.text, point{n.middle, d.plot.bottom + 8 + ascent}, centered)
@@ -368,6 +378,10 @@ func (d *drawing) barPlaces(bars int, stacked bool) (left, width, beside float64
 		bars = 1
 	}
 	band := d.plot.width() / float64(d.Across.places())
+	if d.Across.Joined {
+		width = max(band-1, band*0.8)
+		return -width / 2, width, band
+	}
 	beside = min(band*0.7/float64(bars), 40)
 	width = beside * 0.92
 	if bars == 1 {

@@ -21,7 +21,7 @@ func TestForeignFailure(t *testing.T) {
 		ForeignNoDatabase: {connect(`FATAL:  database "x" does not exist`), connect(`FATAL:  permission denied for database "x"`)},
 		ForeignTooMany:    {connect(`FATAL:  too many connections for role "x"`), connect("FATAL:  sorry, too many clients already")},
 		ForeignLost:       {remote("08006"), remote("57P01")},
-		ForeignNoMapping:  {{Code: "42704", File: "foreign.c", Routine: "GetUserMapping"}},
+		ForeignNoMapping:  {{Code: "42704", File: "foreign.c", Routine: "GetUserMapping"}, {Code: "42704", File: "foreign.c", Routine: "GetUserMappingExtended"}},
 		ForeignNoPassword: {{Code: "2F003", File: "connection.c", Routine: "check_conn_params"}, {Code: "2F003", File: "connection.c", Routine: "pgfdw_security_check"}},
 		ForeignChanged:    {remote("42703"), remote("42P01"), remote("3F000"), {Code: "22P02", File: "numutils.c", Where: `column "n" of foreign table "t"`}},
 		ForeignForbidden:  {remote("42501")},

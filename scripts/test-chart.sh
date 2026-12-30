@@ -133,7 +133,7 @@ spec:
       securityContext: { fsGroup: 70 }
       containers:
         - name: postgres
-          image: postgres:18-alpine
+          image: postgres:19-alpine
           args: [-c, ssl=on, -c, ssl_cert_file=/tls/tls.crt, -c, ssl_key_file=/tls/tls.key]
           env:
             - { name: POSTGRES_USER, value: plotgres }

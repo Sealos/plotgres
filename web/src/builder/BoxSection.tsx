@@ -2,9 +2,9 @@ import { Button, Icon, IconButton, Select } from "../ui";
 import styles from "./BuilderPanel.module.css";
 import { noticesAt, optionsOf } from "./choices";
 import { useBuilding } from "./context";
-import { type Box, type Column, type Field, guessBox, newColumn, startBox, stopBox, type TimeBucket } from "./definition";
-import { columnGroups, fieldKey, fieldOf } from "./fields";
-import { fieldName } from "./words";
+import { type Box, type Column, guessBox, newColumn, startBox, stopBox, type TimeBucket } from "./definition";
+import { fieldOf } from "./fields";
+import { useFieldOptions } from "./fieldOptions";
 
 /** Offers the question about how values spread, if a table has an amount. */
 export function StartBox() {
@@ -38,19 +38,11 @@ const periods: readonly TimeBucket[] = ["year", "quarter", "month", "week", "day
 
 /** Everything that somebody chooses for boxes, in place of columns, calculations and groups. */
 export function BoxSection({ box }: { box: Box }) {
-  const { definition, onChange, tables, choices, problems, warnings, sectionId, focusSection } = useBuilding();
+  const { definition, onChange, tables, problems, warnings, sectionId, focusSection } = useBuilding();
   const id = sectionId("box");
   const [by] = definition.columns;
-  const hasJoins = definition.joins.length > 0;
-  const has = (field: Field) => optionsOf(choices, tables, field);
-  const optionsFor = (chosen: Field | undefined, accepts: (field: Field) => boolean) => {
-    const found = columnGroups(definition, tables, accepts).flatMap(({ label, options }) =>
-      options.map((option) => ({ value: option.key, label: hasJoins && label !== "Formulas" ? `${label}.${option.label}` : option.label })));
-    // One that is gone, or a value inside of JSON, stays visible, so that it can be replaced.
-    return chosen === undefined || (chosen.json_path.length === 0 && found.some(({ value }) => value === fieldKey(chosen))) ? found : [{ value: "present", label: fieldName(chosen, definition) }, ...found];
-  };
-  const keyIn = (chosen: Field, options: readonly { value: string }[]) => (options[0]?.value === "present" ? "present" : fieldKey(chosen));
-  const numbers = optionsFor(box, (field) => (field.formula !== "" || tables.category(field) === "number") && has(field)?.aggregates.some(({ aggregate }) => aggregate === "sum") === true);
+  const { has, optionsFor, numbers: numbersFor, keyIn } = useFieldOptions();
+  const numbers = numbersFor(box);
   const groups = optionsFor(by, (field) => has(field)?.sortable === true);
   const buckets = by === undefined ? [] : (has(by)?.time_buckets ?? []);
   const split = (column: Column | undefined) => { onChange({ ...definition, columns: column === undefined ? [] : [column] }); };
