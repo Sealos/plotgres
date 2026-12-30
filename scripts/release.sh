@@ -40,7 +40,7 @@ find_release() {
 	elif ((drafts == 1)); then
 		state=draft
 	elif ((drafts == 0)); then
-		fail "$tag has no release, also no draft. Only the workflow Release makes one, not a tag that somebody pushes. See Releases in docs/development.md."
+		fail "$tag has no release, also no draft. Only the workflows Release and Pre-release make one, not a tag that somebody pushes. See Releases in docs/development.md."
 	else
 		jq --raw-output '.[].html_url' <<<"$found" >&2
 		fail "$tag has $drafts drafts. Delete all but one on the page of the releases, and not the tag. Then run the failed jobs again."
@@ -90,9 +90,11 @@ case $1 in
 		fi
 		check_files
 		# GitHub drops the tag of a draft if a change does not name it. With "legacy", a
-		# version that is finished late does not become the latest one again.
+		# version that is finished late does not become the latest one again. A pre-release never does, whatever its draft says.
+		kind=(--raw-field make_latest=legacy)
+		if [[ $tag == *-* ]]; then kind=(--raw-field make_latest=false --field prerelease=true); fi
 		gh api --method PATCH "repos/$GH_REPO/releases/$id" --field draft=false \
-			--raw-field "tag_name=$tag" --raw-field make_latest=legacy --silent
+			--raw-field "tag_name=$tag" "${kind[@]}" --silent
 		gh api "repos/$GH_REPO/releases/tags/$tag" >"$work/release"
 		if [[ $(jq .immutable "$work/release") != true ]]; then
 			echo "::warning::$tag can still be changed. Turn on immutable releases in the settings of the repository."

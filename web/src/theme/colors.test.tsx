@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,6 +9,7 @@ import type { ChosenTheme } from "../api/types";
 import { routes } from "../routes";
 import { SessionGate } from "../session/SessionGate";
 import { useSession } from "../session/session";
+import { sendUntil } from "../test/events";
 import { serve, signInRequired } from "../test/server";
 import { colorsKey, showColors, themeOf } from "./colors";
 import { variablesOf } from "./derive";
@@ -193,11 +194,7 @@ describe("whoever is signed in", () => {
     open();
     await screen.findByText("Page of Ada");
     answers["GET /api/account"] = () => Response.json(bob);
-    // The page listens a moment after it shows a name, so on a slow computer the first event can be too early.
-    await waitFor(() => {
-      fireEvent.focus(window);
-      expect(screen.getByText("Page of Bob")).toBeDefined();
-    });
+    await sendUntil(() => new Event("focus"), () => screen.getByText("Page of Bob"));
     expect(style).toHaveLength(0);
     // The same person chose another one in another browser.
     answers["GET /api/account"] = () => Response.json({ ...bob, theme: own });
@@ -211,8 +208,7 @@ describe("whoever is signed in", () => {
     await screen.findByText("Page of Ada");
     answers["GET /api/account"] = () => new Promise(() => undefined);
     localStorage.setItem("plotgres.sign-out", `${String(Date.now() + 1000)}.1`);
-    fireEvent(window, new StorageEvent("storage", { key: "plotgres.sign-out" }));
-    await screen.findByText("Opening Plotgres");
+    await sendUntil(() => new StorageEvent("storage", { key: "plotgres.sign-out" }), () => screen.getByText("Opening Plotgres"));
     expect(style).toHaveLength(0);
   });
 });

@@ -10,6 +10,7 @@ import { plainColumn } from "../questions/tableColumns";
 import { routes as pages } from "../routes";
 import { clearDrafts, draftNames } from "../session/drafts";
 import { columnsLine, lastLine, ndjson, sourceLine, testQuestion } from "../test/api";
+import { sendUntil } from "../test/events";
 import { type Handler, serve } from "../test/server";
 import { arrangeCards, toEdited } from "./cards";
 import { screenState } from "./screenState";
@@ -283,8 +284,7 @@ describe("the full screen", () => {
     const page = start("/dashboards/d1/screen", { "GET /api/dashboards/d1": () => Response.json({ error: { code: "starting", message: "It starts." } }, { status: 503 }) });
     await screen.findByRole("button", { name: "Try again" });
     page.routes["GET /api/dashboards/d1"] = () => Response.json(sales);
-    fireEvent(window, new Event("online"));
-    expect(await screen.findByRole("grid")).toBeDefined();
+    await sendUntil(() => new Event("online"), () => screen.getByRole("grid"));
   });
 
   it("tries again by itself if nobody knew yet who is signed in", async () => {
@@ -292,12 +292,10 @@ describe("the full screen", () => {
     const signedIn = () => Response.json({ id: "u1", name: "Ada", email: "ada@example.com", role: "editor" });
     const page = start("/dashboards/d1/screen", { "GET /api/account": away });
     await screen.findByText("Plotgres cannot be opened");
-    fireEvent(window, new Event("online"));
-    await waitFor(() => { expect(page.sent("GET /api/account")).toHaveLength(2); });
+    await sendUntil(() => new Event("online"), () => { expect(page.sent("GET /api/account").length).toBeGreaterThan(1); });
     await screen.findByText("Plotgres cannot be opened");
     page.routes["GET /api/account"] = signedIn;
-    fireEvent(window, new Event("online"));
-    expect(await screen.findByRole("grid")).toBeDefined();
+    await sendUntil(() => new Event("online"), () => screen.getByRole("grid"));
     page.unmount();
     // Where somebody sits, they decide.
     const other = start("/dashboards/d1", { "GET /api/account": away });

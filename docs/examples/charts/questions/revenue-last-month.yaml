@@ -4,8 +4,8 @@ name: Revenue in the last full month
 folder: chart-examples
 connection: Shop
 sql: |
-  SELECT sum(total) FILTER (WHERE ordered_at >= date_trunc('month', now()) - interval '1 month') AS revenue,
-    sum(total) FILTER (WHERE ordered_at < date_trunc('month', now()) - interval '1 month') AS "the month before"
+  SELECT coalesce(sum(total) FILTER (WHERE ordered_at >= date_trunc('month', now()) - interval '1 month'), 0) AS revenue,
+    coalesce(sum(total) FILTER (WHERE ordered_at < date_trunc('month', now()) - interval '1 month'), 0) AS "the month before"
   FROM orders
   JOIN customers ON customers.id = customer_id
   WHERE status <> 'cancelled'

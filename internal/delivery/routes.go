@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -75,9 +76,12 @@ func (o *Outbox) find(r *http.Request) ([]deliveryBody, error) {
 }
 
 func (o *Outbox) query(ctx context.Context, where string, args []any) ([]deliveryBody, error) {
+	args = append(args, lastChance)
 	rows, _ := o.db.Query(ctx, `
 		SELECT d.id, d.channel, d.kind, d.user_id, u.name, d.recipient, d.status, d.attempts, d.created_at,
-			CASE WHEN d.status = 'waiting' AND NOT d.sending THEN d.next_attempt_at END, d.finished_at, d.error
+			CASE WHEN d.status = 'waiting' AND NOT d.sending THEN greatest(d.next_attempt_at, (
+				SELECT least(p.until, d.expires_at - $`+strconv.Itoa(len(args))+`::interval)
+				FROM plotgres.recipient_pauses p WHERE p.channel = d.channel AND p.recipient = d.recipient)) END, d.finished_at, d.error
 		FROM plotgres.deliveries d JOIN plotgres.users u ON u.id = d.user_id
 		WHERE `+where+newest.Order(), args...)
 	deliveries, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (d deliveryBody, err error) {
