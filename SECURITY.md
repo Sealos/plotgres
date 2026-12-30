@@ -1,9 +1,9 @@
 # Security
 
-**Please do not open a public issue about a security hole.** Use the [private form](https://github.com/Sealos/plotgres/security/advisories/new) on GitHub. Say which version you use, what somebody can do, and how to repeat it. Do not send real data or passwords.
+**Please don't report security vulnerabilities in a public issue.** Use the [private form](https://github.com/Sealos/plotgres/security/advisories/new) on GitHub, and include the version you use, what an attacker could do, and how to reproduce it. Don't send real data or passwords.
 
-The answer comes there too. When a correction is released, its notes say what was wrong.
+We reply in the same place. Once there is a fix, the release notes describe the vulnerability.
 
-Corrections are made for the newest version only, so please update before you report something.
+Only the latest version gets security fixes, so please check first whether the problem still exists there.
 
-[The security guide](docs/security.md) says what Plotgres protects, what it does not, and how to connect a database safely.
+[The security guide](docs/security.md) explains what Plotgres protects, what it doesn't, and how to connect a database safely.

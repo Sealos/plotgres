@@ -20,20 +20,20 @@ const page = (path: string) => `${base}${path}/`;
 const measured = { run: `${repository}/tree/master/benchmark/runs/2026-12-26T0040-50c48ea`, version: "0.6.1", download: "14 MB", idle: "39 MB", metabase: "1.6 GB" };
 
 const uses = [
-  ["Visual query builder", "Build questions without SQL: choose a table, then filter and summarize it, also with formulas such as price × quantity. A question can start from the answer to another one."],
-  ["SQL editor", "Write SQL with suggestions, and with an AI SQL assistant if you set up a language model. Turn a date or a name into a field, so that others can change it without touching the SQL."],
-  ["Charts and dashboards", "Draw lines, bars, areas, pies, scatter plots, funnels, gauges, box plots, pivot tables or maps, or show one number. Put them on a dashboard with tabs, and with filters for all of them. It can refresh by itself, works on a phone, and can be printed or saved as a PDF."],
-  ["Drill-down", "Press a part of a chart to see the rows behind it, or what changed since last month, and which countries or products the difference comes from. That needs a question from the visual query builder. A chart can filter its dashboard instead."],
+  ["Visual query builder", "Pick a table, then filter, join and summarize it without SQL, with formulas such as price × quantity. You can also start from the result of another question."],
+  ["SQL editor", "Write SQL with suggestions, and with an AI SQL assistant if you set up a language model. Add parameters, so that others can change a date or a country without touching the SQL."],
+  ["Charts and dashboards", "Line, bar, area, pie and scatter charts, funnels, gauges, box plots, pivot tables, maps and KPI cards. Dashboards can have tabs and shared filters, refresh automatically, work on a phone, and can be saved as a PDF."],
+  ["Drill-down", "Click a chart to see the rows behind it, or what changed since last month and which countries or products caused it. This works for questions from the visual query builder. A click can also filter the dashboard."],
   ["Retention (cohorts)", "See how many new customers come back, month after month."],
-  ["Event markers", "Mark releases, price changes and campaigns, or let your deployment script do it. They appear as vertical markers on your charts, so that nobody has to ask what happened on that day."],
-  ["Lookup tables (CSV)", "Paste customer numbers or monthly targets from a spreadsheet, and use them like a table. Nothing is written to your database."],
-  ["Alerts and reports", "Run a question every hour or every morning. Get an email, or a message in Slack or Microsoft Teams, when a number is too high or too low, or when a query fails. Send a whole dashboard to people every week, by email with embedded chart images."],
-  ["Sharing and access", "Invite your team, or let them sign in with Google, Microsoft or another provider. Choose for each person or group and each database: nothing, only results, also the visual query builder, or also their own SQL. If you allow it, a link shows a dashboard to people without an account."],
-  ["Signed embedding", "Put a dashboard into your own site, without our name or logo on it. Your server signs who the customer is, and your questions use that to show only the rows of this customer, who needs no account in Plotgres. An administrator has to allow it first."],
-  ["Export", "Export the rows of a question as CSV or as Excel, where you can calculate with most numbers and dates. Export charts as PNG."],
-  ["Version history", "See who changed a question or a dashboard, compare it with an earlier version, and restore that one."],
-  ["Git sync (Dashboards as code)", "Keep questions, dashboards and connections as files in git, and let a pipeline apply them."],
-  ["Import", "Move the questions, dashboards and connections of Metabase or Redash here. A report first says what will be different. The passwords of the connections are not imported, so you enter them again."],
+  ["Event markers", "Mark releases, price changes and campaigns, or let your deployment script do it. They appear as vertical lines on your charts."],
+  ["Lookup tables (CSV)", "Paste customer numbers or monthly targets from a spreadsheet, and use them like a table, without writing anything to your database."],
+  ["Alerts and reports", "Get an email or a message in Slack or Microsoft Teams when a number crosses a limit or a query fails. Send whole dashboards on a schedule, with the charts as images in the email."],
+  ["Sharing and access", "Invite your team, or let them sign in with Google, Microsoft or another provider. For each database, choose who can see results, use the visual query builder or write SQL. Public links show a dashboard to people without an account, if you allow them."],
+  ["Signed embedding", "Show dashboards in your own product, without our branding. Your server signs a token that identifies the customer, and Plotgres shows only that customer's rows. Customers don't need an account. An administrator has to allow it first."],
+  ["Export", "Download results as CSV or Excel, and charts as PNG."],
+  ["Version history", "See who changed a question or dashboard, compare versions, and restore an earlier one."],
+  ["Git sync (Dashboards as code)", "Keep questions, dashboards and connections as files in Git, and deploy them from your CI pipeline."],
+  ["Import", "Bring over questions, dashboards and connections from Metabase or Redash. A report shows what will change before you import anything. Connection passwords aren't imported."],
 ];
 
 const more = [
@@ -60,8 +60,8 @@ const start = example("installation.md", "docker compose up");
     <div>
       <h1>{tagline}</h1>
       <p class="lead">
-        Ask your PostgreSQL database a question, see the answer as a chart, and share it with your team. On your own
-        server, with every feature in one free edition.
+        Query your PostgreSQL databases visually or with SQL, build dashboards, and share them with your team. It runs on
+        your own server, and every feature is free.
       </p>
       <p class="actions">
         <a class="button" href="#install">Install Plotgres</a>
@@ -86,13 +86,13 @@ const start = example("installation.md", "docker compose up");
     <ul class="reasons">
       <li>
         <strong>{measured.download}</strong>
-        <p>The container to download. Beside it, Plotgres needs one PostgreSQL database, and nothing else.</p>
+        <p>Size of the container image. The only other thing you need is a PostgreSQL database.</p>
       </li>
       <li>
         <strong>{measured.idle}</strong>
         <p>
-          Memory when idle. Metabase needed {measured.metabase} in the same benchmark, mostly because we gave it a heap of 2 GB, as it advises.
-          <a href={measured.run}>All numbers, for version {measured.version}</a>, and <a href={page("benchmarks")}>how we measure</a>.
+          Memory when idle. Metabase needed {measured.metabase} in the same benchmark, with a 2 GB heap.
+          <a href={measured.run}>All results for version {measured.version}</a>, and <a href={page("benchmarks")}>how we measure</a>.
         </p>
       </li>
       <li>
@@ -153,7 +153,7 @@ const start = example("installation.md", "docker compose up");
 
   <section aria-labelledby="guides">
     <h2 id="guides">Guides</h2>
-    <p>Each has something that you can use at once, also without Plotgres.</p>
+    <p>How to solve common problems with Plotgres and PostgreSQL.</p>
     <ul class="links">
       {pages.guides.map((slug) => <li><a href={page(slug)}>{describe(slug).title}</a></li>)}
     </ul>
@@ -190,7 +190,7 @@ const start = example("installation.md", "docker compose up");
       Use, copy and change Plotgres for free, also inside a company. You may not sell it, or charge for a
       product or service that is mostly Plotgres, such as hosting or support. The
       <a href={sourceUrl("LICENSE")}>licence</a>, the Apache License 2.0 with the Commons Clause, has the exact terms.
-      <a href={`${page("who-it-is-for")}#the-licence-in-plain-words`}>Some questions, answered plainly</a>.
+      <a href={`${page("who-it-is-for")}#the-licence-in-plain-words`}>Common questions about the licence</a>.
     </p>
   </section>
 </Page>
