@@ -52,3 +52,11 @@ cards:
     height: 6
     parameters:
       category: category
+  - id: revenue-by-category-and-product
+    question: revenue-by-category-and-product
+    x: 0
+    y: 20
+    width: 12
+    height: 7
+    parameters:
+      category: category

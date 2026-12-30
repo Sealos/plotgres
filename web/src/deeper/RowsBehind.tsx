@@ -9,7 +9,7 @@ import { PartContext } from "../charts/part";
 import { Button, Dialog } from "../ui";
 import { describeAge, withinSentence } from "../schedules/words";
 import { resultOf } from "../workspace/execution";
-import { Answer } from "../workspace/QuestionWorkspace";
+import { Answer } from "../workspace/Answer";
 import styles from "./NextSteps.module.css";
 import { type AskedQuestion, originOf } from "./steps";
 import type { PartGroup } from "../charts/partValues";

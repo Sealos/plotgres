@@ -477,7 +477,7 @@ The [Git sync guide](files.md) describes the file format and the scopes, and [AD
 
 The `visualization` of a question refers to columns of its result by name. Whether the result has them only shows when the question runs. Any setting you leave out is off, empty or the first of its choices.
 
-`type` is `table`, `line`, `area`, `bar`, `pie`, `scatter`, `kpi`, `pivot`, `map`, `cohort`, `funnel`, `gauge`, `boxplot`, `histogram`, `waterfall` or `regions`. These fields say what is drawn:
+`type` is `table`, `line`, `area`, `bar`, `pie`, `treemap`, `scatter`, `kpi`, `pivot`, `map`, `cohort`, `funnel`, `gauge`, `boxplot`, `histogram`, `waterfall` or `regions`. These fields say what is drawn:
 
 - `series` is a list of `{"column", "label", "color", "as_line", "right_axis"}`. It is required for every type except `map`, `boxplot`, `histogram` and `table`. A `table` can't have any.
 - `x_column` is required for every type except `table`, `kpi`, `gauge`, `map`, `boxplot`, `histogram` and `cohort`.
@@ -489,6 +489,7 @@ The `visualization` of a question refers to columns of its result by name. Wheth
 - `funnel`: the steps are in `x_column`, in the order of the rows. It has one series.
 - `gauge` shows its only series from the first row, between `y_min` and `y_max`. If one of them is missing, the number decides that end. `ranges` divides the gauge into up to 8 parts, `{"from", "label", "color"}`, sorted from the lowest to the highest `from`. Each part ends where the next one starts. `color` is `red`, `orange`, `green`, `blue` or `gray`. A gauge can have one entry in `goals`.
 - `boxplot` draws a result with the columns `low`, `q1`, `median`, `q3`, `high`, `outliers`, `outlier_count` and `value_count`. You don't name them, and `series` is empty. `x_column` has the names of the boxes. Without it there is one box, from the first row. `y_min` and `y_max` are the ends of its scale.
+- `treemap` takes the names of its areas from `x_column` and their sizes from its one series. `group_column` splits each area again. Rows with the same names are added up, and only values above zero are drawn.
 - `histogram` draws a result with the columns `bin_from`, `bin_to` and `value_count`, one row per group. You don't name them, `series` is empty, and there is no `x_column`. All groups need the same width, and empty ones can be left out.
 - `waterfall` has its steps in `x_column`, in the order of the rows, and the change of each step in its only series. `show_totals` adds a bar with the sum of all steps, so don't return a row for it.
 - `regions`: `x_column` has countries, by ISO code or name. It has one series, and `combine` applies if a country has several rows.

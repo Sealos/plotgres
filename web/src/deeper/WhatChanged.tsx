@@ -11,7 +11,7 @@ import type { RunRequest } from "../runs/run";
 import { describeAge, withinSentence } from "../schedules/words";
 import { Button, cx, Dialog, Icon, Select, Tabs } from "../ui";
 import { runningText } from "../workspace/execution";
-import { Answer } from "../workspace/QuestionWorkspace";
+import { Answer } from "../workspace/Answer";
 import { amountFormat, type Changed, type ChangedLine, direction, type Extent, extentOf, isCutByFilter, nameOf, percentOf, readChanged, signed, whereIsIt } from "./changes";
 import { RowsBehind } from "./RowsBehind";
 import { type AskedQuestion, type Comparable, type NextStep, originOf, splitOverTime, valuesThen } from "./steps";

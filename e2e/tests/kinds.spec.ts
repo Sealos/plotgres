@@ -130,6 +130,38 @@ test.describe("as an editor", () => {
     await expect(page.getByRole("dialog", { name: /^The rows behind / }).getByText(new RegExp(`^${count} rows?`))).toBeVisible();
   });
 
+  test("divides a total into areas, and leads into them with the keyboard", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "sql" });
+    const sql = "select * from (values ('Bicycles', 'City bikes', 482), ('Bicycles', 'Racing bikes', 391), ('Clothing', 'Jackets', 213), ('Clothing', 'Gloves', 98), ('Clothing', 'Gloves', 2), ('Returns', 'Jackets', -40)) as t (category, product, sold)";
+    const question = await library.question(connection, sql, { name: unique("Sold"), ...chart("bar", "category", "sold") });
+    await page.goto(`/questions/${question.id}`);
+    await page.getByRole("radio", { name: "Treemap" }).check({ force: true });
+    await page.getByRole("combobox", { name: "Split by" }).selectOption("product");
+    await expect(page.getByRole("img", { name: /^Treemap of sold by category and product, 1,186 in total: Bicycles 873 \(73\.6%\), Clothing 313 \(26\.4%\)\.$/ })).toBeVisible();
+    await expect(page.getByText("1 row is not shown because it is negative.")).toBeVisible();
+    await expect(page.getByText("1 part adds up several rows.")).toBeVisible();
+    const parts = page.getByRole("application", { name: /^Parts of the chart/ });
+    await parts.press("ArrowRight");
+    await parts.press("ArrowRight");
+    await parts.press("ArrowDown");
+    await parts.press("ArrowRight");
+    await expect(page.getByRole("status").filter({ hasText: "Clothing, Gloves: 100, 8.4% of the total, 31.9% of Clothing" })).toBeAttached();
+    await screenshot(page, "treemap");
+    await expectAccessible(page, async () => { await expect(page.getByRole("radio", { name: "Treemap" }).or(page.getByRole("button", { name: "Chart settings" })).first()).toBeVisible(); });
+
+    // SQL does not say which rows are behind an area, and the query builder does.
+    const summary = { source: orders, joins: [customers], columns: [country, { alias: "orders", column: "status" }, { aggregate: "count" }] };
+    const built = await library.built(connection, summary, { name: unique("Orders"), visualization: { type: "treemap", x_column: "country", group_column: "status", series: [{ column: "count", label: "" }] } });
+    const dashboard = await library.dashboard([{ question: built, title: "Orders", width: 12, height: 7 }], { name: unique("Areas") });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    const areas = card(page, "Orders").getByRole("application", { name: /^Parts of the chart/ });
+    await areas.press("ArrowRight");
+    await areas.press("ArrowDown");
+    await areas.press("Enter");
+    await page.getByRole("menuitem", { name: "Show the rows behind it" }).click();
+    await expect(page.getByRole("dialog", { name: /^The rows behind / }).getByText(/^[\d,]+ rows/)).toBeVisible();
+  });
+
   test("chooses the ranges of a gauge for SQL, and finds them again", async ({ page, library }) => {
     const question = await library.question(await library.connection({ default_access: "sql" }), "select 30 as score", { name: unique("Score"), visualization: { type: "kpi", series: [{ column: "score", label: "" }] } });
     await page.goto(`/questions/${question.id}`);

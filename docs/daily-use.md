@@ -632,6 +632,7 @@ You choose the type, the axis and the values beside the chart.
 |---|---|
 | Line, area, bar | Values along an axis. Areas and bars can be stacked. Areas with values above and below zero are drawn as lines. [Bars and lines](#bars-and-lines-together-and-a-second-axis) can share a chart |
 | Pie | Parts of a whole. With more than eight slices, it shows the seven largest and the sum of the others |
+| Treemap | [Parts of a whole](#treemaps) as areas, on one or two levels. It has room for more parts than a pie |
 | Scatter | A dot for each row, over numbers or dates |
 | KPI card | One number, from the [first row](#one-number-from-several-rows). **Compare with** shows the change since another column |
 | Map | [Places](#maps) as points, lines or areas |
@@ -757,6 +758,16 @@ A gauge shows one number, from the [first row](#one-number-from-several-rows), b
 - **Goal** is a line across the gauge, either fixed or from a column of the result.
 
 Without a lowest value, the gauge begins at zero, or lower if the number is negative. Without a highest value, it ends at a round number that depends on the current number and lies above the start of the last range. Set both if you want to compare a gauge over time. A number outside the gauge stops at its end.
+
+### Treemaps
+
+A treemap shows what a total is made of, for example revenue by category and product. Each value is a rectangle, and larger values get larger areas. Choose the column with the names under **Areas**. **Split by** is optional and divides each area again, so that every category becomes a block with its products in it.
+
+Rows with the same names are added up. Only values above zero have an area, so rows with zero, a negative value or no value are left out. A note below the chart tells you about both.
+
+Point at an area to see its value and its share of the total and of its block. Areas that are too small for their name are left blank. On a phone, use the table button to see every name and value.
+
+A treemap shows up to 30 areas, or 8 blocks with 20 parts each. Beyond that, and for anything below 0.2% of the total, it adds up the smallest ones as "Other", which you can click like any other area. The seven largest are always shown. With a single level, only those seven have a colour of their own, and the rest are grey.
 
 ### Histograms
 
@@ -1030,12 +1041,13 @@ For questions in SQL, Plotgres doesn't guess which rows are behind a value. Crea
 | Cohorts | Nothing |
 | KPI card, gauge and large numbers | The number |
 | Funnel, box plot, histogram, waterfall | A step, a box or a bar. The total of a waterfall does nothing |
+| Treemap | An area, or the heading of a block for everything in it |
 | Table | A cell. If you chose one of the actions above, one press is enough. A link in a cell comes first |
 | Map, map of regions | The button in the details of a place |
 
 Clicking a goal or the legend doesn't start any of these actions. They are also off in full screen and while you edit the dashboard.
 
-With the keyboard, go to a chart with Tab. The arrow keys move through its parts and announce each one, and Enter does what a click does. The events of a chart are the next stop of Tab. In a table, Enter runs the action, and the space bar opens the cell. On a phone, the menu opens at the bottom of the screen.
+With the keyboard, go to a chart with Tab. The arrow keys move through its parts and announce each one, and Enter does what a click does. In a treemap, down goes into a block and up goes back out. The events of a chart are the next stop of Tab. In a table, Enter runs the action, and the space bar opens the cell. On a phone, the menu opens at the bottom of the screen.
 
 Visitors of a [public link](sharing.md) or an embedded dashboard can only filter the page that they see.
 
@@ -1142,7 +1154,7 @@ Recipients see everything in the report, even if they have no access to Plotgres
 |---|---|
 | A KPI card, or a single row with up to 6 numbers | The numbers, large, with the change if the card compares two, and [which row](#one-number-from-several-rows) a KPI is from |
 | A gauge | The number, large, and a picture of the gauge |
-| A line, area, bar or pie chart, a funnel, a box plot, a histogram, a waterfall or a map of regions | A picture of the chart, and a table. A pie begins with its largest slice |
+| A line, area, bar or pie chart, a treemap, a funnel, a box plot, a histogram, a waterfall or a map of regions | A picture of the chart, and a table. A pie begins with its largest slice |
 | Everything else | A table |
 | A text | The text |
 

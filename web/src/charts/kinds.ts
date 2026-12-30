@@ -72,6 +72,7 @@ export const kinds = {
   area: { ...chart, name: "Area chart", short: "Area", icon: "chart-area", fromZero: true, stacks: true, secondAxis: true },
   bar: { ...chart, name: "Bar chart", short: "Bar", icon: "chart-bar", fromZero: true, stacks: true, lines: true, secondAxis: true },
   pie: { ...chart, name: "Pie chart", short: "Pie", icon: "chart-pie", places: "Slices", groups: undefined, axes: false, inOrder: false, combines: "never", series: 1 },
+  treemap: { ...chart, name: "Treemap", short: "Treemap", icon: "chart-treemap", drawnAs: "treemap", places: "Areas", groups: "Split by", axes: false, inOrder: false, combines: "never", series: 1 },
   scatter: { ...chart, name: "Scatter chart", short: "Scatter", icon: "chart-scatter", combines: "never" },
   kpi: { ...chart, name: "KPI card", short: "KPI", icon: "figure", drawnAs: "KPI card", places: undefined, groups: undefined, compares: true, axes: false, inOrder: false, combines: "never", series: 1, rows: 1 },
   pivot: { ...chart, name: "Pivot table", short: "Pivot", icon: "pivot", drawnAs: "pivot table", places: "Rows", groups: "Columns", axes: false, shades: true, combines: "always", totals: true, series: Infinity },

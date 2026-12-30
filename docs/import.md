@@ -107,6 +107,7 @@ If something relevant changes before you press **Import**, such as a new public 
 | Rules for cell colours | The same rules, with the closest of five colours |
 | Shading in a pivot table | **Shade by value** |
 | Funnels, gauges and maps of countries | [Funnels](daily-use.md#funnels), [gauges](daily-use.md#gauges) with the same ranges, and [maps of regions](daily-use.md#maps-of-regions) |
+| Treemaps | [Treemaps](daily-use.md#treemaps) with the same columns. Areas that were renamed or hidden in Metabase appear again under their original names |
 | Progress bars | A gauge from zero to the goal |
 | Waterfall charts | [Waterfall charts](daily-use.md#waterfall-charts), with or without the total as in Metabase. Colours are left out. Metabase sorts steps that are dates or numbers, while Plotgres keeps the order of the rows |
 | Box plots | [Box plots](daily-use.md#box-plots). PostgreSQL calculates the quartiles, in SQL that the import wraps around the question. The mean is left out |

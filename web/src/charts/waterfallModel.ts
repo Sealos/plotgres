@@ -3,7 +3,7 @@ import { momentOf } from "../results/timeline";
 import type { ColorSlot } from "./colors";
 import { combineValues, compareNumbers, decimalsOf } from "./decimal";
 import { writeStart } from "./figureRow";
-import { areDatesTooShort, categoryLabels, type Format } from "./format";
+import { categoryLabels, type Format, shortDateNotes } from "./format";
 import type { Located, PreparedChart, SeriesChart } from "./model";
 import { periodOf } from "./periods";
 
@@ -124,6 +124,7 @@ export function prepareWaterfall(result: ResultSet, { spec, x, series: [{ column
     limits: { min: undefined, max: undefined },
     format,
   };
+  const hints = shortDateNotes(texts, x.type, format);
   return {
     state: "ready",
     notes: [
@@ -132,7 +133,7 @@ export function prepareWaterfall(result: ResultSet, { spec, x, series: [{ column
       ...(wantsTotal && !hasTotal ? ["The total is left out because some rows may be missing."] : []),
       ...(count > manySteps ? [`${plural(count, "step is", "steps are")} too many to tell apart. Try summarizing them in the question.`] : []),
     ],
-    ...(areDatesTooShort(texts, x.type, format) ? { hints: [`Several dates are in the same ${format.dates}, so they are written in full.`] } : {}),
+    ...(hints.length === 0 ? {} : { hints }),
     chart,
   };
 }

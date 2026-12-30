@@ -2,7 +2,8 @@ import type { Parameter, Question, QuestionInput, QuestionKind, TableColumn, Vis
 import { type Definition, fromSent, isDefinition, nameOfBoxes, namesBesides, parametersOf } from "../builder/definition";
 import { newQuestionNames } from "../connections/access";
 import { declarationsFor, type ParameterDeclaration } from "../sql/parameters";
-import { fromSeveral, toSeveral } from "../sql/several";
+import { fromSeveral } from "../sql/several";
+import { toDeclaration } from "./declaration";
 import { followTable, toSent } from "./tableColumns";
 import { boxesOf, cohortChart, followColumns, histogramChart, type NamedChartSpec, tableVisualization, toChartSpec, toVisualization } from "./visualization";
 
@@ -99,15 +100,6 @@ export const newKindOf = (id: string): QuestionKind | undefined =>
 const empty: DraftOfAnyKind = { connectionId: "", name: "", description: "", tags: [], declarations: [], showAs: "table", columns: [] };
 export const emptyDraft: SqlDraft = { ...empty, kind: "sql", sql: "" };
 export const emptyBuilderDraft: BuilderDraft = { ...empty, kind: "builder" };
-
-export const toDeclaration = ({ name, label, type, required, choices, ...rest }: Parameter): ParameterDeclaration => ({
-  name,
-  label,
-  type,
-  ...toSeveral(rest),
-  required,
-  ...(choices === undefined ? {} : { choices }),
-});
 
 const fromDeclaration = ({ name, label, type, required, choices, ...rest }: ParameterDeclaration): Parameter => ({
   name,

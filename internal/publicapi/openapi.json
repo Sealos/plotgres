@@ -2585,7 +2585,7 @@
             "type": "array"
           },
           "group_column": {
-            "description": "Splits the values into one series for each of its values. For a pivot, it has the columns, and for a map the colours.",
+            "description": "Splits the values into one series for each of its values. For a pivot, it has the columns, for a map the colours, and for a treemap the parts into which each area is divided.",
             "type": "string"
           },
           "hide_events": {
@@ -2675,13 +2675,14 @@
             "type": "boolean"
           },
           "type": {
-            "description": "kpi is one large number, from the first row. cohort is for a definition with a cohort: its only series is percent or people. funnel says how many are left after each step, in the order of the rows. gauge is one number between y_min and y_max, from the first row. boxplot draws a definition with a box, or SQL that returns the same columns, and has no series. histogram draws a definition with a histogram, or SQL that returns bin_from, bin_to and value_count, and has no x_column and no series. waterfall starts each bar where the one before ended: x_column has the names of the steps, in the order of the rows, and the only series has the changes, positive and negative. It adds up the total itself, so the result needs no row for it. regions colours countries by a number: x_column has their ISO codes or names.",
+            "description": "kpi is one large number, from the first row. cohort is for a definition with a cohort: its only series is percent or people. treemap shows parts of a whole as areas of these sizes, on one level or two, and rows with the same names are added up. funnel says how many are left after each step, in the order of the rows. gauge is one number between y_min and y_max, from the first row. boxplot draws a definition with a box, or SQL that returns the same columns, and has no series. histogram draws a definition with a histogram, or SQL that returns bin_from, bin_to and value_count, and has no x_column and no series. waterfall starts each bar where the one before ended: x_column has the names of the steps, in the order of the rows, and the only series has the changes, positive and negative. It adds up the total itself, so the result needs no row for it. regions colours countries by a number: x_column has their ISO codes or names.",
             "enum": [
               "table",
               "line",
               "area",
               "bar",
               "pie",
+              "treemap",
               "scatter",
               "kpi",
               "pivot",
@@ -2697,7 +2698,7 @@
             "type": "string"
           },
           "x_column": {
-            "description": "The column of the horizontal axis, of the names of a pie, of the steps of a funnel or a waterfall, of the countries of regions, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table, kpi, gauge, boxplot, histogram and cohort needs one, and a map can have a latitude and a longitude instead.",
+            "description": "The column of the horizontal axis, of the names of a pie or of the areas of a treemap, of the steps of a funnel or a waterfall, of the countries of regions, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table, kpi, gauge, boxplot, histogram and cohort needs one, and a map can have a latitude and a longitude instead.",
             "type": "string"
           },
           "x_title": {
