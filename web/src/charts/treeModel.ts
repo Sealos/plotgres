@@ -60,7 +60,7 @@ const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en
 /** Why a value has no area. */
 const reasons = [
   { is: (value: Value) => value === null, one: "has no value", many: "have no value" },
-  { is: (value: Value) => value !== null && decimalsOf(value) === undefined, one: "is not a finite number", many: "are not finite numbers" },
+  { is: (value: Value) => value !== null && decimalsOf(value) === undefined, one: "is not a usable number", many: "are not usable numbers" },
   { is: (value: Value) => value !== null && compareNumbers(value, "0") === 0, one: "is zero", many: "are zero" },
   { is: (value: Value) => value !== null && compareNumbers(value, "0") < 0, one: "is negative", many: "are negative" },
 ];

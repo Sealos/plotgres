@@ -127,11 +127,17 @@ test.describe("as an editor", () => {
     await screenshot(page, "treemap");
     await expectAccessible(page, async () => { await expect(page.getByRole("radio", { name: "Treemap" }).or(page.getByRole("button", { name: "Chart settings" })).first()).toBeVisible(); });
 
-    const dashboard = await library.dashboard([{ question, title: "Sold", width: 6, height: 5 }], { name: unique("Areas") });
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    // SQL does not say which rows are behind an area, and the query builder does.
+    const summary = { source: orders, joins: [customers], columns: [country, { alias: "orders", column: "status" }, { aggregate: "count" }] };
+    const built = await library.built(connection, summary, { name: unique("Orders"), visualization: { type: "treemap", x_column: "country", group_column: "status", series: [{ column: "count", label: "" }] } });
+    const dashboard = await library.dashboard([{ question: built, title: "Orders", width: 12, height: 7 }], { name: unique("Areas") });
     await page.goto(`/dashboards/${dashboard.id}`);
-    await card(page, "Sold").getByText("Jackets").click();
-    await expect(page.getByRole("menu")).toBeVisible();
+    const areas = card(page, "Orders").getByRole("application", { name: /^Parts of the chart/ });
+    await areas.press("ArrowRight");
+    await areas.press("ArrowDown");
+    await areas.press("Enter");
+    await page.getByRole("menuitem", { name: "Show the rows behind it" }).click();
+    await expect(page.getByRole("dialog", { name: /^The rows behind / }).getByText(/^[\d,]+ rows/)).toBeVisible();
   });
 
   test("shows what a total is made of in rings, and saves them", async ({ page, library }) => {

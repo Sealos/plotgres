@@ -55,7 +55,9 @@ func TestListsWithBackslashesInStrings(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)
 	a.createItems()
-	a.execData("ALTER ROLE " + a.reader + " SET standard_conforming_strings = off; ALTER ROLE " + a.reader + " SET escape_string_warning = off")
+	if scan[int](t, a.data, "SELECT current_setting('server_version_num')::int") < 190000 { // Later versions have it always on.
+		a.execData("ALTER ROLE " + a.reader + " SET standard_conforming_strings = off; ALTER ROLE " + a.reader + " SET escape_string_warning = off")
+	}
 	id := a.connection()
 	// None has a quote or a backslash, so all of them can be names.
 	for i, name := range []string{

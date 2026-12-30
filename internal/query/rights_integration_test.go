@@ -184,7 +184,11 @@ func TestNamesStayNamesInTheSQL(t *testing.T) {
 	d := newDatabase(t)
 	d.closed()
 	name := `x"; DROP TABLE precious; --` + "\n" + `DROP TABLE precious; /*`
-	group := "group\n" + `"; DROP TABLE precious; -- ` + rand.Text()
+	begin := "group\n"
+	if d.version() >= 190000 {
+		begin = "group\t" // PostgreSQL refuses names of roles with several lines there. Those of tables can still have them.
+	}
+	group := begin + `"; DROP TABLE precious; -- ` + rand.Text()
 	d.exec("CREATE TABLE precious (a int)", "CREATE TABLE "+quoteName(name)+" (a int)", "CREATE ROLE "+quoteName(group))
 	t.Cleanup(func() {
 		_, _ = d.admin.Exec(context.Background(), "DROP OWNED BY "+quoteName(group)+"; DROP ROLE "+quoteName(group))
@@ -196,7 +200,7 @@ func TestNamesStayNamesInTheSQL(t *testing.T) {
 			continue
 		}
 		for line := range strings.Lines(r.SQL + "\n" + r.GroupSQL) {
-			if strings.HasPrefix(line, "--") && strings.Contains(line, "group\n") {
+			if strings.HasPrefix(line, "--") && strings.Contains(line, begin) {
 				t.Errorf("a comment has a name: %q", r.SQL)
 			}
 		}

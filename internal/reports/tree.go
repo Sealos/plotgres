@@ -48,7 +48,7 @@ func (p *plan) limits() (most []int, least float64) {
 }
 
 // reasons say why values have no area, for one and for several.
-var reasons = [...][2]string{{"has no value", "have no value"}, {"is not a finite number", "are not finite numbers"}, {"is zero", "are zero"}, {"is negative", "are negative"}}
+var reasons = [...][2]string{{"has no value", "have no value"}, {"is not a usable number", "are not usable numbers"}, {"is zero", "are zero"}, {"is negative", "are negative"}}
 
 // skippedNote says how many rows are not shown, by the place of their reason.
 func skippedNote(counts [len(reasons)]int) string {

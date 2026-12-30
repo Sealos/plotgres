@@ -1,6 +1,10 @@
 # @plotgres/fastify
 
-[Plotgres](https://github.com/Sealos/plotgres), a small BI tool for PostgreSQL, as a part of your application with Fastify. It is the whole of Plotgres, without a container: the package brings the program for your system and starts it beside your application.
+[Plotgres](https://plotgres.com) is a small, self-hosted BI tool for PostgreSQL, and this package runs it inside your Fastify application, below a path such as `/analytics`.
+
+```sh
+npm install @plotgres/core @plotgres/fastify
+```
 
 ```js
 import { plotgres } from "@plotgres/fastify";
@@ -11,10 +15,16 @@ app.register(plotgres, {}); // Closes with the application.
 await app.listen({ port: 3000 });
 ```
 
-The settings are options of the function, or variables of the environment: `PLOTGRES_DATABASE_URL`, `PLOTGRES_ENCRYPTION_KEY` and `PLOTGRES_PUBLIC_URL` are required.
+Set these env variables before you start your application:
 
-Read [the guide](https://plotgres.com/node/) first. It says when the container is better, how to create the administrator, and what it means for security that Plotgres shares your application and your host.
+```sh
+PLOTGRES_DATABASE_URL=postgres://user:password@localhost:5432/database
+PLOTGRES_ENCRYPTION_KEY="<output of: openssl rand -base64 32>"
+PLOTGRES_PUBLIC_URL=http://localhost:3000/analytics
+```
 
-If something does not work, `DEBUG=plotgres` shows what it does.
+Then open `http://localhost:3000/analytics`. Your application prints the token for creating the first administrator.
+
+You need Node.js 22 or later and PostgreSQL 14 or later. Read [the guide](https://plotgres.com/node/) before you deploy. It covers all options, security, reverse proxies, serverless hosts and updates.
 
 Plotgres is source-available under the Apache License 2.0 with the Commons Clause.
