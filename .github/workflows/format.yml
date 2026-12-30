@@ -1,8 +1,10 @@
 name: Format
 
 # Runs `make format` on master and merges what it changes, so that nobody has to think about formatting and no pull
-# request waits for it.
+# request waits for it. If there is nothing to change, nothing happens.
 on:
+  schedule:
+    - cron: "23 2 * * 1-5"
   workflow_dispatch:
 
 permissions: {}
