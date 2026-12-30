@@ -25,7 +25,7 @@ func (s *Server) AsGuest() http.Handler {
 		next := r.WithContext(r.Context())
 		next.Pattern = "" // That of the application is no route of Plotgres, and the log would name it.
 		next.URL = wholeAddress(s.path, r)
-		if local, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok && local.Network() == "unix" {
+		if _, known := parseHop(r.RemoteAddr); !known && isSocket(r) {
 			next.RemoteAddr = "127.0.0.1:0" // Someone on this machine, such as a proxy that can be trusted by this address.
 		}
 		s.http.Handler.ServeHTTP(w, next)
@@ -54,11 +54,14 @@ func wholeAddress(path string, r *http.Request) *url.URL {
 
 // HasClientAddress reports whether a request says who sent it. Otherwise all clients share the limits on wrong passwords.
 func HasClientAddress(r *http.Request) bool {
-	if local, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok && local.Network() == "unix" {
-		return true
-	}
 	_, ok := parseHop(r.RemoteAddr)
-	return ok
+	return ok || isSocket(r)
+}
+
+// isSocket reports whether a request came through a Unix socket, where a connection has no address.
+func isSocket(r *http.Request) bool {
+	local, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	return ok && local.Network() == "unix"
 }
 
 // IsHealthCheck reports whether a request below path, or at the root, asks for one of the two health checks.

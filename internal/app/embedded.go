@@ -109,8 +109,8 @@ func (e *Embedded) work(drained context.Context) {
 		}
 		return
 	}
-	e.settle()
 	e.open()
+	e.settle()
 	e.modules.background(e.life, drained)
 }
 
@@ -190,6 +190,9 @@ func (e *Embedded) Close() error {
 func (e *Embedded) Path() string { return e.path }
 
 func (e *Embedded) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	controller := http.NewResponseController(w)
+	// The limit of the application could be over before the start is, and HTTP/2 then ends the request. The server sets its own.
+	_ = controller.SetWriteDeadline(time.Time{})
 	// Health checks get their answer as soon as there is one.
 	if !server.IsHealthCheck(e.path, r) {
 		select {
@@ -214,7 +217,6 @@ func (e *Embedded) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	controller := http.NewResponseController(w)
 	ctx, cancel := context.WithCancel(guard.With(r.Context(), e.guard))
 	defer cancel()
 	// Whoever waits for a slow client or body does not look at the context.

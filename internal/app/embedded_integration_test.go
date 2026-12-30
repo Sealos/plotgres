@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Sealos/plotgres/internal/address"
 	"github.com/Sealos/plotgres/internal/config"
@@ -96,5 +97,26 @@ func TestAnAnswerThatWasCutOffDoesNotLookWhole(t *testing.T) {
 		if err == nil || response.ProtoMajor != version {
 			t.Errorf("with %s, %q looks whole", response.Proto, content)
 		}
+	}
+}
+
+// HTTP/2 ends a request at the write timeout of the server, also if nothing was written yet.
+func TestTheStartCanTakeLongerThanTheHostWaits(t *testing.T) {
+	t.Parallel()
+	e, _ := embed(t, nil)
+	e.opened = make(chan struct{})
+	time.AfterFunc(300*time.Millisecond, func() { close(e.opened) })
+	web := httptest.NewUnstartedServer(e)
+	web.Config.WriteTimeout = 100 * time.Millisecond
+	web.EnableHTTP2 = true
+	web.StartTLS()
+	defer web.Close()
+	response, err := web.Client().Get(web.URL + "/analytics/api/account")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusUnauthorized || response.ProtoMajor != 2 {
+		t.Errorf("%s with %s", response.Status, response.Proto)
 	}
 }

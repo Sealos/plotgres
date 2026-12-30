@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/Sealos/plotgres/internal/config"
 )
 
 const testKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -115,6 +117,9 @@ func TestSettingsThatDoNotExist(t *testing.T) {
 // The npm packages have a list of all settings, which a test there compares with docs/configuration.md.
 func TestEverySettingIsKnown(t *testing.T) {
 	clean(t)
+	if _, err := os.Stat("../go.mod"); err != nil {
+		t.Skip("the rest of the repository is not here")
+	}
 	content, err := os.ReadFile("../node/packages/core/src/settings.ts")
 	if err != nil {
 		t.Fatal(err)
@@ -125,8 +130,16 @@ func TestEverySettingIsKnown(t *testing.T) {
 		t.Fatalf("there are only %d", len(names))
 	}
 	for _, name := range names {
-		if _, err := read(required(), WithSettings(map[string]string{name[1]: "x"})); err != nil && strings.Contains(err.Error(), "there is no setting") {
-			t.Error(err)
+		asked := name[1] == databaseFile
+		_, _ = config.Load(func(one string) string { // The value is wrong for most, which does not matter here.
+			if one == name[1] {
+				asked = true
+				return "x"
+			}
+			return ""
+		})
+		if !asked {
+			t.Errorf("WithSettings would refuse %s", name[1])
 		}
 	}
 }

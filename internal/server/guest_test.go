@@ -130,20 +130,28 @@ func TestTheClientOfAGuest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	host := &http.Server{Handler: handler, ReadHeaderTimeout: time.Second}
+	host := &http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if known := r.Header.Get("X-Real-IP"); known != "" {
+			r.RemoteAddr = known // As middleware does.
+		}
+		handler.ServeHTTP(w, r)
+	})}
 	go func() { _ = host.Serve(listener) }()
 	defer func() { _ = host.Close() }()
-	conn, err := net.Dial("unix", socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _ = io.WriteString(conn, "POST /api/test HTTP/1.1\r\nHost: a\r\nContent-Type: application/json\r\nX-Forwarded-For: 198.51.100.2\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-	if response, err := http.ReadResponse(bufio.NewReader(conn), nil); err != nil {
-		t.Error(err)
-	} else {
-		_ = response.Body.Close()
-	}
-	if got != "198.51.100.2" {
-		t.Errorf("through a socket it is %q", got)
+	for header, want := range map[string]string{"": "198.51.100.2", "X-Real-IP: 203.0.113.9\r\n": "203.0.113.9"} {
+		conn, err := net.Dial("unix", socket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.WriteString(conn, "POST /api/test HTTP/1.1\r\nHost: a\r\n"+header+"Content-Type: application/json\r\nX-Forwarded-For: 198.51.100.2\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+		if response, err := http.ReadResponse(bufio.NewReader(conn), nil); err != nil {
+			t.Error(err)
+		} else {
+			_ = response.Body.Close()
+		}
+		_ = conn.Close()
+		if got != want {
+			t.Errorf("through a socket it is %q, want %q", got, want)
+		}
 	}
 }

@@ -147,7 +147,8 @@ func (s *settings) load() (config.Config, error) {
 	cfg.Getenv = read // It keeps nothing for asked, which is only for now.
 	mistakes := slices.Clone(s.mistakes)
 	for _, name := range slices.Sorted(maps.Keys(s.given)) {
-		if !asked[name] && !strings.HasPrefix(name, secretPrefix) && optionOf[name] == "" {
+		// After a mistake, some settings are not asked for any more.
+		if loadErr == nil && !asked[name] && !strings.HasPrefix(name, secretPrefix) && optionOf[name] == "" {
 			mistakes = append(mistakes, fmt.Errorf("there is no setting %s. See https://plotgres.com/configuration/ for their names", name))
 		}
 	}
