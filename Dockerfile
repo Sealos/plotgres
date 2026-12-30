@@ -52,7 +52,10 @@ FROM scratch AS archive
 COPY --from=pack /archives /
 
 # The npm packages, with which Plotgres runs in a Node process: see docs/node.md. Only scripts/build-packages.sh asks for
-# these stages, the image does not need them. The packages do not depend on the architecture.
+# these stages, the image does not need them. It passes the archives from above as "programs", so the packages have the
+# same programs as a release.
+FROM scratch AS programs
+
 FROM sources AS node-server
 COPY scripts/build-node-server.sh scripts/go-licences.sh scripts/
 COPY --from=web /src/bin/web-licences.txt bin/
@@ -65,8 +68,9 @@ COPY node/ ./
 RUN pnpm install --frozen-lockfile
 COPY LICENSE ../LICENSE
 COPY --from=node-server /server /server
+COPY --from=programs / /programs/
 ARG VERSION=development
-RUN pnpm build && node scripts/pack.ts "${VERSION#v}" /server /packages
+RUN pnpm build && node scripts/pack.ts "${VERSION#v}" /server /programs /packages
 
 FROM scratch AS packages
 COPY --from=node-packages /packages /

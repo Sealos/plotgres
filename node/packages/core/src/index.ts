@@ -1,5 +1,6 @@
 import { Worker } from "node:worker_threads";
 
+import { Choice } from "./choice.js";
 import { create, type Plotgres } from "./create.js";
 import type { WorkerData } from "./messages.js";
 import type { PlotgresOptions } from "./options.js";
@@ -22,12 +23,13 @@ function startWorker(workerData: WorkerData): Thread {
 }
 
 /**
- * Starts Plotgres in a thread of this process, and returns what answers its requests. Without options, everything
+ * Starts Plotgres, and returns what answers its requests. It runs as a program of its own that ends with this process, or
+ * as WebAssembly in a thread where that is not possible: see the option `runAs`. Without options, everything
  * comes from the environment.
  *
  * There is one for each installation, so for each database and schema: if it runs already with the same settings, for
  * example because a development server loaded a module again, that one is used, and with other settings it is replaced.
  */
 export function plotgres(options?: PlotgresOptions): Plotgres {
-  return create(options, startWorker);
+  return create(options, (data, runAs) => new Choice(data, runAs, startWorker));
 }
