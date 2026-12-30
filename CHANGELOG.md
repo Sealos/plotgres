@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.9.0](https://github.com/Sealos/plotgres/compare/v0.8.0...v0.9.0) (2026-12-30)
+
+
+### Added
+
+* show parts of parts as the rings of a sunburst ([#327](https://github.com/Sealos/plotgres/issues/327)) ([47d5f02](https://github.com/Sealos/plotgres/commit/47d5f02c5dc76dd345392e2afe1d41baaa84170b))
+* show what a total is made of with a treemap ([#317](https://github.com/Sealos/plotgres/issues/317)) ([467a797](https://github.com/Sealos/plotgres/commit/467a79749f5316f8a6c4d73e39e57c89ed585796))
+* show with a Sankey diagram how much goes from where to where ([#326](https://github.com/Sealos/plotgres/issues/326)) ([96601ea](https://github.com/Sealos/plotgres/commit/96601ea0965d8ac6010770252585139e32aae452))
+* show with a waterfall how changes add up to a total ([#301](https://github.com/Sealos/plotgres/issues/301)) ([f908a71](https://github.com/Sealos/plotgres/commit/f908a71ed0ae989c9e4546d46a6ba97f02f648dd))
+
+
+### Fixed
+
+* hold and end the messages to a single recipient ([#304](https://github.com/Sealos/plotgres/issues/304)) ([f66b3ba](https://github.com/Sealos/plotgres/commit/f66b3bafa3236f8802dc332222ca390aa4b0afba))
+* keep a check that a call had no time to save ([#314](https://github.com/Sealos/plotgres/issues/314)) ([6caf807](https://github.com/Sealos/plotgres/commit/6caf807bfb1f640510d3ca6bb85e568954716b71))
+
 ## [0.8.0](https://github.com/Sealos/plotgres/compare/v0.7.0...v0.8.0) (2026-12-30)
 
 
