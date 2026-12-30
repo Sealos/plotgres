@@ -43,6 +43,9 @@ function whole(result: ResultSet, spec: NamedChartSpec, before: NamedChartSpec |
 
 const isCountryName = (name: string) => /(^|[_ ])(country|countries|land|nation|iso2|iso3|iso_a[23]|country_code)($|[_ ])/i.test(name);
 
+/** The second ring of a sunburst if nobody chose one: another column with names. */
+const secondRing = (result: ResultSet, x: string) => namedColumns(result.columns).find((column) => column.name !== x && !isNumeric(column.type))?.name;
+
 /** changeType between two kinds that are no map. */
 function changeChart(result: ResultSet, spec: NamedChartSpec, type: ChartType): NamedChartSpec {
   const { formerly, ...now } = spec;
@@ -57,11 +60,11 @@ function changeChart(result: ResultSet, spec: NamedChartSpec, type: ChartType): 
   // What is on the right among bars has to be a line.
   const series = kindOf(type).lines ? shown.map((item) => (item.rightAxis === true ? { ...item, asLine: true } : item)) : shown;
   // A sunburst needs a second ring. If it was chosen here and not by a person, it goes again with the sunburst.
-  const wasAdded = moreLevels(spec.type) > 0 && moreLevels(type) === 0 && formerly?.chart !== undefined && formerly.chart.group === undefined;
-  const group = wasAdded ? undefined : full.group ?? (moreLevels(type) === 0 ? undefined : namedColumns(result.columns).find((column) => column.name !== x && !isNumeric(column.type))?.name);
+  const wasAdded = moreLevels(spec.type) > 0 && moreLevels(type) === 0 && formerly?.chart !== undefined && formerly.chart.group === undefined && spec.group === secondRing(result, spec.x);
+  const group = wasAdded ? undefined : full.group ?? (moreLevels(type) === 0 ? undefined : secondRing(result, x));
   const next = withoutHidden({ ...withOptional(full, "group", group), type, x, series, stacked: full.stacked === true && canStack(type) });
-  // A box plot and a histogram read columns that few results have, and people try it all the same. Nothing of the chart before may be lost.
-  if (type !== "boxplot" && type !== "histogram" && start !== undefined && start.x !== "" && fits(result, now) && !fits(result, next)) {
+  // A box plot and a histogram read columns that few results have, and a sunburst needs one more. People try them all the same. Nothing of the chart before may be lost.
+  if (type !== "boxplot" && type !== "histogram" && moreLevels(type) === 0 && start !== undefined && start.x !== "" && fits(result, now) && !fits(result, next)) {
     return { ...start, ...look(now), type }; // What comes to light belongs to columns that are gone.
   }
   const isLess = (group !== undefined && full.group === undefined) || next.stacked !== (full.stacked === true) ||

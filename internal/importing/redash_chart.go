@@ -252,15 +252,15 @@ func (v rdVisualization) convertFunnel(q *foundQuestion) {
 	}
 }
 
-// stageName finds the columns stage1, stage2 and so on among the names that SQL gives to its columns, and value.
-var stageName = regexp.MustCompile(`(?i:\bAS)\s+(?:"(stage[1-9]|value)"|((?i:stage[1-9]|value))\b)`)
+// sqlName finds the names in SQL. What is in a text or a comment is none.
+var sqlName = regexp.MustCompile(`'[^']*'|--[^\n]*|(?s:/\*.*?\*/)|"([^"]*)"|\b([A-Za-z_][A-Za-z0-9_]*)`)
 
 // convertStages makes a sunburst of what Redash draws as one. It has no settings there: it finds its columns by their names once it
 // has the rows. So the SQL has to say them.
 func (q *foundQuestion) convertStages() {
 	const todo = "Return one row for each path, with a column for each ring and one with the number, and choose the sunburst in the question."
 	found := map[string]bool{}
-	for _, match := range stageName.FindAllStringSubmatch(q.SQL, -1) {
+	for _, match := range sqlName.FindAllStringSubmatch(q.SQL, -1) {
 		found[match[1]+strings.ToLower(match[2])] = true // PostgreSQL writes names without quotes in small letters.
 	}
 	var rings []string

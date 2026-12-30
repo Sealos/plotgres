@@ -72,7 +72,10 @@ describe("the rings of a sunburst", () => {
   it("are drawn whole if there is only one part", () => {
     const ring = { inner: 10, outer: 20, from: 0, to: 1 };
     expect(outlineOf(ring).match(/A/g)).toHaveLength(4);
-    expect(outlineOf({ ...ring, to: 0.75 })).toContain("0 1 1");
+    expect(outlineOf(ring).match(/M/g)).toHaveLength(2);
+    // One that is nearly whole ends where it begins, after rounding. Each half of it still ends somewhere else.
+    const [start = "", ...ends] = outlineOf({ ...ring, to: 0.9999999 }).split(/[MALZ]/).filter((part) => part !== "").map((part) => part.split(" ").slice(-2).join(" ").replace("-0.00", "0.00"));
+    expect([start, ...ends]).toEqual(["0.00 -20.00", "0.00 20.00", "0.00 -20.00", "0.00 -10.00", "0.00 10.00", "0.00 -10.00"]);
     const { x, y } = onCircle(10, 0.25);
     expect([Math.round(x), Math.round(y)]).toEqual([10, 0]);
   });

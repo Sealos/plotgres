@@ -475,5 +475,12 @@ it("forgets the second ring that it chose by itself", () => {
   const rings = changeType(paths, bars, "sunburst");
   expect(rings).toMatchObject({ group: "shop" });
   expect(changeType(paths, rings, "bar").group).toBeUndefined();
+  // One that a person chose stays.
+  const kinds = result({ region: "text", shop: "text", kind: "text", sold: "integer" }, ["North", "A", "Shoes", "5"], ["South", "B", "Hats", "4"]);
+  expect(changeType(kinds, { ...changeType(kinds, bars, "sunburst"), group: "kind" }, "treemap").group).toBe("kind");
+  // Without another column, it says what is missing and loses nothing.
+  const amounts = result({ region: "text", orders: "integer", sold: "integer" }, ["North", "1", "5"], ["South", "2", "4"]);
+  const pie: NamedChartSpec = { type: "pie", x: "region", series: [{ column: "sold", label: "Sold" }] };
+  expect(changeType(amounts, changeType(amounts, pie, "sunburst"), "pie").series).toEqual([{ column: "sold", label: "Sold" }]);
   expect(changeType(paths, changeType(paths, { ...bars, group: "shop" }, "sunburst"), "bar").group).toBe("shop");
 });

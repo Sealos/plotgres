@@ -74,6 +74,12 @@ func TestPiesWithRings(t *testing.T) {
 	if ringsOf(three) != "a > b > c" {
 		t.Errorf("three rings: %+v", three)
 	}
+	joined := &mbQuestion{foundQuestion: &foundQuestion{}}
+	joined.Visualization = three
+	joined.rename([]mbColumn{{Name: "b", Alias: "Shops__b"}, {Name: "c", Alias: "Kinds__c"}})
+	if rings := ringsOf(joined.Visualization); rings != "a > Shops__b > Kinds__c" {
+		t.Errorf("the rings of joined tables: %s", rings)
+	}
 	if one := metabaseChart(t, "pie", `{"pie.dimension": ["a"], "pie.metric": "n"}`, "a", "n").Visualization; lines(one) != "pie, n" || *one.XColumn != "a" {
 		t.Errorf("one ring: %+v", one)
 	}
@@ -91,6 +97,11 @@ func TestSunburstsOfRedash(t *testing.T) {
 		t.Errorf("three stages: %+v", v)
 	}
 	three.says(t, "here the outer rings say NULL")
+	for _, sql := range []string{"SELECT stage1, stage2, value FROM paths", `SELECT region stage1, shop "stage2", count(*) value FROM sales GROUP BY 1, 2`} {
+		if v := convert(sql).Visualization; lines(v) != "sunburst, value" || ringsOf(v) != "stage1 > stage2" {
+			t.Errorf("%s: %+v", sql, v)
+		}
+	}
 	// The chart is converted before the SQL is.
 	r := &rdReader{questions: map[int]*rdQuestion{}, lists: map[int]string{}, sources: map[int]rdSource{1: {ID: 1, Type: "pg"}}}
 	query := &rdQuery{ID: 5, SourceID: 1, Name: "Paths", Query: "SELECT a AS stage1, b AS stage2, n AS value FROM t WHERE a = '{{ a }}'", Visualizations: []rdVisualization{{ID: 1, Type: "SUNBURST_SEQUENCE"}}}
@@ -105,6 +116,7 @@ func TestSunburstsOfRedash(t *testing.T) {
 	for name, sql := range map[string]string{
 		"the other form": "SELECT id AS sequence, n AS stage, page AS node, count AS value FROM paths",
 		"other letters":  `SELECT a AS "Stage1", b AS "Stage2", c AS value FROM t`,
+		"only in texts":  "SELECT 'stage1', 'stage2' AS value FROM t -- stage1, stage2",
 		"one stage":      "SELECT a AS stage1, b AS value FROM t", "no value": "SELECT a AS stage1, b AS stage2 FROM t", "everything": "SELECT * FROM paths",
 	} {
 		q := convert(sql)

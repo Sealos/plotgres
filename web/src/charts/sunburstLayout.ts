@@ -108,17 +108,17 @@ export function layoutSunburst({ parts, levels, total, format }: TreeChart, widt
   return { diameter, arcs, total: letters, legend: { isBeside, rows } };
 }
 
-/** The outline of an arc for SVG. A whole ring is two circles, because an arc that ends where it begins is nothing. */
+/** The outline of an arc for SVG. */
 export function outlineOf({ inner, outer, from, to }: Pick<Arc, "inner" | "outer" | "from" | "to">): string {
   const at = (radius: number, share: number) => {
     const { x, y } = onCircle(radius, share);
     return `${x.toFixed(2)} ${y.toFixed(2)}`;
   };
-  const curve = (radius: number, share: number, isLarge: boolean, isForward: boolean) => `A${radius.toFixed(2)} ${radius.toFixed(2)} 0 ${isLarge ? "1" : "0"} ${isForward ? "1" : "0"} ${at(radius, share)}`;
-  if (to - from >= 1 - 1e-9) {
-    const circle = (radius: number, isForward: boolean) => `M${at(radius, 0)}${curve(radius, 0.5, false, isForward)}${curve(radius, 1, false, isForward)}Z`;
-    return `${circle(outer, true)}${circle(inner, false)}`;
-  }
-  const isLarge = to - from > 0.5;
-  return `M${at(outer, from)}${curve(outer, to, isLarge, true)}L${at(inner, to)}${curve(inner, from, isLarge, false)}Z`;
+  // In two halves: an arc that ends where it begins, or so near that it is the same after rounding, is not drawn at all.
+  const middle = (from + to) / 2;
+  const curve = (radius: number, share: number, isForward: boolean) => `A${radius.toFixed(2)} ${radius.toFixed(2)} 0 0 ${isForward ? "1" : "0"} ${at(radius, share)}`;
+  const around = (radius: number, end: number, isForward: boolean) => `${curve(radius, middle, isForward)}${curve(radius, end, isForward)}`;
+  // A whole ring has no sides.
+  const inwards = to - from >= 1 - 1e-9 ? `ZM${at(inner, to)}` : `L${at(inner, to)}`;
+  return `M${at(outer, from)}${around(outer, to, true)}${inwards}${around(inner, from, false)}Z`;
 }
