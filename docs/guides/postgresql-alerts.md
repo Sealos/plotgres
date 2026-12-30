@@ -21,7 +21,7 @@ Every required parameter of the question needs a default value. You can't add al
 
 ![The form for a new alert in Plotgres. The alert checks every hour whether the number of orders is below 1, and sends one message until it is normal again.](../images/alert.webp)
 
-By default, recipients get one message when the condition is met and another when everything is back to normal. They also get a message if a check fails, because Plotgres then can't tell whether the condition is met. The history lists every check with its value. If an administrator doesn't allow stored results for the connection, the values are left out of the history and the messages. See [Alerts](../daily-use.md#alerts) for all the options.
+By default, recipients get one message when the condition is met and another when everything is back to normal. They also get a message if a check fails. The history lists every check with its value. If an administrator doesn't allow stored results for the connection, the values are left out of the history and the messages. See [Alerts](../daily-use.md#alerts) for all the options.
 
 ## Queries worth an alert
 

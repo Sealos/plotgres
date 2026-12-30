@@ -1,0 +1,32 @@
+kind: question
+id: parcels-by-city
+name: Where parcels take long
+description: The last 90 days. A larger point has more parcels, and a darker one needs more days
+folder: chart-examples
+connection: Shop
+sql: |
+  SELECT city, count(*) AS parcels, round(avg(days), 1) AS days, latitude, longitude
+  FROM deliveries
+  JOIN cities ON cities.name = city
+  WHERE arrived_at >= now() - interval '90 days'
+    [[AND carrier = {{carrier}}]]
+  GROUP BY cities.name, city
+  ORDER BY parcels DESC
+parameters:
+  - name: carrier
+    label: Carrier
+    type: text
+visualization:
+  type: map
+  latitude_column: latitude
+  longitude_column: longitude
+  size_column: parcels
+  group_column: days
+  show_legend: true
+  series:
+    - column: city
+      label: City
+    - column: parcels
+      label: Parcels
+    - column: days
+      label: Days

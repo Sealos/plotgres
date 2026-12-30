@@ -32,6 +32,7 @@ var (
 	errInvalidFirstWeekday       = server.Invalid("invalid_first_weekday", "A week can begin on monday, saturday or sunday.")
 	errInvalidTimeZone           = server.Invalid("invalid_time_zone", "Enter a time zone that PostgreSQL knows, for example UTC or Europe/Rome.")
 	errInvalidAccess             = server.Invalid("invalid_access", "The access level must be none, view, explore or sql.")
+	errInvalidExcess             = server.Invalid("invalid_kinds", "The kinds of rights must be controls_server, changes_data, creates_objects or other.")
 	errTooManyTests              = &server.APIError{Status: http.StatusTooManyRequests, Code: "too_many_tests",
 		Message: "Too many connection tests or new hosts. Wait a minute and try again."}
 )

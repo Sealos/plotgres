@@ -3,6 +3,8 @@ package connections
 import (
 	"net/http"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/server"
@@ -35,20 +37,27 @@ func orNil(text string) *string {
 	return &text
 }
 
-// listRights answers with what the user of a connection may do besides reading. The SQL is for whoever administers the
-// database: nothing here runs it.
-func (s *Service) listRights(w http.ResponseWriter, r *http.Request) {
+// lookAtRights answers with what the user of a connection may do besides reading, and keeps what is too much. The SQL is for
+// whoever administers the database: nothing here runs it.
+func (s *Service) lookAtRights(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	id, err := access.PathID(r, "id")
-	var report query.RightsReport
-	if err == nil {
-		var connection query.Connection
-		if connection, err = s.Load(ctx, id); err == nil {
-			report, err = s.queries.Rights(ctx, connection)
-			if known := FailureFor(server.CurrentUser(ctx), err); known != nil {
-				err = known
-			}
+	report, err := func() (report query.RightsReport, err error) {
+		id, err := access.PathID(r, "id")
+		if err != nil {
+			return report, err
 		}
+		var turn rightsTurn
+		err = s.asAdministrator(r, func(tx pgx.Tx) (err error) {
+			turn, err = readRightsTurn(ctx, tx, id)
+			return err
+		})
+		if err != nil {
+			return report, err
+		}
+		return s.rightsOf(ctx, turn)
+	}()
+	if known := FailureFor(server.CurrentUser(ctx), err); known != nil {
+		err = known
 	}
 	if err != nil {
 		s.fail(w, r, err)

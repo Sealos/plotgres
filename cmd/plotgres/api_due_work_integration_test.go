@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -185,10 +186,104 @@ func TestACallEndsInTime(t *testing.T) {
 		t.Error("the run was not given back")
 	}
 	a.awaitActive(0)
-	// The next call goes on with the same run, and no attempt was lost.
+	// The next call goes on with the same run. It counts as an attempt, or it would go on like this for ever.
 	a.admin.send("PATCH", "/api/questions/"+slow, object{"sql": "SELECT 1 AS n"})
-	if failures := scan[int](t, a.metadata, "SELECT max(failures) FROM plotgres.schedule_runs"); failures != 0 {
+	if failures := scan[int](t, a.metadata, "SELECT max(failures) FROM plotgres.schedule_runs"); failures != 1 {
 		t.Errorf("%d failures", failures)
+	}
+}
+
+// calledBefore says how long ago the last call was.
+func (a *api) calledBefore(interval string) {
+	a.t.Helper()
+	a.exec("UPDATE plotgres.instance_settings SET due_work_called_at = now() - $1::text::interval", interval)
+}
+
+// Between two calls nothing is tried again, so with rare calls the last attempt would never come.
+func TestACallTellsWhatCouldNotBeChecked(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		before string // how long before the first call another one was, or empty
+		silent int    // calls that tell nothing yet
+	}{
+		"as rare as the schedule": {"1 hour", 0},
+		"once a day":              {"1 day", 0},
+		"the first ever":          {"", 1},
+		"irregular":               {"5 minutes", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			mail := (&testsmtp.Server{}).Start(t)
+			a := newAPI(t, withMail(mail), byRoute(30*time.Second))
+			connection := a.connection()
+			question := a.question(connection, "SELECT 1 AS n")
+			number := a.admin.alert(question, alertWhen(above10, "destinations", to("ada@example.com")))
+			fails := a.admin.alert(question, alertWhen(object{"kind": "failure"}, "destinations", to("bob@example.com")))
+			report := a.admin.report(a.dashboard(cardFor(question))["id"], weekly("schedule", object{"frequency": "interval", "interval_minutes": 60}))
+			a.admin.send("PUT", "/api/connections/"+connection, with(a.settings, "port", 1)).want(http.StatusOK)
+			if test.before != "" {
+				a.calledBefore(test.before)
+			}
+			for call := range test.silent + 1 {
+				if got := len(mail.Messages()); got != 0 {
+					t.Errorf("%d messages before call %d", got, call+1)
+				}
+				a.makeDue() // Its next regular time comes before each call.
+				a.cron().send("GET", "/api/due-work", nil).want(http.StatusOK)
+			}
+			if got := len(mail.Messages()); got != 3 {
+				t.Errorf("%d messages: %q", got, titles(mail))
+			}
+			if got := a.admin.alertOf(number)["state"]; got != "failed" {
+				t.Errorf("the alert is %v", got)
+			}
+			if got := a.admin.alertOf(fails)["state"]; got != "triggered" {
+				t.Errorf("the alert about failures is %v", got)
+			}
+			if runs := a.admin.reportRuns(report); len(runs) == 0 || runs[0]["problem"] != nil || runs[0]["missing"] != 1.0 {
+				t.Errorf("the reports are %v", runs)
+			}
+		})
+	}
+}
+
+func TestACallThatComesOftenTriesAgainFirst(t *testing.T) {
+	t.Parallel()
+	mail := (&testsmtp.Server{}).Start(t)
+	a := newAPI(t, withMail(mail), byRoute(30*time.Second))
+	connection := a.connection()
+	alert := a.admin.alert(a.question(connection, "SELECT 1 AS n"), alertWhen(above10, "destinations", to("ada@example.com")))
+	a.admin.send("PUT", "/api/connections/"+connection, with(a.settings, "port", 1)).want(http.StatusOK)
+	a.makeDue()
+	a.calledBefore("5 minutes")
+	a.cron().send("GET", "/api/due-work", nil).want(http.StatusOK)
+	if a.runsOf("waiting") != 1 {
+		t.Error("the run does not wait for another attempt")
+	}
+	a.admin.send("PUT", "/api/connections/"+connection, a.settings).want(http.StatusOK)
+	a.exec("UPDATE plotgres.schedules SET due_at = now()")
+	a.cron().send("GET", "/api/due-work", nil).want(http.StatusOK)
+	if got := a.admin.alertOf(alert)["state"]; got != "normal" || len(mail.Messages()) != 0 {
+		t.Errorf("the alert is %v, with %d messages", got, len(mail.Messages()))
+	}
+}
+
+func TestACallTellsWhatTookTooLong(t *testing.T) {
+	t.Parallel()
+	mail := (&testsmtp.Server{}).Start(t)
+	a := newAPI(t, withMail(mail), byRoute(15*time.Second))
+	question := a.question(a.connection(), "SELECT 1 AS n, pg_sleep(30)::text")
+	alert := a.admin.alert(question, alertWhen(above10, "destinations", to("ada@example.com")))
+	report := a.admin.report(a.dashboard(cardFor(question))["id"], weekly("schedule", object{"frequency": "interval", "interval_minutes": 60}))
+	a.makeDue()
+	a.calledBefore("1 day")
+	a.cron().send("GET", "/api/due-work", nil).want(http.StatusOK)
+	last, _ := a.admin.alertOf(alert)["last_check"].(object)
+	if problem, _ := last["problem"].(string); last["state"] != "failed" || !strings.Contains(problem, "PLOTGRES_CRON_SECONDS") || len(mail.Messages()) != 1 {
+		t.Errorf("the check is %v, with %d messages", last, len(mail.Messages()))
+	}
+	if runs := a.admin.reportRuns(report); len(runs) != 1 || !strings.Contains(fmt.Sprint(runs[0]["problem"]), "PLOTGRES_CRON_SECONDS") {
+		t.Errorf("the runs of the report are %v", runs)
 	}
 }
 
@@ -361,4 +456,28 @@ func TestNothingCanBeScheduledWhereNothingRuns(t *testing.T) {
 	// What is there can go away.
 	admin.send("DELETE", "/api/questions/"+question+"/schedule", nil).want(http.StatusNoContent)
 	off.cron().send("GET", "/api/due-work", nil).wantError(http.StatusNotFound, "not_found")
+}
+
+// Where nothing runs by itself, the rights of database users are checked by a call, or at a start.
+func TestRightsAreCheckedWhereNothingRunsByItself(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(*config.Config){
+		"route": byRoute(30 * time.Second),
+		"off":   func(c *config.Config) { c.DueWork.Mode = config.DueNever },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a := newAPI(t, change)
+			a.execData("GRANT CREATE ON SCHEMA public TO " + a.reader)
+			connection := a.connection()
+			a.wantExcess(connection, "before", "unknown")
+			a.ownWork()
+			if name == "route" {
+				a.cron().send("POST", "/api/due-work", object{}).want(http.StatusOK)
+				a.wantExcess(connection, "after a call", "creates_objects")
+			} else {
+				a.await("the check at the start", func() bool { return a.excess(connection) == "creates_objects" })
+			}
+		})
+	}
 }

@@ -61,6 +61,7 @@ export function SignedInLayout() {
   const { reload: reloadDashboards } = dashboards;
   const { reload: reloadQuestions } = questions;
   const { reload: reloadFolders } = folders;
+  const { reload: reloadConnections } = connections;
   const listed = useRef(pathname);
   useEffect(() => {
     if (listed.current !== pathname) {
@@ -68,8 +69,11 @@ export function SignedInLayout() {
       reloadDashboards();
       reloadQuestions();
       reloadFolders();
+      if (pathname === "/connections") {
+        reloadConnections(); // Plotgres checks their database users by itself.
+      }
     }
-  }, [pathname, reloadDashboards, reloadQuestions, reloadFolders]);
+  }, [pathname, reloadDashboards, reloadQuestions, reloadFolders, reloadConnections]);
 
   // Whoever asks for a list has changed something, which can be on any page of it.
   const note = () => { setChanges((count) => count + 1); };

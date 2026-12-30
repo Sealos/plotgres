@@ -1,0 +1,30 @@
+kind: question
+id: delivery-days-by-carrier
+name: Delivery times by carrier
+description: Days from sending to arriving
+folder: chart-examples
+connection: Shop
+definition:
+  source:
+    alias: deliveries
+    schema: public
+    table: deliveries
+  columns:
+    - alias: deliveries
+      column: carrier
+      label: Carrier
+  filters:
+    - alias: deliveries
+      column: carrier
+      operator: equals
+      parameter: carrier
+  box:
+    alias: deliveries
+    column: days
+parameters:
+  - name: carrier
+    label: Carrier
+    type: text
+visualization:
+  type: boxplot
+  x_column: Carrier

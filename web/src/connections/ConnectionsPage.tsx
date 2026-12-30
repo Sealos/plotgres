@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
 
-import { type ConnectionSummary, hasDetails } from "../api/types";
+import { type ConnectionSummary, hasDetails, type RightsCheck } from "../api/types";
 import { useConnections } from "../app/connections";
 import { DeleteDialog } from "../app/DeleteDialog";
 import { LinkButton } from "../app/LinkButton";
@@ -15,6 +15,7 @@ import { Badge, EmptyState, IconButton, type ListColumn, ListTable, Menu, MenuIt
 import { usePageTitle } from "../ui/usePageTitle";
 import { accessNames, canEdit, newQuestionPath } from "./access";
 import { NextSteps } from "./NextSteps";
+import { excessWords, worstExcess } from "./rights";
 import styles from "./ConnectionsPage.module.css";
 
 const askColumn: ListColumn<ConnectionSummary> = {
@@ -26,6 +27,12 @@ const askColumn: ListColumn<ConnectionSummary> = {
     </span>
   ),
 };
+
+/** Beside the name of a connection whose database user can do more than read. */
+function RightsMark({ check }: { check: RightsCheck | undefined }) {
+  const worst = worstExcess(check);
+  return worst !== undefined && <> <Badge tone="warning">{excessWords[worst].short}</Badge></>;
+}
 
 const canExplore = ({ access }: ConnectionSummary) => canEdit("builder", access);
 
@@ -41,6 +48,7 @@ export function ConnectionsPage() {
     cell: (connection) => (
       <RowName icon="connections">
         {canExplore(connection) ? <Link to={`/connections/${connection.id}`}>{connection.name}</Link> : connection.name}
+        {hasDetails(connection) && <RightsMark check={connection.rights_check} />}
       </RowName>
     ),
   };

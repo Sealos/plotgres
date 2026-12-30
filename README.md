@@ -23,7 +23,7 @@ There is no paid edition. Sign-in with OpenID Connect and SAML, two-factor authe
 - Connect your own scripts and AI applications through the [API and the MCP server](docs/public-api.md).
 - Write SQL with the help of a language model, if you [set one up](docs/daily-use.md#ai-sql-assistant).
 
-Plotgres only works with PostgreSQL, you run it yourself, and it's a young project. [Is it for you?](docs/who-it-is-for.md) lists what is missing and compares it with Metabase, Redash, Superset, Grafana and Lightdash.
+Plotgres only works with PostgreSQL, and you run it yourself. [Is it for you?](docs/who-it-is-for.md) lists what is missing and compares it with Metabase, Redash, Superset, Grafana and Lightdash.
 
 ## Documentation
 
