@@ -22,6 +22,9 @@ jobs:
     name: Plan
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      actions: read # To see whether master has tested the commit of a pre-release.
+      contents: read
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
       go: ${{ steps.plan.outputs.go }}
@@ -37,6 +40,8 @@ jobs:
       - run: make test-checks
       - id: plan
         run: node scripts/checks/plan.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   lint:
     name: Lint / Go
@@ -351,6 +356,9 @@ jobs:
         with:
           persist-credentials: false
       - run: node scripts/test-release.mjs
+      # It downloads something, which must not stop the publication of a version.
+      - if: github.ref_type != 'tag'
+        run: node scripts/test-changelog.mjs
       - run: scripts/build-programs.sh "$VERSION" "$RUNNER_TEMP/programs"
         env:
           VERSION: &version ${{ github.ref_type == 'tag' && github.ref_name || 'development' }}
@@ -587,10 +595,12 @@ jobs:
   push-image:
     name: Publish / push image ${{ matrix.arch }}
     if: >-
+      !cancelled() && needs.required.result == 'success' &&
       github.repository == 'Sealos/plotgres' && github.event_name != 'pull_request' &&
       (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
-    # Not Required: a job counts as skipped if one before it was, and the website is skipped here.
-    needs: [plan, lint, lint-browser-tests, unit, go-tests, web, images, browser-tests, chart, terraform, programs, try-programs, npm, try-npm, try-npm-systems, try-npm-on-windows]
+    # The plan leaves jobs out, and GitHub skips whatever comes after a skipped job, at any distance, unless its condition has
+    # "!cancelled()". So every job from here on has it, with the result of each job that it needs.
+    needs: required
     # Both on the kind of machine that builds the programs. Brotli compresses the web app a little differently on ARM, so
     # the program there would not be the one in the archive. Nothing in the image runs while it is built.
     runs-on: ubuntu-24.04
@@ -692,7 +702,9 @@ jobs:
 
   attest-programs:
     name: Publish / sign programs
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      !cancelled() && needs.push-image.result == 'success' && needs.find-draft.result == 'success' &&
+      startsWith(github.ref, 'refs/tags/v')
     # The first refuses a version that is not on master, the second one without a draft.
     needs: [push-image, find-draft]
     runs-on: ubuntu-24.04
@@ -732,7 +744,9 @@ jobs:
 
   attach-programs:
     name: Publish / attach programs
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      !cancelled() && needs.attest-programs.result == 'success' &&
+      startsWith(github.ref, 'refs/tags/v')
     needs: attest-programs
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -892,7 +906,9 @@ jobs:
   # A job of its own, because only this one may change the release.
   publish-image-sizes:
     name: Publish / image sizes
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      !cancelled() && needs.publish.result == 'success' &&
+      startsWith(github.ref, 'refs/tags/v')
     needs: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -911,7 +927,9 @@ jobs:
   # a version before a release.
   publish-npm:
     name: Publish / npm packages
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      !cancelled() && needs.publish.result == 'success' &&
+      startsWith(github.ref, 'refs/tags/v')
     needs: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -926,7 +944,9 @@ jobs:
   # Runs after the images, so that a published chart can always be installed.
   publish-chart:
     name: Publish / Helm chart
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      !cancelled() && needs.publish.result == 'success' &&
+      startsWith(github.ref, 'refs/tags/v')
     needs: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -977,7 +997,9 @@ jobs:
   # The last step, so whatever failed before, the release is still a draft.
   publish-release:
     name: Publish / release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      !cancelled() && needs.attach-programs.result == 'success' && needs.publish.result == 'success' && needs.publish-image-sizes.result == 'success' && needs.publish-chart.result == 'success' &&
+      startsWith(github.ref, 'refs/tags/v')
     needs: [attach-programs, publish, publish-image-sizes, publish-chart]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -996,7 +1018,9 @@ jobs:
   start-benchmark:
     name: Publish / start benchmark
     # The website shows the numbers of releases.
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    if: >-
+      !cancelled() && needs.publish-release.result == 'success' &&
+      startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
     needs: publish-release
     runs-on: ubuntu-24.04
     timeout-minutes: 5

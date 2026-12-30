@@ -877,6 +877,7 @@ Plotgres supports PostgreSQL 14 to 19. Pull requests normally test only the newe
 | Pull request that changes the query builder, the schema browser, foreign tables, how queries run, or migrations | 19 and 14 |
 | Pull request that changes `compose.test.yaml` | All |
 | Push to `master`, or a version | All. No image is published until they have all passed |
+| [Pre-release](#pre-releases) | None, because `master` has passed with all |
 
 - To run all versions for a branch, start CI by hand: `gh workflow run ci.yml --ref BRANCH`.
 - A problem with an older version can show up only after the merge. If CI fails on `master`, a workflow opens the issue "master is red", lists the failed jobs and assigns it to the repository owner. It closes the issue once `master` passes again.
@@ -896,7 +897,7 @@ To run a check yourself: `node scripts/checks/outside.mjs postgresql` or `links`
 The rules are in `scripts/checks`, and `make test-checks` tests them.
 
 - A new folder makes everything run until `rules` in `plan.mjs` says what a change in it can break. If a test reads a file from somewhere else, such as a guide, the rules need that too. A test reports most of the missing ones.
-- Add a new job to `checks` in `plan.mjs` and to the list of `required`. If a version must not be published without it, also add it to the list of `push-image`. The job asks the plan with `if: contains(fromJSON(needs.plan.outputs.jobs), …)`. A test fails if one of these is missing.
+- Add a new job to `checks` in `plan.mjs` and to the list of `required`. The job asks the plan with `if: contains(fromJSON(needs.plan.outputs.jobs), …)`. A test fails if one of these is missing.
 - The number of parts that a check is split into is set in `plan.mjs`. Each part needs about a minute to start, and GitHub runs at most 20 of our jobs at once.
 - New tests need no configuration. `parts.mjs` puts each into exactly one part and balances the parts with `times.json`. The workflow **Times of the checks** updates that file once a week if the parts become uneven. `scripts/update-check-times.sh --print` does it on your computer.
 - Workflows that change `master` use `scripts/change-master.sh`, because nobody can push there without the check **Required**.
@@ -1119,7 +1120,7 @@ Keep these details in mind when you change the release workflows:
 - The [REST API](https://docs.github.com/en/rest/releases/releases) shows drafts only in the list of releases, and only to a token with write access. The jobs that need the draft therefore have `contents: write`, and those that sign do not.
 - The tag is not locked until the release is published, so the last step compares it with the commit that was built.
 
-`node scripts/test-release.mjs` tests `scripts/release.sh` and `scripts/pre-release.sh` against a mock of GitHub. CI runs it, because the scripts themselves run only for releases and pre-releases.
+`node scripts/test-release.mjs` tests `scripts/release.sh`, `scripts/pre-release.sh` and `scripts/next-pre-release.mjs` against a mock of GitHub. CI runs it, because the scripts themselves run only for releases and pre-releases.
 
 ### The update from the last release
 
@@ -1143,15 +1144,25 @@ Versions come only from the release pull request, and [pre-releases](#pre-releas
 
 ### Pre-releases
 
-A pre-release lets people try what is on `master` before it is released. In **Actions**, open **Pre-release**, choose **Run workflow** and enter a version, or run:
+A pre-release lets people try what is on `master` before it is released. After a green run of CI on `master`, the workflow **Pre-release** publishes that commit as the next one, such as `v1.2.0-beta.3`, if there is a fix or a feature since the version before.
+
+`scripts/next-pre-release.mjs` decides, and its summary in the run gives the reason:
+
+- **A fix or a feature** is a commit whose title starts with `fix` or `feat`, also with a scope or `!`. Everything else gets no pre-release by itself, because npm keeps every version for ever. All commits since the last published version count, and a release that was given up was never published. One that CI is still publishing counts too. So if a feature and a document are merged close together, and GitHub drops the run of the feature, the commit of the document gets the pre-release.
+- **The version** is that of the release pull request. The number at the end goes up, and starts at 1 for a new version. If somebody chose a higher version, such as `v1.2.0-rc.1`, it goes on from there with `v1.2.0-rc.2`.
+- **A release** gets none, and neither does a commit that a release or a newer pre-release already contains.
+
+To choose a version yourself, open **Pre-release** in **Actions**, choose **Run workflow** and enter it, or run:
 
 ```sh
-gh workflow run pre-release.yml -f version=v1.2.0-beta.1
+gh workflow run pre-release.yml -f version=v1.2.0-rc.1
 ```
 
-It takes the newest commit of `master` for which CI succeeded. To choose another one, add `-f commit=` with all 40 characters. It must already contain this workflow. The version ends in `-alpha.1`, `-beta.1` or `-rc.1`, and the part before that is the version you expect to release next: see the release pull request.
+It takes the newest commit of `master` for which CI succeeded. To choose another one, add `-f commit=` with all 40 characters. It must already contain this workflow. The version ends in `-alpha.1`, `-beta.1` or `-rc.1`, and must be higher than all before. Its commit can't be older than that of the last one.
 
-`scripts/pre-release.sh` creates the tag and a draft marked as a pre-release, with a list of the pull requests since the previous pre-release or release. It then starts CI for the tag, which does the same as [for a release](#what-happens-when-a-version-is-released): signed programs, images, the Helm chart and the npm packages. If the workflow fails, run its job again. If CI fails, see the table above. The next attempt after a mistake on `master` needs a new number. So does a version that `npm.yml` has already published for the packages alone.
+In both cases, `scripts/pre-release.sh` creates the tag and a draft marked as a pre-release, with a list of the pull requests since the version before. It then starts CI for the tag, which publishes the same as [for a release](#what-happens-when-a-version-is-released): signed programs, images, the Helm chart and the npm packages. The version is inside the programs, so they are built again. CI tries only them and the installation of the packages, because `master` has tested the rest with the same sources. If GitHub doesn't confirm that, everything runs.
+
+If the workflow or CI fails, run the failed jobs again: the commit keeps its version, and what is already published stays. You can also leave it, because the next pre-release has a new number and contains the same changes. Its tag and draft then remain.
 
 People get a pre-release only if they ask for it:
 
@@ -1160,10 +1171,10 @@ People get a pre-release only if they ask for it:
 | Image | `ghcr.io/sealos/plotgres:1.2.0-beta.1` | `latest` and tags such as `1.2` |
 | Helm chart | `--version 1.2.0-beta.1` | An installation without `--version`. CI sets the version when it packages the chart, so `Chart.yaml` keeps that of the last release |
 | Programs | The files of the pre-release on GitHub | **Latest** on GitHub, and addresses with `releases/latest/download` |
-| npm | `@plotgres/express@1.2.0-beta.1`, or `@next`, which is always the highest version on npm | An installation without a version |
+| npm | `@plotgres/express@1.2.0-beta.1`, or `@next`, the highest pre-release. Until the next one, it stays behind a new release | An installation without a version |
 | Terraform module | `plotgres_version = "1.2.0-beta.1"` | The default version |
 
-The next release does not depend on pre-releases. release-please looks for the version in `.github/release-please-manifest.json`, which a pre-release does not change, so the changelog has everything since the last release. The website and the benchmark ignore pre-releases too.
+The next release does not depend on pre-releases. release-please looks for the version in `.github/release-please-manifest.json`, which a pre-release does not change, so the changelog has everything since the last release. `scripts/test-changelog.mjs` tests this with the same release-please. The website and the benchmark ignore pre-releases too.
 
 A pre-release can contain migrations, and there is no way back to an older version except a backup. Don't change a migration once it is in a pre-release.
 

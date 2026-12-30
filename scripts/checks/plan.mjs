@@ -179,11 +179,26 @@ export const browserMatrix = [
   { name: "Browser tests / below a path", below: true, part: 1, parts: 1 },
 ];
 
-/** Everything that the jobs ask for. ref is the full name of the branch or the tag. */
-export function plan({ event, ref = "", files }) {
+/** The tags of pre-releases, such as v1.2.0-beta.1. */
+const preRelease = /^refs\/tags\/v[^-]+-/;
+
+/**
+ * Everything that the jobs ask for. ref is the full name of the branch or the tag, and isTested says whether a complete run of
+ * master succeeded for this commit.
+ */
+export function plan({ event, ref = "", files, isTested = false }) {
   let decided = { run: everything, reason: "This is no pull request, so everything runs." };
   if (event === "pull_request") {
     decided = checksFor(files);
+  } else if (preRelease.test(ref) && isTested) {
+    // Its files are built again, because the version is inside. Only what depends on that is tried again. The run of master did
+    // the rest, with the same sources.
+    decided = {
+      run: ["programs", "npm"],
+      jobs: ["programs", "try-programs", "npm", "try-npm-systems"],
+      reason:
+        "CI on `master` has tested this commit. This run builds it with its version, tries that and publishes it.",
+    };
   } else if (ref === "refs/heads/master" || ref.startsWith("refs/tags/")) {
     // Also the push to master of one document: the run of the commit before may have been stopped for this one.
     const website = ["website", "demo", "pictures"];
@@ -197,7 +212,7 @@ export function plan({ event, ref = "", files }) {
   return {
     run,
     reason,
-    jobs: [...new Set(run.flatMap((name) => checks[name]))],
+    jobs: decided.jobs ?? [...new Set(run.flatMap((name) => checks[name]))],
     go: goMatrix(run),
     browser: browserMatrix,
     postgres: programVersions(run).join(" "),
@@ -224,9 +239,27 @@ function changedFiles() {
     .filter(Boolean);
 }
 
+/** Whether a complete run of master succeeded for this commit. Without an answer, everything runs. */
+function isTestedOnMaster(commit) {
+  const query = `branch=master&event=push&status=success&head_sha=${commit}&per_page=1`;
+  const path = `repos/Sealos/plotgres/actions/workflows/ci.yml/runs?${query}`;
+  try {
+    return Number(execFileSync("gh", ["api", path, "--jq", ".total_count"], { encoding: "utf8" })) > 0;
+  } catch (error) {
+    console.log(`::warning::GitHub did not say whether master has tested ${commit}: ${error.message}`);
+    return false;
+  }
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const event = process.env.GITHUB_EVENT_NAME ?? "pull_request";
-  const decided = plan({ event, ref: process.env.GITHUB_REF, files: event === "pull_request" ? changedFiles() : [] });
+  const ref = process.env.GITHUB_REF;
+  const decided = plan({
+    event,
+    ref,
+    files: event === "pull_request" ? changedFiles() : [],
+    isTested: preRelease.test(ref) && isTestedOnMaster(process.env.GITHUB_SHA),
+  });
   const text = summary(decided);
   console.log(text);
   if (process.env.GITHUB_OUTPUT) {
