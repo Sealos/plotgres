@@ -36,9 +36,11 @@ var forms = map[questions.ChartType]pictures.Form{questions.Line: pictures.Line,
 
 // plan is which columns a chart draws. It is nil if there is no picture.
 type plan struct {
-	v      questions.Visualization
-	x      int // or -1 for a kind that can do without one
-	group  int // or -1
+	v     questions.Visualization
+	x     int // or -1 for a kind that can do without one
+	group int // or -1
+	// deeper are the columns of the levels after the group.
+	deeper []int
 	series []plannedSeries
 	goals  []plannedGoal
 	// kept are the values of the columns that are drawn, by the position of the column. The others are nil.
@@ -90,6 +92,15 @@ func (t *table) planOf() *plan {
 	if kind.Groups && v.GroupColumn != nil {
 		p.group, most = t.indexOf(v.GroupColumn), 1
 		used = append(used, p.group)
+	}
+	if kind.Rings() {
+		if v.GroupColumn == nil {
+			return nil
+		}
+		for i := range v.LevelColumns {
+			p.deeper = append(p.deeper, t.indexOf(&v.LevelColumns[i]))
+		}
+		used = append(used, p.deeper...)
 	}
 	for i, s := range v.Series[:min(most, len(v.Series))] {
 		column := t.numbersOf(&v.Series[i].Column)

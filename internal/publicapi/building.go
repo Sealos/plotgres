@@ -235,10 +235,11 @@ type gaugeRange struct {
 }
 
 type visualization struct {
-	Type questions.ChartType `json:"type" doc:"kpi is one large number, from the first row. cohort is for a definition with a cohort: its only series is percent or people. treemap shows parts of a whole as areas of these sizes, on one level or two, and rows with the same names are added up. funnel says how many are left after each step, in the order of the rows. gauge is one number between y_min and y_max, from the first row. boxplot draws a definition with a box, or SQL that returns the same columns, and has no series. histogram draws a definition with a histogram, or SQL that returns bin_from, bin_to and value_count, and has no x_column and no series. regions colours countries by a number: x_column has their ISO codes or names."`
+	Type questions.ChartType `json:"type" doc:"kpi is one large number, from the first row. cohort is for a definition with a cohort: its only series is percent or people. treemap shows parts of a whole as areas of these sizes, on one level or two, and rows with the same names are added up. sunburst shows the same as rings around each other, from two to four levels: x_column, group_column and level_columns, from the middle outwards. funnel says how many are left after each step, in the order of the rows. gauge is one number between y_min and y_max, from the first row. boxplot draws a definition with a box, or SQL that returns the same columns, and has no series. histogram draws a definition with a histogram, or SQL that returns bin_from, bin_to and value_count, and has no x_column and no series. regions colours countries by a number: x_column has their ISO codes or names."`
 	// The names of columns are those of the result, so nobody checks them when a question is saved.
-	XColumn         *string      `json:"x_column,omitempty" doc:"The column of the horizontal axis, of the names of a pie or of the areas of a treemap, of the steps of a funnel, of the countries of regions, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table, kpi, gauge, boxplot, histogram and cohort needs one, and a map can have a latitude and a longitude instead."`
-	GroupColumn     *string      `json:"group_column,omitempty" doc:"Splits the values into one series for each of its values. For a pivot, it has the columns, for a map the colours, and for a treemap the parts into which each area is divided."`
+	XColumn         *string      `json:"x_column,omitempty" doc:"The column of the horizontal axis, of the names of a pie of the areas of a treemap or of the first ring of a sunburst, of the steps of a funnel, of the countries of regions, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table, kpi, gauge, boxplot, histogram and cohort needs one, and a map can have a latitude and a longitude instead."`
+	GroupColumn     *string      `json:"group_column,omitempty" doc:"Splits the values into one series for each of its values. For a pivot, it has the columns, for a map the colours, and for a treemap the parts into which each area is divided. A sunburst needs it for its second ring."`
+	LevelColumns    []string     `json:"level_columns,omitempty" doc:"Only for sunburst: up to two more columns that divide the parts further, after x_column and group_column. These are the outer rings."`
 	LatitudeColumn  *string      `json:"latitude_column,omitempty" doc:"Only for map, together with longitude_column, if no column has the whole place."`
 	LongitudeColumn *string      `json:"longitude_column,omitempty"`
 	SizeColumn      *string      `json:"size_column,omitempty" doc:"Only for map: a column with numbers that decide how large points and how wide lines are."`
@@ -335,7 +336,7 @@ func columnOf(c questions.Column) tableColumn {
 }
 
 func (v visualization) internal() questions.Visualization {
-	drawn := questions.Visualization{Type: v.Type, XColumn: v.XColumn, GroupColumn: v.GroupColumn, CompareColumn: v.CompareColumn, Combine: v.Combine,
+	drawn := questions.Visualization{Type: v.Type, XColumn: v.XColumn, GroupColumn: v.GroupColumn, CompareColumn: v.CompareColumn, LevelColumns: v.LevelColumns, Combine: v.Combine,
 		Stacked: v.Stacked, ShowLegend: v.ShowLegend == nil || *v.ShowLegend, ShowLabels: v.ShowLabels, ShowTotals: v.ShowTotals, XTitle: v.XTitle, YTitle: v.YTitle,
 		YMin: v.YMin, YMax: v.YMax, NumberStyle: v.NumberStyle, Decimals: v.Decimals, NumberPrefix: v.NumberPrefix, NumberSuffix: v.NumberSuffix, DateStyle: v.DateStyle,
 		RightTitle: v.RightTitle, RightNumberStyle: v.RightNumberStyle, RightDecimals: v.RightDecimals, RightNumberPrefix: v.RightNumberPrefix, RightNumberSuffix: v.RightNumberSuffix,
@@ -356,7 +357,7 @@ func (v visualization) internal() questions.Visualization {
 }
 
 func visualizationOf(v questions.Visualization) visualization {
-	shown := visualization{Type: v.Type, XColumn: v.XColumn, GroupColumn: v.GroupColumn, CompareColumn: v.CompareColumn, Combine: v.Combine,
+	shown := visualization{Type: v.Type, XColumn: v.XColumn, GroupColumn: v.GroupColumn, CompareColumn: v.CompareColumn, LevelColumns: v.LevelColumns, Combine: v.Combine,
 		Stacked: v.Stacked, ShowLegend: &v.ShowLegend, ShowLabels: v.ShowLabels, ShowTotals: v.ShowTotals, XTitle: v.XTitle, YTitle: v.YTitle,
 		YMin: v.YMin, YMax: v.YMax, NumberStyle: v.NumberStyle, Decimals: v.Decimals, NumberPrefix: v.NumberPrefix, NumberSuffix: v.NumberSuffix, DateStyle: v.DateStyle,
 		RightTitle: v.RightTitle, RightNumberStyle: v.RightNumberStyle, RightDecimals: v.RightDecimals, RightNumberPrefix: v.RightNumberPrefix, RightNumberSuffix: v.RightNumberSuffix,

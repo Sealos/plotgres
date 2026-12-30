@@ -9,6 +9,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/pictures"
 	"github.com/Sealos/plotgres/internal/query"
+	"github.com/Sealos/plotgres/internal/questions"
 )
 
 // tree is what prepareTree in web/src/charts/treeModel.ts makes of a result: parts of a whole, which can have parts themselves.
@@ -29,18 +30,21 @@ type treePart struct {
 	parts       []treePart
 }
 
-// leastPart is the smallest share of the whole that has a part of its own, unless it is the only one that is so small.
-const leastPart = 0.002
+// leastPart is the smallest share of the whole that has a part of its own in a treemap or a sunburst, unless it is the only one that is so small.
+const leastPart, leastArc = 0.002, 0.005
 
 // alwaysParts is how many of the largest siblings stay, however small they are.
 const alwaysParts = 7
 
-// mostParts is how many siblings a treemap has at most on each level. The web app has the same limits.
-func mostParts(levels int) []int {
-	if levels == 1 {
-		return []int{30}
+// limits are how many siblings there are at most on each level, and how small they can be. The web app has the same ones.
+func (p *plan) limits() (most []int, least float64) {
+	switch {
+	case p.v.Type == questions.Sunburst:
+		return []int{drawnGroups, 12, 12, 12}, leastArc
+	case p.group < 0:
+		return []int{30}, leastPart
 	}
-	return []int{drawnGroups, 20}
+	return []int{drawnGroups, 20}, leastPart
 }
 
 // reasons say why values have no area, for one and for several.
@@ -74,7 +78,7 @@ func (p *plan) levels() []int {
 	if p.group < 0 {
 		return []int{p.x}
 	}
-	return []int{p.x, p.group}
+	return append([]int{p.x, p.group}, p.deeper...)
 }
 
 func (p *plan) tree(columns []query.Column) (whole tree, notes []string, ok bool) {
@@ -118,7 +122,8 @@ func (p *plan) tree(columns []query.Column) (whole tree, notes []string, ok bool
 		return *combine(texts, "sum")
 	}
 	whole.total = sum(all)
-	d := divider{most: mostParts(len(levels)), total: whole.total, byRow: byRow, sum: sum, isCounted: isCounted}
+	d := divider{total: whole.total, byRow: byRow, sum: sum, isCounted: isCounted}
+	d.most, d.least = p.limits()
 	whole.parts = d.divide(all, 0, nil)
 
 	if len(p.v.Series) > 1 {
@@ -151,6 +156,7 @@ func sharedParts(rows []int, byRow [][]*heading) int {
 // divider makes the parts of a tree.
 type divider struct {
 	most      []int
+	least     float64
 	total     string
 	byRow     [][]*heading
 	sum       func(rows []int) string
@@ -195,7 +201,7 @@ func (d divider) divide(rows []int, level int, parent *treePart) []treePart {
 	if shown > d.most[level] {
 		shown = d.most[level] - 1
 	}
-	if small := slices.IndexFunc(sized, func(s sizedPart) bool { return s.size < leastPart }); small >= 0 && max(small, alwaysParts) < len(sized)-1 { // "Other (1)" would say less than the name.
+	if small := slices.IndexFunc(sized, func(s sizedPart) bool { return s.size < d.least }); small >= 0 && max(small, alwaysParts) < len(sized)-1 { // "Other (1)" would say less than the name.
 		shown = min(shown, max(small, alwaysParts))
 	}
 	var colors []int
@@ -257,7 +263,11 @@ func (p *plan) said(parts []treePart) []string {
 	for _, part := range parts {
 		text := inBrief(oneLine([]byte(part.label))) + " " + inBrief(style.write(part.text)) + " (" + part.ofWhole + ")"
 		if inside := p.said(part.parts); len(inside) > 0 {
-			text += " with " + strings.Join(inside, ", ")
+			if part.ofParent == "" {
+				text += " with " + strings.Join(inside, ", ")
+			} else { // Otherwise nobody knows where it ends.
+				text += " [" + strings.Join(inside, ", ") + "]"
+			}
 		}
 		said = append(said, text)
 	}
@@ -265,15 +275,31 @@ func (p *plan) said(parts []treePart) []string {
 }
 
 func (t *table) drawTreemap(ctx context.Context) (drawn *pictures.Picture, alt string, notes []string, err error) {
+	return t.drawTree("Treemap", func(portions []pictures.Portion, _ tree) (*pictures.Picture, error) {
+		return pictures.Treemap{Portions: portions}.Draw(ctx)
+	})
+}
+
+func (t *table) drawSunburst(ctx context.Context) (drawn *pictures.Picture, alt string, notes []string, err error) {
+	return t.drawTree("Sunburst", func(portions []pictures.Portion, whole tree) (*pictures.Picture, error) {
+		picture := pictures.Sunburst{Portions: portions, Total: styleOf(t.plan.v).write(whole.total)}
+		for _, part := range whole.parts {
+			picture.Shares = append(picture.Shares, part.ofWhole)
+		}
+		return picture.Draw(ctx)
+	})
+}
+
+func (t *table) drawTree(kind string, draw func([]pictures.Portion, tree) (*pictures.Picture, error)) (drawn *pictures.Picture, alt string, notes []string, err error) {
 	whole, notes, ok := t.plan.tree(t.columns)
 	if !ok {
 		return nil, "", nil, nil
 	}
-	if drawn, err = (pictures.Treemap{Portions: t.plan.portions(whole.parts)}).Draw(ctx); err != nil {
+	if drawn, err = draw(t.plan.portions(whole.parts), whole); err != nil {
 		return nil, "", nil, err
 	}
 	if drawn.NamesLeftOut {
 		notes = append(notes, "Some areas are too small for their names.")
 	}
-	return drawn, "Treemap of " + oneLine([]byte(t.plan.series[0].label)) + ", " + styleOf(t.plan.v).write(whole.total) + " in total: " + listed(t.plan.said(whole.parts), "; ") + ".", notes, nil
+	return drawn, kind + " of " + oneLine([]byte(t.plan.series[0].label)) + ", " + styleOf(t.plan.v).write(whole.total) + " in total: " + listed(t.plan.said(whole.parts), "; ") + ".", notes, nil
 }

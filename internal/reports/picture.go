@@ -109,6 +109,8 @@ func (t *table) picture(ctx context.Context, title string, summary query.Summary
 		drawn, alt, notes, err = t.drawHistogram(ctx)
 	case questions.Treemap:
 		drawn, alt, notes, err = t.drawTreemap(ctx)
+	case questions.Sunburst:
+		drawn, alt, notes, err = t.drawSunburst(ctx)
 	case questions.Regions:
 		drawn, alt, notes, err = t.drawRegions(ctx)
 	case questions.Pie:
