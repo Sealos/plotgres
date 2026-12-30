@@ -841,7 +841,7 @@ The workflow `npm.yml` publishes the packages. At the end of a release, CI start
 gh workflow run npm.yml -f version=v1.2.0-beta.1
 ```
 
-It builds and tests the packages first. People get such a version with `npm install @plotgres/express@next`, and a normal install never picks it up. If something fails halfway, start it again: a package that is already there is left alone.
+It builds and tests the packages first. People get such a version with `npm install @plotgres/express@next`, and a normal install never picks it up. If something fails halfway, choose **Re-run failed jobs** in that run. It publishes the rest of the same build and leaves alone what is already there. A new run on a newer commit refuses to complete a version that another build began.
 
 There is no npm token. Each package trusts this workflow in this repository, in the environment `npm`, which only `master` and version tags can use. A new package has to be published by hand once, before it can trust the workflow:
 
