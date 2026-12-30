@@ -149,12 +149,18 @@ func (s *Service) calls(ctx context.Context) (*calls, error) {
 	return &c, nil
 }
 
-// NoteCall records that somebody called the route for what is due.
-func (s *Service) NoteCall(ctx context.Context) error {
-	if _, err := s.db.Exec(ctx, "UPDATE plotgres.instance_settings SET due_work_called_at = now()"); err != nil {
-		return fmt.Errorf("record a call for what is due: %w", err)
+// NoteCall records that somebody called the route for what is due. It returns how long ago the call before was, or 0 if there
+// was none.
+func (s *Service) NoteCall(ctx context.Context) (time.Duration, error) {
+	var seconds float64
+	err := s.db.QueryRow(ctx, `
+		WITH before AS (SELECT due_work_called_at AS at FROM plotgres.instance_settings FOR UPDATE)
+		UPDATE plotgres.instance_settings SET due_work_called_at = now() FROM before
+		RETURNING coalesce(extract(epoch FROM now() - before.at), 0)::float8`).Scan(&seconds)
+	if err != nil {
+		return 0, fmt.Errorf("record a call for what is due: %w", err)
 	}
-	return nil
+	return time.Duration(seconds * float64(time.Second)), nil
 }
 
 func (s *Service) schedules(ctx context.Context) ([]State, error) {
