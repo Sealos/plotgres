@@ -40,7 +40,7 @@ If a question is based on another question, add the customer filter to the quest
 
 An administrator does this once, under **Settings**:
 
-1. Under **Public links**, add your site to **Sites that may show dashboards in a frame**, for example `https://portal.example.com`. Public links and signed embedding share this list, but you can leave public links turned off. All other pages of Plotgres still refuse to load in a frame.
+1. Under **Public links**, add your site to **Sites that may show dashboards in a frame**, for example `https://portal.example.com`. Public links and signed embedding share this list, but you can leave public links turned off.
 2. Under **Embedded dashboards**, turn on **Allow other sites to show dashboards with signed tokens** and save. You can also set this with the env variable [`PLOTGRES_SIGNED_EMBEDDING`](configuration.md#all-settings).
 3. Press **New key**, give it a name, and confirm with your password, plus a code if you use [two-factor authentication](security.md#two-factor-authentication-2fa).
 4. Copy the secret and the identifier to your server, for example as env variables. The secret is shown only once. Never put it into a web page or a mobile app, because anyone who has it can see every customer's data.
@@ -59,7 +59,7 @@ You need to be an editor or administrator with access to every card. Open the da
 
 Press **Allow other sites to show it**, then copy the **Identifier for the token**.
 
-The embed runs with your access and stops working if you lose it. If you leave the company, another editor has to save the embed again in this dialog. It then runs with their access, and your site doesn't need any changes.
+The embed runs with your access and stops working if you lose it. If you leave the company, another editor has to save the embed again in this dialog. It then runs with their access.
 
 A [click on a card](daily-use.md#choose-what-a-click-does) can only set filters that visitors can change. If it also sets a signed or hidden filter, it does nothing for visitors.
 
@@ -144,7 +144,7 @@ node portal.mjs
 
 Add `http://localhost:3000` to the list of sites for this test, and open http://localhost:3000/sign-in?as=ada.
 
-`PLOTGRES_URL` has no slash at the end. If Plotgres runs [below a path](reverse-proxy.md#below-a-path), include the path here. The origin of a `postMessage` event never has a path, which the example takes into account.
+`PLOTGRES_URL` has no slash at the end. If Plotgres runs [below a path](reverse-proxy.md#below-a-path), include the path here.
 
 The colours follow the visitor's device. To always use the same ones, add `?theme=light` or `?theme=dark` before the `#`, as in `/embed/signed?theme=light#…`. If your site has a content security policy, allow the origin of your Plotgres in `frame-src`, without a path.
 
@@ -180,7 +180,7 @@ A page can stay open for hours, but a token expires after a few minutes. Plotgre
 | `{ "type": "plotgres:token", "token": "…" }` | Your page | The new token |
 | `{ "type": "plotgres:height", "height": 812 }` | Plotgres | The height of the content, in pixels |
 
-Get each new token from your server, as the example does, so that someone who has signed out doesn't receive one. If your page doesn't answer, the dashboard disappears the next time it requests data after the token has expired. If the new token is for another customer, Plotgres clears the screen first.
+Get each new token from your server, as the example does, so that someone who has signed out doesn't receive one. If your page doesn't answer, the dashboard disappears the next time it requests data after the token has expired.
 
 <a id="stop-it"></a>
 
@@ -201,7 +201,7 @@ To replace a key without downtime, create a second one and switch your server to
 
 ## Troubleshooting
 
-Your customers see the error in the iframe, so it doesn't give the reason. Search the Plotgres log for `an embed was refused`, which is logged at level `info`, and read its `reason`, for example `the token has no value for the signed filters ["customer"]`.
+The error in the iframe doesn't give the reason. Search the Plotgres log for `an embed was refused`, which is logged at level `info`, and read its `reason`, for example `the token has no value for the signed filters ["customer"]`.
 
 | You see | Reason |
 |---|---|
@@ -216,7 +216,6 @@ A reverse proxy in front of Plotgres must pass on the `Plotgres-Embed` header an
 
 ## What to look out for
 
-- Protect the key like your database password. Anyone who has it can sign tokens for every customer and every embedded dashboard.
 - Take the customer from the session on your server. If it comes from the URL or a form, visitors can choose it themselves.
 - A token can be copied and works for anyone until it expires, so keep its lifetime short.
 - Leave columns that customers must never see out of the query. Visitors can read every column of a table unless it is [hidden](daily-use.md#tables), and even a hidden one if a visible link has its value in the URL. A hidden column also shows up again if someone renames it in the SQL. For charts, visitors only receive the columns that the chart draws.
@@ -231,6 +230,4 @@ Visitors get a list of values for a filter only if the list [depends on](daily-u
 
 ### Limits
 
-The [limits of public links](sharing.md#limits) apply here too. Visitors with the same signed values together get as much as the visitors of one public link, so one customer doesn't slow down the others.
-
-[ADR 40](adr/0040-signed-embedding.md) explains the design.
+The [limits of public links](sharing.md#limits) apply here too. Visitors with the same signed values together get as much as the visitors of one public link.

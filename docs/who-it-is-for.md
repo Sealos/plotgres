@@ -34,7 +34,7 @@ Some limitations to know about before you install it:
 
 - The app is in English only. Numbers and dates in charts follow the language of your browser.
 - Access is set per connection, not per table. To hide a table from some people, create another connection with a PostgreSQL role that can't read it.
-- If a connection uses row-level security by [telling the database who runs a query](security.md#tell-the-database-who-runs-a-query), it can't be used for schedules, stored results, alerts, reports, public links or signed embedding.
+- If a connection uses row-level security by [telling the database who runs a query](security.md#tell-the-database-who-runs-a-query), it can't be used for schedules, stored results, alerts, reports, public links or signed embedding. For those, you need a [second connection](security.md#two-connections-for-row-level-security-and-automation).
 - Formulas in the visual query builder work with numbers, not dates.
 - A question can use the result of another one as its table only if both were built in the visual query builder.
 - [Maps of regions](daily-use.md#maps-of-regions) only cover countries. For states, provinces or cities, use a [map](daily-use.md#maps) with points or areas from your database.
@@ -43,7 +43,7 @@ Some limitations to know about before you install it:
 
 ## How mature it is
 
-The first release of Plotgres was in December 2026. To judge it for yourself, look at its [tests](development.md), [design decisions](https://github.com/Sealos/plotgres/tree/master/docs/adr) and [benchmarks](benchmarks.md), and read [what it protects and what it doesn't](security.md#what-plotgres-protects-and-what-it-does-not). To keep the risk low when you try it:
+The first release of Plotgres was in December 2026. Read [what it protects and what it doesn't](security.md#what-plotgres-protects-and-what-it-does-not). To keep the risk low when you try it:
 
 1. Connect it with [a read-only role](security.md#a-read-only-role-for-your-data), so that a bug in Plotgres can't change your data.
 2. [Back up](installation.md#back-up) the database of Plotgres and the encryption key before you start to rely on it.
@@ -55,7 +55,7 @@ The first release of Plotgres was in December 2026. To judge it for yourself, lo
 There is no paid edition, no licence key and no limit on the number of people. Plotgres includes several features that other products charge for:
 
 - Sign-in with Google, Microsoft, any other [OpenID Connect](sign-in.md) provider or [SAML](sign-in.md#saml). The [groups at your provider](sign-in.md#groups) can decide about roles and access, except with Google, which doesn't send groups.
-- [Row-level security](security.md#tell-the-database-who-runs-a-query). Plotgres tells your database who runs a query, and your own policies decide which rows come back. Read the warning below the list before you rely on it.
+- [Row-level security](security.md#tell-the-database-who-runs-a-query). Plotgres tells your database who runs a query, and your own policies decide which rows come back.
 - [Signed embedding](embedding.md) without our name or logo. Your server signs a token that says who the customer is, and Plotgres filters the questions on the dashboard for that customer.
 - [Two-factor authentication (2FA)](security.md#two-factor-authentication-2fa) for everyone who signs in with a password.
 - [Version history](daily-use.md#version-history) and [Git sync](files.md).
@@ -64,11 +64,9 @@ There is no paid edition, no licence key and no limit on the number of people. P
 
 With row-level security, **anyone who can write SQL on the connection can pretend to be someone else**, unless you [let the database check it](security.md#let-the-database-check-it). To set that up, the owner of the database runs SQL that Plotgres writes for you. Even with the check, a question runs as the person who opens it, so its author can write it to leak that person's rows to themselves. Give the **SQL** access level only to people you trust with everyone's rows.
 
-With or without the check, you need a [second connection](security.md#two-connections-for-row-level-security-and-automation) for schedules, alerts, reports, public links and signed embedding.
-
 ## Compared with others
 
-The tables compare the self-hosted versions, and link to each product's documentation and pricing. Check there before you decide, because features and prices change often. The pages about [Metabase](guides/metabase-alternative.md) and [Redash](guides/redash-alternative.md) go into more detail and show how to move. If you find a mistake, please [open an issue](https://github.com/Sealos/plotgres/issues).
+The tables compare the self-hosted versions, and link to each product's documentation and pricing. Check there before you decide, because features and prices change often. The pages about [Metabase](guides/metabase-alternative.md) and [Redash](guides/redash-alternative.md) go into more detail and show how to move.
 
 | | Plotgres | [Metabase](https://www.metabase.com/pricing/) 0.66 | [Redash](https://github.com/getredash/redash) 26.9 | [Superset](https://superset.apache.org) 6.1 |
 |---|---|---|---|---|
@@ -138,8 +136,8 @@ Plotgres is source-available: you can read, use and change all of its code, but 
 | pass on a copy, changed or not? | Yes, free of charge and with the licence included |
 | show dashboards to my customers inside my own product? | Yes, if the dashboards are one part of a product that does something else. No, if customers are mainly paying for Plotgres |
 | host it for others and charge for that? | No |
-| charge for installing or supporting it? | Not without permission. Many other licences allow this |
-| run it on a rented server? | Yes. You pay for the server, not for Plotgres |
+| charge for installing or supporting it? | Not without permission |
+| run it on a rented server? | Yes |
 
 If you're not sure, or need permission for something, [ask us](https://github.com/Sealos/plotgres/issues) before you build on it.
 

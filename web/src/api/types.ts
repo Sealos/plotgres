@@ -63,7 +63,7 @@ export interface UserAccount extends Account {
   has_second_factor?: boolean;
   /** False until the person has chosen one with a link. */
   has_password: boolean;
-  /** null if none is recorded, which does not mean that there was none: see docs/api.md. */
+  /** null if none is recorded, which does not mean that there was none. */
   last_sign_in_at: string | null;
   /** Whether they can sign in through an identity provider with the current settings. */
   has_identity: boolean;
