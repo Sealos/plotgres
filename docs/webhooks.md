@@ -116,6 +116,6 @@ With a 429 or 503, you can send a `Retry-After` header with a number of seconds,
 
 Plotgres retries alerts and reports for up to a day, and sends tests only once. It drops a waiting message if there is a newer one for the same alert or report to the same address, if the alert or report has been paused, or if its owner has lost access to the data.
 
-If an administrator deletes a webhook, the messages waiting for it fail. A new webhook with the same name doesn't get them, but it gets the later messages of the alerts and reports that use this name. If the condition of an alert is still met, the new webhook gets a message at the next check, even if the old one already had one.
+If an administrator deletes a webhook, the messages waiting for it fail. A new webhook with the same name doesn't get them, but it gets the later messages of the alerts and reports that use this name. If the condition of an alert is still met, the new webhook gets a message at the next check, even if the old one already had one. If the condition is no longer met, it gets nothing, not even that everything is back to normal. The same applies to a webhook that you move from an environment variable to **Settings**.
 
 The same message can arrive twice, for example if your response got lost, which is why you should check the `Webhook-Id`. Messages can also arrive out of order. Compare `checked_at` or `ran_at` to find the latest one.
