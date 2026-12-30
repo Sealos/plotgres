@@ -123,7 +123,7 @@ test.describe("as an editor", () => {
     await expect(page.getByRole("combobox", { name: "To", exact: true })).toHaveValue("country");
     await page.getByRole("combobox", { name: "From" }).selectOption("country");
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeHidden();
+    await expect(page.getByText("Not saved")).toBeHidden();
 
     const dashboard = await library.dashboard([{ question, title: "Flows", width: 12, height: 8 }], { name: unique("Flows") });
     await page.goto(`/dashboards/${dashboard.id}`);
