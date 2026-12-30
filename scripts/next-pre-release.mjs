@@ -53,7 +53,9 @@ export function nextVersion(released, proposed, known) {
 /** What GitHub answers, or undefined if it has no such thing. Every other failure ends the script. */
 function ask(path, ...options) {
   try {
-    return JSON.parse(execFileSync("gh", ["api", `${repository}/${path}`, ...options], { encoding: "utf8", stdio: "pipe" }));
+    return JSON.parse(
+      execFileSync("gh", ["api", `${repository}/${path}`, ...options], { encoding: "utf8", stdio: "pipe" }),
+    );
   } catch (error) {
     if (/"status": ?"404"|HTTP 404/.test(`${error.stdout}${error.stderr}`)) return undefined;
     throw new Error(`GitHub did not answer ${path}: ${error.stderr || error.message}`);
@@ -103,7 +105,9 @@ async function decide(commit) {
   const last = before.filter((version) => published.includes(version)).at(-1) ?? released;
   const { files } = ask(`compare/${commitOf(last)}...${commit}`);
   // GitHub names at most 300 files. More than that is a change.
-  const names = files.flatMap(({ filename, previous_filename: old }) => (old === undefined ? [filename] : [filename, old]));
+  const names = files.flatMap(({ filename, previous_filename: old }) =>
+    old === undefined ? [filename] : [filename, old],
+  );
   if (files.length < 300 && !isShipped(names)) return none(`Nothing that people get has changed since v${last}.`);
 
   const [pull] = askAll("pulls?state=open&base=master&per_page=100").filter(

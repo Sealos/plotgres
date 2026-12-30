@@ -172,7 +172,11 @@ const routes = [
       ];
     },
   ],
-  ["GET", /^\/@plotgres%2fcore$/, () => onNpm && { versions: Object.fromEntries(onNpm.map((version) => [version, {}])) }],
+  [
+    "GET",
+    /^\/@plotgres%2fcore$/,
+    () => onNpm && { versions: Object.fromEntries(onNpm.map((version) => [version, {}])) },
+  ],
   ["GET", /^\/@plotgres%2fcore\/(.+)$/, ([version]) => onNpm.includes(version) && {}],
   [
     "POST",
@@ -427,8 +431,7 @@ try {
     add({ tag_name: `v${version}`, draft });
     return merged;
   };
-  const next = (what, merged, text) =>
-    expect(what, [merged], 0, text, commit, "next-pre-release.mjs");
+  const next = (what, merged, text) => expect(what, [merged], 0, text, commit, "next-pre-release.mjs");
   const none = "becomes no pre-release.";
   /** What the workflow does with a version, and then CI. */
   const publishNext = async (version, merged) => {
@@ -462,7 +465,11 @@ try {
   await publishNext("v0.10.0-beta.1", feature);
   check("its notes begin after the last release", releases.at(-1).body.endsWith("Changes since v0.9.1"));
   await next("a published one is not made again", feature, `${none} It is published as v0.10.0-beta.1`);
-  await next("afterwards, documents get none", later, `${none} Nothing that people get has changed since v0.10.0-beta.1`);
+  await next(
+    "afterwards, documents get none",
+    later,
+    `${none} Nothing that people get has changed since v0.10.0-beta.1`,
+  );
   await next("an older commit gets none", library, "v0.10.0-beta.1 is newer and contains it");
   const fix = merge("0.9.1", "internal/auth/auth.go");
   await next("the number goes up", fix, "becomes v0.10.0-beta.2");
@@ -484,7 +491,14 @@ try {
   await publishNext("v0.10.1-beta.1", after);
   check("notes have what a draft kept from people", releases.at(-1).body.endsWith("Changes since v0.10.0-beta.10"));
   onNpm = undefined;
-  await expect("without an answer of npm, it fails", [merge("0.10.0", "go.mod")], 1, "npm answered", commit, "next-pre-release.mjs");
+  await expect(
+    "without an answer of npm, it fails",
+    [merge("0.10.0", "go.mod")],
+    1,
+    "npm answered",
+    commit,
+    "next-pre-release.mjs",
+  );
 } finally {
   server.close();
   server.closeAllConnections();

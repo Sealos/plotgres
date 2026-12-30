@@ -196,7 +196,8 @@ export function plan({ event, ref = "", files, isTested = false }) {
     decided = {
       run: ["programs", "npm"],
       jobs: ["programs", "try-programs", "npm", "try-npm-systems"],
-      reason: "CI on `master` has tested this commit. This run builds it with its version, tries that and publishes it.",
+      reason:
+        "CI on `master` has tested this commit. This run builds it with its version, tries that and publishes it.",
     };
   } else if (ref === "refs/heads/master" || ref.startsWith("refs/tags/")) {
     // Also the push to master of one document: the run of the commit before may have been stopped for this one.

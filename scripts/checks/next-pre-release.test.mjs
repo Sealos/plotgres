@@ -61,7 +61,9 @@ test("what people get counts, and what nobody wrote down", () => {
 
 test("whatever the Dockerfile copies counts", () => {
   const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" }).split("\0").filter(Boolean);
-  const inImage = tracked.filter((file) => /^(cmd|internal|web|node)\/|^scripts\/(build-node-server|go-licences)/.test(file));
+  const inImage = tracked.filter((file) =>
+    /^(cmd|internal|web|node)\/|^scripts\/(build-node-server|go-licences)/.test(file),
+  );
   const others = inImage.filter((file) => !isShipped([file]));
   for (const file of others) {
     assert.match(file, /test|^web\/demo\/|oxlint|layers\.js$/, `${file} is in what people get`);

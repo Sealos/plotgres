@@ -45,7 +45,11 @@ const titles = [
   "feat: add pivot tables",
   "fix: show long names",
 ];
-const history = titles.map((message, i) => ({ sha: sha(i + 1), message, author: { name: "A", email: "", user: null } }));
+const history = titles.map((message, i) => ({
+  sha: sha(i + 1),
+  message,
+  author: { name: "A", email: "", user: null },
+}));
 const lastRelease = history[1].sha;
 /** These stay as they are here when Plotgres has a new version. */
 const own = {
@@ -102,13 +106,23 @@ async function pullRequest(releases) {
       if (address === "/pulls/100") return pull;
       if (address.startsWith("/git/trees/")) {
         const { packages } = JSON.parse(read(".github/release-please-config.json"));
-        const paths = [".github/release-please-config.json", ...Object.keys(own), ...packages["."]["extra-files"].map((file) => file.path)];
+        const paths = [
+          ".github/release-please-config.json",
+          ...Object.keys(own),
+          ...packages["."]["extra-files"].map((file) => file.path),
+        ];
         return { sha: "tree", tree: paths.map((file) => ({ path: file, type: "blob", mode: "100644", sha: file })) };
       }
       const file = decodeURIComponent(/^\/(?:contents|git\/blobs)\/(.+)$/.exec(address)?.[1] ?? "");
       if (file !== "") {
         const text = own[file] ?? read(file);
-        return { sha: file, path: file, type: "file", encoding: "base64", content: Buffer.from(text).toString("base64") };
+        return {
+          sha: file,
+          path: file,
+          type: "file",
+          encoding: "base64",
+          content: Buffer.from(text).toString("base64"),
+        };
       }
       if (/^\/git\/(ref|refs)\/heads\/master$|^\/branches\/master$|^\/git\/commits\//.test(address)) {
         const newest = { sha: history.at(-1).sha };
@@ -190,7 +204,12 @@ try {
   assert.match(without.title ?? "", /release 0\.10\.0$/, without.output);
   assert.equal(JSON.parse(without.files[".github/release-please-manifest.json"])["."], "0.10.0");
   const [, changes] = /## \[0\.10\.0\]([^]*?)\n## /.exec(without.files["CHANGELOG.md"]);
-  for (const text of ["compare/v0.9.1...v0.10.0", "keep filters after a refresh", "add pivot tables", "show long names"]) {
+  for (const text of [
+    "compare/v0.9.1...v0.10.0",
+    "keep filters after a refresh",
+    "add pivot tables",
+    "show long names",
+  ]) {
     assert.ok(changes.includes(text), `${text} is missing in:\n${changes}`);
   }
   assert.ok(!changes.includes("from before the release"), changes);
