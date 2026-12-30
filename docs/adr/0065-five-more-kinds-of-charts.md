@@ -24,6 +24,16 @@ There is no histogram for dates. Months differ in length, and a bar chart by per
 
 ECharts draws it as a bar chart without gaps, with the group borders on a separate axis. Tooltips, keyboard, paper and exported pictures work as they do for bars.
 
+### Waterfall charts
+
+The result has one row per step with its change, and the steps are drawn in the order of the rows. Plotgres adds up the total itself. That is simpler to write in SQL than a total row, and there is no need for a setting that says which rows are totals. The bar at the end uses the existing `show_totals` setting, which is on by default for this kind.
+
+Running totals are added up as decimals, both in the browser and in Go, so what you read is exact. Only the position of a bar is a floating-point number. When rows may be missing because of a limit, we leave the total out, because a sum over part of the rows looks just like the real one.
+
+ECharts has no waterfall series, but it can stack a bar on top of a transparent one. ECharts stacks positive and negative values separately, so a bar that crosses zero is drawn in two parts. We considered drawing our own SVG instead. With ECharts we get the axes, thinned-out names, tooltips, paper and exported pictures for free, and the parts of the stack stay an internal detail: the chart model has a single series, and tooltips, keyboard and screen reader texts only use that.
+
+Up, down and total are blue, gold and violet, which people with a colour vision deficiency can tell apart. We avoided green and red because an increase in costs is not good news. Decreases are also striped, and the numbers above the bars have a sign.
+
 ## Alternatives
 
 - Counting in the browser and showing a warning when rows are missing. People look at the chart, not the warning.
@@ -33,5 +43,6 @@ ECharts draws it as a bar chart without gaps, with the group borders on a separa
 
 ## Consequences
 
+- A waterfall cannot show subtotals between its steps.
 - One far-off value makes all groups wide. The chart suggests a filter or a smaller width when that happens.
 - Charts imported from Metabase that group numbers stay bar charts, because their SQL returns only the lower border of each group.

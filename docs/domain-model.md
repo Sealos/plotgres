@@ -231,6 +231,7 @@ Rules that the schema alone does not express:
 - A question has either columns or cohorts. Cohorts have columns with fixed names, so their visualization names only the one that is shown. See [ADR 51](adr/0051-cohorts.md).
 - A question about how values spread has the field in its source, and at most one column, which forms the groups. The columns of its result have fixed names, so a box plot names only the one of the groups. See [ADR 57](adr/0057-funnels-gauges-boxes-and-regions.md).
 - A question about how often values occur has its field in `builder_histograms`, and no columns. The columns of its result have fixed names, so a histogram names none. See [ADR 65](adr/0065-five-more-kinds-of-charts.md).
+- The steps of a waterfall are its `x_column`, and `show_totals` says whether the total is drawn after them. The total is calculated when the chart is drawn and is not part of the result.
 - The lowest and the highest value of a gauge, and the ends of the scale of a box plot, are `y_min` and `y_max`.
 - The places of a map are its `x_column`, or its `latitude_column` and `longitude_column`. Its `group_column` has the colours, and its series are what people read of a place, of any type.
 - A link in a table to a dashboard works only if everybody who may open the question may also open the dashboard: it is in a folder of the team, or both are private to the same person. It also has to have all its filters. Otherwise only those who can edit the question learn that there is one, without its name. See [ADR 29](adr/0029-tables.md).

@@ -138,6 +138,8 @@ func TestProgramsBuildGaugesFunnelsAndBoxes(t *testing.T) {
 		"funnel":    with(draft, "name", "Steps", "sql", "SELECT 'Visit' AS step, 9 AS n", "visualization", object{"type": "funnel", "x_column": "step", "series": []object{{"column": "n"}}}),
 		"box":       with(draft, "name", "Prices", "definition", pricesByMaker, "visualization", object{"type": "boxplot", "x_column": "maker_id"}),
 		"histogram": with(draft, "name", "Often", "definition", object{"source": items, "histogram": with(column("items", "price"), "groups", 8)}, "visualization", object{"type": "histogram"}),
+		"waterfall": with(draft, "name", "Profit", "sql", "SELECT 'Sales' AS step, 9 AS n", "visualization", object{"type": "waterfall", "x_column": "step", "series": []object{{"column": "n"}}}),
+		"no total":  with(draft, "name", "Changes", "sql", "SELECT 'Sales' AS step, 9 AS n", "visualization", object{"type": "waterfall", "x_column": "step", "show_totals": false, "series": []object{{"column": "n"}}}),
 	} {
 		id := token.does("create_question", made)["id"]
 		read := token.does("get_question", object{"id": id})
@@ -145,6 +147,10 @@ func TestProgramsBuildGaugesFunnelsAndBoxes(t *testing.T) {
 		now := token.does("get_question", object{"id": id})
 		if fmt.Sprint(now["visualization"], now["definition"]) != fmt.Sprint(read["visualization"], read["definition"]) {
 			t.Errorf("%s: read %v, then %v", name, read, now)
+		}
+		// A waterfall has its total unless somebody says otherwise.
+		if shown := a.admin.send("GET", fmt.Sprint("/api/questions/", id), nil).decode()["visualization"].(object)["show_totals"]; shown != (name == "waterfall") {
+			t.Errorf("%s: show_totals is %v", name, shown)
 		}
 		if words := fmt.Sprint(read); name == "gauge" && !strings.Contains(words, "map[color:red from:0 label:Low]") || name == "box" && !strings.Contains(words, "box:map[") {
 			t.Errorf("%s: %s", name, words)

@@ -97,6 +97,7 @@ Nobody can prove that a query gives the same everywhere. So compare the numbers 
 | Rules for the colours of cells | The same rules, with the nearest of five colours |
 | Shading in a pivot table | **Shade by value** |
 | Funnels, gauges and maps of countries | [Funnels](daily-use.md#funnels), [gauges](daily-use.md#gauges) with the same ranges, and [maps of regions](daily-use.md#maps-of-regions) |
+| Waterfall charts | [Waterfall charts](daily-use.md#waterfall-charts), with or without the total as in Metabase. Colours are left out |
 | Progress bars | A gauge from zero to the goal |
 | Box plots | [Box plots](daily-use.md#box-plots). The browser works out the quartiles there, and PostgreSQL does here: the import puts the SQL for it around that of the question. The average is left out |
 | Dashboards | Tabs, cards at their places, headings and texts, and filters with what they act on, also on questions made without SQL |
@@ -104,7 +105,7 @@ Nobody can prove that a query gives the same everywhere. So compare the numbers 
 
 **What Plotgres does not have**, and what becomes of it:
 
-- *Sankey and waterfall charts*: a table, or bars.
+- *Sankey charts*: a table.
 - *Groups of numbers, such as a histogram*: a bar chart with the groups that Metabase made. For a [histogram](daily-use.md#histograms), make the question again in the query builder.
 - *Maps of states or of regions that somebody added*: a table. Plotgres has only [countries](daily-use.md#maps-of-regions).
 - *A map whose export does not say which regions it shows*: a map of countries if its column has countries, by its meaning in Metabase or its name, and a table otherwise. The report says so.
