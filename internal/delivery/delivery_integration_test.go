@@ -540,7 +540,7 @@ func TestAChannelSaysHowLongToWait(t *testing.T) {
 	}
 }
 
-// A recipient that is busy gets none of its other messages meanwhile, and the others get theirs.
+// A recipient that is busy gets none of its other messages meanwhile, also none that is added later, and the others get theirs.
 func TestARecipientSaysHowLongToWait(t *testing.T) {
 	t.Parallel()
 	b, slack := newSlackBox(t)
@@ -548,30 +548,169 @@ func TestARecipientSaysHowLongToWait(t *testing.T) {
 	b.addTo("busy")
 	b.addTo("other")
 	b.exec("UPDATE plotgres.deliveries SET next_attempt_at = now() - interval '1 minute' WHERE recipient = 'busy'")
-	slack.send = func(context.Context) error {
+	busy := func(context.Context) error {
 		return &Error{Reason: "Too many.", RetryAfter: 40 * time.Minute, OnlyRecipient: true}
 	}
+	slack.send = busy
 	b.attemptAt(slack)
-	if n := b.count("recipient = 'busy' AND status = 'waiting' AND NOT sending AND next_attempt_at BETWEEN now() + interval '39 minutes' AND now() + interval '40 minutes'"); n != 2 {
-		t.Errorf("%d of its messages wait as long as it said, want 2", n)
+	b.addTo("busy")
+	listed, err := b.query(t.Context(), "d.recipient = 'busy'", nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if n := b.count("attempts = 0 AND recipient = 'busy'"); n != 1 {
-		t.Error("the other message used up an attempt")
+	for _, d := range listed {
+		if wait := time.Until(*d.NextAttemptAt); wait < 39*time.Minute || wait > 41*time.Minute {
+			t.Errorf("a message is listed for %s from now, want as long as the recipient said", wait)
+		}
 	}
 	slack.send = nil
 	for b.attemptAt(slack) {
 	}
-	if n := b.count("status = 'sent'"); n != 1 || slack.count() != 1 {
-		t.Errorf("%d messages were sent, want that to the other recipient", n)
+	if n := b.count("status = 'sent'"); len(listed) != 3 || n != 1 || slack.count() != 1 {
+		t.Errorf("%d messages were sent, want only that to the other recipient", n)
+	}
+	if n := b.count("attempts = 0 AND recipient = 'busy'"); n != 2 {
+		t.Errorf("%d messages have all their attempts, want the 2 that waited", n)
+	}
+	if n, err := b.CountDue(t.Context()); n != 0 || err != nil {
+		t.Errorf("%d messages are due, %v", n, err)
 	}
 	// It never takes the last attempt away.
-	b.exec("UPDATE plotgres.deliveries SET expires_at = now() + interval '20 minutes', next_attempt_at = now() WHERE status = 'waiting'")
+	b.exec("UPDATE plotgres.deliveries SET expires_at = now() + interval '1 minute' WHERE id = (SELECT id FROM plotgres.deliveries WHERE attempts = 0 AND status = 'waiting' LIMIT 1)")
+	if n, err := b.CountDue(t.Context()); n != 1 || err != nil {
+		t.Errorf("%d messages are due, %v, want the one that is about to expire", n, err)
+	}
+	if !b.attemptAt(slack) || b.attemptAt(slack) || slack.count() != 2 {
+		t.Error("the last attempt was not made, or another message did not wait")
+	}
+	// A shorter pause does not end a longer one, and all go once it is over.
+	b.exec("INSERT INTO plotgres.deliveries (channel, kind, user_id, recipient, expires_at, next_attempt_at) SELECT channel, kind, user_id, recipient, now() + interval '1 minute', now() FROM plotgres.deliveries WHERE recipient = 'busy' LIMIT 1")
+	slack.send = func(context.Context) error {
+		return &Error{Reason: "Too many.", RetryAfter: time.Second, OnlyRecipient: true}
+	}
+	b.attemptAt(slack)
+	slack.send = nil
+	if n := b.count("EXISTS (SELECT FROM plotgres.recipient_pauses WHERE until > now() + interval '39 minutes')"); n == 0 {
+		t.Error("the pause became shorter")
+	}
+	b.exec("UPDATE plotgres.recipient_pauses SET until = now()")
+	b.exec(due + " WHERE status = 'waiting'")
+	for b.attemptAt(slack) {
+	}
+	if n := b.count("status = 'sent'"); n != 4 {
+		t.Errorf("%d messages were sent in the end, want 4", n)
+	}
+}
+
+// A recipient that asks for more time than a message has gets it once more before it expires.
+func TestARecipientAsksForMoreThanIsLeft(t *testing.T) {
+	t.Parallel()
+	b, slack := newSlackBox(t)
+	b.addTo("busy")
+	b.exec("UPDATE plotgres.deliveries SET expires_at = now() + interval '20 minutes'")
 	slack.send = func(context.Context) error {
 		return &Error{Reason: "Too many.", RetryAfter: 40 * time.Minute, OnlyRecipient: true}
 	}
 	b.attemptAt(slack)
-	if n := b.count("attempts = 0 AND next_attempt_at BETWEEN now() + interval '17 minutes' AND now() + interval '18 minutes'") + b.count("attempts = 1 AND status = 'waiting' AND recipient = 'busy'"); n < 1 {
+	if n := b.count("status = 'waiting' AND next_attempt_at BETWEEN now() + interval '17 minutes' AND now() + interval '18 minutes'"); n != 1 {
 		t.Error("the last attempt would come too late")
+	}
+	b.exec("UPDATE plotgres.deliveries SET expires_at = now() + interval '110 seconds', next_attempt_at = now()")
+	slack.send = nil
+	if !b.attemptAt(slack) || slack.count() != 1 {
+		t.Error("the pause held the last attempt")
+	}
+}
+
+// What waits for a recipient that is gone fails, and nobody who has the same name later gets it.
+func TestARecipientIsGone(t *testing.T) {
+	t.Parallel()
+	b, slack := newSlackBox(t)
+	b.addTo("Stock")
+	b.addTo("Stock")
+	b.addTo("other")
+	b.exec("UPDATE plotgres.deliveries SET next_attempt_at = now() + interval '1 hour'")
+	b.exec("INSERT INTO plotgres.recipient_pauses VALUES ('slack', 'Stock', now() + interval '1 hour')")
+	// One is being sent, and its receiver does not take it.
+	b.exec("UPDATE plotgres.deliveries SET next_attempt_at = now(), expires_at = now() + interval '1 minute' WHERE id = (SELECT id FROM plotgres.deliveries WHERE recipient = 'Stock' LIMIT 1)")
+	slack.send = func(ctx context.Context) error {
+		err := store.InTx(ctx, b.pool, func(tx pgx.Tx) error { return Abandon(ctx, tx, Destination{Slack, "Stock"}, "It is gone.") })
+		if err != nil {
+			t.Error(err)
+		}
+		if n := b.count("sending AND next_attempt_at > now()"); n != 1 {
+			t.Error("another instance would send it too")
+		}
+		return &Error{Reason: "Not now.", RetryAfter: time.Hour, OnlyRecipient: true} // Too late to hold the new one.
+	}
+	b.attemptAt(slack)
+	slack.send = nil
+	b.addTo("Stock") // for the new one with this name
+	for b.attemptAt(slack) {
+	}
+	if n := b.count("recipient = 'Stock' AND status = 'failed'"); n != 2 {
+		t.Errorf("%d messages to the old one failed, want 2", n)
+	}
+	if n := b.count("status = 'failed' AND attempts = 1 AND error = 'It is gone.'"); n != 1 {
+		t.Error("the one that waited does not say why")
+	}
+	if n := b.count("kind = 'delivery_failed'"); n != 1 {
+		t.Errorf("the owner got %d reports, want 1", n)
+	}
+	if n := b.count("recipient = 'Stock' AND status = 'sent'"); n != 1 || slack.count() != 1 {
+		t.Errorf("%d messages reached the new one, want 1", slack.count())
+	}
+	if n := b.count("recipient = 'other' AND status = 'waiting'"); n != 1 {
+		t.Error("another recipient lost its message")
+	}
+}
+
+// A message whose recipient goes while it is written reaches nobody.
+func TestARecipientGoesWhileAMessageIsWritten(t *testing.T) {
+	t.Parallel()
+	b, slack := newSlackBox(t)
+	b.Compose(Invitation, func(ctx context.Context, tx pgx.Tx, _ Request) (Message, error) {
+		if _, err := tx.Exec(ctx, "SELECT now()"); err != nil { // As others do, which look for what they write about.
+			return Message{}, err
+		}
+		return Message{}, store.InTx(ctx, b.pool, func(tx pgx.Tx) error { return Abandon(ctx, tx, Destination{Slack, "Stock"}, "It is gone.") })
+	})
+	b.addTo("Stock")
+	b.attemptAt(slack)
+	if n := b.count("status = 'failed' AND error = 'It is gone.'"); n != 1 || slack.count() != 0 {
+		t.Errorf("%d messages failed and %d were sent, want one that failed", n, slack.count())
+	}
+}
+
+// The old address answers after there is another one. That neither holds messages for the new one nor uses the last word.
+func TestARecipientGetsAnotherAddress(t *testing.T) {
+	t.Parallel()
+	b, slack := newSlackBox(t)
+	b.addTo("Stock")
+	slack.send = func(ctx context.Context) error {
+		if err := store.InTx(ctx, b.pool, func(tx pgx.Tx) error { return Redirect(ctx, tx, Destination{Slack, "Stock"}) }); err != nil {
+			t.Error(err)
+		}
+		return &Error{Reason: "It does not exist.", RetryAfter: time.Hour, OnlyRecipient: true, Permanent: true}
+	}
+	b.attemptAt(slack)
+	slack.send = nil
+	b.addTo("Stock")
+	b.attemptAt(slack)
+	if slack.count() != 1 {
+		t.Error("the pause of the old address holds the new one")
+	}
+	// One that waits for another attempt goes there at once.
+	b.addTo("Stock")
+	b.exec("UPDATE plotgres.deliveries SET next_attempt_at = now() + interval '3 hours' WHERE attempts = 0")
+	if err := store.InTx(t.Context(), b.pool, func(tx pgx.Tx) error { return Redirect(t.Context(), tx, Destination{Slack, "Stock"}) }); err != nil {
+		t.Fatal(err)
+	}
+	b.attemptAt(slack)
+	b.exec(due + " WHERE status = 'waiting'") // The claim ended.
+	b.attemptAt(slack)
+	if n := b.count("status = 'sent'"); n != 3 || slack.count() != 3 {
+		t.Errorf("%d messages reached the new address, want 3", n)
 	}
 }
 

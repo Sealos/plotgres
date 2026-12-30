@@ -281,7 +281,7 @@ Both use named addresses, and `channel` is `teams` or `webhook`. [Webhooks](webh
 - `GET /api/webhooks` returns `teams` and `webhook`. Each has a `source` (`environment` or `app`) and `webhooks` with `id` and `name`. `id` is null if the environment sets them. No response contains an address.
 - `POST /api/webhooks` takes `channel`, `name` and `address`. It returns 201 with `id`, `name` and `signing_secret`, which is null for Teams and never shown again. Errors: 422 `invalid_name`, `name_taken` or `invalid_address`, and 409 `too_many_webhooks` above 100 for each channel.
 - `PUT /api/webhooks/{id}` takes `address`, or null to keep the stored one, and `new_signing_secret`. It returns the same as `POST`, with a `signing_secret` only if a new one was created. The name can't change, because alerts and reports refer to it. If the encryption key of the stored values is gone, it is 422 `address_required` without an address, and for a webhook `signing_secret_required` without `new_signing_secret`.
-- `DELETE /api/webhooks/{id}` also cancels the messages waiting for it.
+- `DELETE /api/webhooks/{id}` also ends the messages waiting for it. They become `failed`, and a new webhook with the same name doesn't get them.
 - Changes are 409 `webhooks_set_by_server` if env variables set the addresses of the channel. `POST` and the test are 409 `public_url_required` without `PLOTGRES_PUBLIC_URL`.
 - `POST /api/webhooks/test` takes `channel` and `name`, and waits for the response. If it fails, 422 `webhook_failed` says why, without the address. All administrators together can do this 5 times a minute on each instance.
 - `GET /api/webhooks/names` is for anyone who chooses where a message goes. It returns the names, as `{"teams": [], "webhook": []}`.

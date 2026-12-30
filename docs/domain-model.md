@@ -135,6 +135,7 @@ Definitions are stored in typed columns and child tables. Only the [earlier vers
 | `password_links` | user_id (one link per user), token_hash, expires_at |
 | `password_reset_links` | the same columns, for links requested on the sign-in page. A user can have several |
 | `delivery_pauses` | channel, until |
+| `recipient_pauses` | channel, recipient, until. For a single webhook or channel in Teams that asked for a pause |
 | `slack_workspace` | method, ciphertext, key_id, updated_at. At most one row |
 | `slack_channels` | channel, position, is_default |
 | `webhooks` | channel (`teams` or `webhook`) and name (unique together, case-insensitive), address_ciphertext, address_key_id, secret_ciphertext, secret_key_id (null for Teams), created_at, updated_at. Alerts, reports and deliveries refer to them by name |

@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.8.0](https://github.com/Sealos/plotgres/compare/v0.7.0...v0.8.0) (2026-12-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* DATABASE_URL is now PLOTGRES_DATABASE_URL, also as the key of a Secret for the Helm chart and Terraform. The old name is not read any more.
+
+### Added
+
+* begin the name of every setting with PLOTGRES_ ([#250](https://github.com/Sealos/plotgres/issues/250)) ([3e3c554](https://github.com/Sealos/plotgres/commit/3e3c55480cfccf94e6f30c1ca473e174c23d7d00))
+* publish the npm packages from GitHub, with a new guide for Node.js ([#296](https://github.com/Sealos/plotgres/issues/296)) ([750bba1](https://github.com/Sealos/plotgres/commit/750bba1a714a31d7d3518a50cc1f7c07c3e35b43))
+* run below a path of a host ([#252](https://github.com/Sealos/plotgres/issues/252)) ([9f042b8](https://github.com/Sealos/plotgres/commit/9f042b8cd6bdde52af936607fedc4cafe99b7889))
+* run inside a Node.js application ([#253](https://github.com/Sealos/plotgres/issues/253)) ([dac4e3d](https://github.com/Sealos/plotgres/commit/dac4e3d6232ce03fdb1439ffe7318e3c79d3270c))
+* run the compiled program in the npm packages ([#285](https://github.com/Sealos/plotgres/issues/285)) ([8dc5402](https://github.com/Sealos/plotgres/commit/8dc54026ffc13f8f574dcdb0dfbf522757df0c5b))
+* run what is due when an address is called ([#260](https://github.com/Sealos/plotgres/issues/260)) ([59908b4](https://github.com/Sealos/plotgres/commit/59908b43ae05dd50fe439a1e40cf3473e6c6c350))
+* show with a histogram how often numbers occur ([#295](https://github.com/Sealos/plotgres/issues/295)) ([585d89e](https://github.com/Sealos/plotgres/commit/585d89e50946c6166adcf35cf70c67ab7ca949d7))
+* support PostgreSQL 19 ([#297](https://github.com/Sealos/plotgres/issues/297)) ([0926d09](https://github.com/Sealos/plotgres/commit/0926d096ae6ee53c398b97b5d1c96925526b6d10))
+* the website is at plotgres.com ([#261](https://github.com/Sealos/plotgres/issues/261)) ([09ff064](https://github.com/Sealos/plotgres/commit/09ff064c3b714146a9f23246d8557754936a7acf))
+* warn when the database user of a connection can do more than read ([#292](https://github.com/Sealos/plotgres/issues/292)) ([f6b1bde](https://github.com/Sealos/plotgres/commit/f6b1bde82d311a64a6e7eca0ab3778fe76396a10))
+
+
+### Fixed
+
+* give the theme menu of the website room for its arrow ([#286](https://github.com/Sealos/plotgres/issues/286)) ([b270345](https://github.com/Sealos/plotgres/commit/b27034527af5f02e5f6a6e129b0a963acec2d069))
+* say things in the app in plain English ([#298](https://github.com/Sealos/plotgres/issues/298)) ([98c8b8d](https://github.com/Sealos/plotgres/commit/98c8b8d9e2b49bf5cb0b39e6ef2ad79b9d1e3e62))
+* tell people about an alert that a call could not check ([#307](https://github.com/Sealos/plotgres/issues/307)) ([3e97476](https://github.com/Sealos/plotgres/commit/3e974767d2b4ea8794564b1ffcac8f20ca7a1327))
+
 ## [0.7.0](https://github.com/Sealos/plotgres/compare/v0.6.1...v0.7.0) (2026-12-26)
 
 

@@ -40,7 +40,7 @@ const words: Record<WebhookChannel, Words> = {
     addressHint: "In Teams, open the menu of the channel, choose Workflows and the template “Send webhook alerts to a channel”, and copy its address.",
     // The answer of a workflow comes before it posts anything.
     accepted: (name) => `The workflow took a test message for ${name}. Look for it in Teams.`,
-    removed: "No more messages are sent to it, including those that are waiting. The workflow in Teams stays until you delete it there.",
+    removed: "No more messages are sent to it. Those that are still waiting fail, and a new one with the same name does not get them. Alerts and reports keep the name, so their later messages go to a new one that has it. The workflow in Teams stays until you delete it there.",
   },
   webhook: {
     id: "webhooks",
@@ -53,7 +53,7 @@ const words: Record<WebhookChannel, Words> = {
     address: "Address",
     addressHint: "Starts with https://. Plotgres sends a POST request to it.",
     accepted: (name) => `${name} accepted a test message.`,
-    removed: "No more messages are sent to it, including those that are waiting.",
+    removed: "No more messages are sent to it. Those that are still waiting fail, and a new one with the same name does not get them. Alerts and reports keep the name, so their later messages go to a new one that has it.",
   },
 };
 
