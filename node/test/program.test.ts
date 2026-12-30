@@ -7,16 +7,20 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 
-import { type Application, connect, encryptionKey, howItRuns, isAlive, isRunning, logOf, makeReader, newDatabase, Person, run, setUp, startApplication, until } from "./support.ts";
+import { type Application, connect, encryptionKey, howItRuns, isAlive, isRunning, logOf, makeReader, newDatabase, Person, programEnds, run, setUp, startApplication, until } from "./support.ts";
 
 const path = process.env.TEST_PATH ?? "";
 const onUnix = { skip: process.platform === "win32" };
 const started: Application[] = [];
 async function stopAll() {
-  for (const application of started.splice(0)) {
+  const all = started.splice(0);
+  // First all of them: one that fails must not leave the others, which would keep this process alive.
+  await Promise.all(all.map((application) => application.stop()));
+  for (const application of all) {
     const { pid } = logOf(application).find(({ runs_as: runsAs }) => runsAs === "program") ?? {};
-    await application.stop();
-    await until("the program to end", () => typeof pid !== "number" || !isAlive(pid));
+    if (typeof pid === "number") {
+      await programEnds(pid);
+    }
   }
 }
 after(stopAll);
@@ -64,9 +68,12 @@ describe("the end of the application is the end of the program", () => {
       end(application);
       await ended;
       const begin = performance.now();
-      await until("the program to end", () => !isAlive(child));
+      await programEnds(child);
       assert.ok(performance.now() - begin < 7000, `it took ${String(performance.now() - begin)} ms`);
-      await until("the query to end", async () => !await isRunning(mark));
+      // Windows ends the program together with the application, so it cannot cancel anything. PostgreSQL finishes the query.
+      if (process.platform !== "win32") {
+        await until("the query to end", async () => !await isRunning(mark));
+      }
       assert.equal(await isUp(other), 200);
       assert.ok(isAlive(another));
     });
@@ -86,7 +93,7 @@ describe("the end of the application is the end of the program", () => {
     assert.equal((await once(application.process, "exit"))[0], 0);
     assert.match(application.output(), /shutting down/);
     assert.doesNotMatch(application.output(), /Plotgres stopped/);
-    await until("the program to end", () => !isAlive(child));
+    await programEnds(child);
   });
 });
 
