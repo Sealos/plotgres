@@ -46,7 +46,7 @@ func TestTheGuideHasCodeThatCompiles(t *testing.T) {
 func withoutIndent(text string) string {
 	var lines []string
 	for line := range strings.Lines(text) {
-		if line = strings.TrimSpace(line); line != "" {
+		if line = strings.TrimPrefix(strings.TrimSpace(line), "import "); line != "" {
 			lines = append(lines, line)
 		}
 	}

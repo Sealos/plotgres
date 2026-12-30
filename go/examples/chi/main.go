@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -26,5 +27,6 @@ func main() {
 		own.Use(middleware.Compress(5), middleware.Recoverer)
 		own.Get("/hello", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "Hello from the application") })
 	})
-	log.Print(http.ListenAndServe(":8080", router))
+	server := &http.Server{Addr: ":8080", Handler: router, ReadHeaderTimeout: 10 * time.Second}
+	log.Print(server.ListenAndServe())
 }

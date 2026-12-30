@@ -5,9 +5,9 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
-)
 
-import plotgres "github.com/Sealos/plotgres/go"
+	plotgres "github.com/Sealos/plotgres/go"
+)
 
 func first(ctx context.Context) error {
 	analytics, err := plotgres.New(ctx)
