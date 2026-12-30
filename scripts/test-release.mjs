@@ -22,6 +22,8 @@ let tags = new Map([[tag, commit]]);
 let green = [];
 let started = [];
 let canStart = true;
+/** The tags for which CI still runs. */
+let running = [];
 /** The commits from before the workflow Pre-release, and the versions on npm. */
 let before = [];
 let onNpm = [];
@@ -123,6 +125,9 @@ const routes = [
     /^\/repos\/Sealos\/plotgres\/actions\/workflows\/ci\.yml\/runs\?(.*)$/,
     ([query]) => {
       const asked = new URLSearchParams(query);
+      if (asked.get("branch") !== "master") {
+        return { workflow_runs: [{ status: running.includes(asked.get("branch")) ? "in_progress" : "completed" }] };
+      }
       const isRight =
         asked.get("branch") === "master" && asked.get("event") === "push" && asked.get("status") === "success";
       return (
@@ -470,6 +475,9 @@ try {
   await next("a second attempt has the same version", later, "becomes v0.10.0-beta.1");
   canStart = true;
   const afterwards = merge("0.9.1", "test: five");
+  running = ["v0.10.0-beta.1"];
+  await next("documents get none while the fix is on its way", afterwards, `${none} There is no fix or feature since`);
+  running = [];
   await next("what nobody got yet is in the next one", afterwards, "becomes v0.10.0-beta.2");
   await publishNext("v0.10.0-beta.1", later);
   check("its notes begin after the last release", releases.at(-1).body.endsWith("Changes since v0.9.1"));
@@ -490,6 +498,13 @@ try {
   proposed = undefined;
   add({ tag_name: "v0.10.0" });
   const repaired = merge("0.10.0", "ci: eight");
+  running = ["v0.10.0"];
+  await next(
+    "documents get none while the release is on its way",
+    repaired,
+    `${none} There is no fix or feature since`,
+  );
+  running = [];
   await next("what was in a release that was given up is not lost", repaired, "becomes v0.10.1-beta.1");
   proposed = "0.10.1";
   const after = merge("0.10.0", "fix!: nine");
@@ -507,9 +522,17 @@ try {
   await publishNext("v0.11.0-rc.1", older);
   await next("a commit gets no second one after one of an older commit", twelfth, "It is published as v0.11.0-beta.1");
   tags.set("v2-old", older);
+  tags.set("v02.0.0-beta.1", older);
   tags.set("v0.11.0-rc.2", "e".repeat(40)); // On no commit of master.
   const thirteenth = merge("0.10.2", "fix: thirteen");
   await next("tags that somebody pushed stop nothing", thirteenth, "becomes v0.11.0-rc.3");
+  await prepare("one before a higher version is refused", ["v0.10.3-beta.1"], 1, "which comes after v0.10.3-beta.1");
+  const pushed = merge("0.11.0", "docs: fourteen");
+  tags.set("v0.11.0", history.at(-2).sha);
+  add({ tag_name: "v0.11.0", draft: false });
+  tags.set("v0.11.1-beta.1", pushed);
+  await next("a tag that somebody pushed to documents publishes nothing", pushed, "feature since v0.11.0");
+  proposed = "0.11.1";
   onNpm = undefined;
   await expect(
     "without an answer of npm, it fails",

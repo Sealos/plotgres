@@ -31,7 +31,7 @@ tags=$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref
 stable=$({ grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } <<<"$tags" | sort --version-sort | tail -n 1)
 [[ $(printf '%s\n' "$stable" "$target" | sort --version-sort | tail -n 1) == "$target" && $stable != "$target" ]] ||
 	fail "$version would come before $stable, which is there already."
-earlier=$({ grep -E "^${target//./\\.}-(alpha|beta|rc)\.[0-9]+$" || true; } <<<"$tags" | { grep --invert-match --line-regexp --fixed-strings "$version" || true; } | sort --version-sort | tail -n 1)
+earlier=$({ grep -E "^v$number\.$number\.$number-(alpha|beta|rc)\.$number$" || true; } <<<"$tags" | { grep --invert-match --line-regexp --fixed-strings "$version" || true; } | sort --version-sort | tail -n 1)
 [[ -z $earlier || $(printf '%s\n' "$earlier" "$version" | sort --version-sort | tail -n 1) == "$version" ]] ||
 	fail "$earlier is there already, which comes after $version."
 

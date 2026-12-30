@@ -23,8 +23,8 @@ const manifest = ".github/release-please-manifest.json";
 export const isForPeople = (message) => /^(fix|feat)(\([^)]*\))?!?: /.test(message);
 
 /** Without "v", such as 1.2.0-beta.3. Other tags, which somebody may push, count for nothing. */
-const isPreRelease = (version) => /^\d+\.\d+\.\d+-(alpha|beta|rc)\.\d+$/.test(version);
-const isVersion = (version) => /^\d+\.\d+\.\d+$/.test(version) || isPreRelease(version);
+const isVersion = (tag) => /^((0|[1-9]\d*)\.){2}(0|[1-9]\d*)(-(alpha|beta|rc)\.(0|[1-9]\d*))?$/.test(tag);
+const isPreRelease = (tag) => isVersion(tag) && tag.includes("-");
 
 /**
  * The number after all that are known, without "v". released is the last release, and proposed the version of the release pull
@@ -90,11 +90,10 @@ async function decide(commit) {
   const own = before.find((version) => published.includes(version) && commitOf(version) === commit);
   if (own !== undefined) return none(`It is published as v${own}.`);
   const highest = before.sort(compareVersions).at(-1);
+  let isHighest = false;
   if (highest !== undefined) {
     const { status } = ask(`compare/${commitOf(highest)}...${commit}?per_page=1`);
-    if (status === "identical") {
-      return { version: `v${highest}`, reason: "It has this version already, which is not published yet." };
-    }
+    isHighest = status === "identical";
     if (status === "behind") return none(`v${highest} is newer and contains it.`);
   }
 
@@ -104,8 +103,17 @@ async function decide(commit) {
     askAll(`compare/${commitOf(version)}...${commit}?per_page=100`)
       .flatMap(({ commits }) => commits)
       .some((one) => isForPeople(one.commit.message));
-  const last = published.at(-1);
+  // CI for a tag runs beside the next run of master, so a version can be on its way. If it fails, it does not count next time.
+  const isOnItsWay = (version) =>
+    ask(`actions/workflows/ci.yml/runs?branch=v${version}&per_page=5`).workflow_runs.some(
+      ({ status }) => status !== "completed",
+    );
+  const others = [released, highest].filter(
+    (version) => version !== undefined && !published.includes(version) && !(isHighest && version === highest),
+  );
+  const last = [...published, ...others.filter(isOnItsWay)].sort(compareVersions).at(-1);
   if (!hasNews(last)) return none(`There is no fix or feature since v${last}.`);
+  if (isHighest) return { version: `v${highest}`, reason: "It has this version already, which is not published yet." };
 
   const [pull] = askAll("pulls?state=open&base=master&per_page=100").filter(
     ({ head, user }) =>

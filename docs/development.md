@@ -1146,7 +1146,7 @@ A pre-release lets people try what is on `master` before it is released. After a
 
 `scripts/next-pre-release.mjs` decides, and its summary in the run gives the reason:
 
-- **A fix or a feature** is a commit whose title starts with `fix` or `feat`, also with a scope or `!`. Everything else gets no pre-release by itself, because npm keeps every version for ever. All commits since the last published version count, and a release that was given up was never published. So if a feature and a document are merged close together, and GitHub drops the run of the feature, the commit of the document gets the pre-release.
+- **A fix or a feature** is a commit whose title starts with `fix` or `feat`, also with a scope or `!`. Everything else gets no pre-release by itself, because npm keeps every version for ever. All commits since the last published version count, and a release that was given up was never published. One that CI is still publishing counts too. So if a feature and a document are merged close together, and GitHub drops the run of the feature, the commit of the document gets the pre-release.
 - **The version** is that of the release pull request. The number at the end goes up, and starts at 1 for a new version. If somebody chose a higher version, such as `v1.2.0-rc.1`, it goes on from there with `v1.2.0-rc.2`.
 - **A release** gets none, and neither does a commit that a release or a newer pre-release already contains.
 
