@@ -196,15 +196,28 @@ func (b *compiler) element(list string) string {
 	if !compares || b.isFilling() {
 		return "unnest(" + list + ")"
 	}
-	name := "element"
-	for {
-		if _, taken := b.relations[name]; !taken {
-			break
+	element, value := b.freeName("element"), b.freeName("value")
+	b.elements = "CROSS JOIN LATERAL unnest(" + list + ") AS " + element + " (" + value + ")"
+	return element + "." + value
+}
+
+// freeName returns a name that no table in FROM and none of their columns has. Without joins, columns are written without their
+// table, so another one with the same name would make them ambiguous.
+func (b *compiler) freeName(name string) string {
+	taken := map[string]bool{}
+	for alias, r := range b.relations {
+		taken[alias] = true
+		if r.table != nil {
+			taken[r.table.Name] = true
+			for _, column := range r.table.Columns {
+				taken[column.Name] = true
+			}
 		}
+	}
+	for taken[name] {
 		name += "_"
 	}
-	b.elements = "CROSS JOIN LATERAL unnest(" + list + ") AS " + name + " (value)"
-	return name + ".value"
+	return name
 }
 
 func windowName(name string, c Column) string {

@@ -5,12 +5,19 @@
 #
 # usage: scripts/tell-master.sh success|failure
 #
-# Needs the GitHub CLI with a token that may write issues and read the jobs of the run, and the variables of GitHub Actions.
+# Needs the GitHub CLI with a token that may write issues and read runs, and the variables of GitHub Actions.
 set -euo pipefail
 
 if [[ ${1:-} != success && ${1:-} != failure ]]; then
 	sed -n '6s/^# //p' "$0" >&2
 	exit 2
+fi
+# An older run can be started again. What it says is about an older master.
+newer=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=master&event=push&per_page=50" \
+	--jq "[.workflow_runs[] | select(.run_number > $GITHUB_RUN_NUMBER and (.conclusion == \"success\" or .conclusion == \"failure\"))] | length")
+if ((newer > 0)); then
+	echo "A newer run has told already."
+	exit
 fi
 title="master is red"
 export GH_REPO=$GITHUB_REPOSITORY
@@ -24,8 +31,8 @@ if [[ $1 == success ]]; then
 	exit
 fi
 failed=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
-	--jq '.jobs[] | select(.conclusion == "failure" and .name != "Required") | "- [\(.name)](\(.html_url))"')
-text="$GITHUB_SHA failed in [this run]($run), so no image was published from it:
+	--jq '.jobs[] | select(.conclusion == "failure") | "- [\(.name)](\(.html_url))"')
+text="$GITHUB_SHA failed in [this run]($run):
 
 $failed"
 if [[ -n $number ]]; then

@@ -190,7 +190,9 @@ func TestEachElement(t *testing.T) {
 		CREATE TABLE posts (id integer PRIMARY KEY, tags text[], feels moods, day date);
 		CREATE TABLE replies (post integer REFERENCES posts, words integer);
 		INSERT INTO posts VALUES (1, '{a,b}', '{good,sad}', '2026-01-01'), (2, '{a,a}', '{sad}', '2026-03-01'), (3, '{}', NULL, '2026-03-01'), (4, '{NULL,b}', '{}', '2026-01-01');
-		INSERT INTO replies VALUES (1, 10), (1, 5), (2, 1)`)
+		INSERT INTO replies VALUES (1, 10), (1, 5), (2, 1);
+		CREATE TABLE element (day date, tags text[], value integer, value_ integer);
+		INSERT INTO element VALUES ('2026-01-01', '{a,b}', 2, 1), ('2027-01-01', '{a}', 3, 1)`)
 	source := Source{Alias: "posts", Schema: "public", Table: "posts"}
 	tag := Column{Field: field("posts", "tags"), EachElement: true}
 	d := Definition{Source: source, Columns: []Column{tag, {Aggregate: Count}, {Field: field("posts", "id"), Aggregate: CountDistinct}}, Sorts: []Sort{{}}}
@@ -214,7 +216,16 @@ func TestEachElement(t *testing.T) {
 	// The name that this needs in FROM can be that of a table.
 	d.Source.Alias = "element"
 	d.Columns = []Column{{Field: field("element", "day"), TimeBucket: Year}, {Field: field("element", "tags"), EachElement: true}, {Aggregate: Count, WindowFunction: RunningTotal}}
-	equal(t, "with the same name", flat(answer(t, conn, c, d, nil)), "2026-01-01 a 3, 2026-01-01 b 2, 2026-01-01 NULL 1")
+	equal(t, "with the name of an alias", flat(answer(t, conn, c, d, nil)), "2026-01-01 a 3, 2026-01-01 b 2, 2026-01-01 NULL 1")
+	// So can those of a table and of its columns, also in a question that is read.
+	d = Definition{Source: Source{Alias: "e", Schema: "public", Table: "element"}, Sorts: []Sort{{Column: 1}, {}}, Columns: []Column{
+		{Field: field("e", "day"), TimeBucket: Year}, {Field: field("e", "tags"), EachElement: true}, {Field: field("e", "value"), Aggregate: Sum, WindowFunction: RunningTotal}},
+		Filters: []Filter{{Field: field("e", "value"), Operator: GreaterOrEqual, Operands: []string{"1"}}}}
+	const totals = "2026-01-01 a 2, 2027-01-01 a 5, 2026-01-01 b 2"
+	equal(t, "with the names of a table", flat(answer(t, conn, c, d, nil)), totals)
+	inner := Definition{Source: d.Source, Columns: []Column{{Field: field("e", "day")}, {Field: field("e", "tags")}, {Field: field("e", "value")}}}
+	d.Source = Source{Alias: "e", QuestionID: "nested", Nested: &Nested{Name: "Nested", Definition: inner}}
+	equal(t, "with the names of a question", flat(answer(t, conn, c, d, nil)), totals)
 }
 
 // jsonTexts are read as every type. PostgreSQL itself says which of them are right.

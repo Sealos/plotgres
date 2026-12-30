@@ -831,7 +831,7 @@ jobs:
       - run: scripts/tell-master.sh "$RESULT"
         env:
           GH_TOKEN: ${{ github.token }}
-          RESULT: ${{ needs.publish.result == 'success' && 'success' || 'failure' }}
+          RESULT: ${{ needs.required.result == 'success' && needs.publish.result == 'success' && 'success' || 'failure' }}
 
   # A job of its own, because only this one may change the release.
   publish-image-sizes:
