@@ -785,11 +785,9 @@ SELECT step, amount FROM (
 ) AS steps ORDER BY place
 ```
 
-The steps appear in the order of the rows, so sort the query the way you want to read it. Don't add a row for the total, because Plotgres calculates it and draws it as the last bar. You can turn that off with **Total at the end** in the chart settings.
+The steps appear in the order of the rows. Don't return a row for the total, because Plotgres calculates it and draws it as the last bar. You can turn that off with **Total at the end** in the chart settings.
 
-Point at a bar, or use the arrow keys, to see the change together with the running total after it. Decreases are striped, so you can also tell them apart in black and white. The change is written above a bar if there is enough room.
-
-A step without a value (or with `NaN` or infinity) gets no bar and doesn't affect the total. If the row limit may have cut off some steps, the chart leaves the total out, since it would only be the sum of the rows you see.
+Point at a bar, or use the arrow keys, to see the change and the running total after it. Steps without a value get no bar. If the row limit may have cut off some steps, the total is left out.
 
 ### Box plots
 
