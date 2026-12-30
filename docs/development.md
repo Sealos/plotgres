@@ -1027,7 +1027,7 @@ CI also tests the packages on Windows Server with the PostgreSQL of that machine
 
 ### Publish on npm
 
-The workflow `npm.yml` publishes the packages. At the end of a release, CI starts it with the packages that it has tested. To publish a version before a release, start it on `master`:
+The workflow `npm.yml` publishes the packages. At the end of a release or [pre-release](#pre-releases), CI starts it with the packages that it has tested. To publish a version of only the packages before a release, start it on `master`:
 
 ```sh
 gh workflow run npm.yml -f version=v1.2.0-beta.1
@@ -1098,7 +1098,33 @@ CI for a tag uses the files of the tag, so running a job again does not help if 
 - **If `publish` or `publish-chart` cannot succeed**, give up the version in the same way. Images that already have the number stay, but nothing announces them. `latest` can point to them until the next version is out, so do not wait long with that release.
 - **If only the sizes or `publish-release` cannot succeed**, everything is there, so finish the version from your computer, on the newest `master`. `scripts/publish-image-sizes.sh v1.2.3` writes the sizes, and `scripts/release.sh publish v1.2.3 <commit>` publishes the release. The commit is the one that CI built: `gh run list --repo Sealos/plotgres --workflow ci.yml --branch v1.2.3 --json headSha,conclusion,url`. Compare it with the merge of the release pull request on `master`. You can also write the sizes later, because GitHub does not lock the release notes.
 
-Versions come only from the release pull request. A tag pushed by hand has no draft, so `find-draft` fails, and CI signs and publishes nothing. If the tag is on `master`, its images are uploaded without a version, as for every commit.
+Versions come only from the release pull request, and [pre-releases](#pre-releases) from their workflow. A tag pushed by hand has no draft, so `find-draft` fails, and CI signs and publishes nothing. If the tag is on `master`, its images are uploaded without a version, as for every commit.
+
+### Pre-releases
+
+A pre-release lets people try what is on `master` before it is released. In **Actions**, open **Pre-release**, choose **Run workflow** and enter a version, or run:
+
+```sh
+gh workflow run pre-release.yml -f version=v1.2.0-beta.1
+```
+
+It takes the newest commit of `master` for which CI succeeded. To choose another one, add `-f commit=` with all 40 characters. The version ends in `-alpha.1`, `-beta.1` or `-rc.1`, and the part before that is the version you expect to release next: see the release pull request.
+
+`scripts/pre-release.sh` creates the tag and a draft marked as a pre-release, with a list of the pull requests since the previous pre-release or release. It then starts CI for the tag, which does the same as [for a release](#what-happens-when-a-version-is-released): signed programs, images, the Helm chart and the npm packages. If the workflow fails, run its job again. If CI fails, see the table above. The next attempt after a mistake on `master` needs a new number.
+
+People get a pre-release only if they ask for it:
+
+| | Pre-release | What stays at the last release |
+|---|---|---|
+| Image | `ghcr.io/sealos/plotgres:1.2.0-beta.1` | `latest` and tags such as `1.2` |
+| Helm chart | `--version 1.2.0-beta.1` | An installation without `--version`. CI sets the version when it packages the chart, so `Chart.yaml` keeps that of the last release |
+| Programs | The files of the pre-release on GitHub | **Latest** on GitHub, and addresses with `releases/latest/download` |
+| npm | `@plotgres/express@1.2.0-beta.1`, or `@next` | An installation without a version |
+| Terraform module | `plotgres_version = "1.2.0-beta.1"` | The default version |
+
+The next release does not depend on pre-releases. release-please looks for the version in `.github/release-please-manifest.json`, which a pre-release does not change, so the changelog has everything since the last release. The website and the benchmark ignore pre-releases too.
+
+A pre-release can contain migrations, and there is no way back to an older version except a backup. Don't change a migration once it is in a pre-release.
 
 <a id="what-never-changes"></a>
 

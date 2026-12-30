@@ -1,0 +1,43 @@
+name: Pre-release
+
+# Publishes a version to try before a release, such as v1.2.0-beta.1, from a commit of master for which CI succeeded:
+#
+#   gh workflow run pre-release.yml -f version=v1.2.0-beta.1
+#
+# It makes the tag and the draft, and starts CI, which does the rest as for a release. Nothing moves that people get
+# without asking for this version. See "Pre-releases" in docs/development.md.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version, such as v1.2.0-beta.1. It can be alpha, beta or rc
+        required: true
+        type: string
+      commit:
+        description: The commit of master, with all 40 characters. Without it, the newest one for which CI succeeded
+        type: string
+
+permissions: {}
+
+# Together with release.yml, so that nobody releases a version while its pre-release is made.
+concurrency:
+  group: release
+
+jobs:
+  pre-release:
+    name: Tag and draft
+    if: github.repository == 'Sealos/plotgres' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # For the tag and the draft.
+      actions: write # To start CI for the tag.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/pre-release.sh "$VERSION" ${COMMIT:+"$COMMIT"}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ inputs.commit }}

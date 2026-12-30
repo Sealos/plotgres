@@ -1,4 +1,4 @@
-// Tests scripts/release.sh, which otherwise runs only when a version is released. It uses the real GitHub CLI
+// Tests scripts/release.sh and scripts/pre-release.sh, which otherwise run only when a version is released. It uses the real GitHub CLI
 // with a small imitation of GitHub on this computer, which behaves as GitHub does with drafts: only the list
 // of the releases and GraphQL have them, several can have the same tag, and a published release is locked.
 //
@@ -16,12 +16,17 @@ const commit = "a".repeat(40);
 const api = "http://api.github.localhost";
 let releases = [];
 let nextId = 1;
+/** Name and commit of each tag, the commits of master for which CI succeeded with the newest first, and for what CI was started. */
+let tags = new Map([[tag, commit]]);
+let green = [];
+let started = [];
+let canStart = true;
 /** Called with each file that arrives, to damage it. */
 let whileUploading = (content) => content;
 
 const find = (id) => releases.find((release) => release.id === Number(id));
 const show = ({ files, ...release }) => ({
-  ...release, name: release.tag_name, body: "Notes", html_url: `http://github.localhost/release/${release.id}`,
+  name: release.tag_name, body: "Notes", ...release, html_url: `http://github.localhost/release/${release.id}`,
   url: `${api}/repos/Sealos/plotgres/releases/${release.id}`, upload_url: `http://uploads.github.localhost/releases/${release.id}/assets{?name,label}`,
   assets: [...files].map(([name, { id, content }]) => ({ id, name, size: content.length, state: "uploaded", url: `${api}/repos/Sealos/plotgres/releases/assets/${id}` })),
 });
@@ -45,8 +50,8 @@ const routes = [
   }],
   ["GET", /^\/repos\/Sealos\/plotgres\/releases\/(\d+)$/, ([id]) => find(id) && show(find(id))],
   ["PATCH", /^\/repos\/Sealos\/plotgres\/releases\/(\d+)$/, ([id], body) => {
-    const { draft, tag_name = "untagged", make_latest } = JSON.parse(body);
-    return show(Object.assign(find(id), { draft, tag_name, make_latest, immutable: !draft }));
+    const { draft, tag_name = "untagged", ...others } = JSON.parse(body);
+    return show(Object.assign(find(id), { draft, tag_name, ...others, immutable: !draft }));
   }],
   ["POST", /^\/releases\/(\d+)\/assets\?.*name=([^&]+)/, ([id, name], content) => {
     const { files, immutable } = find(id);
@@ -55,7 +60,24 @@ const routes = [
       return { name };
     }
   }],
-  ["GET", /^\/repos\/Sealos\/plotgres\/commits\/refs\/tags\/v1\.2\.3$/, () => ({ sha: commit })],
+  ["GET", /^\/repos\/Sealos\/plotgres\/commits\/refs\/tags\/(.+)$/, ([name]) => tags.has(name) && { sha: tags.get(name) }],
+  ["GET", /^\/repos\/Sealos\/plotgres\/git\/matching-refs\/tags\/v/, () => [...tags].map(([name, sha]) => ({ ref: `refs/tags/${name}`, object: { sha } }))],
+  ["POST", /^\/repos\/Sealos\/plotgres\/git\/refs$/, (_, body) => {
+    const { ref, sha } = JSON.parse(body);
+    const name = ref.replace("refs/tags/", "");
+    return !tags.has(name) && tags.set(name, sha) && { ref };
+  }],
+  ["GET", /^\/repos\/Sealos\/plotgres\/actions\/workflows\/ci\.yml\/runs\?(.*)$/, ([query]) => {
+    const asked = new URLSearchParams(query);
+    const isRight = asked.get("branch") === "master" && asked.get("event") === "push" && asked.get("status") === "success";
+    return isRight && { workflow_runs: green.filter((sha) => sha === (asked.get("head_sha") ?? sha)).map((sha) => ({ head_sha: sha })) };
+  }],
+  ["POST", /^\/repos\/Sealos\/plotgres\/releases\/generate-notes$/, (_, body) => ({ body: `Changes since ${JSON.parse(body).previous_tag_name}` })],
+  ["POST", /^\/repos\/Sealos\/plotgres\/releases$/, (_, body) => {
+    const { target_commitish, ...values } = JSON.parse(body);
+    return tags.get(values.tag_name) === target_commitish && show(add(values));
+  }],
+  ["POST", /^\/repos\/Sealos\/plotgres\/actions\/workflows\/ci\.yml\/dispatches$/, (_, body) => canStart && started.push(JSON.parse(body).ref) && ""],
   // How the GitHub CLI finds the draft of a tag.
   ["POST", /^\/graphql$/, (_, body) => {
     const release = releases.find(({ tag_name, draft }) => draft && tag_name === JSON.parse(body).variables.tagName);
@@ -96,9 +118,9 @@ const build = (text) => {
   writeFileSync(join(folder, "SHA256SUMS"), sums.join(""));
 };
 
-const run = (command, sha = commit) => new Promise((resolve) => {
+const run = (command, sha = commit, script = "release.sh") => new Promise((resolve) => {
   const { port } = server.address();
-  const child = spawn(fileURLToPath(new URL("release.sh", import.meta.url)), command, {
+  const child = spawn(fileURLToPath(new URL(script, import.meta.url)), command, {
     env: {
       PATH: process.env.PATH, HOME: folder, GH_CONFIG_DIR: folder, GH_HOST: "github.localhost", GH_TOKEN: "made-up", GITHUB_SHA: sha,
       http_proxy: `http://127.0.0.1:${port}`, GH_NO_UPDATE_NOTIFIER: "1",
@@ -111,8 +133,8 @@ const run = (command, sha = commit) => new Promise((resolve) => {
 });
 
 let failed = 0;
-async function expect(what, command, status, text, sha) {
-  const result = await run(command, sha);
+async function expect(what, command, status, text, sha, script) {
+  const result = await run(command, sha, script);
   const good = result.status === status && result.output.includes(text);
   console.log(`${good ? "ok   " : "FAIL "} ${what}`);
   if (!good) {
@@ -169,6 +191,42 @@ try {
   add();
   await expect("attaching again changes nothing", attach, 0, "stays as it is");
   check("the published files stay", draft.files.get(archives[0]).content.toString() === `second ${archives[0]}`);
+
+  const [old, newer, newest] = ["1", "2", "3"].map((digit) => digit.repeat(40));
+  releases = [];
+  tags = new Map([["v1.10.0", old], ["v1.9.0", old]]);
+  green = [newer, old];
+  const prepare = (what, command, status, text) => expect(what, command, status, text, commit, "pre-release.sh");
+  for (const wrong of ["v1.11.0", "1.11.0-beta.1", "v1.11.0-beta", "v1.11.0-beta.01", "v1.11.0-next.1", "v1.11.0-beta.1+x"]) {
+    await prepare(`${wrong} is no pre-release`, [wrong], 1, "is no pre-release");
+  }
+  await prepare("one of a released version is refused", ["v1.10.0-rc.1"], 1, "would come before v1.10.0");
+  await prepare("one of an older version is refused", ["v1.9.1-rc.1"], 1, "would come before v1.10.0");
+  await prepare("a short commit is refused", ["v1.11.0-beta.1", "2222222"], 1, "all 40 characters");
+  await prepare("a commit without a green run is refused", ["v1.11.0-beta.1", newest], 1, `has not succeeded for ${newest}`);
+  check("nothing was made", tags.size === 2 && releases.length === 0 && started.length === 0);
+
+  canStart = false;
+  await prepare("if CI does not start, it says so", ["v1.11.0-beta.1"], 1, "Run the job again");
+  green = [newest, newer, old];
+  canStart = true;
+  await prepare("a second attempt goes on", ["v1.11.0-beta.1"], 0, `is the tag of ${newer}`);
+  const [first] = releases;
+  check("the tag stays at its commit, with one draft", tags.get("v1.11.0-beta.1") === newer && releases.length === 1 && started.join() === "v1.11.0-beta.1");
+  check("the draft is a pre-release with the changes since the last release", first.draft && first.prerelease && first.make_latest === "false" && first.body.endsWith("Changes since v1.10.0"));
+  await prepare("the tag never moves", ["v1.11.0-beta.1", newest], 1, "is already the tag of");
+
+  await expect("its files are attached", ["attach", "v1.11.0-beta.1", folder], 0, "has all files");
+  first.prerelease = false; // Somebody changed the draft.
+  await expect("it is published", ["publish", "v1.11.0-beta.1"], 0, "is published", newer);
+  check("it is a pre-release and never the latest", first.prerelease === true && first.make_latest === "false");
+  await prepare("a published one is refused", ["v1.11.0-beta.1"], 1, "already published");
+  tags.set("v1.11.0-beta.9", newer);
+  await prepare("one before another is refused", ["v1.11.0-beta.2"], 1, "v1.11.0-beta.9 is there already");
+  await prepare("a chosen commit is taken", ["v1.11.0-beta.10", old], 0, `is the tag of ${old}`);
+  check("its notes begin after the pre-release before", releases.at(-1).body.endsWith("Changes since v1.11.0-beta.9"));
+  tags.set("v1.11.0", newest);
+  await prepare("after the release there are no more", ["v1.11.0-rc.1"], 1, "would come before v1.11.0");
 } finally {
   server.close();
   server.closeAllConnections();
