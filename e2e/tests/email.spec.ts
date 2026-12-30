@@ -72,7 +72,7 @@ test("someone who forgot the password gets a link, and a stranger learns nothing
     await page.goto("/forgot-password");
     await page.getByLabel("Email").fill(email);
     await page.getByRole("button", { name: "Send link" }).click();
-    await expect(page.getByRole("heading", { name: "Look at your email" })).toBeFocused();
+    await expect(page.getByRole("heading", { name: "Check your email" })).toBeFocused();
     answers.push((await page.getByRole("main").innerText()).replace(email, ""));
   }
   expect(answers[0]).toBe(answers[1]);

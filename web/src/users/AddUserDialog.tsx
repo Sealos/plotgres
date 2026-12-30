@@ -90,7 +90,7 @@ function AddUserForm({ canEmail, onClose, onAdded, onRefused }: Omit<AddUserDial
             : `An email that says how to sign in is on its way to ${email}.`
         }`);
       } else if (signal.aborted) {
-        toast("success", `${name} was added, but the link was not shown. Make a new one on their page.`);
+        toast("success", `${name} was added, but the link was not shown. Create a new one on their page.`);
       }
       onAdded(signal.aborted || link === undefined ? undefined : { name, link }, signal.aborted);
     } catch (error) {

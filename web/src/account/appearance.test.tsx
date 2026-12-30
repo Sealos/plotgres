@@ -122,10 +122,10 @@ it("imports a theme only after a look at it, and says why it refuses another", a
   const { sent } = open();
   await cards();
   press("Import");
-  press("Look at it");
+  press("Preview");
   expect(await screen.findByText("Choose a file, or paste the text of a theme.")).toBeDefined();
   type("Theme as JSON", writeDocument(sea).replace("#14263c", "url(//example.com)"));
-  press("Look at it");
+  press("Preview");
   expect(await screen.findByText(/The field “rail” must be a colour/)).toBeDefined();
 
   fireEvent.change(screen.getByLabelText(/^File/), { target: { files: [new File(["x".repeat(5000)], "large.json")] } });
@@ -133,7 +133,7 @@ it("imports a theme only after a look at it, and says why it refuses another", a
   expect(screen.getByLabelText<HTMLTextAreaElement>("Theme as JSON").value).toBe("");
   fireEvent.change(screen.getByLabelText(/^File/), { target: { files: [new File([writeDocument({ ...sea, name: "<img src=x onerror=alert(1)>" })], "sea.json")] } });
   await waitFor(() => { expect(screen.getByLabelText<HTMLTextAreaElement>("Theme as JSON").value).toContain("#14263c"); });
-  press("Look at it");
+  press("Preview");
   expect(await screen.findByRole("img", { name: /^Preview/ })).toBeDefined();
   expect(sent("POST /api/account/themes")).toEqual([]);
   press("Save theme");

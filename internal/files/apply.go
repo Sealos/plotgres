@@ -211,7 +211,7 @@ func (a *applying) begin(w *wanted, exists func(id string) (bool, error), find f
 		}
 	}
 	if id == "" && isKnown {
-		c.note("It was in Plotgres before and is not any more, so it is made again.")
+		c.note("The one from an earlier run cannot be found, so it is created again.")
 	}
 	c.local, c.Action = id, create
 	if id == "" {

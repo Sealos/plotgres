@@ -111,7 +111,7 @@ export function NewServiceToken({ path, maxDays, needsPassword, needsCode, conne
 
   return (
     <Form pending={pending} errors={errors} validate={validateToken} onSubmit={(values) => { void create(values); }}>
-      <p>For a program that belongs to nobody. It goes on when the person who made it leaves, and sees nothing that is private to someone.</p>
+      <p>For a program that does not belong to one person. It keeps working when the person who created it leaves, and has no access to private items.</p>
       <FormFields saving={pending}>
         <TextField name="name" label="Name" hint="What uses it, such as Data warehouse. It is in the history of its queries." maxLength={100} data-autofocus />
         <div className={styles.choices}>
@@ -150,7 +150,7 @@ export function NewestToken({ created: { token, secret }, mcp, onDone }: { creat
           name="secret"
           label={`Token ${token.name}`}
           value={secret}
-          hint="Copy it now. It is not shown again. Whoever has it can use it, so keep it as you keep a password."
+          hint="Copy it now. It is not shown again. Anyone who has it can use it, so treat it like a password."
           copy="Copy token"
           copied="The token was copied."
           primary

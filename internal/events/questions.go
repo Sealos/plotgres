@@ -104,7 +104,7 @@ type questionInput struct {
 	FolderID   string `json:"folder_id"`
 }
 
-var errPrivateQuestion = server.Invalid("private_question", "This question is private, so nobody else would see its events. Move it to a folder of the team first, or keep the events to yourself.")
+var errPrivateQuestion = server.Invalid("private_question", "This question is private, so nobody else would see its events. Move it to a team folder first, or keep the events to yourself.")
 
 func (in *questionInput) validate() error {
 	id, err := access.ParseID(in.QuestionID)

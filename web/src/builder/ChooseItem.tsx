@@ -12,7 +12,7 @@ export function ChooseItem({ kind, trigger, onChoose }: { kind: LibraryKind; tri
   return (
     <Picker
       label={kind === "questions" ? "Search questions" : "Search dashboards"}
-      empty={error?.message ?? (loading ? "Loading the list" : search !== "" ? "Nothing has these words." : `There are no ${kind} yet.`)}
+      empty={error?.message ?? (loading ? "Loading the list" : search !== "" ? "Nothing matches." : `There are no ${kind} yet.`)}
       groups={[{
         label: kind === "questions" ? "Questions" : "Dashboards",
         options: items.map((item) => ({ key: item.id, label: item.name, icon: iconOf(item), ...(isQuestion(item) && { detail: item.connection.name }) })),

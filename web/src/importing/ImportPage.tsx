@@ -252,13 +252,13 @@ function Destination({ value, onChange }: { value: string; onChange: (folder: st
     <>
       <Select name="folder" label="Folder" value={value} onChange={({ target }) => { onChange(target.value); }} options={placeOptions(folders)} />
       {value === personalFolder ? (
-        <p>Only you and administrators see it. Look at the result, and then import again with a folder of the team: what is still private moves there.</p>
+        <p>Only you and administrators see it. Check the result, and then import again into a team folder: what is still private moves there.</p>
       ) : (
         <ul className={styles.facts}>
           <li>The folders of the other product come into this one.</li>
           <li>Everyone with an account sees the names of what is imported, and the texts on dashboards.</li>
-          <li>Whoever may use a connection sees the results of its questions. A new connection is only for administrators until you give others access.</li>
-          <li>What not everybody could see there stays private.</li>
+          <li>Anyone who can use a connection sees the results of its questions. A new connection is only for administrators until you give others access.</li>
+          <li>Anything that not everyone could see there stays private.</li>
         </ul>
       )}
     </>
@@ -315,7 +315,7 @@ function Finished({ report }: { report: ImportReport }) {
       )}
       <PageSection title="Then" description="The key is of no use any more.">
         <ul className={styles.facts}>
-          <li>Delete the key in {productNames[report.product]}, or make a new one there.</li>
+          <li>Delete the key in {productNames[report.product]}, or create a new one there.</li>
           <li>Open what is approximated and compare its numbers with those there.</li>
         </ul>
       </PageSection>

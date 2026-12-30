@@ -124,7 +124,7 @@ export function ListsPage() {
         onDeleted={lists.reload}
       >
         <p>Its rows are deleted permanently. Only pasting them again brings them back.</p>
-        {about?.private === false && <p>Afterwards, only administrators and people with the access SQL can make a lookup table of the team with this name.</p>}
+        {about?.private === false && <p>After that, only administrators and people with SQL access can create a team lookup table with this name.</p>}
         {about !== undefined && <UsedBy id={about.id} />}
       </DeleteDialog>
     </>
@@ -183,7 +183,7 @@ function ShareDialog({ list, onClose, onShared }: { list: PastedList | undefined
       onCancel={close}
       onConfirm={() => { if (list !== undefined) { void share(list); } }}
     >
-      {`Everybody who may explore ${list?.connection.name ?? "the connection"} can then see and use it. You, administrators and people with the access SQL can change it. It cannot become private again.`}
+      {`Everyone who can explore ${list?.connection.name ?? "the connection"} can then see and use it. You, administrators and people with SQL access can change it. It cannot become private again.`}
     </ConfirmDialog>
   );
 }

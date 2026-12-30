@@ -281,7 +281,7 @@ it("keeps the rows while a list or a period has no value, and names them", async
   await settled();
   press(/^city is any of Rome/);
   press("Values: Rome");
-  press("Take the value away");
+  press("Clear the value");
   expect((await screen.findByRole("note")).textContent).toContain("Not applied: the filter on city, which needs a value. These rows are from before.");
   press(/^at is within last 7 days/);
   fireEvent.change(screen.getAllByLabelText("Condition").at(-1) ?? document.body, { target: { value: "equals" } });
@@ -520,7 +520,7 @@ it("waits for Run after a slow answer", async () => {
   open(built());
   await settled();
   await pick("Add a group", /^city/);
-  expect(await screen.findByText(/changes wait until you press Run/)).toBeDefined();
+  expect(await screen.findByText(/changes do not run until you press Run/)).toBeDefined();
   expect(ran()).toHaveLength(1);
   press("Run");
   await waitFor(() => { expect(ran()).toHaveLength(2); });
@@ -996,7 +996,7 @@ it("lets a slow query end instead of starting another one with each change", asy
     answers[1]?.(ndjson([columnsLine(["n", "integer"]), ["1"], { ...lastLine, duration_ms: 9000 }]));
     await Promise.resolve();
   });
-  expect(await screen.findByText(/changes wait until you press Run/)).toBeDefined();
+  expect(await screen.findByText(/changes do not run until you press Run/)).toBeDefined();
   expect(ran()).toHaveLength(2);
 });
 

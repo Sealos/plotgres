@@ -321,7 +321,7 @@ func checkLinks(ctx context.Context, tx pgx.Tx, id string, columns []Column) err
 				return err
 			}
 			if !usable {
-				return invalidVisualization("The dashboard of a link is private, and others can open this question. Move the dashboard to a folder of the team first.")
+				return invalidVisualization("The dashboard of a link is private, and others can open this question. Move the dashboard to a team folder first.")
 			}
 		}
 		if err := checkLinkFilters(ctx, tx, dashboardID, link.Filters, kept); err != nil {

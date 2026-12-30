@@ -26,7 +26,7 @@ async function open(answer: SqlHelpAnswer) {
 
 it("is off until an administrator sets up a model", async () => {
   const { server, section } = await open(off);
-  expect(section.getByText("It is off: no model is set up, and nothing is sent.")).toBeDefined();
+  expect(section.getByText("It is off. No model is set up, and nothing is sent.")).toBeDefined();
   fireEvent.input(section.getByLabelText("Model"), { target: { value: "made-up" } });
   server.routes["PUT /api/sql-help"] = () => Response.json({ error: { code: "invalid_key", message: "The key is required for Anthropic." } }, { status: 422 });
   fireEvent.click(section.getByRole("button", { name: "Turn on" }));
@@ -56,7 +56,7 @@ it("is off until an administrator sets up a model", async () => {
   server.routes["DELETE /api/sql-help"] = () => new Response(null, { status: 204 });
   fireEvent.click(section.getByRole("button", { name: "Turn off" }));
   fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Turn off" }));
-  expect(await section.findByText("It is off: no model is set up, and nothing is sent.")).toBeDefined();
+  expect(await section.findByText("It is off. No model is set up, and nothing is sent.")).toBeDefined();
 });
 
 it("does not offer to change what the server sets", async () => {

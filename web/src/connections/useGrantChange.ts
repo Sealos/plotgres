@@ -5,7 +5,7 @@ import { useRowChange } from "../app/useRowChange";
 export function useGrantChange(onDone: () => void) {
   const { send, ...rest } = useRowChange(onDone);
   const change = (path: string, access: AccessLevel | undefined, success: string) =>
-    send(path, access === undefined ? { method: "DELETE" } : { method: "PUT", body: { access } }, success, "The access was not changed.");
+    send(path, access === undefined ? { method: "DELETE" } : { method: "PUT", body: { access } }, success, "Access was not changed.");
   return {
     ...rest,
     /** Without a level the default applies again. Resolves with whether it worked. */

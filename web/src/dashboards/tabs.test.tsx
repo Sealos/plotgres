@@ -340,7 +340,7 @@ describe("the full screen", () => {
     const seen = { now, updatedAt: now - 60_000, seconds: 30, online: true, error: undefined, failed: [] };
     expect(screenState(seen)).toEqual({ isWarning: false, text: "Updated 11:59:00, every 30 seconds" });
     expect(screenState({ ...seen, seconds: null })).toEqual({ isWarning: false, text: "Updated 11:59:00, does not refresh itself" });
-    expect(screenState({ ...seen, seconds: 10 })).toEqual({ isWarning: true, text: "These numbers are old: from 11:59:00." });
+    expect(screenState({ ...seen, seconds: 10 })).toEqual({ isWarning: true, text: "These numbers are out of date. They are from 11:59:00." });
     expect(screenState({ ...seen, online: false, updatedAt: now - 86_400_000 }).text).toBe("The connection is lost. These numbers are from 12:00:00 on January 30.");
     expect(screenState({ ...seen, error: new ApiError("internal", "It broke.") }).text).toBe("The last refresh failed. It broke. These numbers are from 11:59:00.");
     expect(screenState({ ...seen, failed: [{ from: now - 120_000 }, {}] })).toEqual({ isWarning: true, text: "2 cards could not be refreshed. Their numbers are from 11:58:00." });

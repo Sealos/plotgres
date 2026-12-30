@@ -342,7 +342,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
           if (event.key === "s") {
             event.preventDefault();
             if (saving) {
-              toast("error", "An earlier save is still running. Save again when it is done.");
+              toast("error", "An earlier save is still running. Save again when it has finished.");
             } else {
               save();
             }
@@ -388,7 +388,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
                 },
               }
             }
-            note={isWaiting ? "The last result took a while, so changes wait until you press Run." : undefined}
+            note={isWaiting ? "The last query took a while, so changes do not run until you press Run." : undefined}
             open={openPart}
             onOpen={setOpenPart}
             wanted={wanted}

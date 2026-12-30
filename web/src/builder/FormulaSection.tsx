@@ -89,7 +89,7 @@ function FormulaItem({ formula, index }: { formula: Formula; index: number }) {
       >
         Another value
       </Button>
-      {operands.length > 2 && <p className={own.order}>{`Worked out from the top to the bottom: ${words}. For another order, make a formula of a part and use it here.`}</p>}
+      {operands.length > 2 && <p className={own.order}>{`Calculated from top to bottom: ${words}. For a different order, create a formula for a part and use it here.`}</p>}
       <TextField
         name="formula-name"
         label="Name"

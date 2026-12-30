@@ -55,7 +55,7 @@ it("asks the server once somebody stopped typing, and goes on in older queries",
   type(" a&b ");
   await settle();
   expect(asked).toEqual(["/api/executions", "/api/executions?q=a%26b"]);
-  expect(screen.getByText(/An older one may/)).toBeDefined();
+  expect(screen.getByText(/An older one might/)).toBeDefined();
   fireEvent.click(screen.getByRole("button", { name: "Show older ones" }));
   await settle();
   expect(screen.getByRole("listitem").textContent).toContain("select a&b");
@@ -67,7 +67,7 @@ it("shows what ran on one connection, and says if there is nothing", async () =>
   fireEvent.change(screen.getByLabelText("Connection"), { target: { value: "c2" } });
   await settle();
   expect(asked.at(-1)).toBe("/api/executions?connection_id=c2");
-  expect(screen.getByText(/None of your queries fits this/)).toBeDefined();
+  expect(screen.getByText(/None of your queries matches/)).toBeDefined();
   type("x".repeat(300));
   await settle();
   expect(asked.at(-1)).toBe(`/api/executions?q=${"x".repeat(200)}&connection_id=c2`);

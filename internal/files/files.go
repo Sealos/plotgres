@@ -81,7 +81,7 @@ var (
 	errPart    = server.Invalid("invalid_part", "The part has to be library or administration.")
 	errMany    = server.Invalid("too_many_files", fmt.Sprintf("There can be at most %d files.", MaxFiles))
 	errChanged = &server.APIError{Status: http.StatusConflict, Code: "files_changed",
-		Message: "Something has changed since the dry run, in the files or in Plotgres. Nothing was applied. Run the command again, and look at what it would do now."}
+		Message: "The files or Plotgres changed after the plan was shown, so nothing was applied. Run the command again and check the new plan."}
 	errNothing = errors.New("there are problems")
 )
 

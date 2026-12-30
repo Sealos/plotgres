@@ -42,8 +42,8 @@ interface MadeAddress {
 /** Why an address takes nothing. */
 const reasonOf = ({ state, owner }: EventAddress) => ({
   works: undefined,
-  folder_deleted: "Its folder was deleted. Make a new address for another one.",
-  person_inactive: `${owner.name} is deactivated. It works again if somebody activates them.`,
+  folder_deleted: "Its folder was deleted. Create a new address for another one.",
+  person_inactive: `${owner.name} is deactivated. It works again if someone activates them.`,
   role_too_low: `${owner.name} may not write events any more.`,
 })[state];
 
@@ -70,7 +70,7 @@ export function AddressesPage() {
       <ResourceView resource={list} loading="Loading the addresses" failed="The addresses could not be loaded">
         {({ addresses }) => addresses.length === 0 ? (
           <EmptyState title="No addresses yet" action={create}>
-            A deployment script or another program can send events here, such as Release 2.4. Make an address for one folder, and give its secret to the program.
+            A deployment script or another program can send events here, such as Release 2.4. Create an address for a folder, and give its secret to the program.
           </EmptyState>
         ) : (
           <ListTable
@@ -139,11 +139,11 @@ function NewAddress({ onMade, onCancel }: { onMade: (made: MadeAddress) => void;
     <Form pending={pending} errors={errors} validate={(values) => requireFields(values, { name: "Enter a name.", folder: "Choose a folder." })} onSubmit={(values) => { void create(values); }}>
       <p>A program with its secret can add events to this folder and change its own, and nothing else. It stops when you may not write events any more.</p>
       <FormFields saving={pending}>
-        <TextField name="name" label="Name" hint="What sends the events, such as Deployments. Everybody sees it beside them." maxLength={100} autoComplete="off" data-autofocus />
-        <FolderField places={all} value={folder} onChange={setFolder} without={personalFolder} hint="Everybody sees the events. Charts show them if their question or dashboard is in the same folder, or in one inside." />
+        <TextField name="name" label="Name" hint="What sends the events, such as Deployments. Everyone sees this name next to them." maxLength={100} autoComplete="off" data-autofocus />
+        <FolderField places={all} value={folder} onChange={setFolder} without={personalFolder} hint="Everyone sees the events. Charts show them if their question or dashboard is in the same folder, or in one inside." />
       </FormFields>
       <div>
-        <Button type="submit" variant="primary" pending={pending} disabled={!all.isLoaded}>Make address</Button>{" "}
+        <Button type="submit" variant="primary" pending={pending} disabled={!all.isLoaded}>Create address</Button>{" "}
         <Button variant="quiet" onClick={onCancel}>Cancel</Button>
       </div>
     </Form>
@@ -159,7 +159,7 @@ function NewestSecret({ made: { secret }, onDone }: { made: MadeAddress; onDone:
   return (
     <>
       <CopyField name="secret" label="Secret" value={secret} copy="Copy secret" copied="The secret was copied." primary
-        hint="Copy it now. It is not shown again. Whoever has it can send events, so keep it as you keep a password." />
+        hint="Copy it now. It is not shown again. Anyone who has it can send events, so treat it like a password." />
       <CopyField name="example" label="Example, with the secret in PLOTGRES_EVENTS" value={example} copy="Copy example" copied="The example was copied." rows={3} />
       <CopyField name="address" label="Address with the secret in it" value={`${address}/${secret}`} copy="Copy address" copied="The address was copied."
         hint="Only for programs that cannot send a header. Addresses end up in the logs of proxies." />
@@ -200,8 +200,8 @@ function ReplaceDialog({ address, onClose, onMade }: AskProps & { onMade: (made:
   return (
     <ConfirmDialog
       open={address !== undefined}
-      title={`Make a new secret for ${address?.name ?? ""}?`}
-      confirmLabel="Make new secret"
+      title={`Create a new secret for ${address?.name ?? ""}?`}
+      confirmLabel="Create new secret"
       pending={pending}
       error={error}
       onCancel={close}
@@ -240,7 +240,7 @@ function RevokeDialog({ address, onClose, onDone }: AskProps & { onDone: () => v
       {(address?.events ?? 0) > 0 && (
         <Checkbox name="delete" checked={deletes} onChange={({ target }) => { setDeletes(target.checked); }}
           label={address?.events === 1 ? "Delete the event that it sent too" : `Delete the ${(address?.events ?? 0).toLocaleString("en")} events that it sent too`}
-          hint="Also those that somebody corrected or moved. Otherwise they stay." />
+          hint="Including those that someone corrected or moved. Otherwise they stay." />
       )}
     </ConfirmDialog>
   );

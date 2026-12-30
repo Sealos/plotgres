@@ -165,5 +165,5 @@ describe("the step with a teammate", () => {
 
 it("says to a new person without access who can give it", () => {
   show([], [], [], "viewer");
-  expect(screen.getByText("Nobody has made a dashboard yet. You do not have access to any connection yet. Ask an administrator for it.")).toBeDefined();
+  expect(screen.getByText("Nobody has created a dashboard yet. You do not have access to any connection yet. Ask an administrator for it.")).toBeDefined();
 });

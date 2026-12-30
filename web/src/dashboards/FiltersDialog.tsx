@@ -85,7 +85,7 @@ function Filters({ filters, cards, unsaved, onChange, onClose }: Omit<FiltersDia
                     {typeOptions.find(({ value }) => value === filter.type)?.label}
                   </span>
                   <p className={styles.note}>{defaultValue === null ? "No default" : `Default: ${describeValue({ ...filter, ...several }, defaultValue)}`}</p>
-                  <p className={styles.note}>{cardsOf.length === 0 ? "Changes no card yet" : `Changes ${namesOfCards(cardsOf)}`}</p>
+                  <p className={styles.note}>{cardsOf.length === 0 ? "No effect on any card yet" : `Changes ${namesOfCards(cardsOf)}`}</p>
                   {filter.locked && <p className={styles.note}>It also acts on cards that you cannot see, so you cannot change it.</p>}
                   {outdated.length > 0 && (
                     <p className={styles.warning}>
@@ -149,7 +149,7 @@ function FirstParameter({ cards, unsaved }: Pick<FiltersDialogProps, "cards" | "
       </ul>
       {has("builder") && <p>Without SQL: add a filter to the question, and tick <strong>Ask for this value each time</strong>.</p>}
       {has("sql") && <p>In SQL: write <code>{"{{country}}"}</code>, or another name, where the value goes.</p>}
-      {unsaved && <p className={styles.warning}><Icon name="warning" />Save this dashboard first. Its changes would be lost when you open a question.</p>}
+      {unsaved && <p className={styles.warning}><Icon name="warning" />Save this dashboard first. Otherwise you lose its changes when you open a question.</p>}
       <p className={styles.help}>Save the question, then come back here to add the filter.</p>
     </div>
   );
@@ -250,7 +250,7 @@ function FilterForm({ filter, chosen: chosenBefore, before, state: { filters, ca
           <Checkbox
             name="multiple"
             label="Several values"
-            hint="For parameters that can have several."
+            hint="For parameters that take several values."
             checked={multiple}
             onChange={(event) => {
               setMultiple(event.target.checked);

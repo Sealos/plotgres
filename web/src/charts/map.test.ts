@@ -63,7 +63,7 @@ describe("a map", () => {
     ]] });
     expect(chart.places.map(({ row }) => row)).toEqual([0, 6]);
     expect(notes).toEqual([
-      "1 place has no reference system, so nobody knows where it is. Give it one with ST_SetSRID in the query.",
+      "1 place has no reference system, so its position is unknown. Give it a reference system with ST_SetSRID in the query.",
       expect.stringMatching(/^1 place is not drawn: PostGIS gave no longitude and latitude/),
       "1 place is not on Earth: its coordinates are not valid degrees.",
       "2 rows have no place.",

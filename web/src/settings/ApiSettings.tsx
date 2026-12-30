@@ -35,7 +35,7 @@ export function ApiSettings() {
           <PageSection
             id="api"
             title="API and MCP server"
-            description="With an access token, programs run questions and SQL. Everyone makes tokens with their own access in their account. Service tokens, which belong to nobody, are made here."
+            description="With an access token, programs run questions and SQL. People create tokens with their own access in their account. Create service tokens, which belong to nobody, here."
           >
             <SettingsForm key={JSON.stringify(settings)} settings={settings} onChange={loaded.replace} />
             {settings.enabled && settings.mcp && <McpConnection titled hosts={settings.can_sign_in ? settings.application_hosts : []} />}
@@ -48,7 +48,7 @@ export function ApiSettings() {
               more="Show older ones"
             >
               {(tokens) => tokens.length === 0
-                ? <EmptyState title="No access tokens">Those of everybody appear here, and you can revoke them.</EmptyState>
+                ? <EmptyState title="No access tokens">Everyone's tokens appear here, and you can revoke them.</EmptyState>
                 : <TokenTable isWhole label="Access tokens" tokens={tokens} path={allTokensPath} enabled={settings.enabled} onRevoked={changed} />}
             </PagedView>
             {settings.enabled && <div><Button icon="plus" onClick={() => { setAdding(true); }}>New service token</Button></div>}
@@ -105,7 +105,7 @@ function SettingsForm({ settings, onChange }: { settings: Settings; onChange: (s
           label="Allow access tokens"
           defaultChecked={settings.enabled}
           disabled={isFixed}
-          hint={explained("Without it, no token works, and what they run stops. They work again when you allow them again.", isFixed && "PLOTGRES_API_TOKENS")}
+          hint={explained("If you turn this off, no token works and running queries stop. Tokens work again when you turn it back on.", isFixed && "PLOTGRES_API_TOKENS")}
         />
         <Checkbox
           name="mcp"
@@ -125,7 +125,7 @@ function SettingsForm({ settings, onChange }: { settings: Settings; onChange: (s
           disabled={areHostsFixed || !settings.can_sign_in}
           placeholder="claude.ai"
           hint={settings.can_sign_in
-            ? explained("Their hosts, one in each line, such as claude.ai. People then need no token: they enter the address of the MCP server in the application, sign in here and choose what it may do. Without any host, nobody can. Applications in the cloud must be able to reach Plotgres from the internet. Those of Claude on the web, on phones and for the desktop are in the cloud.", areHostsFixed && "PLOTGRES_MCP_APPLICATION_HOSTS")
+            ? explained("Their hosts, one per line, such as claude.ai. People then need no token: they enter the address of the MCP server in the application, sign in here and choose what it may do. Without any host, nobody can. Applications in the cloud must be able to reach Plotgres from the internet. Those of Claude on the web, on phones and for the desktop are in the cloud.", areHostsFixed && "PLOTGRES_MCP_APPLICATION_HOSTS")
             : <>Plotgres has to know its own public address for this, with https://. Whoever runs it sets <code>PLOTGRES_PUBLIC_URL</code> to that.</>}
         />
         <TextField

@@ -65,7 +65,7 @@ function Choice({ group, people, onClose, onAdded }: Omit<AddPeopleDialogProps, 
       {({ users: all }) => {
         const candidates = all.filter(({ id, active }) => active && !people.some((person) => person.id === id));
         const found = candidates.filter(({ name, email }) => matches(search, name, email));
-        return candidates.length === 0 ? <p>Everybody is in this group already.</p> : (
+        return candidates.length === 0 ? <p>Everyone is already in this group.</p> : (
           <Form pending={pending} errors={errors} onSubmit={() => { void add(); }}>
             <SearchField label="Search people" value={search} onChange={setSearch} autoFocus />
             <fieldset className={styles.people} inert={pending}>
@@ -80,7 +80,7 @@ function Choice({ group, people, onClose, onAdded }: Omit<AddPeopleDialogProps, 
                   onChange={({ target }) => { setChosen(target.checked ? [...chosen, id] : chosen.filter((other) => other !== id)); }}
                 />
               ))}
-              {found.length === 0 && <p>Nobody has these words in their name or email.</p>}
+              {found.length === 0 && <p>No name or email matches.</p>}
             </fieldset>
             <div>
               {/* Those that the search hides count too. */}

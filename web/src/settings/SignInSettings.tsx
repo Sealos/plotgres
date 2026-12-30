@@ -32,7 +32,7 @@ export function SignInSettings() {
             <PageSection key={id} id={`sign-in-${id}`} title={`Sign-in with ${name}`} description={entityId === undefined ? "Secrets are never shown." : "None of these settings is secret."}>
               {problem !== undefined && <p role="alert" className={styles.problem}>{problem}</p>}
               {entityId === undefined ? (
-                <p>Redirect address, as it has to be registered at the provider:<br /><code className={styles.setting}>{redirectUrl}</code></p>
+                <p>Redirect address to register at the provider:<br /><code className={styles.setting}>{redirectUrl}</code></p>
               ) : (
                 <>
                   <p>Address for the answers of the provider (ACS URL):<br /><code className={styles.setting}>{redirectUrl}</code></p>
@@ -84,7 +84,7 @@ function RequiredFactor({ required, isFixed, onChanged }: { required: boolean; i
       <p>
         {required
           ? "Everyone with a password needs one. Who has none sets it up during the next sign-in."
-          : <>Everyone can set one up in <Link to="/account#second-factor">their account</Link>. Nobody has to.</>}
+          : <>Everyone can set one up in <Link to="/account#second-factor">their account</Link>. Nobody is required to.</>}
       </p>
       {isFixed
         ? <p>{explained("", "PLOTGRES_REQUIRE_SECOND_FACTOR")}</p>

@@ -17,7 +17,7 @@ export function PasswordLinkDialog({ created, onClose }: { created: NewPasswordL
     <Dialog
       open={created !== undefined}
       title={`Give ${created?.name ?? "them"} this link`}
-      loses="The link is not shown again. You can make a new one."
+      loses="The link is not shown again. You can create a new one."
       onClose={onClose}
       actions={<Button onClick={onClose}>Done</Button>}
     >
@@ -56,7 +56,7 @@ function LinkDetails({ name, link: { token, expires_at } }: NewPasswordLink) {
         readOnly
         value={address}
         onFocus={(event) => { event.target.select(); }}
-        hint={`Works once, until ${exactTime(expires_at)}. It is not shown again, but you can make a new one.`}
+        hint={`Works once, until ${exactTime(expires_at)}. It is not shown again, but you can create a new one.`}
       />
       <div>
         <Button variant="primary" icon="copy" data-autofocus onClick={() => { void copy(address); }}>Copy link</Button>

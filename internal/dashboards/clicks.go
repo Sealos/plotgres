@@ -522,7 +522,7 @@ var (
 
 func errPrivateTarget(what string) error {
 	return &server.APIError{Status: http.StatusConflict, Code: "private_target",
-		Message: fmt.Sprintf("The %s to which a click leads is private, and others can open this dashboard. Move it to a folder of the team first.", what)}
+		Message: fmt.Sprintf("The %s to which a click leads is private, and others can open this dashboard. Move it to a team folder first.", what)}
 }
 
 // resolve checks a click that somebody sent, and gives its filters their identifiers. What the card had before can stay, because
