@@ -2,27 +2,27 @@
 
 <!--
 title: Plotgres behind a reverse proxy: Caddy and nginx
-description: Put Plotgres behind Caddy, nginx or another reverse proxy with HTTPS, on a host of its own or below a path, and check that it works.
+description: Run Plotgres with HTTPS behind Caddy, nginx or another reverse proxy, on its own host name or below a path, and check that the setup is right.
 -->
 
-To let other people use Plotgres, put a reverse proxy in front of it. The proxy handles HTTPS. Plotgres itself speaks only plain HTTP.
+To give other people access to Plotgres, put a reverse proxy with HTTPS in front of it, such as [Caddy](#example-with-caddy), [nginx](#nginx-on-the-same-machine) or [any other](#other-proxies). Plotgres itself only speaks plain HTTP.
 
 ## Two required settings
 
-Set both when you add a proxy, whichever proxy you use. Then create the container again, because a restart keeps the old values.
+Plotgres needs both of these env variables behind any proxy. After you change them, recreate the container, because a restart keeps the old values.
 
-**`PLOTGRES_PUBLIC_URL`** is the address that people type, for example `https://plotgres.example.com`. The [installation](installation.md) sets it to `http://localhost:8080`, so **you must change it to the `https://` address**. With an `http://` address, everything seems to work, but the session cookie has no protection: browsers also send it without encryption, and other hosts of your domain can replace it. Plotgres also compares this address with the origin that the browser sends, and so refuses requests that another site makes in the name of your users.
+`PLOTGRES_PUBLIC_URL` is the address that people open, for example `https://plotgres.example.com`. The [installation](installation.md) sets it to `http://localhost:8080`, so **you must change it to the `https://` address**. If you leave it at `http://`, Plotgres may seem to work, but the session cookie isn't protected: browsers also send it over unencrypted connections, and other hosts in your domain can overwrite it. Plotgres also uses this address for links in emails and messages, and to recognize requests from its own pages if the proxy changes the `Host` header.
 
-**`PLOTGRES_TRUSTED_PROXIES`** is the address of the proxy, as Plotgres sees it. Behind a proxy, every request seems to come from the proxy. The address of the person is only in the `X-Forwarded-For` header, and anyone can write anything in that header. Plotgres therefore believes it only when the request comes from a proxy in this list.
+`PLOTGRES_TRUSTED_PROXIES` is the address of the proxy as Plotgres sees it. Behind a proxy, every connection comes from the proxy, and the visitor's address is only in the `X-Forwarded-For` header. Anyone can send that header, so Plotgres reads it only if the request comes from an address in this list.
 
-- If you do not set it, all people share one address. Plotgres slows down an address after too many failed attempts to sign in, so one attacker can keep everybody out.
-- If you set it too wide, for example `0.0.0.0/0`, an attacker can invent a new address for each attempt. Trust the proxy alone, not its whole network.
+- If you don't set it, all visitors share the proxy's address. Plotgres slows down sign-ins from an address after too many failed attempts, so a single attacker can lock everyone out.
+- If you set it too wide, for example to `0.0.0.0/0`, an attacker can fake a different address for each attempt. Trust only the proxy itself, not its whole network.
 
 ## Example with Caddy
 
-[Caddy](https://caddyserver.com) gets and renews the certificate by itself. This example extends the [Compose installation](installation.md#with-a-new-postgresql). The name must point to your server, and ports 80 and 443 must be reachable from the internet. It needs Docker Engine 27 or later and Compose 2.24 or later, on Linux.
+[Caddy](https://caddyserver.com) gets and renews the certificate for you. This example extends the [Compose installation](installation.md#with-a-new-postgresql) and needs Linux with Docker Engine 27 or later and Compose 2.24 or later. The host name must point to your server, and ports 80 and 443 must be reachable from the internet.
 
-Save this as `compose.override.yaml`, next to `compose.yaml`. Compose reads both files:
+Save this as `compose.override.yaml` next to `compose.yaml`. Compose reads both files:
 
 ```yaml
 services:
@@ -56,31 +56,33 @@ volumes:
   caddy:
 ```
 
-Replace `plotgres.example.com` in both places. Then stop the old containers, because their network changes, and start again. This keeps the data:
+Replace `plotgres.example.com` in both places. The network changes too, so take the old containers down before you start the new ones. This keeps your data:
 
 ```sh
 docker compose down && docker compose up --detach --wait
 ```
 
-- `ports: !reset []` removes the published port of Plotgres, so that nobody can go around the proxy.
-- The fixed addresses let Plotgres trust Caddy and nothing else. If one of the networks is in use on your machine, choose another private one, and change it everywhere in the file.
-- **Keep `enable_ipv6`.** Docker's default networks have only IPv4. Docker then passes on visitors who come over IPv6 with one address, that of its own gateway. One attacker could block signing in for all of them. If your server cannot use IPv6 at all, remove the three IPv6 addresses and `enable_ipv6`, and make sure that the name has no `AAAA` record.
+- `ports: !reset []` removes the published port of Plotgres, so nobody can bypass the proxy.
+- The fixed addresses let Plotgres trust Caddy and nothing else. If your machine already uses one of these subnets, choose another private one and change it everywhere in the file.
+- Keep `enable_ipv6`. Docker's default networks only have IPv4, so all IPv6 visitors would seem to come from Docker's own gateway, and a single attacker could lock them all out. If your server can't use IPv6 at all, remove `enable_ipv6` and the three IPv6 addresses, and make sure that the host name has no `AAAA` record.
 
-Now [check it](#check-it). Then you can [invite colleagues](getting-started.md#invite-a-colleague). Open Plotgres at its `https://` address when you do, because the links that you copy start with the address in your browser.
+Now [check the setup](#check-it). After that, you can [invite colleagues](getting-started.md#invite-a-colleague). Open Plotgres at its `https://` address to do so, because the links you copy start with the address in your browser.
 
 ## Other proxies
 
-Any reverse proxy works if it does three things:
+Any reverse proxy works if it meets these requirements:
 
-- It serves Plotgres at the root of a host name of its own, or [below a path](#below-a-path).
-- It adds the address of the client to `X-Forwarded-For`, or replaces the header.
-- It waits long enough for an answer. The app gets something from a query every 15 seconds, but a script only if it [asks for it](api.md#result-stream), an export sends nothing before its first row, and a built question nothing while Plotgres reads the tables of the database. Both can first wait up to 5 minutes for other queries of the same person. So allow at least 5 minutes more than the longest time limit of your connections.
+- It serves Plotgres at the root of its own host name, or [below a path](#below-a-path).
+- It appends the client's address to `X-Forwarded-For`, or replaces the header with it.
+- Its read timeout is at least 5 minutes longer than the longest time limit of your connections.
 
-If the proxy runs in a container, connect it as in the example with Caddy: a network with IPv6, a fixed address for the proxy, and no published port for Plotgres.
+The timeout has to be that long because some responses send nothing until the first row. In the app, Plotgres sends a sign of life every 15 seconds while a query runs. Scripts only get it if they [ask for it](api.md#result-stream), and exports never do. A question from the visual query builder also gets none while Plotgres looks up the tables and columns of the database. On top of that, a query can wait up to 5 minutes for other queries of the same person before it starts.
+
+If the proxy runs in a container, connect it as in the Caddy example: a network with IPv6, a fixed address for the proxy, and no published port for Plotgres.
 
 ### nginx on the same machine
 
-This is the part of the nginx configuration that forwards the requests. It belongs in the `server` block that has your certificate:
+Add this to the `server` block that has your certificate:
 
 ```nginx
 location / {
@@ -91,9 +93,9 @@ location / {
 }
 ```
 
-If nginx runs on the host and Plotgres in Docker, Plotgres does not see `127.0.0.1`. It sees the gateway of the Docker network. That address is the one to trust.
+If nginx runs on the host and Plotgres in Docker, Plotgres sees requests from the gateway of the Docker network and not from `127.0.0.1`, so the gateway is the address to trust.
 
-**With Compose**, save this as `compose.override.yaml` and replace the name. It gives the gateway a fixed address:
+With Compose, save this as `compose.override.yaml` and replace the host name. It gives the gateway a fixed address:
 
 ```yaml
 services:
@@ -108,36 +110,36 @@ networks:
       config: [{ subnet: 172.30.0.0/24, gateway: 172.30.0.1 }]
 ```
 
-Then create the containers and their network again. This keeps the data:
+Then recreate the containers and their network. This keeps your data:
 
 ```sh
 docker compose down && docker compose up --detach --wait
 ```
 
-**With `docker run`**, print the gateway:
+With `docker run`, print the address of the gateway:
 
 ```sh
 docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' plotgres
 ```
 
-Open `plotgres.env` in an editor. Change `PLOTGRES_PUBLIC_URL` to your `https://` address, and add a line `PLOTGRES_TRUSTED_PROXIES=` with the gateway. Remove the container with `docker rm --force plotgres`, and run your `docker run` command again.
+In `plotgres.env`, change `PLOTGRES_PUBLIC_URL` to your `https://` address and set `PLOTGRES_TRUSTED_PROXIES` to the address of the gateway. Remove the container with `docker rm --force plotgres`, and run your `docker run` command again.
 
-In both cases, keep the port published on `127.0.0.1` only. Otherwise people can go around nginx. This is for Docker on Linux. Docker Desktop changes the addresses, so it is not suited for a server.
+In both cases, keep the port published on `127.0.0.1` only, or people can bypass nginx. These steps are for Docker on Linux. Docker Desktop changes the addresses, so don't use it for a server.
 
 ## Below a path
 
-One host can have Plotgres and other things, for example with Plotgres at `https://example.com/analytics`. Set `PLOTGRES_PUBLIC_URL` to that whole address. There is no other setting.
+Plotgres can share a host with other applications, for example at `https://example.com/analytics`. Set `PLOTGRES_PUBLIC_URL` to the whole address, including the path. Plotgres needs no other setting for this.
 
-**A host name of its own is safer.** Every application on the same host can act as the people who are signed in to Plotgres. [Security](security.md#other-applications-on-the-same-host) explains it.
+**Use a separate host name if you can.** Any other application on the same host can act as the people who are signed in to Plotgres, as [Security](security.md#other-applications-on-the-same-host) explains.
 
-The proxy must pass on these, **with the whole path**. Plotgres takes `/analytics` off itself, and answers 404 if the proxy did it:
+The proxy must forward these addresses with the path unchanged. Plotgres removes `/analytics` itself, and returns 404 if the proxy has already removed it:
 
 | Address | For |
 |---|---|
 | `/analytics` and everything below `/analytics/` | Plotgres |
-| `/.well-known/oauth-protected-resource/analytics/api/mcp` and `/.well-known/oauth-authorization-server/analytics` | Only [applications that connect by signing in](#applications-in-the-cloud). The standards put them there, and not below the path |
+| `/.well-known/oauth-protected-resource/analytics/api/mcp` and `/.well-known/oauth-authorization-server/analytics` | Only [applications that connect by signing in](#applications-in-the-cloud). The OAuth standards require them at the root of the host |
 
-With Caddy, put this into a `Caddyfile`. In the [example above](#example-with-caddy), mount it as `/etc/caddy/Caddyfile` and leave out `command`:
+With Caddy, put this into a `Caddyfile`. In the [example above](#example-with-caddy), mount it as `/etc/caddy/Caddyfile` and remove `command`:
 
 ```text
 example.com {
@@ -147,7 +149,7 @@ example.com {
 }
 ```
 
-With nginx, use this in place of `location /`:
+With nginx, use this instead of `location /`:
 
 ```nginx
 location /analytics/ {
@@ -165,21 +167,28 @@ location ~ ^/\.well-known/oauth-(protected-resource|authorization-server)/analyt
 }
 ```
 
-nginx itself redirects `/analytics` to `/analytics/`. The addresses in the rest of this guide then have the path too, for example `/analytics/api/incoming-events/`.
+nginx redirects `/analytics` to `/analytics/` automatically.
 
-If the page stays empty, or the log of the browser shows 404 for files below `/assets/`, the proxy takes off the path, or `PLOTGRES_PUBLIC_URL` has another one.
+The addresses in the rest of this page then start with the path too, for example `/analytics/api/incoming-events/`.
+
+If the page stays blank, or the browser console shows 404 errors for files in `/assets/`, either the proxy removes the path or `PLOTGRES_PUBLIC_URL` has a different one.
 
 ## Public links
 
-If you use [public links](sharing.md), the proxy must pass on the header `Plotgres-Link`, and must not add `X-Frame-Options` to `/embed` or replace its `Content-Security-Policy`. For dashboards [in other sites](embedding.md), the same holds for the header `Plotgres-Embed` and `/embed/signed`. The link itself is never in the address that the proxy sees. Do not log these headers.
+For [public links](sharing.md), the proxy must forward the `Plotgres-Link` header. It must not add `X-Frame-Options` to `/embed` or replace its `Content-Security-Policy`. For [signed embedding](embedding.md), the same applies to the `Plotgres-Embed` header and `/embed/signed`.
 
-If you let only some networks reach Plotgres, these are the addresses that visitors need: `/shared`, `/embed`, `/shared-theme.js`, `/icon.svg`, `/assets/` and `/api/public/`. For signed tokens, they are `/embed/signed` and `/api/embed/` in place of `/shared`, `/embed` and `/api/public/`.
+Don't log these two headers, because they contain the secret of the link or the token. The request URL never contains either.
 
-Programs that [send events](daily-use.md#event-markers) need `/api/incoming-events`, and `/api/incoming-events/` if they have the secret at the end of the address.
+If you restrict which networks can reach Plotgres, visitors still need these addresses:
+
+- For public links: `/shared`, `/embed`, `/api/public/`, `/shared-theme.js`, `/icon.svg` and `/assets/`.
+- For signed embedding: `/embed/signed`, `/api/embed/`, `/shared-theme.js`, `/icon.svg` and `/assets/`.
+
+Programs that [send events](daily-use.md#event-markers) need `/api/incoming-events`, or everything below `/api/incoming-events/` if they put the secret in the URL.
 
 ## Leave secrets out of the log
 
-[Programs that cannot send a header](daily-use.md#event-markers) have the secret of their address for events at the end of the address. Plotgres does not log it, but most proxies log whole addresses. With nginx, turn the log off there, with the same lines for the proxy as in `location /`:
+[Programs that can't send a header](daily-use.md#event-markers) put their secret at the end of the URL. Plotgres doesn't log it, but most proxies log full URLs. In nginx, turn off the access log for these requests, and copy the proxy lines from `location /`:
 
 ```nginx
 location /api/incoming-events/ {
@@ -188,21 +197,21 @@ location /api/incoming-events/ {
 }
 ```
 
-The log of Plotgres still has each of these requests, with its time, its status and where it came from. The error log of nginx can have the address if Plotgres does not answer. If that matters to you, let the programs use the header `Authorization`.
+Plotgres still logs each of these requests with its time, status and client address. If Plotgres doesn't respond, nginx can still write the URL to its error log. To avoid that too, have the programs send the secret in the `Authorization` header.
 
 ## Applications in the cloud
 
-An [AI application in the cloud](public-api.md#connect-by-signing-in) needs these addresses: `/api/mcp`, `/api/oauth/token`, `/.well-known/oauth-protected-resource/api/mcp` and `/.well-known/oauth-authorization-server`. Its people open the page to sign in themselves, in their browser. So the rest of Plotgres can stay inside your network. Many companies say from which networks their applications come, so you can let in only those.
+An [AI application in the cloud](public-api.md#connect-by-signing-in) must be able to reach `/api/mcp`, `/api/oauth/token`, `/.well-known/oauth-protected-resource/api/mcp` and `/.well-known/oauth-authorization-server`. The rest of Plotgres can stay inside your network, because people open the sign-in page in their own browser. Many providers publish the IP ranges of their applications, so you can allow only those.
 
-Some proxies answer addresses below `/.well-known/` themselves, for example for certificates. They have to pass these two on. If Plotgres is [below a path](#below-a-path), both end with it, or have it in the middle: see the table there.
+Some proxies handle `/.well-known/` themselves, for example for certificates. Make sure that yours forwards the two addresses above. If Plotgres is [below a path](#below-a-path), use the two from the table there instead.
 
 ## In a Node.js application
 
-If Plotgres is [a part of your application](node.md), the proxy is in front of that application. Pass on the same addresses, and [name the proxy](node.md#the-address-of-the-client) in the settings of Plotgres or of your framework.
+If Plotgres is [part of your application](node.md), the proxy is in front of that application. Forward the same addresses, and [set the trusted proxy](node.md#the-address-of-the-client) in Plotgres or in your framework.
 
 ## Check it
 
-**The cookie.** Sign in through the proxy with your own account. If the password contains `"` or `\`, write a `\` before each of them. The command shows the attributes of the cookie, but not its value:
+First, check the cookie. Sign in through the proxy with your own account. The request is JSON, so put a `\` before every `"` or `\` in the password. The command shows the attributes of the cookie without its value:
 
 ```sh
 curl --silent --show-error --output /dev/null --dump-header - https://plotgres.example.com/api/session \
@@ -211,7 +220,7 @@ curl --silent --show-error --output /dev/null --dump-header - https://plotgres.e
 END
 ```
 
-The answer must have the prefix `__Host-` and the word `Secure`:
+The cookie must have the prefix `__Host-` and the attribute `Secure`:
 
 ```text
 HTTP/2 200
@@ -220,9 +229,9 @@ set-cookie: __Host-plotgres_session=...; Path=/; Max-Age=2592000; HttpOnly; Secu
 
 If Plotgres is [below a path](#below-a-path), the prefix is `__Secure-`, and `Path` is that path.
 
-If one of them is missing, `PLOTGRES_PUBLIC_URL` still has an `http://` address, or the container was not created again. If there is no cookie at all, signing in failed: the first line has the status.
+If the prefix or `Secure` is missing, `PLOTGRES_PUBLIC_URL` still has an `http://` address, or the container was not recreated. If there is no cookie at all, signing in failed, and the first line shows the status.
 
-**The address of visitors.** Fail to sign in once, on purpose. Do this from another machine, not from the server:
+Next, check that Plotgres sees the real addresses of visitors. Send a sign-in with a wrong password from another machine, not from the server:
 
 ```sh
 curl https://plotgres.example.com/api/session \
@@ -230,10 +239,10 @@ curl https://plotgres.example.com/api/session \
   --data '{"email": "nobody@example.com", "password": "wrong"}'
 ```
 
-Then look at the log on the server. With `docker run`, use `docker logs plotgres 2>&1` instead:
+Then look at the log on the server. With `docker run`, use `docker logs plotgres 2>&1` instead of `docker compose logs plotgres`:
 
 ```sh
 docker compose logs plotgres | grep api/session | tail -n 1
 ```
 
-The `client_ip` must be the address of the other machine, not that of the proxy or of a Docker network. If your server has IPv6, do it twice: add `--ipv4` to `curl`, then `--ipv6`.
+`client_ip` must be the address of the other machine, not of the proxy or a Docker network. If your server has IPv6, run the check twice, once with `--ipv4` added to `curl` and once with `--ipv6`.
