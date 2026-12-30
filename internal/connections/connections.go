@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -45,6 +46,10 @@ type Service struct {
 	results      Results
 	// helps is whether a language model is set up that helps with SQL. nil means never.
 	helps func(context.Context) (bool, error)
+	// saved wakes WatchRights.
+	saved chan struct{}
+	// checking is held by CheckRights.
+	checking sync.Mutex
 }
 
 // UseSQLHelp sets how to know whether a language model is set up. It is asked only for connections that allow it.
@@ -59,7 +64,7 @@ type Results interface {
 // New returns a Service. It tells queries and results when a connection changes.
 func New(db *pgxpool.Pool, logger *slog.Logger, keys *secret.Keyring, queries *query.Manager,
 	checkSession access.CheckSession, results Results) *Service {
-	return &Service{db: db, logger: logger, keys: keys, queries: queries, tests: newTestLimiter(), checkSession: checkSession, results: results}
+	return &Service{db: db, logger: logger, keys: keys, queries: queries, tests: newTestLimiter(), checkSession: checkSession, results: results, saved: make(chan struct{}, 1)}
 }
 
 // Routes returns the endpoints of this package.
@@ -74,7 +79,8 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPut, Path: "/api/connections/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.update)},
 		{Method: http.MethodDelete, Path: "/api/connections/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.delete)},
 		{Method: http.MethodPost, Path: "/api/connections/{id}/test", Access: server.Administrator, Handler: http.HandlerFunc(s.testSaved)},
-		{Method: http.MethodGet, Path: "/api/connections/{id}/rights", Access: server.Administrator, Handler: http.HandlerFunc(s.listRights)},
+		{Method: http.MethodPost, Path: "/api/connections/{id}/rights", Access: server.Administrator, Handler: http.HandlerFunc(s.lookAtRights)},
+		{Method: http.MethodPut, Path: "/api/connections/{id}/rights/hidden", Access: server.Administrator, Handler: http.HandlerFunc(s.hideExcess)},
 		{Method: http.MethodGet, Path: "/api/connections/{id}/grants", Access: server.Administrator, Handler: http.HandlerFunc(s.listGrants)},
 		{Method: http.MethodPut, Path: "/api/connections/{id}/grants/{user_id}", Access: server.Administrator, Handler: http.HandlerFunc(s.setGrant)},
 		{Method: http.MethodDelete, Path: "/api/connections/{id}/grants/{user_id}", Access: server.Administrator, Handler: http.HandlerFunc(s.deleteGrant)},
@@ -129,6 +135,9 @@ func (c *settings) fields() []any {
 func (c settings) source() any {
 	return []any{c.binding(""), c.Database, c.TimeZone, c.FirstWeekday, c.ExposeUserIdentity}
 }
+
+// databaseUser is whose rights were looked at.
+func (c settings) databaseUser() [3]string { return [3]string{c.place(), c.Database, c.Username} }
 
 // input is a connection as an administrator sends it.
 type input struct {
@@ -498,6 +507,8 @@ type details struct {
 	SSHHostKeyFingerprint string `json:"ssh_host_key_fingerprint"`
 	// IdentityKeyID names the key with which the database checks who runs a query. It is empty if there is none.
 	IdentityKeyID string `json:"identity_key_id"`
+	// RightsCheck is not in the answer to a change.
+	RightsCheck *rightsCheck `json:"rights_check,omitempty"`
 }
 
 type body struct {
@@ -574,7 +585,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 	for i, c := range records {
 		bodies[i] = describe(user, c, levels.Of(c.ID))
 	}
-	if err := s.addHelp(ctx, records, bodies); err != nil {
+	if err := errors.Join(s.addHelp(ctx, records, bodies), s.addRights(ctx, bodies)); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -604,7 +615,7 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	bodies := []body{describe(user, c, level)}
-	if err := s.addHelp(ctx, []record{c}, bodies); err != nil {
+	if err := errors.Join(s.addHelp(ctx, []record{c}, bodies), s.addRights(ctx, bodies)); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -655,6 +666,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, fmt.Errorf("create connection: %w", err))
 		return
 	}
+	s.wakeRights()
 	s.info(r, "connection created", slog.String("connection_id", created.ID))
 	server.WriteJSON(w, http.StatusCreated, describe(server.CurrentUser(ctx), created, access.SQL))
 }
@@ -722,7 +734,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.queries.CloseConnection(updated.ID)
+	s.Forget(updated.ID)
 	s.info(r, "connection updated", slog.String("connection_id", updated.ID))
 	server.WriteJSON(w, http.StatusOK, describe(server.CurrentUser(ctx), updated, access.SQL))
 }
@@ -752,12 +764,17 @@ func (s *Service) replace(ctx context.Context, tx pgx.Tx, id string, in input) (
 	if err := s.saveIdentityKey(ctx, tx, c, &in); err != nil {
 		return updated, nil, err
 	}
-	err = s.write(ctx, tx, c, &updated, "UPDATE plotgres.connections SET (updated_at, "+writtenColumns+") = (now(), "+placeholders+") WHERE id = $1")
+	err = s.write(ctx, tx, c, &updated, "UPDATE plotgres.connections SET (updated_at, rights_due_at, "+writtenColumns+") = (now(), now(), "+placeholders+") WHERE id = $1")
 	if err != nil {
 		return updated, nil, fmt.Errorf("update connection: %w", err)
 	}
 	if err := in.checkSigning(updated.identityKeyID); err != nil {
 		return updated, nil, err
+	}
+	if before.databaseUser() != updated.databaseUser() {
+		if err := forgetExcess(ctx, tx, updated.ID); err != nil {
+			return updated, nil, err
+		}
 	}
 	if err := s.forgetResults(ctx, tx, before, updated); err != nil {
 		return updated, nil, err

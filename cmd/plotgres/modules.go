@@ -81,6 +81,7 @@ type modules struct {
 	features       []feature
 	authentication *auth.Service
 	samlProvider   *samlProvider
+	connections    *connections.Service
 	lists          *lists.Service
 	runs           *runs.Service
 	retention      *retention.Job
@@ -242,7 +243,8 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	keeper := versions.Keeper{Most: cfg.VersionCount}
 	content := kept{stored, keeper}
 	connected := connections.New(db, logger, keys, queries, checkSession, content)
-	m.add(feature{routes: connected.Routes()})
+	m.connections = connected
+	m.add(feature{routes: connected.Routes(), background: works{connected.WatchRights}, now: works{connected.CheckRights}})
 	boards := dashboards.New(db, logger, recheck, keeper)
 	m.add(feature{routes: boards.Routes(), records: versions.Retention(cfg.VersionDays)}) // Of questions too.
 	folders := library.New(db, logger, recheck, func(kind string) access.Level { return questions.Kind(kind).Editing() }, content)

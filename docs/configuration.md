@@ -486,7 +486,7 @@ Some hosts, such as serverless platforms, stop the process between requests. Set
 |---|---|
 | `background` | Plotgres does the work itself. This is the default, and the right choice for a container |
 | `route` | Plotgres does the work only when something calls it, such as cron |
-| `off` | Plotgres refuses new schedules, alerts and reports, and says why. It deletes old records when it starts |
+| `off` | Plotgres refuses new schedules, alerts and reports, and says why. It deletes old records and checks the [rights of database users](security.md#check-what-the-role-can-do) when it starts |
 
 With `route`, set `PLOTGRES_CRON_SECRET` too, and call `/api/due-work` regularly. This crontab line does it every 5 minutes:
 

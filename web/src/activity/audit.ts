@@ -1,5 +1,6 @@
-import type { AccessLevel, AuditEvent } from "../api/types";
+import type { AccessLevel, AuditEvent, ExcessKind } from "../api/types";
 import { accessNames } from "../connections/access";
+import { excessWords } from "../connections/rights";
 import { type Role, roleNames } from "../shell/navigation";
 import { scopeName } from "../tokens/types";
 
@@ -201,6 +202,7 @@ const fieldNames: Record<string, string> = {
   scopes: "Used for",
   expires_at: "End",
   allow_sql_help: "AI SQL assistant may send its schema",
+  hidden_rights: "Hidden warnings about the database user",
   allow_server_programs: "Allowing a user that can control the database server",
   include_files: "CSV files",
   slack_method: "Connected with",
@@ -244,6 +246,9 @@ function nameOfValue(field: string, value: string): string {
   }
   if (field === "scopes") {
     return value.split(", ").map(scopeName).join(", ");
+  }
+  if (field === "hidden_rights") {
+    return value === "" ? "none" : value.split(", ").map((kind) => Object.hasOwn(excessWords, kind) ? excessWords[kind as ExcessKind].short : kind).join(", ");
   }
   if (field === "webhook_channel") {
     return value === "teams" ? "Microsoft Teams" : "a webhook";

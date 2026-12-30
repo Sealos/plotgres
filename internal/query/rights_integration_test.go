@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // rights returns what Rights finds, without what PostgreSQL gives every role in every new database.
@@ -147,6 +148,35 @@ func TestRightsThatAreOnlyInherited(t *testing.T) {
 	}
 }
 
+// The way to a role can need both: switching to one, and what that one inherits.
+func TestRightsThatASwitchLeadsTo(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	if d.version() < 160000 {
+		t.Skip("memberships have no such option")
+	}
+	d.closed()
+	first, second := d.role("first", ""), d.role("second", "BYPASSRLS")
+	d.exec("CREATE TABLE sales (a int)", "GRANT USAGE ON SCHEMA public TO "+first, "GRANT DELETE, SELECT ON sales TO "+second,
+		"GRANT "+first+" TO "+d.reader+" WITH INHERIT FALSE, SET TRUE", "GRANT "+second+" TO "+first+" WITH INHERIT TRUE, SET FALSE")
+	// PostgreSQL lets it.
+	d.exec("SET SESSION AUTHORIZATION "+d.reader, "SET ROLE "+first, "DELETE FROM sales", "RESET ROLE", "RESET SESSION AUTHORIZATION")
+	m := newManager(t, nil)
+	report := d.rights(m)
+	// Nobody inherits BYPASSRLS.
+	if got, want := d.without(report.Rights), []string{"table DELETE on public.sales from group"}; !slices.Equal(got, want) || !slices.Equal(report.Excess, []Excess{ExcessData}) {
+		t.Fatalf("rights = %q with %q, want %q", got, report.Excess, want)
+	}
+	for _, r := range report.Rights {
+		if r.Kind == RightTable {
+			d.exec(r.SQL)
+		}
+	}
+	if left := d.without(d.rights(m).Rights); len(left) > 0 {
+		t.Errorf("after the SQL, it still has %q", left)
+	}
+}
+
 // The owner of a database is in pg_database_owner, which owns the schema public from version 15 on. Nobody can leave that role.
 func TestRightsOfTheOwnerOfADatabase(t *testing.T) {
 	t.Parallel()
@@ -236,9 +266,75 @@ func TestManyRightsAreCut(t *testing.T) {
 	t.Parallel()
 	d := newDatabase(t)
 	d.closed()
-	d.exec(fmt.Sprintf(`DO $$ BEGIN FOR i IN 1..%d LOOP EXECUTE format('CREATE TABLE t%%s (a int); GRANT INSERT ON t%%s TO %s', i, i); END LOOP; END $$`, mostRights+5, d.reader))
+	d.exec("CREATE TABLE sales (a int)", "GRANT DELETE ON sales TO "+d.reader, "GRANT CREATE ON SCHEMA public TO "+d.reader,
+		fmt.Sprintf(`DO $$ BEGIN FOR i IN 1..%d LOOP EXECUTE format('CREATE SEQUENCE s%%s; GRANT USAGE ON SEQUENCE s%%s TO %s', i, i); END LOOP; END $$`, mostRights+5, d.reader))
 	report := d.rights(newManager(t, nil))
 	if !report.Cut {
 		t.Error("nothing says that there are more")
+	}
+	if want := []Excess{ExcessData, ExcessObjects, ExcessOther}; !slices.Equal(report.Excess, want) {
+		t.Errorf("the worst was cut off: %q, want %q", report.Excess, want)
+	}
+
+	// What everybody has fills the list, and counts for nothing itself.
+	d.exec("REVOKE CREATE ON SCHEMA public FROM "+d.reader, "ALTER TABLE sales RENAME TO z_sales",
+		fmt.Sprintf(`DO $$ BEGIN FOR i IN 1..%d LOOP EXECUTE format('DROP SEQUENCE s%%s; CREATE TABLE a%%s (a int); GRANT REFERENCES ON a%%s TO PUBLIC', i, i, i); END LOOP; END $$`, mostRights+5))
+	report = d.rights(newManager(t, nil))
+	if slices.ContainsFunc(report.Rights, func(r Right) bool { return slices.Contains(r.Can, "DELETE") }) {
+		t.Fatal("the list has the right, so this tests nothing")
+	}
+	if want := []Excess{ExcessData}; !slices.Equal(report.Excess, want) {
+		t.Errorf("what is not in the list is lost: %q, want %q", report.Excess, want)
+	}
+}
+
+// What PostgreSQL itself gives to every role is no reason for a warning, in whatever version.
+func TestExcessInRealDatabases(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	m := newManager(t, nil)
+	d.exec("CREATE TABLE sales (a int)", "GRANT SELECT ON sales TO "+d.reader, "CREATE FUNCTION risky() RETURNS integer LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'")
+	step := func(sql string, want ...Excess) {
+		t.Helper()
+		if sql != "" {
+			d.exec(sql)
+		}
+		if report := d.rights(m); !slices.Equal(report.Excess, want) {
+			t.Errorf("after %q: %q, want %q, from %+v", sql, report.Excess, want, report.Rights)
+		}
+	}
+	step("")
+	step("GRANT UPDATE (a) ON sales TO PUBLIC", ExcessData)
+	step("REVOKE UPDATE (a) ON sales FROM PUBLIC")
+	step("CREATE SCHEMA closed; CREATE TABLE closed.sales (a int); GRANT DELETE ON closed.sales TO PUBLIC, " + d.reader)
+	step("GRANT USAGE ON SCHEMA closed TO "+d.reader, ExcessData)
+	step("REVOKE USAGE ON SCHEMA closed FROM " + d.reader)
+	step("GRANT CREATE ON SCHEMA public TO "+d.reader, ExcessObjects)
+	step("GRANT pg_signal_backend TO "+d.reader, ExcessObjects, ExcessOther)
+	makesRoles := []Excess{ExcessObjects, ExcessOther}
+	if d.version() < 160000 {
+		makesRoles = []Excess{ExcessServer}
+	}
+	step("ALTER ROLE "+d.reader+" CREATEROLE", makesRoles...)
+	step("ALTER ROLE "+d.reader+" SUPERUSER", ExcessServer)
+}
+
+// Nobody waits for the regular check, so it leaves half of the connections to people.
+func TestLookingAtRightsInTheBackgroundGoesLast(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	d.conn.MaxConnections = 2
+	m := newManager(t, func(o *Options) { o.Wait, o.OwnWait = 50*time.Millisecond, 50*time.Millisecond })
+	place, err := m.limits.acquire(t.Context(), m.patience(), claim{demands: m.backgroundDemands(d.conn), background: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Rights(InBackground(t.Context()), d.conn); !errors.As(err, new(*BusyError)) {
+		t.Errorf("it did not wait for other background work: %v", err)
+	}
+	d.rights(m) // For a person, there is a place.
+	place.release()
+	if _, err := m.Rights(InBackground(t.Context()), d.conn); err != nil {
+		t.Error(err)
 	}
 }
