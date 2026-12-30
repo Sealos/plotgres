@@ -1,0 +1,41 @@
+kind: question
+id: revenue-by-country
+name: Where revenue comes from
+folder: chart-examples
+connection: Shop
+definition:
+  source:
+    alias: orders
+    schema: public
+    table: orders
+  joins:
+    - type: inner
+      left_alias: orders
+      alias: customers
+      schema: public
+      table: customers
+      left_columns: [customer_id]
+      right_columns: [id]
+  columns:
+    - alias: customers
+      column: country
+      label: Country
+    - alias: orders
+      column: total
+      aggregate: sum
+      label: Revenue
+  filters:
+    - alias: orders
+      column: status
+      operator: not_equals
+      operands: [cancelled]
+  sorts:
+    - column: 1
+      descending: true
+visualization:
+  type: regions
+  x_column: Country
+  number_prefix: €
+  decimals: 0
+  series:
+    - column: Revenue

@@ -1,0 +1,32 @@
+kind: question
+id: quiet-customers
+name: Good customers who went quiet
+description: A dot is a customer with at least five orders in the last 12 months
+folder: chart-examples
+connection: Shop
+sql: |
+  SELECT customers.name, CASE WHEN newsletter THEN 'With newsletter' ELSE 'Without newsletter' END AS newsletter,
+    current_date - max(ordered_at)::date AS days_since_order, sum(total) AS spent
+  FROM customers
+  JOIN orders ON customer_id = customers.id
+  WHERE status <> 'cancelled' AND ordered_at >= now() - interval '12 months'
+    [[AND country = {{country}}]]
+  GROUP BY customers.id
+  HAVING count(*) >= 5
+  ORDER BY days_since_order
+parameters:
+  - name: country
+    label: Country
+    type: text
+visualization:
+  type: scatter
+  x_column: days_since_order
+  group_column: newsletter
+  show_legend: true
+  x_title: Days since the last order
+  y_title: Spent in 12 months
+  number_prefix: €
+  decimals: 0
+  series:
+    - column: spent
+      label: Spent

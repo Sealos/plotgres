@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Takes the pictures of the website and the guides from a real Plotgres: starts an image as docs/installation.md says,
-# adds the example of docs/getting-started.md and the data of a guide, takes the pictures into docs/images, and
+# adds the example of docs/getting-started.md, the data of a guide and the shop of the demo, takes the pictures into docs/images, and
 # removes everything.
 # website/scripts/images.ts says what is on them.
 #
@@ -63,6 +63,12 @@ for attempt in 1 2 3; do
 done
 # The file that the document downloads, from this copy.
 docker compose exec -T postgres psql -U plotgres --quiet --set ON_ERROR_STOP=1 <docs/examples/shop.sql
+# The shop of the demo, for the examples of charts. The role is there already.
+{
+  echo 'CREATE DATABASE demo_shop;'
+  echo '\connect demo_shop'
+  sed '/^CREATE ROLE /d' web/demo/src/shop.sql
+} | docker compose exec -T postgres psql -U plotgres --quiet --set ON_ERROR_STOP=1 >/dev/null
 # The data of a guide, in a database of its own.
 {
   echo 'CREATE DATABASE customers;'
