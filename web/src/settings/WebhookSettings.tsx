@@ -35,12 +35,12 @@ const words: Record<WebhookChannel, Words> = {
     none: "No channel of Teams is connected.",
     variable: "PLOTGRES_TEAMS_WEBHOOKS",
     add: "Add a channel of Teams",
-    nameHint: "What people choose, such as the name of the channel.",
+    nameHint: "The name that people select, such as the name of the channel.",
     address: "Address of the workflow",
     addressHint: "In Teams, open the menu of the channel, choose Workflows and the template “Send webhook alerts to a channel”, and copy its address.",
     // The answer of a workflow comes before it posts anything.
     accepted: (name) => `The workflow took a test message for ${name}. Look for it in Teams.`,
-    removed: "Messages to it are not sent any more, also those that wait. The workflow in Teams stays until you delete it there.",
+    removed: "No more messages are sent to it, including those that are waiting. The workflow in Teams stays until you delete it there.",
   },
   webhook: {
     id: "webhooks",
@@ -49,11 +49,11 @@ const words: Record<WebhookChannel, Words> = {
     none: "There is no webhook.",
     variable: "PLOTGRES_WEBHOOKS",
     add: "Add a webhook",
-    nameHint: "What people choose, such as the name of the program.",
+    nameHint: "The name that people select, such as the name of the program.",
     address: "Address",
     addressHint: "Starts with https://. Plotgres sends a POST request to it.",
     accepted: (name) => `${name} accepted a test message.`,
-    removed: "Messages to it are not sent any more, also those that wait.",
+    removed: "No more messages are sent to it, including those that are waiting.",
   },
 };
 
@@ -196,7 +196,7 @@ function Editor({ channel, webhook, onSaved, onClose }: { channel: WebhookChanne
             {webhook === undefined && <TextField name="name" label="Name" maxLength={60} hint={text.nameHint} data-autofocus />}
             <PasswordField name="address" label={text.address} autoComplete="new-password" hint={webhook === undefined ? text.addressHint : "Leave it empty to keep the one that is stored."} />
             {webhook !== undefined && channel === "webhook" && (
-              <Checkbox name="renew" label="Make a new signing secret" hint="The present one ends at once, so the program refuses messages until it has the new one." />
+              <Checkbox name="renew" label="Create a new signing secret" hint="The present one ends at once, so the program refuses messages until it has the new one." />
             )}
           </FormFields>
           <div className={styles.buttons}>

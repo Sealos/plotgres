@@ -257,7 +257,7 @@ func (v rdVisualization) convertMap(q *foundQuestion) {
 		c.GroupColumn = &group
 	}
 	q.Visualization = c
-	q.approximate("What people read when they click on a place is left out.", "Choose the columns under “Shown of a place” in the settings of the map.")
+	q.approximate("What people read when they click on a place is left out.", "Choose the columns under “Shown for a place” in the settings of the map.")
 }
 
 func (v rdVisualization) convertCounter(q *foundQuestion) {

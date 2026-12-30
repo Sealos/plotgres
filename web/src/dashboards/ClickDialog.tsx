@@ -105,13 +105,13 @@ function ClickForm({ card, filters, columns: shown, onClose, onChange }: ClickDi
     if (click === before) {
       onClose(); // It stays as it is, also what this person cannot see or repair.
     } else if (lost.length > 0) {
-      setProblem("Remove what is not there any more first.");
+      setProblem("Remove what no longer exists first.");
     } else if (click.kind === "filter" && values.length === 0) {
       setProblem("Choose at least one filter, or let a click do something else.");
     } else if ((click.kind === "dashboard" && click.dashboard_id === undefined) || (click.kind === "question" && click.question_id === undefined)) {
       setProblem(`Choose the ${click.kind} to open.`);
     } else if (missing !== undefined) {
-      setProblem(`Say what a date stands for in ${missing.title}.`);
+      setProblem(`Choose which period a date in ${missing.title} stands for.`);
     } else {
       onChange(card, click);
     }
@@ -131,12 +131,12 @@ function ClickForm({ card, filters, columns: shown, onClose, onChange }: ClickDi
         options={offered.map((value) => ({ value, label: value === "steps" && (!isBuilt || isCohort) ? "Nothing" : kinds[value] }))}
         onChange={(event) => { change({ kind: event.target.value as ClickKind }); }}
       />
-      {isCohort && <p className={styles.hint}>Cells of cohorts do nothing on a click yet.</p>}
-      {kind === "steps" && isBuilt && !isCohort && <p className={styles.hint}>Opens a menu: the rows behind the value, a finer period, a split by another column. Only people who may explore the connection see it. For everybody else, a click does nothing.</p>}
-      {kind === "rows" && !isCohort && <p className={styles.hint}>Only people who may explore the connection see the rows, because they have every column of the tables. For everybody else, a click does nothing. To show rows to all, let a click open a question that lists them.</p>}
-      {!isBuilt && !isCohort && <p className={styles.hint}>This question is written in SQL. Plotgres does not guess from SQL which rows are behind a value, so it cannot show them or offer drill-down. Make a question that lists the rows, with a parameter for the value, and let a click open it.</p>}
-      {click.hidden === true && <p className={styles.warning}>It leads to something that you cannot see. It stays as it is unless you choose something else.</p>}
-      {click.archived === true && <p className={styles.warning}>This {click.kind} is in the archive, so a click does nothing. It works again once somebody restores it there. You can also choose another one.</p>}
+      {isCohort && <p className={styles.hint}>Clicking a cohort cell does nothing yet.</p>}
+      {kind === "steps" && isBuilt && !isCohort && <p className={styles.hint}>Opens a menu: the rows behind the value, a finer period, a split by another column. Only people who may explore the connection see it. For everyone else, a click does nothing.</p>}
+      {kind === "rows" && !isCohort && <p className={styles.hint}>Only people who may explore the connection see the rows, because they have every column of the tables. For everyone else, a click does nothing. To show rows to everyone, let a click open a question that lists them.</p>}
+      {!isBuilt && !isCohort && <p className={styles.hint}>This question is written in SQL. Plotgres does not guess from SQL which rows are behind a value, so it cannot show them or offer drill-down. Create a question that lists the rows, with a parameter for the value, and let a click open it.</p>}
+      {click.hidden === true && <p className={styles.warning}>It opens something that you cannot see. It stays that way unless you choose something else.</p>}
+      {click.archived === true && <p className={styles.warning}>This {click.kind} is in the archive, so a click does nothing. It works again once someone restores it. You can also choose another one.</p>}
       {(click.kind === "dashboard" || click.kind === "question") && (
         <TargetPicker
           key={click.kind}
@@ -145,7 +145,7 @@ function ClickForm({ card, filters, columns: shown, onClose, onChange }: ClickDi
           onChoose={(id, name) => { change({ kind: click.kind, target_name: name, values: [], ...(click.kind === "dashboard" ? { dashboard_id: id } : { question_id: id }) }); }}
         />
       )}
-      {(target.error ?? opened.error) !== undefined && <p className={styles.warning}>Where it leads could not be loaded. {(target.error ?? opened.error)?.message}</p>}
+      {(target.error ?? opened.error) !== undefined && <p className={styles.warning}>The target could not be loaded. {(target.error ?? opened.error)?.message}</p>}
       {click.kind === "filter" && filters.length === 0 && <p className={styles.hint}>This dashboard has no filters yet. Add one under Filters first.</p>}
       {click.kind === "dashboard" && target.data !== undefined && targets.length === 0 && <p className={styles.hint}>This dashboard has no filters, so a click opens it as it is.</p>}
       {click.kind === "question" && opened.data !== undefined && targets.length === 0 && <p className={styles.hint}>This question has no parameters, so a click opens it as it is.</p>}
@@ -176,18 +176,18 @@ function ClickForm({ card, filters, columns: shown, onClose, onChange }: ClickDi
               />
             )}
             {own !== "" && to.type === "date" && columns.some(({ name, type, period }) => name === own && isTemporal(type) && period !== undefined && period !== "day") && (
-              <p className={styles.hint}>It gets the first day. For the whole period, use a filter for a period.</p>
+              <p className={styles.hint}>It gets the first day of the period. To pass the whole period, use a period filter.</p>
             )}
           </div>
         );
       })}
       {lost.length > 0 && (
         <div>
-          <p className={styles.warning}>It sets something that is not there any more: {lost.map(({ column }) => column).join(", ")}. Until you remove that, a click does nothing.</p>
+          <p className={styles.warning}>It sets something that no longer exists: {lost.map(({ column }) => column).join(", ")}. A click does nothing until you remove it.</p>
           <Button onClick={() => { change({ ...click, values: values.filter((value) => !lost.includes(value)) }); }}>Remove it</Button>
         </div>
       )}
-      {(click.kind === "filter" || click.kind === "dashboard" || click.kind === "question") && <p className={styles.hint}>A part without a value, or with an empty text, does nothing: a filter cannot look for that.{click.kind === "filter" ? " The same click again takes the filter out. Visitors of a public link can do it too, with filters that they can change." : " Visitors of a public link cannot go there."}</p>}
+      {(click.kind === "filter" || click.kind === "dashboard" || click.kind === "question") && <p className={styles.hint}>Clicking a part without a value, or with empty text, does nothing, because a filter cannot search for that.{click.kind === "filter" ? " Clicking it again removes the filter. Visitors of a public link can do this too, for filters that they can change." : " Visitors of a public link cannot go there."}</p>}
       {problem !== undefined && <p className={styles.problem} role="alert">{problem}</p>}
       <div>
         <Button type="submit" variant="primary">Apply</Button>{" "}
@@ -207,7 +207,7 @@ function TargetPicker({ kind, chosen, onChoose }: { kind: "dashboard" | "questio
       <span aria-hidden="true">{title}</span>
       <Picker
         label={`Search ${kind}s`}
-        empty={found === undefined || loading ? "Loading" : `No ${kind} has these words.`}
+        empty={found === undefined || loading ? "Loading" : `No ${kind} matches.`}
         groups={[{ label: `${title}s`, options: found?.map(({ id, name }) => ({ key: id, label: name })) ?? [] }]}
         onSearch={setSearch}
         hasMore={onMore !== undefined}

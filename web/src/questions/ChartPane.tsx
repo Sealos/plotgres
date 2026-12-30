@@ -72,13 +72,13 @@ export const ChartPane = memo(function ChartPane({ result, label, chart, onChang
   }
   const summarize = rows !== "summarized" && onSummarize !== undefined && <Button icon="plus" onClick={onSummarize}>Add a calculation</Button>;
   const advice = rows === "summarized" ? (
-    <EmptyState title="Nothing clear to draw">
-      The result has no amounts, only identifiers. To draw them, choose a chart in its settings.
+    <EmptyState title="No obvious chart">
+      The result has identifiers but no amounts. To draw them anyway, choose a chart in the settings.
     </EmptyState>
   ) : (
     <EmptyState title="Summarize the rows first" action={summarize}>
       A chart needs a number for each place on its axis, for example a count for each month.
-      {start !== undefined && " To draw these rows as they are, choose a chart in its settings."}
+      {start !== undefined && " To draw these rows as they are, choose a chart in the settings."}
     </EmptyState>
   );
   if (start === undefined) {
@@ -246,7 +246,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
         />
       ) : (
         <fieldset className={styles.series} aria-labelledby={`${id}-values`}>
-          <div id={`${id}-values`} className={styles.heading}>{kind.located ? "Shown of a place" : "Values"}</div>
+          <div id={`${id}-values`} className={styles.heading}>{kind.located ? "Shown for a place" : "Values"}</div>
           {seriesOptions.map((name) => (
             <Checkbox
               key={name}
@@ -364,7 +364,7 @@ function Placing({ result, spec, onChange }: SettingsProps) {
         />
       ))}
       {onRight.length === 0 ? (
-        <p className={styles.hint}>The right axis is for another unit, such as % beside €.{lines && " It is for lines, because the heights of bars side by side are compared."}</p>
+        <p className={styles.hint}>Use the right axis for a second unit, such as % next to €.{lines && " Only lines can use it, because people compare the heights of bars that stand side by side."}</p>
       ) : (
         <>
           <TextField
@@ -378,7 +378,7 @@ function Placing({ result, spec, onChange }: SettingsProps) {
           />
           <FormatFields name="chart-right" format={rightFormat} labels={rightLabels} hasNumbers hasDates={false} onChange={(next) => { change({ format: next }); }} />
           {haveSameUnits(format, rightFormat) && <p className={styles.warning}>Both axes have the same unit. One axis compares such numbers better. If the units differ, write them before or after the numbers.</p>}
-          <p className={styles.hint}>Where two axes meet or cross says nothing, because it depends on their scales. Both have zero at the same height, unless fixed ends of the left one leave no room for that.</p>
+          <p className={styles.hint}>Where lines on two axes cross means nothing, because it depends on their scales. Zero is at the same height on both, unless the fixed ends of the left axis leave no room for that.</p>
         </>
       )}
     </Fold>
@@ -576,7 +576,7 @@ function Details({ result, spec, onChange }: SettingsProps) {
       {type === "boxplot" && (
         <Fold title="Ends of the scale" isOpen={spec.yMin !== undefined || spec.yMax !== undefined}>
           <Ends spec={spec} onChange={onChange} />
-          <p className={styles.hint}>Choose them if a few outliers are so far away that the boxes get too small. The chart says what is beyond them.</p>
+          <p className={styles.hint}>Set these if a few distant outliers make the boxes too small. The chart says how much lies beyond them.</p>
         </Fold>
       )}
       {kindOf(type).ranges && <Ranges spec={spec} onChange={onChange} />}
@@ -618,7 +618,7 @@ function Details({ result, spec, onChange }: SettingsProps) {
           <TextField name="chart-x-title" label="Horizontal title" autoComplete="off" maxLength={100} value={spec.xTitle ?? ""} onChange={(event) => { change({ xTitle: event.target.value }); }} />
           <TextField name="chart-y-title" label="Vertical title" autoComplete="off" maxLength={100} value={spec.yTitle ?? ""} onChange={(event) => { change({ yTitle: event.target.value }); }} />
           <Ends spec={spec} onChange={onChange} />
-          {kindOf(type).fromZero && <p className={styles.hint}>Zero is always on the axis, so that sizes can be compared.</p>}
+          {kindOf(type).fromZero && <p className={styles.hint}>The axis always includes zero, so that sizes can be compared.</p>}
         </Fold>
       )}
       {type !== "cohort" && (

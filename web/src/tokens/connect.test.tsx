@@ -195,5 +195,5 @@ it("comes back to it from a provider, which knows only the page, and asks for no
   expect(sent("POST /api/oauth/check").at(-1)).toEqual({ query });
   sessionStorage.clear();
   open({}, "/connect");
-  expect(await screen.findByText(/Nothing waits for your answer here/)).toBeDefined();
+  expect(await screen.findByText(/There is no request to answer here/)).toBeDefined();
 });

@@ -42,7 +42,7 @@ export function EmbeddingSettings() {
             <Dialog
               open={adding}
               title={created === undefined ? "New key for another site" : "The new key"}
-              {...(created === undefined ? {} : { loses: "The secret is not shown again. You can make a new key." })}
+              {...(created === undefined ? {} : { loses: "The secret is not shown again. You can create a new key." })}
               onClose={close}
             >
               {created === undefined ? <NewKey needsPassword={settings.needs_password} needsCode={settings.needs_code === true} onCreated={(key) => { setCreated(key); embedding.reload(); }} /> : <NewestKey created={created} onDone={close} />}
@@ -82,7 +82,7 @@ function Switch({ settings, onChange }: { settings: Settings; onChange: (setting
           label="Allow other sites to show dashboards with signed tokens"
           defaultChecked={settings.enabled}
           disabled={isFixed}
-          hint={explained("Without it, all of them stop at once. They work again when you allow it again.", isFixed && "PLOTGRES_SIGNED_EMBEDDING")}
+          hint={explained("If you turn this off, all of them stop immediately. They work again when you turn it back on.", isFixed && "PLOTGRES_SIGNED_EMBEDDING")}
         />
       </FormFields>
       <p>
@@ -130,7 +130,7 @@ function Keys({ keys, onDeleted }: { keys: readonly EmbedKey[]; onDeleted: () =>
                 <span className={styles.detail}>
                   {used === null ? "Never used" : <>Last used <TimeAgo time={used} /></>}. Made{maker !== null && ` by ${maker.name}`} <TimeAgo time={created_at} />.
                 </span>
-                {!readable && <span className={styles.detail}>It was encrypted with a key that this server does not have. Make a new one.</span>}
+                {!readable && <span className={styles.detail}>It was encrypted with a key that this server does not have. Create a new one.</span>}
               </>
             ),
           },
@@ -150,7 +150,7 @@ function Keys({ keys, onDeleted }: { keys: readonly EmbedKey[]; onDeleted: () =>
           }
         }}
       >
-        Every page that uses it stops within a second. To replace a key without a break, make a new one first, give it to the site, and delete the old one when it is not used any more.
+        Every page that uses it stops within a second. To replace a key without interruption, create a new one first, give it to the site, and delete the old one when nothing uses it any more.
       </ConfirmDialog>
     </>
   );
@@ -196,7 +196,7 @@ function NewKey({ needsPassword, needsCode, onCreated }: { needsPassword: boolea
   return (
     <Form pending={pending} errors={errors} validate={(values) => requireFields(values, { name: "Enter a name.", ...proofRequired(values) })} onSubmit={(values) => { void create(values); }}>
       <p>
-        <strong>Whoever has this key can see everything that the dashboards for other sites can show</strong>, for every customer. Give it only to the server of the site, never to a browser.
+        <strong>Anyone who has this key can see everything that the dashboards for other sites can show</strong>, for every customer. Give it only to the server of the site, never to a browser.
       </p>
       <FormFields saving={pending}>
         <TextField name="name" label="Name" hint="Which site uses it, such as Customer portal." maxLength={200} data-autofocus />

@@ -100,7 +100,7 @@ export function EventsForVisitors({ choice: { ended, isOutdated, chosen, fresh, 
         checked={isOn}
         onChange={({ target }) => { setIsOn(target.checked); }}
         label="Visitors may see events"
-        hint={`${isNew ? `The ${count(fresh)} that charts over time can show here, and no later ones.` : `The ${count(chosen)} that somebody chose.`}${hasQuestions ? " Events from questions are never shown to visitors." : ""}`}
+        hint={`${isNew ? `The ${count(fresh)} that charts over time can show here, and no later ones.` : `The ${count(chosen)} that someone chose.`}${hasQuestions ? " Events from questions are never shown to visitors." : ""}`}
       />
       {isOn && (
         <div>

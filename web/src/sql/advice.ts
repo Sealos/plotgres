@@ -91,7 +91,7 @@ export function adviceFor(sql: string): Advice | undefined {
   }
   return {
     message: [
-      ...(wheres.length > 0 ? ["Without a value, nothing is left after WHERE. Begin with a condition that is always there, such as true."] : []),
+      ...(wheres.length > 0 ? ["Without a value, nothing is left after WHERE. Begin with a condition that is always true, such as true."] : []),
       ...(equals.length > 0 ? ["PostgreSQL compares with a single =."] : []),
     ].join(" "),
     sql: fixed + sql.slice(end),

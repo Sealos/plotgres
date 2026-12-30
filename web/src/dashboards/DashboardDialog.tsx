@@ -137,9 +137,9 @@ function DetailsForm({ details, confirmLabel, asksForFolder = false, onSubmit, o
           label="Refresh automatically"
           defaultValue={String(current ?? 0)}
           options={[{ value: "0", label: "Never" }, ...options.map(({ seconds, label }) => ({ value: String(seconds), label }))]}
-          hint="While someone looks at it. Each refresh runs every query again, except those of scheduled questions."
+          hint="Only while someone has it open. Each refresh runs every query again, except those of scheduled questions."
         />
-        {!asksForFolder && <Checkbox name="events" label="Event markers" hint="Lines on charts over time that say what happened." defaultChecked={details.hide_events !== true} />}
+        {!asksForFolder && <Checkbox name="events" label="Event markers" hint="Lines on time charts that show what happened when." defaultChecked={details.hide_events !== true} />}
       </FormFields>
       <div>
         <Button type="submit" variant="primary" pending={pending} disabled={asksForFolder && !places.isLoaded}>{confirmLabel}</Button>{" "}

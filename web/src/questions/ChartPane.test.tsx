@@ -293,7 +293,7 @@ it("keeps one of the series that are drawn on the left", () => {
 it("says when two axes do not share zero", () => {
   show();
   set("Axis of costs", "right");
-  expect(screen.getByText(/zero at the same height, unless fixed ends/)).toBeDefined();
+  expect(screen.getByText(/Zero is at the same height on both, unless the fixed ends/)).toBeDefined();
 });
 
 it("shows the value that was chosen last in every type with one value, and all of them after it", () => {
@@ -442,7 +442,7 @@ it("does not tell people to summarize what they cannot change, or what is summar
   expect(screen.queryByRole("heading", { name: "Summarize the rows first" })).toBeNull();
   cleanup();
   show(result({ region: "text", user_id: "integer" }, ["North", "5"], ["South", "6"]), undefined, { rows: "summarized", onSummarize: vi.fn() });
-  expect(screen.getByRole("heading", { name: "Nothing clear to draw" })).toBeDefined();
+  expect(screen.getByRole("heading", { name: "No obvious chart" })).toBeDefined();
   expect(screen.queryByRole("button", { name: "Add a calculation" })).toBeNull();
   cleanup();
   show(result({ region: "text" }, ["North"], ["South"]), undefined, { rows: "summarized" });

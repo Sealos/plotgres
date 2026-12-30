@@ -89,7 +89,7 @@ function DetailsForm({ user, own, onChanged, onRefused }: UserSettingsProps & { 
       setShown(detailsOf(saved));
       setValues((current) => settle(current, values, detailsOf(saved)));
       const linkEnded = passwords && saved.active && !saved.has_password && (saved.email !== shown.email || saved.role !== shown.role);
-      toast("success", `${saved.name} was saved.${linkEnded ? " An earlier link stopped working, so make a new one." : ""}`);
+      toast("success", `${saved.name} was saved.${linkEnded ? " An earlier link stopped working, so create a new one." : ""}`);
       onChanged(saved);
     } catch (error) {
       setErrors(toFormErrors(error, { ...userErrorFields, last_administrator: "role" }));
@@ -187,9 +187,9 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
 
   const actions: Record<Action, { title: string; confirm: string; failed: string; text: ReactNode; run: (signal: AbortSignal) => Promise<void> }> = {
     link: {
-      title: hasPassword ? `Reset the password of ${name}?` : hasIdentity ? `Make a password link for ${name}?` : `Make a new link for ${name}?`,
-      confirm: hasPassword ? "Reset password" : byEmail ? "Send link" : "Make link",
-      failed: hasPassword ? `The password of ${name} was not reset.` : `No new link for ${name} was made.`,
+      title: hasPassword ? `Reset the password of ${name}?` : hasIdentity ? `Create a password link for ${name}?` : `Create a new link for ${name}?`,
+      confirm: hasPassword ? "Reset password" : byEmail ? "Send link" : "Create link",
+      failed: hasPassword ? `The password of ${name} was not reset.` : `No new link for ${name} was created.`,
       text: (
         <>
           {hasPassword && "Their password stops working and they are signed out everywhere, both at once. "}
@@ -213,7 +213,7 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
           toast("success", `A link to choose a password is on its way to ${name}.`);
         } else if (signal.aborted) {
           const done = hasPassword ? `The password of ${name} was reset` : `The earlier link for ${name} was replaced`;
-          toast("success", `${done}, but the new link was not shown. Make another one on their page.`);
+          toast("success", `${done}, but the new link was not shown. Create another one on their page.`);
         } else {
           setCreated({ name, link });
         }
@@ -235,7 +235,7 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
       title: `Sign ${name} out everywhere?`,
       confirm: "End all sessions",
       failed: `${name} was not signed out.`,
-      text: "Every browser where they are signed in asks them to sign in again. What they have not saved can get lost.",
+      text: "Every browser where they are signed in asks them to sign in again. They can lose unsaved changes.",
       run: async () => {
         await api.request(`/api/users/${id}/sessions`, { method: "DELETE" });
         toast("success", `${name} was signed out everywhere.`);
@@ -263,7 +263,7 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
       title: `Let the email connect ${name}?`,
       confirm: "Allow",
       failed: `${name} was not changed.`,
-      text: `Whoever signs in next through a provider that confirms ${user.email} gets this account, once. Check that the address still belongs to ${name}, and not to someone who got it later.`,
+      text: `The next person who signs in through a provider that confirms ${user.email} gets this account, once. Check that the address still belongs to ${name}, and not to someone who got it later.`,
       run: async () => {
         onChanged(await api.request<UserAccount>(`/api/users/${id}`, { method: "PATCH", body: { allow_email: user.email } }));
         toast("success", `${name} is connected when they next sign in through a provider.`);
@@ -335,7 +335,7 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
               : `This user cannot sign in, because no provider that is set up is connected to them.${user.can_allow_email ? " You can allow that their email connects them." : ""}`
             : hasPassword
             ? `This user can sign in${user.has_second_factor === true ? ", with their password and a code from an app" : ""}.`
-            : "This user has not chosen a password yet. A link works for 24 hours, and until you change the email or the role. If it is lost or does not work, make a new one."
+            : "This user has not chosen a password yet. A link works for 24 hours, and until you change the email or the role. If it is lost or does not work, create a new one."
           : user.group_account === "ended"
           ? "This user had an account only because of a group at a sign-in provider, and is in none any more. If they come back to one, they can sign in again. To prevent that, choose Deactivate."
           : "This user cannot sign in. What they made is still there."}{" "}
@@ -345,7 +345,7 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
       <div className={styles.actions}>
         {active ? (
           <>
-            {passwords && <Button icon="key" onClick={ask("link")}>{hasPassword ? "Reset password" : hasIdentity ? "Make a password link" : "Make a new link"}</Button>}
+            {passwords && <Button icon="key" onClick={ask("link")}>{hasPassword ? "Reset password" : hasIdentity ? "Create a password link" : "Create a new link"}</Button>}
             {canInvite && <Button onClick={ask("invite")}>Send an invitation</Button>}
             {(hasPassword || connected.length > 0) && <Button onClick={ask("sessions")}>End all sessions</Button>}
             {user.has_second_factor === true && <Button onClick={ask("factor")}>Reset two-factor authentication</Button>}

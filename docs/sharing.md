@@ -31,7 +31,7 @@ You need to be an editor or administrator, with access to every card that the li
 
 1. Under **Share**, choose the whole dashboard or a single card.
 2. Choose when the link ends. The default is 30 days.
-3. Check the [list of tables](#see-which-tables-are-public) that the link uses, and press **Make public link**.
+3. Check the [list of tables](#see-which-tables-are-public) that the link uses, and press **Create public link**.
 4. Copy the link. It is shown only once, because Plotgres stores only a hash of it. If you lose it, make a new one.
 
 A public link always shows the current dashboard, including changes made later. Everyone who can edit the dashboard sees it marked as **Public**.

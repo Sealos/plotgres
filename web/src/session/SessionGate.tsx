@@ -365,7 +365,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
               about it that arrives late. */}
           <div key={status.user.id} style={{ display: "contents" }}><ToastProvider>{children}</ToastProvider></div>
           <Dialog open={status.lookedAs !== undefined && !status.ended} title="You see Plotgres as yourself again" onClose={() => { setStatus({ ...status, lookedAs: undefined }); }}>
-            <p>You do not look as {status.lookedAs} any more. It ends after 15 minutes, when somebody ends it in another tab, and when one of you signs out or gets another role.</p>
+            <p>The preview as {status.lookedAs} has ended. That happens after 15 minutes, when you end it in another tab, and when one of you signs out or gets another role.</p>
             <div><Button variant="primary" onClick={() => { setStatus({ ...status, lookedAs: undefined }); }}>OK</Button></div>
           </Dialog>
           <Dialog open={status.ended} title="Your session has ended" dismissible={false} onClose={() => undefined}>

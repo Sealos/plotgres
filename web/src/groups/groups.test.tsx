@@ -39,13 +39,13 @@ it("lists the groups beside the people, and makes one", async () => {
   const row = await screen.findByRole("row", { name: /Sales/ });
   expect(row.textContent).toContain("Made here, 1 person");
   expect(row.textContent).toContain("Explore on Shop");
-  press("Make a group");
+  press("Create a group");
   answers["POST /api/people-groups"] = () => Response.json({ error: { code: "name_taken", message: "There is a group with this name already." } }, { status: 409 });
   fireEvent.input(screen.getByLabelText("Name"), { target: { value: " Sales " } });
-  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Make group" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Create group" }));
   expect(await screen.findByText("There is a group with this name already.")).toBeDefined();
   answers["POST /api/people-groups"] = () => Response.json({ ...sales, members: 0, access: [] }, { status: 201 });
-  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Make group" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Create group" }));
   await waitFor(() => { expect(router.state.location.pathname).toBe("/users/groups/s"); });
   expect(sent("POST /api/people-groups")).toEqual([{ name: "Sales" }, { name: "Sales" }]);
 });
@@ -64,12 +64,12 @@ it("stays where the person is if a group is made after its dialog was closed", a
   let answer: () => void = () => undefined;
   answers["POST /api/people-groups"] = () => new Promise((resolve) => { answer = () => { resolve(Response.json(sales, { status: 201 })); }; });
   await screen.findByRole("row", { name: /Sales/ });
-  press("Make a group");
+  press("Create a group");
   fireEvent.input(screen.getByLabelText("Name"), { target: { value: "Late" } });
-  press("Make group");
+  press("Create group");
   press("Cancel");
   answer();
-  expect((await screen.findAllByText(/The group “Late” was made/)).length).toBeGreaterThan(0);
+  expect((await screen.findAllByText(/The group “Late” was created/)).length).toBeGreaterThan(0);
   expect(router.state.location.pathname).toBe("/users/groups");
 });
 
@@ -118,7 +118,7 @@ it("says how many people lose something before a group is deleted", async () => 
   // Neither of the others has anything from the group.
   answers["GET /api/people-groups/s"] = () => Response.json({ ...sales, members: 3, people: [person("1", "Ada", "administrator"), person("2", "Bo"), { ...person("4", "Gone"), active: false }] });
   fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-  expect(screen.getByText(/1 person loses at once what only this group gives/)).toBeDefined();
+  expect(screen.getByText(/1 person loses the access that only this group gives/)).toBeDefined();
   press("Delete group");
   await waitFor(() => { expect(router.state.location.pathname).toBe("/users/groups"); });
   expect(sent("DELETE /api/people-groups/s")).toHaveLength(1);

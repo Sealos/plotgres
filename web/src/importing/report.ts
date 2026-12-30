@@ -85,11 +85,11 @@ const plans: Record<ItemAction, string> = {
   create: "New",
   update: "Updated, because it changed there",
   unchanged: "Nothing to do: it is here as it is there",
-  changed_here: "Stays as it is, because somebody changed it here",
+  changed_here: "Stays as it is, because someone changed it here",
   archived_here: "Stays in the archive",
-  deleted_here: "Stays deleted, because somebody deleted it here",
+  deleted_here: "Stays deleted, because someone deleted it here",
   left_out: "Left out",
-  closed_there: "Stays as it is: it changed there, and not everybody may see it there any more, but others see it here",
+  closed_there: "Stays as it is: it changed there, and is no longer visible to everyone there, but others see it here",
   none: "Not imported",
 };
 
@@ -99,7 +99,7 @@ export function describePlan({ action, moves }: ImportedItem): string {
     return plans[action];
   }
   if (action === "changed_here") {
-    return "Moved to a folder of the team, with what somebody changed here";
+    return "Moved to a team folder, with the changes that someone made here";
   }
   return action === "update" ? "Updated, and moved to a folder of the team" : "Moved to a folder of the team";
 }

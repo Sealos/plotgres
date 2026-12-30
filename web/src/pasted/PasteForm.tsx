@@ -242,7 +242,7 @@ export function PasteForm({ list, onCancel, onSaved }: { list: PastedList | unde
               />
             </div>
             <Checkbox name="private" label="Only for me" checked={isPrivate}
-              hint={isPrivate ? "Nobody else sees it, not even administrators. Only your private questions can use it." : "Everybody who may explore the connection can use it. You, administrators and people with the access SQL can change it."}
+              hint={isPrivate ? "Nobody else can see it, not even administrators. Only your private questions can use it." : "Everyone who can explore the connection can use it. You, administrators and people with SQL access can change it."}
               onChange={(event) => { setPrivate(event.target.checked); }}
             />
           </>

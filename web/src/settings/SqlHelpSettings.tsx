@@ -49,8 +49,8 @@ export function SqlHelpSettings() {
         return (
           <div className={styles.group}>
             <PageSection id="sql-help" ref={region} title="AI SQL assistant" description="A language model of your choice can propose, explain and correct SQL. It gets the names of tables and columns, never rows.">
-              {settings === null && <p>It is off: no model is set up, and nothing is sent.</p>}
-              {settings?.source === "environment" && <p>It is set where Plotgres runs, so it cannot be changed here.</p>}
+              {settings === null && <p>It is off. No model is set up, and nothing is sent.</p>}
+              {settings?.source === "environment" && <p>It is set on the server, so it cannot be changed here.</p>}
               {settings !== null && <Facts settings={settings} answer={answer} />}
               {settings !== null && <Test key={`test ${String(changes)}`} />}
               {settings?.source !== "environment" && (

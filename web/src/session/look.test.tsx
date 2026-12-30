@@ -57,7 +57,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const bar = () => screen.findByRole("region", { name: "Seeing as somebody else" });
+const bar = () => screen.findByRole("region", { name: "Viewing as someone else" });
 
 it("starts on the page of a user and ends in the bar, and keeps the unsaved work of the administrator", async () => {
   sessionStorage.setItem("plotgres.draft.u1.new", "{}");
@@ -75,7 +75,7 @@ it("starts on the page of a user and ends in the bar, and keeps the unsaved work
 
   fireEvent.click(within(shown).getByRole("button", { name: "Exit preview" }));
   await screen.findByRole("button", { name: "See as this user" });
-  expect(screen.queryByRole("region", { name: "Seeing as somebody else" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Viewing as someone else" })).toBeNull();
   expect(router.state.location.pathname).toBe("/users/u2");
   expect(sessionStorage.getItem("plotgres.draft.u1.new")).toBe("{}");
 });
@@ -132,8 +132,8 @@ it("shows the page of the administrator again when the time is over", async () =
   await bar();
   state.looking = false;
   const dialog = await screen.findByRole("dialog", { name: "You see Plotgres as yourself again" }, { timeout: 5000 });
-  expect(dialog.textContent).toContain("You do not look as Bo any more.");
-  expect(screen.queryByRole("region", { name: "Seeing as somebody else" })).toBeNull();
+  expect(dialog.textContent).toContain("The preview as Bo has ended.");
+  expect(screen.queryByRole("region", { name: "Viewing as someone else" })).toBeNull();
   fireEvent.click(within(dialog).getByRole("button", { name: "OK" }));
   await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });
 });

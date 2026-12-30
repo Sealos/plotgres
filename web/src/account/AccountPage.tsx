@@ -34,7 +34,7 @@ export function AccountPage() {
       <PageHeader title="Your account" description={`${user.email}, ${roleNames[user.role].toLowerCase()}`} />
       <div>
         <GroupsEnded identities={signIn.data?.identities ?? []} />
-        <PageSection title="Name" description="Others see it on what you make.">
+        <PageSection title="Name" description="Other people see this name on your questions and dashboards.">
           <NameForm />
         </PageSection>
         <AppearanceSection />
@@ -59,7 +59,7 @@ function GroupsEnded({ identities }: { identities: readonly Identity[] }) {
   const names = identities.filter((identity) => identity.groups_ended_by_password).map((identity) => identityName(identity, identities)).join(" or ");
   return names !== "" && (
     <p className={styles.notice}>
-      <strong>What your groups at {names} gave you has ended,</strong> because you signed in with your password: sign out, and sign in through {names} to get back what they still give.
+      <strong>You no longer have the access that your groups at {names} gave you,</strong> because you signed in with your password. To get it back, sign out and sign in through {names}.
     </p>
   );
 }
@@ -198,7 +198,7 @@ function Sessions({ sessions }: { sessions: ReturnType<typeof useResource<{ sess
     <PageSection
       ref={region}
       title="Where you are signed in"
-      description="End a session that you do not know, and change your password."
+      description="If you do not recognize a session, end it and change your password."
     >
       <ResourceView resource={sessions} loading="Loading your sessions" failed="Your sessions could not be loaded">
         {({ sessions: items }) => (

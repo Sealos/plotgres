@@ -255,7 +255,7 @@ describe("the builder", () => {
     await act(() => new Promise((resolve) => { setTimeout(resolve, 20); }));
     fireEvent.click(button(/^code is 7/));
     click("Value: 7");
-    fireEvent.click(await screen.findByRole("button", { name: "Take the value away" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Clear the value" }));
     answer();
     expect(await screen.findByText(/^Taken away, because/)).toBeDefined();
     await act(() => new Promise((resolve) => { setTimeout(resolve, 20); }));

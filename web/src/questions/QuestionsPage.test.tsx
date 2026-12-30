@@ -26,7 +26,7 @@ it("tells a person without access whom to ask, and not that there are no questio
 
 it("says that nobody saved a question to a person with access", async () => {
   open([{ id: "c1", name: "Shop", access: "view" }]);
-  expect(await screen.findByText("Nobody has saved a question that you may see.")).toBeDefined();
+  expect(await screen.findByText("There are no saved questions that you can see.")).toBeDefined();
 });
 
 it("finds the access that was given since the lists were loaded", async () => {
@@ -34,6 +34,6 @@ it("finds the access that was given since the lists were loaded", async () => {
   let asked = 0;
   // The first answer is that of the shell, before somebody gave access.
   server.routes["GET /api/connections"] = () => Response.json({ connections: asked++ === 0 ? [] : [{ id: "c1", name: "Shop", access: "view" }] });
-  expect(await screen.findByText("Nobody has saved a question that you may see.")).toBeDefined();
+  expect(await screen.findByText("There are no saved questions that you can see.")).toBeDefined();
   expect(server.sent("GET /api/questions").length).toBeGreaterThan(1);
 });

@@ -77,7 +77,7 @@ export function AccessEditor({ connection }: { connection: ConnectionDetails }) 
                 </form>
               )}
               {items.length === 0 ? (
-                <EmptyState title="No overrides">{groups.length === 0 ? "Everyone has the default access." : "Nobody has an access of their own. The groups below give some."}</EmptyState>
+                <EmptyState title="No overrides">{groups.length === 0 ? "Everyone has the default access." : "Nobody has access of their own. The groups below give access."}</EmptyState>
               ) : (
                 <ListTable
                   label="Users with their own access"

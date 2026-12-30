@@ -216,7 +216,7 @@ export function AlertForm({ questionId, questionName, alert, settings, channels,
           <Select name="pause" label="Pause" options={pauseOptions(pause)} value={String(pause)} onChange={(event) => { setPause(Number(event.target.value)); }} />
         )}
         <RecipientFields recipients={recipients} hasEmail={settings.channels.includes("email")} optional
-          hint="One on each line. Without any recipient, the alert only shows its state in the list."
+          hint="One per line. Without recipients, the alert only shows its state in the list."
           nowhere={`The alert only shows its state in the list, until ${user.role === "administrator" ? "you set up" : "an administrator sets up"} email, Slack, Teams or a webhook.`} />
         <Fold title="What messages say besides the name" open={include.question || include.condition || include.value}>
           <p>Recipients may have no access to Plotgres. Choose only what they may know.</p>

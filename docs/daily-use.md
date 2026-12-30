@@ -683,7 +683,7 @@ SELECT name, kind, revenue, place FROM stores
 
 - **Colour by** gives each name a colour. If there are more than eight names, the others share a grey. Numbers get a scale of five blues with about as many places in each, labelled with the name of the column. Numbers that identify something, such as a year, are treated as names.
 - **Size by** scales the area of a point, or the width of a line, by a number.
-- **Shown of a place** sets the columns that people read when they click a place. Visitors of a [public link](sharing.md) get these columns and no others.
+- **Shown for a place** sets the columns that people read when they click a place. Visitors of a [public link](sharing.md) get these columns and no others.
 
 The mouse wheel zooms after you click the map. Before that, it scrolls the page. On a phone, move the map with two fingers. With the keyboard, go to the map with Tab, move it with the arrow keys, and zoom with plus and minus. The arrow button goes through the places one by one, and the table button shows all rows, with places in words.
 
@@ -978,7 +978,7 @@ While you edit a dashboard, choose **What a click does** in the menu of a card.
 - If the filter, the column or the target is gone, a click does nothing until you choose again. If the target is in the archive, it works again once someone restores it.
 - Only people who can open the target can go there. If it is in your personal folder, move it to a team folder first.
 
-For questions in SQL, Plotgres doesn't guess which rows are behind a value, because a wrong guess would look right. Make a question that lists the rows, with a parameter for the value, and let a click open it. You can also use this to show rows to viewers, with only the columns meant for them.
+For questions in SQL, Plotgres doesn't guess which rows are behind a value, because a wrong guess would look right. Create a question that lists the rows, with a parameter for the value, and let a click open it. You can also use this to show rows to viewers, with only the columns meant for them.
 
 ### Where a click does something
 

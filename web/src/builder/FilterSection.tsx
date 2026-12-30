@@ -363,7 +363,7 @@ function ParameterSettings({ filter, option, change }: { filter: Filter; option:
               value={filter.parameter}
               options={[
                 ...others.map((each) => ({ value: each.name, label: labelOf(each) })),
-                { value: newParameter, label: "A value of its own" },
+                { value: newParameter, label: "Its own value" },
               ]}
               onChange={(event) => {
                 if (event.target.value === newParameter) {
