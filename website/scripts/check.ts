@@ -120,7 +120,7 @@ function neededSources(file: string, elements: Element[]): Record<string, string
 
 /** Anchors of headings that have another name now. Release notes and other websites link to them, so they stay. */
 const earlierAnchors: Record<string, readonly string[]> = {
-  "daily-use": ["help-with-sql", "questions-without-sql", "see-who-comes-back", "see-how-values-spread", "pasted-lists", "earlier-versions", "events", "go-deeper-with-a-click", "next-steps", "export-to-excel"],
+  "daily-use": ["help-with-sql", "questions-without-sql", "see-who-comes-back", "see-how-values-spread", "pasted-lists", "earlier-versions", "events", "go-deeper-with-a-click", "next-steps", "export-to-excel", "show-a-dashboard-on-a-screen-on-the-wall", "what-else-to-know"],
   configuration: ["help-with-sql"],
   api: ["help-with-sql", "pasted-lists"],
   security: ["a-second-factor", "earlier-versions", "dashboards-inside-of-other-sites", "help-with-sql-leaves-plotgres", "pasted-lists"],

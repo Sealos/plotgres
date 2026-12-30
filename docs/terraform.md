@@ -2,22 +2,22 @@
 
 <!--
 title: Install Plotgres on Kubernetes with Terraform
-description: A Terraform and OpenTofu module that installs Plotgres in a Kubernetes cluster you already have, with its inputs, secrets and updates.
+description: Install Plotgres in an existing Kubernetes cluster with a Terraform and OpenTofu module. Covers its inputs, secrets, state, updates and removal.
 -->
 
-This module installs Plotgres in a Kubernetes cluster that you already have. It installs the [Helm chart](kubernetes.md) in a namespace that exists, and creates the Secrets if you do not have them. You provide the PostgreSQL database (14 or later) where Plotgres keeps its own data.
+Use this module to install Plotgres in a Kubernetes cluster you already have. It installs the [Helm chart](kubernetes.md) in an existing namespace, and creates the Secrets unless you bring your own. You provide the PostgreSQL database (14 or later) where Plotgres keeps its own data.
 
-You need Terraform or OpenTofu 1.11 or later, Kubernetes 1.30 or later, and `kubectl`. The first version of Plotgres with this module is 0.2.0.
+You need Terraform or OpenTofu 1.11 or later, Kubernetes 1.30 or later, and `kubectl`. The module requires Plotgres 0.2.0 or later.
 
 ## Install
 
-1. Create an encryption key, and keep a copy outside the cluster, for example in a password manager. Plotgres encrypts the passwords of the databases you connect with it. **Without the key, nobody can read them again.**
+1. Create an encryption key, and keep a copy outside the cluster, for example in a password manager. Plotgres uses it to encrypt the passwords of the databases you connect. **If you lose the key, those passwords can't be recovered.**
 
    ```sh
    openssl rand -base64 32
    ```
 
-2. Save this as `main.tf` in an empty folder. Replace `my-cluster` with the name of your cluster, which `kubectl config get-contexts` shows.
+2. Save this as `main.tf` in an empty folder. Replace `my-cluster` with the name of your context, as shown by `kubectl config get-contexts`.
 
    <!-- x-release-please-start-version -->
 
@@ -76,13 +76,13 @@ You need Terraform or OpenTofu 1.11 or later, Kubernetes 1.30 or later, and `kub
 
    <!-- x-release-please-end -->
 
-3. Create the namespace. The module never creates or deletes it, so that nothing else in it can get lost:
+3. Create the namespace. The module never creates or deletes it, so anything else you keep there is safe:
 
    ```sh
    kubectl --context my-cluster create namespace plotgres
    ```
 
-4. Give Terraform the address of the database and the key. [Encode special characters](configuration.md#the-database-address) in the password, for example `@` as `%40`. This asks for both, so that they do not end up in the history of your shell:
+4. Set the database URL and the key as env variables. Special characters in the password must be [percent-encoded](configuration.md#the-database-address), for example `@` as `%40`. These commands prompt for both values, which keeps them out of your shell history:
 
    ```sh
    printf 'Database address: ' && read -r TF_VAR_database_url &&
@@ -90,18 +90,18 @@ You need Terraform or OpenTofu 1.11 or later, Kubernetes 1.30 or later, and `kub
      export TF_VAR_database_url TF_VAR_encryption_key
    ```
 
-5. Install it:
+5. Install Plotgres:
 
    ```sh
    terraform init
    terraform apply
    ```
 
-   It is finished when Plotgres is ready. If it is not after ten minutes, `kubectl --namespace plotgres logs deployment/plotgres` says why.
+   `terraform apply` waits until Plotgres is ready, and fails if that takes more than ten minutes. To see why, run `kubectl --namespace plotgres logs deployment/plotgres`.
 
-   If the address or the key was wrong, correct it, and also [raise its number](#change-something). Otherwise Terraform keeps the first value.
+   If the database URL or the key was wrong, correct it and [raise its revision](#change-something), because Terraform otherwise keeps the first value.
 
-Terraform needs both values each time you run `plan` or `apply`, because it does not store them. With [Secrets of your own](#secrets-of-your-own) it never needs them.
+Terraform doesn't store these two values, so it needs them every time you run `plan` or `apply`. You can avoid that by [using your own Secrets](#secrets-of-your-own).
 
 If you prefer to create the namespace with Terraform, do it outside the module:
 
@@ -116,39 +116,39 @@ resource "kubernetes_namespace_v1" "plotgres" {
 }
 ```
 
-Then write `namespace = kubernetes_namespace_v1.plotgres.metadata[0].name` in the module. `prevent_destroy` makes `terraform destroy` stop with an error, because it would delete everything in the namespace. To remove only Plotgres, delete the `module` block and its `output`, and run `terraform apply`.
+Then set `namespace = kubernetes_namespace_v1.plotgres.metadata[0].name` in the module. Deleting a namespace deletes everything in it, so `prevent_destroy` makes `terraform destroy` stop with an error. To remove only Plotgres, delete the `module` block and its `output`, and run `terraform apply`.
 
-The database user must be able to create a schema in the database, or to create tables in one that you made for it. Do not use the same user for the databases you analyse. The schema is called `plotgres`. For [another name](configuration.md#the-schema), use the input `database_schema`.
+The database user needs permission to create a schema in the database, or to create tables in a schema you've already made for it. Don't use the same user for the databases you analyse. The schema is called `plotgres` unless you set [another name](configuration.md#the-schema) with the input `database_schema`.
 
 ## Create the administrator
 
-The first time, Plotgres asks for a token from its log. This prints the line with it:
+On the first visit, Plotgres asks for a setup token, which it writes to its log. Print the line that contains it:
 
 ```sh
 eval "$(terraform output -raw setup_token_command)"
 ```
 
-The command uses the current cluster of `kubectl`. Check that it is the right one with `kubectl config current-context`. The token is the text after `"setup_token":`, without the quotes. If nothing appears, there is already a user. An old token can still appear then, but it no longer works.
+The command uses your current `kubectl` context, so first run `kubectl config current-context` to check that it is the right one. The token is the text after `"setup_token":`, without the quotes. If a user already exists, the command prints nothing, or an old token that no longer works.
 
-Make Plotgres reachable from your computer, and leave this running:
+Forward a port to Plotgres, and leave this running:
 
 ```sh
 kubectl --namespace plotgres port-forward service/plotgres 8080:80
 ```
 
-Open <http://localhost:8080>, and enter the token, your name, your email and a password. [Getting started](getting-started.md) goes on from there. Its example database is only for the installation with Compose.
+Open <http://localhost:8080>, and enter the token, your name, your email and a password. Then continue with [Getting started](getting-started.md). To try its example database, follow the instructions for an installation without Compose.
 
 ## Production example
 
-[This example](../terraform/examples/production/main.tf) has two pods, an ingress with TLS, a network policy, and Secrets that Terraform never sees. Everything in `values` goes to the chart as it is. The [guide of the chart](kubernetes.md#settings) explains the values. A misspelled one is an error.
+[This example](../terraform/examples/production/main.tf) runs two pods behind an ingress with TLS, adds a network policy, and uses Secrets that Terraform never sees. Everything in `values` is passed to the chart, and a misspelled name causes an error. The Kubernetes guide lists [all settings of the chart](kubernetes.md#settings).
 
-First check with `kubectl config current-context` that `kubectl` uses the cluster where Terraform will install Plotgres. Then create the namespace:
+Run `kubectl config current-context` to make sure that `kubectl` points to the cluster where Terraform will install Plotgres. Then create the namespace:
 
 ```sh
 kubectl create namespace plotgres
 ```
 
-Create the Secret with the address of the database and the key. This asks for both:
+Create the Secret with the database URL and the key. The command prompts for both:
 
 ```sh
 (printf 'Database address: ' >&2 && read -r url && printf 'Encryption key: ' >&2 && read -r key &&
@@ -156,58 +156,60 @@ Create the Secret with the address of the database and the key. This asks for bo
   kubectl --namespace plotgres create secret generic plotgres --from-env-file /dev/stdin)
 ```
 
-Create the Secret with the certificate, unless a tool such as cert-manager does it:
+Create the Secret with the certificate, unless a tool such as cert-manager does it for you:
 
 ```sh
 kubectl --namespace plotgres create secret tls plotgres-tls --cert tls.crt --key tls.key
 ```
 
-Then copy the example, and change these:
+Copy the example and change these values:
 
-- `source`: the address with `git::` from [Install](#install).
-- `plotgres.example.com`: your host name. The example has it three times.
-- `trustedProxies`, `className` and the namespace `ingress-nginx`: those of your ingress. See [behind an ingress](kubernetes.md#behind-an-ingress-or-gateway).
+- `source`: use the `git::` address from [Install](#install).
+- `plotgres.example.com`: your host name, in three places.
+- `trustedProxies`, `className` and the namespace `ingress-nginx`: the values for your ingress. See [Behind an ingress or gateway](kubernetes.md#behind-an-ingress-or-gateway).
 
-Keep the state in a [backend](https://developer.hashicorp.com/terraform/language/backend) that your team shares and that encrypts it.
+Keep the state in an encrypted [backend](https://developer.hashicorp.com/terraform/language/backend) that your team shares.
 
 ## Inputs
 
 | Input | Default | Meaning |
 |---|---|---|
-| `public_url` | required | Address where people open Plotgres. It can have [a path](reverse-proxy.md#below-a-path) |
-| `database_url` or `database_url_secret` | one is required | Address of the database, or an existing Secret with it: `{ name = "plotgres", key = "PLOTGRES_DATABASE_URL" }`. You can leave out this `key` |
-| `encryption_key` or `encryption_key_secret` | one is required | The encryption key, or an existing Secret with it: `{ name = "plotgres", key = "PLOTGRES_ENCRYPTION_KEY" }`. You can leave out this `key` |
+| `public_url` | required | Address where people open Plotgres. It can include [a path](reverse-proxy.md#below-a-path) |
+| `database_url` or `database_url_secret` | one is required | Database URL, or an existing Secret that contains it: `{ name = "plotgres", key = "PLOTGRES_DATABASE_URL" }`. This `key` is the default, so you can leave it out |
+| `encryption_key` or `encryption_key_secret` | one is required | Encryption key, or an existing Secret that contains it: `{ name = "plotgres", key = "PLOTGRES_ENCRYPTION_KEY" }`. This `key` is the default, so you can leave it out |
 | `database_url_revision` | 1 | Raise it to apply a changed `database_url` |
 | `database_schema` | `plotgres` | [Schema for the tables of Plotgres](configuration.md#the-schema) |
-| `encryption_key_revision` | 1 | Raise it only to [replace the key](#replace-the-encryption-key) |
-| `namespace` | `plotgres` | Namespace of Plotgres. It must exist |
-| `plotgres_version` | that of the module | Version of Plotgres and its chart |
-| `chart` | `oci://ghcr.io/sealos/charts/plotgres` | Address of the chart, for a copy in your own registry |
-| `values` | `{}` | Further [values of the chart](kubernetes.md#settings). For a file, write `yamldecode(file("values.yaml"))` |
+| `encryption_key_revision` | 1 | Raise it only to [replace the key](#replace-the-encryption-key) or to correct a wrong one during installation |
+| `namespace` | `plotgres` | Namespace for Plotgres. It must exist |
+| `plotgres_version` | same as the module | Version of Plotgres and its chart |
+| `chart` | `oci://ghcr.io/sealos/charts/plotgres` | Address of the chart, if you keep a copy in your own registry |
+| `values` | `{}` | Other [values for the chart](kubernetes.md#settings). To load a file, use `yamldecode(file("values.yaml"))` |
 
-The module does not configure the providers `helm` and `kubernetes`. You do, as in the examples.
+You have to configure the `helm` and `kubernetes` providers yourself, as in the examples.
 
 ## Secrets and the state
 
-Everyone who can read the state of Terraform can read what is in it.
+Anyone who can read the Terraform state can read the values stored in it.
 
 | Value | In the state and in saved plans |
 |---|---|
-| `database_url`, `encryption_key` | **No.** They are write-only: Terraform sends them to Kubernetes and forgets them |
+| `database_url`, `encryption_key` | No. They are write-only: Terraform sends them to Kubernetes without storing them |
 | Existing Secrets | Only their names and keys |
-| `public_url`, `values` and the other inputs | **Yes**, as readable text. The state also has the list of objects and the notes of the chart |
+| `public_url`, `values` and the other inputs | Yes, in plain text. The state also contains the list of Kubernetes objects and the chart's notes |
 
-So do not put a password into `values`, for example in `extraEnv`. Use a reference to a Secret there. The module refuses the values of the chart for the database address, the encryption key and previous keys.
+Don't put passwords in `values`, for example in `extraEnv`. Reference a Secret there instead. The module rejects the chart's own settings for the database URL, the encryption key and the values of previous keys, but it doesn't look for secrets anywhere else in `values`.
 
-This is only about the module. If you create the database or its password with Terraform too, those resources have a state of their own. The same is true for a key from `random_bytes` or `random_password`: it is in the state, and a new one replaces it if the resource is ever replaced. Create the key with `openssl` instead. If it has to come from Terraform, protect that resource with `lifecycle { prevent_destroy = true }`, encrypt the state, and keep a copy of the key somewhere else.
+If you also create the database or its password with Terraform, those resources may store secrets in the state. An encryption key from `random_bytes` or `random_password` is always in the state, and you get a different key if that resource is ever replaced. Create the key with `openssl` instead. If it has to come from Terraform, protect the resource with `lifecycle { prevent_destroy = true }`, encrypt the state, and keep a copy of the key somewhere else.
 
-### Secrets of your own
+<a id="secrets-of-your-own"></a>
 
-`database_url_secret` and `encryption_key_secret` are the best choice if something else already manages your Secrets, or if several people or a pipeline run Terraform. The Secrets must be in the namespace of Plotgres. The [production example](#production-example) shows how to create one.
+### Use your own Secrets
 
-To move there from `database_url` and `encryption_key`:
+Use `database_url_secret` and `encryption_key_secret` if another tool already manages your Secrets, or if several people or a pipeline run Terraform. The Secrets must be in the same namespace as Plotgres. The [production example](#production-example) shows how to create one.
 
-1. Copy both values into one Secret called `plotgres`. The module refuses its own two Secrets here, because it deletes them in step 4:
+To switch from `database_url` and `encryption_key`:
+
+1. Copy both values into a new Secret called `plotgres`. The module doesn't accept the two Secrets it created itself, because it deletes them in step 4:
 
    ```sh
    kubectl --namespace plotgres get secret plotgres-database-url plotgres-encryption-key \
@@ -215,34 +217,36 @@ To move there from `database_url` and `encryption_key`:
      kubectl --namespace plotgres create secret generic plotgres --from-env-file /dev/stdin
    ```
 
-2. Check the copy. `kubectl --namespace plotgres describe secret plotgres` must show `PLOTGRES_DATABASE_URL`, and `PLOTGRES_ENCRYPTION_KEY` with 44 bytes.
+2. Check the copy with `kubectl --namespace plotgres describe secret plotgres`. It must list `PLOTGRES_DATABASE_URL`, and `PLOTGRES_ENCRYPTION_KEY` with 44 bytes.
 3. In the module, replace the two inputs with `database_url_secret = { name = "plotgres" }` and `encryption_key_secret = { name = "plotgres" }`.
 4. Run `terraform apply`.
 
-Terraform does not see when such a Secret changes. Restart the pods yourself:
+Terraform doesn't notice when the content of your own Secret changes, so restart the pods yourself:
 
 ```sh
 kubectl --namespace plotgres rollout restart deployment/plotgres
 ```
 
-## Change something
+<a id="change-something"></a>
 
-Change the configuration and run `terraform apply`. The pods are replaced one after the other, without an interruption.
+## Change the configuration
 
-A changed `database_url` has no effect until you also raise `database_url_revision`, because Terraform cannot compare it with the old one. This also restarts the pods:
+Edit the configuration and run `terraform apply`. By default, the pods are replaced one after the other, without downtime.
+
+Terraform doesn't store `database_url`, so it can't tell when the value has changed. To apply a new one, raise `database_url_revision` too. This also restarts the pods:
 
 ```hcl
   database_url_revision = 2
 ```
 
-The key has a number of its own, `encryption_key_revision`. So a wrong key in your shell does not replace the right one while its Secret exists. If the Secret has to be created again, for example because someone deleted it or you changed `namespace`, Terraform writes the key that you give it then.
+The key has a separate input, `encryption_key_revision`. Until you raise it, a wrong key in your shell can't overwrite the right one in an existing Secret. If the Secret has to be recreated, for example because someone deleted it or you changed `namespace`, Terraform writes whatever key you provide at that moment.
 
 ### If the state is lost
 
-Plotgres and its Secrets are still in the cluster. Do not import the Secrets of the module, because that writes their values into the new state.
+Plotgres and its Secrets are still in the cluster. Don't import the Secrets that the module created, because that writes their values to the new state.
 
-1. Do steps 1 to 3 of [moving to Secrets of your own](#secrets-of-your-own). If you already used your own, there is nothing to do.
-2. Tell Terraform about the installation. The last part is the namespace and the name:
+1. Follow steps 1 to 3 of [Use your own Secrets](#secrets-of-your-own). Skip this if you already use your own.
+2. Import the installation. The last argument is the namespace and the name of the release:
 
    ```sh
    terraform init
@@ -250,14 +254,16 @@ Plotgres and its Secrets are still in the cluster. Do not import the Secrets of 
    terraform apply
    ```
 
-3. When Plotgres works, delete the Secrets `plotgres-database-url` and `plotgres-encryption-key` if they exist.
+3. Once Plotgres works, delete the Secrets `plotgres-database-url` and `plotgres-encryption-key` if they exist.
 
 ### Replace the encryption key
 
-Do it in this order, so that Plotgres can read everything that is encrypted at every moment. **The old key has to stay until step 6 says that nothing needs it.**
+Follow the steps in this order, so that Plotgres can read all encrypted data throughout. **Keep the old key until step 6 shows that nothing needs it.**
+
+If the key is in your own Secret, follow [the Kubernetes guide](kubernetes.md#replace-the-encryption-key) instead. Where it tells you to run `helm upgrade`, change `values` and run `terraform apply`.
 
 1. Create a new key and keep a copy outside the cluster. Run [this query](security.md#what-still-needs-the-old-key) in the database of Plotgres. If it shows more than one key, an older one is [still needed](security.md#replace-the-key) too.
-2. Put the old and the new key into another Secret. If `values` already has `previousEncryptionKeys`, do not make a new one. Add both keys to the Secret that it names, with its name in [the commands of the guide of the chart](kubernetes.md#replace-the-encryption-key), and keep the keys that are there. Then restart the pods in place of step 3.
+2. Put the old and the new key into a separate Secret. If `values` already contains `previousEncryptionKeys`, don't create another one. Instead, add both keys to the Secret it names and keep those already there, using [the commands in the Kubernetes guide](kubernetes.md#replace-the-encryption-key) with the name of that Secret. Then restart the pods and skip step 3.
 
    ```sh
    (printf 'Old key: ' >&2 && read -r old && printf 'New key: ' >&2 && read -r new &&
@@ -265,7 +271,7 @@ Do it in this order, so that Plotgres can read everything that is encrypted at e
      kubectl --namespace plotgres create secret generic plotgres-previous-keys --from-env-file /dev/stdin)
    ```
 
-3. Add it to `values`, and run `terraform apply` still with the old key:
+3. Add the Secret to `values`, and run `terraform apply`, still with the old key:
 
    ```hcl
      values = {
@@ -274,36 +280,36 @@ Do it in this order, so that Plotgres can read everything that is encrypted at e
    ```
 
 4. Set `encryption_key` to the new key, raise `encryption_key_revision`, and run `terraform apply`.
-5. Bring everything over to the new key:
-   - Open each connection in Plotgres and save it. This encrypts its password, its other keys, and the key with which a database [checks who runs a query](security.md#let-the-database-check-it).
-   - Under **Settings**, save Slack, and each address for Microsoft Teams and webhooks with **Change** and **Save**, if they were entered there.
-   - Everybody with a [second factor](security.md#two-factor-authentication-2fa) has to sign in once with a code from their app.
-   - [Replace the keys of other sites](embedding.md#stop-it) that show your dashboards. Saving does not help for them.
-6. **Check that nothing needs an older key any more**, with [the same query](security.md#what-still-needs-the-old-key). Go on when only one key is left: that of the connections that you just saved. This can take weeks, until the last person has signed in. [Some second factors](security.md#second-factors-that-stay-with-the-old-key) may stay, and an administrator can reset others.
-7. Remove `previousEncryptionKeys` from `values`, run `terraform apply`, and delete the Secret `plotgres-previous-keys`. If something still needed it, see [what stops working](security.md#if-the-old-key-is-removed-too-early): connections, Slack, Microsoft Teams, webhooks, second factors and other sites. Add the old key again then.
+5. Encrypt everything with the new key:
+   - Open each connection in Plotgres and save it. This encrypts its password, its client and SSH keys, and the key with which a database [checks who runs a query](security.md#let-the-database-check-it).
+   - Under **Settings**, save the settings for Slack and the AI SQL assistant, if you entered them there. For each Microsoft Teams and webhook address, click **Change**, then **Save**. Skip whatever is set through `values`.
+   - Everyone with a [second factor](security.md#two-factor-authentication-2fa) has to sign in once with a code from their app. A recovery code doesn't count.
+   - [Replace the keys of other sites](embedding.md#stop-it) that embed your dashboards. Saving them again isn't enough.
 
-**If somebody may have seen the old key**, new encryption is not enough: [make new what it protected](security.md#if-somebody-may-have-seen-the-old-key), such as the passwords of the databases.
+   Lookup tables are converted automatically when the pods start with the new key.
+6. Run [the same query](security.md#what-still-needs-the-old-key) again until only the new key is left. It is the one listed with the connections you just saved. This can take weeks, because everyone with a second factor has to sign in first. If someone doesn't, an administrator can reset their second factor. [Some second factors](security.md#second-factors-that-stay-with-the-old-key) may stay with the old key.
+7. Remove `previousEncryptionKeys` from `values`, run `terraform apply`, and delete the Secret `plotgres-previous-keys`. If [something stops working](security.md#if-the-old-key-is-removed-too-early), such as connections, Slack, Microsoft Teams, webhooks, the AI SQL assistant, second factors or embedded dashboards, add the old key to `previousEncryptionKeys` again. Keep a copy of the old key for as long as you have backups from before the change.
 
-If the key is in a Secret of your own, follow [the guide of the chart](kubernetes.md#replace-the-encryption-key), and change `values` where it says `helm upgrade`.
+If someone may have seen the old key, replacing it isn't enough. You also have to [change what it protected](security.md#if-somebody-may-have-seen-the-old-key), such as the database passwords.
 
 ## Update
 
-The module, the chart and Plotgres have the same version, so one number updates all three.
+The module, the chart and Plotgres share one version number, so you update all three together.
 
 1. Read the [release notes](https://github.com/Sealos/plotgres/releases), and [back up the database](installation.md#with-your-own-postgresql).
 2. Change the version after `?ref=` in `source`.
 3. Run `terraform init` and `terraform apply`.
 
-**You cannot go back** to an older version once the database has changed. Restore the backup first. What happens during an update is in [the guide of the chart](kubernetes.md#upgrades).
+Once an update has changed the database, you can't go back to an older version without restoring the backup first. [The Kubernetes guide](kubernetes.md#upgrades) describes what happens during an update, and which versions need extra care.
 
-If Terraform reports that the time is over, the update still continues in the cluster. Follow it with `kubectl --namespace plotgres logs deployment/plotgres`, and run `terraform apply` again when it is ready.
+If Terraform reports a timeout, the update still continues in the cluster. Follow it with `kubectl --namespace plotgres logs deployment/plotgres`, and run `terraform apply` again when Plotgres is ready.
 
 ## Remove
 
-**First check that you have a copy of the encryption key**, if you want to keep the data. This deletes the Secret with it:
+`terraform destroy` removes Plotgres and the Secrets that the module created, including the one with the encryption key. **If you want to keep the data, make sure you have a copy of the key first.**
 
 ```sh
 terraform destroy
 ```
 
-This removes Plotgres and the Secrets that the module created. The namespace, Secrets of your own and the database stay. [Remove](installation.md#remove) says how to delete the data.
+The namespace, your own Secrets and the database are kept. To delete the data too, see [Remove](installation.md#remove).

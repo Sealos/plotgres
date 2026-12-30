@@ -2,30 +2,30 @@
 
 <!--
 title: Embed PostgreSQL dashboards for customers in a web app
-description: Show each customer a dashboard with only their own rows inside your web application: three ways compared, a complete example in Python, and how to test it.
+description: Show customers a dashboard with only their own rows inside your web app. Compares three approaches, with a complete Python example and how to test it.
 -->
 
-Your customers sign in to your application, and want to see their own numbers there: invoices, orders, usage. The data is in your PostgreSQL. This page compares the ways to do it, and builds one of them to the end, with an example in Python.
+Show your customers their own invoices, orders or usage inside your application, where they are already signed in. This page compares three approaches, then walks through signed embedding with an example in Python.
 
-## Three ways
+## Choose an approach
 
-1. **Build it yourself**, with queries in your backend and a library for charts. That is good for a few charts that rarely change. Every new chart is a release.
-2. **Put a public link in a frame.** That is good for numbers that everyone may see. Whoever has the link can enter any customer into a filter.
-3. **Use a signed embed.** Your server signs a short token that says which customer it is for. That is good for many customers, and for dashboards that change often. The key that signs is as valuable as the data.
+- Build the charts yourself, with queries in your backend and a chart library. This works well for a few charts that rarely change, but every new chart needs a release.
+- Put a public link in an iframe if everyone may see all the numbers. A filter doesn't keep customers apart, because anyone with the link can change it to see another customer's data.
+- Use signed embedding if each customer should see only their own data, and you want to change dashboards without a release. Your server signs a short-lived token that says which customer it is for.
 
-A filter in the address, such as `?customer=42`, is never a protection. People change it to 43.
+A filter in the URL of the iframe, such as `?customer=42`, protects nothing, because anyone can change it to 43. A signed token stops working if someone changes it:
 
-With a signed embed, the browser gets a token that it can read but not change:
+1. Your server reads the customer ID from the session, 42 for example, and signs a token for that customer and one dashboard. The token is valid for 5 minutes.
+2. Your page loads the dashboard in an iframe, with the token after a `#` in the URL. Browsers don't send that part to the server, so the token doesn't end up in access logs.
+3. The dashboard tool checks the signature and uses 42 as the customer in every query.
 
-1. Your server knows from the session who the customer is. It signs: this dashboard, for customer 42, for the next 5 minutes.
-2. Your page shows a frame with the token in its address, behind a `#`. Browsers do not send that part to a server, so it is not in the logs.
-3. The dashboard tool checks the signature, and puts the 42 into every query itself.
+Keep the signing secret on your server. Anyone who has it can sign tokens for every customer.
 
-The rest of this page does that with [Plotgres](../who-it-is-for.md), a small analytics tool for PostgreSQL that you run yourself. Embeds have no name or logo of Plotgres on them, and customers need no account.
+The example uses [Plotgres](../who-it-is-for.md), a small analytics tool for PostgreSQL that you host yourself. Embedded dashboards have no Plotgres branding, and your customers don't need a Plotgres account.
 
-## The data
+## Create the example data
 
-An example to try, with three customers. Run it in a database for tests:
+Run this in a test database. It creates invoices for three customers, with the IDs 42, 43 and 44:
 
 ```sql
 CREATE TABLE invoices (id int PRIMARY KEY, customer_id int NOT NULL, issued_on date NOT NULL, total numeric(10, 2) NOT NULL);
@@ -37,11 +37,11 @@ FROM generate_series(1, 360) AS n;
 CREATE INDEX ON invoices (customer_id, issued_on);
 ```
 
-[Connect the database](../getting-started.md#connect-it) with a role that can only read these tables.
+Then [connect the database](../getting-started.md#connect-it) to Plotgres, using a role that can only read the tables you want to show.
 
-## The dashboard
+## Create the dashboard
 
-Write two questions. Each has a parameter `customer`, of the type **Whole number**, that is required:
+Create two questions with the SQL below. In each one, set the type of the parameter `customer` to **Whole number** and turn on **Required**.
 
 ```sql
 SELECT date_trunc('month', issued_on)::date AS month, sum(total) AS total
@@ -59,14 +59,17 @@ ORDER BY issued_on DESC
 LIMIT 20
 ```
 
-Put both on a dashboard in a folder of the team, and add one filter that gives its value to both parameters. Then:
+Put both on a dashboard in a team folder. Add a filter, keep `customer` as its **Name in the address**, and connect it to the parameter on both cards. The token in the example uses this name.
 
-1. An administrator [allows signed embedding](../embedding.md#allow-it) in the settings, adds the address of your application to the list of sites, and makes a key. For this example the address is `http://localhost:3000`.
-2. Open **Share** on the dashboard. Under **People who sign in at another site**, choose **Signed by the other site for each visitor** for the filter, and copy the identifier.
+Now allow your application to show the dashboard:
 
-## The page
+1. Ask an administrator to [allow signed embedding](../embedding.md#allow-it). They add the address of your application, `http://localhost:3000` in this example, to **Sites that may show dashboards in a frame**, turn on signed embedding and create a key. You need the identifier and the secret of the key. The secret is shown only once.
+2. Open the dashboard and press **Share**. Under **People who sign in at another site**, choose **Signed by the other site for each visitor** for the filter.
+3. Press **Allow other sites to show it** and copy the **Identifier for the token**.
 
-This is a complete server for Python 3.9 or later, without packages. Save it as `portal.py`:
+## Add it to your application
+
+This small web server stands in for your application. It needs Python 3.9 or later and uses only the standard library. Save it as `portal.py`:
 
 ```python
 import base64, hashlib, hmac, json, os, time
@@ -110,7 +113,7 @@ class Portal(BaseHTTPRequestHandler):
 ThreadingHTTPServer(("127.0.0.1", 3000), Portal).serve_forever()
 ```
 
-Start it with the values that you copied, and open http://localhost:3000:
+Replace the values below with the URL of your Plotgres and the identifiers and secret you copied. Start the server, then open http://localhost:3000:
 
 ```sh
 PLOTGRES_URL=http://localhost:8080 \
@@ -120,16 +123,22 @@ EMBED_ID=0b9d8c7a-6e5f-4d3c-8b2a-190807060504 \
 python3 portal.py
 ```
 
-The token is an ordinary JSON Web Token, so in a real application a library for your language can make it. This page never sends a second token. So after 5 minutes the dashboard loads nothing more, but what is on the screen stays there until it tries to load something again. [The guide for signed embedding](../embedding.md#build-the-page) has the same in Node.js, with a page that asks your server for a new token and fits the height of the frame.
+`EMBED_KEY_ID` is the identifier of the key, and `EMBED_ID` is the one from the **Share** dialog.
 
-## Test it as two customers
+The token is a standard JWT signed with HS256, so your real application can use a JWT library. Pass the secret as a plain string and don't decode it.
 
-Do this before the first customer sees it, and again when someone changes the dashboard:
+The example never renews the token. After 5 minutes, the dashboard stays on the screen until it next requests data, and then disappears. The [Node.js example](../embedding.md#build-the-page) shows how to fetch new tokens from your server and fit the iframe to the height of the dashboard.
 
-- **Sign in as two customers** and compare every card with the numbers in the database. A query that forgets its `WHERE` looks right as long as you look at one customer.
-- **Look for totals.** An average "of all customers" on a card tells each of them something about the others.
-- **Change the token** in the address of the frame, by a letter in its middle. The dashboard must refuse it.
-- **Search your pages and your repository for the secret.** It belongs only on the server.
-- **Sign a customer without data.** They should see an empty dashboard, and not an error.
+## Test it with two customers
 
-[What to look out for](../embedding.md#what-to-look-out-for) has the rest, such as columns that visitors can read in a table. For your own colleagues, who have accounts, [row-level security](row-level-security.md) is the better way.
+Do this before you go live, and again whenever someone changes the dashboard or its questions:
+
+- Sign in as two different customers and compare every card with the numbers in the database. With only one customer, you may not notice that a query is missing its `WHERE`. In the example, change the 42 in `signed_in_customer` to 43 and restart the server.
+- Look for numbers that are calculated over all customers, such as a company-wide average. They tell each customer something about the others.
+- Change a character in the middle of the token in the iframe URL. The dashboard must refuse to load.
+- Search your pages and your repository for the secret. It must not be in either.
+- Sign in as a customer without any data, such as 45 in the example. They should see an empty dashboard without errors.
+
+Leave confidential columns out of the SQL, because visitors can read the columns of a table, sometimes even hidden ones. [What to look out for](../embedding.md#what-to-look-out-for) has more on this and other risks.
+
+For colleagues who have a Plotgres account, use [row-level security](row-level-security.md) instead.
