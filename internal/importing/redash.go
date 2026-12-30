@@ -315,9 +315,11 @@ func (r *rdReader) convert(q *rdQuery, used map[int]bool) []*rdQuestion {
 			one.skip("Its data source is not PostgreSQL.", "")
 			continue
 		}
+		one.SQL = q.Query // Some charts find their columns there.
 		v.convert(one.foundQuestion)
 		one.takeTable(v, visualizations, kept)
 		if err := one.convertSQL(); err != nil {
+			one.SQL = ""
 			one.skip("Plotgres cannot convert its SQL, because "+err.Error()+".", "Copy the SQL by hand.")
 			continue
 		}

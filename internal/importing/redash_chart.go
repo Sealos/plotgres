@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/Sealos/plotgres/internal/questions"
@@ -27,6 +28,8 @@ func (v rdVisualization) convert(q *foundQuestion) {
 		v.convertRegions(q)
 	case "FUNNEL":
 		v.convertFunnel(q)
+	case "SUNBURST_SEQUENCE":
+		q.convertStages()
 	case "MAP":
 		v.convertMap(q)
 	default:
@@ -247,6 +250,33 @@ func (v rdVisualization) convertFunnel(q *foundQuestion) {
 	} else if sort.text("colName") != "" || sort.flag("reverse") {
 		q.approximate("Redash sorts the steps of its funnel by a column. Plotgres shows them in the order of the rows.", "Sort the steps in the SQL.")
 	}
+}
+
+// stageName finds the columns stage1, stage2 and so on among the names that SQL gives to its columns, and value.
+var stageName = regexp.MustCompile(`(?i:\bAS)\s+(?:"(stage[1-9]|value)"|((?i:stage[1-9]|value))\b)`)
+
+// convertStages makes a sunburst of what Redash draws as one. It has no settings there: it finds its columns by their names once it
+// has the rows. So the SQL has to say them.
+func (q *foundQuestion) convertStages() {
+	const todo = "Return one row for each path, with a column for each ring and one with the number, and choose the sunburst in the question."
+	found := map[string]bool{}
+	for _, match := range stageName.FindAllStringSubmatch(q.SQL, -1) {
+		found[match[1]+strings.ToLower(match[2])] = true // PostgreSQL writes names without quotes in small letters.
+	}
+	var rings []string
+	for i := 1; found["stage"+strconv.Itoa(i)]; i++ {
+		rings = append(rings, "stage"+strconv.Itoa(i))
+	}
+	if len(rings) < 2 || !found["value"] {
+		q.asTable("Redash finds the rings of its sunburst by the names of the columns, and the SQL does not name stage1, stage2 and value. Rows with sequence, stage and node have another form, which Plotgres cannot draw. It is a table here.", todo)
+		return
+	}
+	if len(rings) > 4 {
+		q.approximate("Its sunburst has "+strconv.Itoa(len(rings))+" rings. Plotgres shows the inner four.", "")
+		rings = rings[:4]
+	}
+	q.sunburst(rings, "value")
+	q.approximate("The rings of its sunburst are the columns stage1, stage2 and so on of the SQL. Where a path ends early, Redash leaves a gap, and here the outer rings say NULL.", "Check the rings in the settings of the chart.")
 }
 
 func (v rdVisualization) convertMap(q *foundQuestion) {

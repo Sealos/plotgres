@@ -40,6 +40,23 @@ func (c *mbCard) convertFunnel(q *foundQuestion) {
 	}
 }
 
+// convertRings makes a sunburst of a pie with several dimensions, the first of which is the inner ring there too.
+func (c *mbCard) convertRings(q *foundQuestion, rings []string, value string) {
+	if len(rings) > 4 {
+		q.approximate("Its pie has more than four rings. The outer ones are left out.", "")
+		rings = rings[:4]
+	}
+	q.sunburst(rings, value)
+	c.convertNumbers(q, value)
+}
+
+// sunburst has at least two rings, from the middle outwards.
+func (q *foundQuestion) sunburst(rings []string, value string) {
+	v := chart(questions.Sunburst)
+	v.XColumn, v.GroupColumn, v.LevelColumns, v.Series = &rings[0], &rings[1], append(v.LevelColumns, rings[2:]...), []questions.Series{{Column: value}}
+	q.Visualization = v
+}
+
 func (c *mbCard) convertTreemap(q *foundQuestion) {
 	s := c.Settings
 	dimensions, metrics := c.guess()

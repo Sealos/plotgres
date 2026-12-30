@@ -61,6 +61,59 @@ func TestTreemaps(t *testing.T) {
 	}
 }
 
+func ringsOf(v questions.Visualization) string {
+	return strings.Join(append([]string{*v.XColumn, *v.GroupColumn}, v.LevelColumns...), " > ")
+}
+
+func TestPiesWithRings(t *testing.T) {
+	two := metabaseChart(t, "pie", `{"pie.dimension": ["region", "shop"], "pie.metric": "n", "column_settings": {"[\"name\",\"n\"]": {"prefix": "€"}}}`, "region", "shop", "n")
+	if v := two.Visualization; lines(v) != "sunburst, n" || ringsOf(v) != "region > shop" || v.NumberPrefix != "€" || len(two.Notes) > 0 {
+		t.Errorf("two rings: %+v, %+v", v, two.Notes)
+	}
+	three := metabaseChart(t, "pie", `{"pie.dimension": ["a", "b", "c"], "pie.metric": "n"}`, "a", "b", "c", "n").Visualization
+	if ringsOf(three) != "a > b > c" {
+		t.Errorf("three rings: %+v", three)
+	}
+	if one := metabaseChart(t, "pie", `{"pie.dimension": ["a"], "pie.metric": "n"}`, "a", "n").Visualization; lines(one) != "pie, n" || *one.XColumn != "a" {
+		t.Errorf("one ring: %+v", one)
+	}
+}
+
+func TestSunburstsOfRedash(t *testing.T) {
+	convert := func(sql string) *foundQuestion {
+		return drawn(t, func(q *foundQuestion) {
+			q.SQL = sql
+			rdVisualization{Type: "SUNBURST_SEQUENCE", Options: raw(t, `{}`)}.convert(q)
+		})
+	}
+	three := convert(`SELECT region AS stage1, shop as "stage2", kind AS Stage3, count(*) AS value FROM sales GROUP BY 1, 2, 3`)
+	if v := three.Visualization; lines(v) != "sunburst, value" || ringsOf(v) != "stage1 > stage2 > stage3" {
+		t.Errorf("three stages: %+v", v)
+	}
+	three.says(t, "here the outer rings say NULL")
+	// The chart is converted before the SQL is.
+	r := &rdReader{questions: map[int]*rdQuestion{}, lists: map[int]string{}, sources: map[int]rdSource{1: {ID: 1, Type: "pg"}}}
+	query := &rdQuery{ID: 5, SourceID: 1, Name: "Paths", Query: "SELECT a AS stage1, b AS stage2, n AS value FROM t WHERE a = '{{ a }}'", Visualizations: []rdVisualization{{ID: 1, Type: "SUNBURST_SEQUENCE"}}}
+	if q := r.convert(query, map[int]bool{})[0]; q.Visualization.Type != questions.Sunburst || !strings.HasSuffix(q.SQL, "a = {{a}}") {
+		t.Errorf("a query with a sunburst: %+v, %s", q.Visualization, q.SQL)
+	}
+	if five := convert("SELECT 1 AS stage1, 2 AS stage2, 3 AS stage3, 4 AS stage4, 5 AS stage5, 6 AS value"); ringsOf(five.Visualization) != "stage1 > stage2 > stage3 > stage4" {
+		t.Errorf("five stages: %+v", five.Visualization)
+	} else {
+		five.says(t, "the inner four")
+	}
+	for name, sql := range map[string]string{
+		"the other form": "SELECT id AS sequence, n AS stage, page AS node, count AS value FROM paths",
+		"other letters":  `SELECT a AS "Stage1", b AS "Stage2", c AS value FROM t`,
+		"one stage":      "SELECT a AS stage1, b AS value FROM t", "no value": "SELECT a AS stage1, b AS stage2 FROM t", "everything": "SELECT * FROM paths",
+	} {
+		q := convert(sql)
+		if q.says(t, "It is a table here"); q.Visualization.Type != questions.Table {
+			t.Errorf("%s: %+v", name, q.Visualization)
+		}
+	}
+}
+
 func TestGauges(t *testing.T) {
 	full := metabaseChart(t, "gauge", `{"gauge.segments": [{"min": 50, "max": 100, "color": "#84BB4C", "label": "Good"}, {"min": 0, "max": 50, "color": "#ED6E6E", "label": ""}],
 		"column_settings": {"[\"name\",\"score\"]": {"suffix": " %"}}}`, "score", "other")
