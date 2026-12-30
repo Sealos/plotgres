@@ -1088,7 +1088,7 @@ Keep these details in mind when you change the release workflows:
 - The [REST API](https://docs.github.com/en/rest/releases/releases) shows drafts only in the list of releases, and only to a token with write access. The jobs that need the draft therefore have `contents: write`, and those that sign do not.
 - The tag is not locked until the release is published, so the last step compares it with the commit that was built.
 
-`node scripts/test-release.mjs` tests `scripts/release.sh` against a mock of GitHub. CI runs it, because the script itself runs only for releases.
+`node scripts/test-release.mjs` tests `scripts/release.sh` and `scripts/pre-release.sh` against a mock of GitHub. CI runs it, because the scripts themselves run only for releases and pre-releases.
 
 ### If a release cannot be completed
 
@@ -1119,7 +1119,7 @@ People get a pre-release only if they ask for it:
 | Image | `ghcr.io/sealos/plotgres:1.2.0-beta.1` | `latest` and tags such as `1.2` |
 | Helm chart | `--version 1.2.0-beta.1` | An installation without `--version`. CI sets the version when it packages the chart, so `Chart.yaml` keeps that of the last release |
 | Programs | The files of the pre-release on GitHub | **Latest** on GitHub, and addresses with `releases/latest/download` |
-| npm | `@plotgres/express@1.2.0-beta.1`, or `@next` | An installation without a version |
+| npm | `@plotgres/express@1.2.0-beta.1`, or `@next`, which is always the highest version on npm | An installation without a version |
 | Terraform module | `plotgres_version = "1.2.0-beta.1"` | The default version |
 
 The next release does not depend on pre-releases. release-please looks for the version in `.github/release-please-manifest.json`, which a pre-release does not change, so the changelog has everything since the last release. The website and the benchmark ignore pre-releases too.
