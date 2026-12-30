@@ -19,7 +19,7 @@ cleanup() {
 	docker rm --force --volumes "$name-postgres" "$name-go" >/dev/null 2>&1 || true
 	docker network rm "$name" >/dev/null 2>&1 || true
 	# The files of the container belong to root on Linux.
-	docker run --rm --volume "$work:/work" "$image" sh -c 'rm -rf /work/*' || true
+	docker run --rm --volume "$work:/work" "$image" sh -c 'rm -rf /work/* /work/.[!.]*' || true
 	rm -rf "$work"
 }
 trap cleanup EXIT
@@ -49,7 +49,7 @@ within "apk add --quiet bash git
 	git config --global advice.detachedHead false
 	git config --global url.file:///work/repository.insteadOf https://github.com/Sealos/plotgres"
 # A cache of its own, because the version is another one each time. The other modules can come from the usual one.
-modules='export GOMODCACHE=/work/modules GOPRIVATE=github.com/Sealos/plotgres GOPROXY=file:///downloads/cache/download,https://proxy.golang.org,direct GOFLAGS=-modcacherw'
+modules='export GOMODCACHE=/modules GOPRIVATE=github.com/Sealos/plotgres GOPROXY=file:///downloads/cache/download,https://proxy.golang.org,direct'
 within "$modules; /work/repository/scripts/go-package.sh $version /work/built/webapp /work/built/web-licences.txt"
 [[ -z $(git -C "$work/repository" diff --name-only "$version" "go/$version" | grep -v '^go/') ]]
 
@@ -62,6 +62,6 @@ within "$modules; cd /work/program
 	folder=\$(go list -m -f '{{.Dir}}' github.com/Sealos/plotgres/go)
 	cmp \"\$folder/LICENSE\" /src/LICENSE
 	grep -q MIT \"\$folder/THIRD-PARTY-LICENSES.txt\"
-	du -sm /work/modules/cache/download/github.com/\!sealos | awk '{ print \"Both modules are \" \$1 \" MB to download\" }'"
+	du -sm /modules/cache/download/github.com/\!sealos | awk '{ print \"Both modules are \" \$1 \" MB to download\" }'"
 echo "The program with a database of its own:"
 within 'cd /src/go/examples && PLOTGRES_TEST_PROGRAM=/work/program/program go test -count=1 -tags integration -run TestTheProgramOfARelease -v .' </dev/null
