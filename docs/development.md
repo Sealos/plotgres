@@ -1142,7 +1142,7 @@ Keep these details in mind when you change the release workflows:
 - The [REST API](https://docs.github.com/en/rest/releases/releases) shows drafts only in the list of releases, and only to a token with write access. The jobs that need the draft therefore have `contents: write`, and those that sign do not.
 - The tag is not locked until the release is published, so the last step compares it with the commit that was built.
 
-`node scripts/test-publish-go-package.mjs` does this for the tag of the Go package, with local repositories. `node scripts/test-release.mjs` tests `scripts/release.sh`, `scripts/pre-release.sh` and `scripts/next-pre-release.mjs` against a mock of GitHub. CI runs it, because the scripts themselves run only for releases and pre-releases.
+`node scripts/test-release.mjs` tests `scripts/release.sh`, `scripts/pre-release.sh` and `scripts/next-pre-release.mjs` against a mock of GitHub, and `node scripts/test-publish-go-package.mjs` tests the script of the Go package with local repositories. CI runs both, because the scripts themselves run only for releases and pre-releases.
 
 ### The update from the last release
 
