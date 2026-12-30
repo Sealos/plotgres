@@ -166,7 +166,18 @@ test.describe("as an editor", () => {
     await expect(table).toBeVisible();
     const box = await table.boundingBox();
     expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(390);
-    expect(await table.evaluate((all) => all.scrollWidth - all.clientWidth)).toBeLessThanOrEqual(0);
+    // Only the padding of a button stands out, so that its number is below the others.
+    expect(await table.evaluate((all) => all.scrollWidth - all.clientWidth)).toBeLessThanOrEqual(4);
+    const sideways = await dialog.evaluate(
+      (all) =>
+        [all, ...all.querySelectorAll("*")].filter(
+          (each) =>
+            /auto|scroll/.test(getComputedStyle(each).overflowX) &&
+            each.scrollWidth > each.clientWidth &&
+            each.contains(all.querySelector("table")),
+        ).length,
+    );
+    expect(sideways).toBe(0);
     // The names are not broken between their letters to make room for the numbers.
     for (const name of await table.getByRole("rowheader").all()) {
       expect((await name.boundingBox())?.height).toBeLessThan(40);
