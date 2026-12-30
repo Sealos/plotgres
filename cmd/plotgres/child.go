@@ -11,6 +11,7 @@ import (
 	"syscall"
 	_ "time/tzdata" // Windows has no files with time zones, and small images have none either. Those of the system count first.
 
+	"github.com/Sealos/plotgres/internal/app"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/nodepipe"
 )
@@ -34,9 +35,9 @@ func serveInNode(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	err = serve(host.Listen(context.WithoutCancel(ctx)), config.Getenv, os.Stderr, surroundings{
-		open:         func(context.Context, string) (net.Listener, error) { return host.Listener(), nil },
-		whenAnswered: host.WhenAnswered,
+	err = serve(host.Listen(context.WithoutCancel(ctx)), config.Getenv, os.Stderr, app.Surroundings{
+		Open:         func(context.Context, string) (net.Listener, error) { return host.Listener(), nil },
+		WhenAnswered: host.WhenAnswered,
 	})
 	if err == nil { // Otherwise the end of this program is the answer to every request.
 		host.Finish()

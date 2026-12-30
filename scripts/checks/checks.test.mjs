@@ -113,7 +113,7 @@ test("a file that a test in Go reads makes the test run", () => {
     found++;
     const needed = !file.endsWith("_integration_test.go")
       ? "go-unit"
-      : file.startsWith("cmd/plotgres/")
+      : file.startsWith("internal/app/")
         ? "api"
         : "packages";
     assert.ok(run(name).includes(needed), `${file} reads ${name}, so the rules in plan.mjs need it for ${needed}`);
