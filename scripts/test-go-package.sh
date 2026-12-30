@@ -67,7 +67,7 @@ modules='export GOMODCACHE=/modules GOPRIVATE=github.com/Sealos/plotgres GOPROXY
 if [[ -z ${1:-} ]]; then
 	within "$modules; /work/repository/scripts/go-package.sh $version /work/built/webapp /work/built/web-licences.txt"
 fi
-[[ -z $(git -C "$work/repository" diff --name-only "$version" "go/$version" | grep -v '^go/') ]]
+[[ -z $(git -C "$work/repository" diff --name-only "$version" "go/$version" | grep -Ev '^(go|\.github/workflows)/') ]]
 
 echo "A new program fetches $version, without a build tag:"
 within "$modules; cd /work/program

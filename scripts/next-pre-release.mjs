@@ -117,6 +117,12 @@ async function decide(commit) {
   if (!hasNews(last)) return none(`There is no fix or feature since v${last}.`);
   if (isHighest) return { version: `v${highest}`, reason: "It has this version already, which is not published yet." };
 
+  // GitHub lets no workflow tag a commit whose workflows are not those of master at that moment.
+  const workflowsAt = (ref) => ask(`contents/.github?ref=${ref}`).find(({ name }) => name === "workflows").sha;
+  if (workflowsAt(commit) !== workflowsAt("master")) {
+    return none("master has other workflows since, so the next green run makes it.");
+  }
+
   const [pull] = askAll("pulls?state=open&base=master&per_page=100").filter(
     ({ head, user }) =>
       head.ref.startsWith("release-please--") &&

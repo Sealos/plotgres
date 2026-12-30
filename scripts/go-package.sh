@@ -11,6 +11,9 @@
 #   go/THIRD-PARTY-LICENSES.txt   the licences of what is in it
 #   go/go.mod, go/go.sum          this VERSION of the main module, and no "replace"
 #
+# It also leaves out .github/workflows. GitHub lets no workflow push a commit whose workflows are not those of master at that
+# moment, and master can have others by then. Go takes only the folder go.
+#
 # Go fetches the main module to write its checksum, so the tag VERSION has to be on GitHub already. Needs Go and Git.
 set -euo pipefail
 
@@ -60,8 +63,9 @@ cp -R "$webapp" go/webapp
 grep -q "^$main $version h1:" go/go.sum || fail "go/go.sum has no checksum of $main $version."
 ! grep -q '^replace' go/go.mod || fail "go/go.mod still replaces a module."
 
+git rm -r --quiet .github/workflows
 git add --force go/webapp go/THIRD-PARTY-LICENSES.txt go/go.mod go/go.sum
-[[ -z $(git diff --name-only --cached -- . ':!go/webapp' ':!go/THIRD-PARTY-LICENSES.txt' ':!go/go.mod' ':!go/go.sum') ]] || fail "The commit would change something else."
+[[ -z $(git diff --name-only --cached -- . ':!go/webapp' ':!go/THIRD-PARTY-LICENSES.txt' ':!go/go.mod' ':!go/go.sum' ':!.github/workflows') ]] || fail "The commit would change something else."
 git commit --quiet --message "chore: the Go package $version with its web app"
 git tag "go/$version"
 git show --stat=100 --format='%H %s' HEAD | sed -n '1,2p;$p'

@@ -1088,7 +1088,9 @@ When you change the server, keep in mind:
 
 `go/examples` is a third module, so that the frameworks are no dependencies of the package. Every piece of code in the guide has to be there as well, and a test compares them.
 
-`go/webapp` only has a page that says that the web app is missing. `scripts/go-package.sh VERSION WEB-APP LICENCES` creates the commit of a release, which contains the built web app and needs the main module in the same version. The commit is on no branch, and the tag `go/VERSION` points to it. `make test-go-package` does the same in a copy of the repository, then fetches the package from there into a new program and signs in.
+`go/webapp` only has a page that says that the web app is missing. `scripts/go-package.sh VERSION WEB-APP LICENCES` creates the commit of a release, which contains the built web app and needs the main module in the same version. The commit is on no branch, and the tag `go/VERSION` points to it. CI makes one for [each release](#what-happens-when-a-version-is-released) and [pre-release](#pre-releases), with the same built web app as in the programs. Compared with the tag `VERSION`, only that web app, its licences, `go/go.mod` and `go/go.sum` differ, and `.github/workflows` is missing.
+
+**Never move or delete a tag `go/VERSION`, and never push one by hand.** The proxy and the checksum database of Go keep the first commit that they see, so a mistake needs a new version. That is why `scripts/publish-go-package.sh` checks everything again before it pushes. `make test-go-package` does the same in a copy of the repository, then fetches the package from there into a new program and signs in.
 
 ## Releases
 
@@ -1126,18 +1128,21 @@ GitHub locks the files of a release when it is published, so the release stays a
 | 7 | `publish-chart` signs and publishes the chart to `oci://ghcr.io/sealos/charts/plotgres`. `publish-image-sizes` writes the sizes of the images into the draft | Run the failed jobs again |
 | 8 | `publish-release` checks the tag and the files again, and publishes the draft | Run the failed job again. The release is still a draft, and complete |
 | 9 | `start-benchmark` starts the [benchmark](benchmarks.md#the-runs) for the tag. The release does not wait for it | Nothing is missing. Start it by hand with `gh workflow run benchmark.yml --ref v1.2.3` |
+| 10 | `prepare-go-package` has made the commit of the [Go package](#go-package) after step 3, fetched it from a local repository and signed in to the example with it. `publish-go-package` checks what the commit changes and pushes its tag `go/v1.2.3`. **Go keeps this commit for ever** | The release is complete without it. Run the failed jobs again. If the tag is there already with the same contents, that is fine |
+| 11 | `check-go-package` runs `go get` as people do, through the proxy and the checksums of Go | The tag stays as it is. Run the job again later if the proxy didn't answer. If the package itself is broken, release the next version |
 
 To run the failed jobs again, use **Re-run failed jobs** on the page of the run. This works for 30 days, and as long as the archives of the run are kept. After that, or if in doubt, `gh workflow run ci.yml --ref v1.2.3` starts from step 2. Anything already published stays as it is.
 
 Keep these details in mind when you change the release workflows:
 
+- GitHub refuses a tag from a workflow if the commit has other workflow files than `master` at that moment. The commit of the Go package comes minutes later, so it has none at all.
 - release-please needs a tag, but GitHub [creates none for a draft](https://github.com/googleapis/release-please/blob/main/docs/manifest-releaser.md). Without it, the next changelog would contain every change since the beginning, and CI could not run for the tag. `release-please-config.json` therefore has `force-tag-creation` next to `draft`: the tag is created first, then the draft. If the tag already exists, a second attempt continues with the draft.
 - A tag created by a workflow does not start CI. `release.yml` uses `workflow_dispatch`, for which [GitHub makes an exception](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow).
 - GitHub accepts several drafts for one tag. This can happen if release-please fails between creating the draft and labelling its pull request, because the next run, even one for a push to `master`, creates another draft. `scripts/release.sh` then stops and prints their addresses. Delete all but one, keep the tag, and run the failed jobs again.
 - The [REST API](https://docs.github.com/en/rest/releases/releases) shows drafts only in the list of releases, and only to a token with write access. The jobs that need the draft therefore have `contents: write`, and those that sign do not.
 - The tag is not locked until the release is published, so the last step compares it with the commit that was built.
 
-`node scripts/test-release.mjs` tests `scripts/release.sh`, `scripts/pre-release.sh` and `scripts/next-pre-release.mjs` against a mock of GitHub. CI runs it, because the scripts themselves run only for releases and pre-releases.
+`node scripts/test-publish-go-package.mjs` does this for the tag of the Go package, with local repositories. `node scripts/test-release.mjs` tests `scripts/release.sh`, `scripts/pre-release.sh` and `scripts/next-pre-release.mjs` against a mock of GitHub. CI runs it, because the scripts themselves run only for releases and pre-releases.
 
 ### The update from the last release
 
@@ -1167,6 +1172,7 @@ A pre-release lets people try what is on `master` before it is released. After a
 
 - **A fix or a feature** is a commit whose title starts with `fix` or `feat`, also with a scope or `!`. Everything else gets no pre-release by itself, because npm keeps every version for ever. All commits since the last published version count, and a release that was given up was never published. One that CI is still publishing counts too. So if a feature and a document are merged close together, and GitHub drops the run of the feature, the commit of the document gets the pre-release.
 - **The version** is that of the release pull request. The number at the end goes up, and starts at 1 for a new version. If somebody chose a higher version, such as `v1.2.0-rc.1`, it goes on from there with `v1.2.0-rc.2`.
+- **Other workflows** on `master` since the commit: it gets none, because GitHub would refuse the tag. The next green run makes it.
 - **A release** gets none, and neither does a commit that a release or a newer pre-release already contains.
 
 To choose a version yourself, open **Pre-release** in **Actions**, choose **Run workflow** and enter it, or run:
@@ -1177,7 +1183,7 @@ gh workflow run pre-release.yml -f version=v1.2.0-rc.1
 
 It takes the newest commit of `master` for which CI succeeded. To choose another one, add `-f commit=` with all 40 characters. It must already contain this workflow. The version ends in `-alpha.1`, `-beta.1` or `-rc.1`, and must be higher than all before. Its commit can't be older than that of the last one.
 
-In both cases, `scripts/pre-release.sh` creates the tag and a draft marked as a pre-release, with a list of the pull requests since the version before. It then starts CI for the tag, which publishes the same as [for a release](#what-happens-when-a-version-is-released): signed programs, images, the Helm chart and the npm packages. The version is inside the programs, so they are built again. CI tries only them and the installation of the packages, because `master` has tested the rest with the same sources. If GitHub doesn't confirm that, everything runs.
+In both cases, `scripts/pre-release.sh` creates the tag and a draft marked as a pre-release, with a list of the pull requests since the version before. It then starts CI for the tag, which publishes the same as [for a release](#what-happens-when-a-version-is-released): signed programs, images, the Helm chart, the npm packages and the Go package. The version is inside the programs, so they are built again. CI tries only them and the installation of the packages, because `master` has tested the rest with the same sources. If GitHub doesn't confirm that, everything runs.
 
 If the workflow or CI fails, run the failed jobs again: the commit keeps its version, and what is already published stays. You can also leave it, because the next pre-release has a new number and contains the same changes. Its tag and draft then remain.
 
@@ -1189,6 +1195,7 @@ People get a pre-release only if they ask for it:
 | Helm chart | `--version 1.2.0-beta.1` | An installation without `--version`. CI sets the version when it packages the chart, so `Chart.yaml` keeps that of the last release |
 | Programs | The files of the pre-release on GitHub | **Latest** on GitHub, and addresses with `releases/latest/download` |
 | npm | `@plotgres/express@1.2.0-beta.1`, or `@next`, the highest pre-release. Until the next one, it stays behind a new release | An installation without a version |
+| Go | `go get github.com/Sealos/plotgres/go@v1.2.0-beta.1` | `go get` without a version. Only as long as no release has the package, Go takes the newest pre-release |
 | Terraform module | `plotgres_version = "1.2.0-beta.1"` | The default version |
 
 The next release does not depend on pre-releases. release-please looks for the version in `.github/release-please-manifest.json`, which a pre-release does not change, so the changelog has everything since the last release. `scripts/test-changelog.mjs` tests this with the same release-please. The website and the benchmark ignore pre-releases too.

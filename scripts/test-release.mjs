@@ -109,7 +109,10 @@ const routes = [
   [
     "GET",
     /^\/repos\/Sealos\/plotgres\/git\/matching-refs\/tags\/v/,
-    () => [...tags].map(([name, sha]) => ({ ref: `refs/tags/${name}`, object: { sha } })),
+    () =>
+      [...tags]
+        .filter(([name]) => name.startsWith("v"))
+        .map(([name, sha]) => ({ ref: `refs/tags/${name}`, object: { sha } })),
   ],
   [
     "POST",
@@ -162,6 +165,11 @@ const routes = [
         commits: history.slice(from + 1, to + 1).map(({ message }) => ({ commit: { message } })),
       };
     },
+  ],
+  [
+    "GET",
+    /^\/repos\/Sealos\/plotgres\/contents\/\.github\?ref=(.+)$/,
+    ([ref]) => at(ref) && [{ name: "workflows", sha: at(ref).workflows }],
   ],
   [
     "GET",
@@ -423,11 +431,11 @@ try {
   // By itself, after each green run of master. 0.9.0 was given up: its draft is still there, and nobody got it.
   const sha = (number) => number.toString(16).padStart(40, "c");
   const merge = (version, message) => {
-    history.push({ sha: sha(history.length), version, message });
+    history.push({ sha: sha(history.length), version, message, workflows: "same" });
     return history.at(-1).sha;
   };
   releases = [];
-  tags = new Map();
+  tags = new Map([["go/v9.0.0-beta.1", sha(0)]]); // The Go package has tags of its own, which count for nothing.
   onNpm = ["0.0.0-stage", "0.8.0-beta.1", "0.8.0"];
   const release = (version, draft) => {
     const merged = merge(version, `chore(master): release ${version}`);
@@ -538,6 +546,15 @@ try {
   tags.set("v0.11.1-beta.1", pushed);
   await next("a tag that somebody pushed to documents publishes nothing", pushed, "feature since v0.11.0");
   proposed = "0.11.1";
+  const outdated = merge("0.11.0", "fix: sixteen");
+  const changed = merge("0.11.0", "ci: seventeen");
+  history.at(-1).workflows = "other";
+  await next(
+    "GitHub would refuse the tag if master has other workflows",
+    outdated,
+    `${none} master has other workflows`,
+  );
+  await next("the commit with these workflows gets it", changed, "becomes v0.11.1-beta.2");
   onNpm = undefined;
   await expect(
     "without an answer of npm, it fails",

@@ -30,8 +30,10 @@ released=$(git ls-remote origin "refs/tags/$version" | cut -f 1)
 git fetch --quiet --no-tags "$bundle" "$tag"
 commit=$(git rev-parse FETCH_HEAD)
 [[ $(git rev-list --no-walk --parents "$commit") == "$commit $head" ]] || fail "$commit does not come right after $version."
-others=$(git diff --name-only "$head" "$commit" -- . ':!go/webapp' ':!go/THIRD-PARTY-LICENSES.txt' ':!go/go.mod' ':!go/go.sum')
+others=$(git diff --name-only "$head" "$commit" -- . ':!go/webapp' ':!go/THIRD-PARTY-LICENSES.txt' ':!go/go.mod' ':!go/go.sum' ':!.github/workflows')
 [[ -z $others ]] || fail "The package changes other files too: $others"
+# See scripts/go-package.sh.
+[[ -z $(git ls-tree "$commit" .github/workflows) ]] || fail "The package has workflows, so GitHub would refuse it."
 [[ -z $(git ls-tree -r "$commit" go/ | grep -v '^100644 blob ' | grep -v '^100755 blob ') ]] || fail "The package has something that is no file."
 
 work=$(mktemp -d)

@@ -48,6 +48,7 @@ function build(change = () => {}, after = version) {
   write("go/THIRD-PARTY-LICENSES.txt", "MIT\n");
   write("go/go.mod", goMod);
   write("go/go.sum", `${main} ${version} h1:abc=\n`);
+  rmSync(join(clone, ".github"), { recursive: true });
   change();
   git("add", "--all");
   git("commit", "--quiet", "--message", "package");
@@ -73,6 +74,7 @@ try {
   execFileSync("git", ["clone", "--quiet", origin, clone], { env, stdio: "pipe" });
   write(".gitattributes", readFileSync(new URL("../.gitattributes", import.meta.url)));
   write("README.md", "Plotgres\n");
+  write(".github/workflows/ci.yml", "on: push\n");
   write("go/webapp/index.html", "The web app is missing.");
   write("go/plotgres.go", "package plotgres\n");
   write("go/go.mod", `module ${main}/go\n\nrequire ${main} v0.0.0\n\nreplace ${main} => ../\n`);
@@ -95,6 +97,7 @@ try {
     ["a new file", () => write("go/more.go", "package plotgres\n"), "go/more.go"],
     ["another web app", () => write("go/webapp/index.html", "Other"), "another web app"],
     ["one file less", () => rmSync(join(clone, "go/webapp/assets/app.js.br")), "another web app"],
+    ["workflows", () => write(".github/workflows/ci.yml", "on: push\n"), "has workflows"],
     ["a link", () => symlinkSync("index.html", join(clone, "go/webapp/link")), "something that is no file"],
     ["no licences", () => write("go/THIRD-PARTY-LICENSES.txt", ""), "no licences"],
     ["a replace", () => write("go/go.mod", `${goMod}\nreplace ${main} => ../\n`), "still replaces"],

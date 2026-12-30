@@ -364,6 +364,7 @@ jobs:
         with:
           persist-credentials: false
       - run: node scripts/test-release.mjs
+      - run: node scripts/test-publish-go-package.mjs
       # It downloads something, which must not stop the publication of a version.
       - if: github.ref_type != 'tag'
         run: node scripts/test-changelog.mjs
