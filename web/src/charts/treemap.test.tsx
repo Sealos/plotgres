@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ResultSet, resultFromColumns, type Value } from "../results/resultSet";
 import { Chart } from "./Chart";
 import { type ChartSpec, prepareChart } from "./model";
+import { PaperContext } from "./paper";
 import { PartContext } from "./part";
 import { groupsOf } from "./partValues";
 import cases from "./squarifyCases.json";
@@ -158,6 +159,13 @@ describe("a treemap on the page", () => {
     expect(choose).toHaveBeenCalledWith(expect.objectContaining({ rows: [1], label: "North, Hats" }), expect.anything());
     expect(press("ArrowUp")).toBe("North: 70, 70% of the total");
     expect(press("End")).toBe("South: 30, 30% of the total");
+  });
+
+  it("lists a name on paper that is cut in its heading", async () => {
+    const garden = "Everything for the garden, the balcony, the terrace, the greenhouse and the small shed behind the house";
+    const rows: Value[][] = [[garden, "Pots", "1"], ["Toys", "Bricks", "1"]];
+    render(<PaperContext value={{ kind: "paper", height: 300, rows: 10 }}><Chart result={resultOf(rows)} spec={nested} label="Sales" /></PaperContext>);
+    expect((await screen.findByText(/^Too small for a name/)).textContent).toBe(`Too small for a name: ${garden} 1.`);
   });
 
   it("hands over the part that was pressed, and names it as text", async () => {
