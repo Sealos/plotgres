@@ -240,6 +240,7 @@ test.describe("files", () => {
 
   // What the command `plotgres apply` sends. cmd/plotgres/api_files_integration_test.go has the command itself.
   test("make a dashboard that says where it comes from", async ({ page, library }) => {
+    test.slow(); // From a new token to the audit log, over seven pages.
     await library.send("PUT", "/api/api-settings", { enabled: true, mcp: false });
     const connection = await library.connection({ default_access: "sql" });
     const name = unique("Files");
