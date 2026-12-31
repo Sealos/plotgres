@@ -5,52 +5,49 @@ A workflow writes this folder. [Benchmarks](../docs/benchmarks.md) says how to r
 <!-- results -->
 ### This version and the last release, server for a team
 
-**Worse by more than the noise**
+Nothing is worse by more than the noise.
 
-- Start, until it says that it is ready: 0.71 before, 1.03 s now
-- Start, until the first query is answered: 0.93 before, 1.27 s now
-
-|  | last release, 0.8.0 | Plotgres v0.9.1 | Change |  |
+|  | last release, 0.9.1 | Plotgres v0.10.0 | Change |  |
 | --- | ---: | ---: | ---: | ---: |
-| Images, compressed (MB) | 14.6 | 14.7 | +1% |  |
-| Images, on the disk (MB) | 35.9 | 36.2 | +1% |  |
+| Images, compressed (MB) | 14.7 | 14.8 | +0% |  |
+| Images, on the disk (MB) | 36.2 | 36.2 | +0% |  |
 | Images of the database and the queue, on the disk (MB) | 319.0 | 319.0 | 0% |  |
-| First start, with an empty database (s) | 1.23 | 1.13 | -8% |  |
-| Start, until it says that it is ready (s) | 0.71 (0.51 – 2.53) | 1.03 (0.83 – 2.64) | +45% | **worse** |
-| Start, until the first query is answered (s) | 0.93 (0.66 – 2.92) | 1.27 (1.02 – 3.08) | +37% | **worse** |
-| Idle: memory of the application (MB) | 40.0 (39.4 – 40.8) | 40.1 (39.7 – 40.8) | +0% |  |
-| Idle: memory in use by the processes of the application, with their files (MB) | 35.5 (35.2 – 36.1) | 35.5 (35.2 – 36.4) | 0% |  |
-| Idle: memory of the database and the queue (MB) | 61.8 (60.7 – 64.5) | 62.8 (60.8 – 64.8) | +2% |  |
-| Idle: processor, application (% of one) | 0.34 | 0.34 (0.34 – 0.35) | +0% |  |
-| Idle: processor, database and queue (% of one) | 0.25 (0.07 – 0.48) | 0.31 (0.11 – 0.53) | +24% |  |
-| Team: highest memory of the application (MB) | 52.5 (50.8 – 55.0) | 52.1 (51.3 – 56.6) | -1% |  |
-| Team: highest memory of the database and the queue (MB) | 163.8 (142.6 – 181.8) | 147.5 (141.4 – 187.9) | -10% |  |
-| Team: processor, application (% of one) | 3.9 (3.6 – 4.1) | 4.0 (3.7 – 4.1) | +2% |  |
-| Team: processor, database and queue (% of one) | 13.1 (12.0 – 13.9) | 13.6 (11.7 – 14.7) | +4% |  |
-| Team: a card, median (ms) | 45 (44 – 51) | 45 (44 – 47) | -0% |  |
-| Team: a card, 95 of 100 are quicker (ms) | 143 (118 – 321) | 151 (107 – 240) | +5% |  |
-| Team: the whole dashboard, median (ms) | 155 (133 – 181) | 152 (127 – 162) | -2% |  |
-| Team: a query in the editor, median (ms) | 10 (9 – 13) | 10 (9 – 12) | +7% |  |
-| Team: queries on the database with the data, for each that was asked | 0.94 (0.93 – 0.96) | 0.94 (0.93 – 0.98) | -0% |  |
-| Without pauses: cards and queries (per second) | 105.6 (98.1 – 116.3) | 109.6 (102.3 – 120.3) | +4% |  |
-| Without pauses: highest memory of the application (MB) | 64.2 (62.9 – 66.1) | 64.5 (63.3 – 67.2) | +0% |  |
-| Without pauses: processor time of the application for each (ms) | 1.92 (1.87 – 2.00) | 1.90 (1.87 – 1.92) | -1% |  |
-| 500,000 rows as CSV: until the first byte (s) | 0.01 (0.01 – 0.09) | 0.01 (0.00 – 0.02) | -55% |  |
-| 500,000 rows as CSV: until the end (s) | 0.47 (0.45 – 0.57) | 0.45 (0.44 – 0.50) | -4% |  |
-| 500,000 rows as CSV: highest memory of the application (MB) | 73.7 (66.1 – 75.9) | 73.3 (65.2 – 77.8) | -1% |  |
-| 10 seconds after the work: memory of the application (MB) | 61.4 (60.2 – 64.2) | 62.4 (61.0 – 64.5) | +2% |  |
+| First start, with an empty database (s) | 1.99 | 1.61 | -19% |  |
+| Start, until it says that it is ready (s) | 0.64 (0.49 – 1.70) | 0.50 (0.40 – 1.32) | -21% |  |
+| Start, until the first query is answered (s) | 1.00 (0.63 – 1.83) | 0.63 (0.54 – 1.69) | -37% |  |
+| Idle: memory of the application (MB) | 40.1 (39.4 – 40.6) | 40.1 (39.7 – 40.8) | +0% |  |
+| Idle: memory in use by the processes of the application, with their files (MB) | 35.6 (34.8 – 36.1) | 35.9 (35.4 – 36.2) | +1% |  |
+| Idle: memory of the database and the queue (MB) | 62.3 (60.6 – 64.6) | 62.7 (60.5 – 64.4) | +1% |  |
+| Idle: processor, application (% of one) | 0.36 (0.34 – 0.37) | 0.35 (0.20 – 0.36) | -2% |  |
+| Idle: processor, database and queue (% of one) | 0.23 (0.10 – 0.49) | 0.23 (0.12 – 0.48) | -1% |  |
+| Team: highest memory of the application (MB) | 52.1 (51.1 – 55.3) | 54.5 (51.6 – 56.1) | +4% |  |
+| Team: highest memory of the database and the queue (MB) | 156.7 (143.9 – 169.0) | 144.8 (142.3 – 152.6) | -8% |  |
+| Team: processor, application (% of one) | 4.2 (3.9 – 4.4) | 4.2 (4.0 – 4.4) | -0% |  |
+| Team: processor, database and queue (% of one) | 14.1 (13.0 – 16.6) | 13.8 (13.0 – 15.0) | -2% |  |
+| Team: a card, median (ms) | 44 (42 – 46) | 44 (42 – 56) | +2% |  |
+| Team: a card, 95 of 100 are quicker (ms) | 130 (105 – 229) | 108 (95 – 345) | -17% |  |
+| Team: the whole dashboard, median (ms) | 137 (131 – 167) | 135 (128 – 271) | -2% |  |
+| Team: a query in the editor, median (ms) | 10 (9 – 11) | 9 (9 – 16) | -1% |  |
+| Team: queries on the database with the data, for each that was asked | 0.96 (0.93 – 0.97) | 0.95 (0.93 – 0.97) | -1% |  |
+| Without pauses: cards and queries (per second) | 106.1 (91.4 – 113.4) | 104.9 (90.0 – 109.4) | -1% |  |
+| Without pauses: highest memory of the application (MB) | 64.4 (62.6 – 65.1) | 64.6 (62.9 – 66.0) | +0% |  |
+| Without pauses: processor time of the application for each (ms) | 2.04 (1.87 – 2.14) | 2.01 (1.92 – 2.22) | -1% |  |
+| 500,000 rows as CSV: until the first byte (s) | 0.01 (0.00 – 0.02) | 0.01 (0.00 – 0.02) | +2% |  |
+| 500,000 rows as CSV: until the end (s) | 0.46 (0.45 – 0.47) | 0.47 (0.46 – 0.49) | +2% |  |
+| 500,000 rows as CSV: highest memory of the application (MB) | 75.3 (71.0 – 83.0) | 75.7 (67.8 – 79.8) | +1% |  |
+| 10 seconds after the work: memory of the application (MB) | 62.3 (59.4 – 65.7) | 61.4 (60.7 – 63.9) | -1% |  |
 | Requests that failed | 0 | 0 | 0% |  |
 
-Median of 7 rounds, with the lowest and the highest. MB are 1,000,000 bytes. 2 processors for the application, 5 GB for all its containers, on AMD EPYC 9V74 80-Core Processor with 4 processors and 16 GB, Ubuntu 24.04.5 LTS, Linux 7.0.0-1020-azure, Docker 28.0.4. Started 2026-12-30T15:45:49.064Z, checksum of the data 718097401471.
+Median of 7 rounds, with the lowest and the highest. MB are 1,000,000 bytes. 2 processors for the application, 5 GB for all its containers, on AMD EPYC 9V74 80-Core Processor with 4 processors and 16 GB, Ubuntu 24.04.5 LTS, Linux 7.0.0-1020-azure, Docker 28.0.4. Started 2026-12-31T11:24:44.157Z, checksum of the data 718097401471.
 
 <details><summary>Containers, and their memory when idle</summary>
 
 | Product | Container | Kind | Image | MB |
 | --- | --- | --- | --- | ---: |
-| before | database | database | `postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5` | 64.5 |
-| before | plotgres | application | `ghcr.io/sealos/plotgres:0.8.0` | 40.0 |
-| plotgres | database | database | `postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5` | 64.8 |
-| plotgres | plotgres | application | `ghcr.io/sealos/plotgres:0.9.1` | 40.8 |
+| before | database | database | `postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5` | 64.6 |
+| before | plotgres | application | `ghcr.io/sealos/plotgres:0.9.1` | 40.6 |
+| plotgres | database | database | `postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5` | 64.4 |
+| plotgres | plotgres | application | `ghcr.io/sealos/plotgres:0.10.0` | 39.7 |
 
 </details>
 
@@ -58,47 +55,47 @@ Median of 7 rounds, with the lowest and the highest. MB are 1,000,000 bytes. 2 p
 
 Nothing is worse by more than the noise.
 
-|  | last release, 0.8.0 | Plotgres v0.9.1 | Change |  |
+|  | last release, 0.9.1 | Plotgres v0.10.0 | Change |  |
 | --- | ---: | ---: | ---: | ---: |
-| Images, compressed (MB) | 14.6 | 14.7 | +1% |  |
-| Images, on the disk (MB) | 35.9 | 36.2 | +1% |  |
+| Images, compressed (MB) | 14.7 | 14.8 | +0% |  |
+| Images, on the disk (MB) | 36.2 | 36.2 | +0% |  |
 | Images of the database and the queue, on the disk (MB) | 319.0 | 319.0 | 0% |  |
-| First start, with an empty database (s) | 0.95 | 0.97 | +3% |  |
-| Start, until it says that it is ready (s) | 0.45 (0.42 – 1.85) | 0.43 (0.40 – 0.59) | -4% |  |
-| Start, until the first query is answered (s) | 0.58 (0.54 – 1.95) | 0.55 (0.51 – 0.73) | -5% |  |
-| Idle: memory of the application (MB) | 40.3 (39.6 – 43.7) | 40.0 (39.4 – 40.9) | -1% |  |
-| Idle: memory in use by the processes of the application, with their files (MB) | 36.3 (35.4 – 39.4) | 35.7 (35.3 – 36.5) | -2% |  |
-| Idle: memory of the database and the queue (MB) | 62.7 (60.7 – 66.0) | 63.0 (60.8 – 65.9) | +1% |  |
-| Idle: processor, application (% of one) | 0.30 (0.29 – 0.30) | 0.30 (0.29 – 0.30) | -0% |  |
-| Idle: processor, database and queue (% of one) | 0.07 (0.06 – 0.40) | 0.07 (0.05 – 0.45) | +7% |  |
-| Team: highest memory of the application (MB) | 51.9 (49.1 – 52.9) | 50.0 (48.8 – 54.8) | -4% |  |
-| Team: highest memory of the database and the queue (MB) | 144.3 (142.3 – 148.6) | 144.6 (141.4 – 148.5) | +0% |  |
-| Team: processor, application (% of one) | 3.3 (3.0 – 3.3) | 3.2 (3.1 – 3.3) | -1% |  |
-| Team: processor, database and queue (% of one) | 8.4 (7.6 – 9.2) | 8.6 (8.0 – 9.0) | +2% |  |
-| Team: a card, median (ms) | 37 (36 – 38) | 38 (37 – 39) | +1% |  |
-| Team: a card, 95 of 100 are quicker (ms) | 83 (80 – 88) | 85 (82 – 87) | +2% |  |
-| Team: the whole dashboard, median (ms) | 125 (123 – 129) | 125 (121 – 128) | -0% |  |
-| Team: a query in the editor, median (ms) | 9 (9 – 10) | 9 (9 – 10) | -4% |  |
-| Team: queries on the database with the data, for each that was asked | 0.95 (0.93 – 0.96) | 0.94 (0.93 – 0.96) | -1% |  |
-| Without pauses: cards and queries (per second) | 150.7 (148.6 – 153.0) | 150.6 (149.3 – 152.3) | -0% |  |
-| Without pauses: highest memory of the application (MB) | 65.4 (62.8 – 69.9) | 65.9 (64.3 – 68.2) | +1% |  |
-| Without pauses: processor time of the application for each (ms) | 1.51 (1.49 – 1.54) | 1.50 (1.49 – 1.53) | -0% |  |
-| 500,000 rows as CSV: until the first byte (s) | 0.00 (0.00 – 0.01) | 0.00 (0.00 – 0.01) | -4% |  |
-| 500,000 rows as CSV: until the end (s) | 0.49 (0.49 – 0.50) | 0.50 (0.48 – 0.51) | +1% |  |
-| 500,000 rows as CSV: highest memory of the application (MB) | 70.4 (63.2 – 79.3) | 73.1 (66.6 – 82.9) | +4% |  |
-| 10 seconds after the work: memory of the application (MB) | 61.8 (61.1 – 63.0) | 61.4 (60.8 – 63.1) | -1% |  |
+| First start, with an empty database (s) | 1.22 | 1.07 | -12% |  |
+| Start, until it says that it is ready (s) | 0.47 (0.41 – 0.84) | 0.55 (0.43 – 0.88) | +17% |  |
+| Start, until the first query is answered (s) | 0.57 (0.52 – 1.05) | 0.65 (0.54 – 1.00) | +14% |  |
+| Idle: memory of the application (MB) | 40.3 (39.3 – 41.1) | 39.9 (38.9 – 41.7) | -1% |  |
+| Idle: memory in use by the processes of the application, with their files (MB) | 36.0 (35.0 – 36.9) | 35.9 (34.9 – 37.8) | -0% |  |
+| Idle: memory of the database and the queue (MB) | 62.3 (60.6 – 64.7) | 63.0 (59.4 – 65.0) | +1% |  |
+| Idle: processor, application (% of one) | 0.30 (0.30 – 0.31) | 0.31 (0.30 – 0.32) | +1% |  |
+| Idle: processor, database and queue (% of one) | 0.19 (0.07 – 0.41) | 0.10 (0.07 – 0.46) | -49% |  |
+| Team: highest memory of the application (MB) | 50.6 (49.1 – 54.7) | 49.9 (49.3 – 56.7) | -1% |  |
+| Team: highest memory of the database and the queue (MB) | 147.9 (141.5 – 173.6) | 145.9 (141.1 – 230.6) | -1% |  |
+| Team: processor, application (% of one) | 3.2 (3.0 – 3.4) | 3.2 (3.0 – 3.5) | -0% |  |
+| Team: processor, database and queue (% of one) | 10.5 (9.2 – 11.2) | 10.2 (9.2 – 11.3) | -2% |  |
+| Team: a card, median (ms) | 37 (34 – 40) | 37 (34 – 38) | +1% |  |
+| Team: a card, 95 of 100 are quicker (ms) | 94 (70 – 175) | 86 (71 – 111) | -9% |  |
+| Team: the whole dashboard, median (ms) | 124 (118 – 133) | 124 (117 – 126) | -0% |  |
+| Team: a query in the editor, median (ms) | 9 (9 – 11) | 9 (8 – 11) | -2% |  |
+| Team: queries on the database with the data, for each that was asked | 0.96 (0.95 – 0.98) | 0.97 (0.95 – 0.99) | +1% |  |
+| Without pauses: cards and queries (per second) | 122.8 (109.7 – 126.7) | 124.7 (117.1 – 128.4) | +2% |  |
+| Without pauses: highest memory of the application (MB) | 65.0 (63.5 – 66.2) | 64.0 (63.9 – 68.2) | -2% |  |
+| Without pauses: processor time of the application for each (ms) | 1.58 (1.53 – 1.62) | 1.55 (1.50 – 1.63) | -2% |  |
+| 500,000 rows as CSV: until the first byte (s) | 0.01 (0.00 – 0.01) | 0.01 (0.00 – 0.02) | +72% |  |
+| 500,000 rows as CSV: until the end (s) | 0.45 (0.44 – 0.46) | 0.44 (0.43 – 0.45) | -1% |  |
+| 500,000 rows as CSV: highest memory of the application (MB) | 71.8 (66.8 – 77.1) | 71.3 (68.6 – 73.8) | -1% |  |
+| 10 seconds after the work: memory of the application (MB) | 61.4 (59.2 – 62.3) | 61.7 (60.1 – 62.3) | +0% |  |
 | Requests that failed | 0 | 0 | 0% |  |
 
-Median of 7 rounds, with the lowest and the highest. MB are 1,000,000 bytes. 1 processor and 1 GB for all containers together, on INTEL(R) XEON(R) PLATINUM 8573C with 4 processors and 16 GB, Ubuntu 24.04.5 LTS, Linux 7.0.0-1020-azure, Docker 28.0.4. Started 2026-12-30T15:45:46.200Z, checksum of the data 718097401471.
+Median of 7 rounds, with the lowest and the highest. MB are 1,000,000 bytes. 1 processor and 1 GB for all containers together, on AMD EPYC 9V74 80-Core Processor with 4 processors and 16 GB, Ubuntu 24.04.5 LTS, Linux 7.0.0-1020-azure, Docker 28.0.4. Started 2026-12-31T11:24:47.622Z, checksum of the data 718097401471.
 
 <details><summary>Containers, and their memory when idle</summary>
 
 | Product | Container | Kind | Image | MB |
 | --- | --- | --- | --- | ---: |
-| before | database | database | `postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5` | 66.0 |
-| before | plotgres | application | `ghcr.io/sealos/plotgres:0.8.0` | 39.9 |
-| plotgres | database | database | `postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5` | 65.9 |
-| plotgres | plotgres | application | `ghcr.io/sealos/plotgres:0.9.1` | 40.9 |
+| before | database | database | `postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5` | 64.7 |
+| before | plotgres | application | `ghcr.io/sealos/plotgres:0.9.1` | 39.5 |
+| plotgres | database | database | `postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5` | 65.0 |
+| plotgres | plotgres | application | `ghcr.io/sealos/plotgres:0.10.0` | 38.9 |
 
 </details>
 
@@ -106,54 +103,54 @@ Median of 7 rounds, with the lowest and the highest. MB are 1,000,000 bytes. 1 p
 
 All rounds are complete.
 
-|  | Plotgres v0.9.1 | Metabase v0.66.3 | Redash 26.9.0 |
+|  | Plotgres v0.10.0 | Metabase v0.66.3 | Redash 26.9.0 |
 | --- | ---: | ---: | ---: |
-| Images, compressed (MB) | 14.7 | 859.2 | 537.1 |
+| Images, compressed (MB) | 14.8 | 859.2 | 537.1 |
 | Images, on the disk (MB) | 36.2 | 1,124.3 | 1,700.9 |
 | Images of the database and the queue, on the disk (MB) | 319.0 | 319.0 | 359.2 |
-| First start, with an empty database (s) | 1.20 | 52.53 | 33.91 |
-| Start, until it says that it is ready (s) | 0.62 (0.43 – 0.68) | 47.09 (43.49 – 48.64) | 31.30 (29.71 – 31.91) |
-| Start, until the first query is answered (s) | 0.80 (0.56 – 0.85) | 47.96 (44.26 – 49.45) | 32.88 (31.06 – 33.37) |
-| Idle: memory of the application (MB) | 40.5 (39.8 – 40.6) | 1,668.6 (1,481.3 – 1,677.1) | 3,171.5 (3,170.8 – 3,171.8) |
-| Idle: memory in use by the processes of the application, with their files (MB) | 35.6 (35.4 – 36.0) | 1,645.0 (1,458.4 – 1,653.6) | 3,009.9 (3,009.3 – 3,010.4) |
-| Idle: memory of the database and the queue (MB) | 66.0 (64.8 – 67.7) | 70.6 (68.9 – 72.6) | 48.4 (46.4 – 52.2) |
-| Idle: processor, application (% of one) | 0.37 (0.35 – 0.37) | 1.03 (0.98 – 1.12) | 0.61 (0.50 – 0.68) |
-| Idle: processor, database and queue (% of one) | 0.08 (0.07 – 0.14) | 0.05 (0.05 – 0.13) | 0.38 (0.36 – 0.39) |
-| Team: highest memory of the application (MB) | 51.9 (51.8 – 52.3) | 1,740.0 (1,563.2 – 1,755.0) | 3,256.6 (3,255.8 – 3,256.6) |
-| Team: highest memory of the database and the queue (MB) | 146.2 (145.3 – 147.9) | 123.8 (118.9 – 125.3) | 74.9 (73.4 – 76.5) |
-| Team: processor, application (% of one) | 4.2 (4.1 – 4.4) | 70.9 (65.6 – 74.1) | 162.8 (162.1 – 167.6) |
-| Team: processor, database and queue (% of one) | 12.9 (12.8 – 14.1) | 10.7 (9.8 – 10.8) | 33.7 (32.7 – 34.2) |
-| Team: a card, median (ms) | 45 (44 – 45) | 82 (74 – 85) | 1,448 (1,360 – 1,556) |
-| Team: a card, 95 of 100 are quicker (ms) | 114 (107 – 125) | 180 (149 – 189) | 2,314 (1,931 – 2,470) |
-| Team: the whole dashboard, median (ms) | 142 (133 – 150) | 237 (209 – 253) | 3,037 (2,878 – 3,309) |
-| Team: a query in the editor, median (ms) | 10 (9 – 11) | 38 (33 – 41) | 1,209 (1,084 – 1,209) |
-| Team: queries on the database with the data, for each that was asked | 0.96 (0.95 – 0.96) | 1.00 | 0.55 (0.53 – 0.58) |
-| Without pauses: cards and queries (per second) | 111.4 (95.6 – 114.6) | 60.9 (57.3 – 62.2) | 8.9 (8.7 – 9.8) |
-| Without pauses: highest memory of the application (MB) | 66.7 (65.3 – 67.7) | 1,751.1 (1,559.0 – 1,764.1) | 3,256.3 (3,256.1 – 3,258.3) |
-| Without pauses: processor time of the application for each (ms) | 1.99 (1.92 – 2.13) | 30.16 (29.30 – 32.27) | 216.56 (200.88 – 223.69) |
-| 500,000 rows as CSV: until the first byte (s) | 0.01 | 0.03 (0.02 – 0.03) | 17.54 (16.52 – 19.53) |
-| 500,000 rows as CSV: until the end (s) | 0.47 (0.46 – 0.47) | 5.12 (5.04 – 5.24) | 17.58 (16.56 – 19.57) |
-| 500,000 rows as CSV: highest memory of the application (MB) | 73.5 (72.6 – 74.8) | 1,755.3 (1,574.5 – 1,764.6) | 4,578.2 (4,574.9 – 4,585.1) |
-| 10 seconds after the work: memory of the application (MB) | 62.3 (62.1 – 64.2) | 1,743.3 (1,558.9 – 1,752.5) | 3,492.6 (3,471.8 – 3,508.2) |
+| First start, with an empty database (s) | 1.36 | 60.26 | 43.39 |
+| Start, until it says that it is ready (s) | 0.59 (0.58 – 0.60) | 44.11 (43.97 – 45.67) | 37.16 (36.91 – 40.32) |
+| Start, until the first query is answered (s) | 0.77 (0.75 – 0.78) | 44.94 (44.85 – 46.51) | 38.62 (38.27 – 41.86) |
+| Idle: memory of the application (MB) | 40.9 (40.2 – 41.0) | 1,617.2 (1,616.0 – 1,713.0) | 3,171.7 (3,168.7 – 3,171.7) |
+| Idle: memory in use by the processes of the application, with their files (MB) | 36.2 (35.5 – 36.5) | 1,594.2 (1,592.9 – 1,689.6) | 3,009.0 (3,006.7 – 3,009.9) |
+| Idle: memory of the database and the queue (MB) | 66.1 (63.9 – 66.9) | 67.4 (67.0 – 70.8) | 48.4 (44.7 – 51.0) |
+| Idle: processor, application (% of one) | 0.43 (0.43 – 0.44) | 0.64 (0.42 – 0.65) | 0.55 (0.46 – 0.61) |
+| Idle: processor, database and queue (% of one) | 0.12 (0.08 – 0.13) | 0.06 (0.05 – 0.06) | 0.53 (0.45 – 0.54) |
+| Team: highest memory of the application (MB) | 53.2 (53.0 – 56.1) | 1,688.3 (1,687.6 – 1,784.0) | 3,255.5 (3,255.1 – 3,255.8) |
+| Team: highest memory of the database and the queue (MB) | 175.0 (164.1 – 176.2) | 122.8 (119.4 – 124.1) | 72.8 (71.6 – 77.1) |
+| Team: processor, application (% of one) | 5.3 (5.3 – 5.6) | 90.2 (87.4 – 93.1) | 170.7 (169.3 – 171.9) |
+| Team: processor, database and queue (% of one) | 16.0 (15.9 – 16.5) | 11.7 (11.2 – 11.8) | 34.9 (34.6 – 35.1) |
+| Team: a card, median (ms) | 57 (54 – 58) | 107 (106 – 110) | 1,757 (1,501 – 1,786) |
+| Team: a card, 95 of 100 are quicker (ms) | 135 (131 – 137) | 263 (213 – 265) | 2,734 (2,710 – 2,813) |
+| Team: the whole dashboard, median (ms) | 181 (170 – 184) | 328 (309 – 354) | 3,719 (3,270 – 3,735) |
+| Team: a query in the editor, median (ms) | 10 (10 – 13) | 68 (53 – 74) | 1,172 (1,165 – 1,301) |
+| Team: queries on the database with the data, for each that was asked | 0.93 | 1.00 | 0.52 (0.51 – 0.55) |
+| Without pauses: cards and queries (per second) | 94.6 (88.8 – 94.6) | 48.5 (46.4 – 49.9) | 13.9 (8.5 – 14.4) |
+| Without pauses: highest memory of the application (MB) | 65.2 (64.0 – 67.1) | 1,698.6 (1,691.2 – 1,790.3) | 3,256.6 (3,255.8 – 3,258.9) |
+| Without pauses: processor time of the application for each (ms) | 2.52 (2.48 – 2.63) | 36.32 (36.23 – 37.85) | 139.22 (136.11 – 234.08) |
+| 500,000 rows as CSV: until the first byte (s) | 0.01 | 0.04 (0.03 – 0.05) | 22.59 (20.61 – 23.82) |
+| 500,000 rows as CSV: until the end (s) | 0.62 (0.61 – 0.67) | 6.99 (6.91 – 7.07) | 22.65 (20.67 – 23.88) |
+| 500,000 rows as CSV: highest memory of the application (MB) | 69.9 (65.7 – 71.8) | 1,694.4 (1,693.3 – 1,794.5) | 4,659.8 (4,581.9 – 4,683.1) |
+| 10 seconds after the work: memory of the application (MB) | 62.1 (61.3 – 63.9) | 1,687.6 (1,685.9 – 1,783.4) | 3,560.4 (3,474.2 – 3,606.6) |
 | Requests that failed | 0 | 0 | 0 |
 
-Median of 3 rounds, with the lowest and the highest. MB are 1,000,000 bytes. 2 processors for the application, 5 GB for all its containers, on AMD EPYC 9V74 80-Core Processor with 4 processors and 16 GB, Ubuntu 24.04.5 LTS, Linux 7.0.0-1020-azure, Docker 28.0.4. Started 2026-12-30T15:45:55.016Z, checksum of the data 718097401471.
+Median of 3 rounds, with the lowest and the highest. MB are 1,000,000 bytes. 2 processors for the application, 5 GB for all its containers, on AMD EPYC 7763 64-Core Processor with 4 processors and 16 GB, Ubuntu 24.04.5 LTS, Linux 7.0.0-1020-azure, Docker 28.0.4. Started 2026-12-31T11:24:42.158Z, checksum of the data 718097401471.
 
 <details><summary>Containers, and their memory when idle</summary>
 
 | Product | Container | Kind | Image | MB |
 | --- | --- | --- | --- | ---: |
-| plotgres | database | database | `postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5` | 66.0 |
-| plotgres | plotgres | application | `ghcr.io/sealos/plotgres:0.9.1` | 39.8 |
-| metabase | database | database | `postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5` | 68.9 |
-| metabase | metabase | application | `metabase/metabase:v0.66.3@sha256:cc45c3508f7d15b4cddcb5e23350d696ab58241a43fcecd9f19beb32465fcb2a` | 1677.1 |
-| redash | database | database | `postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5` | 37.6 |
-| redash | queue | queue | `redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe` | 14.6 |
-| redash | server | application | `redash/redash:26.9.0@sha256:fced015dbdb8bf171cbffe73e7841c9331c088b0fbf9542427cf4e72daa7f3c3` | 997.7 |
-| redash | scheduler | application | `redash/redash:26.9.0@sha256:fced015dbdb8bf171cbffe73e7841c9331c088b0fbf9542427cf4e72daa7f3c3` | 373.3 |
-| redash | scheduled-worker | application | `redash/redash:26.9.0@sha256:fced015dbdb8bf171cbffe73e7841c9331c088b0fbf9542427cf4e72daa7f3c3` | 519.3 |
-| redash | adhoc-worker | application | `redash/redash:26.9.0@sha256:fced015dbdb8bf171cbffe73e7841c9331c088b0fbf9542427cf4e72daa7f3c3` | 758.5 |
-| redash | worker | application | `redash/redash:26.9.0@sha256:fced015dbdb8bf171cbffe73e7841c9331c088b0fbf9542427cf4e72daa7f3c3` | 521.9 |
+| plotgres | database | database | `postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5` | 66.1 |
+| plotgres | plotgres | application | `ghcr.io/sealos/plotgres:0.10.0` | 40.9 |
+| metabase | database | database | `postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5` | 67.0 |
+| metabase | metabase | application | `metabase/metabase:v0.66.3@sha256:cc45c3508f7d15b4cddcb5e23350d696ab58241a43fcecd9f19beb32465fcb2a` | 1616.0 |
+| redash | database | database | `postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5` | 37.3 |
+| redash | queue | queue | `redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe` | 13.8 |
+| redash | server | application | `redash/redash:26.9.0@sha256:fced015dbdb8bf171cbffe73e7841c9331c088b0fbf9542427cf4e72daa7f3c3` | 990.2 |
+| redash | scheduler | application | `redash/redash:26.9.0@sha256:fced015dbdb8bf171cbffe73e7841c9331c088b0fbf9542427cf4e72daa7f3c3` | 381.7 |
+| redash | scheduled-worker | application | `redash/redash:26.9.0@sha256:fced015dbdb8bf171cbffe73e7841c9331c088b0fbf9542427cf4e72daa7f3c3` | 519.6 |
+| redash | adhoc-worker | application | `redash/redash:26.9.0@sha256:fced015dbdb8bf171cbffe73e7841c9331c088b0fbf9542427cf4e72daa7f3c3` | 758.4 |
+| redash | worker | application | `redash/redash:26.9.0@sha256:fced015dbdb8bf171cbffe73e7841c9331c088b0fbf9542427cf4e72daa7f3c3` | 521.8 |
 
 </details>
 
@@ -165,60 +162,61 @@ Median of 3 rounds, with the lowest and the highest. MB are 1,000,000 bytes. 2 p
 - metabase has no complete round
 - redash, round 1, the large result: Error: redash: /api/query_results: status 4
 - redash, round 1: server: 2 processes ended for want of memory
-- redash, round 1: worker: 8 processes ended for want of memory
+- redash, round 1: worker: 15 processes ended for want of memory
 - redash, round 2, the large result: Error: redash: /api/query_results: status 4
+- redash, round 2: server: 1 processes ended for want of memory
 - redash, round 2: worker: 1 processes ended for want of memory
 - redash, round 3, the large result: Error: redash: /api/query_results: status 4
 - redash, round 3: server: 1 processes ended for want of memory
-- redash, round 3: worker: 8 processes ended for want of memory
-- redash: 39 requests failed
+- redash, round 3: worker: 2 processes ended for want of memory
+- redash: 90 requests failed
 
-|  | Plotgres v0.9.1 | Metabase v0.66.3 | Redash 26.9.0 |
+|  | Plotgres v0.10.0 | Metabase v0.66.3 | Redash 26.9.0 |
 | --- | ---: | ---: | ---: |
-| Images, compressed (MB) | 14.7 | – | 537.1 |
+| Images, compressed (MB) | 14.8 | – | 537.1 |
 | Images, on the disk (MB) | 36.2 | – | 1,700.9 |
 | Images of the database and the queue, on the disk (MB) | 319.0 | – | 359.2 |
-| First start, with an empty database (s) | 1.60 | – | 13.95 |
-| Start, until it says that it is ready (s) | 1.42 (0.87 – 1.84) | – | 17.90 (16.84 – 19.39) |
-| Start, until the first query is answered (s) | 1.63 (1.04 – 1.99) | – | 39.26 (24.96 – 59.25) |
-| Idle: memory of the application (MB) | 40.4 (40.1 – 40.4) | – | 1,007.0 (1,004.4 – 1,014.5) |
-| Idle: memory in use by the processes of the application, with their files (MB) | 35.9 (35.6 – 36.0) | – | 992.1 (991.8 – 992.5) |
-| Idle: memory of the database and the queue (MB) | 65.2 (64.1 – 66.1) | – | 39.5 (38.9 – 40.0) |
-| Idle: processor, application (% of one) | 0.31 (0.30 – 0.31) | – | 0.44 (0.28 – 0.51) |
-| Idle: processor, database and queue (% of one) | 0.07 (0.06 – 0.11) | – | 0.40 (0.39 – 0.51) |
-| Team: highest memory of the application (MB) | 53.1 (49.2 – 54.5) | – | 1,038.3 (1,038.1 – 1,041.7) |
-| Team: highest memory of the database and the queue (MB) | 146.5 (145.2 – 203.1) | – | 47.3 (45.6 – 47.6) |
-| Team: processor, application (% of one) | 3.2 (3.2 – 3.4) | – | 28.0 (24.2 – 29.1) |
-| Team: processor, database and queue (% of one) | 9.8 (9.7 – 10.2) | – | 12.0 (10.6 – 12.0) |
-| Team: a card, median (ms) | 39 (37 – 40) | – | 56,974 (38,307 – 72,073) |
-| Team: a card, 95 of 100 are quicker (ms) | 105 (102 – 122) | – | 67,441 (40,211 – 91,626) |
-| Team: the whole dashboard, median (ms) | 129 (124 – 145) | – | 92,377 (52,509 – 130,538) |
-| Team: a query in the editor, median (ms) | 9 (9 – 10) | – | – |
-| Team: queries on the database with the data, for each that was asked | 0.95 (0.95 – 0.96) | – | 0.36 (0.35 – 0.38) |
-| Without pauses: cards and queries (per second) | 124.7 (114.2 – 129.8) | – | 0.2 (0.2 – 0.9) |
-| Without pauses: highest memory of the application (MB) | 66.5 (64.2 – 66.6) | – | 1,070.7 (1,040.4 – 1,071.5) |
-| Without pauses: processor time of the application for each (ms) | 1.55 (1.53 – 1.56) | – | 1,184.43 (261.45 – 1,307.21) |
-| 500,000 rows as CSV: until the first byte (s) | 0.01 (0.01 – 0.02) | – | – |
-| 500,000 rows as CSV: until the end (s) | 0.45 (0.44 – 0.46) | – | – |
-| 500,000 rows as CSV: highest memory of the application (MB) | 65.4 (63.7 – 68.8) | – | – |
-| 10 seconds after the work: memory of the application (MB) | 60.3 (60.0 – 61.2) | – | 1,010.4 (1,005.7 – 1,026.8) |
-| Requests that failed | 0 | – | 17 (0 – 22) |
+| First start, with an empty database (s) | 1.35 | – | 16.95 |
+| Start, until it says that it is ready (s) | 0.53 (0.52 – 0.54) | – | 13.45 (13.43 – 13.69) |
+| Start, until the first query is answered (s) | 0.68 (0.67 – 0.69) | – | 25.81 (20.75 – 39.02) |
+| Idle: memory of the application (MB) | 39.5 (39.4 – 39.9) | – | 1,014.8 (1,006.8 – 1,017.9) |
+| Idle: memory in use by the processes of the application, with their files (MB) | 35.3 (35.3 – 35.8) | – | 992.5 (991.6 – 993.8) |
+| Idle: memory of the database and the queue (MB) | 64.8 (63.3 – 66.2) | – | 40.1 (39.3 – 40.9) |
+| Idle: processor, application (% of one) | 0.40 (0.39 – 0.40) | – | 0.54 (0.45 – 0.86) |
+| Idle: processor, database and queue (% of one) | 0.08 (0.07 – 0.13) | – | 0.55 (0.52 – 0.64) |
+| Team: highest memory of the application (MB) | 54.2 (50.7 – 56.7) | – | 1,040.4 (1,038.7 – 1,055.1) |
+| Team: highest memory of the database and the queue (MB) | 175.2 (166.3 – 186.5) | – | 46.2 (44.8 – 48.5) |
+| Team: processor, application (% of one) | 4.2 (4.1 – 4.2) | – | 51.7 (49.6 – 57.1) |
+| Team: processor, database and queue (% of one) | 12.4 (11.9 – 13.0) | – | 23.4 (22.3 – 27.6) |
+| Team: a card, median (ms) | 48 (47 – 48) | – | 23,423 (17,776 – 122,450) |
+| Team: a card, 95 of 100 are quicker (ms) | 97 (95 – 111) | – | 35,576 (25,032 – 135,303) |
+| Team: the whole dashboard, median (ms) | 157 (156 – 160) | – | 41,643 (37,243 – 46,043) |
+| Team: a query in the editor, median (ms) | 11 (10 – 11) | – | 3,808 |
+| Team: queries on the database with the data, for each that was asked | 0.95 (0.95 – 0.96) | – | 0.40 (0.36 – 0.49) |
+| Without pauses: cards and queries (per second) | 99.1 (98.3 – 104.2) | – | 0.9 (0.0 – 1.2) |
+| Without pauses: highest memory of the application (MB) | 64.6 (64.2 – 66.1) | – | 1,057.4 (1,048.4 – 1,058.7) |
+| Without pauses: processor time of the application for each (ms) | 2.07 (1.93 – 2.09) | – | 641.36 (469.57 – 35,300.00) |
+| 500,000 rows as CSV: until the first byte (s) | 0.01 | – | – |
+| 500,000 rows as CSV: until the end (s) | 0.60 (0.58 – 0.60) | – | – |
+| 500,000 rows as CSV: highest memory of the application (MB) | 70.5 (64.1 – 75.0) | – | – |
+| 10 seconds after the work: memory of the application (MB) | 61.1 (60.4 – 61.6) | – | 1,011.5 (1,011.5 – 1,024.6) |
+| Requests that failed | 0 | – | 2 (1 – 87) |
 
-Median of 3 rounds, with the lowest and the highest. MB are 1,000,000 bytes. 1 processor and 1 GB for all containers together, on AMD EPYC 9V74 80-Core Processor with 4 processors and 16 GB, Ubuntu 24.04.5 LTS, Linux 7.0.0-1020-azure, Docker 28.0.4. Started 2026-12-30T15:45:50.099Z, checksum of the data 718097401471.
+Median of 3 rounds, with the lowest and the highest. MB are 1,000,000 bytes. 1 processor and 1 GB for all containers together, on AMD EPYC 9V74 80-Core Processor with 4 processors and 16 GB, Ubuntu 24.04.5 LTS, Linux 7.0.0-1020-azure, Docker 28.0.4. Started 2026-12-31T11:24:47.801Z, checksum of the data 718097401471.
 
 <details><summary>Containers, and their memory when idle</summary>
 
 | Product | Container | Kind | Image | MB |
 | --- | --- | --- | --- | ---: |
-| plotgres | database | database | `postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5` | 65.2 |
-| plotgres | plotgres | application | `ghcr.io/sealos/plotgres:0.9.1` | 40.1 |
+| plotgres | database | database | `postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5` | 64.8 |
+| plotgres | plotgres | application | `ghcr.io/sealos/plotgres:0.10.0` | 39.9 |
 | metabase | database | database | `postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5` | – |
 | metabase | metabase | application | `metabase/metabase:v0.66.3@sha256:cc45c3508f7d15b4cddcb5e23350d696ab58241a43fcecd9f19beb32465fcb2a` | – |
-| redash | database | database | `postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5` | 32.1 |
-| redash | queue | queue | `redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe` | 7.9 |
-| redash | server | application | `redash/redash:26.9.0@sha256:fced015dbdb8bf171cbffe73e7841c9331c088b0fbf9542427cf4e72daa7f3c3` | 257.6 |
-| redash | scheduler | application | `redash/redash:26.9.0@sha256:fced015dbdb8bf171cbffe73e7841c9331c088b0fbf9542427cf4e72daa7f3c3` | 242.2 |
-| redash | worker | application | `redash/redash:26.9.0@sha256:fced015dbdb8bf171cbffe73e7841c9331c088b0fbf9542427cf4e72daa7f3c3` | 504.6 |
+| redash | database | database | `postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5` | 31.8 |
+| redash | queue | queue | `redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe` | 8.3 |
+| redash | server | application | `redash/redash:26.9.0@sha256:fced015dbdb8bf171cbffe73e7841c9331c088b0fbf9542427cf4e72daa7f3c3` | 263.3 |
+| redash | scheduler | application | `redash/redash:26.9.0@sha256:fced015dbdb8bf171cbffe73e7841c9331c088b0fbf9542427cf4e72daa7f3c3` | 244.8 |
+| redash | worker | application | `redash/redash:26.9.0@sha256:fced015dbdb8bf171cbffe73e7841c9331c088b0fbf9542427cf4e72daa7f3c3` | 509.9 |
 
 </details>
 
@@ -230,6 +228,7 @@ Each line is the median of one run. The machines differ from run to run, so size
 
 | Date | Plotgres | Processor | Image, on the disk (MB) | Start (s) | Idle, in use by processes (MB) | Team, highest (MB) | Without pauses, highest (MB) | Team, a card (ms) | Without pauses (per second) |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [2026-12-31](https://github.com/Sealos/plotgres/tree/master/benchmark/runs/2026-12-31T1124-a78d702) | v0.10.0 | AMD EPYC 9V74 80-Core Processor | 36.2 | 0.50 | 35.9 | 54.5 | 64.6 | 44 | 104.9 |
 | [2026-12-30](https://github.com/Sealos/plotgres/tree/master/benchmark/runs/2026-12-30T1545-a9a9773) | v0.9.1 | AMD EPYC 9V74 80-Core Processor | 36.2 | 1.03 | 35.5 | 52.1 | 64.5 | 45 | 109.6 |
 | [2026-12-30](https://github.com/Sealos/plotgres/tree/master/benchmark/runs/2026-12-30T1108-6ea992a) | v0.8.0 | AMD EPYC 9V45 96-Core Processor | 35.9 | 0.40 | 36.0 | 51.2 | 65.0 | 34 | 127.6 |
 | [2026-12-29](https://github.com/Sealos/plotgres/tree/master/benchmark/runs/2026-12-29T1911-79d1dfe) | master 79d1dfe | Intel(R) Xeon(R) 6975P-C | 35.0 | 0.59 | 35.6 | 50.8 | 68.2 | 21 | 221.3 |
@@ -250,6 +249,7 @@ Each line is the median of one run. The machines differ from run to run, so size
 
 | Date | Plotgres | Processor | Image, on the disk (MB) | Start (s) | Idle, in use by processes (MB) | Team, highest (MB) | Without pauses, highest (MB) | Team, a card (ms) | Without pauses (per second) |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [2026-12-31](https://github.com/Sealos/plotgres/tree/master/benchmark/runs/2026-12-31T1124-a78d702) | v0.10.0 | AMD EPYC 9V74 80-Core Processor | 36.2 | 0.55 | 35.9 | 49.9 | 64.0 | 37 | 124.7 |
 | [2026-12-30](https://github.com/Sealos/plotgres/tree/master/benchmark/runs/2026-12-30T1545-a9a9773) | v0.9.1 | INTEL(R) XEON(R) PLATINUM 8573C | 36.2 | 0.43 | 35.7 | 50.0 | 65.9 | 38 | 150.6 |
 | [2026-12-30](https://github.com/Sealos/plotgres/tree/master/benchmark/runs/2026-12-30T1108-6ea992a) | v0.8.0 | INTEL(R) XEON(R) PLATINUM 8573C | 35.9 | 0.54 | 35.8 | 54.7 | 64.8 | 41 | 123.6 |
 | [2026-12-29](https://github.com/Sealos/plotgres/tree/master/benchmark/runs/2026-12-29T1911-79d1dfe) | master 79d1dfe | AMD EPYC 9V45 96-Core Processor | 35.0 | 0.41 | 36.4 | 48.6 | 62.9 | 28 | 144.7 |
