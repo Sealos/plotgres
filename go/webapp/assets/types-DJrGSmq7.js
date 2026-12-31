@@ -1,0 +1,1 @@
+var e=`/api/sharing`,t=`/api/share-links`,n=e=>`/api/dashboards/${e}/public-tables`,r=e=>`${t}/${e}/tables`,i=e=>`/api/dashboards/${e}/share-links`,a=`/api/embedding`,o=`${a}/keys`,s=e=>`/api/dashboards/${e}/embed`;export{a,e as c,o as i,i as n,r as o,n as r,t as s,s as t};

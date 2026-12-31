@@ -1,0 +1,1 @@
+import{G as e,_ as t,y as n}from"./dashboard-question-Cyknyvx6.js";async function r(r,i){let a=await r.request(`/api/questions/${i}`),o=t(a),s={...o,columns:e(o.columns),version:void 0,folderId:a.folder_id};return s.name=`${s.name.slice(0,190)} (copy)`,r.request(`/api/questions`,{method:`POST`,body:n(s,a.visualization)})}export{r as duplicate};

@@ -1,0 +1,1 @@
+import{Xt as e}from"./app-BGkk7LpF.js";var t=`/api/email`;function n(){return(e(`/api/email`).data?.settings??null)!==null}export{n,t};

@@ -1,0 +1,1 @@
+import{r}from"./rolldown-runtime-BLXQ4ufn.js";import{Gt as s,Jt as n,Nt as e,Xt as i}from"./base-CKA86Nhb.js";import{Cn as a,Tn as o,t}from"./app-BGkk7LpF.js";var c=r(i(),1),l=n(),u=e(),d=document.getElementById(`root`);if(d===null)throw Error(`index.html has no #root element`);l.createRoot(d).render(u.jsx(c.StrictMode,{children:u.jsx(a,{router:o(t,{basename:s})})}));

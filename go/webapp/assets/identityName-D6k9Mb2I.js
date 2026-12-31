@@ -1,0 +1,1 @@
+function e({id:e,provider:t,issuer:n},r){return t===null?n:r.some(n=>n.id!==e&&n.provider===t)?`${t} (${n})`:t}export{e as t};

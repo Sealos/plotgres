@@ -1,0 +1,1 @@
+import{tn as e}from"./app-BGkk7LpF.js";import{t}from"./base-CKA86Nhb.js";function n({seconds:n,...r}){let{ended:i}=e();t({...r,seconds:i?null:n})}export{n as t};

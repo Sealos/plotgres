@@ -2,7 +2,7 @@ module github.com/Sealos/plotgres/go
 
 go 1.27.5
 
-require github.com/Sealos/plotgres v0.0.0-00010101000000-000000000000
+require github.com/Sealos/plotgres v0.10.0
 
 require (
 	code.dny.dev/ssrf v0.3.0 // indirect
@@ -24,6 +24,3 @@ require (
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )
-
-// The commit of a release has the version of the same number in its place, see scripts/go-package.sh.
-replace github.com/Sealos/plotgres => ../

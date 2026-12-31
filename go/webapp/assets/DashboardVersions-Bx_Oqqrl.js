@@ -1,0 +1,1 @@
+import{r,t}from"./VersionsDialog-CEPo2dv3.js";import{Nt as n}from"./base-CKA86Nhb.js";var e=n();function i({dashboard:{id:n,name:i},...a}){return e.jsx(t,{...a,path:`/api/dashboards/${n}`,name:i,kind:r})}export{i as DashboardVersions};

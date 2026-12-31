@@ -1,0 +1,1 @@
+import{s as e}from"./app-BGkk7LpF.js";import{Nt as t}from"./base-CKA86Nhb.js";var n=t();function r({item:t}){return n.jsxs(n.Fragment,{children:[n.jsx(e,{time:t.updated_at}),t.updated_by!=null&&` by ${t.updated_by.name}`,t.updated_with_token===!0&&` with a token`]})}export{r as t};
