@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/Sealos/plotgres/compare/v0.9.1...v0.10.0) (2026-12-31)
+
+
+### Added
+
+* run Plotgres inside a Go application ([#340](https://github.com/Sealos/plotgres/issues/340)) ([2689645](https://github.com/Sealos/plotgres/commit/2689645d2ab4d9f5a50d701b53a7d25cdd1c2f08))
+
 ## [0.9.1](https://github.com/Sealos/plotgres/compare/v0.9.0...v0.9.1) (2026-12-30)
 
 
