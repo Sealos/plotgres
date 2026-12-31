@@ -8,6 +8,11 @@ RUN pnpm install --frozen-lockfile
 COPY web/ ./
 RUN pnpm build # Also writes /src/bin/web-licences.txt.
 
+# The web app that the server below contains, with its licences, for the Go package: see scripts/go-package.sh.
+FROM scratch AS web-app
+COPY --from=web /src/web/dist /dist
+COPY --from=web /src/bin/web-licences.txt /
+
 FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS sources
 WORKDIR /src
 COPY go.mod go.sum ./

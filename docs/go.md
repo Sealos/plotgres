@@ -282,6 +282,6 @@ Plotgres updates its tables when a new version starts. To go back to the old ver
 
 - The package doesn't include commands such as [`plotgres password-link`](sign-in.md#if-no-administrator-can-sign-in) and `plotgres export`. Run them with the [container or the binary](installation.md#without-docker) in the same version and with the same settings.
 - An application with Plotgres has a binary of about 40 MB. You need no build tag and no cgo.
-- `go get` only works with released versions, not with a branch.
+- `go get` only works with released versions, not with a branch. Without a version, it takes the newest release, or the newest pre-release if there is no release with the package yet.
 
 The package is under the [licence of Plotgres](../LICENSE). `THIRD-PARTY-LICENSES.txt` in the module lists the licences of the software in the web app. If you pass on your binary, add both files and the licences of the Go modules in it.

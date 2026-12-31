@@ -58,7 +58,7 @@ const own = {
 };
 
 /** What release-please writes into its pull request, when these releases are there, the newest first. */
-async function pullRequest(releases) {
+async function pullRequest(releases, tags = []) {
   const files = new Map();
   let pull;
   const page = (nodes, { cursor, num }) => {
@@ -103,6 +103,7 @@ async function pullRequest(releases) {
     if (method === "GET") {
       if (address === "") return { default_branch: "master" };
       if (address === "/pulls") return [];
+      if (address === "/tags") return tags.map(({ tag, commit }) => ({ name: tag, commit: { sha: commit } }));
       if (address === "/pulls/100") return pull;
       if (address.startsWith("/git/trees/")) {
         const { packages } = JSON.parse(read(".github/release-please-config.json"));
@@ -215,7 +216,17 @@ try {
   assert.ok(!changes.includes("from before the release"), changes);
   assert.equal(withThem.title, without.title);
   assert.deepEqual(withThem.files, without.files);
-  console.log("ok    60 pre-releases change neither the next version nor its changelog");
+  // Without the release, release-please looks for its tag. The Go package has one with the same number, at a commit of its own.
+  const tags = [...before.toReversed(), ...releases].flatMap(({ tag, commit }) => [
+    { tag: `go/${tag}`, commit: sha(0xaa) },
+    { tag, commit },
+  ]);
+  const fromTags = await pullRequest(before.toReversed(), tags);
+  assert.equal(fromTags.title, without.title);
+  assert.deepEqual(fromTags.files, without.files);
+  console.log(
+    "ok    60 pre-releases change neither the next version nor its changelog, and neither do the tags of the Go package",
+  );
 } finally {
   rmSync(folder, { recursive: true });
 }
